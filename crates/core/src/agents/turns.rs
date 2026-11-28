@@ -298,10 +298,10 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     let key = a.key.clone();
     let why = a.choice.as_mut().and_then(|c| c.why.take());
     d.changes.push(Change::PutAgent(a));
-    if let Some(s) = switch {
-        super::models::switch_line(state, &key, &s, ctx, &mut d);
-    }
     let mut p = crate::post::Poster::for_ctx(state, ctx);
+    if let Some(s) = switch {
+        super::models::switch_line(&mut p, agent, &s);
+    }
     if let Some(why) = why
         && let Some((card, _)) = key.as_str().split_once('/')
     {

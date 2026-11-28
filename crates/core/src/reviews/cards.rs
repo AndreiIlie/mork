@@ -145,7 +145,6 @@ fn bound(state: &State, id: &CardId) -> Option<String> {
 // An ended branch card's review, carried into its next run: its rounds, what they approved and the
 // findings not verified fixed; no run finished, and no round under way.
 fn carried(mut r: Review) -> Review {
-    r.first_size = None;
     r.finished = None;
     r.next = None;
     for x in r.rounds.iter_mut().filter(|x| x.verdict.is_none()) {

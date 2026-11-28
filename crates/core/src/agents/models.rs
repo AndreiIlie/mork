@@ -319,15 +319,13 @@ fn switched(key: &AgentKey, s: &Switch, card: bool) -> String {
 }
 
 /// A switch's line, as `switched` words it, posted when its turn is recorded.
-pub(super) fn switch_line(state: &State, key: &AgentKey, s: &Switch, ctx: Ctx<'_>, d: &mut Decision) {
-    let Some(a) = state.agents.get(key) else { return };
-    let card = places::card_of(state, &a.place);
+pub(super) fn switch_line(p: &mut Poster<'_>, a: &Agent, s: &Switch) {
+    let key = &a.key;
+    let card = places::card_of(p.state, &a.place);
     let place = card.as_ref().map_or_else(|| a.place.to_string(), |c| c.as_str().to_owned());
     let text = switched(key, s, card.is_some());
-    let mut p = crate::post::Poster::new(state, ctx.now);
     p.post(&place, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
-    p.finish(d);
-    d.journal(
+    p.journal(
         "pick.switch",
         card.as_ref().map(|c| c.as_str()),
         json!({"agent": key.as_str(), "to": s.to.cli.as_str()}),

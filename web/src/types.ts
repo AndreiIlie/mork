@@ -319,7 +319,7 @@ export type Command =
   | { close: {
       card: CardId;
       why: string;
-      fault: Fault | null;
+      fault?: Fault;
     } }
   | { done: {
       card: CardId;

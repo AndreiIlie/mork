@@ -461,6 +461,7 @@ fn overview_pause_in_land_and_reopened_standalone_review_drop_prior_rounds() {
     rc.first_seq = 50;
     rc.review = Some(Box::new(Review {
         rounds: vec![Round {
+            size: None,
             test_changes: Vec::new(),
             n: 1,
             head: None,

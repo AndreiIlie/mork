@@ -102,7 +102,7 @@ impl<'a> Inputs<'a> {
         let empty = Statistics::default();
         let stats = self.stats.unwrap_or(&empty);
         let pop = Population { stats, role: req.role, mean_index: mean_index(&offers) };
-        let usual = stats.usual.get(req.role).map(|e| e.mean(0.0)).filter(|v| *v > 0.0).unwrap_or(bench::USUAL_COST);
+        let usual = usual(stats, req.role);
         let rework = self.round_price(stats);
         let seed = format!("{}:{}:{:?}", req.agent, req.run, req.phase);
         let mut candidates =
@@ -138,6 +138,10 @@ fn explanation(req: &Request<'_>, ranked: &[(usize, &Candidate)]) -> String {
 
 pub(super) fn mean_index(offers: &[Offer]) -> f64 {
     offers.iter().map(|o| o.index).sum::<f64>() / offers.len().max(1) as f64
+}
+
+pub(super) fn usual(stats: &Statistics, role: &str) -> f64 {
+    stats.usual.get(role).map(|e| e.mean(0.0)).filter(|v| *v > 0.0).unwrap_or(bench::USUAL_COST)
 }
 
 pub(super) fn suite(stats: &Statistics, a: &Arm, i: usize) -> f64 {

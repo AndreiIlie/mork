@@ -252,7 +252,7 @@ pub enum Command {
     Close {
         card: CardId,
         why: String,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         fault: Option<crate::routing::Fault>,
     },
     #[serde(rename = "done")]

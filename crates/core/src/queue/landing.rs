@@ -17,13 +17,13 @@ fn evidence(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::routi
     let submitted = c.head.clone()?;
     let round = crate::reviews::gate::card_for(p, c).and_then(|rc| {
         let review = rc.review?;
-        let declined = review.declined().map(|r| r.n);
-        let mut accepted = review.current().filter(|r| {
+        let declined =
+            review.declined().filter(|r| r.base == k.on && r.submitted.as_ref() == Some(&submitted)).map(|r| r.n);
+        let accepted = review.current().filter(|r| {
             let passed = r.verdict == Some(mork_types::review::Verdict::Passed) || declined == Some(r.n);
-            passed && r.submitted.as_ref() == Some(&submitted) && (r.commit == candidate || r.contents() == k.contents)
+            passed && (r.commit == candidate || r.contents() == k.contents)
         });
-        let first = accepted.next()?;
-        accepted.next().is_none().then_some(first.n)
+        accepted.max_by_key(|r| r.commit == candidate).map(|r| r.n)
     });
     Some(mork_types::routing::LandingEvidence { candidate, submitted, round })
 }

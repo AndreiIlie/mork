@@ -163,6 +163,150 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
 }
 
 #[test]
+fn regression_links_use_the_landed_submission_and_the_one_accepted_panel() {
+    let q = ("foreman.work".to_owned(), Metric::Quality);
+    let catch = ("reviewer".to_owned(), Metric::Catch);
+    for (landing, verdict, builder, reviewer) in [
+        (json!({"after":"c2","submitted":"h","round":2}), true, true, true),
+        (json!({"after":"c2","submitted":"h","round":null}), true, true, false),
+        (json!({"after":"c2","submitted":null,"round":null}), true, false, false),
+        (json!({"after":"c2"}), true, true, true),
+        (json!({"after":"c2"}), false, true, false),
+        (json!({"after":"foreign"}), true, false, false),
+    ] {
+        let orig = history(
+            "full",
+            vec![
+                (1, "card.start", json!({"mode":"full","run":2})),
+                (2, "cost", cost("a/foreman", "build", SOL, 100)),
+                (3, "build.requested", json!({"job":"build"})),
+                (4, "build.submitted", json!({"head":"h"})),
+                (20, "card.landed", landing),
+            ],
+        );
+        let mut review = vec![
+            (5, "card.start", json!({"mode":"review","of":"a"})),
+            (6, "review.asked", json!({"n":1,"submitted":"h","commit":"c1"})),
+            (7, "cost", cost("r/reviewer-1", "old", OPUS, 100)),
+            (8, "reply", json!({"agent":"r/reviewer-1","job":"old","round":1,"outcome":"review-pass"})),
+            (9, "review.verdict", json!({"n":1,"passed":true})),
+            (10, "review.asked", json!({"n":2,"submitted":"h","commit":"c2"})),
+            (11, "cost", cost("r/reviewer-2", "new", SOL, 100)),
+            (12, "reply", json!({"agent":"r/reviewer-2","job":"new","round":2,"outcome":"review-pass"})),
+            (13, "cost", cost("r/reviewer-3", "failed", OPUS, 100)),
+            (14, "reply", json!({"agent":"r/reviewer-3","job":"failed","round":2,"outcome":"review-fail"})),
+        ];
+        if verdict {
+            review.push((15, "review.verdict", json!({"n":2,"passed":true})));
+        } else {
+            review.push((15, "review.superseded", json!({"n":2})));
+        }
+        let fixing = history(
+            "full",
+            vec![
+                (30, "card.start", json!({"run":1,"fixes":{"card":"a","run":2}})),
+                (40, "card.start", json!({"run":2,"fixes":{"card":"a","run":2}})),
+            ],
+        );
+        let stats = observe::aggregate(
+            0,
+            &BTreeMap::from([("a".into(), orig), ("r".into(), history("review", review)), ("fix".into(), fixing)]),
+        );
+        for (key, expected) in [(&q, builder), (&catch, reviewer)] {
+            let rows = stats.outcomes.get(key);
+            assert_eq!(rows.is_some(), expected);
+            if let Some(rows) = rows {
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[&arm(SOL)].global.weight, 1.0);
+                assert_eq!(rows[&arm(SOL)].global.sum, 0.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_close_charges_only_the_explicitly_named_seats() {
+    for fault in ["none", "builder", "planner", "review"] {
+        let c = history(
+            "full",
+            vec![
+                (1, "card.start", json!({"mode":"full"})),
+                (2, "cost", cost("a/planner", "p", SOL, 1)),
+                (3, "reply", json!({"agent":"a/planner","outcome":"brief-ready"})),
+                (4, "brief.approved", json!({})),
+                (5, "cost", cost("a/foreman", "f", OPUS, 1)),
+                (6, "cost", cost("a/planner", "later", OPUS, 1)),
+                (20, "card.closed", json!({"fault":fault})),
+            ],
+        );
+        let r = history(
+            "review",
+            vec![
+                (7, "card.start", json!({"mode":"review","of":"a"})),
+                (8, "cost", cost("r/reviewer-1", "j", SOL, 1)),
+                (9, "reply", json!({"agent":"r/reviewer-1","job":"j","round":1,"outcome":"review-fail"})),
+            ],
+        );
+        let stats = observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]));
+        for (who, role, metric, model) in [
+            ("builder", "foreman.work", Metric::Quality, OPUS),
+            ("planner", "planner", Metric::Quality, SOL),
+            ("review", "reviewer", Metric::Catch, SOL),
+        ] {
+            let rows = stats.outcomes.get(&(role.into(), metric));
+            assert_eq!(rows.is_some(), who == fault);
+            if let Some(rows) = rows {
+                assert_eq!(rows[&arm(model)].global.weight, 1.0);
+                assert_eq!(rows.len(), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn superseded_rounds_and_suites_on_other_candidates_supply_no_outcomes() {
+    let c = history(
+        "full",
+        vec![
+            (1, "card.start", json!({"mode":"full"})),
+            (2, "cost", cost("a/foreman", "b1", OPUS, 1)),
+            (3, "build.requested", json!({"job":"b1"})),
+            (4, "build.submitted", json!({"head":"h1"})),
+            (10, "cost", cost("a/foreman", "b2", SOL, 10)),
+            (11, "build.requested", json!({"job":"b2"})),
+            (12, "build.submitted", json!({"head":"h2"})),
+            (14, "suite.result", json!({"head":"h2","commit":"other","passed":true})),
+            (15, "suite.result", json!({"head":"h2","commit":"c2","passed":false})),
+            (25, "merge.tested", json!({})),
+            (26, "card.landed", json!({})),
+        ],
+    );
+    let r = history(
+        "review",
+        vec![
+            (5, "card.start", json!({"mode":"review","of":"a"})),
+            (6, "review.asked", json!({"n":1,"submitted":"h1","commit":"c1"})),
+            (7, "cost", cost("r/reviewer-1", "j1", OPUS, 1)),
+            (8, "reply", json!({"round":1,"agent":"r/reviewer-1","job":"j1","outcome":"review-fail"})),
+            (9, "review.superseded", json!({"n":1})),
+            (13, "review.asked", json!({"n":2,"submitted":"h2","commit":"c2"})),
+            (16, "cost", cost("r/reviewer-2", "j2", SOL, 1)),
+            (17, "reply", json!({"round":2,"agent":"r/reviewer-2","job":"j2","outcome":"review-pass"})),
+            (18, "review.verdict", json!({"n":2,"passed":true})),
+            (24, "review.verdict", json!({"n":3,"passed":true})),
+        ],
+    );
+    let stats = observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]));
+    let quality = &stats.outcomes[&("foreman.work".into(), Metric::Quality)];
+    assert_eq!(quality.len(), 1);
+    assert_eq!(quality[&arm(SOL)].global.sum, 1.0);
+    assert!(!stats.fits["foreman.work"].terms.keys().any(|k| k.contains(OPUS)));
+    for rate in stats.suites[&arm(SOL)] {
+        assert_eq!((rate.sum, rate.weight), (0.0, 1.0));
+    }
+}
+
+#[test]
 fn catch_credits_the_bound_jobs_and_adjusts_for_topic_opportunity() {
     for k in [2, 3] {
         let mut rows = vec![(0, "card.start", json!({"mode":"review"})), (1, "review.asked", json!({"n":1}))];

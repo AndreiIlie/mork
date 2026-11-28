@@ -48,7 +48,11 @@ pub fn answer(config: &Config, inputs: &Inputs<'_>, stats: &Statistics) -> Value
         .iter()
         .map(|((cli, model), cost)| json!({"cli":cli,"model":model,"cost":cost}))
         .collect::<Vec<_>>();
-    let usual = stats.usual.iter().map(|(role, e)| (role, e.mean(0.0))).collect::<BTreeMap<_, _>>();
+    let usual = SEAT_ROWS
+        .iter()
+        .map(|&(name, at)| role(name, at.phase))
+        .map(|r| (r, super::choose::usual(stats, r)))
+        .collect::<BTreeMap<_, _>>();
     json!({"routing":{"fits":stats.fits,"usual":usual,"review_round_spend":spend,"roles":roles,"pools":pools,"synergy":synergy,"picks":picks,"shadow":shadow}})
 }
 
@@ -97,7 +101,10 @@ fn profile(
 
 fn arm_report(pop: &Population<'_>, a: &Arm) -> Value {
     let mut outcomes = Vec::new();
-    let mut metrics = vec![metric(pop.role), Metric::Cost];
+    let mut metrics = vec![Metric::Cost];
+    if metric(pop.role) != Metric::Quality {
+        metrics.push(metric(pop.role));
+    }
     if metric(pop.role) == Metric::Catch {
         metrics.push(Metric::Precision);
     }

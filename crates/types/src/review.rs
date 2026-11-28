@@ -15,8 +15,6 @@ pub type Contents = BTreeMap<String, String>;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Review {
     #[serde(default)]
-    pub first_size: Option<[u64; 2]>,
-    #[serde(default)]
     pub entry_size: Option<[u64; 2]>,
     /// The Mork card whose branch it reviews in the train; none for a PR or a branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -236,6 +234,11 @@ impl Round {
 }
 
 impl Review {
+    /// The first requested diff of this run, excluding rounds carried from an earlier run.
+    pub fn first_size(&self, first_seq: u64) -> Option<[u64; 2]> {
+        self.rounds.iter().find(|r| r.asked.is_some_and(|seq| seq >= first_seq))?.size
+    }
+
     /// The latest round that returned a verdict, including a failed review but excluding superseded work.
     pub fn last_read(&self) -> Option<&Round> {
         self.rounds.iter().rev().find(|r| matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))

@@ -94,7 +94,7 @@ fn drive_entry_to_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
     let id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
     let tree = format!("tree-{commit}");
     let made = Made {
-        diff_size: None,
+        diff_size: Some([57, files.len() as u64]),
         commit: Some(commit.clone()),
         tree: Some(tree.clone()),
         contents: contents(commit.as_str(), files),
@@ -112,6 +112,11 @@ fn fail_entry_round_one(sim: &mut Sim, rc: &str, h1: &Sha, c1: &Sha) {
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, h1)] });
     settle_fetch(sim, "ex", "feat-5603", h1, "base1");
     drive_entry_to_round(sim, rc, c1, &["src/a.rs"]);
+    let base = &sim.journal.iter().find(|(_, k, id, _)| k == "card.base" && id.as_deref() == Some(rc)).unwrap().3;
+    assert_eq!(base["base"], json!(sha("base1")));
+    assert_eq!(base["at"], json!(h1));
+    let ask = &sim.journal.iter().find(|(_, k, _, _)| k == "review.asked").unwrap().3;
+    assert_eq!((&ask["lines"], &ask["files"]), (&json!(57), &json!(1)));
     sim.turn_sending(
         &format!("{rc}/foreman"),
         &[json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check"}})],

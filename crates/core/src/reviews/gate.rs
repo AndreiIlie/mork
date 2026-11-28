@@ -436,12 +436,7 @@ pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, installed: bool, ctx:
     if let Some(r) = rc.review.as_deref_mut().and_then(Review::open_mut) {
         r.asked = Some(seq);
     }
-    let size = rc.review.as_deref_mut().and_then(|r| {
-        if r.first_size.is_none() {
-            r.first_size = open.size;
-        }
-        r.first_size
-    });
+    let size = rc.review.as_ref().and_then(|r| r.first_size(rc.first_seq));
     p.put_card(rc);
     p.journal(
         "review.asked",

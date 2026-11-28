@@ -139,7 +139,7 @@ fn route(
         Some(card)
     };
     let hardness = subject.map_or(0.5, |c| mork_types::routing::hardness(&c.axes));
-    let size = card.review.as_ref().and_then(|r| r.first_size);
+    let size = card.review.as_ref().and_then(|r| r.first_size(card.first_seq));
     let req = Request {
         agent: a.key.as_str(),
         run: card.run,

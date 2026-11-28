@@ -146,32 +146,37 @@ fn a_published_pr_merges_on_its_approval() {
 
 #[test]
 fn manual_pr_lands_after_the_operator_merges_it() {
-    let mut s = Sim::new();
-    s.config.projects.get_mut("ex").unwrap().forge = serde_json::from_value(json!({
-        "kind":"github","owner":"example","repo":"repo","token":"/token"
-    }))
-    .unwrap();
-    s.through_brief(PR, "ex");
-    s.built(PR, "h1", "base1");
-    verifying(&mut s, PR);
-    s.round_asked(PR);
-    s.round_ends(PR, &[], &[]);
-    s.suite(PR, 0);
-    assert!(!merge_asked(&s.pr_read(PR, true)));
-    assert!(s.state.asks.values().any(|a| a.open && a.text.contains("review and merge my PR on GitHub")));
-    assert_pr_landing_status(&s, "PR #7 waits for your merge");
-    let c = s.card(PR);
-    let seen = mork_types::work::PrSeen {
-        pr: 7,
-        state: mork_types::work::PrState::Merged,
-        approved: false,
-        head: c.pushed.unwrap(),
-        dest: Some("master".into()),
-        merge_commit: Some(sha("merged")),
-        merge_parents: vec![sha("base1"), sha("h1")],
-    };
-    s.apply(Event::PrRead { card: c.id, seen, before_merge: false });
-    assert_eq!(s.stage(PR), Stage::Done);
+    for foreign in [false, true] {
+        let mut s = Sim::new();
+        s.config.projects.get_mut("ex").unwrap().forge = serde_json::from_value(json!({
+            "kind":"github","owner":"example","repo":"repo","token":"/token"
+        }))
+        .unwrap();
+        s.through_brief(PR, "ex");
+        s.built(PR, "h1", "base1");
+        verifying(&mut s, PR);
+        s.round_asked(PR);
+        s.round_ends(PR, &[], &[]);
+        s.suite(PR, 0);
+        assert!(!merge_asked(&s.pr_read(PR, true)));
+        assert!(s.state.asks.values().any(|a| a.open && a.text.contains("review and merge my PR on GitHub")));
+        assert_pr_landing_status(&s, "PR #7 waits for your merge");
+        let c = s.card(PR);
+        let seen = mork_types::work::PrSeen {
+            pr: 7,
+            state: mork_types::work::PrState::Merged,
+            approved: false,
+            head: if foreign { sha("foreign") } else { c.pushed.unwrap() },
+            dest: Some("master".into()),
+            merge_commit: Some(sha("merged")),
+            merge_parents: vec![sha("base1"), sha("h1")],
+        };
+        s.apply(Event::PrRead { card: c.id, seen, before_merge: false });
+        assert_eq!(s.stage(PR), Stage::Done);
+        let row = &s.journal.iter().find(|(_, k, _, _)| k == "card.landed").unwrap().3;
+        assert_eq!(row.get("submitted"), Some(&json!((!foreign).then(|| sha("h1")))));
+        assert_eq!(row.get("round"), Some(&json!((!foreign).then_some(1))));
+    }
 }
 
 #[test]
