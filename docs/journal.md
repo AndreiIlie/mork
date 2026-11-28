@@ -13,11 +13,13 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 ## Routing
 
 A `route` records the seat, run, role, mode, project or reviewer lens, partner model, candidate scores and recommended pair at selection time.
-The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its clean chance, suite rate, neutral lower bound, priced own cost and weekly and five-hour price parts.
+The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its clean chance, suite rate, neutral lower bound and priced own cost.
+Its quota fields record reserved weekly percentage points in `reserved`, the reservation factor in `reserved_part` and the five-hour factor in `short`.
 A null pick means no eligible candidate.
 Each candidate records its quality mean and draw, synergy, estimated and relative cost, quota pool, spare, price, eligibility and final score.
 
-A board run's `card.start` records its axes and optional `fixes` with the earlier card and run number. `card.base` records the initial base SHA and checkout SHA as `base` and `at` once the run receives them.
+A board run's `card.start` records its axes and optional `fixes` with the earlier card and run number.
+`card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
 `card.closed.fault` identifies explicit planner, builder or review fault, defaulting to `none`.
 `suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite.
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
