@@ -29,7 +29,7 @@ fn call(r: Result<Answer, BitbucketError>) -> Result<Answer, ActionFailure> {
 fn listed(e: BitbucketError) -> ActionFailure {
     match e {
         BitbucketError::Answered(a) => failure(&a),
-        e @ BitbucketError::Unreachable(_) => ActionFailure::Failed { words: e.to_string() },
+        other => ActionFailure::Failed { words: other.to_string() },
     }
 }
 
@@ -180,16 +180,16 @@ pub fn comments(repo: &Repo, pr: u64) -> Result<Vec<Value>, ActionFailure> {
 /// All pages of the comments a round judges, without recovery's page limit (fac-448).
 pub fn thread_comments(repo: &Repo, pr: u64) -> Result<Vec<Value>, ActionFailure> {
     let mut all = Vec::new();
-    let mut next = Some(format!("/pullrequests/{pr}/comments?pagelen=100"));
-    while let Some(url) = next.take() {
-        let a = call(repo.get(&url))?;
-        let values = a
+    let mut page = call(repo.get(&format!("/pullrequests/{pr}/comments?pagelen=100")))?;
+    loop {
+        let values = page
             .body
             .get("values")
             .and_then(Value::as_array)
             .ok_or_else(|| ActionFailure::Failed { words: "the PR's comments answer has no values".into() })?;
         all.extend(values.iter().cloned());
-        next = a.body.get("next").and_then(Value::as_str).map(str::to_owned);
+        let Some(next) = page.body.get("next").and_then(Value::as_str) else { break };
+        page = call(repo.get_link(next))?;
     }
     Ok(all)
 }
@@ -215,7 +215,7 @@ pub fn merge(repo: &Repo, pr: u64, close: bool) -> Result<String, ActionFailure>
         a.location.clone().ok_or_else(|| ActionFailure::Failed { words: "a 202 with no task to follow".into() })?;
     let start = clock::instant();
     while clock::elapsed(start) < Duration::from_secs(600) {
-        let t = merge_answer(repo.get(&task))?;
+        let t = merge_answer(repo.get_link(&task))?;
         match t.body.get("task_status").and_then(Value::as_str) {
             Some("PENDING") => clock::sleep(Duration::from_millis(500)),
             Some("SUCCESS") => return hash_of(t.body.get("merge_result").unwrap_or(&Value::Null)),
