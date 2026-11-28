@@ -14,7 +14,7 @@ On a delegated or self-sustained card, plan the card as written and challenge it
 With delegation off, treat the card description as draft zero: identify the problem the operator wants solved, question the premise of the proposed solution, look for a stronger, simpler or more reusable approach, including a moonshot if it could solve the problem better, and pitch the strongest genuine alternative before settling implementation details.
 If the card's approach clearly wins, proceed with it.
 Settle any departure through a specification ask before it enters the recap or build.
-At the delegated level name any departure or reversal in the ask.
+Word each ask for the card's delegation level as step 3 of that skill says.
 Mark design questions with `design`.
 Open the card with where it lands (its page's address and a screenshot, or its screen's words).
 Include the code's shape in the recap and raise any genuine tradeoff as the skill describes.

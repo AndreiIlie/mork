@@ -125,7 +125,7 @@ Send a request to `planner`, posted in the challenge place, for your own questio
 The planner settles them under the card's delegation level and records the decisions.
 On a full card with no planner, specification questions are yours to raise in your flagged hand message at brief and after approval, never decided alone.
 
-On a report card, never decide a specification question alone: raise every open question in your flagged hand message, under the card's delegation level, naming at the delegated level any departure from the card's words or reversal of an earlier decision of the operator's in the ask's text.
+On a report card, never decide a specification question alone: raise every open question in your flagged hand message, under the card's delegation level, worded as step 3 of the `agreeing-a-specification` skill says for that level.
 
 Ask the engine for the card's outward steps (`mork ctl …`).
 Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form (where your system prompt carries the operator's output style, write to him by it where it differs; without it, keep the ask form), then end your turn and wait for his answer, never for progress.
