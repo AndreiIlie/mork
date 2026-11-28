@@ -119,7 +119,7 @@ impl Engine {
         }
         let owner = AgentKey::new(format!("{id}/preview"));
         let now = clock::now_ms();
-        let job = mork_core::state::names::job_id(now, &owner, random::salt());
+        let job = random::job_id(now, &owner).map_err(|e| e.to_string())?;
         let toolchains = self.ctx.project_toolchains(Some(c.project.as_str()));
         let mut env = self.ctx.env(&job, &owner, None, &toolchains, &self.opts.home.job(job.as_str()).join("io"));
         // No turn's: the agents' socket knows no job of it.

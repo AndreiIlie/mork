@@ -83,7 +83,7 @@ pub fn write_pin(home: &Home, to: &str, who: &str) -> std::io::Result<()> {
     reconcile(home)?;
     let link = super::shortcut::installed()?;
     let from = pin(home).unwrap_or_default();
-    let id = format!("pin-{}-{}", clock::now_ms(), crate::random::salt());
+    let id = format!("pin-{}-{}", clock::now_ms(), crate::random::salt()?);
     let m = PinMove { id: id.clone(), from: from.clone(), to: to.to_owned(), who: who.to_owned() };
     files::write_json(&home.pin_move(), &m)?;
     files::write_whole(&home.pin(), to.as_bytes())?;

@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn login_paths_refuse_a_link_in_the_parent() -> io::Result<()> {
-        let root = std::env::temp_dir().join(crate::random::uuid());
+        let root = std::env::temp_dir().join(crate::random::uuid().unwrap());
         std::fs::create_dir(&root)?;
         std::fs::create_dir(root.join("real"))?;
         std::fs::write(root.join("real/token"), b"fixture")?;

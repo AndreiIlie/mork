@@ -74,6 +74,10 @@ impl Engine {
             Ok(r) => r,
             Err(why) => return Some(self.door_refused(&a, status::NOT_ALLOWED, &why)),
         };
+        let nonce = match random::uuid() {
+            Ok(nonce) => nonce,
+            Err(e) => return Some(self.door_refused(&a, status::FAILED, &e.to_string())),
+        };
         let (place, card) = self.door_place(&a.from);
         let call = DoorCall {
             from: a.from.clone(),
@@ -85,7 +89,7 @@ impl Engine {
             op: a.op.clone(),
             params: canonical(&op.params()),
             plan: res.plan,
-            nonce: random::uuid(),
+            nonce,
         };
         let stored = mork_core::state::unloaded::alike_stored(
             &self.state,

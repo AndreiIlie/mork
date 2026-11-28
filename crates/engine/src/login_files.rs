@@ -58,7 +58,7 @@ impl Destination {
     }
 
     pub(crate) fn stage(&self, bytes: &[u8], permissions: Option<Permissions>) -> io::Result<Staged<'_>> {
-        let temporary = self.write_path().with_extension(crate::random::uuid());
+        let temporary = self.write_path().with_extension(crate::random::uuid()?);
         let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
         let staged = Staged { destination: self, temporary };
         file.write_all(bytes)?;
@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn staged_login_keeps_its_directory_and_cleans_up_on_drop() -> io::Result<()> {
-        let root = std::env::temp_dir().join(crate::random::uuid());
+        let root = std::env::temp_dir().join(crate::random::uuid()?);
         let directory = root.join("claude");
         fs::create_dir_all(&directory)?;
         fs::write(root.join(CLAUDE), b"before")?;

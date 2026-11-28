@@ -230,6 +230,8 @@ pub fn prepare(
             (checkout, full)
         }
     };
+    let owner = mork_types::AgentKey::new("mork/build");
+    let id = crate::random::job_id(now, &owner).map_err(io("build job id"))?;
     let src = home.builds().join("src").join(&full);
     let target = home.builds().join("target");
     let _ = std::fs::remove_dir_all(&src);
@@ -246,8 +248,6 @@ pub fn prepare(
     if !out.status.success() {
         return Err(BuildError::Bad(format!("tar: {}", String::from_utf8_lossy(&out.stderr).trim())));
     }
-    let owner = mork_types::AgentKey::new("mork/build");
-    let id = mork_core::state::names::job_id(now, &owner, crate::random::salt());
     let io = home.job(id.as_str()).join("io");
     // Mork's repo is a project like any other: its toolchains and ports (1.8.1).
     let project = Some(id_project.as_str());

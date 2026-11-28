@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn uploads_use_the_confined_png_store() {
-        let home = Home::new(std::env::temp_dir().join(crate::random::uuid()));
+        let home = Home::new(std::env::temp_dir().join(crate::random::uuid().unwrap()));
         let saved = crate::clipboard::save(&home, 1, 1, &[0, 25, 0, 255]).unwrap();
         let bytes = std::fs::read(&saved).unwrap();
         assert_eq!(store(&home, &bytes), Ok(saved.clone()));

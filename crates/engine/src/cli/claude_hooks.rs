@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn unwalled_tools_require_a_scope_that_excludes_protected_paths() {
-        let root = std::env::temp_dir().join(format!("mork-hooks-{}", crate::random::uuid()));
+        let root = std::env::temp_dir().join(format!("mork-hooks-{}", crate::random::uuid().unwrap()));
         let ssh = root.join(".ssh");
         std::fs::create_dir_all(&ssh).unwrap();
         std::fs::create_dir(root.join("src")).unwrap();

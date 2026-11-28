@@ -157,7 +157,7 @@ impl Engine {
         let seat = self.seat_of(&plan.agent)?;
         cli::agy::walled(&seat, self.ctx.wall_of(&seat))?;
         let now = clock::now_ms();
-        let id = mork_core::state::names::job_id(now, &plan.agent, random::salt());
+        let id = random::job_id(now, &plan.agent).map_err(|e| e.to_string())?;
         let io = TurnIo::new(&self.opts.home, a.io.as_deref(), &id);
         let (io_s, job_io) = (io.seat.display().to_string(), io.job.display().to_string());
         let schema =
@@ -168,7 +168,10 @@ impl Engine {
         let skills = self.ctx.skills.as_ref().map(|d| d.display().to_string());
         let (argv, live, session) = match seat.cli {
             Cli::Claude => {
-                let session = plan.session.as_ref().map_or_else(random::uuid, ToString::to_string);
+                let session = match &plan.session {
+                    Some(id) => id.to_string(),
+                    None => random::uuid().map_err(|e| e.to_string())?,
+                };
                 let dirs = cli::claude::Dirs { images: image_dir.as_deref(), skills: skills.as_deref() };
                 let cap = self.ctx.config.mork.context_cap();
                 let argv =

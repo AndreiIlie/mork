@@ -309,7 +309,8 @@ fn card(id: &str, title: &str, work: &str) -> String {
 // (fac-131).
 pub(crate) fn root_in(base: &Path) -> Result<PathBuf, String> {
     loop {
-        let root = base.join(format!("live-{}", &mork_engine::random::uuid()[..6]));
+        let id = mork_engine::random::uuid().map_err(|e| e.to_string())?;
+        let root = base.join(format!("live-{}", &id[..6]));
         match std::fs::DirBuilder::new().mode(0o700).create(&root) {
             Ok(()) => return Ok(root),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}

@@ -1,7 +1,7 @@
 //! `mork door-dispatch [--allow sql,mongo,http,file,sh] [--receipts <dir>] [--tunnels <dir>]` (fac-1, fac-86):
 //! runs only allowed kinds, as argv never through a local shell, masking secrets; with `--receipts` a call runs once.
 
-use std::io::{BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
 use mork_types::door_plan::{Bounds, DispatchAnswer, DispatchRequest, Plan, Session, WIRE};
@@ -86,7 +86,7 @@ fn receipt(s: &Settings, call: &str, sent_to: Option<&str>) -> DispatchAnswer {
     if !dir.is_dir() {
         return refused("its receipts folder is gone: whether the call ran can't be told");
     }
-    let store = store_of(dir, false);
+    let store = store_of(dir, false).ok().flatten();
     if let Ok(text) = std::fs::read_to_string(dir.join(format!("{call}.json")))
         && let Ok(a) = serde_json::from_str::<DispatchAnswer>(&text)
     {
@@ -139,21 +139,21 @@ fn stop(s: &Settings, req: &DispatchRequest, answer: DispatchAnswer) -> Dispatch
 }
 
 // Made once with its folder, and published whole: a folder made again gets another.
-fn store_of(dir: &Path, make: bool) -> Option<String> {
+fn store_of(dir: &Path, make: bool) -> io::Result<Option<String>> {
     let path = dir.join("store.id");
     let read = || std::fs::read_to_string(&path).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
     if let Some(id) = read() {
-        return Some(id);
+        return Ok(Some(id));
     }
     if make {
-        let id = crate::random::uuid();
+        let id = crate::random::uuid()?;
         let tmp = dir.join(format!("store.id.{id}"));
         if durable(&tmp, &id).is_ok() {
             let _ = std::fs::hard_link(&tmp, &path);
             let _ = std::fs::remove_file(&tmp);
         }
     }
-    read()
+    Ok(read())
 }
 
 pub(super) fn durable(path: &Path, text: &str) -> std::io::Result<()> {
@@ -204,10 +204,11 @@ fn run(s: &Settings, req: &DispatchRequest, plan: &Plan, bounds: Bounds) -> Disp
         if !dir.is_dir() {
             return refused("its receipts folder is gone, so nothing runs");
         }
-        store = store_of(dir, true);
-        if store.is_none() {
-            return refused("its receipts store can't be named, so nothing runs");
-        }
+        store = match store_of(dir, true) {
+            Ok(Some(id)) => Some(id),
+            Ok(None) => return refused("its receipts store can't be named, so nothing runs"),
+            Err(e) => return refused(&format!("its receipts store can't be named: {e}")),
+        };
         match durable(&dir.join(format!("{call}.received")), "") {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {

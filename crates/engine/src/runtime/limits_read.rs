@@ -120,7 +120,7 @@ impl Engine {
     // Limits reads need the shared login outside any seat's home.
     fn limits_spec(&self, cli: Cli, now: i64) -> Result<mork_types::job::JobSpec, String> {
         let owner = AgentKey::new(format!("limits/{}", cli.as_str()));
-        let id = mork_core::state::names::job_id(now, &owner, random::salt());
+        let id = random::job_id(now, &owner).map_err(|e| e.to_string())?;
         let home = self.opts.home.login_home();
         let mut env = self.ctx.env(&id, &owner, None, &[], &self.opts.home.job(id.as_str()).join("io"));
         let argv: Vec<String> = match cli {

@@ -79,7 +79,7 @@ mod tests {
     use super::locate;
 
     fn clone_with(tag: &str, text: &[u8]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("mork-locate-{tag}-{}", crate::random::uuid()));
+        let dir = std::env::temp_dir().join(format!("mork-locate-{tag}-{}", crate::random::uuid().unwrap()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.txt"), text).unwrap();
         dir

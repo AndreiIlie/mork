@@ -199,10 +199,14 @@ impl Engine {
         }
         self.wakes.no_login_said = false;
         let now = clock::now_ms();
+        let owner = mork_types::AgentKey::new(waker::OWNER);
+        let id = match random::job_id(now, &owner) {
+            Ok(id) => id,
+            Err(e) => return self.log(&format!("the orchestrators' waker couldn't start: {e}")),
+        };
         let Some(queue) = self.wakes.queues.get_mut(project) else { return };
         let lines: Vec<String> = queue.drain(..PER_RUN.min(queue.len())).collect();
         self.wakes_keep();
-        let id = mork_core::state::names::job_id(now, &mork_types::AgentKey::new(waker::OWNER), random::salt());
         let spec = match waker::spec(&self.ctx, &id, now) {
             Ok(spec) => spec,
             Err(e) => {

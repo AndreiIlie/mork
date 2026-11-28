@@ -415,7 +415,7 @@ mod tests {
     // why: a failed database operation fails this test.
     #[allow(clippy::unwrap_used)]
     fn pre_cutover_state_can_be_inspected_but_requires_upgrade_for_writes() {
-        let dir = std::env::temp_dir().join(format!("mork-state-version-{}", crate::random::uuid()));
+        let dir = std::env::temp_dir().join(format!("mork-state-version-{}", crate::random::uuid().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let db = dir.join("state.db");
         let store = Store::open(&db, "test").unwrap();

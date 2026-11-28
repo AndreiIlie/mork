@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn removed_credential_is_located_in_history_without_quoting_it() {
-        let dir = std::env::temp_dir().join(format!("mork-test-secret-diff-{}", crate::random::salt()));
+        let dir = std::env::temp_dir().join(format!("mork-test-secret-diff-{}", crate::random::salt().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let home = Home::new(dir.join("home"));
         let run = |args: &[&str]| git(&home, &dir, args, FETCH).unwrap();
