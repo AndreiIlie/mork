@@ -238,7 +238,7 @@ When `[mork] project` is unset, a seat cannot file cross-project notes with `--p
   Never a card's state or decisions, which stay on the card, nor what the code or the manuals already say.
 - **Code smells**: one you see in code your work doesn't change, a refactor target or a concern about code quality: `mork ctl notes.add smell '<what is wrong>' --file <file> --line <line> --why '<why it matters>'`, always under your own project.
   A smell seen in a colleague's PR goes here, never on the PR.
-- **Proposals**: a Pulse or Deep Sweep run's grouped cleanup suggestions, each with a title, text and files.
+- **Proposals**: a Pulse or Deep Sweep run's grouped cleanup and bug suggestions, each with a title, text and files.
   The project's orchestrator turns a proposal into a card with `card.create` and deletes the note once triaged.
 
 A note moves nothing: it is no finding, and no fix must address it.

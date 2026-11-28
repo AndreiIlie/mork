@@ -59,6 +59,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|re
   `start` refuses Fable, Astra and `max` to every sender.
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.
+  A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.
 - **Scope changes after start** go to the holder of the specification as a request: `say <card>/spec --kind request` to a planner, `say <card> --kind request` on a `--no-planner` card.
   Never as a note or a decision on the card.
   A large requirement after approval gets its own card.

@@ -1,6 +1,6 @@
 ---
 name: looking-back
-description: "Use for Pulse and Deep Sweep, the project look-back reads that leave grouped cleanup proposals."
+description: "Use for Pulse and Deep Sweep, the project look-back reads that leave grouped cleanup and bug proposals."
 ---
 
 # Looking back
@@ -31,6 +31,9 @@ Change no code and write no card.
   Match commits to the input file's `landings` and read their recorded before and after diffs.
   Include direct commits, fast-forwards and changes without a card.
   Look for mechanisms that can now be removed or replaced by something already present.
+- Check each landing in the input file's `landings` for slipped correctness bugs, regressions and cross-card interaction breaks.
+  Read its changed hunks and their direct callers, and compare each with the other landings in the window that touch the same files.
+  Do not re-review whole landed cards: a clean hunk reports nothing.
 - If the description gives a seven-day cutoff and lacks a starting commit, ask the project's orchestrator for the base movements at that cutoff through the fixed commit, from the checkout's reflog or hosting service.
   Use when changes entered the base.
   If a bound remains unavailable, report what you could read and what is missing.
@@ -71,6 +74,12 @@ File at most seven proposals per run, strongest first, with `mork ctl notes.add 
 Add one `--file` per affected path.
 Use a card-ready title and say what to change, why it matters and which finds it covers.
 Cite each file-based find as `file:line` at the fixed commit, or `<commit>:<path>:<line>` for historical evidence.
+Trace each bug, regression or risk find to the commit that introduced its cited lines: `git blame` them at the fixed commit.
+Pulse names that commit's card when a landing's `before..after` range holds it (`git rev-list <before>..<after>`).
+Deep Sweep has no landings input, so it asks the project's orchestrator for the landed full card that holds the commit, as Pulse asks it for base movements.
+Pulse asks the same for a commit outside its landings.
+Then write `Fixes: <card-id>` as its own line in the proposal's text, only when that card is a landed full card of this project whose landing holds the defect's lines.
+Cleanup and wording finds never carry it, and a guess, a direct commit or no answer leaves the line out.
 For friction in ended cards, cite the cards and runs.
 Do not file smell or feedback notes during a look-back.
 
