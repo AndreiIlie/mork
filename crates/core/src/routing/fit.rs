@@ -1,6 +1,6 @@
 use mork_types::{
-    config::bench,
-    routing::{Arm, Fit, Term},
+    config::{Cli, Effort, bench},
+    routing::{Arm, Fit, NEUTRAL_HARDNESS, Term},
 };
 use std::collections::BTreeMap;
 
@@ -26,6 +26,15 @@ pub(super) fn term(fit: Option<&Fit>, key: &str) -> Term {
 pub(super) fn arm_key(a: &Arm) -> String {
     format!("{}:{}:{}", a.cli.as_str(), a.model, a.effort.as_str())
 }
+
+pub(super) fn arms(fit: &Fit) -> impl Iterator<Item = Arm> {
+    fit.terms.keys().filter_map(|key| {
+        let (cli, rest) = key.strip_prefix("arm:")?.split_once(':')?;
+        let (model, effort) = rest.rsplit_once(':')?;
+        Some(Arm { cli: Cli::parse(cli)?, model: model.into(), effort: Effort::parse(effort)? })
+    })
+}
+
 pub(super) fn offset(index: f64) -> f64 {
     0.036 * (index - 55.0)
 }
@@ -54,7 +63,7 @@ pub(super) fn predict(
         + t.mean
         + term(fit, &format!("project:{}", req.leaf.unwrap_or_default())).mean
         + fit.map_or(0.0, |v| v.typical_judges);
-    let z = z0 + term(fit, "hardness").mean * (req.hardness - 0.5);
+    let z = z0 + term(fit, "hardness").mean * (req.hardness - NEUTRAL_HARDNESS);
     let draw = |k: &str| super::sample::Draw::new(&format!("{seed}:{k}")).normal();
     let lower = (sigmoid(z0 - 1.28 * f.sd.hypot(t.sd)) * suite).clamp(f64::MIN_POSITIVE, 1.0 - f64::EPSILON);
     Prediction {
@@ -67,7 +76,7 @@ pub(super) fn predict(
 pub(super) fn margin(fit: Option<&Fit>, h: f64) -> f64 {
     let base = term(fit, "base").mean;
     let w = term(fit, "hardness").mean;
-    bench::GATE_MARGIN * sigmoid(-base) / sigmoid(-base - w * (h - 0.5))
+    bench::GATE_MARGIN * sigmoid(-base) / sigmoid(-base - w * (h - NEUTRAL_HARDNESS))
 }
 
 pub(super) struct Row {
@@ -84,7 +93,7 @@ impl Row {
             (format!("family:{}", a.model), 1.0),
             (format!("arm:{}", arm_key(a)), 1.0),
             (format!("project:{project}"), 1.0),
-            ("hardness".into(), h - 0.5),
+            ("hardness".into(), h - NEUTRAL_HARDNESS),
         ]);
         for j in judges {
             *terms.entry(format!("judge:{}", arm_key(j))).or_default() += 1.0;

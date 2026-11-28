@@ -30,8 +30,10 @@ pub struct FixedRun {
     pub run: u32,
 }
 
-pub fn hardness(axes: &Axes) -> f64 {
-    axes.values().filter_map(serde_json::Number::as_f64).reduce(f64::max).unwrap_or(0.5)
+pub const NEUTRAL_HARDNESS: f64 = 0.5;
+
+pub fn hardness<'a>(values: impl Iterator<Item = &'a serde_json::Number>) -> f64 {
+    values.filter_map(serde_json::Number::as_f64).reduce(f64::max).unwrap_or(NEUTRAL_HARDNESS)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -84,9 +86,15 @@ pub struct Fit {
 }
 
 #[derive(Debug, Default)]
+pub struct SuiteCounts {
+    pub pass: Estimate,
+    pub given_clean: Estimate,
+}
+
+#[derive(Debug, Default)]
 pub struct Statistics {
     pub fits: BTreeMap<String, Fit>,
-    pub suites: BTreeMap<Arm, [Estimate; 2]>,
+    pub suites: BTreeMap<Arm, SuiteCounts>,
     pub usual: BTreeMap<String, Estimate>,
     pub rework: BTreeMap<(Cli, String), f64>,
     pub outcomes: BTreeMap<(String, Metric), BTreeMap<Arm, Levels>>,

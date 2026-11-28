@@ -1,5 +1,6 @@
 use mork_types::config::{Cli, PickModel, RoutingMode, Seat, SeatPhase, Standing, bench};
-use mork_types::routing::{Arm, Estimate, Metric, Statistics};
+use mork_types::review::DiffSize;
+use mork_types::routing::{Arm, Estimate, Metric, NEUTRAL_HARDNESS, Statistics, SuiteCounts};
 use mork_types::usage::Limit;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,7 +18,7 @@ pub struct Request<'a> {
     pub leaf: Option<&'a str>,
     pub partner: Option<&'a str>,
     pub hardness: f64,
-    pub size: Option<[u64; 2]>,
+    pub size: Option<DiffSize>,
 }
 
 #[derive(Clone, Serialize)]
@@ -92,7 +93,7 @@ impl<'a> Inputs<'a> {
     fn round_price(&self, stats: &Statistics) -> f64 {
         let price = |cli, m: &str| pools::quote(self.limits, self.now, self.account, cli, m, &self.reserved).price;
         if stats.rework.is_empty() {
-            return 12.0 * self.reviewer.as_ref().map_or(0.10, |(cli, m)| price(*cli, m));
+            return 12.0 * self.reviewer.as_ref().map_or(bench::PRICE, |(cli, m)| price(*cli, m));
         }
         stats.rework.iter().map(|((cli, m), g)| price(*cli, m) * g).sum()
     }
@@ -107,7 +108,7 @@ impl<'a> Inputs<'a> {
         let seed = format!("{}:{}:{:?}", req.agent, req.run, req.phase);
         let mut candidates =
             offers.into_iter().map(|o| candidate(o, req, &pop, &seed, usual, rework)).collect::<Vec<_>>();
-        let eligible = |c: &Candidate| c.offer.open && (!need_spare || c.offer.spare > 0);
+        let eligible = |c: &Candidate| c.offer.quote.open && (!need_spare || c.offer.quote.spare > 0);
         let best = candidates.iter().filter(|c| eligible(c)).filter_map(|c| c.lower).reduce(f64::max);
         let margin = fit::margin(stats.fits.get(req.role), req.hardness);
         for c in &mut candidates {
@@ -144,26 +145,27 @@ pub(super) fn usual(stats: &Statistics, role: &str) -> f64 {
     stats.usual.get(role).map(|e| e.mean(0.0)).filter(|v| *v > 0.0).unwrap_or(bench::USUAL_COST)
 }
 
-pub(super) fn suite(stats: &Statistics, a: &Arm, i: usize) -> f64 {
+pub(super) fn suite(stats: &Statistics, a: &Arm, select: fn(&SuiteCounts) -> Estimate) -> f64 {
     let mut all = Estimate { sum: super::PRIOR * 0.95, weight: super::PRIOR };
     for counts in stats.suites.values() {
-        all.add(counts[i].sum, counts[i].weight);
+        let count = select(counts);
+        all.add(count.sum, count.weight);
     }
-    let counts = stats.suites.get(a).map(|v| v[i]).unwrap_or_default();
+    let counts = stats.suites.get(a).map(select).unwrap_or_default();
     (counts.sum + super::PRIOR * all.mean(0.95)) / (counts.weight + super::PRIOR)
 }
 
 fn stake(req: &Request<'_>) -> f64 {
-    let size = req.size.map_or(0.0, |[lines, files]| {
+    let size = req.size.map_or(0.0, |DiffSize { lines, files }| {
         0.6 * ((lines as f64).ln_1p() - 4.8) / 1.75 + 0.3 * ((files as f64).ln_1p() - 2.2)
     });
-    2.0 * fit::sigmoid(4.0 * (req.hardness - 0.5) + size)
+    2.0 * fit::sigmoid(4.0 * (req.hardness - NEUTRAL_HARDNESS) + size)
 }
 
 fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, seed: &str, usual: f64, rework: f64) -> Candidate {
     let arm = Arm { cli: offer.cli, model: offer.model.clone(), effort: offer.effort };
     let metric = metric(req.role);
-    let suite = if req.role == "foreman.work" { suite(pop.stats, &arm, 1) } else { 1.0 };
+    let suite = if req.role == "foreman.work" { suite(pop.stats, &arm, |counts| counts.given_clean) } else { 1.0 };
     let (mean, draw, lower, quality_part, cost_weight) = if metric == Metric::Quality {
         let p = fit::predict(pop.stats.fits.get(req.role), &arm, offer.index, req, suite, seed);
         (p.mean, p.draw, Some(p.lower), (1.0 + 2.0 * rework / usual) * p.draw.max(f64::MIN_POSITIVE).ln(), 2.0)
@@ -187,7 +189,7 @@ fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, seed: &str, 
     let cost = pop.levels(Metric::Cost, &arm, req.leaf)[1].mean;
     let relative_cost = cost * offer.scale / usual;
     let synergy = pop.synergy(&arm.model, req.partner);
-    let own = offer.price * cost * offer.scale;
+    let own = offer.quote.price * cost * offer.scale;
     let price_part = cost_weight * own / usual;
     Candidate {
         offer,

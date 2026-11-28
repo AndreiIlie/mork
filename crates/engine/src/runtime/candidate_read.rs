@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mork_core::decide::JobEnd;
+use mork_types::review::DiffSize;
 use mork_types::state::Job;
 use mork_types::work::{Made, Purpose};
 use mork_types::{JobId, Sha};
@@ -96,7 +97,7 @@ impl Worktree {
         m.contents.extend(mirror::contents_at(home, mir, commit.as_str(), &rest)?);
         if mork_core::reviews::gate::entry(&self.card) {
             let (files, lines) = mirror::changed(home, mir, on.as_str(), commit.as_str())?;
-            m.diff_size = Some([lines, files.len() as u64]);
+            m.diff_size = Some(DiffSize { lines, files: files.len() as u64 });
             let last = self.card.review.as_deref().and_then(|r| r.last_read());
             let changes = match last {
                 Some(r) if r.head.as_ref() == Some(head) => None,

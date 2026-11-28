@@ -1,6 +1,7 @@
 use mork_types::card::{Card, Mode};
 use mork_types::config::{RoutingMode, SeatPhase, Standing};
 use mork_types::reply::Role;
+use mork_types::routing::{NEUTRAL_HARDNESS, hardness};
 use mork_types::state::Agent;
 use serde_json::Value;
 
@@ -138,7 +139,7 @@ fn route(
     } else {
         Some(card)
     };
-    let hardness = subject.map_or(0.5, |c| mork_types::routing::hardness(&c.axes));
+    let hardness = subject.map_or(NEUTRAL_HARDNESS, |c| hardness(c.axes.values()));
     let size = card.review.as_ref().and_then(|r| r.first_size(card.first_seq));
     let req = Request {
         agent: a.key.as_str(),

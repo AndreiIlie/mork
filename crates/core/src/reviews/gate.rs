@@ -7,7 +7,7 @@ use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::config::ReviewKind;
 use mork_types::reply::Role;
-use mork_types::review::{Contents, Review, Round, Verdict};
+use mork_types::review::{Contents, DiffSize, Review, Round, Verdict};
 use mork_types::work::{Cloned, Purpose};
 use mork_types::{CardId, Sha};
 use serde_json::json;
@@ -201,7 +201,11 @@ fn wanted(
     };
     let head = subject.head.clone().filter(|_| entry(subject));
     Round {
-        size: if entry(subject) { review.entry_size } else { Some([subject.lines, subject.changed.len() as u64]) },
+        size: if entry(subject) {
+            review.entry_size
+        } else {
+            Some(DiffSize { lines: subject.lines, files: subject.changed.len() as u64 })
+        },
         n: 0,
         test_changes,
         head,
@@ -441,6 +445,9 @@ pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, installed: bool, ctx:
     p.journal(
         "review.asked",
         Some(id.as_str()),
-        json!({"n": open.n, "commit": open.commit, "seq": seq, "submitted": open.submitted,"lines":size.map(|s|s[0]),"files":size.map(|s|s[1])}),
+        json!({
+            "n": open.n, "commit": open.commit, "seq": seq, "submitted": open.submitted,
+            "lines": size.map(|s| s.lines), "files": size.map(|s| s.files),
+        }),
     );
 }

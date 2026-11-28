@@ -35,7 +35,7 @@ pub(crate) fn offer(
         role: crate::routing::seats::role(name, at.phase),
         leaf: Some(project.as_str()),
         partner: None,
-        hardness: 0.5,
+        hardness: mork_types::routing::NEUTRAL_HARDNESS,
         size: None,
     };
     let rec = Inputs::new(state, ctx).choose(&req, &seat, &ctx.config.picks.as_ref()?.pass, name == "foreman");
@@ -48,7 +48,7 @@ pub(crate) fn starting_offer(state: &State, project: &ProjectId, ctx: Ctx<'_>) -
 }
 
 pub(crate) fn bar(pair: &Offer) -> u32 {
-    100 - pair.pair.offer.spare
+    100 - pair.pair.offer.quote.spare
 }
 
 fn idle(p: &Poster<'_>) -> bool {

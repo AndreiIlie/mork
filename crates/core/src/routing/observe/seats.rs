@@ -24,6 +24,7 @@ struct SeatRun<'a> {
 
 pub(super) fn turns(obs: &mut Observer, run: &Run<'_>, project: &str) {
     let mut seats = BTreeMap::<&str, SeatRun>::new();
+    let ctx = (project, super::outcomes::hardness(run));
     for e in run.rows {
         let Some(id) = e.text("agent") else { continue };
         let seat = seats.entry(id).or_default();
@@ -36,7 +37,7 @@ pub(super) fn turns(obs: &mut Observer, run: &Run<'_>, project: &str) {
                 }
                 seat.route = Some(e);
             }
-            "cost" if ran(e) => record_turn(obs, seat, role, (project, super::outcomes::hardness(run)), e),
+            "cost" if ran(e) => record_turn(obs, seat, role, ctx, e),
             _ => {}
         }
     }

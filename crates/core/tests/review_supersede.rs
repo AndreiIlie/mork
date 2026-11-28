@@ -9,7 +9,7 @@ use common::{Sim, contents, reply, sha};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::action::ActionWhat;
 use mork_types::card::{Landing, Stage};
-use mork_types::review::{Review, Verdict};
+use mork_types::review::{DiffSize, Review, Verdict};
 use mork_types::state::Sender;
 use mork_types::work::{CheckRun, Checkout, FinalRun, Made, OpenPr, Purpose};
 use mork_types::{AgentKey, CardId, JobId, Sha};
@@ -94,7 +94,7 @@ fn drive_entry_to_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
     let id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
     let tree = format!("tree-{commit}");
     let made = Made {
-        diff_size: Some([57, files.len() as u64]),
+        diff_size: Some(DiffSize { lines: 57, files: files.len() as u64 }),
         commit: Some(commit.clone()),
         tree: Some(tree.clone()),
         contents: contents(commit.as_str(), files),

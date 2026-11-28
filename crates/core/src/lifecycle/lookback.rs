@@ -90,7 +90,7 @@ pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: 
             );
             p.put_agent(agent);
             data = json!({"run": 1, "mode": "report", "trigger": trigger, "score": score, "bar": super::trigger::bar(routed),
-                "spare": pair.spare, "pool": pair.pool, "cli": pair.cli, "model": pair.model, "effort": pair.effort,
+                "spare": pair.quote.spare, "pool": pair.pool, "cli": pair.cli, "model": pair.model, "effort": pair.effort,
                 "pair_score": routed.pair.score});
         }
     }

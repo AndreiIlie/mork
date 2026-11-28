@@ -6,6 +6,7 @@ use super::{Cli, Effort, OPUS, SOL};
 pub const HARDNESS: f64 = -4.0;
 pub const FAMILY_PRECISION: f64 = 1.75;
 pub const ARM_PRECISION: f64 = 7.0;
+pub const PRICE: f64 = 0.10;
 pub const PRICE_FLOOR: f64 = 0.02;
 pub const SHORT_CEILING: u32 = 88;
 pub const GATE_MARGIN: f64 = 0.5;

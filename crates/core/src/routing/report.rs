@@ -91,6 +91,9 @@ fn profile(
             arms.extend(rows.keys().cloned());
         }
     }
+    if let Some(fit) = stats.fits.get(role) {
+        arms.extend(super::fit::arms(fit));
+    }
     let estimates: Vec<_> = arms
         .into_iter()
         .filter(|a| mork_types::config::bench::benchmark(&a.model, a.effort).is_some())
@@ -119,7 +122,10 @@ fn arm_report(pop: &Population<'_>, a: &Arm) -> Value {
     }
     let mut result = json!({"arm":a,"posteriors":outcomes});
     if pop.role == "foreman.work" {
-        result["suite"] = json!({"pass":suite(pop.stats,a,0),"given_clean":suite(pop.stats,a,1)});
+        result["suite"] = json!({
+            "pass": suite(pop.stats, a, |counts| counts.pass),
+            "given_clean": suite(pop.stats, a, |counts| counts.given_clean),
+        });
     }
     result
 }

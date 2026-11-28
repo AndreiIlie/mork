@@ -65,13 +65,6 @@ pub struct Offer {
     pub quote: Quote,
 }
 
-impl std::ops::Deref for Offer {
-    type Target = Quote;
-    fn deref(&self) -> &Quote {
-        &self.quote
-    }
-}
-
 impl Offer {
     pub(crate) fn choice(&self, phase: mork_types::config::SeatPhase, why: &str) -> mork_types::state::Choice {
         mork_types::state::Choice {
@@ -170,12 +163,12 @@ pub fn quote(
     }
     let spare = spare.unwrap_or_default();
     let reserved_part = (reserved / 20.0).min(1.0);
-    let price = if measured { weekly_price(spare) + 0.1 * (short + reserved_part) } else { 0.10 };
+    let price = if measured { weekly_price(spare) + bench::PRICE * (short + reserved_part) } else { bench::PRICE };
     Quote { spare, open, reserved, reserved_part, short, price }
 }
 
 pub fn weekly_price(spare: u32) -> f64 {
-    (0.1 * (1.0 - f64::from(spare) / 100.0)).max(bench::PRICE_FLOOR)
+    (bench::PRICE * (1.0 - f64::from(spare) / 100.0)).max(bench::PRICE_FLOOR)
 }
 
 fn short_part(row: &Limit, now: i64, hours: f64) -> Option<f64> {
@@ -186,7 +179,7 @@ fn short_part(row: &Limit, now: i64, hours: f64) -> Option<f64> {
         if row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE {
             return None;
         }
-        (f64::from(row.percent?), ((reset - now) as f64 / 18_000_000.0).clamp(0.0, 1.0))
+        (f64::from(row.percent?), ((reset - now) as f64 / length_ms(&row.window)? as f64).clamp(0.0, 1.0))
     };
     Some((((used + hours) * (1.0 + left) / f64::from(bench::SHORT_CEILING)).min(1.0)).powi(2) * left)
 }

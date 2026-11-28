@@ -298,26 +298,26 @@ fn offers(s: &Sim) -> Vec<Offer> {
 fn untouched_stale_and_measured_zero_have_distinct_offers() {
     let mut s = Sim::new();
     auto(&mut s, Cli::Agy, OPUS);
-    assert!(!offers(&s)[0].open);
+    assert!(!offers(&s)[0].quote.open);
     limit(&mut s, Cli::Agy, "3p", "week", Some(0), false, None);
     s.state.limits.values_mut().next().unwrap().resets_at = None;
-    assert_eq!(offers(&s)[0].spare, 50);
+    assert_eq!(offers(&s)[0].quote.spare, 50);
     s.now += 600_001;
-    assert!(!offers(&s)[0].open);
+    assert!(!offers(&s)[0].quote.open);
     limit(&mut s, Cli::Agy, "3p", "week", Some(55), false, None);
     let pair = &offers(&s)[0];
-    assert!(pair.open);
-    assert_eq!(pair.spare, 0);
+    assert!(pair.quote.open);
+    assert_eq!(pair.quote.spare, 0);
     picks(&mut s, &[(Cli::Claude, OPUS, &["high"])]);
     limit(&mut s, Cli::Claude, "account", "week", Some(10), false, Some("live"));
     s.now += 7 * DAY / 4;
-    assert_eq!(offers(&s)[0].spare, 60, "80% projected unused times 75% elapsed");
+    assert_eq!(offers(&s)[0].quote.spare, 60, "80% projected unused times 75% elapsed");
     s.now += 7 * DAY / 4;
-    assert!(!offers(&s)[0].open);
+    assert!(!offers(&s)[0].quote.open);
     limit(&mut s, Cli::Claude, "account", "week", Some(0), false, Some("live"));
-    assert!(offers(&s)[0].open);
+    assert!(offers(&s)[0].quote.open);
     s.now += 7 * DAY / 2 + 1;
-    assert!(!offers(&s)[0].open, "zero Claude usage from the previous week reopened the pool");
+    assert!(!offers(&s)[0].quote.open, "zero Claude usage from the previous week reopened the pool");
 }
 
 #[test]

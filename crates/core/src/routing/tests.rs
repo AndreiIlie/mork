@@ -39,7 +39,7 @@ fn global_and_leaf_estimates_shrink_observations_and_stay_finite() {
     assert_eq!(l.weight, 9.0);
     assert!((l.mean - 0.95 * 7.0 / 9.0).abs() < 1e-12);
     assert!(g.mean < 1.0);
-    let prior = pop.levels(Metric::Quality, &a, Some("new"))[1];
+    let prior = pop.levels(Metric::Catch, &a, Some("new"))[1];
     assert_eq!(prior.mean, 0.5);
     let zero = Levels { global: Estimate { sum: 0.0, weight: 2.0 }, leaves: Default::default() };
     stats.outcomes.entry(("researcher".into(), Metric::Cost)).or_default().insert(a.clone(), zero);
@@ -152,20 +152,28 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
         (11, "review.verdict", json!({"n":1,"named":[]})),
         (15, "review.verdict", json!({"n":2,"named":[]})),
     ];
-    let stats = observe::aggregate(
-        0,
-        &BTreeMap::from([("a".into(), history("full", rows)), ("r".into(), history("review", reviews))]),
-    );
+    let mut cards = BTreeMap::from([("a".into(), history("full", rows)), ("r".into(), history("review", reviews))]);
+    let stats = observe::aggregate(0, &cards);
     assert_eq!(stats.outcomes[&("foreman.work".into(), Metric::Cost)][&arm(SOL)].global.sum, 2.5);
-    assert_eq!(stats.outcomes[&("foreman.work".into(), Metric::Quality)][&arm(SOL)].global.sum, 0.0);
-    assert_eq!(stats.outcomes[&("planner".into(), Metric::Quality)][&arm(OPUS)].global.sum, 0.125);
+    for (role, model, score) in [("foreman.work", SOL, 0.0), ("planner", OPUS, 0.125)] {
+        let arm = arm(model);
+        let expected = super::fit::learn(&[super::fit::Row::new(&arm, "web", 0.5, &[], score, 1.0)]);
+        let key = format!("arm:{}", super::fit::arm_key(&arm));
+        assert_eq!(stats.fits[role].terms[&key].mean, expected.terms[&key].mean);
+    }
     assert_eq!(stats.partners[&("foreman.work".into(), SOL.into(), OPUS.into())].weight, 1.0);
+
+    for history in cards.values_mut() {
+        history.rows.retain(|e| e.kind != "build.requested");
+    }
+    let unmatched = observe::aggregate(0, &cards);
+    assert_eq!(json!(unmatched.fits["planner"]), json!(stats.fits["planner"]));
+    assert!(!unmatched.fits.contains_key("foreman.work"));
+    assert!(unmatched.partners.is_empty());
 }
 
 #[test]
 fn regression_links_use_the_landed_submission_and_the_one_accepted_panel() {
-    let q = ("foreman.work".to_owned(), Metric::Quality);
-    let catch = ("reviewer".to_owned(), Metric::Catch);
     for (landing, verdict, builder, reviewer) in [
         (json!({"after":"c2","submitted":"h","round":2}), true, true, true),
         (json!({"after":"c2","submitted":"h","round":null}), true, true, false),
@@ -212,15 +220,8 @@ fn regression_links_use_the_landed_submission_and_the_one_accepted_panel() {
             0,
             &BTreeMap::from([("a".into(), orig), ("r".into(), history("review", review)), ("fix".into(), fixing)]),
         );
-        for (key, expected) in [(&q, builder), (&catch, reviewer)] {
-            let rows = stats.outcomes.get(key);
-            assert_eq!(rows.is_some(), expected);
-            if let Some(rows) = rows {
-                assert_eq!(rows.len(), 1);
-                assert_eq!(rows[&arm(SOL)].global.weight, 1.0);
-                assert_eq!(rows[&arm(SOL)].global.sum, 0.0);
-            }
-        }
+        assert_fit_penalty(&stats, "foreman.work", SOL, builder);
+        assert_review_penalty(&stats, reviewer);
     }
 }
 
@@ -248,18 +249,30 @@ fn a_close_charges_only_the_explicitly_named_seats() {
             ],
         );
         let stats = observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]));
-        for (who, role, metric, model) in [
-            ("builder", "foreman.work", Metric::Quality, OPUS),
-            ("planner", "planner", Metric::Quality, SOL),
-            ("review", "reviewer", Metric::Catch, SOL),
-        ] {
-            let rows = stats.outcomes.get(&(role.into(), metric));
-            assert_eq!(rows.is_some(), who == fault);
-            if let Some(rows) = rows {
-                assert_eq!(rows[&arm(model)].global.weight, 1.0);
-                assert_eq!(rows.len(), 1);
-            }
-        }
+        assert_fit_penalty(&stats, "foreman.work", OPUS, fault == "builder");
+        assert_fit_penalty(&stats, "planner", SOL, fault == "planner");
+        assert_review_penalty(&stats, fault == "review");
+    }
+}
+
+fn assert_fit_penalty(stats: &Statistics, role: &str, model: &str, expected: bool) {
+    let fit = stats.fits.get(role);
+    assert_eq!(fit.is_some(), expected);
+    if let Some(fit) = fit {
+        let key = format!("arm:{}", super::fit::arm_key(&arm(model)));
+        assert_eq!(fit.terms["base"].rows, 1.0);
+        assert_eq!(fit.terms[&key].rows, 1.0);
+        assert!(fit.terms[&key].mean < 0.0);
+    }
+}
+
+fn assert_review_penalty(stats: &Statistics, expected: bool) {
+    let rows = stats.outcomes.get(&("reviewer".into(), Metric::Catch));
+    assert_eq!(rows.is_some(), expected);
+    if let Some(rows) = rows {
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[&arm(SOL)].global.weight, 1.0);
+        assert_eq!(rows[&arm(SOL)].global.sum, 0.0);
     }
 }
 
@@ -297,11 +310,13 @@ fn superseded_rounds_and_suites_on_other_candidates_supply_no_outcomes() {
         ],
     );
     let stats = observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]));
-    let quality = &stats.outcomes[&("foreman.work".into(), Metric::Quality)];
-    assert_eq!(quality.len(), 1);
-    assert_eq!(quality[&arm(SOL)].global.sum, 1.0);
-    assert!(!stats.fits["foreman.work"].terms.keys().any(|k| k.contains(OPUS)));
-    for rate in stats.suites[&arm(SOL)] {
+    let terms = &stats.fits["foreman.work"].terms;
+    let earned = terms[&format!("arm:{}", super::fit::arm_key(&arm(SOL)))];
+    assert_eq!(earned.rows, 1.0);
+    assert!(earned.mean > 0.0);
+    assert!(!terms.keys().any(|k| k.contains(OPUS)));
+    let counts = &stats.suites[&arm(SOL)];
+    for rate in [counts.pass, counts.given_clean] {
         assert_eq!((rate.sum, rate.weight), (0.0, 1.0));
     }
 }

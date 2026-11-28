@@ -6,12 +6,8 @@ use mork_types::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn hardness(run: &runs::Run<'_>) -> f64 {
-    run.rows
-        .iter()
-        .find(|e| e.kind == "card.start")
-        .and_then(|e| e.data["axes"].as_object())
-        .and_then(|a| a.values().filter_map(|v| v.as_f64()).reduce(f64::max))
-        .unwrap_or(0.5)
+    let axes = run.rows.iter().find(|e| e.kind == "card.start").and_then(|e| e.data["axes"].as_object());
+    mork_types::routing::hardness(axes.into_iter().flat_map(|axes| axes.values()).filter_map(|v| v.as_number()))
 }
 
 pub(super) fn scale(a: &Arm) -> f64 {
@@ -57,9 +53,9 @@ pub(super) fn suite(obs: &mut Observer, run: &runs::Run<'_>, a: &Arm, ask: &Even
         return;
     };
     let counts = obs.stats.suites.entry(a.clone()).or_default();
-    counts[0].add(w * f64::from(result), w);
+    counts.pass.add(w * f64::from(result), w);
     if clean {
-        counts[1].add(w * f64::from(result), w);
+        counts.given_clean.add(w * f64::from(result), w);
     }
 }
 

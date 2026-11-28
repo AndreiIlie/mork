@@ -43,7 +43,6 @@ impl Observer {
         if w <= 0.0 {
             return;
         }
-        self.add(role, Metric::Quality, a, None, y * w, w);
         self.samples.entry(role.into()).or_default().push(super::fit::Row::new(a, ctx.0, ctx.1, judges, y, w));
     }
 
@@ -95,9 +94,7 @@ pub fn aggregate(now: i64, cards: &BTreeMap<String, History>) -> Statistics {
         seats::costs(&mut obs, run, project, builder.as_ref());
         outcomes::penalties(&mut obs, (id, project), run, reviews, &fixes);
         outcomes::spend(&mut obs, reviews);
-        if let (Some(v), Some(ask), Some(b)) = (verdict, judged, builder.as_ref()) {
-            verified(&mut obs, project, run, reviews, (v, ask, b));
-        }
+        verified(&mut obs, project, run, reviews, verdict, judged.zip(builder.as_ref()));
     });
     let mut rounds = Vec::new();
     for card in cards.values() {
@@ -129,22 +126,24 @@ fn verified(
     project: &str,
     run: &runs::Run<'_>,
     reviews: &[&Event],
-    (v, ask, builder): (&Event, &Event, &Arm),
+    verdict: Option<&Event>,
+    submission: Option<(&Event, &Arm)>,
 ) {
     let Some((event, first_pass)) = runs::verified(run, reviews) else { return };
     let weight = decay(obs.now, event.time);
-    if v.seq >= event.seq {
-        return;
-    }
-    let clean = first_pass || v.data["passed"] == true;
+    let verdict = verdict.filter(|v| v.seq < event.seq);
+    let clean = first_pass || verdict.is_some_and(|v| v.data["passed"] == true);
     let first = f64::from(clean);
     let ctx = (project, outcomes::hardness(run));
-    let judges = outcomes::reports(reviews, ask.round(), v.seq, false).into_values().collect::<Vec<_>>();
-    obs.learn("foreman.work", builder, ctx, &judges, first, weight);
-    outcomes::suite(obs, run, builder, ask, clean, weight);
     let rows = &run.rows[..run.rows.partition_point(|e| e.seq < event.seq)];
-    let Some(planner) = approved(rows) else { return };
-    obs.pair("foreman.work", builder, Some(&planner.model), weight * first, weight);
+    let planner = approved(rows);
+    if let (Some(v), Some((ask, builder))) = (verdict, submission) {
+        let judges = outcomes::reports(reviews, ask.round(), v.seq, false).into_values().collect::<Vec<_>>();
+        obs.learn("foreman.work", builder, ctx, &judges, first, weight);
+        outcomes::suite(obs, run, builder, ask, clean, weight);
+        obs.pair("foreman.work", builder, planner.as_ref().map(|p| p.model.as_str()), weight * first, weight);
+    }
+    let Some(planner) = planner else { return };
     let objections = rows.iter().filter(|e| e.kind == "challenge.answered" && e.data["objections"] == true).count();
     let stayed = !rows.iter().any(|e| e.kind == "card.rebriefed");
     let score = PLANNER[0] / (1.0 + objections as f64) + PLANNER[1] * f64::from(stayed) + PLANNER[2] * first;

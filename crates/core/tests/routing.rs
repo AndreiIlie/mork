@@ -7,6 +7,7 @@ use common::{Sim, reply};
 use mork_core::agents::models;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::config::{Cli, Effort, OPUS, SOL};
+use mork_types::review::DiffSize;
 use mork_types::usage::Limit;
 use serde_json::{Value, json};
 
@@ -178,7 +179,7 @@ fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
 fn price_exploration_and_partner_history_change_the_winning_model() {
     use mork_core::routing::choose::{Inputs, Request};
     use mork_types::config::{PickModel, SeatPhase};
-    use mork_types::routing::{Arm, Metric, Statistics};
+    use mork_types::routing::Statistics;
     let mut sim = configured("foreman", "auto", true);
     let limit = sim.state.limits.values_mut().next().unwrap();
     limit.percent = Some(0);
@@ -205,11 +206,12 @@ fn price_exploration_and_partner_history_change_the_winning_model() {
         let inputs = Inputs::new(&sim.state, mork_core::decide::Ctx { routing: Some(stats), ..sim.ctx() });
         inputs.choose(req, &seat, &candidates, false)
     };
-    let arm = |model: &str| Arm { cli: Cli::Codex, model: model.into(), effort: Effort::High };
-    let quality = ("foreman.work".to_owned(), Metric::Quality);
     let partnered = partner_history([SOL, expensive], 0);
     let with_solo = partner_history([SOL, expensive], 8);
-    assert_eq!(with_solo.outcomes[&quality][&arm(SOL)].global.sum, 9.0);
+    let key = format!("arm:codex:{SOL}:high");
+    let sol = with_solo.fits["foreman.work"].terms[&key];
+    assert_eq!(sol.rows, 10.0);
+    assert!(sol.mean > partnered.fits["foreman.work"].terms[&key].mean);
     assert_eq!(with_solo.partners.len(), 4);
     assert_eq!(partnered.partners, with_solo.partners);
     let with_opus = Request { partner: Some(OPUS), ..req };
@@ -224,7 +226,7 @@ fn price_exploration_and_partner_history_change_the_winning_model() {
     for run in 1..100 {
         let ordinary = choose(&partnered, &Request { run, ..req });
         let paired = choose(&partnered, &Request { run, ..with_opus });
-        assert!(ordinary.candidates.iter().all(|c| c.offer.open && c.offer.spare == 100));
+        assert!(ordinary.candidates.iter().all(|c| c.offer.quote.open && c.offer.quote.spare == 100));
         explored.insert(ordinary.best().unwrap().offer.model.clone());
         if ordinary.best().unwrap().offer.model == SOL
             && paired.best().unwrap().offer.model == expensive
@@ -377,7 +379,7 @@ fn recommend(
     stats: &mork_types::routing::Statistics,
     role: &str,
     h: f64,
-    size: Option<[u64; 2]>,
+    size: Option<DiffSize>,
     run: u32,
     arms: &[Arm],
 ) -> mork_core::routing::choose::Recommendation {
@@ -453,6 +455,43 @@ fn clean_review_failures_and_suite_failures_on_the_same_candidate_count_once() {
 }
 
 #[test]
+fn a_builder_with_a_lower_suite_rate_stays_gated_as_hardness_rises() {
+    let s = configured("foreman", "auto", true);
+    let arms = [codex(SOL, Effort::High), codex(SOL, Effort::Xhigh)];
+    let mut rows = Histories::new();
+    for (builder, passes) in arms.iter().zip([97, 85]) {
+        for i in 0..232 {
+            // Opposite project pass rates keep the pooled baseline neutral while both builders do well on web.
+            let web_clean = i % 116 < 100;
+            for (project, clean, suite) in [("web", web_clean, Some(i % 116 < passes)), ("ex", !web_clean, None)] {
+                observed(
+                    &mut rows,
+                    Observation { project, builder, judge: &arms[0], h: 0.5, clean, suite, review_cost: 0 },
+                );
+            }
+        }
+    }
+    let stats = mork_core::routing::observe::aggregate(0, &rows);
+    let route = |h| recommend(&s, &stats, "foreman.work", h, None, 1, &arms);
+    let neutral = route(0.5);
+    assert!((neutral.candidates[0].suite - 0.97).abs() < 0.003);
+    assert!((neutral.candidates[1].suite - 0.85).abs() < 0.003);
+    assert!(route(0.0).candidates[1].eligible);
+    assert!(
+        !neutral.candidates[1].eligible,
+        "neutral lower bounds {:?} and {:?}",
+        neutral.candidates[0].lower, neutral.candidates[1].lower
+    );
+    let mut gated = false;
+    for h in 0..=100 {
+        let r = route(f64::from(h) / 100.0);
+        assert!(r.candidates[0].eligible);
+        assert!(!gated || !r.candidates[1].eligible, "builder re-entered at hardness {h}%");
+        gated = !r.candidates[1].eligible;
+    }
+}
+
+#[test]
 fn the_fit_separates_judges_projects_and_effort_and_keeps_hardness_decreasing() {
     let a = codex(SOL, Effort::High);
     let b = codex(SOL, Effort::Low);
@@ -520,7 +559,7 @@ fn hardness_narrows_exploration_and_prices_rework_on_the_reviewers_pool() {
     let route = |h, run| recommend(&s, &stats, "foreman.work", h, None, run, &arms);
     let easy = route(0.1, 1);
     assert!(easy.rework > easy.usual, "rework at the unread payer's price exceeds usual builder cost");
-    assert_eq!(easy.candidates[0].offer.price, 0.02);
+    assert_eq!(easy.candidates[0].offer.quote.price, 0.02);
     let expected = stats.rework[&(Cli::Claude, payer.model.clone())] * 0.10;
     assert!((easy.rework - expected).abs() < 1e-10);
     assert!(easy.candidates[0].lower > easy.candidates[2].lower);
@@ -601,7 +640,7 @@ fn five_hour_prices_include_the_reset_horizon_and_survive_the_ceiling() {
     set(&mut s, "fable", 95, 60_000);
     let quote = |s: &Sim| {
         let r = recommend(s, &stats, "foreman.work", 0.5, None, 1, &[payer.clone(), a.clone()]);
-        assert!((r.rework / amount - r.candidates[0].offer.price).abs() < 1e-10);
+        assert!((r.rework / amount - r.candidates[0].offer.quote.price).abs() < 1e-10);
         r.candidates[0].offer.quote
     };
     assert_eq!(quote(&s).short, 0.0);
@@ -620,6 +659,18 @@ fn five_hour_prices_include_the_reset_horizon_and_survive_the_ceiling() {
     let closed = quote(&s);
     assert!(!closed.open);
     assert!(closed.price >= edge.price);
+    assert_closed_candidate_keeps_winner(&s, &stats, Arm { effort: Effort::Max, ..payer });
+}
+
+fn assert_closed_candidate_keeps_winner(s: &Sim, stats: &mork_types::routing::Statistics, closed: Arm) {
+    let arms = [codex(SOL, Effort::Low), codex("gpt-6.2-astra", Effort::Low), closed];
+    let route = |list: &[Arm]| recommend(s, stats, "planner", 0.5, None, 1, list);
+    let open = route(&arms[..2]);
+    let all = route(&arms);
+    assert!(all.candidates[2].lower > all.candidates[1].lower);
+    assert!(!all.candidates[2].eligible);
+    assert!(all.candidates[1].eligible);
+    assert_eq!(open.best().unwrap().arm(), all.best().unwrap().arm());
 }
 
 #[test]
@@ -645,10 +696,12 @@ fn reviewer_stake_responds_to_hardness_and_both_measured_dimensions() {
     let s = configured("reviewer", "auto", true);
     let stats = mork_core::routing::observe::aggregate(0, &Histories::new());
     let a = [codex(SOL, Effort::High)];
-    let score = |h, size| recommend(&s, &stats, "reviewer", h, Some(size), 1, &a).best().unwrap().score;
-    assert!(score(0.8, [100, 10]) > score(0.2, [100, 10]));
-    assert!(score(0.5, [1000, 2]) > score(0.5, [10, 2]));
-    assert!(score(0.5, [10, 20]) > score(0.5, [10, 2]));
+    let score = |h, lines, files| {
+        recommend(&s, &stats, "reviewer", h, Some(DiffSize { lines, files }), 1, &a).best().unwrap().score
+    };
+    assert!(score(0.8, 100, 10) > score(0.2, 100, 10));
+    assert!(score(0.5, 1000, 2) > score(0.5, 10, 2));
+    assert!(score(0.5, 10, 20) > score(0.5, 10, 2));
 }
 
 #[test]

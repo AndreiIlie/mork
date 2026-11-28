@@ -169,7 +169,7 @@ pub struct CheckRun {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
     #[serde(default)]
-    pub diff_size: Option<[u64; 2]>,
+    pub diff_size: Option<crate::review::DiffSize>,
     pub conflicts: Vec<String>,
     /// The conflict is the head's merge into the commit pushed last, not the base tip's (fac-155).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

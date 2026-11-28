@@ -11,11 +11,17 @@ use crate::ids::{ActionId, CardId, Sha};
 /// (`100644 <blob>`), a deleted file's zeros. A rename is a deletion and an addition.
 pub type Contents = BTreeMap<String, String>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffSize {
+    pub lines: u64,
+    pub files: u64,
+}
+
 /// A review card's review: of a Mork card's branch in the train, or of a PR or a branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Review {
     #[serde(default)]
-    pub entry_size: Option<[u64; 2]>,
+    pub entry_size: Option<DiffSize>,
     /// The Mork card whose branch it reviews in the train; none for a PR or a branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<CardId>,
@@ -148,7 +154,7 @@ pub struct Finished {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Round {
     #[serde(default)]
-    pub size: Option<[u64; 2]>,
+    pub size: Option<DiffSize>,
     pub n: u32,
     /// The PR source head this round reads, before integrating its destination.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -235,7 +241,7 @@ impl Round {
 
 impl Review {
     /// The first requested diff of this run, excluding rounds carried from an earlier run.
-    pub fn first_size(&self, first_seq: u64) -> Option<[u64; 2]> {
+    pub fn first_size(&self, first_seq: u64) -> Option<DiffSize> {
         self.rounds.iter().find(|r| r.asked.is_some_and(|seq| seq >= first_seq))?.size
     }
 
