@@ -11,7 +11,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Each other topic has its own reviewer.
    The round's commit and base are in the request; your clone stands at the commit.
 2. **Your first topic review reads the whole change against the base,** in whatever round you join: `git diff <base> <commit>`, then the code around it as far as its impact reaches for your topic: callers, contracts, the state it touches.
-   If you join in a later round, also read the preceding-round comparison your foreman gives you (`git diff refs/rounds/<n>-on-base <commit>` when the round provides it, or `git diff refs/rounds/<n> <commit>` otherwise) and any base comparison your foreman gives you.
+   If you join in a later round, also read the preceding-round comparison (step 8) and any base comparison your foreman gives you.
    Trace the merged base's effects into affected callers and dependents, including unlisted files.
    On a pushed PR too, your first pass reads the whole PR against its destination; the source-head endpoints are for your later passes (step 8).
    When asked to reconsider your verdict, re-examine only the disputed points on that candidate, then report your revised topic verdict as in step 9.

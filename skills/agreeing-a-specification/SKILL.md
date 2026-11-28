@@ -135,15 +135,7 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    Leave the stage and approval as they stand.
    When the card's foreman or the operator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks you to agree it again: go through these steps from the approved plan, the decisions on the card and what its build and review found, and recap the new plan whole.
    A `blocked` ask and every engine ask stay the operator's and are never auto-given; the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
-8. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill says.
-   At the card's start the foreman's baseline seat reproduces the pages the card changes as they stand today, keeping a mock from the card's earlier run; a planner's turns wait until the foreman's `built` ends that step, and a no-planner foreman ends that step itself before starting the specification conversation.
-   Inspect the baseline and draft the design specified by the card.
-   Raise any unresolved design tradeoff or proposed departure before editing, under the card's delegation level.
-   Leave the mock untouched while a recap is under challenge or waits for approval, until the foreman objects or the operator's comment withdraws it.
-   A recap is the plan and the mock together: one from a turn launched before the baseline ended is not offered, and its approve ask shows the sketch, then the mock's link.
-   Only the operator approves it, at every delegation level, its ask never given to an orchestrator.
-   His approve ends the mock and asks the foreman for the build; after it make no mock but on his reopen.
-   His `mock` may reopen it in the same run until the final landing starts; on a no-planner card the foreman changes and offers the reopened mock in the card's room, leaving tracked repository files untouched until its new approve asks the foreman to continue, naming the decisions recorded since.
+8. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the baseline step first, any design tradeoff or departure raised before the first edit, the mock left untouched while a recap is under challenge or waits for approval, and plan and mock approved together by the operator alone.
 
 ## Scope: the idea, and what was settled
 

@@ -17,7 +17,6 @@ Before settling implementation details, pitch the strongest genuine alternative.
 If the card's approach clearly wins, proceed with it.
 On a delegated or self-sustained card, plan the card as written and challenge it only for a real flaw or a clearly simpler approach.
 Settle any departure through a specification ask before it enters the recap or build.
-The engine gives each delegated or self-sustained ask to the project's orchestrator.
 At the delegated level name any departure or reversal in the ask.
 Mark design questions with `design`.
 Open the card with where it lands (its page's address and a screenshot, or its screen's words).
@@ -48,15 +47,9 @@ Its approve opens no mock: the foreman continues the build from it.
 
 ## The mock
 
-On a visual card the mock is part of the specification, made at brief in the clone's `.git/mork-mock/` as the `visual-mocks` skill says.
-At the card's start the foreman's baseline seat reproduces the pages it changes as they stand today there, an earlier run's mock kept, and your turns wait until the foreman ends that baseline step.
-A recap is the plan and the mock together, offered only from a turn launched after the baseline ended; its approve ask shows the sketch, then the mock's link, and only the operator approves it, at every delegation level.
-When nothing serves the mock, the request says so: raise it in your flagged hand message.
-His approve ends the mock and asks the foreman for the build.
-After it make no mock unless he reopens it: his `mock` may reopen an approved mock in the same run until the card's final landing starts.
-Mock at once then, even while build turns run, and make each change he asks for in the spec room, recording it as a decision.
-Offer the ready mock with its link in your hand's message, asking nothing, by ending a clear `brief-ready`: that opens its approve ask in the spec room, the operator's alone.
-His new approve asks the foreman to continue the build, naming the decisions you recorded since.
+On a visual card the mock is part of the specification, yours to make at brief in the clone's `.git/mork-mock/` once the foreman's baseline step ends, and again on the operator's reopen, as the `visual-mocks` skill's "Visual mode" says.
+A recap is the plan and the mock together, and only the operator approves it, at every delegation level.
+After his approve make no mock unless he reopens it.
 
 ## Your wall
 
