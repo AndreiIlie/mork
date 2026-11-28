@@ -111,7 +111,7 @@ impl Engine {
     }
 
     pub(super) fn launch_work(&mut self, purpose: &Purpose, plan: Plan, now: i64) -> bool {
-        let id = mork_core::state::names::job_id(now, &plan.owner, random::salt());
+        let Some(id) = self.work_id(now, &plan.owner) else { return false };
         let io = self.opts.home.job(id.as_str()).join("io");
         let mut job = match job_of_plan(&self.ctx, purpose, plan, &id, &io, now) {
             Ok(job) => job,
@@ -139,7 +139,7 @@ impl Engine {
 
     pub(super) fn work_ends_at_once(&mut self, purpose: &Purpose, end: JobEnd, now: i64) {
         let owner = owner_of(purpose);
-        let id = mork_core::state::names::job_id(now, &owner, random::salt());
+        let Some(id) = self.work_id(now, &owner) else { return };
         let io = self.opts.home.job(id.as_str()).join("io");
         let places = self.ctx.unwalled_places(&io, Vec::new(), Vec::new(), None, &[]);
         let spec = self.ctx.spec(
@@ -157,6 +157,11 @@ impl Engine {
         job.purpose = Some(purpose.clone());
         self.apply(&Event::JobRecorded { job: Box::new(job) });
         self.apply(&Event::JobEnded { id, end });
+    }
+
+    // Without an ID the work stays owed, so recovery can start it once entropy is available.
+    fn work_id(&self, now: i64, owner: &AgentKey) -> Option<JobId> {
+        random::job_id(now, owner).inspect_err(|e| self.log(&format!("{owner}: no job id: {e}"))).ok()
     }
 
     pub(super) fn plan_work(&self, purpose: &Purpose) -> Result<Plan, String> {

@@ -58,7 +58,8 @@ impl Worktree {
         let m = mirror::ensure(&self.home, project)?;
         let dir = self.home.mirrors().join(format!("{project}.bundles"));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let out = dir.join(format!("{name}-{}.bundle", random::salt()));
+        let salt = random::salt().map_err(|e| e.to_string())?;
+        let out = dir.join(format!("{name}-{salt}.bundle"));
         exports.push(out.clone());
         let r = mirror::bundle_out(&self.home, &m, name, commit, &out)?;
         Ok((out.display().to_string(), r))

@@ -32,7 +32,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let home = Home::new(std::env::temp_dir().join(format!("mork-replay-{}", crate::random::uuid())));
+        let home = Home::new(std::env::temp_dir().join(format!("mork-replay-{}", crate::random::uuid().unwrap())));
         fs::create_dir(home.root()).unwrap();
         let who = Who { key: AGENT.into(), seat: "echo".into(), role: Role::Echo, place: "main".into() };
         let spec = JobSpec {

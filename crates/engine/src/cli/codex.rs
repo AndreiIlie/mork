@@ -292,7 +292,9 @@ pub fn project_mcp_servers(cwd: &std::path::Path, user_codex_homes: &[&std::path
         if user_codex_homes.contains(&codex.as_path()) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(codex.join("config.toml")) else { continue };
+        let Ok(text) = crate::files::read_to_string_beneath(dir, std::path::Path::new(".codex/config.toml")) else {
+            continue;
+        };
         let Ok(v) = text.parse::<toml::Table>() else { continue };
         if let Some(servers) = v.get("mcp_servers").and_then(toml::Value::as_table) {
             names.extend(servers.keys().cloned());

@@ -1,7 +1,7 @@
 //! Files written whole (1.3.1): to a temporary name in the same folder, flushed, renamed.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -88,6 +88,30 @@ fn name_matches(pattern: &[u8], name: &[u8]) -> bool {
         p += 1;
     }
     p == pattern.len()
+}
+
+pub(crate) fn require_regular(file: fs::File) -> io::Result<fs::File> {
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
+    }
+    Ok(file)
+}
+
+/// Opens a regular file beneath `root` without following links in its relative path.
+pub(crate) fn regular_file_beneath(root: &Path, rel: &Path) -> io::Result<fs::File> {
+    require_regular(mork_sys::open_beneath(root, rel)?)
+}
+
+pub(crate) fn read_to_string_beneath(root: &Path, rel: &Path) -> io::Result<String> {
+    let mut text = String::new();
+    regular_file_beneath(root, rel)?.read_to_string(&mut text)?;
+    Ok(text)
+}
+
+pub(crate) fn read_regular(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    require_regular(fs::File::open(path)?)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {

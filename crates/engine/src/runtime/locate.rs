@@ -1,6 +1,7 @@
-//! Findings located in a clone (4.8.2): the file is there, reached without leaving the clone (a symlink out is
-//! refused), is a regular file, and the line exists (an empty file has line 1); `./a/../b.ts` is read as `b.ts`.
+//! A finding's line is counted through a regular file opened beneath its clone (4.8.2), so a link cannot
+//! redirect the read. An empty file has line 1, and `./a/../b.ts` is read as `b.ts`.
 
+use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
@@ -27,20 +28,24 @@ fn normal(file: &str) -> Result<PathBuf, String> {
 /// Locates one finding: its path as read, or why not.
 pub fn locate(clone: &Path, file: &str, line: i64) -> Result<String, String> {
     let rel = normal(file)?;
-    let root = clone.canonicalize().map_err(|e| format!("the clone: {e}"))?;
-    let full = root.join(&rel);
-    let real = full.canonicalize().map_err(|_| format!("{} isn't in the clone", rel.display()))?;
-    if !real.starts_with(&root) {
-        return Err(format!("{} leads out of the clone", rel.display()));
-    }
-    if real.is_dir() {
+    let file = mork_sys::open_beneath(clone, &rel).map_err(|e| {
+        let why = if mork_sys::not_followed(&e) {
+            "is reached through a link or a non-directory component"
+        } else if e.kind() == std::io::ErrorKind::NotFound {
+            "isn't in the clone"
+        } else {
+            "isn't a file"
+        };
+        format!("{} {why}", rel.display())
+    })?;
+    let meta = file.metadata().map_err(|e| format!("{}: {e}", rel.display()))?;
+    if meta.is_dir() {
         return Err(format!("{} is a folder", rel.display()));
     }
-    // A FIFO or a device would block or never end: only a regular file has lines to count.
-    if !real.is_file() {
+    if !meta.is_file() {
         return Err(format!("{} isn't a file", rel.display()));
     }
-    let lines = lines(&real, line).map_err(|e| format!("{}: {e}", rel.display()))?;
+    let lines = lines(file, line).map_err(|e| format!("{}: {e}", rel.display()))?;
     if line < 1 || line > lines {
         return Err(format!("{}:{line} isn't a line: the file has {lines}", rel.display()));
     }
@@ -48,8 +53,7 @@ pub fn locate(clone: &Path, file: &str, line: i64) -> Result<String, String> {
 }
 
 // The file's line count, or `want` once it is reached: read in fixed chunks, never whole.
-fn lines(path: &Path, want: i64) -> std::io::Result<i64> {
-    let mut file = std::fs::File::open(path)?;
+fn lines(mut file: File, want: i64) -> std::io::Result<i64> {
     let mut chunk = [0u8; 64 * 1024];
     let (mut count, mut open) = (0i64, false);
     loop {
@@ -75,7 +79,7 @@ mod tests {
     use super::locate;
 
     fn clone_with(tag: &str, text: &[u8]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("mork-locate-{tag}-{}", crate::random::uuid()));
+        let dir = std::env::temp_dir().join(format!("mork-locate-{tag}-{}", crate::random::uuid().unwrap()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.txt"), text).unwrap();
         dir
@@ -107,7 +111,7 @@ mod tests {
         let dir = clone_with("kinds", b"one\n");
         std::os::unix::fs::symlink("/dev/null", dir.join("null")).unwrap();
         assert_eq!(locate(&dir, "sub", 1), Err("sub is a folder".into()));
-        assert_eq!(locate(&dir, "null", 1), Err("null leads out of the clone".into()));
+        assert_eq!(locate(&dir, "null", 1), Err("null is reached through a link or a non-directory component".into()));
         let socket = std::os::unix::net::UnixListener::bind(dir.join("sock")).unwrap();
         assert_eq!(locate(&dir, "sock", 1), Err("sock isn't a file".into()));
         drop(socket);

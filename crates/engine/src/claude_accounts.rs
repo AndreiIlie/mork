@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::fs::{self, Permissions};
+use std::fs::Permissions;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -56,26 +56,26 @@ impl Accounts {
             .configured
             .keys()
             .filter_map(|name| {
-                let login = Login::read(saved_path(home, name, "claude")).ok()?;
+                let login = Login::read(home, &saved_path(name, "claude")).ok()?;
                 Some((name.clone(), login.account()?))
             })
             .collect();
-        self.live = Login::read(home.join(".claude.json")).ok().and_then(|login| login.account());
+        self.live = Login::read(home, Path::new(".claude.json")).ok().and_then(|login| login.account());
     }
 }
 
 fn stamps(home: &Path, configured: &BTreeMap<String, String>) -> Vec<Option<(u64, i64, i64)>> {
-    std::iter::once(home.join(".claude.json"))
-        .chain(configured.keys().map(|name| saved_path(home, name, "claude")))
-        .map(|path| {
-            let metadata = fs::metadata(path).ok()?;
+    std::iter::once(PathBuf::from(".claude.json"))
+        .chain(configured.keys().map(|name| saved_path(name, "claude")))
+        .map(|rel| {
+            let metadata = login_files::regular(home, &rel).ok()?.metadata().ok()?;
             Some((metadata.ino(), metadata.ctime(), metadata.ctime_nsec()))
         })
         .collect()
 }
 
-fn saved_path(home: &Path, name: &str, kind: &str) -> PathBuf {
-    home.join(".claude/accounts").join(format!("{name}.{kind}.json"))
+fn saved_path(name: &str, kind: &str) -> PathBuf {
+    Path::new(".claude/accounts").join(format!("{name}.{kind}.json"))
 }
 
 pub(crate) struct Switch {
@@ -94,14 +94,14 @@ impl Switch {
         if !configured.contains_key(name) {
             return Err(format!("no saved Claude account `{name}`"));
         }
-        let home_login = Login::read(home.join(".claude.json"))?;
+        let home_login = Login::read(home, Path::new(".claude.json"))?;
         let mut saved: BTreeMap<&str, Login> = configured
             .keys()
             .map(String::as_str)
             .filter(|saved| *saved != name)
-            .filter_map(|saved| Login::read(saved_path(home, saved, "claude")).ok().map(|login| (saved, login)))
+            .filter_map(|saved| Login::read(home, &saved_path(saved, "claude")).ok().map(|login| (saved, login)))
             .collect();
-        saved.insert(name, Login::read(saved_path(home, name, "claude"))?);
+        saved.insert(name, Login::read(home, &saved_path(name, "claude"))?);
         let current = home_login.account().ok_or("the active Claude login matches no saved account")?;
         let from = saved
             .iter()
@@ -116,12 +116,9 @@ impl Switch {
         if target.account().is_none() {
             return Err(format!("the saved account `{name}` has no Claude login"));
         }
-        let credential = Path::new(login_files::CLAUDE);
-        let active = Destination::new(logins, credential)
-            .map_err(|e| format!("could not read {}: {e}", logins.join(credential).display()))?;
-        let home_credentials = WholeFile::open(active)?;
-        let old_credentials = WholeFile::read(saved_path(home, from, "credentials"))?;
-        let target_credentials = WholeFile::read(saved_path(home, name, "credentials"))?;
+        let home_credentials = WholeFile::read(logins, Path::new(login_files::CLAUDE))?;
+        let old_credentials = WholeFile::read(home, &saved_path(from, "credentials"))?;
+        let target_credentials = WholeFile::read(home, &saved_path(name, "credentials"))?;
         let old_json = old.with_login(&home_login.json)?;
         let home_json = home_login.with_login(&target.json)?;
         let saved_credentials = home_credentials.bytes.clone();
@@ -160,8 +157,8 @@ struct Login {
 }
 
 impl Login {
-    fn read(path: PathBuf) -> Result<Self, String> {
-        let file = WholeFile::read(path)?;
+    fn read(home: &Path, rel: &Path) -> Result<Self, String> {
+        let file = WholeFile::read(home, rel)?;
         let json = serde_json::from_slice::<Value>(&file.bytes)
             .ok()
             .filter(Value::is_object)
@@ -202,19 +199,15 @@ struct WholeFile {
 }
 
 impl WholeFile {
-    fn read(path: PathBuf) -> Result<Self, String> {
-        Self::open(Destination::in_login_home(path))
-    }
-
-    fn open(destination: Destination) -> Result<Self, String> {
+    fn read(root: &Path, rel: &Path) -> Result<Self, String> {
         let read = || -> std::io::Result<_> {
+            let destination = Destination::new(root, rel)?;
             let mut file = destination.open()?;
             let permissions = file.metadata()?.permissions();
             let mut bytes = Vec::new();
             file.read_to_end(&mut bytes)?;
-            Ok((bytes, permissions))
+            Ok(Self { destination, bytes, permissions })
         };
-        let (bytes, permissions) = read().map_err(|e| format!("could not read {}: {e}", destination.path.display()))?;
-        Ok(Self { destination, bytes, permissions })
+        read().map_err(|e| format!("could not read {}: {e}", root.join(rel).display()))
     }
 }

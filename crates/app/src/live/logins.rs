@@ -1,6 +1,7 @@
 // A scratch renewal spends the real refresh token, so a changed credential must be returned.
 
 use std::io;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use mork_engine::{files::sha256_hex, login_files, paths::Home};
@@ -36,7 +37,7 @@ impl Logins {
                 Err(e) => return Err(format!("{rel}: {e}")),
             };
             if let Some(parent) = scratch.join(path).parent() {
-                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(|e| e.to_string())?;
             }
             login_files::Destination::new(&scratch, path).and_then(|d| d.replace(&bytes)).map_err(|e| e.to_string())?;
             copied.push(Copy { real, scratch, rel, hash: sha256_hex(&bytes) });

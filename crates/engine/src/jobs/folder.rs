@@ -17,7 +17,7 @@ impl ShortTemp {
     pub fn new(target: &Path) -> io::Result<Self> {
         let target = fs::canonicalize(target)?;
         for _ in 0..16 {
-            let path = PathBuf::from("/tmp").join(format!("mork-{}", crate::random::uuid()));
+            let path = PathBuf::from("/tmp").join(format!("mork-{}", crate::random::uuid()?));
             match std::os::unix::fs::symlink(&target, &path) {
                 Ok(()) => return Ok(Self { path }),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}

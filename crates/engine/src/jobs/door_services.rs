@@ -248,9 +248,9 @@ fn sql(
     (max, record): (usize, Option<&Path>),
     deadline: Instant,
 ) -> Result<Ran, String> {
-    let options = s.secret("my.cnf", &door_mysql::options(&pair.name, &pair.secret, at))?;
     // A boundary of this call's own: no query's output can hold it.
-    let end = crate::random::uuid();
+    let end = crate::random::uuid().map_err(|e| e.to_string())?;
+    let options = s.secret("my.cnf", &door_mysql::options(&pair.name, &pair.secret, at))?;
     let (argv, stdin) = door_mysql::command(&options, database, query, &end, bounds);
     let env = env();
     let stopped = std::cell::Cell::new(None);

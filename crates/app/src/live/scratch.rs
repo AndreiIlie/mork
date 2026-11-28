@@ -1,6 +1,7 @@
 // Everything lives under the temporary folder, so the check never touches the operator's own mork (1.11).
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -42,7 +43,11 @@ impl Scratch {
         for d in
             ["home/agent-home", "repo", "board/backlog/tasks", "board/backlog/completed", "board/backlog/archive/tasks"]
         {
-            std::fs::create_dir_all(s.root.join(d)).map_err(|e| format!("{d}: {e}"))?;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(s.root.join(d))
+                .map_err(|e| format!("{d}: {e}"))?;
         }
         std::fs::write(
             s.root.join("board/backlog/config.yml"),
@@ -304,8 +309,9 @@ fn card(id: &str, title: &str, work: &str) -> String {
 // (fac-131).
 pub(crate) fn root_in(base: &Path) -> Result<PathBuf, String> {
     loop {
-        let root = base.join(format!("live-{}", &mork_engine::random::uuid()[..6]));
-        match std::fs::create_dir(&root) {
+        let id = mork_engine::random::uuid().map_err(|e| e.to_string())?;
+        let root = base.join(format!("live-{}", &id[..6]));
+        match std::fs::DirBuilder::new().mode(0o700).create(&root) {
             Ok(()) => return Ok(root),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(format!("{}: {e}", root.display())),

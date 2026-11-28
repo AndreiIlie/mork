@@ -205,7 +205,7 @@ mod tests {
     // why: a fixture that cannot be created or read fails the test.
     #[allow(clippy::unwrap_used)]
     fn unreadable_ended_card_prevents_clone_advice() {
-        let home = Home::new(std::env::temp_dir().join(format!("mork-doctor-{}", crate::random::uuid())));
+        let home = Home::new(std::env::temp_dir().join(format!("mork-doctor-{}", crate::random::uuid().unwrap())));
         std::fs::create_dir_all(home.clones().join("ex-1")).unwrap();
         Store::open(&home.state_db(), "test").unwrap();
         let row = r#"INSERT INTO entities VALUES ('card', 'ex-1', '{"stage":"done"}')"#;

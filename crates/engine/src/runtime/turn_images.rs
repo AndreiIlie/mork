@@ -2,10 +2,10 @@
 // another's there, and read where an agent or the operator left them, through no link an agent planted.
 
 use std::collections::BTreeMap;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Component, Path};
 
-use crate::paths::Home;
+use crate::{files, jobs::published, paths::Home};
 
 /// The copies job `job` makes of `images` in `io`, by their names there, and their paths.
 pub(super) fn images_of(images: &[String], job: &str, io: &Path) -> (BTreeMap<String, String>, Vec<String>) {
@@ -20,26 +20,20 @@ pub(super) fn images_of(images: &[String], job: &str, io: &Path) -> (BTreeMap<St
     (copies, shown)
 }
 
-/// An image's bytes. One under the home's job or seat folders is opened beneath a job's `io/` or `published/`, or a
-/// seat's `io/`, through no symlink, and must be a regular file (M2.1); the operator's may be anywhere.
+/// Reads a seat image beneath its confined folder and checks its size again on delivery or retry.
 pub(super) fn read_image(home: &Home, src: &str) -> io::Result<Vec<u8>> {
     let refused = |why: &str| io::Error::new(io::ErrorKind::InvalidInput, why.to_owned());
     let path = Path::new(src);
-    let mut file = if let Ok(rel) = path.strip_prefix(home.jobs()) {
+    let file = if let Ok(rel) = path.strip_prefix(home.jobs()) {
         let (job, folder, rel) = in_job(rel).ok_or_else(|| refused("not in a job's io/ nor its published copies"))?;
         mork_sys::open_beneath(&home.job(job).join(folder), rel)?
     } else if let Ok(rel) = path.strip_prefix(home.seat_ios()) {
         let (seat, rel) = named(rel).ok_or_else(|| refused("not in a seat's io/"))?;
         mork_sys::open_beneath(&home.seat_io(seat), rel)?
     } else {
-        std::fs::File::open(path)?
+        return files::read_regular(path);
     };
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("not a regular file"));
-    }
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    Ok(bytes)
+    published::read_bounded(file, published::MAX_TOTAL_BYTES)
 }
 
 // Its first component, a plain name, and what lies below it, never nothing.
@@ -53,6 +47,6 @@ fn named(p: &Path) -> Option<(&str, &Path)> {
 fn in_job(p: &Path) -> Option<(&str, &'static str, &Path)> {
     let (job, below) = named(p)?;
     let (folder, rel) = named(below)?;
-    let folder = ["io", crate::jobs::published::FOLDER].into_iter().find(|f| folder == *f)?;
+    let folder = ["io", published::FOLDER].into_iter().find(|f| folder == *f)?;
     Some((job, folder, rel))
 }

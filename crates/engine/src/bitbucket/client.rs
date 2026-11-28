@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
+use ureq::http::{Uri, uri::Scheme};
 
 /// One repository's API.
 #[derive(Debug, Clone)]
@@ -41,6 +42,7 @@ pub enum BitbucketError {
     Unreachable(Box<ureq::Error>),
     /// A status outside 2xx, with Bitbucket's body.
     Answered(Answer),
+    InvalidApiLink,
 }
 
 impl std::fmt::Display for BitbucketError {
@@ -48,17 +50,21 @@ impl std::fmt::Display for BitbucketError {
         match self {
             Self::Unreachable(e) => write!(f, "Bitbucket couldn't be reached: {e}"),
             Self::Answered(a) => write!(f, "Bitbucket answered {}: {}", a.status, a.words()),
+            Self::InvalidApiLink => {
+                write!(f, "Bitbucket returned a link outside its HTTPS API origin or an invalid URL")
+            }
         }
     }
 }
 
 impl std::error::Error for BitbucketError {}
 
-const API: &str = "https://api.bitbucket.org/2.0";
+const API_ORIGIN: &str = "https://api.bitbucket.org";
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(60)))
         .build()
         .into()
@@ -73,15 +79,37 @@ fn answer(r: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<An
     Ok(Answer { status, body, location })
 }
 
+fn api_link(link: &str) -> Result<Uri, BitbucketError> {
+    let uri: Uri = if link.starts_with('/') && !link.starts_with("//") {
+        format!("{API_ORIGIN}{link}").parse()
+    } else {
+        link.parse()
+    }
+    .map_err(|_| BitbucketError::InvalidApiLink)?;
+    let allowed = uri.scheme() == Some(&Scheme::HTTPS)
+        && uri.authority().is_some_and(|authority| {
+            let host = authority.host();
+            host.eq_ignore_ascii_case("api.bitbucket.org")
+                && !authority.as_str().contains('@')
+                && (authority.as_str().len() == host.len() || authority.port_u16() == Some(443))
+        });
+    if allowed { Ok(uri) } else { Err(BitbucketError::InvalidApiLink) }
+}
+
 impl Repo {
     fn url(&self, path: &str) -> String {
-        format!("{API}/repositories/{}/{}{path}", self.workspace, self.slug)
+        format!("{API_ORIGIN}/2.0/repositories/{}/{}{path}", self.workspace, self.slug)
     }
 
-    /// A GET of a path under the repository, or of a whole URL (a `next` link, a task).
-    pub fn get(&self, path_or_url: &str) -> Result<Answer, BitbucketError> {
-        let url = if path_or_url.starts_with("http") { path_or_url.to_owned() } else { self.url(path_or_url) };
-        answer(agent().get(&url).header("Authorization", &self.header).call())
+    /// A GET of a path under the repository.
+    pub fn get(&self, path: &str) -> Result<Answer, BitbucketError> {
+        answer(agent().get(&self.url(path)).header("Authorization", &self.header).call())
+    }
+
+    /// Follows an API response link only after checking where the token would go.
+    pub fn get_link(&self, link: &str) -> Result<Answer, BitbucketError> {
+        let uri = api_link(link)?;
+        answer(agent().get(uri).header("Authorization", &self.header).call())
     }
 
     pub fn post(&self, path: &str, body: &Value) -> Result<Answer, BitbucketError> {
@@ -106,23 +134,43 @@ impl Repo {
 
     /// `GET /user`: the account the token acts as (F-B12).
     pub fn user(&self) -> Result<Answer, BitbucketError> {
-        answer(agent().get(&format!("{API}/user")).header("Authorization", &self.header).call())
+        answer(agent().get(&format!("{API_ORIGIN}/2.0/user")).header("Authorization", &self.header).call())
     }
 
     /// Every page of a list, following `next` (at most 20 pages).
     pub fn all(&self, first: &str) -> Result<Vec<Value>, BitbucketError> {
         let mut out = Vec::new();
-        let mut next = Some(first.to_owned());
-        let mut pages = 0;
-        while let Some(url) = next.take() {
-            let a = self.get(&url)?;
-            if !a.ok() {
-                return Err(BitbucketError::Answered(a));
+        let mut page = self.get(first)?;
+        for n in 1..=20 {
+            if !page.ok() {
+                return Err(BitbucketError::Answered(page));
             }
-            out.extend(a.body.get("values").and_then(Value::as_array).cloned().unwrap_or_default());
-            pages += 1;
-            next = a.body.get("next").and_then(Value::as_str).map(str::to_owned).filter(|_| pages < 20);
+            out.extend(page.body.get("values").and_then(Value::as_array).cloned().unwrap_or_default());
+            let Some(next) = page.body.get("next").and_then(Value::as_str).filter(|_| n < 20) else { break };
+            page = self.get_link(next)?;
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn response_links_stay_on_the_https_api_origin() {
+        for link in ["https://api.bitbucket.org/2.0/user", "https://API.BITBUCKET.ORG:443/2.0/user", "/2.0/user"] {
+            assert!(api_link(link).is_ok(), "{link}");
+        }
+        for link in [
+            "http://api.bitbucket.org/2.0/user",
+            "https://api.bitbucket.org:444/2.0/user",
+            "https://example.invalid/2.0/user",
+            "https://someone@api.bitbucket.org/2.0/user",
+            "//example.invalid/2.0/user",
+            "https://api.bitbucket.org:/2.0/user",
+        ] {
+            assert!(matches!(api_link(link), Err(BitbucketError::InvalidApiLink)), "{link}");
+        }
     }
 }

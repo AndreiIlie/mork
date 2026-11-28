@@ -95,7 +95,7 @@ fn seat_reset_handles_common_and_work_overrides() {
 
 #[test]
 fn file_changes_keep_links_permissions_and_refuse_stale_or_invalid_updates() {
-    let dir = std::env::temp_dir().join(crate::random::uuid());
+    let dir = std::env::temp_dir().join(crate::random::uuid().unwrap());
     fs::create_dir(&dir).unwrap();
     let file = dir.join("real");
     let path = dir.join("mork.toml");
@@ -136,7 +136,7 @@ fn view_and_refusal_withhold_configured_secrets() {
         assert!(!out.contains(private));
     }
     let bad = change("project", "checks.command", json!({"text":"check"}), json!({"text":"other"}));
-    let dir = std::env::temp_dir().join(crate::random::uuid());
+    let dir = std::env::temp_dir().join(crate::random::uuid().unwrap());
     fs::create_dir(&dir).unwrap();
     let path = dir.join("mork.toml");
     fs::write(&path, &text).unwrap();

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mork_core::decide::{Event, JobEnd, SessionSeen};
+use mork_core::state::Change;
 use mork_types::config::Cli;
 use mork_types::job::{JobKind, WallMode};
 use mork_types::seen::{StepList, TurnView};
@@ -264,10 +265,25 @@ impl Engine {
                 self.cli_words(&dir)
             });
         // The reply's images become copies read beneath this job's `$MORK_IO`, before anything reads them (fac-278).
-        if let JobEnd::Finished { reply: Ok(reply), .. } = &mut end {
-            published::publish(&self.opts.home.jobs(), id.as_str(), &dir.mork_io(&job.spec), reply);
+        let copies = if let JobEnd::Finished { reply: Ok(reply), .. } = &mut end {
+            published::publish(&self.opts.home.jobs(), id.as_str(), &dir.mork_io(&job.spec), reply)
+        } else {
+            Vec::new()
+        };
+        let decision = self.apply(&Event::JobEnded { id: id.clone(), end });
+        if !copies.is_empty() {
+            // A corrected reply can still settle as applied, so keep only copies a message actually uses.
+            let kept: BTreeSet<&str> = decision
+                .changes
+                .iter()
+                .filter_map(|change| match change {
+                    Change::AddMessage(message) => Some(message.images.iter().map(String::as_str)),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            published::remove_copies(copies.into_iter().filter(|path| !kept.contains(path.as_str())));
         }
-        self.apply(&Event::JobEnded { id: id.clone(), end });
         self.close_turn(id);
         self.live.remove(id);
     }

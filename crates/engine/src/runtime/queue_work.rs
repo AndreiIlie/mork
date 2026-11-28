@@ -74,11 +74,14 @@ fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<Final
 // xtask names a binary's source from its package's folder (fac-164).
 fn packages(dir: &Path) -> BTreeMap<String, String> {
     let name = |folder: &str| -> Option<String> {
-        let text = std::fs::read_to_string(dir.join(folder).join("Cargo.toml")).ok()?;
+        let rel = Path::new(folder).join("Cargo.toml");
+        let text = crate::files::read_to_string_beneath(dir, &rel).ok()?;
         let t: toml::Table = text.parse().ok()?;
         Some(t.get("package")?.get("name")?.as_str()?.to_owned())
     };
-    let root = std::fs::read_to_string(dir.join("Cargo.toml")).ok().and_then(|t| t.parse::<toml::Table>().ok());
+    let root = crate::files::read_to_string_beneath(dir, Path::new("Cargo.toml"))
+        .ok()
+        .and_then(|t| t.parse::<toml::Table>().ok());
     let members = root.as_ref().and_then(|t| t.get("workspace")?.get("members")?.as_array().cloned());
     let folders = members.into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned));
     let mut out: BTreeMap<String, String> = folders.filter_map(|f| Some((name(&f)?, f))).collect();
