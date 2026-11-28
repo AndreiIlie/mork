@@ -55,8 +55,8 @@ See `lookback` for how each threshold is counted.
 Dream's `budget` is the maximum number of project memory files to keep and defaults to 60.
 Auto requires at least one configured model and effort in the global `[[picks.pass]]` list.
 Each entry names a supported CLI and model together, with efforts that model accepts and that have benchmark values.
-The initial benchmark table covers Claude Fable 5.2, Opus 5.5, Sonnet 5.5, GPT-6.2 Astra and Sol, and Gemini 4 Neon.
-Opus can also run on agy at low, medium or high.
+The benchmark table covers Claude Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5, GPT-6.2 Astra and Sol, GPT-6.1 Terra, and Gemini 4 Neon, Carbon and Hydrogen.
+Opus and Sonnet can also run on agy at low, medium or high.
 A pass table containing the retired `spare` key fails to load.
 
 ### Project board and forge
@@ -1080,9 +1080,12 @@ Example: `mork ctl fresh ex-120/foreman`
 Picks an agent's model and effort for its next turn.
 
 `agent` is named as `fresh` names it, whoever sends it.
-The operator's own pick, in his window or with his own `mork ctl pick`, offers every configured seat, phase and allowlist model, including both reviewer lists, the roster's and catalog's models including Sonnet 5.5, Opus 5.5, GPT-6.2 Sol, Gemini 4 Neon (`gemini-4-neon`) and Opus 5.5 on agy (`claude-opus-5-5`, label `opus 5.5`), plus Luna (`gpt-6-luna`, label `luna`), Fable 5.2 (`claude-fable-5-2`, label `fable 5.2`) and Astra (`gpt-6.2-astra`, label `astra`).
+The operator's own pick, in his window or with his own `mork ctl pick`, offers every configured seat, phase and allowlist model, including both reviewer lists, and the roster's and catalog's models.
+The catalog offers Claude Sonnet 5.5, Opus 5.5 and Haiku 5.5, Codex GPT-6.2 Sol and GPT-6.1 Terra, and agy Gemini 4 Neon, Carbon and Hydrogen plus Claude Opus 5.5 and Sonnet 5.5.
+The operator's pick also offers Luna (`gpt-6-luna`, label `luna`), Fable 5.2 (`claude-fable-5-2`, label `fable 5.2`) and Astra (`gpt-6.2-astra`, label `astra`).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
-Gemini 4 Neon offers `low`, `medium`, `high` and `xhigh`; Opus 5.5 on agy offers `low`, `medium` and `high`.
+On agy, Gemini 4 Neon and Hydrogen offer `low`, `medium`, `high` and `xhigh`.
+Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.
 Only the operator's own `pick` command or window picker can explicitly select Fable, Astra or `max`.
 The `spawn` and `start` commands refuse these explicit selections for every sender.
 An auto pass can launch its foreman and researchers on these choices through `[[picks.pass]]`.
@@ -1141,7 +1144,8 @@ The planner defaults to Claude Opus 5.5 at xhigh, under `[seats.planner]`; the r
 A full card's foreman and report foremen default to Codex GPT-6.2 Sol at xhigh.
 The report fallback for an unwalled Claude foreman stays on Claude.
 Setting `cli = "claude"` with no model also takes that fallback, Opus 5.5 at xhigh, with configured effort over it.
-Setting `cli = "agy"` with no model selects Gemini 4 Neon; `cli = "agy"` with `model = "claude-opus-5-5"` configures Opus 5.5 on agy.
+Setting `cli = "agy"` with no model selects Gemini 4 Neon.
+Use `cli = "agy"` with `model = "claude-opus-5-5"` or `model = "claude-sonnet-5-5"` to configure that model on agy.
 When `effort` is omitted on a seat or phase override and the resolved model does not take the seat's default effort (such as `xhigh` on agy's Opus 5.5), it falls back to `high`; an explicit unsupported `effort` holds the seat until an effort is picked.
 An agy seat requires a wall and refuses `wall = "none"`.
 Common and explicit report settings still override the fallback.

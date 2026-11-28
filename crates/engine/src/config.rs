@@ -320,7 +320,9 @@ mod tests {
         let common = format!("{WAKE_PROJECT}\n[seats.foreman.report]\nrouting='auto'\n");
         let entry = "[[picks.foreman.report]]\ncli='codex'\nmodel='gpt-6.2-sol'\nlabel='sol'\nefforts=['high']";
         assert!(parse(&common).is_err());
-        assert!(parse(&format!("{common}{}", entry.replace("gpt-6.2-sol", "gpt-6.1-terra"))).is_err());
+        let luna = entry.replace("gpt-6.2-sol", "gpt-6-luna");
+        assert!(matches!(parse(&format!("{common}{luna}")), Err(ConfigError::Value { message, .. })
+            if message.ends_with("no benchmark at high")));
         let config = parse(&format!("{common}{entry}"))?;
         assert_eq!(config.routing_mode("foreman", mork_types::config::Standing::REPORT), RoutingMode::Auto);
         assert_eq!(config.routing_mode("foreman", mork_types::config::Standing::WORK), RoutingMode::Fixed);
@@ -353,11 +355,19 @@ mod tests {
         let config = |fields: &str, pairs: &str| {
             parse(&format!("{WAKE_PROJECT}\n[projects.\"example.com\".passes.dream]\n{fields}\n{pairs}"))
         };
-        let entry = |cli, model, efforts| {
+        let entry = |cli, model, efforts: &str| {
             format!("[[picks.pass]]\ncli='{cli}'\nmodel='{model}'\nlabel='test'\nefforts={efforts}\n")
         };
         let opus = "claude-opus-5-5";
-        let pairs = entry("claude", opus, "['xhigh']") + &entry("agy", opus, "['high']");
+        let all = "['low', 'medium', 'high', 'xhigh', 'max']";
+        let through_high = "['low', 'medium', 'high']";
+        let pairs = entry("claude", opus, "['xhigh']")
+            + &entry("agy", opus, "['high']")
+            + &entry("codex", "gpt-6.1-terra", all)
+            + &entry("claude", "claude-haiku-5-5", all)
+            + &entry("agy", "gemini-4-carbon", through_high)
+            + &entry("agy", "gemini-4-hydrogen", "['low', 'medium', 'high', 'xhigh']")
+            + &entry("agy", "claude-sonnet-5-5", through_high);
         let valid = config("mode='auto'\nbudget=10", &pairs)?;
         assert_eq!(valid.projects["example.com"].passes[&mork_types::lookback::Read::Dream].budget, Some(10));
         for fields in ["mode='scheduled'", "days=0", "spare=30", "mode='auto'\nedits=8"] {
@@ -368,9 +378,18 @@ mod tests {
             entry("claude", opus, "[]"),
             entry("codex", "gemini-4-neon", "['high']"),
             entry("agy", opus, "['xhigh']"),
-            entry("claude", "claude-haiku-5-5", "['high']"),
         ] {
             assert!(config("mode='auto'", &invalid).is_err(), "{invalid}");
+        }
+        for (model, effort) in
+            [("gemini-4-carbon", "xhigh"), ("claude-sonnet-5-5", "xhigh"), ("gemini-4-hydrogen", "max")]
+        {
+            let invalid = entry("agy", model, &format!("['{effort}']"));
+            assert!(
+                matches!(config("mode='auto'", &invalid), Err(ConfigError::Value { message, .. })
+                if message.ends_with(&format!("unsupported effort {effort}"))),
+                "{invalid}"
+            );
         }
         assert!(parse(&format!("{WAKE_PROJECT}\n[projects.\"example.com\".passes.pulse]\nbudget=10")).is_err());
         Ok(())
