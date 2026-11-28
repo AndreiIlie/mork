@@ -2080,7 +2080,7 @@ The engine scans the submitted commits for known secrets when the card reaches c
 Its checks folder's git checkout is mounted read-only in the wall (the folder alone when it is in none), so they can read their own commit.
 
 The output names the checks command, the checks folder's commit and whether it is clean, then the checks' exit and the findings their report names; nothing it finds is kept.
-A run the gate wouldn't trust (no report, a status that isn't the exit, exit 0 naming findings, exit 1 naming nothing, a finding outside the clone, any other exit) says why.
+A run the gate wouldn't trust (no report, a report without a findings list, a status that isn't the exit, exit 0 naming findings, exit 1 naming nothing, a finding outside the clone, any other exit) says why.
 It exits 0 when the checks pass, 1 for findings, 2 for a run the gate wouldn't trust or a checks folder with uncommitted changes, which isn't run.
 A project with no checks says so and exits 0.
 
