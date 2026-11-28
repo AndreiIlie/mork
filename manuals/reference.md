@@ -236,7 +236,7 @@ Example: `mork ctl search merge queue --json`
 The views of places, as they change: a live stream, not a one-off read.
 
 Answers `{"watch": {"places": [...]}}`, then one line per place, `{"event": {"view": <view>}}` (`{"event": {"screen": ...}}` for `screen`), sent again when what it says changed: a state change that leaves a place's view as it was, its `revision` apart, sends nothing.
-A place is `main`, a card's room (`ex-550`), a full card's spec room (`ex-550/spec`) or challenge place (`ex-550/challenge`), which the window shows nowhere, a DM (`ex-550/foreman/dm`) or `screen`; names aren't checked.
+A place is `main`, a card's room (`ex-550`), a full card's spec room (`ex-550/spec`) or challenge place (`ex-550/challenge`), which the window shows nowhere, a DM (`ex-550/foreman/dm`) or `screen`; names aren't checked for a reader with no project limit.
 A seat watches only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
 Naming a place outside that reach, `main` and `screen` included, refuses the whole watch, as does a seat of no card.
 Without `tail`, a view carries the place's whole conversation, within its line; with it, only its latest `tail` messages, and the earlier ones whose ask is still open (`pinned`).
