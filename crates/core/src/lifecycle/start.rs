@@ -247,7 +247,8 @@ fn picked(
     let s =
         crate::agents::models::selection(ctx.config, &a, at, model, effort, None, crate::agents::models::By::Other)?;
     let by = if from.is_orchestrator() { from.label() } else { "operator".to_owned() };
-    a.pending = Some(Choice { cli: s.model.cli, model: s.model.model, effort: s.effort, by, phase: Some(phase) });
+    a.pending =
+        Some(Choice { why: None, cli: s.model.cli, model: s.model.model, effort: s.effort, by, phase: Some(phase) });
     Ok(Some(a))
 }
 

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    choose::{Inputs, mean_index, price},
+    choose::{Inputs, mean_index, suite},
     metric,
     posterior::Population,
     seats::role,
@@ -43,7 +43,13 @@ pub fn answer(config: &Config, inputs: &Inputs<'_>, stats: &Statistics) -> Value
     let picks: Vec<_> = stats.recent.iter().map(|(_, row)| row).collect();
     let shadow: BTreeMap<_, _> =
         stats.shadow.iter().map(|(role, [matched, total])| (role, json!({"matched":matched,"total":total}))).collect();
-    json!({"routing":{"roles":roles,"pools":pools,"synergy":synergy,"picks":picks,"shadow":shadow}})
+    let spend = stats
+        .rework
+        .iter()
+        .map(|((cli, model), cost)| json!({"cli":cli,"model":model,"cost":cost}))
+        .collect::<Vec<_>>();
+    let usual = stats.usual.iter().map(|(role, e)| (role, e.mean(0.0))).collect::<BTreeMap<_, _>>();
+    json!({"routing":{"fits":stats.fits,"usual":usual,"review_round_spend":spend,"roles":roles,"pools":pools,"synergy":synergy,"picks":picks,"shadow":shadow}})
 }
 
 fn profile(
@@ -67,13 +73,13 @@ fn profile(
     } else {
         list
     };
-    let offers = pools::offers(inputs.limits, inputs.now, inputs.account, &seat, list);
+    let offers = pools::offers(inputs.limits, inputs.now, inputs.account, &seat, list, &inputs.reserved);
     let role = role(name, at.phase);
     let pop = Population { stats, role, mean_index: mean_index(&offers) };
     let mut arms = BTreeSet::new();
     for offer in offers {
         let pool = pools.entry(offer.pool.clone()).or_insert_with(|| json!({}));
-        pool[&offer.model] = json!({"spare":offer.spare,"price":price(offer.spare),"open":offer.open});
+        pool[&offer.model] = json!(&offer.quote);
         arms.insert(Arm { cli: offer.cli, model: offer.model, effort: offer.effort });
     }
     for ((r, _), rows) in &stats.outcomes {
@@ -104,5 +110,9 @@ fn arm_report(pop: &Population<'_>, a: &Arm) -> Value {
             .collect();
         outcomes.push(json!({"metric":metric,"global":pop.levels(metric,a,None)[0],"leaves":leaves}));
     }
-    json!({"arm":a,"posteriors":outcomes})
+    let mut result = json!({"arm":a,"posteriors":outcomes});
+    if pop.role == "foreman.work" {
+        result["suite"] = json!({"pass":suite(pop.stats,a,0),"given_clean":suite(pop.stats,a,1)});
+    }
+    result
 }

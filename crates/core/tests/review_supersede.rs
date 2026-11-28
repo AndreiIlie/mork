@@ -94,7 +94,7 @@ fn drive_entry_to_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
     let id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
     let tree = format!("tree-{commit}");
     let made = Made {
-            diff_size: None,
+        diff_size: None,
         commit: Some(commit.clone()),
         tree: Some(tree.clone()),
         contents: contents(commit.as_str(), files),
@@ -203,7 +203,7 @@ fn setup_linked_round_two(sim: &mut Sim, card: &str, c2: &Sha) -> (String, JobId
     let cand_id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card: c, .. } if c.as_str() == card))[0].clone();
     let tree = format!("tree-{c2}");
     let made = Made {
-            diff_size: None,
+        diff_size: None,
         commit: Some(c2.clone()),
         tree: Some(tree.clone()),
         contents: contents("h2", &["src/a.rs"]),
@@ -320,7 +320,7 @@ fn sync_open_head_skips_while_prepare_runs() {
 
     let cand_id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
     let made = Made {
-            diff_size: None,
+        diff_size: None,
         commit: Some(c2.clone()),
         tree: Some(format!("tree-{c2}-rebuilt")),
         contents: contents(c2.as_str(), &["src/a.rs"]),

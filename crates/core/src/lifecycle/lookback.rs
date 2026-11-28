@@ -85,7 +85,9 @@ pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: 
             let mut agent = crate::post::new_agent(&who);
             agent.seen = p.next_seq;
             agent.seen_before = agent.seen;
-            agent.choice = Some(pair.choice(mork_types::config::SeatPhase::Report));
+            agent.choice = Some(
+                pair.choice(mork_types::config::SeatPhase::Report, routed.row["why"].as_str().unwrap_or_default()),
+            );
             p.put_agent(agent);
             data = json!({"run": 1, "mode": "report", "trigger": trigger, "score": score, "bar": super::trigger::bar(routed),
                 "spare": pair.spare, "pool": pair.pool, "cli": pair.cli, "model": pair.model, "effort": pair.effort,

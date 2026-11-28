@@ -254,10 +254,7 @@ fn retried(state: &State, key: &AgentKey, prompt: &str) -> Option<JobId> {
 
 /// The job of an owed turn is recorded, `launching` (1.4.3.1).
 pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -> Decision {
-    let Some(stored) = state.agents.get(&job.owner) else { return Decision::default() };
-    if stored.owed.is_none() {
-        return Decision::default();
-    }
+    let Some(stored) = state.agents.get(&job.owner).filter(|a| a.owed.is_some()) else { return Decision::default() };
     // As its plan had it: the pick launches, a switch's fresh session in place (fac-96).
     let mut switched = stored.clone();
     let switch = launch_session(state, &mut switched, ctx);
@@ -299,11 +296,24 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
     d.changes.push(Change::PutJob(Box::new(job)));
     let key = a.key.clone();
+    let why = a.choice.as_mut().and_then(|c| c.why.take());
     d.changes.push(Change::PutAgent(a));
     if let Some(s) = switch {
         super::models::switch_line(state, &key, &s, ctx, &mut d);
     }
     let mut p = crate::post::Poster::for_ctx(state, ctx);
+    if let Some(why) = why
+        && let Some((card, _)) = key.as_str().split_once('/')
+    {
+        p.post(
+            card,
+            mork_types::state::Sender::Engine,
+            Some("operator"),
+            mork_types::state::MessageKind::Engine,
+            "",
+            &why,
+        );
+    }
     crate::lifecycle::mock::starting(&mut p, agent);
     p.finish(&mut d);
     d

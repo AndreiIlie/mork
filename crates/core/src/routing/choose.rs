@@ -1,14 +1,13 @@
-use mork_types::config::{PickModel, Seat, SeatPhase};
-use mork_types::routing::{Arm, Metric, Statistics};
+use mork_types::config::{Cli, PickModel, RoutingMode, Seat, SeatPhase, Standing, bench};
+use mork_types::routing::{Arm, Estimate, Metric, Statistics};
 use mork_types::usage::Limit;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-use super::posterior::{Population, Posterior};
-use super::sample::Draw;
-use super::{PRICE, metric};
-use crate::agents::pools::{self, Offer};
+use super::{fit, metric, posterior::Population, sample::Draw};
+use crate::agents::pools::{self, Offer, Reservations};
+use crate::{decide::Ctx, state::State};
 
 pub struct Request<'a> {
     pub agent: &'a str,
@@ -17,6 +16,8 @@ pub struct Request<'a> {
     pub role: &'a str,
     pub leaf: Option<&'a str>,
     pub partner: Option<&'a str>,
+    pub hardness: f64,
+    pub size: Option<[u64; 2]>,
 }
 
 #[derive(Clone, Serialize)]
@@ -28,13 +29,22 @@ pub struct Candidate {
     pub cost: f64,
     pub relative_cost: f64,
     pub synergy: f64,
-    pub price: f64,
     pub score: f64,
+    pub clean: f64,
+    pub suite: f64,
+    pub lower: Option<f64>,
+    pub eligible: bool,
+    pub own: f64,
+    quality_part: f64,
+    price_part: f64,
 }
 
 impl Candidate {
     pub fn arm(&self) -> Arm {
         Arm { cli: self.offer.cli, model: self.offer.model.clone(), effort: self.offer.effort }
+    }
+    fn label(&self) -> String {
+        format!("{}/{}/{}", self.offer.cli.as_str(), self.offer.model, self.offer.effort.as_str())
     }
 }
 
@@ -42,15 +52,18 @@ impl Candidate {
 pub struct Recommendation {
     pub candidates: Vec<Candidate>,
     pub winner: Option<usize>,
+    pub why: String,
+    pub rework: f64,
+    pub usual: f64,
 }
 
 impl Recommendation {
     pub fn best(&self) -> Option<&Candidate> {
         self.candidates.get(self.winner?)
     }
-    pub fn row(&self, req: &Request<'_>, mode: mork_types::config::RoutingMode) -> Value {
+    pub fn row(&self, req: &Request<'_>, mode: RoutingMode) -> Value {
         json!({"agent":req.agent,"run":req.run,"role":req.role,"leaf":req.leaf,"partner":req.partner,"mode":mode,
-            "candidates":self.candidates,"pick":self.best().map(Candidate::arm)})
+        "hardness":req.hardness,"why":self.why,"R":self.rework,"usual":self.usual,"candidates":self.candidates,"pick":self.best().map(Candidate::arm)})
     }
 }
 
@@ -59,64 +72,133 @@ pub struct Inputs<'a> {
     pub now: i64,
     pub account: Option<&'a str>,
     pub stats: Option<&'a Statistics>,
+    pub reserved: Reservations,
+    pub reviewer: Option<(Cli, String)>,
 }
 
 impl<'a> Inputs<'a> {
-    pub fn new(limits: &'a BTreeMap<String, Limit>, ctx: crate::decide::Ctx<'a>) -> Self {
-        Self { limits, now: ctx.now, account: ctx.claude_account, stats: ctx.routing }
+    pub fn new(state: &'a State, ctx: Ctx<'a>) -> Self {
+        let reviewer = ctx.config.seat_in("reviewer", Standing::INSIDE).map(|s| (s.cli, s.model));
+        Self {
+            limits: &state.limits,
+            now: ctx.now,
+            account: ctx.claude_account,
+            stats: ctx.routing,
+            reserved: super::reservations::snapshot(state, ctx),
+            reviewer,
+        }
+    }
+
+    fn round_price(&self, stats: &Statistics) -> f64 {
+        let price = |cli, m: &str| pools::quote(self.limits, self.now, self.account, cli, m, &self.reserved).price;
+        if stats.rework.is_empty() {
+            return 12.0 * self.reviewer.as_ref().map_or(0.10, |(cli, m)| price(*cli, m));
+        }
+        stats.rework.iter().map(|((cli, m), g)| price(*cli, m) * g).sum()
+    }
+
+    pub fn choose(&self, req: &Request<'_>, seat: &Seat, list: &[PickModel], need_spare: bool) -> Recommendation {
+        let offers = pools::offers(self.limits, self.now, self.account, seat, list, &self.reserved);
+        let empty = Statistics::default();
+        let stats = self.stats.unwrap_or(&empty);
+        let pop = Population { stats, role: req.role, mean_index: mean_index(&offers) };
+        let usual = stats.usual.get(req.role).map(|e| e.mean(0.0)).filter(|v| *v > 0.0).unwrap_or(bench::USUAL_COST);
+        let rework = self.round_price(stats);
+        let seed = format!("{}:{}:{:?}", req.agent, req.run, req.phase);
+        let mut candidates =
+            offers.into_iter().map(|o| candidate(o, req, &pop, &seed, usual, rework)).collect::<Vec<_>>();
+        let eligible = |c: &Candidate| c.offer.open && (!need_spare || c.offer.spare > 0);
+        let best = candidates.iter().filter(|c| eligible(c)).filter_map(|c| c.lower).reduce(f64::max);
+        let margin = fit::margin(stats.fits.get(req.role), req.hardness);
+        for c in &mut candidates {
+            c.eligible = eligible(c) && c.lower.zip(best).is_none_or(|(l, b)| l >= b - margin);
+        }
+        let mut ranked = candidates.iter().enumerate().filter(|(_, c)| c.eligible).collect::<Vec<_>>();
+        ranked.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
+        let winner = ranked.first().map(|(i, _)| *i);
+        let why = explanation(req, &ranked);
+        Recommendation { candidates, winner, why, rework, usual }
     }
 }
 
-impl Inputs<'_> {
-    pub fn choose(&self, req: &Request<'_>, seat: &Seat, list: &[PickModel], need_spare: bool) -> Recommendation {
-        let offers = pools::offers(self.limits, self.now, self.account, seat, list);
-        let mean_index = mean_index(&offers);
-        let empty = Statistics::default();
-        let pop = Population { stats: self.stats.unwrap_or(&empty), role: req.role, mean_index };
-        let mut rng = Draw::new(&format!("{}:{}:{:?}", req.agent, req.run, req.phase));
-        let mut candidates: Vec<_> = offers.into_iter().map(|offer| candidate(offer, req, &pop, &mut rng)).collect();
-        let mean_cost = candidates.iter().map(|c| c.cost * c.offer.scale).sum::<f64>() / candidates.len().max(1) as f64;
-        let mut winner = None;
-        let mut best = f64::NEG_INFINITY;
-        for (i, c) in candidates.iter_mut().enumerate() {
-            c.relative_cost = if mean_cost > 0.0 { c.cost * c.offer.scale / mean_cost } else { 1.0 };
-            c.score = c.draw + c.synergy - c.price * c.relative_cost;
-            if c.offer.open && (!need_spare || c.offer.spare > 0) && c.score > best {
-                winner = Some(i);
-                best = c.score;
-            }
-        }
-        Recommendation { candidates, winner }
-    }
+fn explanation(req: &Request<'_>, ranked: &[(usize, &Candidate)]) -> String {
+    let prefix = format!("{} at hardness {:.2}", req.agent, req.hardness);
+    let Some((_, winner)) = ranked.first() else { return format!("{prefix}: no eligible choice") };
+    let Some((_, next)) = ranked.get(1) else {
+        return format!("{prefix}: {} is the only eligible choice", winner.label());
+    };
+    let parts = [
+        ("clean chance", winner.quality_part - next.quality_part),
+        ("price", next.price_part - winner.price_part),
+        ("synergy", winner.synergy - next.synergy),
+    ];
+    let reason = parts.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("score", |v| v.0);
+    format!("{prefix}: {} over {} on {reason}", winner.label(), next.label())
 }
 
 pub(super) fn mean_index(offers: &[Offer]) -> f64 {
-    if offers.is_empty() {
-        return 1.0;
-    }
-    offers.iter().map(|o| o.index).sum::<f64>() / offers.len() as f64
+    offers.iter().map(|o| o.index).sum::<f64>() / offers.len().max(1) as f64
 }
 
-fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, rng: &mut Draw) -> Candidate {
+pub(super) fn suite(stats: &Statistics, a: &Arm, i: usize) -> f64 {
+    let mut all = Estimate { sum: super::PRIOR * 0.95, weight: super::PRIOR };
+    for counts in stats.suites.values() {
+        all.add(counts[i].sum, counts[i].weight);
+    }
+    let counts = stats.suites.get(a).map(|v| v[i]).unwrap_or_default();
+    (counts.sum + super::PRIOR * all.mean(0.95)) / (counts.weight + super::PRIOR)
+}
+
+fn stake(req: &Request<'_>) -> f64 {
+    let size = req.size.map_or(0.0, |[lines, files]| {
+        0.6 * ((lines as f64).ln_1p() - 4.8) / 1.75 + 0.3 * ((files as f64).ln_1p() - 2.2)
+    });
+    2.0 * fit::sigmoid(4.0 * (req.hardness - 0.5) + size)
+}
+
+fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, seed: &str, usual: f64, rework: f64) -> Candidate {
     let arm = Arm { cli: offer.cli, model: offer.model.clone(), effort: offer.effort };
     let metric = metric(req.role);
-    let outcome = pop.levels(metric, &arm, req.leaf)[1];
-    let sample = |p: Posterior, rng: &mut Draw| rng.beta(p.mean, p.weight);
-    let (mut mean, mut draw) = (outcome.mean, sample(outcome, rng));
-    if metric == Metric::Catch {
-        let precision = pop.levels(Metric::Precision, &arm, req.leaf)[1];
-        mean *= precision.mean;
-        draw *= sample(precision, rng);
-    } else if metric == Metric::Reliability {
-        mean *= offer.index / 100.0;
-        draw *= offer.index / 100.0;
-    }
+    let suite = if req.role == "foreman.work" { suite(pop.stats, &arm, 1) } else { 1.0 };
+    let (mean, draw, lower, quality_part, cost_weight) = if metric == Metric::Quality {
+        let p = fit::predict(pop.stats.fits.get(req.role), &arm, offer.index, req, suite, seed);
+        (p.mean, p.draw, Some(p.lower), (1.0 + 2.0 * rework / usual) * p.draw.max(f64::MIN_POSITIVE).ln(), 2.0)
+    } else {
+        let outcome = pop.levels(metric, &arm, req.leaf)[1];
+        let mut rng = Draw::new(&format!("{seed}:{}", fit::arm_key(&arm)));
+        let mut draw = rng.beta(outcome.mean, outcome.weight);
+        let mut mean = outcome.mean;
+        let stake = if metric == Metric::Catch {
+            let p = pop.levels(Metric::Precision, &arm, req.leaf)[1];
+            draw *= rng.beta(p.mean, p.weight);
+            mean *= p.mean;
+            stake(req)
+        } else {
+            draw *= offer.index / 100.0;
+            mean *= offer.index / 100.0;
+            1.0
+        };
+        (mean, draw, None, stake * draw, 1.0)
+    };
     let cost = pop.levels(Metric::Cost, &arm, req.leaf)[1].mean;
+    let relative_cost = cost * offer.scale / usual;
     let synergy = pop.synergy(&arm.model, req.partner);
-    let price = price(offer.spare);
-    Candidate { offer, mean, draw, cost, synergy, price, relative_cost: 0.0, score: 0.0 }
-}
-
-pub(super) fn price(spare: u32) -> f64 {
-    PRICE * (1.0 - f64::from(spare) / 100.0)
+    let own = offer.price * cost * offer.scale;
+    let price_part = cost_weight * own / usual;
+    Candidate {
+        offer,
+        mean,
+        draw,
+        cost,
+        relative_cost,
+        synergy,
+        score: quality_part + synergy - price_part,
+        clean: draw,
+        suite,
+        lower,
+        eligible: false,
+        own,
+        quality_part,
+        price_part,
+    }
 }

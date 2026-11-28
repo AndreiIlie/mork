@@ -255,7 +255,7 @@ pub fn launching(state: &State, config: &Config, a: &Agent) -> Option<Seat> {
 }
 
 // A seat configured or launched at an effort its model lacks runs no turn until an effort is picked.
-fn launching_at(config: &Config, a: &Agent, at: Standing) -> Option<Seat> {
+pub(crate) fn launching_at(config: &Config, a: &Agent, at: Standing) -> Option<Seat> {
     with(config, a, at, next(config, a, at)).filter(|s| s.cli.takes(&s.model, s.effort))
 }
 
@@ -295,10 +295,10 @@ pub(super) fn launch(state: &State, config: &Config, a: &mut Agent, now: i64) ->
     let from = switches(a, to.cli).then(|| seat(config, a)).flatten();
     let here = |c: &Choice| c.phase == Some(at.phase);
     let picked = a.pending.take().filter(|p| here(p) && offered(config, a, at, p));
-    let kept = a.choice.as_ref().filter(|c| here(c)).map(|c| c.by.clone());
-    let by = picked.map(|p| p.by).or(kept).unwrap_or_else(|| "mork.toml".to_owned());
+    let selection = picked.or_else(|| a.choice.take().filter(here));
+    let (by, why) = selection.map_or_else(|| ("mork.toml".to_owned(), None), |p| (p.by, p.why));
     let phase = Some(at.phase);
-    a.choice = Some(Choice { cli: to.cli, model: to.model.clone(), effort: to.effort, by: by.clone(), phase });
+    a.choice = Some(Choice { cli: to.cli, model: to.model.clone(), effort: to.effort, by: by.clone(), phase, why });
     let from = from?;
     if a.session.is_some() || a.session_started {
         let replaces = a.session.clone().or_else(|| a.fresh.as_ref().and_then(|f| f.replaces.clone()));
@@ -487,7 +487,8 @@ pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) ->
         c.by = by.clone();
     }
     let (needs_choice, phase) = (agent.choice.is_none(), Some(at.phase));
-    a.pending = (!same || needs_choice).then(|| Choice { cli: m.cli, model: m.model.clone(), effort, by, phase });
+    a.pending =
+        (!same || needs_choice).then(|| Choice { cli: m.cli, model: m.model.clone(), effort, by, phase, why: None });
     let fresh = a.pending.is_some() && agent.choice.as_ref().is_some_and(|c| c.cli != m.cli);
     let body = json!({"agent": key.as_str(), "cli": m.cli.as_str(), "model": m.model, "effort": effort.as_str(),
                       "pending": a.pending.is_some(), "fresh": fresh});

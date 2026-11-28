@@ -88,7 +88,7 @@ pub struct Statistics {
     pub fits: BTreeMap<String, Fit>,
     pub suites: BTreeMap<Arm, [Estimate; 2]>,
     pub usual: BTreeMap<String, Estimate>,
-    pub rework: BTreeMap<(Cli,String), f64>,
+    pub rework: BTreeMap<(Cli, String), f64>,
     pub outcomes: BTreeMap<(String, Metric), BTreeMap<Arm, Levels>>,
     pub partners: BTreeMap<(String, String, String), PartnerEffect>,
     pub recent: Vec<(i64, Value)>,

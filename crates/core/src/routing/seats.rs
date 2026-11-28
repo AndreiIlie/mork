@@ -50,17 +50,27 @@ pub(crate) fn created(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
         }
     }
     updates.sort_by_key(|(_, _, a, _)| a.role != Role::Planner);
+    if updates.is_empty() {
+        d.changes = changes;
+        return;
+    }
+    let mut inputs = Inputs::new(state, ctx);
     let mut selected = std::collections::BTreeMap::new();
     let mut applied = Vec::new();
     for (i, card, mut a, at) in updates {
         let partner = partner(state, card, &a, &selected, ctx);
-        if let Some(row) = route(state, card, &mut a, at, partner.as_deref(), ctx) {
+        inputs.reserved.0.remove(a.key.as_str());
+        if let Some(row) = route(state, card, &mut a, at, partner.as_deref(), ctx, &inputs) {
             d.journal("route", Some(card.id.as_str()), row);
         }
         if a.role == Role::Planner
             && let Some(model) = effective(&a, at, ctx)
         {
             selected.insert(card.id.clone(), model);
+        }
+        if let Some(s) = crate::agents::models::launching_at(ctx.config, &a, at) {
+            let arm = mork_types::routing::Arm { cli: s.cli, model: s.model, effort: s.effort };
+            super::reservations::reserve(&mut inputs.reserved, ctx.routing, card, &a, at, arm);
         }
         applied.push((i, a));
     }
@@ -113,6 +123,7 @@ fn route(
     at: Standing,
     partner: Option<&str>,
     ctx: Ctx<'_>,
+    inputs: &Inputs<'_>,
 ) -> Option<Value> {
     let name = a.seat.as_str();
     let mode = ctx.config.routing_mode(name, at);
@@ -122,14 +133,29 @@ fn route(
     }
     let seat = ctx.config.seat_in(name, at)?;
     let leaf = if a.role == Role::Reviewer { a.topic.as_deref().map(super::lens) } else { Some(card.project.as_str()) };
-    let req =
-        Request { agent: a.key.as_str(), run: card.run, phase: at.phase, role: role(name, at.phase), leaf, partner };
-    let rec = Inputs::new(&state.limits, ctx).choose(&req, &seat, ctx.config.router_list(name, at).1, false);
+    let subject = if card.mode == Mode::Review {
+        crate::reviews::gate::reviewed_card_id(state, card).and_then(|id| state.cards.get(id))
+    } else {
+        Some(card)
+    };
+    let hardness = subject.map_or(0.5, |c| mork_types::routing::hardness(&c.axes));
+    let size = card.review.as_ref().and_then(|r| r.first_size);
+    let req = Request {
+        agent: a.key.as_str(),
+        run: card.run,
+        phase: at.phase,
+        role: role(name, at.phase),
+        leaf,
+        partner,
+        hardness,
+        size,
+    };
+    let rec = inputs.choose(&req, &seat, ctx.config.router_list(name, at).1, false);
     let row = rec.row(&req, mode);
     if mode == RoutingMode::Auto
         && let Some(best) = rec.best()
     {
-        let choice = best.offer.choice(at.phase);
+        let choice = best.offer.choice(at.phase, &rec.why);
         if a.session_started {
             a.pending = Some(choice);
         } else {

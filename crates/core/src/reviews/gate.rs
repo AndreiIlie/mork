@@ -437,7 +437,9 @@ pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, installed: bool, ctx:
         r.asked = Some(seq);
     }
     let size = rc.review.as_deref_mut().and_then(|r| {
-        if r.first_size.is_none() { r.first_size = open.size; }
+        if r.first_size.is_none() {
+            r.first_size = open.size;
+        }
         r.first_size
     });
     p.put_card(rc);

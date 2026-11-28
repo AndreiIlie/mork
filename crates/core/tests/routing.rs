@@ -175,7 +175,7 @@ fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
 fn price_exploration_and_partner_history_change_the_winning_model() {
     use mork_core::routing::choose::{Inputs, Request};
     use mork_types::config::{PickModel, SeatPhase};
-    use mork_types::routing::{Arm, Estimate, Levels, Metric, Statistics};
+    use mork_types::routing::{Arm, Metric, Statistics};
     let mut sim = configured("foreman", "auto", true);
     let limit = sim.state.limits.values_mut().next().unwrap();
     limit.percent = Some(65);
@@ -193,29 +193,24 @@ fn price_exploration_and_partner_history_change_the_winning_model() {
         role: "foreman.work",
         run: 1,
         phase: SeatPhase::Work,
+        hardness: 0.5,
+        size: None,
         leaf: Some("web"),
         partner: None,
     };
     let choose = |stats: &Statistics, req: &Request<'_>| {
-        let inputs = Inputs { now: sim.now, limits: &sim.state.limits, account: None, stats: Some(stats) };
+        let inputs = Inputs {
+            now: sim.now,
+            limits: &sim.state.limits,
+            account: None,
+            stats: Some(stats),
+            reserved: Default::default(),
+            reviewer: None,
+        };
         inputs.choose(req, &seat, &candidates, false)
     };
-    let counts = |mean: f64| {
-        let e = Estimate { sum: mean * 100_000.0, weight: 100_000.0 };
-        Levels { global: e, leaves: std::collections::BTreeMap::from([("web".to_owned(), e)]) }
-    };
-    let arm = |model: &str| Arm { cli: Cli::Codex, model: model.into(), effort: Effort::High };
-    let mut stats = Statistics::default();
-    let quality = ("foreman.work".to_owned(), Metric::Quality);
-    stats.outcomes.entry(quality.clone()).or_default().insert(arm(expensive), counts(0.9));
-    assert!((1..100).any(|run| choose(&stats, &Request { run, ..req }).best().unwrap().offer.model == SOL));
-
-    for model in [SOL, expensive] {
-        stats.outcomes.entry(quality.clone()).or_default().insert(arm(model), counts(0.5));
-    }
-    let ordinary = choose(&stats, &req);
-    assert!(ordinary.candidates.iter().all(|c| c.offer.open && c.offer.spare == 0));
-    assert_eq!(ordinary.best().unwrap().offer.model, SOL);
+    let arm=|model:&str|Arm{cli:Cli::Codex,model:model.into(),effort:Effort::High};
+    let quality=("foreman.work".to_owned(),Metric::Quality);
     let partnered = partner_history([SOL, expensive], 0);
     let with_solo = partner_history([SOL, expensive], 8);
     assert_eq!(with_solo.outcomes[&quality][&arm(SOL)].global.sum, 9.0);
@@ -228,8 +223,17 @@ fn price_exploration_and_partner_history_change_the_winning_model() {
         assert_eq!(routed.candidates[1].synergy, 0.0625);
     }
 
-    stats.partners = partnered.partners;
-    assert_eq!(choose(&stats, &with_opus).best().unwrap().offer.model, expensive);
+    let mut explored=std::collections::BTreeSet::new();
+    let mut flipped=false;
+    for run in 1..100 {
+        let ordinary=choose(&partnered,&Request{run,..req});
+        let paired=choose(&partnered,&Request{run,..with_opus});
+        assert!(ordinary.candidates.iter().all(|c| c.offer.open && c.offer.spare==0));
+        explored.insert(ordinary.best().unwrap().offer.model.clone());
+        if ordinary.best().unwrap().offer.model==SOL && paired.best().unwrap().offer.model==expensive && paired.why.ends_with("on synergy"){flipped=true;}
+    }
+    assert_eq!(explored.len(),2,"eligible arms both receive draws");
+    assert!(flipped,"partner history can decide the recommendation under the same draw");
 }
 
 #[test]

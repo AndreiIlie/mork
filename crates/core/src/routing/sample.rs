@@ -15,6 +15,10 @@ impl Draw {
         (((z ^ (z >> 31)) >> 12) as f64 + 0.5) / (1u64 << 52) as f64
     }
 
+    pub(super) fn normal(&mut self) -> f64 {
+        (-2.0 * self.uniform().ln()).sqrt() * (TAU * self.uniform()).cos()
+    }
+
     fn gamma(&mut self, shape: f64) -> f64 {
         if shape < 1.0 {
             return self.gamma(shape + 1.0) * self.uniform().powf(1.0 / shape);
@@ -22,7 +26,7 @@ impl Draw {
         let d = shape - 1.0 / 3.0;
         let c = (9.0 * d).sqrt().recip();
         loop {
-            let x = (-2.0 * self.uniform().ln()).sqrt() * (TAU * self.uniform()).cos();
+            let x = self.normal();
             let v = (1.0 + c * x).powi(3);
             if v <= 0.0 {
                 continue;

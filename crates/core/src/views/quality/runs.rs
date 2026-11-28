@@ -42,10 +42,10 @@ pub(crate) fn runs(history: &History) -> Vec<Run<'_>> {
 
 pub(crate) fn builder<'a>(rows: &'a [Event], asked: Option<&Event>) -> Option<&'a Event> {
     let asked = asked?;
-    submitted(rows,asked.text("submitted"),asked.seq)
+    submitted(rows, asked.text("submitted"), asked.seq)
 }
 
-pub(crate) fn submitted<'a>(rows:&'a [Event], head:Option<&str>, before:i64)->Option<&'a Event>{
+pub(crate) fn submitted<'a>(rows: &'a [Event], head: Option<&str>, before: i64) -> Option<&'a Event> {
     let mut pending = None;
     let mut submissions = BTreeMap::new();
     let mut built = Vec::new();

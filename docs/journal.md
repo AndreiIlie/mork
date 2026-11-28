@@ -13,8 +13,14 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 ## Routing
 
 A `route` records the seat, run, role, mode, project or reviewer lens, partner model, candidate scores and recommended pair at selection time.
+The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its clean chance, suite rate, neutral lower bound, priced own cost and weekly and five-hour price parts.
 A null pick means no eligible candidate.
 Each candidate records its quality mean and draw, synergy, estimated and relative cost, quota pool, spare, price, eligibility and final score.
+
+A board run's `card.start` records its axes and optional `fixes` with the earlier card and run number. `card.base` records the initial base SHA and checkout SHA as `base` and `at` once the run receives them.
+`card.closed.fault` identifies explicit planner, builder or review fault, defaulting to `none`.
+`suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite.
+`card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
 
 A turn's `cost` records `ran` when its stream shows model activity and `by` for the choice applied to that job.
 A reviewer's verdict `reply` records its `job` and bound `round`.
@@ -185,6 +191,6 @@ A turn's `cost` row carries its job and, when the CLI stream was read, `tools` w
 A measured turn with no calls records zero. Older or unread streams have no tool counts.
 
 An accepted submission records `build.requested` with the foreman's job. Taking its clean head through the build gates records `build.submitted` with that head.
-The linked review's `review.asked` records the submitted head alongside its integration commit.
+The linked review's `review.asked` records the submitted head alongside its integration commit and the first round's measured `lines` and `files`.
 A reviewer's `child.spawned` records the topic. The `named` list on an accepted `review.verdict` identifies each kept finding by number, origin round and raiser.
 A delegated stalemate records `review.stalemate` on the subject with the review card, round and repeated finding numbers.

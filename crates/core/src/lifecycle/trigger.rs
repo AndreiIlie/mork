@@ -35,8 +35,10 @@ pub(crate) fn offer(
         role: crate::routing::seats::role(name, at.phase),
         leaf: Some(project.as_str()),
         partner: None,
+        hardness: 0.5,
+        size: None,
     };
-    let rec = Inputs::new(&state.limits, ctx).choose(&req, &seat, &ctx.config.picks.as_ref()?.pass, name == "foreman");
+    let rec = Inputs::new(state, ctx).choose(&req, &seat, &ctx.config.picks.as_ref()?.pass, name == "foreman");
     Some(Offer { pair: rec.best()?.clone(), row: rec.row(&req, mork_types::config::RoutingMode::Auto) })
 }
 

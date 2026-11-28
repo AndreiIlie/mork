@@ -224,8 +224,9 @@ fn spawn_choice(
         }
         let offer = crate::lifecycle::trigger::offer(state, &card.project, agent.key.as_str(), "researcher", at, ctx)
             .ok_or_else(|| "no quota pool is open for a researcher now".to_owned())?;
+        let choice = offer.pair.offer.choice(at.phase, offer.row["why"].as_str().unwrap_or_default());
         p.journal("route", Some(card.id.as_str()), offer.row);
-        return Ok(Some(offer.pair.offer.choice(at.phase)));
+        return Ok(Some(choice));
     }
     if agent.role == Role::Baseline && selected {
         return Err(
@@ -244,6 +245,7 @@ fn spawn_choice(
     }
     let s = super::models::selection(ctx.config, agent, at, model, effort, cli, super::models::By::of(state, from))?;
     Ok(Some(Choice {
+        why: None,
         cli: s.model.cli,
         model: s.model.model,
         effort: s.effort,

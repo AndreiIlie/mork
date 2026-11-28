@@ -249,7 +249,12 @@ pub enum Command {
         cli: Option<String>,
     },
     #[serde(rename = "close")]
-    Close { card: CardId, why: String, #[serde(default)] fault: crate::routing::Fault },
+    Close {
+        card: CardId,
+        why: String,
+        #[serde(default)]
+        fault: Option<crate::routing::Fault>,
+    },
     #[serde(rename = "done")]
     Done { card: CardId },
     /// The operator's (fac-222): turns a full card's preview worker on, starting or restarting it, or

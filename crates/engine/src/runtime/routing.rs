@@ -69,15 +69,17 @@ impl Engine {
         let now = clock::now_ms();
         let ctx = self.decision_ctx(now);
         if let Some(stats) = ctx.routing {
-            return Some(Ok(report::answer(ctx.config, &Inputs::new(&self.state.limits, ctx), stats)));
+            return Some(Ok(report::answer(ctx.config, &Inputs::new(&self.state, ctx), stats)));
         }
         let config = ctx.config.clone();
         let account = ctx.claude_account.map(str::to_owned);
+        let market = Inputs::new(&self.state, ctx);
+        let (reviewer, reserved) = (market.reviewer, market.reserved);
         let limits = self.state.limits.clone();
         let path = self.store.path.clone();
         let conn = conn.clone();
         std::thread::spawn(move || {
-            let inputs = Inputs { limits: &limits, now, account: account.as_deref(), stats: None };
+            let inputs = Inputs { limits: &limits, now, account: account.as_deref(), stats: None, reviewer, reserved };
             let answer = read(&path, now)
                 .map(|s| report::answer(&config, &inputs, &s))
                 .map_err(|e| ErrorBody::new(ErrorCode::Refused, e));

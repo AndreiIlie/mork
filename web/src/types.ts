@@ -283,6 +283,8 @@ export type Command =
       "self-sustained"?: boolean;
       "no-planner"?: boolean;
       carries?: Array<CardId>;
+      axes?: string;
+      fixes?: CardId;
     } }
   | { approve: {
       card: CardId;
@@ -317,6 +319,7 @@ export type Command =
   | { close: {
       card: CardId;
       why: string;
+      fault: Fault | null;
     } }
   | { done: {
       card: CardId;
@@ -675,6 +678,12 @@ export type FailureRate = {
   failed: number;
   percent: number | null;
 };
+
+export type Fault =
+  | "none"
+  | "planner"
+  | "builder"
+  | "review";
 
 export type FieldChange = {
   read: ConfigValue;

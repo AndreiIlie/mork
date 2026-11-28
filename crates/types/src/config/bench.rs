@@ -11,13 +11,13 @@ pub const SHORT_CEILING: u32 = 88;
 pub const GATE_MARGIN: f64 = 0.5;
 pub const USUAL_COST: f64 = 15.0;
 
-pub fn points_per_dollar(cli: Cli, bucket: &str) -> (f64,f64) {
+pub fn points_per_dollar(cli: Cli, bucket: &str) -> (f64, f64) {
     match cli {
-        Cli::Codex => (0.21,1.0),
-        Cli::Claude if bucket == "fable" => (0.25,1.6),
-        Cli::Claude => (0.10,1.6),
-        Cli::Agy if bucket == "account" => (0.15,0.5),
-        Cli::Agy => (0.15,2.0),
+        Cli::Codex => (0.21, 1.0),
+        Cli::Claude if bucket == "fable" => (0.25, 1.6),
+        Cli::Claude => (0.10, 1.6),
+        Cli::Agy if bucket == "account" => (0.15, 0.5),
+        Cli::Agy => (0.15, 2.0),
     }
 }
 

@@ -224,7 +224,7 @@ fn auto_checks_activity_the_bar_and_each_applicable_window() {
     for (week, short, reached, starts) in [
         (None, None, false, false),
         (Some(50), None, false, false),
-        (Some(20), Some(61), false, false),
+        (Some(20), Some(89), false, false),
         (Some(20), None, true, false),
         (Some(20), None, false, true),
     ] {
@@ -290,6 +290,7 @@ fn offers(s: &Sim) -> Vec<Offer> {
         s.claude_account,
         &s.config.seat("researcher").unwrap(),
         &s.config.picks.as_ref().unwrap().pass,
+        &Default::default(),
     )
 }
 

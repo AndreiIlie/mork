@@ -1,8 +1,9 @@
 pub mod choose;
-pub mod observe;
 mod fit;
+pub mod observe;
 mod posterior;
 pub mod report;
+mod reservations;
 mod sample;
 pub(crate) mod seats;
 #[cfg(test)]
@@ -13,7 +14,6 @@ use mork_types::routing::Metric;
 const PRIOR: f64 = 7.0;
 const HALF_LIFE: f64 = 30.0 * 86_400_000.0;
 pub const WINDOW: i64 = 90 * 86_400_000;
-const PRICE: f64 = 0.10;
 const OVERRIDE: f64 = 2.0;
 const PLANNER: [f64; 3] = [0.25, 0.25, 0.5];
 const PAR: f64 = 0.5;

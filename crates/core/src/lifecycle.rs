@@ -32,7 +32,20 @@ use crate::state::State;
 
 /// One of a card's run's commands, past the buzz.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::Start { card, mode, visual, model, effort, delegated, self_sustained, no_planner, carries, axes, fixes } = cmd {
+    if let Command::Start {
+        card,
+        mode,
+        visual,
+        model,
+        effort,
+        delegated,
+        self_sustained,
+        no_planner,
+        carries,
+        axes,
+        fixes,
+    } = cmd
+    {
         let foreman = (model.as_deref(), effort.as_deref());
         let options = start::Options {
             axes: axes.clone(),
@@ -58,7 +71,7 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     } else if let Command::Resume { card, agent } = cmd {
         stops::stop_or_resume(state, false, card.as_ref(), agent.as_ref(), ctx)
     } else if let Command::Close { card, why, fault } = cmd {
-        stops::close(state, &card.as_str().to_lowercase(), why, *fault, ctx)
+        stops::close(state, &card.as_str().to_lowercase(), why, fault.unwrap_or_default(), ctx)
     } else if let Command::Done { card } = cmd {
         stops::done(state, from, &card.as_str().to_lowercase(), ctx)
     } else if let Command::Preview { card, action } = cmd {

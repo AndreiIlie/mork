@@ -1,4 +1,4 @@
-use super::{choose, observe, posterior::Population, sample::Draw};
+use super::{observe, posterior::Population, sample::Draw};
 use crate::views::quality::{Event, History};
 use mork_types::config::{Cli, Effort, OPUS, SOL};
 use mork_types::routing::{Arm, Estimate, Levels, Metric, Statistics};
@@ -21,7 +21,7 @@ fn beta_draws_repeat_and_preserve_the_mean() {
     }
     assert!((total / 10000.0 - 0.09).abs() < 0.006);
     assert_eq!(observe::decay(30 * 86_400_000, 0), 0.5);
-    assert_eq!(choose::price(100), 0.0);
+    assert_eq!(crate::agents::pools::weekly_price(100), 0.02);
 }
 
 #[test]

@@ -1,21 +1,57 @@
 //! Quota headroom and benchmark inputs for the model and effort pairs a seat can run.
 
+use super::usage::pace;
+use mork_types::config::{Cli, Effort, PickModel, Seat, Wall, agy_bucket, bench};
+use mork_types::usage::{Limit, length_ms, pool_name, short_name};
 use std::collections::BTreeMap;
 
-use mork_types::config::{Cli, Effort, PickModel, Seat, agy_bucket, bench};
-use mork_types::usage::{Limit, length_ms, pool_name, short_name};
-
-use super::usage::pace;
-use mork_types::config::Wall;
-
-// An unwalled Claude seat's deny list exists only in Claude Code (fac-25, fac-402); agy's wall alone holds it (fac-657).
+// An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
 pub(super) fn walls_kept(seat: &Seat, cli: Cli) -> bool {
     seat.wall != Wall::None || (cli != Cli::Agy && (seat.cli == Cli::Codex || cli == Cli::Claude))
 }
 
 const POLLED_MAX_AGE: i64 = 10 * 60_000;
 const UNTOUCHED_SPARE: u32 = 50;
-const SHORT_CEILING: u32 = 60;
+
+#[derive(Debug, Default, Clone)]
+pub struct Reservations(pub BTreeMap<String, (Cli, String, f64)>);
+
+impl Reservations {
+    fn points(&self, cli: Cli, model: &str) -> (f64, f64) {
+        let bucket = bucket(cli, model);
+        let (week, short) = bench::points_per_dollar(cli, bucket);
+        let mut total = 0.0;
+        let mut fable = 0.0;
+        for (vendor, m, amount) in self.0.values() {
+            if *vendor == cli && self::bucket(cli, m) == bucket {
+                total += amount;
+                if m.contains("fable") {
+                    fable += amount;
+                }
+            }
+        }
+        let special = if cli == Cli::Claude && model.contains("fable") {
+            fable * bench::points_per_dollar(cli, "fable").0
+        } else {
+            0.0
+        };
+        ((total * week).max(special), total * short)
+    }
+}
+
+fn bucket(cli: Cli, model: &str) -> &'static str {
+    if cli == Cli::Agy { agy_bucket(model) } else { "account" }
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct Quote {
+    pub spare: u32,
+    pub open: bool,
+    pub reserved: f64,
+    pub reserved_part: f64,
+    pub short: f64,
+    pub price: f64,
+}
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Offer {
@@ -24,109 +60,146 @@ pub struct Offer {
     pub effort: Effort,
     pub index: f64,
     pub scale: f64,
-    pub spare: u32,
-    pub open: bool,
     pub pool: String,
+    #[serde(flatten)]
+    pub quote: Quote,
+}
+
+impl std::ops::Deref for Offer {
+    type Target = Quote;
+    fn deref(&self) -> &Quote {
+        &self.quote
+    }
 }
 
 impl Offer {
-    pub(crate) fn choice(&self, phase: mork_types::config::SeatPhase) -> mork_types::state::Choice {
+    pub(crate) fn choice(&self, phase: mork_types::config::SeatPhase, why: &str) -> mork_types::state::Choice {
         mork_types::state::Choice {
             cli: self.cli,
             model: self.model.clone(),
             effort: self.effort,
             by: "router".into(),
             phase: Some(phase),
+            why: Some(why.into()),
         }
     }
 }
 
-/// Quota and benchmark inputs in the configured order, restricted to this seat’s wall.
 pub fn offers(
     limits: &BTreeMap<String, Limit>,
     now: i64,
     account: Option<&str>,
     seat: &Seat,
     allowed: &[PickModel],
+    reserved: &Reservations,
 ) -> Vec<Offer> {
     let mut offers = Vec::new();
-    for entry in allowed {
+    for entry in allowed.iter().filter(|e| walls_kept(seat, e.cli)) {
         let cli = entry.cli;
-        if !walls_kept(seat, cli) {
-            continue;
-        }
-        let bucket = if cli == Cli::Agy { agy_bucket(&entry.model) } else { "account" };
+        let bucket = bucket(cli, &entry.model);
         let pool = pool_name(cli, bucket);
         let pool = if let Some(id) = account.filter(|_| cli == Cli::Claude) { format!("{pool} {id}") } else { pool };
-        let spare = headroom(limits, entry, bucket, account, now);
+        let quote = quote(limits, now, account, cli, &entry.model, reserved);
         for &effort in &entry.efforts {
             let Some((index, _)) = bench::benchmark(&entry.model, effort) else { continue };
-            if !cli.takes(&entry.model, effort) {
-                continue;
+            if cli.takes(&entry.model, effort) {
+                offers.push(Offer {
+                    cli,
+                    model: entry.model.clone(),
+                    effort,
+                    index,
+                    scale: bench::cost_scale(cli, bucket),
+                    pool: pool.clone(),
+                    quote,
+                });
             }
-            offers.push(Offer {
-                cli,
-                model: entry.model.clone(),
-                effort,
-                pool: pool.clone(),
-                open: spare.is_some(),
-                spare: spare.unwrap_or_default(),
-                index,
-                scale: bench::cost_scale(cli, bucket),
-            });
         }
     }
     offers
 }
 
-fn headroom(
+pub fn quote(
     limits: &BTreeMap<String, Limit>,
-    entry: &PickModel,
-    bucket: &str,
-    account: Option<&str>,
     now: i64,
-) -> Option<u32> {
-    if entry.cli == Cli::Claude && account.is_none() {
-        return None;
-    }
-    let rows = limits.values().filter(|l| {
-        l.cli == entry.cli && (l.cli != Cli::Claude || l.account.as_ref().map(|a| a.id.as_str()) == account)
-    });
+    account: Option<&str>,
+    cli: Cli,
+    model: &str,
+    reservations: &Reservations,
+) -> Quote {
+    let bucket = bucket(cli, model);
+    let rows = limits
+        .values()
+        .filter(|l| l.cli == cli && (cli != Cli::Claude || l.account.as_ref().map(|a| a.id.as_str()) == account));
     let required = |name| weekly(rows.clone().find(|l| l.bucket == bucket && short_name(&l.window) == name)?, now);
-    let mut spare = required("week")?;
-    if entry.cli == Cli::Claude && entry.model.to_ascii_lowercase().contains("fable") {
-        spare = spare.min(required("fable")?);
+    let mut spare = required("week");
+    if cli == Cli::Claude && model.contains("fable") {
+        spare = spare.zip(required("fable")).map(|(a, b)| a.min(b));
     }
-    for row in rows.filter(|l| !l.expired(now)) {
+    let mut open = spare.is_some() && (cli != Cli::Claude || account.is_some());
+    let (reserved, hours) = reservations.points(cli, model);
+    let mut short = 0.0_f64;
+    let mut measured = spare.is_some();
+    for row in rows {
         let name = short_name(&row.window);
-        let model_row = match entry.cli {
-            Cli::Claude => name.strip_prefix("week ").is_some_and(|suffix| entry.model.contains(suffix)),
-            Cli::Codex => row.bucket == entry.model,
+        let specific = match cli {
+            Cli::Claude => name.strip_prefix("week ").is_some_and(|suffix| model.contains(suffix)),
+            Cli::Codex => row.bucket == model,
             Cli::Agy => false,
         };
-        if !(model_row || row.bucket == bucket && name == "5h") {
-            continue;
-        }
-        if row.reached || (name == "5h" && row.percent.is_some_and(|p| p > SHORT_CEILING)) {
-            return None;
-        }
-        if model_row && (name == "week" || name.starts_with("week ")) {
-            spare = spare.min(weekly(row, now)?);
+        if name == "5h" && (row.bucket == bucket || specific) {
+            let part = short_part(row, now, hours);
+            measured |= part.is_some();
+            short = short.max(part.unwrap_or_default());
+            if !row.expired(now) {
+                open &= !row.reached && row.percent.is_none_or(|p| p <= bench::SHORT_CEILING);
+            }
+        } else if !row.expired(now)
+            && (specific || row.bucket == bucket && (name == "week" || name == "fable" && model.contains("fable")))
+        {
+            open &= !row.reached;
+            if row.reached {
+                spare = Some(0);
+                measured = true;
+            }
+            if specific && name.starts_with("week") {
+                let w = weekly(row, now);
+                open &= w.is_some();
+                spare = spare.zip(w).map(|(a, b)| a.min(b));
+            }
         }
     }
-    Some(spare)
+    let spare = spare.unwrap_or_default();
+    let reserved_part = (reserved / 20.0).min(1.0);
+    let price = if measured { weekly_price(spare) + 0.1 * (short + reserved_part) } else { 0.10 };
+    Quote { spare, open, reserved, reserved_part, short, price }
+}
+
+pub fn weekly_price(spare: u32) -> f64 {
+    (0.1 * (1.0 - f64::from(spare) / 100.0)).max(bench::PRICE_FLOOR)
+}
+
+fn short_part(row: &Limit, now: i64, hours: f64) -> Option<f64> {
+    let reset = row.reset_ms()?;
+    let (used, left) = if reset <= now {
+        (0.0, 1.0)
+    } else {
+        if row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE {
+            return None;
+        }
+        (f64::from(row.percent?), ((reset - now) as f64 / 18_000_000.0).clamp(0.0, 1.0))
+    };
+    Some((((used + hours) * (1.0 + left) / f64::from(bench::SHORT_CEILING)).min(1.0)).powi(2) * left)
 }
 
 fn weekly(row: &Limit, now: i64) -> Option<u32> {
     if row.reached || (row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE) {
         return None;
     }
-    if row.reset_ms().is_none_or(|reset| reset <= now) {
+    if row.reset_ms().is_none_or(|r| r <= now) {
         return (row.cli != Cli::Claude && row.percent == Some(0)).then_some(UNTOUCHED_SPARE);
     }
     let length = length_ms(&row.window);
     let (_, end) = pace(row.percent, row.reset_ms(), length, row.seen_ms)?;
     let (gone, _) = pace(Some(0), row.reset_ms(), length, now)?;
-    let spare = (100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100;
-    u32::try_from(spare).ok()
+    u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()
 }

@@ -439,8 +439,11 @@ Explicit child selections still follow the researcher and reviewer permission li
 
 The router starts from the benchmark index and dollars per task.
 It learns from up to 90 days of journal evidence with a 30-day half-life.
-Seven prior observations anchor each global estimate and each project or topic estimate.
-It draws quality, adds the measured partner effect and subtracts the pool price times relative estimated cost.
+For planners and builders, the router estimates clean completion from the card's hardness, model family, effort and project. Builder estimates account for reviewer strictness and the first candidate suite result.
+An uncertain arm can compete on easier work. Harder cards require stronger evidence. The score weighs clean completion by the cost of another review round at its payers' quota prices and compares the arm's own priced cost with the usual cost for its role.
+Reviewers use the card's hardness and the first round's changed lines and files. An outside review uses average hardness.
+Each recommendation explains the winning pair and its closest eligible alternative. Auto posts this line in the card room when the seat first launches on that choice.
+The report includes fitted effects, suite pass rates, observed review costs by payer and the quota reserved for active seats.
 Auto passes use this router over `picks.pass`.
 
 ### config
@@ -601,13 +604,13 @@ Dream needs a new edit or lesson.
 For each allowed pair in `picks.pass`, the engine uses the quota pool available to its seat, including only the signed-in account on Claude.
 The weekly spare is the percent projected unused at reset from the reading, multiplied by the fraction of that window now elapsed.
 The smallest applicable weekly spare counts.
-A reached current window or a five-hour share above 60% closes the pair.
+A reached current window or a five-hour share above 88% closes the pair.
 A missing five-hour share permits a run unless the limit is reached.
 A required weekly reading must be usable and, on Codex and agy, at most ten minutes old.
 A fresh reading on those CLIs showing zero use with no future reset counts as 50 spare.
 An expired Claude week needs a new reading.
 One draw for the project's next pass picks among open pairs with positive spare.
-Its pool price is 0.10 times the fraction of quota without expiring spare.
+Its weekly price is 0.10 times the fraction without expiring spare, with a floor of 0.02. Five-hour usage, time until reset and expected unspent cost of in-flight seats raise the price.
 Relative cost uses the measured cost estimate scaled by 3.5 for Claude and agy third-party models, 13 for Codex and 2 for agy Gemini.
 Ties follow list order.
 The winning pair's spare must be positive to start a pass.
@@ -861,6 +864,9 @@ Example: `mork ctl ack ex-550/answer/1`
 ### start
 
 Starts a run of a board card: `full` (the default) or `report`.
+
+Use `--axes rust=0.7,sql=0.8` to record up to 12 distinct topics for this run. Each topic takes 1 to 32 lowercase ASCII letters, digits or hyphens and a finite value from 0 to 1. The largest value sets routing hardness. Omitting the flag gives hardness 0.5.
+Use `--fixes <card>` for a regression in a landed full card of this project. The link identifies its landed run and charges one failure to the builder and passing reviewers the landing evidence identifies.
 
 `--delegated` starts the run at the first delegation level; `--self-sustained` at the second.
 Either overrides the previous run's level and project auto, a lower level included, in full or report mode.
@@ -1151,7 +1157,7 @@ Example: `mork ctl pick ex-120/foreman --model claude-opus-5-5 --effort high`
 
 ### close
 
-Closes a live card's run, with why.
+Closes a live card's run, with why. `--fault none|planner|builder|review` attributes the close to the selected role for routing. The default `none` leaves seat outcomes unchanged.
 
 It is stopped, its asks close, its agents go (their sessions end), its head is kept and its clone removed; a PR stays as it is on its forge.
 Its board isn't changed: `card.close` does that.
