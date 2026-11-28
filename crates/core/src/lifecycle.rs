@@ -17,6 +17,7 @@ pub mod rebrief;
 pub mod reopen;
 pub mod replies;
 pub mod retired;
+pub(crate) mod routing_input;
 pub mod start;
 pub mod stops;
 pub(crate) mod trigger;
@@ -31,9 +32,11 @@ use crate::state::State;
 
 /// One of a card's run's commands, past the buzz.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::Start { card, mode, visual, model, effort, delegated, self_sustained, no_planner, carries } = cmd {
+    if let Command::Start { card, mode, visual, model, effort, delegated, self_sustained, no_planner, carries, axes, fixes } = cmd {
         let foreman = (model.as_deref(), effort.as_deref());
         let options = start::Options {
+            axes: axes.clone(),
+            fixes: fixes.as_ref().map(|c| CardId::new(c.as_str().to_lowercase())),
             visual: visual.unwrap_or(false),
             delegated: delegated.unwrap_or(false),
             self_sustained: self_sustained.unwrap_or(false),
@@ -54,8 +57,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         stops::stop_or_resume(state, true, card.as_ref(), agent.as_ref(), ctx)
     } else if let Command::Resume { card, agent } = cmd {
         stops::stop_or_resume(state, false, card.as_ref(), agent.as_ref(), ctx)
-    } else if let Command::Close { card, why } = cmd {
-        stops::close(state, &card.as_str().to_lowercase(), why, ctx)
+    } else if let Command::Close { card, why, fault } = cmd {
+        stops::close(state, &card.as_str().to_lowercase(), why, *fault, ctx)
     } else if let Command::Done { card } = cmd {
         stops::done(state, from, &card.as_str().to_lowercase(), ctx)
     } else if let Command::Preview { card, action } = cmd {

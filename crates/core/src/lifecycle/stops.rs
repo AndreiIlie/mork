@@ -228,7 +228,7 @@ fn wake_blocked(p: &mut Poster<'_>, agents: &[AgentKey]) {
 }
 
 /// `close <card> <why>` (4.13.6).
-pub(super) fn close(state: &State, id: &str, why: &str, ctx: Ctx<'_>) -> Decision {
+pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routing::Fault, ctx: Ctx<'_>) -> Decision {
     let c = match live(state, id) {
         Ok(c) => c,
         Err(d) => return d,
@@ -240,6 +240,7 @@ pub(super) fn close(state: &State, id: &str, why: &str, ctx: Ctx<'_>) -> Decisio
     super::lookback::dismissed(&mut p, &c);
     c.stage = Stage::Closed;
     c.closed = Some(why.to_owned());
+    c.fault = fault;
     c.released = !c.carries.is_empty() && super::carried::closed_on_board(p.state, &cid);
     crate::queue::candidates::drop_candidate(&mut p, &mut c);
     crate::reviews::triage::withdraw(&mut p, &mut c);
@@ -266,7 +267,7 @@ pub(super) fn close(state: &State, id: &str, why: &str, ctx: Ctx<'_>) -> Decisio
             &format!("PR {n} stays as it is on {forge}."),
         );
     }
-    p.journal("card.closed", Some(id), json!({"why": why}));
+    p.journal("card.closed", Some(id), json!({"why": why,"fault":fault}));
     if let Some(closed) = p.card(&cid) {
         crate::reviews::end::end(&mut p, &closed, ctx);
     }

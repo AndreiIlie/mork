@@ -61,6 +61,7 @@ impl Sim {
     pub fn candidate(&mut self, card: &str) -> Decision {
         let c = self.card(card);
         let m = Made {
+            diff_size: None,
             conflicts: Vec::new(),
             into_pushed: false,
             tree: c.head.as_ref().map(|h| format!("tree-{h}")),

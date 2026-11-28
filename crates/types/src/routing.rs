@@ -5,6 +5,35 @@ use serde_json::Value;
 
 use crate::config::{Cli, Effort};
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandingEvidence {
+    pub candidate: crate::Sha,
+    pub submitted: crate::Sha,
+    pub round: Option<u32>,
+}
+
+pub type Axes = BTreeMap<String, serde_json::Number>;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fault {
+    #[default]
+    None,
+    Planner,
+    Builder,
+    Review,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FixedRun {
+    pub card: crate::CardId,
+    pub run: u32,
+}
+
+pub fn hardness(axes: &Axes) -> f64 {
+    axes.values().filter_map(serde_json::Number::as_f64).reduce(f64::max).unwrap_or(0.5)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Arm {
     pub cli: Cli,

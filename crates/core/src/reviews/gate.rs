@@ -201,6 +201,7 @@ fn wanted(
     };
     let head = subject.head.clone().filter(|_| entry(subject));
     Round {
+        size: if entry(subject) { review.entry_size } else { Some([subject.lines, subject.changed.len() as u64]) },
         n: 0,
         test_changes,
         head,
@@ -231,8 +232,8 @@ pub fn ask(
     if !gated(subject) && !entry(subject) {
         return;
     }
-    let found = card_for(p, subject).or_else(|| adopt(p, subject, base, ctx));
-    let Some(mut rc) = found.or_else(|| new_card(p, subject, base, ctx)) else { return };
+    let found = card_for(p, subject).or_else(|| adopt(p, subject, base, commit, ctx));
+    let Some(mut rc) = found.or_else(|| new_card(p, subject, base, commit, ctx)) else { return };
     let mut review = rc.review.take().map(|r| *r).unwrap_or_default();
     let wanted = wanted(subject, &review, commit, base, contents, test_changes);
     let reviews =
@@ -283,7 +284,7 @@ pub fn ask(
 
 // Our card's PR an older build published, its own review card live or ended with findings open: our card's verification
 // takes it over as its gate, its findings kept for their raisers, a round or run of it under way dropped: no fix returns.
-fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, ctx: Ctx<'_>) -> Option<Card> {
+fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<'_>) -> Option<Card> {
     let id = super::cards::card_id(subject.project.as_str(), subject.pr?);
     let prior = p.card(&id).filter(|c| entry(c) && c.pr == subject.pr)?;
     let mut rc = if prior.stage.is_live() {
@@ -292,7 +293,7 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, ctx: Ctx<'_>) -> Option
         crate::queue::candidates::drop_candidate(p, &mut rc);
         rc
     } else if prior.review.as_ref().is_some_and(|r| r.open_findings().next().is_some()) {
-        super::cards::reopen(p, prior, base, ctx)
+        super::cards::reopen(p, prior, base, commit, ctx)
     } else {
         return None;
     };
@@ -312,7 +313,7 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, ctx: Ctx<'_>) -> Option
 
 // Our card's first round makes its branch card, its clone made at each round's commit; none while
 // another review holds its id.
-fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, ctx: Ctx<'_>) -> Option<Card> {
+fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<'_>) -> Option<Card> {
     let id = id_of(subject);
     if taken(p, &id, &subject.id).is_some() {
         return None;
@@ -339,6 +340,7 @@ fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, ctx: Ctx<'_>) -> Opt
     c.review = Some(Box::new(Review { of: Some(subject.id.clone()), ..Review::default() }));
     p.touch_place(id.as_str());
     p.journal("card.start", Some(id.as_str()), json!({"run": run, "mode": "review", "of": subject.id}));
+    crate::lifecycle::routing_input::base(p, &mut c, base, commit);
     Some(c)
 }
 
@@ -434,10 +436,14 @@ pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, installed: bool, ctx:
     if let Some(r) = rc.review.as_deref_mut().and_then(Review::open_mut) {
         r.asked = Some(seq);
     }
+    let size = rc.review.as_deref_mut().and_then(|r| {
+        if r.first_size.is_none() { r.first_size = open.size; }
+        r.first_size
+    });
     p.put_card(rc);
     p.journal(
         "review.asked",
         Some(id.as_str()),
-        json!({"n": open.n, "commit": open.commit, "seq": seq, "submitted": open.submitted}),
+        json!({"n": open.n, "commit": open.commit, "seq": seq, "submitted": open.submitted,"lines":size.map(|s|s[0]),"files":size.map(|s|s[1])}),
     );
 }

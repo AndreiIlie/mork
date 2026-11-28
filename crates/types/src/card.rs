@@ -81,6 +81,10 @@ pub struct Card {
     pub continues: Option<crate::ids::Sha>,
     /// The base's tip the clone was made at, or the latest joined in.
     pub base_tip: Option<crate::ids::Sha>,
+    #[serde(default)]
+    pub initial_base: Option<crate::Sha>,
+    #[serde(default)]
+    pub routing_landing: Option<crate::routing::LandingEvidence>,
     /// The latest head taken into the mirror (4.2.3), with its fork point and changes.
     pub head: Option<crate::ids::Sha>,
     pub fork: Option<crate::ids::Sha>,
@@ -134,6 +138,12 @@ pub struct Card {
     pub overlaps: std::collections::BTreeMap<crate::ids::CardId, Vec<String>>,
     /// Why it was closed (4.13.6).
     pub closed: Option<String>,
+    #[serde(default)]
+    pub axes: crate::routing::Axes,
+    #[serde(default)]
+    pub fixes: Option<crate::routing::FixedRun>,
+    #[serde(default)]
+    pub fault: crate::routing::Fault,
     pub started_ms: i64,
     /// A job of the card's that failed, was stopped or cut: `resume` runs it again (4.13.2).
     pub failed_job: Option<crate::work::Purpose>,

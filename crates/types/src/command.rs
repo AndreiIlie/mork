@@ -201,6 +201,10 @@ pub enum Command {
         /// The cards the run carries with it (fac-563), sharing its room, clone, branch and merge.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         carries: Vec<CardId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        axes: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fixes: Option<CardId>,
     },
     #[serde(rename = "approve")]
     Approve { card: CardId },
@@ -245,7 +249,7 @@ pub enum Command {
         cli: Option<String>,
     },
     #[serde(rename = "close")]
-    Close { card: CardId, why: String },
+    Close { card: CardId, why: String, #[serde(default)] fault: crate::routing::Fault },
     #[serde(rename = "done")]
     Done { card: CardId },
     /// The operator's (fac-222): turns a full card's preview worker on, starting or restarting it, or

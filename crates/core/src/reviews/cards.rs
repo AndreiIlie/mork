@@ -145,6 +145,7 @@ fn bound(state: &State, id: &CardId) -> Option<String> {
 // An ended branch card's review, carried into its next run: its rounds, what they approved and the
 // findings not verified fixed; no run finished, and no round under way.
 fn carried(mut r: Review) -> Review {
+    r.first_size = None;
     r.finished = None;
     r.next = None;
     for x in r.rounds.iter_mut().filter(|x| x.verdict.is_none()) {
@@ -155,7 +156,7 @@ fn carried(mut r: Review) -> Review {
 
 /// An ended PR card reopened as our card's gate (fac-375), a run after its last, whose clone removal then leaves the new
 /// clone; its rounds, findings and raisers carried, its kept seats resumed.
-pub(super) fn reopen(p: &mut Poster<'_>, prior: Card, base: &Sha, ctx: Ctx<'_>) -> Card {
+pub(super) fn reopen(p: &mut Poster<'_>, prior: Card, base: &Sha, commit: &Sha, ctx: Ctx<'_>) -> Card {
     let mut c = Card::new(prior.id.clone(), prior.project.as_str(), &prior.title, Mode::Review, prior.run + 1, ctx.now);
     (c.delegated, c.self_sustained) = crate::messages::auto::inherited(p.state, &c.project, Some(&prior));
     c.description = prior.description;
@@ -166,6 +167,7 @@ pub(super) fn reopen(p: &mut Poster<'_>, prior: Card, base: &Sha, ctx: Ctx<'_>) 
     c.review = prior.review.map(|r| Box::new(carried(*r)));
     p.put_card(c.clone());
     made(p, &c.id, json!({"run": c.run, "mode": "review", "pr": c.pr}));
+    crate::lifecycle::routing_input::base(p, &mut c, base, commit);
     c
 }
 

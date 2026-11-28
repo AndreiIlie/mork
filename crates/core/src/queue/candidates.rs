@@ -197,6 +197,9 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
     };
     (k.commit, k.tree, k.contents) = (Some(commit.clone()), Some(tree), m.contents);
     k.review_changes = m.review_changes;
+    if let Some(review) = c.review.as_deref_mut() {
+        review.entry_size = m.diff_size;
+    }
     // Its checks diff against what its clone was made on, which the clone holds: `k.on` may be the
     // merge commit the card ahead landed as since, the same tree, which the clone never fetched.
     let made_on = if let Purpose::Candidate { on, .. } = purpose { on.clone() } else { k.on.clone() };

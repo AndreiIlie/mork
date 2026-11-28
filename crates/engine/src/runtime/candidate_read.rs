@@ -95,6 +95,8 @@ impl Worktree {
         let rest: Vec<&str> = paths.iter().map(String::as_str).filter(|f| !m.contents.contains_key(*f)).collect();
         m.contents.extend(mirror::contents_at(home, mir, commit.as_str(), &rest)?);
         if mork_core::reviews::gate::entry(&self.card) {
+            let (files, lines) = mirror::changed(home, mir, on.as_str(), commit.as_str())?;
+            m.diff_size = Some([lines, files.len() as u64]);
             let last = self.card.review.as_deref().and_then(|r| r.last_read());
             let changes = match last {
                 Some(r) if r.head.as_ref() == Some(head) => None,

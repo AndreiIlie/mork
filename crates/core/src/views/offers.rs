@@ -211,6 +211,8 @@ fn start_command(card: &CardId, mode: Option<Mode>, carries: Vec<CardId>) -> Com
         self_sustained: None,
         no_planner: None,
         carries,
+        axes: None,
+        fixes: None,
     }
 }
 
@@ -233,6 +235,8 @@ pub(super) fn start_defaults(state: &State, place: &str, ctx: Ctx<'_>) -> Option
         from: if prior.is_some_and(|c| c.delegated) { "run" } else { "project" }.into(),
         visual: crate::lifecycle::visual::inherited(Mode::Full, prior),
         carries,
+        axes: None,
+        fixes: None,
         modes,
     })
 }
@@ -253,7 +257,7 @@ pub(super) fn header_actions(state: &State, c: &Card, ctx: Ctx<'_>) -> Vec<Strin
     [
         Command::Brief { card: id(), words: None },
         Command::Mock { card: id() },
-        Command::Close { card: id(), why: "close".into() },
+        Command::Close { card: id(), why: "close".into(), fault: Default::default() },
     ]
     .into_iter()
     .filter(|cmd| accepted(state, cmd, ctx))

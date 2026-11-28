@@ -40,6 +40,7 @@ fn land(p: &mut Poster<'_>, mut c: Card, seen: &PrSeen, head: &str, ctx: Ctx<'_>
     if c.pushed.as_ref() != Some(&seen.head) {
         foreign(p, &c, seen);
     }
+    c.routing_landing = c.routing_landing.take().filter(|e| e.candidate == seen.head && c.pushed.as_ref() == Some(&seen.head));
     (c.alarm, c.paused) = (false, false);
     let tip = seen.merge_commit.clone().or_else(|| seen.merge_parents.first().cloned());
     let span = super::landing::merge_span(seen, head);

@@ -20,6 +20,7 @@ use crate::reviews::cards::to_operator;
 pub fn enter(p: &mut Poster<'_>, mut c: Card, base: Sha, head: Sha, ctx: Ctx<'_>) {
     let at = if c.stage == Stage::Merging && c.landing.is_some() { super::order::place(&c) } else { p.now };
     let project = c.project.clone();
+    crate::lifecycle::routing_input::base(p, &mut c, &base, &head);
     c.base_tip = Some(base.clone());
     c.head = Some(head.clone());
     c.stage = Stage::Merging;

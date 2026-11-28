@@ -78,6 +78,8 @@ fn start_in(
     let carries = super::carried::members(p, id, mode, &options.carries, prior.as_ref(), ctx)?;
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
+    c.axes = super::routing_input::axes(options.axes.as_deref())?;
+    c.fixes = options.fixes.map(|id| super::routing_input::fixed(p, &id, &bc.project)).transpose()?;
     c.no_planner = options.no_planner;
     c.description = bc.description.clone();
     c.carries = carries;
@@ -111,9 +113,10 @@ fn start_in(
     if crate::messages::places::two_rooms(&c) {
         p.touch_place(&crate::messages::places::spec_room(id));
     }
+    let data = json!({"run":run,"mode":mode,"axes":c.axes,"fixes":c.fixes});
     p.put_card(c);
     p.touch_place(id.as_str());
-    p.journal("card.start", Some(id.as_str()), json!({"run": run, "mode": crate::lifecycle::facts::mode_word(mode)}));
+    p.journal("card.start", Some(id.as_str()), data);
     p.fetch(&bc.project);
     Ok(())
 }
@@ -185,6 +188,8 @@ pub struct Options {
     pub self_sustained: bool,
     pub no_planner: bool,
     pub carries: Vec<CardId>,
+    pub axes: Option<String>,
+    pub fixes: Option<CardId>,
 }
 
 /// Starts a run with optional mode, visual mode, delegation level and first seat selection.
@@ -266,6 +271,7 @@ pub fn fetched(p: &mut Poster<'_>, project: &str, result: &Value, ctx: Ctx<'_>) 
         // One branch per card, whatever its run: a later run goes on with it (fac-111).
         let branch = c.branch.clone().unwrap_or_else(|| crate::board::tickets::branch(p.state, &c, ctx.config));
         let at = continued_at(&c, &branch, result).unwrap_or_else(|| tip.clone());
+        super::routing_input::base(p, &mut c, &tip, &at);
         c.base_tip = Some(tip.clone());
         c.branch = Some(branch.clone());
         super::lookback::fetched(&mut c, &at);

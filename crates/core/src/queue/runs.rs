@@ -174,7 +174,12 @@ pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &
     if let Some(tree) = k.tree.clone() {
         remember(p, &c, &tree, command);
     }
+    suite_result(p,&c,&k,true);
     tested(p, c, k, None, ctx);
+}
+
+fn suite_result(p: &mut Poster<'_>, c: &Card, k: &Candidate, passed: bool) {
+    p.journal("suite.result",Some(c.id.as_str()),serde_json::json!({"passed":passed,"head":c.head,"commit":k.commit}));
 }
 
 /// The candidate's run: the checkout unchanged around it, its checks and its suite passed; a failure is kept for
@@ -213,6 +218,7 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
         // Its log's copies, for each delivery of its news to name.
         c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
         failures.push(format!("{suite} failed (exit {code}):\n{}", run.output));
+        if run.ran && matches!(purpose, Purpose::TrainRun {test:Some(_),..}) { suite_result(p,&c,&k,false); }
         k.failing = run.failing.clone().unwrap_or_default();
     }
     let project = c.project.clone();

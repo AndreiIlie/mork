@@ -14,6 +14,10 @@ pub type Contents = BTreeMap<String, String>;
 /// A review card's review: of a Mork card's branch in the train, or of a PR or a branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Review {
+    #[serde(default)]
+    pub first_size: Option<[u64; 2]>,
+    #[serde(default)]
+    pub entry_size: Option<[u64; 2]>,
     /// The Mork card whose branch it reviews in the train; none for a PR or a branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<CardId>,
@@ -145,6 +149,8 @@ pub struct Finished {
 /// One round of a review card's review, run by its one foreman.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Round {
+    #[serde(default)]
+    pub size: Option<[u64; 2]>,
     pub n: u32,
     /// The PR source head this round reads, before integrating its destination.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -189,6 +189,7 @@ mod tests {
 
     fn round(n: u32, verdict: Verdict, named: Vec<u32>) -> Round {
         Round {
+            size: None,
             test_changes: Vec::new(),
             n,
             head: None,

@@ -12,6 +12,22 @@ use crate::decide::{Ctx, Intent};
 use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 
+fn evidence(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::routing::LandingEvidence> {
+    let candidate = k.commit.clone()?;
+    let submitted = c.head.clone()?;
+    let round = crate::reviews::gate::card_for(p,c).and_then(|rc| {
+        let review = rc.review?;
+        let declined = review.declined().map(|r|r.n);
+        let mut accepted = review.current().filter(|r| {
+            let passed = r.verdict == Some(mork_types::review::Verdict::Passed) || declined == Some(r.n);
+            passed && r.submitted.as_ref() == Some(&submitted) && (r.commit == candidate || r.contents() == k.contents)
+        });
+        let first = accepted.next()?;
+        accepted.next().is_none().then_some(first.n)
+    });
+    Some(mork_types::routing::LandingEvidence { candidate, submitted, round })
+}
+
 fn base(card: &Card, ctx: Ctx<'_>) -> String {
     ctx.config.projects.get(&card.project).map_or("master".into(), |p| p.base.clone())
 }
@@ -19,6 +35,7 @@ fn base(card: &Card, ctx: Ctx<'_>) -> String {
 /// Verified (fac-375): at the merge queue's front the local base moves to its candidate, or on a PR repository the
 /// candidate is pushed, the head recorded before, and its PR opened, the turns of the card held until it lands.
 pub fn publish(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
+    c.routing_landing = evidence(p, &c, &k);
     let (Some(commit), Some(tree)) = (k.commit, k.tree) else { return };
     let id = c.id.clone();
     let hosted = ctx.config.projects.get(&c.project).is_some_and(|x| x.forge.hosted());
@@ -187,6 +204,7 @@ pub fn merged(p: &mut Poster<'_>, c: Card, v: &Value, ctx: Ctx<'_>) {
     if by_hand || approved || v.get("matches").and_then(Value::as_bool) == Some(true) {
         let tip = v.get("commit").and_then(Value::as_str).map(Sha::new);
         let mut c = c;
+        if by_hand { c.routing_landing = None; }
         // Merged by hand, nothing checked its tree: what was built on it is made again (fac-68).
         if by_hand || approved {
             c.landing = None;
@@ -291,7 +309,8 @@ pub fn landed_at(
         p.act(ActionWhat::RemoveClone { card: id.clone(), run, keep_proofs: false });
     }
     crate::agents::closing::card_ended(p, &id, false, ctx.config);
-    let mut row = json!({"head": c.head});
+    let evidence = c.routing_landing.as_ref();
+    let mut row = json!({"head":c.head,"submitted":evidence.map(|e| &e.submitted),"round":evidence.and_then(|e|e.round)});
     let (before, after) = span.map_or((None, new_tip), |(before, after)| (before, Some(after)));
     if let Some(before) = before {
         row["before"] = json!(before);
