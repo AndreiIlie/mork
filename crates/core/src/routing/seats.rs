@@ -145,6 +145,7 @@ fn route(
         agent: a.key.as_str(),
         run: card.run,
         phase: at.phase,
+        mode,
         role: role(name, at.phase),
         leaf,
         partner,
@@ -152,7 +153,7 @@ fn route(
         size,
     };
     let rec = inputs.choose(&req, &seat, ctx.config.router_list(name, at).1, false);
-    let row = rec.row(&req, mode);
+    let row = rec.row(&req);
     if mode == RoutingMode::Auto
         && let Some(best) = rec.best()
     {

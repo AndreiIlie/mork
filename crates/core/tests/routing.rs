@@ -6,9 +6,9 @@ mod common;
 use common::{Sim, reply};
 use mork_core::agents::models;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
-use mork_types::config::{Cli, Effort, OPUS, SOL};
+use mork_types::config::{Cli, Effort, OPUS, RoutingMode, SOL};
 use mork_types::review::DiffSize;
-use mork_types::usage::Limit;
+use mork_types::usage::{Account, Limit};
 use serde_json::{Value, json};
 
 fn configured(role: &str, mode: &str, open: bool) -> Sim {
@@ -35,6 +35,19 @@ fn configured(role: &str, mode: &str, open: bool) -> Sim {
         sim.state.limits.insert(limit.key(), limit);
     }
     sim
+}
+
+fn claude_week(s: &Sim, used: u32) -> Limit {
+    Limit {
+        cli: Cli::Claude,
+        account: Some(Account { id: s.claude_account.unwrap().into(), plan: "max".into() }),
+        bucket: "account".into(),
+        window: "seven_day".into(),
+        percent: Some(used),
+        resets_at: Some(s.now / 1000 + 7 * 86_400 / 2),
+        reached: false,
+        seen_ms: s.now,
+    }
 }
 
 fn routes<'a>(sim: &'a Sim, key: &str) -> Vec<&'a Value> {
@@ -176,6 +189,46 @@ fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
 }
 
 #[test]
+fn auto_reviewers_avoid_the_builders_family_across_clis() {
+    use mork_core::routing::choose::{Inputs, Request};
+    use mork_types::config::{PickModel, SeatPhase};
+
+    let mut s = configured("reviewer", "auto", true);
+    s.claude_account = Some("paid");
+    let week = claude_week(&s, 0);
+    s.state.limits.insert(week.key(), week);
+    let codex = s.state.limits.values().find(|l| l.cli == Cli::Codex).unwrap().clone();
+    let agy = Limit { cli: Cli::Agy, bucket: "3p".into(), ..codex.clone() };
+    s.state.limits.insert(agy.key(), agy);
+    let list = [(Cli::Claude, OPUS), (Cli::Agy, "claude-sonnet-5-5"), (Cli::Codex, SOL)]
+        .map(|(cli, model)| PickModel { cli, model: model.into(), label: model.into(), efforts: vec![Effort::High] });
+    let choose = |s: &Sim, mode| {
+        let req = Request {
+            agent: "branch-web-1/reviewer-1",
+            run: 1,
+            phase: SeatPhase::Work,
+            mode,
+            role: "reviewer",
+            leaf: Some("correctness"),
+            partner: Some(OPUS),
+            hardness: 0.5,
+            size: None,
+        };
+        Inputs::new(&s.state, s.ctx()).choose(&req, &s.config.seat("reviewer").unwrap(), &list, false)
+    };
+    let auto = choose(&s, RoutingMode::Auto);
+    assert!(auto.candidates[..2].iter().all(|c| c.offer.quote.open && !c.eligible));
+    assert_eq!(auto.best().unwrap().offer.model, SOL);
+    assert!(choose(&s, RoutingMode::Shadow).candidates.iter().all(|c| c.eligible));
+
+    s.state.limits.remove(&codex.key());
+    let fallback = choose(&s, RoutingMode::Auto);
+    assert!(fallback.candidates[..2].iter().all(|c| c.eligible));
+    assert!(!fallback.candidates[2].eligible);
+    assert!(fallback.best().unwrap().offer.model.starts_with("claude-"));
+}
+
+#[test]
 fn price_exploration_and_partner_history_change_the_winning_model() {
     use mork_core::routing::choose::{Inputs, Request};
     use mork_types::config::{PickModel, SeatPhase};
@@ -197,6 +250,7 @@ fn price_exploration_and_partner_history_change_the_winning_model() {
         role: "foreman.work",
         run: 1,
         phase: SeatPhase::Work,
+        mode: RoutingMode::Auto,
         hardness: 0.5,
         size: None,
         leaf: Some("web"),
@@ -388,6 +442,7 @@ fn recommend(
     let req = Request {
         agent: "web-1/foreman",
         phase: mork_types::config::SeatPhase::Work,
+        mode: RoutingMode::Auto,
         run,
         role,
         leaf: Some("web"),
@@ -626,20 +681,9 @@ fn weekly_prices_follow_time_left_and_quota_left() {
 
 #[test]
 fn claude_resets_reopen_fable_with_zero_spare() {
-    use mork_types::usage::Account;
-
     let mut s = configured("foreman", "auto", true);
     s.claude_account = Some("paid");
-    let mut week = Limit {
-        cli: Cli::Claude,
-        account: Some(Account { id: "paid".into(), plan: "max".into() }),
-        bucket: "account".into(),
-        window: "seven_day".into(),
-        percent: Some(20),
-        resets_at: Some(s.now / 1000 + 7 * 86_400 / 2),
-        reached: false,
-        seen_ms: s.now,
-    };
+    let mut week = claude_week(&s, 20);
     let fable = Limit {
         window: "seven_day_overage_included".into(),
         percent: Some(100),
@@ -674,7 +718,6 @@ fn claude_resets_reopen_fable_with_zero_spare() {
 
 #[test]
 fn five_hour_prices_include_the_reset_horizon_and_survive_the_ceiling() {
-    use mork_types::usage::Account;
     let mut s = configured("foreman", "auto", true);
     s.claude_account = Some("paid");
     let a = codex(SOL, Effort::High);
@@ -760,6 +803,36 @@ fn the_builder_sees_the_planners_pick_in_the_same_start() {
     assert_eq!(planner["reserved"], 0.0);
     assert!(builder["reserved"].as_f64().unwrap() > 0.0);
     assert!(builder["price"].as_f64().unwrap() > planner["price"].as_f64().unwrap());
+}
+
+#[test]
+fn auto_builders_avoid_the_planners_family_after_the_quality_gate() {
+    for (effort, other_family_eligible) in [("high", true), ("low", false)] {
+        let mut s = configured("planner", "auto", true);
+        s.claude_account = Some("paid");
+        let week = claude_week(&s, 0);
+        s.state.limits.insert(week.key(), week);
+        s.config.seats.insert(
+            "foreman".into(),
+            serde_json::from_value(json!({"work":{"routing":"auto"},"wall":"full"})).unwrap(),
+        );
+        s.config.picks.as_mut().unwrap().foreman.work = serde_json::from_value(json!([
+            {"cli":"codex","model":SOL,"label":"Sol","efforts":["high"]},
+            {"cli":"codex","model":"gpt-6.2-astra","label":"Astra","efforts":["high"]},
+            {"cli":"claude","model":OPUS,"label":"Opus","efforts":[effort]},
+        ]))
+        .unwrap();
+        s.board("web-1", "web");
+        s.operator(json!({"start":{"card":"web-1"}})).unwrap();
+
+        let row = routes(&s, "web-1/foreman")[0];
+        assert_eq!(row["partner"], SOL);
+        let candidates = row["candidates"].as_array().unwrap();
+        assert!(candidates.iter().all(|c| c["open"] == true));
+        assert_eq!(candidates[2]["eligible"], other_family_eligible);
+        assert!(candidates[..2].iter().all(|c| c["eligible"] == !other_family_eligible));
+        assert_eq!(row["pick"]["model"] == OPUS, other_family_eligible);
+    }
 }
 
 #[test]

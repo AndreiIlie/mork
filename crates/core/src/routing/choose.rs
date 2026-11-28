@@ -14,6 +14,7 @@ pub struct Request<'a> {
     pub agent: &'a str,
     pub run: u32,
     pub phase: SeatPhase,
+    pub mode: RoutingMode,
     pub role: &'a str,
     pub leaf: Option<&'a str>,
     pub partner: Option<&'a str>,
@@ -62,8 +63,8 @@ impl Recommendation {
     pub fn best(&self) -> Option<&Candidate> {
         self.candidates.get(self.winner?)
     }
-    pub fn row(&self, req: &Request<'_>, mode: RoutingMode) -> Value {
-        json!({"agent":req.agent,"run":req.run,"role":req.role,"leaf":req.leaf,"partner":req.partner,"mode":mode,
+    pub fn row(&self, req: &Request<'_>) -> Value {
+        json!({"agent":req.agent,"run":req.run,"role":req.role,"leaf":req.leaf,"partner":req.partner,"mode":req.mode,
         "hardness":req.hardness,"why":self.why,"R":self.rework,"usual":self.usual,"candidates":self.candidates,"pick":self.best().map(Candidate::arm)})
     }
 }
@@ -114,11 +115,30 @@ impl<'a> Inputs<'a> {
         for c in &mut candidates {
             c.eligible = eligible(c) && c.lower.zip(best).is_none_or(|(l, b)| l >= b - margin);
         }
+        if req.mode == RoutingMode::Auto
+            && let Some(family) = req.partner.and_then(model_family)
+        {
+            prefer_other_family(&mut candidates, family);
+        }
         let mut ranked = candidates.iter().enumerate().filter(|(_, c)| c.eligible).collect::<Vec<_>>();
         ranked.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
         let winner = ranked.first().map(|(i, _)| *i);
         let why = explanation(req, &ranked);
         Recommendation { candidates, winner, why, rework, usual }
+    }
+}
+
+fn model_family(model: &str) -> Option<&str> {
+    let (prefix, _) = model.split_once('-')?;
+    matches!(prefix, "gpt" | "claude" | "gemini").then_some(prefix)
+}
+
+fn prefer_other_family(candidates: &mut [Candidate], partner_family: &str) {
+    let other = |c: &Candidate| model_family(&c.offer.model).is_some_and(|family| family != partner_family);
+    if candidates.iter().any(|c| c.eligible && other(c)) {
+        for candidate in candidates {
+            candidate.eligible &= other(candidate);
+        }
     }
 }
 

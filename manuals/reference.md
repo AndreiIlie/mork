@@ -432,6 +432,9 @@ Auto selects a model and effort when the seat is made.
 Explicit selections take precedence.
 If every candidate pool is closed, the configured seat runs.
 A reported Claude weekly or Fable reset reopens that window for routing with zero spare until a fresh reading arrives.
+Auto reviewers use the builder's model family when known, and auto builders use the planner's.
+If any eligible candidate is from a different family than that partner, auto ranks only those candidates.
+GPT, Claude and Gemini families follow model names across CLIs.
 
 Candidates use the same `cli`, `model`, `label` and `efforts` fields as `picks.pass`.
 Configure them under `picks.planner`, `picks.foreman.work`, `picks.foreman.report`, `picks.review-foreman`, `picks.baseline`, `picks.researcher` or `picks.reviewer.inside` and `picks.reviewer.outside`.
@@ -617,7 +620,7 @@ A fresh reading on those CLIs showing zero use with no future reset counts as 50
 An expired Claude weekly window supplies zero spare until a fresh reading arrives.
 One draw for the project's next pass picks among open pairs with positive spare.
 Its weekly price is 0.10 times the fraction without expiring spare, with a floor of 0.02.
-When weekly quota is ahead of pace, divide the fraction of time left by the fraction of quota left and multiply by 0.10.
+When weekly usage is ahead of pace, divide the fraction of time left by the fraction of quota left and multiply by 0.10.
 Use a minimum of 1% quota left in this calculation.
 The highest applicable weekly price counts.
 Five-hour usage, time until reset and expected unspent cost of in-flight seats raise the price.

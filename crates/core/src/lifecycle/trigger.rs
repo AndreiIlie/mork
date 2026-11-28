@@ -1,7 +1,7 @@
 use std::cell::OnceCell;
 
 use mork_types::ProjectId;
-use mork_types::config::Standing;
+use mork_types::config::{RoutingMode, Standing};
 use mork_types::lookback::{Baseline, Counts, PassConfig, Read, Trigger};
 use mork_types::note::NoteWhat;
 use serde::Serialize;
@@ -32,6 +32,7 @@ pub(crate) fn offer(
         agent: key,
         run: 1,
         phase: at.phase,
+        mode: RoutingMode::Auto,
         role: crate::routing::seats::role(name, at.phase),
         leaf: Some(project.as_str()),
         partner: None,
@@ -39,7 +40,7 @@ pub(crate) fn offer(
         size: None,
     };
     let rec = Inputs::new(state, ctx).choose(&req, &seat, &ctx.config.picks.as_ref()?.pass, name == "foreman");
-    Some(Offer { pair: rec.best()?.clone(), row: rec.row(&req, mork_types::config::RoutingMode::Auto) })
+    Some(Offer { pair: rec.best()?.clone(), row: rec.row(&req) })
 }
 
 pub(crate) fn starting_offer(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Option<Offer> {
