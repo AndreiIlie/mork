@@ -11,7 +11,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Each other topic has its own reviewer.
    The round's commit and base are in the request; your clone stands at the commit.
 2. **Your first topic review reads the whole change against the base,** in whatever round you join: `git diff <base> <commit>`, then the code around it as far as its impact reaches for your topic: callers, contracts, the state it touches.
-   If you join in a later round, also read the preceding-round comparison your foreman gives you (`git diff refs/rounds/<n>-on-base <commit>` when the round provides it, or `git diff refs/rounds/<n> <commit>` otherwise) and any base comparison your foreman gives you.
+   If you join in a later round, also read the preceding-round comparison (step 8) and any base comparison your foreman gives you.
    Trace the merged base's effects into affected callers and dependents, including unlisted files.
    On a pushed PR too, your first pass reads the whole PR against its destination; the source-head endpoints are for your later passes (step 8).
    When asked to reconsider your verdict, re-examine only the disputed points on that candidate, then report your revised topic verdict as in step 9.
@@ -35,9 +35,11 @@ description: "Use when you are a review card's blind reviewer with one topic of 
      **A card that changes a rule's wording:** the rule has copies wherever the repository states it: its manuals, roles and skills, and the code's prompt, help and message strings.
      Search the candidate for the old rule's phrases in several wordings, the words of its effect included: a copy that still states the old rule is a finding.
      Then read every sentence the change touched in those files against its base (`git diff --word-diff <base> <candidate> -- <files>`): a rule the card did not ask to change, reworded so that it says something else or loses a condition, is a finding too.
-   - **Design and simplicity:** a second implementation of a rule already in the code, introduced by the change even in another language or layer, is a finding unless the existing implementation cannot be reused.
+   - **Design and simplicity** blocks on three things the change introduces: a second implementation of a rule, a mechanism or abstraction nobody asked for, and a broken module boundary.
+     A second implementation of a rule already in the code, even in another language or layer, is a finding unless the existing implementation cannot be reused.
      A necessary copy must be named in the change and live only as long as its need; for a migration, create and drop it inside that migration.
-     Prove overengineering, unnecessary indirection or a non-obvious choice with a plainer form of the same behaviour.
+     Prove an unrequested mechanism or abstraction with a plainer form of the same behaviour, and a broken boundary with the rule or module layout it breaks.
+     A purely local readability point, a plainer form of code that adds no mechanism, is no finding: give it in `hand.message` or file it as a smell note.
    - **Performance:** follow step 5.
    - **Money, permissions or data integrity:** where money, permissions, SQL, schema, stored data or security change, judge whether the change keeps them as agreed.
    - **Correctness on a colleague's change** covers whether it does what it means to and breaks nothing.
@@ -55,6 +57,8 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    That `EXPLAIN`'s `server_us` is its planning, never the statement's own time: claim no timing of the locking read from it.
    Say in your hand that a write stays unmeasured, which is no finding and needs nothing more.
    Use the project's replica as the `the-door-and-databases` skill describes.
+   When the project has no replica through the door, time the read locally against realistic seed data instead, and say in your hand what data it ran on.
+   Judge a locking read there from its plain `EXPLAIN` run locally on the same data.
    Run the read cold and warm, with the parameters a real user would give (the largest owner, the busiest month), and compare with the old form of the query when the diff has one.
    Say each timing in your hand.
    A query that reads a table or column the replica doesn't have yet (the change adds it) can't be timed or planned there: time or plan the rest of it, `EXPLAIN` the new part where the replica can, and say in your hand which part is untimed and why; that is no finding and needs nothing more.

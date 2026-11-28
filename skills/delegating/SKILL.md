@@ -12,8 +12,7 @@ Use the least work that answers the task.
 - **Spawn a researcher, reviewer or baseline seat.**
   Use `mork ctl spawn <card> researcher '<task>'` for a researcher, or `spawn` with `reviewer` on a review card.
   For a task with quotes or parentheses, its `--task-file <path>` option reads the task from a file in place of `'<task>'`, `-` reading stdin.
-  A visual card's `baseline` seat is the foreman's at its baseline step alone, one at a time: `mork ctl spawn <card> baseline '<task>'`, naming no model, effort or CLI, using its configured routing mode; only the operator picks it later.
-  Task it with the pages to reproduce as they stand today, the mock's link, and "keep what the folder holds, fill what it lacks"; end `built` once its report says the baseline is done.
+  A visual card's `baseline` seat is the foreman's at its baseline step alone, one at a time, spawned and tasked as the `visual-mocks` skill's "Visual mode" says; it uses its configured routing mode, and only the operator picks it later.
   A planner can spawn researchers at brief or during a specification dispute.
   The planner is no child: a foreman neither spawns nor picks it.
   On an auto-started pass, omit model, effort and CLI for a researcher.
@@ -35,6 +34,7 @@ Use the least work that answers the task.
   Send the rest as bounded questions the plan depends on, with no fixed roster or count.
   You may skip scouting when the card already names the place.
   The CLI's own subagent tool stays as it is and is not a scout.
+  Mork refuses a Claude subagent call on Fable: a seat running on Fable names another model on every such call and does not fork.
 - **Pick a child's model or effort.**
   The pick applies from the child's next turn and uses the permissions for its role and review kind.
   A model or effort change on the same CLI resumes the session.

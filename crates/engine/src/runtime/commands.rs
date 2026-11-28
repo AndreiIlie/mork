@@ -125,6 +125,9 @@ impl Engine {
     ) -> Option<Result<Value, ErrorBody>> {
         Some(match cmd {
             Command::Watch { places, tail, full } => {
+                if let Err(e) = self.reach(&from, places.iter().map(String::as_str)) {
+                    return Some(Err(e));
+                }
                 return self.watch(conn, id, places, tail, full.unwrap_or(false));
             }
             Command::Hook {} => match &from {
@@ -135,7 +138,9 @@ impl Engine {
                 Sender::Orchestrator(project) => return self.wait_wakes(conn, id, project),
                 _ => err(ErrorCode::Refused, "`wakes` is a project's orchestrator's"),
             },
-            Command::History { place, before, count, turns } => Ok(self.history(&place, before, count, turns)),
+            Command::History { place, before, count, turns } => {
+                self.reach(&from, [place.as_str()]).map(|()| self.history(&place, before, count, turns))
+            }
             Command::HistorySearch { words } => return self.history_search(conn, id, &from, words),
             cmd @ Command::HistoryJournal { .. } => return self.history_journal(conn, id, &from, cmd),
             Command::Status { jobs, all, card } => Ok(self.status(jobs, all, card.as_deref(), conn.origin)),
@@ -250,6 +255,13 @@ impl Engine {
             let _ = tx.send(Input::Answer { conn, id, ok: json!({"debug.sleep": {"ms": ms}}) });
         });
         None
+    }
+
+    // `watch` and `history` read places within `history.journal`'s project scope.
+    fn reach<'a>(&self, from: &Sender, places: impl IntoIterator<Item = &'a str>) -> Result<(), ErrorBody> {
+        let mork = self.ctx.config.mork.project.as_ref();
+        mork_core::views::journal::reach(&self.state, from, mork, places)
+            .map_err(|why| ErrorBody::new(ErrorCode::Refused, why))
     }
 
     // A connection's watch replaces what it watched before: the window moves.

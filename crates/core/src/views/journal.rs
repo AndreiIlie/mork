@@ -21,6 +21,24 @@ pub fn reaches(scope: Option<&ProjectId>, target: &ProjectId) -> bool {
     scope.is_none_or(|p| p == target)
 }
 
+/// Refuses a place outside the sender's reach: a project-limited seat reads only its project's cards' places.
+pub fn reach<'a>(
+    state: &State,
+    from: &Sender,
+    mork: Option<&ProjectId>,
+    places: impl IntoIterator<Item = &'a str>,
+) -> Result<(), String> {
+    let Some(project) = scope(state, from, mork)? else { return Ok(()) };
+    let theirs = |place: &str| {
+        let card = crate::messages::places::card_of(state, place);
+        card.and_then(|c| state.cards.get(&c)).is_some_and(|c| c.project == project)
+    };
+    match places.into_iter().find(|p| !theirs(p)) {
+        Some(place) => Err(format!("`{place}` is no place of {project}'s cards, all a seat of that project reads")),
+        None => Ok(()),
+    }
+}
+
 /// The journal position an event selector names.
 pub enum Anchor {
     Seq(i64),
@@ -222,7 +240,59 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{Anchor, Read, cardless};
+    use mork_types::card::Card;
+    use mork_types::reply::Role;
+    use mork_types::state::Sender;
+    use mork_types::{AgentKey, CardId, PlaceId, ProjectId, SeatName};
+
+    use super::{Anchor, Read, cardless, reach};
+    use crate::messages::places::Who;
+    use crate::state::State;
+
+    fn seats() -> State {
+        let mut state = State::default();
+        for (id, project) in [("web-1", "web"), ("web-2", "web"), ("fac-1", "mork"), ("ex-1", "example")] {
+            let c = Card { id: CardId::new(id), project: project.into(), ..Card::default() };
+            state.cards.insert(c.id.clone(), c);
+            let who = Who {
+                key: AgentKey::new(format!("{id}/foreman")),
+                seat: SeatName::new("foreman"),
+                role: Role::Foreman,
+                place: PlaceId::new(id),
+            };
+            let a = crate::post::new_agent(&who);
+            state.agents.insert(a.key.clone(), a);
+        }
+        state
+    }
+
+    fn reads(from: &str, places: &[&str]) -> bool {
+        let from = Sender::Agent(AgentKey::new(from));
+        reach(&seats(), &from, Some(&ProjectId::new("mork")), places.iter().copied()).is_ok()
+    }
+
+    #[test]
+    fn a_seat_reads_only_its_own_projects_places() {
+        let own = ["web-1", "web-2", "web-2/spec", "web-2/challenge", "web-2/foreman/dm", "web-2/researcher-1/dm"];
+        assert!(reads("web-1/foreman", &own));
+        for out in ["ex-1", "ex-1/foreman/dm", "fac-1", "main", "screen", "nowhere"] {
+            assert!(!reads("web-1/foreman", &[out]), "{out}");
+            assert!(!reads("web-1/foreman", &["web-1", out]), "{out} beside a place of its own");
+        }
+    }
+
+    #[test]
+    fn morks_own_seats_and_non_seats_read_every_place() {
+        let all = ["web-1", "ex-1/foreman/dm", "main", "screen", "nowhere"];
+        assert!(reads("fac-1/foreman", &all));
+        let state = seats();
+        assert!(reach(&state, &Sender::Operator, Some(&ProjectId::new("mork")), all).is_ok());
+    }
+
+    #[test]
+    fn a_seat_of_no_card_is_refused() {
+        assert!(!reads("gone-1/foreman", &["web-1"]));
+    }
 
     #[test]
     fn limits_rows_belong_to_the_card_that_owns_the_read_job() {

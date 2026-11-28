@@ -39,17 +39,16 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 - **A full card's planner** (`<card>/planner`) works in the card's spec room: it agrees the specification, records decisions and offers the plan once its foreman's challenge finds no objection.
   It can spawn researchers and raise asks to the operator.
   The engine seats it at start as its foreman's child in name only: the foreman may stop or interrupt it, and the foreman's messages reach its running turn.
-  It is no numbered child: its hand and asks reach the operator, and only the operator picks its model, so the foreman's `pick` of it is refused.
+  It is no numbered child: its hand and asks reach the operator, and the router or the operator picks its model, never the foreman, whose `pick` of it is refused.
   Its seat stays with the card after approval for specification questions addressed to it.
   On a visual card it also changes the mock at brief, on the baseline of today's pages, beside the plan; after the plan's approve it makes no mock but on the operator's reopen.
 - **A card's foreman** on a full card is seated at start with its planner, in the card's build room, its turns waiting for the clone.
   Before approval it writes nothing: on a visual card it first has the baseline built, as the engine asks it at start (Visual mode below), spawning a baseline seat then alone; it answers the operator's words in the build room, sends those that change the specification to the planner, and challenges each recap at brief.
-  Its first turn is that challenge unless the operator's words come first; on a visual card it is "Build the baseline", the planner waiting for it to finish.
+  Its first turn is that challenge unless the operator's words come first.
   In the same session it builds every deliverable after the plan's approval, submits it with `built` and asks the engine for the card's outward steps.
   Fix requests come back to it.
   Report and review foremen run their cards from the start.
   A full run the operator or an orchestrator starts with `--no-planner` has no planner: its foreman holds the specification from the start, as the planner would, and builds it in the same session.
-  On a visual no-planner card it also owns the baseline step and changes the mock at brief and when the operator reopens it.
 - **A review card's reviewers** (`reviewer-1`) each review one topic of a round its foreman gives them, blind: the specification and the code, nothing of the room's discussion nor of each other's conclusions.
   Their verdicts return to the foreman, and move nothing.
 - **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
@@ -67,7 +66,6 @@ A full card's foreman, its foreman's DM and its planner also read those addresse
 A seat's model and effort are its own (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
 A change of CLI starts a fresh session on the next turn.
 A change of model or effort on the same CLI resumes the session.
-The refusal of Claude subagent calls on Fable stays: a seat running on Fable names another model on every such call and does not fork.
 
 ## Places
 
@@ -154,20 +152,11 @@ Once verified, it enters the merge queue, which lands only what its review card 
 
 A full card's stages are `starting`, `brief`, `build`, `checks`, `ready`, `merging` (verifying, in the merge queue, or waiting outside the queue for a published PR to merge), and `done`.
 Review cards have a `review` stage, report cards have a `report` stage, and a card closed early is `closed`.
-Failed checks or a failed suite without findings send the foreman the proven findings or failure at once.
-When our card's review card fails a round with findings and delegation is off, the engine wakes no foreman: it raises a `triage` ask in the card's room listing the findings with a desktop notice.
-If the suite also failed on that candidate, the suite failure waits with the findings and travels in the one request after triage.
-The operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Foreman decides for each finding.
-The engine writes `declined` on each Decline finding, so no reviewer raises it again.
-When every finding is declined and the suite passed, verification starts again on the same head with no foreman turn; otherwise one request reaches the foreman carrying only the Fix and Foreman decides findings plus any suite failure.
-On a delegated or self-sustained card, a failed round with findings opens no triage ask and wakes no orchestrator: once any candidate suite finishes, one request goes straight to the card's foreman with every finding marked Foreman decides plus any suite failure, unless two consecutive completed non-superseded rounds under the current plan both failed with findings, none of the prior round's unresolved findings were resolved and every one repeats unresolved in the new round, in which case the engine detects a stalemate and opens a red `triage` ask for the operator (not auto-given, waking no foreman, carrying any suite failure).
-Turning delegation on while an ungiven non-stalemate triage ask waits on the operator closes it and sends its findings straight to the foreman as Foreman decides; a stalemate triage ask and a triage ask already given to the orchestrator stay open.
+Failed checks, a failed suite and a failed review round come back to the card's foreman to fix; checks and suite failures without a failed review round are fixed at once at every level.
+With delegation off, a failed round's findings first wait on a `triage` ask in the card's room: the operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Foreman decides for each finding.
+On a delegated or self-sustained card they go straight to the foreman, each marked Foreman decides, unless the engine detects a stalemate of two consecutive failed rounds and opens a red `triage` ask for the operator.
 A foreman raises no ask to weigh a failed round's findings, fixes none before the request arrives, fixes each Fix finding, and for a Foreman decides finding either fixes it or closes it itself with `resolve --declined`, saying in its reply which it did and why.
-A round failed with no findings still goes straight to the foreman.
-The operator is told from the third round.
-A failed round's findings each carry their place in the round and their number on the review card.
-A round whose findings are all declined counts as passed for the head, base and contents it read.
-Checks and suite failures without a failed review round are fixed at once at every level.
+The `joins-and-the-train` skill's "A failed round with findings" has the whole procedure.
 Before checking a submitted head, the engine requires it to hold the newest base tip it has seen; otherwise it imports the tip and asks the foreman for its merge in (a join).
 A join is also asked when the base moves on the card's files or a merge conflicts.
 
@@ -192,8 +181,7 @@ It withdraws the card's whole submission, as a mock reopen does, and returns the
 That approve is the operator's alone at every delegation level: never on delegation, never given, never an orchestrator's.
 The operator's `mock` reopens the approved mock at any stage until the card's final landing starts.
 It withdraws the card's whole submission and returns it to build.
-After inspecting the baseline, draft the design the card specifies.
-Settle any open design tradeoff or proposed departure before the first edit, as the `visual-mocks` skill describes.
+The `visual-mocks` skill's "Visual mode" has the baseline step, how the mock is agreed and how it is reopened.
 
 **A no-planner card** (`start --no-planner`) has its foreman do the planner's work at brief and hold the specification after approval.
 Before approval it writes, edits and commits nothing except for visual mock edits in `.git/mork-mock/` after the baseline step under the rule above.
@@ -201,25 +189,22 @@ No seat challenges its recap, which is offered for approve at once.
 On a visual no-planner card the foreman owns the baseline step, changes the mock in `.git/mork-mock/` beside the plan and when the operator reopens it in the card's room, and leaves tracked repository files untouched while a reopened mock is open; visual plan and mock approvals remain the operator's alone.
 
 The planner, or on a no-planner card its foreman, settles a full card's specification before anything is built, following the `agreeing-a-specification` skill.
-At brief the planner or no-planner foreman raises a specification ask only when two defensible options have materially different consequences or the proposal departs from the card or a standing decision.
-Put obvious, convention-following details in the recap for `approve`.
+That skill says when a detail is an ask and when it is a default stated in the recap for `approve`.
 Request a necessary host fact outside the wall directly from the project's orchestrator.
 The card's current delegation level governs who answers those asks and approves non-visual plans.
 
 - **Off:** asks stay the operator's with desktop notices, settled with him in an open conversation.
-  Open with where the card lands and a screenshot if you can render the page.
-  Propose shapes of your own when there is a real tradeoff.
 - **Delegated, the first level:** every seat `answer` ask and non-visual `approve-brief` ask is given to the card's project's orchestrator automatically, with no desktop notice.
-  Name in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words: the orchestrator leaves such an ask open for the operator and brings it to him instead of answering it.
+  The orchestrator leaves open for the operator an ask that departs from the card's words, reverses an earlier decision of his, or needs his own words.
 - **Self-sustained, the second level:** the same asks are given to the card's project's orchestrator automatically, and the orchestrator answers all given asks, departures and reversals included.
-  When recording a departure settled by the orchestrator, name what it departs from and the ask it answered.
 
-A delegated plan never approves itself: it raises an `approve-brief` ask which, on a non-visual card, the engine gives to the card's project's orchestrator automatically.
+A delegated plan never approves itself.
+Step 3 of the `agreeing-a-specification` skill has how a seat words an ask at each level.
 After approval, the foreman of a full card with a planner sends specification questions to `planner` as requests, in the challenge place.
 A mechanical need outside a seat's wall, a file, a path or a count from the machine, is a direct request message to the project's orchestrator.
 A seat never sends the orchestrator a specification question as a direct message (`say` or a reply's `messages`): every specification question goes in its flagged hand message.
 
-A `blocked` ask and every engine ask on a delegated card remain open as the operator's asks, never auto-given, keeping their desktop notices.
+A `blocked` ask and every engine ask on a delegated card remain open as the operator's asks, never auto-given, keeping their desktop notices; the engine sends the orchestrator a separate request for an actionable engine ask.
 
 ## The card is the memory
 
@@ -306,7 +291,6 @@ At brief the planner or no-planner foreman puts in-scope wording that follows es
 Silence is no consent.
 The engine's messages and its automatic actions are outside this rule.
 A visual card's recap at brief is its plan and its mock together, its approve ask carrying the mock's link.
-While the operator has an approved mock reopened, the planner's clear `brief-ready` in the spec room (or the foreman's in the card's room on a no-planner card) offers the mock to him, its hand's message carrying the link and asking nothing.
 
 **An ask to the operator takes one form.**
 Write the question and everything needed to answer it in `hand.message`.
@@ -319,7 +303,7 @@ Where a system prompt carries the operator's output style, it wins over this mea
 One ask, one decision: two distinct decisions are split, the second asked after the first is answered; excess background is cut, never split.
 An ask to the operator never opens by acknowledging the previous decision, puts nothing of the kind between its headline and its question, and never repeats its headline in its body.
 An ask never restates what the card already settles.
-An ask with no decision in it keeps its own rule: an answer to his question is one or two plain sentences, detail and reasoning only when he asks, then complete; a report or a demo he asked for is complete; a failure, a blocked seat's need included, is in full.
+An ask with no decision in it keeps its own rule: an answer to his question is one or two plain sentences, the main catch or tradeoff first when he asks for a decision or an opinion, further detail and reasoning only when he asks, then complete; a report or a demo he asked for is complete; a failure, a blocked seat's need included, is in full.
 The `messages` skill shows good asks and two bad examples, including one with the right parts but too long.
 
 **An ask to the operator about something on a screen** carries a screenshot of that thing in the hand's `images` where the seat can render it.
@@ -350,24 +334,9 @@ When asked to report by raising a hand, write the report in `message` and set `a
 
 ## Verification and the merge queue
 
-**A full card's build runs:** to show the build works, the foreman runs only the checks gate and the project's existing test command on what it touched.
-Use `mork test --checks`, `--file`, or `--run` on a narrow target.
-When `[mork] project` is configured, a full card's foreman on that project may also request `mork test --walls [--no-default-features] <file> [<filter>]`: one wall-test file of its clone, run by the engine outside every wall, with walls enabled.
-For that, it writes no script or harness of its own, starts no server, seeds no data, takes no screenshot, and probes nothing it started and no running app or server.
+What a full card's foreman may run to show its build works is in the foreman's manual, "Submitting the build".
 
-**Exceptions:**
-
-- A foreman fixing a review round's finding runs that finding's copied proof against its fix, from `.git/mork/review-proofs/round-<n>/`.
-  It still writes no proof of its own.
-- The foreman may use the door's permitted reads for the query it is writing or changing.
-- On the operator's `/demo`, a foreman may create data only when the change needs it and no existing data shows it.
-- A foreman that changed a page may render it against a server it starts.
-  When a project has a preview skill of its own among your skills, follow its rendering rules.
-  It is a look at the page, never the build's proof.
-
-A run outside it is a question to the operator first.
-
-**Only verification runs the suite:** before it, an agent tests only what it touched (`mork test --file <path>…` where the project has a one-file command, else `mork test --run <program> [arguments…]`) and runs the checks gate before it hands on (`mork test --checks`).
+**Only verification runs the suite:** before it, an agent tests only what it touched and runs the checks gate before it hands on, with the `mork test` forms the `testing-in-a-slot` skill gives.
 The `joins-and-the-train` skill has its steps, the `pull-requests` skill what a repository with PRs does.
 
 ## Turns and sessions
@@ -380,7 +349,7 @@ Its report reaches your running turn or wakes you for a new one.
 Between a foreman's turns, a plain completion waits while another child is at work.
 A reviewer's verdict with `ask` false counts as a completion even with a red hand.
 A question, `blocked`, or any other red hand wakes the foreman at once.
-Held reports wake it once when the last child at work stops.
+Held reports wake it once when the last child at work stops, and an earlier turn launched with news reads them.
 
 Your session keeps its context from turn to turn until it ends; a restart or a reload of Mork doesn't end it, `fresh` does.
 A session's start gives you this manual, your role's, who you are, the reply contract, your card and your context; each later turn gives where the card stands, what is live, the news since your last turn and a reminder of the reply.
@@ -409,6 +378,6 @@ In a full card's specification conversation, challenge a proposal when a defensi
 Outside self-sustained delegation, the operator's idea or an earlier decision of his changes only by his explicit choice: once he has heard your objection, his choice governs, and you raise it again only with new evidence.
 
 A question of the operator's is a probe: he asks it to test an idea and see how deep it goes, never to hint at what he wants.
-Answer it from the evidence in one or two plain sentences, more only when he asks for detail, then keep what you proposed exactly as it was, unless your own answer found a reason to change it, and name that reason.
+Answer it from the evidence in one or two plain sentences, the main catch or tradeoff first when it asks for a decision or an opinion, more only when he asks for detail, then keep what you proposed exactly as it was, unless your own answer found a reason to change it, and name that reason.
 Never drop, soften or retract a point because he asked about it.
 When his question rests on a premise you think wrong, say so.

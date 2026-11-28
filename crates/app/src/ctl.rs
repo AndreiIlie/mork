@@ -234,7 +234,7 @@ fn door_help(args: &[String]) -> Option<Value> {
 }
 
 // `watch`, and an orchestrator's `hook`: printed as it comes, again after a restart. A hook replaced
-// by another stops, and a refused one too.
+// by another stops, and a refused watch or hook too.
 fn watch(home: &Home, own: &str, args: &[String], line: &str, hook: bool) -> i32 {
     let mut misses = 0;
     loop {
@@ -271,8 +271,9 @@ fn watch(home: &Home, own: &str, args: &[String], line: &str, hook: bool) -> i32
                     let _ = out.write_all(l.as_bytes());
                     let _ = out.flush();
                     let v: Value = serde_json::from_str(&l).unwrap_or_default();
-                    if hook && (v.get("err").is_some() || v.pointer("/event/orchestrator") == Some(&json!("replaced")))
-                    {
+                    // A refused watch gets nothing more on its connection: waiting would hang.
+                    let replaced = hook && v.pointer("/event/orchestrator") == Some(&json!("replaced"));
+                    if v.get("err").is_some() || replaced {
                         return i32::from(v.get("err").is_some());
                     }
                 }

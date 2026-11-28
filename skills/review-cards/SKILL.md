@@ -21,7 +21,7 @@ Nothing reviews a review card in turn.
 2. **Choose the review tier and topics.**
    Read the diff (`git diff <base> <commit>`), the plan when given, and the reviewed card's risk tags when named in the request.
    On a pushed PR, use the source-head endpoints the request names to read changes since the last completed review, failed rounds included, even after a rebase, force-push or revert.
-   In a later round, read the preceding-round comparison the request names: `git diff refs/rounds/<n>-on-base <commit>` for the card's own changes without the merged base (when the request provides it) plus `git diff <prev-base> <curr-base>` for the base's own changes, or `git diff refs/rounds/<n> <commit>` when the base did not move or no projected ref was built.
+   In a later round, read the preceding-round comparison the request names, as step 8 of the `reviewing-a-topic` skill describes.
    If the preceding round was superseded, also compare the last reviewed base to the current base when reachable.
    Each round, count additions plus deletions across the whole diff with `git diff --shortstat <base> <commit>`.
    Judge risk from the paths, what the change does, the card's risk tags and the merged base's effects on the changed code.
@@ -66,12 +66,13 @@ Nothing reviews a review card in turn.
    Product and business decisions belong to the author and stakeholders.
    Report behavior that breaks their intent or introduces a regression.
    If any reviewer report is still outstanding, end your turn `working` as soon as your independent work is done.
-   A reviewer reads its task, the specification and the code, runs a test only to prove a finding or, when reading doesn't settle it, to check that a new test fails with its fix reverted, times the ordinary reads the change adds or changes on the replica, judges locking reads from their plain `EXPLAIN` plans and says a write stays unmeasured; its pass or fail and findings reach you in the room, and move nothing.
+   A reviewer reads its task, the specification and the code, runs a test only to prove a finding or, when reading doesn't settle it, to check that a new test fails with its fix reverted, times the ordinary reads the change adds or changes on the replica, or locally against realistic seed data when the project has none, judges locking reads from their plain `EXPLAIN` plans and says a write stays unmeasured; its pass or fail and findings reach you in the room, and move nothing.
 4. **Weigh what comes back.**
    Read the file, line and code proof for each discrepancy, including those in the reviewer's message.
    Then weigh the reviewer's reason for treating it as blocking or nonblocking.
    Every topic's proven findings block the round.
-   Keep a finding only once you hold it proven and it breaks the agreed specification, does real damage in normal use, is needless complexity the design and simplicity topic proves with a simpler form, or is an unrequested extra to delete.
+   Keep a finding only once you hold it proven and it breaks the agreed specification, does real damage in normal use, is a duplicate implementation of a rule, an unrequested mechanism or abstraction or a broken module boundary the design and simplicity topic proves, or is an unrequested extra to delete.
+   A purely local readability point, a plainer form of code that adds no mechanism, never blocks: keep it as a note in your message.
    Keep too a new test that still passes with the fix it covers disabled, and a new bound (a limit, timeout, cap or threshold) or parser of an outside format that no card word, recorded decision, existing code, documentation or real data supports.
    Work required by the house checks, such as layers or lint rules, belongs in the change.
    The plan's proof list is a minimum.
@@ -87,14 +88,15 @@ Nothing reviews a review card in turn.
    If you dispute what a reviewer's proof shows, disagree about whether the discrepancy blocks, or intend to drop or downgrade a proved finding, get one reply before deciding.
    Group the original reviewer's disputed findings in one request and name the exact points you dispute.
    Ask it to explain only those points in `hand.message` and return a revised topic verdict listing every finding it still considers blocking in `findings`.
-   Alternatively, request one independent read of those points from a different model allowed for this review's kind, giving it the relevant requirement and code locations without the first reviewer's conclusion.
+   Alternatively, request one independent read of those points, giving it the relevant requirement and code locations without the first reviewer's conclusion.
+   In auto mode spawn that reviewer with no selection flags; in fixed or shadow mode, pick a different model allowed for this review's kind.
    After that single reply, decide from the evidence and explain any drop or downgrade in your verdict's `hand.message`.
    When nothing is disputed, proceed directly to the verdict.
    Begin each kept finding's summary with the name of the reviewer that raised it (`[reviewer-1] …`), none for your own: that reviewer verifies its fix in a later round.
    A finding raised again by its number keeps that `#<n>` after the name (`[reviewer-1] #5 …`), or at the start of your own: it stays that open finding, at its new place and in its new words.
-   An executable proof is written only where reading the source doesn't settle a finding; those, your reviewers' and your own, are saved in your clone under `.git/mork/proofs/`, their path kept out of the proof text, which the forge may show.
+   Executable proofs, your reviewers' and your own, are written and saved as step 7 of the `reviewing-a-topic` skill says.
    For your verdict, put each kept finding's proofs in `.git/mork/proofs/round-<n>/`, <n> this round's number, named by the finding's number in that verdict (`1-overflow.sh` proves finding 1); a finding raised again gets its proof there too, copied from the earlier round's folder under its new number.
-   A failed round's own folder alone is copied into our card's clone for its fix at `.git/mork/review-proofs/round-<n>/`, a file whose name starts with `<i>-` proving finding <i>, and the fix request says whether it was copied, none were saved, or the copy failed.
+   A failed round's own folder alone is copied into our card's clone for its fix, as the `joins-and-the-train` skill says.
    The review clone's whole `.git/mork/` is kept through the later rounds by each replacement clone: your working files there, and each earlier round's proofs folder for rechecks.
    For your own proofs that need a browser, follow the Chromium sentence in step 7 of the `reviewing-a-topic` skill.
    The engine runs none of them itself.
@@ -104,9 +106,9 @@ Nothing reviews a review card in turn.
    Findings and a clean verdict are normal results, not asks.
    Never decide an open question alone: raise it in `hand.message` with `hand.ask` true (on a delegated or self-sustained card, the engine gives it to the project's orchestrator automatically).
    Keep `hand.ask` false for the verdict itself, use no red hand just for findings, and ask for no approval, no `/done` and no finish of the review, nor to announce a clean verdict.
-   Once your round and its suite both ended, the engine posts a colleague's PR findings and reports a colleague's branch's; our card's failed round with findings opens a `triage` ask in its room when delegation is off or on a delegated consecutive-round stalemate (otherwise going straight to its foreman as Foreman decides on a delegated or self-sustained card, waiting with any suite failure in either case), while a failed round with no findings returns straight to its foreman and our PR gets only “No findings.” when clean.
+   Once your round and its suite both ended, the engine posts a colleague's PR findings and reports a colleague's branch's; our card's failed round goes to triage or to its foreman as the `joins-and-the-train` skill's "A failed round with findings" says, and our PR gets only “No findings.” when clean.
    A standalone branch review with no linked implementation card keeps its ordinary report, without a hand.
-   `review-pass` approves each of the round's files as the commit has them; `review-fail`, with the proven findings, holds them for triage when delegation is off or on a delegated stalemate, and otherwise sends them straight to our card's foreman as Foreman decides when delegated.
+   `review-pass` approves each of the round's files as the commit has them; `review-fail`, with the proven findings, holds them for that triage or sends them to our card's foreman.
    A verdict on another commit, or from a turn begun before the round's request, counts for nothing: you are told which round waits.
    When the card has a new head before your verdict, the round is superseded: stop the reviewers' work, and the new head's round comes once its candidate is made.
 6. **A later round starts from what changed, with the same reviewers.**
@@ -121,13 +123,8 @@ Nothing reviews a review card in turn.
    For each topic this round calls for, give its returning reviewer, by name, the files listed in this round and any rounds its topic skipped since its last reviewed round.
    Have it follow fixes and merged base changes into affected callers and dependents, including approved, carried and other unlisted files.
    Findings there count like any other.
-   Give it the comparison from its own last candidate when reachable: for the preceding round, use the comparison the request names (`refs/rounds/<n>-on-base` when the request provides it, plus `git diff <prev-base> <curr-base>` for base changes, or `refs/rounds/<n>` otherwise).
-   The clone imports the preceding candidate as `refs/rounds/<n>` and, when the base moved and both candidates contain their bases, projects it onto the current base as `refs/rounds/<n>-on-base` (named in the request when available).
-   If the reviewer's last candidate is missing or comes from an older round whose base moved, give it the base comparison from its last round's base (named in the request) to this round's and have it read the listed files against the current base.
-   On a pushed PR, also give it the source-head endpoints for branch edits, from the head its own last reviewed round read to this round's.
-   If that older source head is missing, it reads those files against the current base.
-   Check older endpoints with `git cat-file -e <sha>^{commit}`.
-   When both its last candidate and last base are missing, the reviewer reads the whole current change and its dependencies for its topic and reports which historical comparison was unavailable.
+   Give it the comparison endpoints the request names for its own last candidate, the base comparison from its last round's base, and, on a pushed PR, the source-head endpoints from the head its own last reviewed round read to this round's.
+   Step 8 of the `reviewing-a-topic` skill says which comparison applies and what the reviewer reads when an endpoint is missing.
    In the first round after our card went back to brief, earlier approvals count for nothing.
    Reviewers on current topics read the whole change against the new plan and trace the round's changes.
    Earlier findings keep their dispositions.

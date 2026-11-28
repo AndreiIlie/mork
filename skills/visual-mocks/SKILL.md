@@ -20,8 +20,9 @@ A project may say more on what a render loads in a preview skill of its own amon
 
 On a visual card the mock is made at brief and approved with the plan.
 Once the clone is made it opens at its baseline step: the engine asks the foreman to build the baseline and, on a card with a planner, asks the planner to agree the specification, its turns waiting; on a no-planner card, "Agree the specification" comes once the baseline ends.
-The foreman names the pages the card changes and spawns its baseline seat, which reproduces each as it stands today in the clone's `.git/mork-mock/`, untracked and never committed; the foreman writes nothing there during the baseline step.
-The foreman's `built` ends the step and releases the seat, and the folder is then the specification holder's (the planner's, or the foreman's on a no-planner card), writable to the planner at brief and on a reopen while a no-planner foreman leaves tracked repository files untouched; one writer at a time.
+The foreman reads the card and the code, names the pages the card changes and spawns its baseline seat (`mork ctl spawn <card> baseline '<task>'`, naming no model, effort or CLI, its task the pages to reproduce, the mock's link, and "keep what the folder holds, fill what it lacks"), which reproduces each as it stands today in the clone's `.git/mork-mock/`, untracked and never committed; the foreman writes nothing there during the baseline step.
+With no existing page to reproduce, the foreman spawns nothing and ends `built` at once, saying so.
+Once the seat reports the baseline done, the foreman's `built` ends the step, releases the seat and submits nothing, and the folder is then the specification holder's (the planner's, or the foreman's on a no-planner card), writable to the planner at brief and on a reopen while a no-planner foreman leaves tracked repository files untouched; one writer at a time.
 Its host reads the clone and writes only `.git/mork-mock-host/`, its log in `host.log` there.
 When the request gives a link, the engine serves it there from the step's opening; no seat starts or stops its host.
 When it gives none, nothing serves the mock: the specification holder raises that in its flagged hand message.
@@ -55,7 +56,7 @@ Leave the served mock untouched while a recap is under challenge or waits for ap
 The link keeps showing what he was shown.
 After the first draft, apply each agreed refinement in place in the turn it is recorded.
 Put any new or alternative draft at a sub-path linked from it.
-A recap is the plan and the mock together: on a card with a planner the foreman's challenge request names the link, or says nothing serves it, and the plan's approve ask shows the sketch, then the link.
+A recap is the plan and the mock together, offered only from a turn launched after the baseline ended: on a card with a planner the foreman's challenge request names the link, or says nothing serves it, the foreman judges the plan and the mock together, and the plan's approve ask shows the sketch, then the link.
 That approve is the operator's alone at every delegation level, never given; it ends the mock and asks the foreman for the build.
 No mock is made after it but on the operator's reopen.
 
@@ -63,14 +64,17 @@ Visual mode turned on at brief withdraws a waiting recap and opens the baseline 
 
 The operator's `mock <card>` reopens an approved mock in the same run until the card's final landing starts.
 The card's whole submission is withdrawn and it returns to build.
-Running turns finish and the planner (or the foreman on a no-planner card, editing no tracked repository files with `built` refused) mocks again at once.
-It offers the ready mock with its link, asking nothing, ending a clear `brief-ready`: that opens a `mock` ask in its room with an approve button, the operator's alone.
+Running turns finish and the planner (or the foreman on a no-planner card, editing no tracked repository files with `built` refused) mocks again at once, making each change he asks for in its room and recording it as a decision.
+A planner mocks even while build turns run.
+No `brief` is sent while the reopened mock is open.
+It offers the ready mock with its link in its hand's message, asking nothing, ending a clear `brief-ready`: that opens a `mock` ask in its room with an approve button, the operator's alone.
 Plain words never approve it.
 The offer and its approve ask close whenever a turn of the mock holder starts.
 Its next clear `brief-ready` raises a new ask and notifies the operator again, unless a message to it was left unread: that message already owes it another turn.
 Approve is refused while the offer is down.
 Every reply then names the mock's link first, when the request gave one.
-On a card with a planner, no new turn of the foreman starts until the new approve; the approve asks the foreman to continue the build, naming the decisions recorded since the reopen.
+On a card with a planner, no new turn of the foreman starts until the new approve.
+On every card the approve asks the foreman to "Continue the build", naming the decisions recorded since the reopen, and only a `built` from a turn that read that request submits.
 Before a card's clone is removed, its mock is kept in Mork's home.
 The card's next run gets it back in its new clone, for its baseline seat to keep and its specification holder to carry on from at brief; its link may change.
 
