@@ -44,6 +44,11 @@ pub fn subject_of(c: &Card) -> Option<&CardId> {
     c.review.as_ref().and_then(|r| r.of.as_ref()).filter(|_| c.mode == Mode::Review)
 }
 
+/// Whether `c` is our card's branch review card, linked to a subject card and without a PR.
+pub(super) fn branch_gate(c: &Card) -> bool {
+    subject_of(c).is_some() && c.pr.is_none()
+}
+
 /// What a review card's rounds review, as it stands in this decision: our card, or the entry itself.
 pub(super) fn subject(p: &Poster<'_>, rc: &Card) -> Option<Card> {
     if entry(rc) {

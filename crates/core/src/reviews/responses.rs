@@ -23,7 +23,7 @@ pub(super) fn respond(
     if let Err(words) = super::findings::current(state, from, &c).and_then(|()| eligible(&c, n, text, dropped)) {
         return Decision::refused(words);
     }
-    if dropped && !super::gate::entry(&c) {
+    if dropped && super::gate::branch_gate(&c) {
         return drop_branch(state, from, c, n, text.trim(), ctx);
     }
     let Some(pr) = c.pr else { return Decision::refused("the finding has no PR") };
@@ -65,7 +65,7 @@ fn eligible(c: &Card, n: u64, text: &str, dropped: bool) -> Result<(), String> {
     if !dropped && f.answer.is_some() {
         return Err(format!("finding #{n} already has its one answer; later replies may still justify dropping it"));
     }
-    let needs_thread = super::gate::entry(c) || !dropped;
+    let needs_thread = !dropped || !super::gate::branch_gate(c);
     if needs_thread && !f.thread.as_ref().is_some_and(|t| !t.replies.is_empty()) {
         return Err(format!("no person's reply was read on finding #{n}'s thread"));
     }

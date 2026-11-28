@@ -382,10 +382,10 @@ fn returned(rc: &Card, n: u32, projected: bool) -> String {
     if open.peek().is_none() {
         return out;
     }
-    let (drop, own) = if super::gate::entry(rc) {
-        ("", "verify and resolve")
-    } else {
+    let (drop, own) = if super::gate::branch_gate(rc) {
         (", or drops a mistaken finding of its own with `--dropped '<words>'`", "verify, decline or drop")
+    } else {
+        ("", "verify and resolve")
     };
     let _ = write!(
         out,
