@@ -131,6 +131,7 @@ It opens CONNECT tunnels only to the hosts and ports listed in `mork.toml` under
 Direct external TCP, UDP and DNS are closed.
 Ask your project's orchestrator for a missing domain or local port.
 An image meant for your reply goes in your seat's `io/` folder, where the reply's `images` must be; `MORK_IO` holds its path, stable for your seat's lifetime, and the engine keeps an immutable per-job copy of each published reply image.
+Seat attachments have a limit of 20 MiB per image and 50 MiB per reply or `say`, counting each source path once.
 You reach the engine with `mork ctl` and `mork test`, through a socket that knows which turn is yours, and machines outside with the door (`mork ctl door --help`; permitted reads run directly, `misc.run` asks the operator).
 
 If you cannot do something your work needs, send your project's orchestrator a request when blocked; if it only slowed you, file a feedback note afterwards.

@@ -19,7 +19,7 @@ use mork_types::{AgentKey, JobId};
 use super::{Engine, Live, Phase};
 use crate::jobs::context::wall_unavailable;
 use crate::jobs::{folder, launch};
-use crate::{cli, clock, random};
+use crate::{cli, clock, files, random};
 
 // The turn's prompt; a retry's list of images names them where this turn has them.
 fn turn_prompt(plan: &TurnPlan, carried: Option<PathBuf>, shown: &[String], io: &str) -> String {
@@ -321,26 +321,27 @@ impl Engine {
         let Some(job) = self.state.jobs.get(id).cloned() else { return };
         let mut files: Vec<(String, Vec<u8>)> =
             job.io_files.iter().map(|(k, v)| (k.clone(), v.clone().into_bytes())).collect();
-        let mut copies = Vec::new();
-        for (rel, src) in &job.io_copies {
-            match super::turn_images::read_image(&self.opts.home, src) {
-                Ok(bytes) => copies.push((rel.clone(), bytes)),
-                Err(e) => self.log(&format!("{id}: the image {src} couldn't be read: {e}")),
-            }
-        }
         let dir = folder::JobDir::new(self.opts.home.job(id.as_str()));
         let io = dir.mork_io(&job.spec);
-        // A seat's folder is made before its wall binds it, its images written through no link it planted (fac-654).
-        if io == dir.io() {
-            files.append(&mut copies);
-        } else if let Err(e) = folder::make_seat_io(&io) {
+        let to_seat = io != dir.io();
+        if to_seat && let Err(e) = folder::make_seat_io(&io) {
             self.log(&format!("{id}: its io/ folder couldn't be made: {e}"));
             return;
         }
-        // An image the seat's own links keep out is left out, as one that can't be read is.
-        for (rel, bytes) in &copies {
-            if let Err(e) = folder::write_seat_file(&io, rel, bytes) {
-                self.log(&format!("{id}: the image {rel} couldn't be written to its io/ folder: {e}"));
+        for (rel, src) in &job.io_copies {
+            let read = if job.purpose.is_some() {
+                files::read_regular(Path::new(src))
+            } else {
+                super::turn_images::read_image(&self.opts.home, src)
+            };
+            match read {
+                Ok(bytes) if to_seat => {
+                    if let Err(e) = folder::write_seat_file(&io, rel, &bytes) {
+                        self.log(&format!("{id}: {rel} couldn't be written to its io/ folder: {e}"));
+                    }
+                }
+                Ok(bytes) => files.push((rel.clone(), bytes)),
+                Err(e) => self.log(&format!("{id}: {src} couldn't be read: {e}")),
             }
         }
         let stdin = cli::agy::stdin(&job.spec.argv, &job.stdin);

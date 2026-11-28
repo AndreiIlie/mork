@@ -108,6 +108,12 @@ pub(crate) fn read_to_string_beneath(root: &Path, rel: &Path) -> io::Result<Stri
     Ok(text)
 }
 
+pub(crate) fn read_regular(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    require_regular(fs::File::open(path)?)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_whole_with(path, bytes, None, |opts| opts)
 }

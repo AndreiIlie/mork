@@ -2,7 +2,6 @@
 // turns, so the message's delivery, its retries and the window never read that folder again.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use mork_core::decide::Event;
 use mork_types::protocol::{ErrorBody, ErrorCode};
@@ -23,14 +22,14 @@ impl Engine {
         let copies = self.say_copies(&mut cmd, &from, job)?;
         let answer = self.apply(&Event::Command { from, cmd }).answer.unwrap_or_else(|| Ok(json!({})));
         if answer.is_err() {
-            remove(&copies);
+            published::remove_copies(copies);
         }
         answer
     }
 
     // Each image named once is copied once, read beneath the calling job's `$MORK_IO`; one that can't be refuses
     // the whole message, its copies made so far removed.
-    fn say_copies(&self, cmd: &mut Command, from: &Sender, job: Option<&JobId>) -> Result<Vec<PathBuf>, ErrorBody> {
+    fn say_copies(&self, cmd: &mut Command, from: &Sender, job: Option<&JobId>) -> Result<Vec<String>, ErrorBody> {
         let (Command::Say { images: Some(images), .. }, Sender::Agent(key)) = (cmd, from) else {
             return Ok(Vec::new());
         };
@@ -42,31 +41,25 @@ impl Engine {
         let Some(j) = running else { return Err(refused("an agent's images are sent from its running turn".into())) };
         let io = self.job_dir(&j.id).mork_io(&j.spec);
         let jobs = self.opts.home.jobs();
+        let mut remaining = published::MAX_TOTAL_BYTES;
         let mut made: HashMap<String, String> = HashMap::new();
         for image in images.iter_mut() {
             if let Some(copy) = made.get(image.as_str()) {
                 *image = copy.clone();
                 continue;
             }
-            match published::say_copy(&jobs, j.id.as_str(), &io, image) {
+            match published::say_copy(&jobs, j.id.as_str(), &io, image, &mut remaining) {
                 Ok(copy) => {
                     made.insert(image.clone(), copy.clone());
                     *image = copy;
                 }
                 Err(e) => {
-                    remove(&made.into_values().map(PathBuf::from).collect::<Vec<_>>());
+                    published::remove_copies(made.into_values());
                     let words = "an agent's images are regular files in its io/ folder, $MORK_IO";
                     return Err(refused(format!("the image {image} can't be sent ({e}): {words}")));
                 }
             }
         }
-        Ok(made.into_values().map(PathBuf::from).collect())
-    }
-}
-
-// Copies the engine made in a job's own `published/`, outside every wall.
-fn remove(copies: &[PathBuf]) {
-    for copy in copies {
-        let _ = std::fs::remove_file(copy);
+        Ok(made.into_values().collect())
     }
 }
