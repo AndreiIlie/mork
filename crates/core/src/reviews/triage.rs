@@ -2,7 +2,7 @@
 //! card's failed round or a delegated review stalemate behind a triage ask, else sends findings directly.
 
 mod stalemate;
-use stalemate::{stalemate_prev, stalemate_summary, unique_items};
+use stalemate::{stalemate_prev, stalemate_summary};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,13 +30,12 @@ enum Choice {
 
 /// Holds a failed review round with findings for triage when delegation is off or on a delegated
 /// stalemate, else sends them straight to the foreman as foreman-decides (fac-680, fac-689, fac-694).
-pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, ctx: Ctx<'_>) {
+pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, named: &[u32], ctx: Ctx<'_>) {
     if !c.stage.is_live() || c.landing == Some(Landing::HandMerged) {
         return;
     }
     let mut seen = BTreeSet::new();
-    let items: Vec<TriageItem> = round
-        .named
+    let items: Vec<TriageItem> = named
         .iter()
         .enumerate()
         .filter(|(_, n)| seen.insert(**n))
@@ -134,7 +133,7 @@ fn open(
     pending.stalemate = stalemate.is_some();
     let color = if pending.stalemate { Color::Red } else { Color::Yellow };
     let text = ask_text(&c, rc, &pending, stalemate);
-    let count = unique_items(&pending).count();
+    let count = pending.items.len();
     let (headline, notice) = match stalemate {
         Some((prev, repeated)) => (
             "review stalemate waits for triage",
@@ -244,7 +243,7 @@ fn apply_declines(
     let pre_resolved = resolved_of(&rc);
     let mut replies = Vec::new();
     let mut changed = false;
-    for item in unique_items(pending) {
+    for item in &pending.items {
         if choices.get(&item.n) != Some(&Choice::Decline) || pre_resolved.contains(&item.n) {
             continue;
         }
@@ -272,7 +271,7 @@ fn split_by_choice(
     let mut fix = Vec::new();
     let mut decline = Vec::new();
     let mut foreman = Vec::new();
-    for item in unique_items(pending) {
+    for item in &pending.items {
         if pre_resolved.contains(&item.n) {
             continue;
         }
@@ -324,7 +323,7 @@ fn resolved_of(rc: &Card) -> BTreeSet<u32> {
 fn dispatch_direct(p: &mut Poster<'_>, c: Card, pending: &PendingTriage, why: Option<&str>, ctx: Ctx<'_>) {
     let pre_resolved = p.card(&pending.review).map(|rc| resolved_of(&rc)).unwrap_or_default();
     let chosen: Vec<(&TriageItem, Choice)> =
-        unique_items(pending).filter(|i| !pre_resolved.contains(&i.n)).map(|i| (i, Choice::Foreman)).collect();
+        pending.items.iter().filter(|i| !pre_resolved.contains(&i.n)).map(|i| (i, Choice::Foreman)).collect();
     if (!chosen.is_empty() || pending.suite_failure.is_some())
         && let Some(why) = why
     {
@@ -343,14 +342,18 @@ fn dispatch(
     from: &Sender,
     ctx: Ctx<'_>,
 ) {
-    let chosen: Vec<(&TriageItem, Choice)> = unique_items(pending)
+    let chosen: Vec<(&TriageItem, Choice)> = pending
+        .items
+        .iter()
         .filter(|i| !pre_resolved.contains(&i.n))
         .filter_map(|i| match choices.get(&i.n) {
             Some(ch @ (Choice::Fix | Choice::Foreman)) => Some((i, *ch)),
             _ => None,
         })
         .collect();
-    let declined: Vec<String> = unique_items(pending)
+    let declined: Vec<String> = pending
+        .items
+        .iter()
         .filter(|i| !pre_resolved.contains(&i.n) && choices.get(&i.n) == Some(&Choice::Decline))
         .map(|i| format!("#{}", i.n))
         .collect();
@@ -464,7 +467,7 @@ fn actor(from: &Sender, ask: &AskId) -> String {
 }
 
 fn ask_text(c: &Card, rc: &Card, pending: &PendingTriage, stalemate: Option<(u32, usize)>) -> String {
-    let n = unique_items(pending).count();
+    let n = pending.items.len();
     let mut text = match stalemate {
         Some((prev, repeated)) => {
             format!("Review round {} of {} stalled: {}", pending.round, c.id, stalemate_summary(prev, repeated, n))
@@ -474,7 +477,7 @@ fn ask_text(c: &Card, rc: &Card, pending: &PendingTriage, stalemate: Option<(u32
             format!("Review round {} of {} failed: {n} {word} for triage.", pending.round, c.id)
         }
     };
-    for item in unique_items(pending) {
+    for item in &pending.items {
         if let Some(f) = finding_of(rc, item.n) {
             let loc = if f.line > 0 { format!("{}:{}", f.file, f.line) } else { f.file.clone() };
             text.push_str(&format!("\n#{} {loc} {}", item.n, f.summary));

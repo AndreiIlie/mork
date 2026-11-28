@@ -223,8 +223,12 @@ pub struct ReportedFinding {
 #[serde(rename_all = "kebab-case")]
 pub enum Proofs {
     /// Not yet copied: the failed verdict's report waits for the copy; `said` is the verdict's own words,
-    /// told when it named no findings.
-    Pending { said: String },
+    /// told when it named no findings, and `named` keeps each verdict entry's finding number in order.
+    Pending {
+        said: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        named: Vec<u32>,
+    },
     /// Copied: this many files.
     Copied { files: u32 },
     /// Its folder was missing or held no file: none were saved.
