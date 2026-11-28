@@ -46,10 +46,8 @@ pub(crate) fn created(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
         {
             continue;
         }
-        let new_run = state.cards.get(id).is_none_or(|c| c.run != card.run);
-        let new_seat = new_run || !state.agents.contains_key(&a.key);
-        let moved = state.cards.get(id).is_some_and(|old| phase_of(old, a) != at.phase);
-        if new_seat || moved {
+        let moved = |old: &Card| old.run != card.run || phase_of(old, a) != at.phase;
+        if state.cards.get(id).is_none_or(moved) || !state.agents.contains_key(&a.key) {
             updates.push((i, card, a.clone(), at));
         }
     }
