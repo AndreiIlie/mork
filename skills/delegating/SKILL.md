@@ -18,8 +18,9 @@ Use the least work that answers the task.
   The planner is no child: a foreman neither spawns nor picks it.
   On an auto-started pass, omit model, effort and CLI for a researcher.
   The engine chooses from `picks.pass` at each spawn and refuses when no quota pool is open.
-  On other cards, omit model, effort and CLI flags when Allowed models shows auto routing. The router chooses the pair and `spawn` ignores those flags.
-  Use `--axes rust=0.7,sql=0.8` when the task needs its own axes. The syntax is the same as `start --axes`.
+  On other cards, omit model, effort and CLI flags when Allowed models shows auto routing.
+  The router chooses the pair and `spawn` ignores those flags.
+  Use `--axes rust=0.7,sql=0.8` when the task needs its own axes, with the same syntax as `start --axes`.
   Researcher spawns in fixed or shadow mode require both model and effort.
   A reviewer requires `--topic '<topic>'`, quoted, what it reviews in your own words, and a researcher takes none.
   A reviewer may omit model, effort and CLI together to use its configured inside or outside routing mode.

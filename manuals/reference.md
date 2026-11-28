@@ -448,7 +448,8 @@ Harder cards require stronger evidence.
 The score weighs clean completion by the cost of another review round at its payers' quota prices and compares the arm's own priced cost with the usual cost for its role.
 Reviewers use subtask hardness and the first round's changed lines and files.
 Harder research tasks give model quality more weight.
-Children can supply subtask axes with `spawn --axes`. An outside review has average hardness by default.
+Children can supply subtask axes with `spawn --axes`.
+An outside review has average hardness by default.
 Each recommendation explains the winning pair and its closest eligible alternative.
 Auto posts this line in the card room when the seat first launches on that choice.
 The report includes fitted effects, suite pass rates, observed review costs by payer and the quota reserved for active seats.
@@ -783,7 +784,9 @@ On other cards, researchers in fixed and shadow mode require `model` and `effort
 The default is the card's axes, or the reviewed card's axes on a linked review.
 The largest axis sets hardness, with 0.5 when there are no axes.
 The child's `route` row holds its effective axes and, for a reviewer, its topic.
-A reviewer requires `topic`, what it reviews in the foreman's own words. Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`). The card room labels the seat with that topic.
+A reviewer requires `topic`, what it reviews in the foreman's own words.
+Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).
+The card room labels the seat with that topic.
 A researcher that names one is refused.
 A reviewer may omit `model`, `effort` and `cli` together to use its inside or outside seat configuration, including routing mode.
 A baseline seat names none of them: it launches on `[seats.baseline]`.

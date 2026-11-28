@@ -102,7 +102,8 @@ One writer at a time in the clone, you included.
 The `delegating` skill says how to pick, task, reuse and steer them.
 
 The "Allowed models" section (sent when it changes) gives each child role's routing mode.
-For an auto researcher or reviewer, omit model, effort and CLI flags. The router chooses the pair.
+For an auto researcher or reviewer, omit model, effort and CLI flags.
+The router chooses the pair.
 In fixed and shadow mode, the section lists the models and efforts you may pick, subject to the child's wall.
 On an auto-started pass it tells you to omit the researcher's model, effort and CLI so the engine can choose from `picks.pass`.
 On a review card in fixed or shadow reviewer mode it shows only that review kind's permissions.

@@ -20,6 +20,7 @@ pub(crate) fn role(name: &str, phase: SeatPhase) -> &str {
 }
 
 // A single decision may create the card and both seats. Its planner's effective choice must be visible to its foreman.
+// Numbered children route at spawn while their subtask axes are available.
 pub(crate) fn created(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
     if !d.changes.iter().any(|c| matches!(c, Change::PutAgent(a) if !is_child(a))) {
         return;
@@ -35,15 +36,12 @@ pub(crate) fn created(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
     let mut updates = Vec::new();
     for (i, change) in changes.iter().enumerate() {
         let Change::PutAgent(a) = change else { continue };
-        // Children route at spawn while their subtask axes are available.
-        if is_child(a) {
-            continue;
-        }
         let Some((id, _)) = a.key.as_str().split_once('/') else { continue };
         let card = cards.get(&mork_types::CardId::new(id)).copied().or_else(|| state.cards.get(id));
         let Some(card) = card.filter(|c| c.stage.is_live()) else { continue };
         let at = standing_on(state, card, a);
-        if (ctx.config.routing_mode(a.seat.as_str(), at) == RoutingMode::Fixed && a.role != Role::Planner)
+        if is_child(a)
+            || (ctx.config.routing_mode(a.seat.as_str(), at) == RoutingMode::Fixed && a.role != Role::Planner)
             || crate::lifecycle::lookback::automatic(card)
         {
             continue;

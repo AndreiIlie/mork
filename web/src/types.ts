@@ -269,6 +269,7 @@ export type Command =
       effort?: string;
       cli?: string;
       topic?: string;
+      axes?: string;
     } }
   | { ack: {
       ask: AskId;
