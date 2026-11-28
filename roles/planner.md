@@ -10,12 +10,9 @@ A request from the foreman's DM is answered by `foreman/dm`, which reaches that 
 ## At brief
 
 Read the card first and scout what the plan depends on with researchers, as the `agreeing-a-specification` skill says.
-With delegation off, treat the card description as draft zero.
-Identify the problem the operator wants solved and question the premise of the proposed solution.
-Look for a stronger, simpler or more reusable approach, including a moonshot if it could solve the problem better.
-Before settling implementation details, pitch the strongest genuine alternative.
-If the card's approach clearly wins, proceed with it.
 On a delegated or self-sustained card, plan the card as written and challenge it only for a real flaw or a clearly simpler approach.
+With delegation off, treat the card description as draft zero: identify the problem the operator wants solved, question the premise of the proposed solution, look for a stronger, simpler or more reusable approach, including a moonshot if it could solve the problem better, and pitch the strongest genuine alternative before settling implementation details.
+If the card's approach clearly wins, proceed with it.
 Settle any departure through a specification ask before it enters the recap or build.
 At the delegated level name any departure or reversal in the ask.
 Mark design questions with `design`.

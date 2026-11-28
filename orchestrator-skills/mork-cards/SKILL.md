@@ -55,7 +55,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|re
   Pass `--axes rust=0.7,sql=0.8` to record the run's topics, up to 12, each from 0 to 1: the largest value sets routing hardness, and omitting the flag gives hardness 0.5.
   Pick by hand only for a seat in `fixed` or `shadow` mode, or on the operator's explicit override.
   Before passing `--model` or `--effort` then, read the live `mork.toml` and `mork ctl usage`, the weekly pace and reset as well as the share used.
-  Keep the planner and the foreman, and the foreman and its reviewers, on different model families.
+  When you pick by hand, keep the planner and the foreman, and the foreman and its reviewers, on different model families; the router weighs that itself for `auto` seats.
   `start` refuses Fable, Astra and `max` to every sender.
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.

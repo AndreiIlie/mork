@@ -14,6 +14,7 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    Give researcher seats the other questions the plan depends on: the code and data's facts, what to reuse and the house style, outside documentation, best practices, and whether several paths do the same business thing.
    How many and which questions are yours, with no fixed roster, and you may skip scouting when the card names the place already.
    The `delegating` skill has how to spawn and task them.
+   On a no-planner card, or a delegated or self-sustained one, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach, and skip the draft-zero questioning and the moonshot that follow.
    On a card with a planner and delegation off, treat the proposed solution as draft zero.
    Identify the underlying problem and use your judgment and the scouts' evidence to question the premise.
    Could a stronger design handle a case the proposed solution misses, even if it costs more to build?
@@ -21,7 +22,6 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    Could other callers use the same solution?
    Consider a moonshot when it offers a concrete advantage.
    A proposal needs no cited source: the operator filters the weak ones.
-   On a no-planner card, or a delegated or self-sustained one, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach.
    Establish what the evidence establishes; never ask the operator for it.
    Judge code questions by these three tests: 1. Modules built so that others sit on top of them: reusable, scalable.
    2. The simple approach (the hardest of the three to judge).
@@ -39,9 +39,9 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    For example, extending an existing check to more targets carries its warning policy into the plan.
    Never invent a second option to justify an ask.
    - **Off:** asks stay the operator's; hold the whole conversation below with him (the opener, shapes and pushback).
-   - **Delegated (the first level):** the engine gives each `answer` ask to the card's project's orchestrator automatically.
+   - **Delegated (the first level):** the engine gives each `answer` ask and each non-visual `approve-brief` ask to the card's project's orchestrator automatically, with no desktop notice.
      State plainly in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words: the orchestrator leaves that ask open for the operator and brings it to him instead of answering it.
-   - **Self-sustained (the second level):** the engine gives each `answer` ask to the project's orchestrator automatically, and the orchestrator answers all of them, departures and reversals included.
+   - **Self-sustained (the second level):** the engine gives the same asks to the project's orchestrator automatically, and the orchestrator answers all of them, departures and reversals included.
    **Draft the questions privately and settle genuine forks one at a time.**
    If consolidating paths that do the same business thing raises a fork, settle it first.
    Settle the overall approach, including any good reason to build nothing, before asking about details that depend on it.

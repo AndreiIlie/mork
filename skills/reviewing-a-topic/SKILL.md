@@ -58,6 +58,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Say in your hand that a write stays unmeasured, which is no finding and needs nothing more.
    Use the project's replica as the `the-door-and-databases` skill describes.
    When the project has no replica through the door, time the read locally against realistic seed data instead, and say in your hand what data it ran on.
+   Judge a locking read there from its plain `EXPLAIN` run locally on the same data.
    Run the read cold and warm, with the parameters a real user would give (the largest owner, the busiest month), and compare with the old form of the query when the diff has one.
    Say each timing in your hand.
    A query that reads a table or column the replica doesn't have yet (the change adds it) can't be timed or planned there: time or plan the rest of it, `EXPLAIN` the new part where the replica can, and say in your hand which part is untimed and why; that is no finding and needs nothing more.

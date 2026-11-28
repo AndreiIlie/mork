@@ -195,10 +195,11 @@ The card's current delegation level governs who answers those asks and approves 
 
 - **Off:** asks stay the operator's with desktop notices, settled with him in an open conversation.
 - **Delegated, the first level:** every seat `answer` ask and non-visual `approve-brief` ask is given to the card's project's orchestrator automatically, with no desktop notice.
-  Name in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words: the orchestrator leaves such an ask open for the operator and brings it to him instead of answering it.
+  The orchestrator leaves open for the operator an ask that departs from the card's words, reverses an earlier decision of his, or needs his own words.
 - **Self-sustained, the second level:** the same asks are given to the card's project's orchestrator automatically, and the orchestrator answers all given asks, departures and reversals included.
 
-A delegated plan never approves itself: it raises an `approve-brief` ask which, on a non-visual card, the engine gives to the card's project's orchestrator automatically.
+A delegated plan never approves itself.
+Step 3 of the `agreeing-a-specification` skill has how a seat words an ask at each level.
 After approval, the foreman of a full card with a planner sends specification questions to `planner` as requests, in the challenge place.
 A mechanical need outside a seat's wall, a file, a path or a count from the machine, is a direct request message to the project's orchestrator.
 A seat never sends the orchestrator a specification question as a direct message (`say` or a reply's `messages`): every specification question goes in its flagged hand message.
@@ -335,7 +336,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
 
 What a full card's foreman may run to show its build works is in the foreman's manual, "Submitting the build".
 
-**Only verification runs the suite:** before it, an agent tests only what it touched (`mork test --file <path>…` where the project has a one-file command, else `mork test --run <program> [arguments…]`) and runs the checks gate before it hands on (`mork test --checks`).
+**Only verification runs the suite:** before it, an agent tests only what it touched and runs the checks gate before it hands on, with the `mork test` forms the `testing-in-a-slot` skill gives.
 The `joins-and-the-train` skill has its steps, the `pull-requests` skill what a repository with PRs does.
 
 ## Turns and sessions
