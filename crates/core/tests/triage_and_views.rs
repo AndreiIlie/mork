@@ -584,3 +584,162 @@ fn board_live_row_progress_tracks_steps_plan_suite_and_triage() {
     to_failed_round(&mut s_triage, 0, &[f("src/a.rs", 3, "Bug", "p1")]);
     assert_eq!(progress_of(&s_triage, &Outside::default()), 75, "Failed round waiting for triage counts suite ended");
 }
+
+#[test]
+fn triage_deduplicates_finding_numbers_across_verdict_items_and_views() {
+    use mork_types::review::TriageItem;
+
+    let mut s = Sim::new();
+    to_failed_round(
+        &mut s,
+        0,
+        &[f("src/a.rs", 3, "[reviewer-1] First bug", "p1"), f("src/b.rs", 9, "[reviewer-2] Second bug", "p2")],
+    );
+    let rc = s.review_card(CARD);
+    s.operator(json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).unwrap();
+    s.imported(CARD);
+
+    s.built(CARD, "h2", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    s.round_ends(
+        CARD,
+        &[],
+        &[
+            f("src/a.rs", 5, "[reviewer-1] #1 Updated first", "p1-keep"),
+            f("src/a.rs", 8, "[reviewer-2] #1 Duplicate number", "p1-drop"),
+            f("src/c.rs", 7, "[reviewer-1] New duplicate summary", "p3-keep"),
+            f("src/c.rs", 7, "[reviewer-2] New duplicate summary", "p3-drop"),
+        ],
+    );
+    s.proofs_copied();
+    s.suite(CARD, 0);
+
+    let rev = s.card(&rc).review.unwrap();
+    assert_eq!(rev.rounds.last().unwrap().named, vec![1, 3]);
+    assert_eq!((rev.raised[0].summary.as_str(), rev.raised[0].proof.as_str()), ("Updated first", "p1-keep"));
+
+    let pending = s.card(CARD).triage.unwrap();
+    assert_eq!(pending.items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 2, n: 3 }]);
+
+    // Even if a stored PendingTriage or Round carries duplicate entries, views deduplicate by finding number.
+    let mut c = s.card(CARD);
+    c.triage.as_mut().unwrap().items.push(TriageItem { pos: 3, n: 1 });
+    s.state.cards.insert(c.id.clone(), c);
+    let pv = place(&s.state, CARD, None, &Outside::default(), s.ctx());
+    let view_ns: Vec<u32> = pv.triage.unwrap().findings.iter().map(|x| x.n).collect();
+    assert_eq!(view_ns, vec![1, 3]);
+
+    let ans = s.operator(json!({"triage": {"card": CARD, "fix": ["1"], "decline": ["3"]}})).unwrap();
+    assert_eq!((&ans["triage"]["fix"], &ans["triage"]["decline"]), (&json!([1]), &json!([3])));
+}
+
+#[test]
+fn reopen_brief_and_mock_withdraw_unsent_pending_triage_findings_and_keep_sent_ones() {
+    use mork_types::AgentKey;
+    use mork_types::review::Verdict;
+
+    // 1. Brief reopen while pending triage is open withdraws the unsent round's findings and releases reviewers.
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let rc = s.review_card(CARD);
+    s.turn_sending(
+        &format!("{rc}/foreman"),
+        &[json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check"}})],
+        reply("working", "Spawned"),
+    );
+    s.turn(&format!("{rc}/reviewer-1"), reply("review-pass", "Checked"));
+    s.round_ends(CARD, &[], &[f("src/a.rs", 3, "[reviewer-1] Unsent triage bug", "p1")]);
+    s.proofs_copied();
+    s.suite(CARD, 0);
+    assert!(s.card(CARD).triage.is_some());
+
+    s.operator(json!({"brief": {"card": CARD, "words": "Change approach"}})).unwrap();
+    s.settle_actions();
+    assert!(s.card(CARD).triage.is_none());
+    let rev = s.card(&rc).review.unwrap();
+    assert_eq!(rev.open_findings().count(), 0);
+    assert!(rev.raised[0].resolved && rev.raised[0].withdrawn);
+    assert!(s.journal.iter().any(|(_, k, _, d)| k == "review.findings.withdrawn" && d["findings"] == json!([1])));
+    assert!(!s.state.agents.contains_key(&AgentKey::new(format!("{rc}/reviewer-1"))));
+
+    let mut recap = reply("brief-ready", "New plan");
+    recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
+    s.turn(&format!("{CARD}/planner"), recap);
+    s.turn(&format!("{CARD}/foreman"), reply("working", "No objection"));
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.settle_actions();
+    s.built(CARD, "h2", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    s.round_ends(CARD, &[], &[]);
+    assert_eq!(s.card(&rc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
+
+    // 2. Mock reopen withdraws unsent pending-triage findings while keeping already-sent earlier findings open.
+    let mut sv = Sim::new();
+    sv.config.mork.vite = Some("vite".into());
+    sv.board(CARD, "web");
+    sv.operator(json!({"start": {"card": CARD, "visual": true, "no-planner": true}})).unwrap();
+    sv.settle_actions();
+    let clone = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
+    sv.end_job(&clone, json!({}));
+    sv.settle_actions();
+    sv.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
+    let mut offer = reply("brief-ready", "Plan and mock");
+    offer["hand"]["message"] = json!("- where: src\n---\nVisual plan.");
+    sv.turn(&format!("{CARD}/foreman"), offer);
+    sv.operator(json!({"approve": {"card": CARD}})).unwrap();
+    sv.settle_actions();
+
+    sv.built(CARD, "h1", "base1");
+    sv.checks(CARD, 0, &[]);
+    sv.candidate(CARD);
+    sv.round_asked(CARD);
+    let vrc = sv.review_card(CARD);
+    sv.turn_sending(
+        &format!("{vrc}/foreman"),
+        &[
+            json!({"spawn": {"card": vrc, "role": "reviewer", "topic": "correctness", "task": "Check"}}),
+            json!({"spawn": {"card": vrc, "role": "reviewer", "topic": "design", "task": "Check"}}),
+        ],
+        reply("working", "Spawned"),
+    );
+    sv.turn(&format!("{vrc}/reviewer-1"), reply("review-pass", "Checked"));
+    sv.turn(&format!("{vrc}/reviewer-2"), reply("review-pass", "Checked"));
+    sv.round_ends(CARD, &[], &[f("src/a.rs", 3, "[reviewer-1] Sent round-1 bug", "p1")]);
+    sv.proofs_copied();
+    sv.suite(CARD, 0);
+    sv.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
+    sv.imported(CARD);
+
+    sv.built(CARD, "h2", "base1");
+    sv.checks(CARD, 0, &[]);
+    sv.candidate(CARD);
+    sv.round_asked(CARD);
+    sv.round_ends(
+        CARD,
+        &[],
+        &[
+            f("src/a.rs", 3, "[reviewer-1] #1 Sent round-1 bug", "p1"),
+            f("src/b.rs", 9, "[reviewer-2] Unsent mock bug", "p2"),
+        ],
+    );
+    sv.proofs_copied();
+    sv.suite(CARD, 0);
+    assert!(sv.card(CARD).triage.is_some());
+
+    sv.operator(json!({"mock": {"card": CARD}})).unwrap();
+    sv.settle_actions();
+    assert!(sv.card(CARD).triage.is_none());
+    let vrev = sv.card(&vrc).review.unwrap();
+    assert!(!vrev.raised[0].resolved && !vrev.raised[0].withdrawn, "already-sent finding #1 stays open");
+    assert!(vrev.raised[1].resolved && vrev.raised[1].withdrawn, "unsent triage finding #2 is withdrawn");
+    assert!(sv.state.agents.contains_key(&AgentKey::new(format!("{vrc}/reviewer-1"))));
+    assert!(!sv.state.agents.contains_key(&AgentKey::new(format!("{vrc}/reviewer-2"))));
+}

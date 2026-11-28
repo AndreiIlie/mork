@@ -464,3 +464,162 @@ fn turn_cost_keeps_measured_tool_counts_only() {
         assert_eq!(cost.get("tools"), measured.then_some(&tools));
     }
 }
+
+#[test]
+fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
+    use mork_types::protocol::ErrorCode;
+
+    let mut sim = Sim::new();
+    let card = "web-1";
+    let rc = start_round_one(&mut sim, card, "h1");
+    let foreman = format!("{rc}/foreman");
+    let r1 = format!("{rc}/reviewer-1");
+    let r2 = format!("{rc}/reviewer-2");
+    sim.turn_sending(
+        &foreman,
+        &[spawn_cmd(&rc, "correctness", "Check"), spawn_cmd(&rc, "design", "Check")],
+        reply("working", "Spawned"),
+    );
+    run_turn(&mut sim, &r1, &[], verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, "Mistaken")]));
+    run_turn(&mut sim, &r2, &[], verdict_reply("review-fail", "Issue", vec![finding("src/b.rs", 8, "Real bug")]));
+    sim.round_ends(
+        card,
+        &[],
+        &[
+            finding("src/a.rs", 4, "[reviewer-1] Mistaken read"),
+            finding("src/b.rs", 8, "[reviewer-2] Real bug"),
+            finding("src/c.rs", 2, "Foreman mistaken read"),
+        ],
+    );
+    sim.proofs_copied();
+    sim.suite(card, 0);
+    sim.operator(json!({"triage": {"card": card, "foreman": ["1", "2", "3"]}})).unwrap();
+    sim.imported(card);
+
+    // Between rounds, agent drops are refused, and the reviewed card's foreman is buzzed on `--dropped`.
+    assert!(
+        sim.cmd(Sender::Agent(AgentKey::new(&r1)), json!({"resolve": {"card": rc, "n": 1, "dropped": "wrong"}}))
+            .is_err()
+    );
+    let buzzed = sim
+        .cmd(Sender::Agent(AgentKey::new("web-1/foreman")), json!({"resolve": {"card": rc, "n": 1, "dropped": "no"}}))
+        .unwrap_err();
+    assert_eq!(buzzed.code, ErrorCode::Buzz);
+
+    sim.built(card, "h2", "base1");
+    sim.checks(card, 0, &[]);
+    sim.candidate(card);
+    sim.round_asked(card);
+    let r2_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;
+    assert!(r2_req.contains("--dropped '<words>'"), "{r2_req}");
+
+    sim.turn_sending(
+        &foreman,
+        &[say_cmd(&rc, "reviewer-1", "Verify #1"), say_cmd(&rc, "reviewer-2", "Verify #2")],
+        reply("working", "Tasked"),
+    );
+
+    // Ownership, non-empty words, and PR-only `answer` guards hold during the round under way.
+    let (r1_job, _) = sim.turn_started_with_argv(&r1, &["x"]);
+    assert_eq!(
+        sim.cmd(Sender::Agent(AgentKey::new(&r2)), json!({"resolve": {"card": rc, "n": 1, "dropped": "mine"}}))
+            .unwrap_err()
+            .code,
+        ErrorCode::Buzz
+    );
+    assert!(
+        sim.cmd(Sender::Agent(AgentKey::new(&r1)), json!({"resolve": {"card": rc, "n": 1, "dropped": "   "}})).is_err()
+    );
+    assert!(
+        sim.cmd(Sender::Agent(AgentKey::new(&r1)), json!({"answer": {"card": rc, "n": 1, "text": "rebuttal"}}))
+            .is_err()
+    );
+    let dropped_ans = sim
+        .cmd(
+            Sender::Agent(AgentKey::new(&r1)),
+            json!({"resolve": {"card": rc, "n": 1, "dropped": "Mork's caller already checks this invariant."}}),
+        )
+        .unwrap();
+    assert_eq!(dropped_ans["resolve"], json!({"card": rc, "n": 1, "dropped": true}));
+    assert!(
+        sim.cmd(Sender::Agent(AgentKey::new(&r1)), json!({"resolve": {"card": rc, "n": 1, "dropped": "again"}}))
+            .is_err()
+    );
+    sim.apply(Event::JobEnded {
+        id: r1_job,
+        end: JobEnd::Finished {
+            reply: Ok(verdict_reply("review-pass", "Withdrawn", vec![])),
+            session: SessionSeen { started: true, ..SessionSeen::default() },
+        },
+    });
+
+    run_turn(
+        &mut sim,
+        &r2,
+        &[json!({"resolve": {"card": rc, "n": 2}})],
+        verdict_reply("review-pass", "Verified", vec![]),
+    );
+    let f_id = sim.turn_started(&foreman);
+    sim.cmd(
+        Sender::Agent(AgentKey::new(&foreman)),
+        json!({"resolve": {"card": rc, "n": 3, "dropped": "Checked wrong file."}}),
+    )
+    .unwrap();
+    sim.apply(Event::JobEnded {
+        id: f_id,
+        end: JobEnd::Finished { reply: Ok(verdict_reply("review-pass", "Clean", vec![])), session: Default::default() },
+    });
+
+    assert_eq!(sim.card(&rc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
+    let listed = sim.operator(json!({"findings": {"card": rc}})).unwrap();
+    let states: Vec<&str> =
+        listed["findings"]["findings"].as_array().unwrap().iter().map(|x| x["state"].as_str().unwrap()).collect();
+    assert_eq!(states, vec!["dropped", "resolved", "dropped"]);
+    assert!(sim.journal.iter().any(|(_, k, _, d)| {
+        k == "review.resolved" && d["n"] == 1 && d["dropped"] == true && d["words"].as_str().is_some()
+    }));
+
+    // Quality counts only #2 as fixed and neither dropped finding as fixed or declined.
+    let mut cards = std::collections::BTreeMap::new();
+    let rows = sim
+        .journal
+        .iter()
+        .filter(|(_, _, c, _)| c.as_deref() == Some(rc.as_str()))
+        .map(|(seq, kind, _, data)| mork_core::views::quality::Event {
+            seq: *seq as i64,
+            time: 100,
+            kind: kind.clone(),
+            data: data.clone(),
+        })
+        .collect();
+    cards.insert(
+        rc.clone(),
+        mork_core::views::quality::History { project: "web".into(), mode: "review".into(), rows, legacy: None },
+    );
+    let q = mork_core::views::quality::aggregate(0, &cards);
+    let fixed_total: usize = q.findings.iter().map(|r| r.counts.fixed).sum();
+    let declined_total: usize = q.findings.iter().map(|r| r.counts.declined).sum();
+    assert_eq!((fixed_total, declined_total), (1, 0));
+
+    // Later rounds list the branch-dropped findings as settled, and PR reviews still require a thread reply.
+    sim.suite(card, 1);
+    sim.imported(card);
+    sim.built(card, "h3", "base1");
+    sim.checks(card, 0, &[]);
+    sim.candidate(card);
+    sim.round_asked(card);
+    let r3_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;
+    assert!(r3_req.contains("or their reviewers dropped, which are settled"), "{r3_req}");
+    assert!(r3_req.contains("#1 (round 1) src/a.rs:4: Mistaken read"), "{r3_req}");
+    assert!(r3_req.contains("#3 (round 1) src/c.rs:2: Foreman mistaken read"), "{r3_req}");
+
+    // Entry/PR review without a person's reply on the thread still refuses `--dropped`.
+    let mut pr_card = sim.card(&rc);
+    pr_card.pr = Some(55);
+    pr_card.review.as_deref_mut().unwrap().of = None;
+    pr_card.review.as_deref_mut().unwrap().raised[0].resolved = false;
+    pr_card.review.as_deref_mut().unwrap().raised[0].dropped_words = None;
+    sim.state.cards.insert(CardId::new(&rc), pr_card);
+    let err = sim.operator(json!({"resolve": {"card": rc, "n": 1, "dropped": "try without thread"}})).unwrap_err();
+    assert!(err.message.contains("no person's reply was read on finding #1's thread"), "{err:?}");
+}

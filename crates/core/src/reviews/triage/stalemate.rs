@@ -28,3 +28,8 @@ pub(super) fn stalemate_summary(prev: u32, repeated: usize, total: usize) -> Str
         format!("{repeated} unresolved {word} repeated from round {prev}.")
     }
 }
+
+pub(super) fn unique_items(pending: &PendingTriage) -> impl Iterator<Item = &TriageItem> {
+    let mut seen = BTreeSet::new();
+    pending.items.iter().filter(move |i| seen.insert(i.n))
+}
