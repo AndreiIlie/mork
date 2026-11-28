@@ -1906,7 +1906,7 @@ Example: `mork ctl memory.stats general`
 
 ### notes.add
 
-Files a note to the project's orchestrator: `kind` is `feedback`, a bug, an issue or a suggestion about Mork or the project, `lesson`, what the sender learned that would save a later agent time on another card (a non-obvious how, a trap, a preference the operator stated, its text saying how it was checked), which its orchestrator triages into memory or a skill, `smell`, a code smell in code the sender's work doesn't change, or `proposal`, a grouped cleanup ready to become a card.
+Files a note to the project's orchestrator: `kind` is `feedback`, a bug, an issue or a suggestion about Mork or the project, `lesson`, what the sender learned that would save a later agent time on another card (a non-obvious how, a trap, a preference the operator stated, its text saying how it was checked), which its orchestrator triages into memory or a skill, `smell`, a code smell in code the sender's work doesn't change, or `proposal`, a grouped cleanup or bug suggestion ready to become a card.
 The `text` may not be empty.
 A smell also requires one `--file`, `--line` (from 1) and `--why` it matters, `text` being what is wrong.
 A proposal requires a non-empty, one-line `--title` and takes an optional `--file <path>` per file, in order, preserving commas in paths.
