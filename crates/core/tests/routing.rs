@@ -8,7 +8,8 @@ use mork_core::agents::models;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::config::{Cli, Effort, OPUS, RoutingMode, SOL};
 use mork_types::review::DiffSize;
-use mork_types::usage::{Account, Limit};
+use mork_types::state::Sender;
+use mork_types::usage::Limit;
 use serde_json::{Value, json};
 
 fn configured(role: &str, mode: &str, open: bool) -> Sim {
@@ -38,6 +39,8 @@ fn configured(role: &str, mode: &str, open: bool) -> Sim {
 }
 
 fn claude_week(s: &Sim, used: u32) -> Limit {
+    use mork_types::usage::Account;
+
     Limit {
         cli: Cli::Claude,
         account: Some(Account { id: s.claude_account.unwrap().into(), plan: "max".into() }),
@@ -143,7 +146,11 @@ fn start_routes_once_and_explicit_selections_win() {
 #[test]
 fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
     let mut sim = configured("reviewer", "auto", true);
+    sim.config
+        .seats
+        .insert("reviewer".into(), serde_json::from_value(json!({"inside":{"routing":"auto"},"wall":"full"})).unwrap());
     sim.through_brief("web-1", "web");
+    sim.state.cards.get_mut("web-1").unwrap().axes = serde_json::from_value(json!({"rust":0.8})).unwrap();
     let (id, _) = sim.turn_started_with_argv("web-1/foreman", &["codex", "-m", SOL, "--effort", "high"]);
     let session = SessionSeen { started: true, ..Default::default() };
     sim.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Ok(reply("built", "Built")), session } });
@@ -154,17 +161,28 @@ fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
     let rc = sim.review_card("web-1");
     let key = format!("{rc}/reviewer-1");
     let foreman = format!("{rc}/foreman");
+    let plan = mork_core::agents::turns::plan(&sim.state, &foreman.as_str().into(), sim.ctx(), false).unwrap();
+    let choices = |role| plan.prompt.lines().find(|line| line.starts_with(role)).unwrap();
+    assert_eq!(
+        choices("For a reviewer:"),
+        "For a reviewer: auto routing chooses model and effort. Omit selection flags."
+    );
+    assert!(choices("For a researcher:").contains(SOL));
     sim.turn_sending(
         &foreman,
-        &[json!({"spawn":{"card":rc,"role":"reviewer","topic":"performance","task":"Review runtime"}})],
+        &[json!({"spawn":{"card":rc,"role":"reviewer","topic":"Runtime performance","task":"Review runtime",
+            "model":OPUS,"effort":"xhigh","cli":"claude"}})],
         reply("working", "Review"),
     );
     let base = &sim.journal.iter().find(|(_, k, id, _)| k == "card.base" && id.as_deref() == Some(&rc)).unwrap().3;
     assert_eq!(base["base"], json!(common::sha("base1")));
     assert_eq!(base["at"], json!(common::sha("h1")));
-    let row = routes(&sim, &key)[0];
+    let [row]: [&Value; 1] = routes(&sim, &key).try_into().unwrap();
     assert_eq!(row["partner"], SOL);
     assert_eq!(row["leaf"], "performance");
+    assert_eq!(row["topic"], "Runtime performance");
+    assert_eq!(row["axes"], json!({"rust":0.8}));
+    assert_eq!(row["hardness"], 0.8);
     assert_eq!(row["pick"]["effort"], "high");
     let (id, _) = sim.turn_started_with_argv(&key, &["codex", "-m", SOL, "--effort", "high"]);
     let end = JobEnd::Finished {
@@ -718,6 +736,7 @@ fn claude_resets_reopen_fable_with_zero_spare() {
 
 #[test]
 fn five_hour_prices_include_the_reset_horizon_and_survive_the_ceiling() {
+    use mork_types::usage::Account;
     let mut s = configured("foreman", "auto", true);
     s.claude_account = Some("paid");
     let a = codex(SOL, Effort::High);
@@ -849,7 +868,21 @@ fn reviewer_stake_responds_to_hardness_and_both_measured_dimensions() {
 }
 
 #[test]
-fn ordinary_researcher_can_delegate_selection_in_auto_mode() {
+fn researcher_stake_scales_quality_for_the_same_draw() {
+    let s = configured("researcher", "auto", true);
+    let stats = mork_types::routing::Statistics::default();
+    let a = [codex(SOL, Effort::High)];
+    let recommend = |h| recommend(&s, &stats, "researcher", h, None, 1, &a);
+    let (easy, neutral, hard) = (recommend(0.2), recommend(0.5), recommend(0.8));
+    let usual = neutral.usual;
+    let (easy, neutral, hard) = (easy.best().unwrap(), neutral.best().unwrap(), hard.best().unwrap());
+    assert_eq!(easy.draw, hard.draw);
+    assert_eq!(neutral.score, neutral.draw + neutral.synergy - neutral.own / usual);
+    assert!(easy.score < neutral.score && neutral.score < hard.score);
+}
+
+#[test]
+fn researcher_spawn_selection_follows_its_routing_mode() {
     for mode in ["fixed", "shadow", "auto"] {
         let mut sim = configured("researcher", mode, true);
         sim.through_brief("web-1", "web");
@@ -858,17 +891,55 @@ fn ordinary_researcher_can_delegate_selection_in_auto_mode() {
             for (k, v) in options.as_object().unwrap() {
                 cmd["spawn"][k] = v.clone();
             }
-            sim.cmd(mork_types::state::Sender::Agent("web-1/foreman".into()), cmd)
+            sim.cmd(Sender::Agent("web-1/foreman".into()), cmd)
         };
-        assert!(spawn(&mut sim, json!({"effort":"high"})).is_err());
-        let first = spawn(&mut sim, json!({}));
-        assert_eq!(first.is_ok(), mode == "auto");
-        if mode == "auto" {
-            assert_eq!(routes(&sim, "web-1/researcher-1")[0]["pick"]["model"], SOL);
-        }
-        let selected = spawn(&mut sim, json!({"model":SOL,"effort":"high"}));
-        assert!(selected.is_ok(), "{selected:?}");
+        let plan = mork_core::agents::turns::plan(&sim.state, &"web-1/foreman".into(), sim.ctx(), false).unwrap();
+        let choices = plan.prompt.lines().find(|line| line.starts_with("For a researcher:")).unwrap();
+        assert_eq!(choices.contains(SOL), mode != "auto");
+        assert!(choices.contains(mode));
+        assert_eq!(spawn(&mut sim, json!({})).is_ok(), mode == "auto");
+        assert_eq!(spawn(&mut sim, json!({"effort":"xhigh"})).is_ok(), mode == "auto");
         let key = if mode == "auto" { "web-1/researcher-2" } else { "web-1/researcher-1" };
-        assert_eq!(routes(&sim, key).len(), usize::from(mode == "shadow"));
+        if mode != "auto" {
+            spawn(&mut sim, json!({"model":SOL,"effort":"high"})).unwrap();
+        }
+        assert_eq!(routes(&sim, key).len(), usize::from(mode != "fixed"));
+        let choice = sim.state.agents[key].choice.as_ref().unwrap();
+        assert_eq!(choice.by, if mode == "auto" { "router" } else { "web-1/foreman" });
+        assert_eq!((choice.model.as_str(), choice.effort), (SOL, Effort::High));
+        sim.operator(json!({"pick":{"agent":key,"model":OPUS,"effort":"xhigh"}})).unwrap();
+        let picked = models::launching(&sim.state, &sim.config, &sim.state.agents[key]).unwrap();
+        assert_eq!((picked.model.as_str(), picked.effort), (OPUS, Effort::Xhigh));
     }
+}
+
+#[test]
+fn spawn_axes_validate_and_replace_the_card_axes_for_one_child() {
+    let mut s = configured("researcher", "auto", true);
+    s.board("web-1", "web");
+    s.operator(json!({"start":{"card":"web-1","axes":"rust=0.8,sql=0.6"}})).unwrap();
+    s.settle_actions();
+    s.answer_job("card clone", |p| matches!(p, mork_types::work::Purpose::Clone { .. }), json!({}));
+    s.settle_actions();
+    let sender = Sender::Agent("web-1/planner".into());
+    let spawn = |s: &mut Sim, words: &[&str]| {
+        let spec = mork_types::catalog::find("spawn", false).unwrap();
+        let words = ["web-1", "researcher", "Trace the caller"].into_iter().chain(words.iter().copied());
+        let cmd = mork_types::words::command(spec, &words.map(str::to_owned).collect::<Vec<_>>()).unwrap();
+        s.cmd(sender.clone(), cmd)
+    };
+    for bad in ["", "rust=NaN", "sql=0.2,sql=0.3"] {
+        assert!(spawn(&mut s, &["--axes", bad]).is_err());
+    }
+    for (key, words, axes, hardness) in [
+        ("web-1/researcher-1", [].as_slice(), json!({"rust":0.8,"sql":0.6}), 0.8),
+        ("web-1/researcher-2", ["--axes", "docs=0.1,tests=0.4"].as_slice(), json!({"docs":0.1,"tests":0.4}), 0.4),
+    ] {
+        assert_eq!(spawn(&mut s, words).unwrap()["spawn"]["agent"], key);
+        let rows = routes(&s, key);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["axes"], axes);
+        assert_eq!(rows[0]["hardness"], hardness);
+    }
+    assert_eq!(json!(s.card("web-1").axes), json!({"rust":0.8,"sql":0.6}));
 }

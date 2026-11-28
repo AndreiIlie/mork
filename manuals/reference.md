@@ -429,7 +429,9 @@ Set `routing = "fixed"`, `"shadow"` or `"auto"` on a seat or its applicable work
 Fixed is the default.
 Shadow records a recommendation and launches the usual selection.
 Auto selects a model and effort when the seat is made.
-Explicit selections take precedence.
+Auto researcher and reviewer spawns ignore selection flags.
+The operator can override a routed seat with `pick` or the window's model picker.
+Other explicit selections take precedence.
 If every candidate pool is closed, the configured seat runs.
 A reported Claude weekly or Fable reset reopens that window for routing with zero spare until a fresh reading arrives.
 Auto reviewers use the builder's model family when known, and auto builders use the planner's.
@@ -439,7 +441,7 @@ GPT, Claude and Gemini families follow model names across CLIs.
 Candidates use the same `cli`, `model`, `label` and `efforts` fields as `picks.pass`.
 Configure them under `picks.planner`, `picks.foreman.work`, `picks.foreman.report`, `picks.review-foreman`, `picks.baseline`, `picks.researcher` or `picks.reviewer.inside` and `picks.reviewer.outside`.
 Each shadow or auto role needs at least one benchmarked model and effort.
-Explicit child selections still follow the researcher and reviewer permission lists.
+Explicit child spawns in fixed and shadow mode follow the researcher and reviewer permission lists.
 
 The router starts from the benchmark index and dollars per task.
 It learns from up to 90 days of journal evidence with a 30-day half-life.
@@ -448,8 +450,10 @@ Builder estimates account for reviewer strictness and the first candidate suite 
 An uncertain arm can compete on easier work.
 Harder cards require stronger evidence.
 The score weighs clean completion by the cost of another review round at its payers' quota prices and compares the arm's own priced cost with the usual cost for its role.
-Reviewers use the card's hardness and the first round's changed lines and files.
-An outside review uses average hardness.
+Reviewers use subtask hardness and the first round's changed lines and files.
+Harder research tasks give model quality more weight.
+Children can supply subtask axes with `spawn --axes`.
+An outside review has average hardness by default.
 Each recommendation explains the winning pair and its closest eligible alternative.
 Auto posts this line in the card room when the seat first launches on that choice.
 The report includes fitted effects, suite pass rates, observed review costs by payer and the quota reserved for active seats.
@@ -776,16 +780,24 @@ Example: `mork ctl dm ex-550 foreman`
 
 Spawns a researcher, reviewer or baseline seat for a card's foreman: a child, named, walled, in a DM of its own.
 
-Researchers require `model` and `effort` in fixed and shadow mode.
-In auto mode they may omit both to use the router.
+Auto researcher and reviewer spawns ignore `model`, `effort` and `cli`.
+The operator can override the choice with `pick` or the window's model picker.
 On an auto-started pass, omit `model`, `effort` and `cli`.
 The engine chooses a pair from `picks.pass` at spawn and refuses the spawn if no quota pool is open.
+It refuses selection flags when the pass researcher's configured mode is fixed or shadow.
 An open pool with measured zero spare can serve a researcher.
-A reviewer requires `topic`, what it reviews in the foreman's own words, quoted so a topic of several words passes whole (`--topic 'money, permissions or data integrity'`): the card room labels the reviewer with that topic, and it is saved on the seat only, never on the card.
+On other cards, researchers in fixed and shadow mode require `model` and `effort`.
+`--axes rust=0.7,sql=0.8` replaces the inherited axes for this task, using the same format as `start --axes`.
+The default is the card's axes, or the reviewed card's axes on a linked review.
+The largest axis sets hardness, with 0.5 when there are no axes.
+The child's `route` row holds its effective axes and, for a reviewer, its topic.
+A reviewer requires `topic`, what it reviews in the foreman's own words.
+Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).
+The card room labels the seat with that topic.
 A researcher that names one is refused.
 A reviewer may omit `model`, `effort` and `cli` together to use its inside or outside seat configuration, including routing mode.
 A baseline seat names none of them: it launches on `[seats.baseline]`.
-If any selection option is supplied, both `model` and `effort` are required.
+For an explicit selection in fixed or shadow mode, both `model` and `effort` are required.
 An explicit selection chooses the child before its first turn.
 `model` is a full id, or the first word of a listed label (`sol` or `opus`, in any case) when no id matches it.
 A refusal names the ids when several models share that word.
@@ -801,7 +813,7 @@ Automatic seat defaults and the operator's own picks are independent of these pe
 A refusal creates no child and wakes nobody.
 
 A refusal names the permission list and its permitted models or, for a refused effort, the permitted efforts for that CLI and model.
-For reviewers it names `picks.reviewer.inside` or `picks.reviewer.outside`, as does the review foreman's Allowed models section, showing only that kind's permissions.
+For reviewers it names `picks.reviewer.inside` or `picks.reviewer.outside`, as does the review foreman's Allowed models section in fixed and shadow mode.
 
 This example allows Sol at high or xhigh for researchers and outside reviewers, and Sol at xhigh for inside reviewers.
 
@@ -856,7 +868,8 @@ The card's foreman may spawn children.
 Its planner may spawn researchers.
 Refused for a card that isn't live, a role other than `researcher`, `reviewer` or `baseline`, a baseline seat outside its visual card's baseline step, while the card has one that isn't retiring, or naming `model`, `effort` or `cli`, a reviewer on a card that isn't a review card, an empty task, a reviewer without a topic, or a researcher with one.
 
-For example, `mork ctl spawn ex-550 researcher "Find where the cart's totals are computed" --model gpt-6.2-sol --effort xhigh`, or `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic correctness`.
+For example, in fixed or shadow mode, `mork ctl spawn ex-550 researcher "Find where the cart's totals are computed" --model gpt-6.2-sol --effort xhigh`.
+For a reviewer, `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic correctness --axes sql=0.8`.
 
 `--task-file <path>`, in `mork ctl`'s words alone, reads the task from that file, or from stdin for `-`, so no shell quoting touches it: its text goes as `task` verbatim, its trailing newlines trimmed.
 The build Mork runs reads it once, after any handover to that build.

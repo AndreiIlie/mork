@@ -62,3 +62,5 @@ His new approve asks the foreman to continue the build, naming the decisions you
 You may read the clone.
 Its only writable folder in your wall is `.git/mork/handoff/`, and `.git/mork-mock/` while the card's mock is open: at brief once its baseline is built, and on the operator's reopen.
 You may spawn researchers, including to answer a dispute after approval.
+Follow Allowed models for the researcher's routing mode.
+Omit model, effort and CLI flags in auto mode.

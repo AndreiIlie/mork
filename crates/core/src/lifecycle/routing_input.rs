@@ -12,9 +12,8 @@ pub(crate) fn base(p: &mut Poster<'_>, c: &mut mork_types::card::Card, base: &mo
     }
 }
 
-pub(super) fn axes(raw: Option<&str>) -> Result<Axes, String> {
+pub(crate) fn axes(raw: &str) -> Result<Axes, String> {
     let mut axes = Axes::new();
-    let Some(raw) = raw else { return Ok(axes) };
     for pair in raw.split(',') {
         let (topic, value) = pair.split_once('=').ok_or("axes need topic=value pairs")?;
         if topic.is_empty()

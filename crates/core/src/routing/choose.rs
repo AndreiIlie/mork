@@ -1,6 +1,6 @@
 use mork_types::config::{Cli, PickModel, RoutingMode, Seat, SeatPhase, Standing, bench};
 use mork_types::review::DiffSize;
-use mork_types::routing::{Arm, Estimate, Metric, NEUTRAL_HARDNESS, Statistics, SuiteCounts};
+use mork_types::routing::{Arm, Axes, Estimate, Metric, NEUTRAL_HARDNESS, Statistics, SuiteCounts};
 use mork_types::usage::Limit;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -63,9 +63,16 @@ impl Recommendation {
     pub fn best(&self) -> Option<&Candidate> {
         self.candidates.get(self.winner?)
     }
-    pub fn row(&self, req: &Request<'_>) -> Value {
-        json!({"agent":req.agent,"run":req.run,"role":req.role,"leaf":req.leaf,"partner":req.partner,"mode":req.mode,
-        "hardness":req.hardness,"why":self.why,"R":self.rework,"usual":self.usual,"candidates":self.candidates,"pick":self.best().map(Candidate::arm)})
+    pub fn row(&self, req: &Request<'_>, axes: Option<&Axes>, topic: Option<&str>) -> Value {
+        let mut row = json!({"agent":req.agent,"run":req.run,"role":req.role,"leaf":req.leaf,"partner":req.partner,"mode":req.mode,
+        "hardness":req.hardness,"why":self.why,"R":self.rework,"usual":self.usual,"candidates":self.candidates,"pick":self.best().map(Candidate::arm)});
+        if let Some(axes) = axes {
+            row["axes"] = json!(axes);
+        }
+        if let Some(topic) = topic {
+            row["topic"] = json!(topic);
+        }
+        row
     }
 }
 
@@ -175,11 +182,11 @@ pub(super) fn suite(stats: &Statistics, a: &Arm, select: fn(&SuiteCounts) -> Est
     (counts.sum + super::PRIOR * all.mean(0.95)) / (counts.weight + super::PRIOR)
 }
 
-fn stake(req: &Request<'_>) -> f64 {
-    let size = req.size.map_or(0.0, |DiffSize { lines, files }| {
+fn stake(hardness: f64, size: Option<DiffSize>) -> f64 {
+    let size = size.map_or(0.0, |DiffSize { lines, files }| {
         0.6 * ((lines as f64).ln_1p() - 4.8) / 1.75 + 0.3 * ((files as f64).ln_1p() - 2.2)
     });
-    2.0 * fit::sigmoid(4.0 * (req.hardness - NEUTRAL_HARDNESS) + size)
+    2.0 * fit::sigmoid(4.0 * (hardness - NEUTRAL_HARDNESS) + size)
 }
 
 fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, seed: &str, usual: f64, rework: f64) -> Candidate {
@@ -194,15 +201,18 @@ fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, seed: &str, 
         let mut rng = Draw::new(&format!("{seed}:{}", fit::arm_key(&arm)));
         let mut draw = rng.beta(outcome.mean, outcome.weight);
         let mut mean = outcome.mean;
-        let stake = if metric == Metric::Catch {
+        if metric == Metric::Catch {
             let p = pop.levels(Metric::Precision, &arm, req.leaf)[1];
             draw *= rng.beta(p.mean, p.weight);
             mean *= p.mean;
-            stake(req)
         } else {
             draw *= offer.index / 100.0;
             mean *= offer.index / 100.0;
-            1.0
+        }
+        let stake = match req.role {
+            "reviewer" => stake(req.hardness, req.size),
+            "researcher" => stake(req.hardness, None),
+            _ => 1.0,
         };
         (mean, draw, None, stake * draw, 1.0)
     };
