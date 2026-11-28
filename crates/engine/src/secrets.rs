@@ -2,12 +2,14 @@
 //! value.
 
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{self, BufReader};
 use std::path::Path;
 
 use mork_types::config::Config;
 use serde_json::Value;
 
-use crate::paths::Home;
+use crate::{files, login_files, paths::Home};
 
 // Shorter values aren't masked (3.8.1).
 const MIN: usize = 8;
@@ -18,18 +20,11 @@ pub struct Secrets {
     known: Vec<(String, String)>,
 }
 
-fn json_values(text: &str, pointers: &[&str]) -> Vec<String> {
-    let Ok(v) = serde_json::from_str::<Value>(text) else { return Vec::new() };
+fn json_values(file: io::Result<File>, pointers: &[&str]) -> Vec<String> {
+    let Some(v) = file.ok().and_then(|file| serde_json::from_reader::<_, Value>(BufReader::new(file)).ok()) else {
+        return Vec::new();
+    };
     pointers.iter().filter_map(|p| v.pointer(p).and_then(Value::as_str).map(str::to_owned)).collect()
-}
-
-fn json_at(path: &Path, pointers: &[&str]) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
-    json_values(&text, pointers)
-}
-
-fn regular_beneath(dir: &Path, rel: &str) -> Option<String> {
-    String::from_utf8(crate::login_files::read(dir, Path::new(rel)).ok()?).ok()
 }
 
 // The whole text is always a value, and each `KEY=value` line's value as written: TOML reads `0xdeadbeef`
@@ -118,24 +113,21 @@ impl Secrets {
         }
     }
 
-    fn add_agent_logins(&mut self, logins: &Path, ah: &Path) {
+    fn add_agent_logins(&mut self, logins: &Path, login_home: &Path) {
         let claude = ["/claudeAiOauth/accessToken", "/claudeAiOauth/refreshToken"];
-        for v in
-            regular_beneath(logins, crate::login_files::CLAUDE).map(|t| json_values(&t, &claude)).unwrap_or_default()
-        {
+        let shared = |rel| login_files::regular(logins, Path::new(rel));
+        for v in json_values(shared(login_files::CLAUDE), &claude) {
             self.add("the Claude login", &v);
         }
-        for file in files_under(&ah.join(".claude/accounts"), 0) {
-            for v in json_at(&file, &claude) {
-                self.add("the Claude login", &v);
-            }
+        if let Ok(accounts) = mork_sys::open_beneath(login_home, Path::new(".claude/accounts")) {
+            self.add_saved_claude(&accounts, &claude, 16);
         }
-        for v in json_at(&ah.join(".claude.json"), &["/primaryApiKey"]) {
+        let config = login_files::regular(login_home, Path::new(".claude.json"));
+        for v in json_values(config, &["/primaryApiKey"]) {
             self.add("the Claude login", &v);
         }
         let codex = ["/tokens/id_token", "/tokens/access_token", "/tokens/refresh_token", "/OPENAI_API_KEY"];
-        for v in regular_beneath(logins, crate::login_files::CODEX).map(|t| json_values(&t, &codex)).unwrap_or_default()
-        {
+        for v in json_values(shared(login_files::CODEX), &codex) {
             self.add("the Codex login", &v);
         }
         // Metadata fields like auth_method can match ordinary text; only OAuth token values are secrets (fac-679).
@@ -147,8 +139,26 @@ impl Secrets {
             "/refresh_token",
             "/id_token",
         ];
-        for v in regular_beneath(logins, crate::login_files::AGY).map(|t| json_values(&t, &agy)).unwrap_or_default() {
+        for v in json_values(shared(login_files::AGY), &agy) {
             self.add("the agy login", &v);
+        }
+    }
+
+    fn add_saved_claude(&mut self, dir: &File, pointers: &[&str], depth: u32) {
+        let Ok(entries) = mork_sys::read_dir_of(dir) else { return };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else { continue };
+            let name = entry.file_name();
+            if kind.is_dir() && depth > 0 {
+                if let Ok(child) = mork_sys::open_dir_beneath(dir, Path::new(&name)) {
+                    self.add_saved_claude(&child, pointers, depth - 1);
+                }
+            } else if kind.is_file() {
+                let file = mork_sys::open_file_beneath(dir, Path::new(&name)).and_then(files::require_regular);
+                for v in json_values(file, pointers) {
+                    self.add("the Claude login", &v);
+                }
+            }
         }
     }
 
