@@ -540,3 +540,23 @@ fn a_secret_in_the_submitted_history_stops_verification() {
     assert!(s.open_jobs(|p| matches!(p, Purpose::Candidate { .. })).is_empty());
     foreman_asked(&s, LOCAL, hit);
 }
+
+#[test]
+fn a_checks_report_without_a_findings_list_is_untrusted_on_exit_0() {
+    for findings in [None, Some(json!("none"))] {
+        let mut s = Sim::new();
+        s.through_brief(LOCAL, "web");
+        s.built(LOCAL, "h1", "base1");
+        let head = sha("h1");
+        let mut report = json!({"status": 0, "head": head, "base": sha("base1")});
+        if let Some(findings) = findings {
+            report["findings"] = findings;
+        }
+        let run = json!({"head": head, "exit": 0, "folder_dirty": false, "folder_commit": "c1", "located": [],
+            "report": report});
+        s.answer_job("check", |p| matches!(p, Purpose::Check { .. }), run);
+        s.settle_actions();
+        assert_eq!(s.card(LOCAL).gates.checks_waiting, Some(sha("h1")));
+        assert!(s.open_jobs(|p| matches!(p, Purpose::Candidate { .. })).is_empty());
+    }
+}
