@@ -43,6 +43,12 @@ fn bucket(cli: Cli, model: &str) -> &'static str {
     if cli == Cli::Agy { agy_bucket(model) } else { "account" }
 }
 
+// Fable spends its own Claude sub-cap, dearer per benchmark dollar than the account's pool.
+pub(crate) fn cost_scale(cli: Cli, model: &str) -> f64 {
+    let fable = cli == Cli::Claude && model.contains("fable");
+    bench::cost_scale(cli, if fable { "fable" } else { bucket(cli, model) })
+}
+
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct Quote {
     pub spare: u32,
@@ -101,7 +107,7 @@ pub fn offers(
                     model: entry.model.clone(),
                     effort,
                     index,
-                    scale: bench::cost_scale(cli, bucket),
+                    scale: cost_scale(cli, &entry.model),
                     pool: pool.clone(),
                     quote,
                 });

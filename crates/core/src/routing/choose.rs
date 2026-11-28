@@ -34,7 +34,8 @@ pub struct Candidate {
     pub score: f64,
     pub clean: f64,
     pub suite: f64,
-    pub lower: Option<f64>,
+    pub upper: Option<f64>,
+    pub neutral: Option<f64>,
     pub eligible: bool,
     pub own: f64,
     quality_part: f64,
@@ -117,10 +118,10 @@ impl<'a> Inputs<'a> {
         let mut candidates =
             offers.into_iter().map(|o| candidate(o, req, &pop, &seed, usual, rework)).collect::<Vec<_>>();
         let eligible = |c: &Candidate| c.offer.quote.open && (!need_spare || c.offer.quote.spare > 0);
-        let best = candidates.iter().filter(|c| eligible(c)).filter_map(|c| c.lower).reduce(f64::max);
+        let best = candidates.iter().filter(|c| eligible(c)).filter_map(|c| c.neutral).reduce(f64::max);
         let margin = fit::margin(stats.fits.get(req.role), req.hardness);
         for c in &mut candidates {
-            c.eligible = eligible(c) && c.lower.zip(best).is_none_or(|(l, b)| l >= b - margin);
+            c.eligible = eligible(c) && c.upper.zip(best).is_none_or(|(u, b)| u >= b - margin);
         }
         if req.mode == RoutingMode::Auto
             && let Some(family) = req.partner.and_then(model_family)
@@ -193,9 +194,15 @@ fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, seed: &str, 
     let arm = Arm { cli: offer.cli, model: offer.model.clone(), effort: offer.effort };
     let metric = metric(req.role);
     let suite = if req.role == "foreman.work" { suite(pop.stats, &arm, |counts| counts.given_clean) } else { 1.0 };
-    let (mean, draw, lower, quality_part, cost_weight) = if metric == Metric::Quality {
+    let (mean, draw, bounds, quality_part, cost_weight) = if metric == Metric::Quality {
         let p = fit::predict(pop.stats.fits.get(req.role), &arm, offer.index, req, suite, seed);
-        (p.mean, p.draw, Some(p.lower), (1.0 + 2.0 * rework / usual) * p.draw.max(f64::MIN_POSITIVE).ln(), 2.0)
+        (
+            p.mean,
+            p.draw,
+            Some((p.upper, p.neutral)),
+            (1.0 + 2.0 * rework / usual) * p.draw.max(f64::MIN_POSITIVE).ln(),
+            2.0,
+        )
     } else {
         let outcome = pop.levels(metric, &arm, req.leaf)[1];
         let mut rng = Draw::new(&format!("{seed}:{}", fit::arm_key(&arm)));
@@ -231,7 +238,8 @@ fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, seed: &str, 
         score: quality_part + synergy - price_part,
         clean: draw,
         suite,
-        lower,
+        upper: bounds.map(|b| b.0),
+        neutral: bounds.map(|b| b.1),
         eligible: false,
         own,
         quality_part,

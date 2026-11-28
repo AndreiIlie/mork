@@ -42,7 +42,8 @@ pub(super) fn offset(index: f64) -> f64 {
 pub(super) struct Prediction {
     pub mean: f64,
     pub draw: f64,
-    pub lower: f64,
+    pub upper: f64,
+    pub neutral: f64,
 }
 
 pub(super) fn predict(
@@ -65,11 +66,15 @@ pub(super) fn predict(
         + fit.map_or(0.0, |v| v.typical_judges);
     let z = z0 + term(fit, "hardness").mean * (req.hardness - NEUTRAL_HARDNESS);
     let draw = |k: &str| super::sample::Draw::new(&format!("{seed}:{k}")).normal();
-    let lower = (sigmoid(z0 - 1.28 * f.sd.hypot(t.sd)) * suite).clamp(f64::MIN_POSITIVE, 1.0 - f64::EPSILON);
+    let logit = |z: f64| {
+        let p = (sigmoid(z) * suite).clamp(f64::MIN_POSITIVE, 1.0 - f64::EPSILON);
+        p.ln() - (-p).ln_1p()
+    };
     Prediction {
         mean: sigmoid(z) * suite,
         draw: sigmoid(z + draw(&family) * f.sd + draw(&arm) * t.sd) * suite,
-        lower: lower.ln() - (-lower).ln_1p(),
+        upper: logit(z0 + 1.28 * f.sd.hypot(t.sd)),
+        neutral: logit(z0),
     }
 }
 

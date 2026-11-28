@@ -14,7 +14,7 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 
 A `route` records the seat, run, role, mode, project or reviewer lens, partner model, candidate scores and recommended pair at selection time.
 For a child seat, it also records the effective `axes` used for its hardness and a reviewer's `topic` before classification into a lens.
-The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its clean chance, suite rate, neutral lower bound and priced own cost.
+The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its clean chance, suite rate, optimistic bound in `upper`, neutral estimate in `neutral` and priced own cost.
 Its quota fields record reserved weekly percentage points in `reserved`, the reservation factor in `reserved_part` and the five-hour factor in `short`.
 A null pick means no eligible candidate.
 Each candidate records its quality mean and draw, synergy, estimated and relative cost, quota pool, spare, price, eligibility and final score.

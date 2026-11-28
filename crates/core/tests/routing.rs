@@ -550,10 +550,12 @@ fn a_builder_with_a_lower_suite_rate_stays_gated_as_hardness_rises() {
     assert!((neutral.candidates[0].suite - 0.97).abs() < 0.003);
     assert!((neutral.candidates[1].suite - 0.85).abs() < 0.003);
     assert!(route(0.0).candidates[1].eligible);
+    assert!(neutral.candidates[1].eligible, "its optimistic bound is within the neutral margin of the best estimate");
     assert!(
-        !neutral.candidates[1].eligible,
-        "neutral lower bounds {:?} and {:?}",
-        neutral.candidates[0].lower, neutral.candidates[1].lower
+        !route(1.0).candidates[1].eligible,
+        "neutral estimate {:?} and optimistic bound {:?}",
+        neutral.candidates[0].neutral,
+        neutral.candidates[1].upper
     );
     let mut gated = false;
     for h in 0..=100 {
@@ -623,7 +625,7 @@ fn hardness_narrows_exploration_and_prices_rework_on_the_reviewers_pool() {
                 h: 0.5,
                 clean: i % 4 != 0,
                 suite: None,
-                review_cost: 200_000_000,
+                review_cost: 80_000_000,
             },
         );
     }
@@ -635,9 +637,9 @@ fn hardness_narrows_exploration_and_prices_rework_on_the_reviewers_pool() {
     assert_eq!(easy.candidates[0].offer.quote.price, 0.02);
     let expected = stats.rework[&(Cli::Claude, payer.model.clone())] * 0.10;
     assert!((easy.rework - expected).abs() < 1e-10);
-    assert!(easy.candidates[0].lower > easy.candidates[2].lower);
+    assert!(easy.candidates[0].neutral > easy.candidates[2].neutral);
     assert!(easy.candidates[2].eligible);
-    assert!(!route(0.5, 1).candidates[2].eligible);
+    assert!(route(0.5, 1).candidates[2].eligible, "an untried pair stays in at neutral hardness");
     let mut previously = vec![true; arms.len()];
     for h in 0..=100 {
         let r = route(h as f64 / 100.0, 1);
@@ -800,7 +802,7 @@ fn assert_closed_candidate_keeps_winner(s: &Sim, stats: &mork_types::routing::St
     let route = |list: &[Arm]| recommend(s, stats, "planner", 0.5, None, 1, list);
     let open = route(&arms[..2]);
     let all = route(&arms);
-    assert!(all.candidates[2].lower > all.candidates[1].lower);
+    assert!(all.candidates[2].neutral > all.candidates[1].neutral);
     assert!(!all.candidates[2].eligible);
     assert!(all.candidates[1].eligible);
     assert_eq!(open.best().unwrap().arm(), all.best().unwrap().arm());
@@ -826,7 +828,8 @@ fn the_builder_sees_the_planners_pick_in_the_same_start() {
 
 #[test]
 fn auto_builders_avoid_the_planners_family_after_the_quality_gate() {
-    for (effort, other_family_eligible) in [("high", true), ("low", false)] {
+    // The hardest card narrows the margin enough to gate the untried lowest index.
+    for (model, effort, other_family_eligible) in [(OPUS, "high", true), ("claude-haiku-5-5", "low", false)] {
         let mut s = configured("planner", "auto", true);
         s.claude_account = Some("paid");
         let week = claude_week(&s, 0);
@@ -838,11 +841,11 @@ fn auto_builders_avoid_the_planners_family_after_the_quality_gate() {
         s.config.picks.as_mut().unwrap().foreman.work = serde_json::from_value(json!([
             {"cli":"codex","model":SOL,"label":"Sol","efforts":["high"]},
             {"cli":"codex","model":"gpt-6.2-astra","label":"Astra","efforts":["high"]},
-            {"cli":"claude","model":OPUS,"label":"Opus","efforts":[effort]},
+            {"cli":"claude","model":model,"label":"Other","efforts":[effort]},
         ]))
         .unwrap();
         s.board("web-1", "web");
-        s.operator(json!({"start":{"card":"web-1"}})).unwrap();
+        s.operator(json!({"start":{"card":"web-1","axes":"rust=1"}})).unwrap();
 
         let row = routes(&s, "web-1/foreman")[0];
         assert_eq!(row["partner"], SOL);
@@ -850,7 +853,7 @@ fn auto_builders_avoid_the_planners_family_after_the_quality_gate() {
         assert!(candidates.iter().all(|c| c["open"] == true));
         assert_eq!(candidates[2]["eligible"], other_family_eligible);
         assert!(candidates[..2].iter().all(|c| c["eligible"] == !other_family_eligible));
-        assert_eq!(row["pick"]["model"] == OPUS, other_family_eligible);
+        assert_eq!(row["pick"]["model"] == model, other_family_eligible);
     }
 }
 
@@ -942,4 +945,34 @@ fn spawn_axes_validate_and_replace_the_card_axes_for_one_child() {
         assert_eq!(rows[0]["hardness"], hardness);
     }
     assert_eq!(json!(s.card("web-1").axes), json!({"rust":0.8,"sql":0.6}));
+}
+
+#[test]
+fn an_untried_pair_passes_the_gate_a_proven_weak_one_fails() {
+    let s = configured("foreman", "auto", true);
+    let (best, weak) = (codex(SOL, Effort::High), codex("gpt-6.2-astra", Effort::Max));
+    let mut rows = Histories::new();
+    for i in 0..200 {
+        for (builder, clean) in [(&best, i % 3 != 0), (&weak, i % 10 == 0)] {
+            let o = Observation { project: "web", builder, judge: &best, h: 0.5, clean, suite: None, review_cost: 0 };
+            observed(&mut rows, o);
+        }
+    }
+    let stats = mork_core::routing::observe::aggregate(0, &rows);
+    let untried = codex("gpt-6.1-terra", Effort::Max);
+    let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &[best, weak, untried]);
+    assert!(r.candidates[1].offer.index > r.candidates[2].offer.index);
+    assert!(r.candidates[2].neutral < r.candidates[0].neutral);
+    assert!(r.candidates[0].eligible && r.candidates[2].eligible);
+    assert!(!r.candidates[1].eligible);
+}
+
+#[test]
+fn fable_costs_its_sub_cap_rate_on_claude() {
+    let s = configured("foreman", "auto", true);
+    let claude = |model: &str| Arm { cli: Cli::Claude, model: model.into(), effort: Effort::High };
+    let stats = mork_types::routing::Statistics::default();
+    let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &[claude("claude-fable-5-2"), claude(OPUS)]);
+    assert_eq!(r.candidates[0].offer.scale, 8.75);
+    assert_eq!(r.candidates[1].offer.scale, 3.5);
 }

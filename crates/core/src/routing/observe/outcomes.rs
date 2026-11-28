@@ -1,8 +1,5 @@
 use super::{Event, History, Observer, approved, arm, decay, ran, runs};
-use mork_types::{
-    config::{agy_bucket, bench},
-    routing::{Arm, Metric},
-};
+use mork_types::routing::{Arm, Metric};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn hardness(run: &runs::Run<'_>) -> f64 {
@@ -11,7 +8,7 @@ pub(super) fn hardness(run: &runs::Run<'_>) -> f64 {
 }
 
 pub(super) fn scale(a: &Arm) -> f64 {
-    bench::cost_scale(a.cli, agy_bucket(&a.model))
+    crate::agents::pools::cost_scale(a.cli, &a.model)
 }
 
 pub(super) fn reports<'a>(rows: &[&'a Event], round: Option<u64>, before: i64, passed: bool) -> BTreeMap<&'a str, Arm> {

@@ -45,6 +45,7 @@ pub fn cost_scale(cli: Cli, bucket: &str) -> f64 {
     match cli {
         Cli::Codex => 13.0,
         Cli::Agy if bucket == "account" => 2.0,
+        Cli::Claude if bucket == "fable" => 8.75,
         Cli::Claude | Cli::Agy => 3.5,
     }
 }
