@@ -39,7 +39,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 - **A full card's planner** (`<card>/planner`) works in the card's spec room: it agrees the specification, records decisions and offers the plan once its foreman's challenge finds no objection.
   It can spawn researchers and raise asks to the operator.
   The engine seats it at start as its foreman's child in name only: the foreman may stop or interrupt it, and the foreman's messages reach its running turn.
-  It is no numbered child: its hand and asks reach the operator, and only the operator picks its model, so the foreman's `pick` of it is refused.
+  It is no numbered child: its hand and asks reach the operator, and the router or the operator picks its model, never the foreman, whose `pick` of it is refused.
   Its seat stays with the card after approval for specification questions addressed to it.
   On a visual card it also changes the mock at brief, on the baseline of today's pages, beside the plan; after the plan's approve it makes no mock but on the operator's reopen.
 - **A card's foreman** on a full card is seated at start with its planner, in the card's build room, its turns waiting for the clone.
@@ -67,7 +67,6 @@ A full card's foreman, its foreman's DM and its planner also read those addresse
 A seat's model and effort are its own (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
 A change of CLI starts a fresh session on the next turn.
 A change of model or effort on the same CLI resumes the session.
-The refusal of Claude subagent calls on Fable stays: a seat running on Fable names another model on every such call and does not fork.
 
 ## Places
 
@@ -319,7 +318,7 @@ Where a system prompt carries the operator's output style, it wins over this mea
 One ask, one decision: two distinct decisions are split, the second asked after the first is answered; excess background is cut, never split.
 An ask to the operator never opens by acknowledging the previous decision, puts nothing of the kind between its headline and its question, and never repeats its headline in its body.
 An ask never restates what the card already settles.
-An ask with no decision in it keeps its own rule: an answer to his question is one or two plain sentences, detail and reasoning only when he asks, then complete; a report or a demo he asked for is complete; a failure, a blocked seat's need included, is in full.
+An ask with no decision in it keeps its own rule: an answer to his question is one or two plain sentences, the main catch or tradeoff first when he asks for a decision or an opinion, further detail and reasoning only when he asks, then complete; a report or a demo he asked for is complete; a failure, a blocked seat's need included, is in full.
 The `messages` skill shows good asks and two bad examples, including one with the right parts but too long.
 
 **An ask to the operator about something on a screen** carries a screenshot of that thing in the hand's `images` where the seat can render it.
@@ -409,6 +408,6 @@ In a full card's specification conversation, challenge a proposal when a defensi
 Outside self-sustained delegation, the operator's idea or an earlier decision of his changes only by his explicit choice: once he has heard your objection, his choice governs, and you raise it again only with new evidence.
 
 A question of the operator's is a probe: he asks it to test an idea and see how deep it goes, never to hint at what he wants.
-Answer it from the evidence in one or two plain sentences, more only when he asks for detail, then keep what you proposed exactly as it was, unless your own answer found a reason to change it, and name that reason.
+Answer it from the evidence in one or two plain sentences, the main catch or tradeoff first when it asks for a decision or an opinion, more only when he asks for detail, then keep what you proposed exactly as it was, unless your own answer found a reason to change it, and name that reason.
 Never drop, soften or retract a point because he asked about it.
 When his question rests on a premise you think wrong, say so.

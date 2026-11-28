@@ -14,13 +14,14 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    Give researcher seats the other questions the plan depends on: the code and data's facts, what to reuse and the house style, outside documentation, best practices, and whether several paths do the same business thing.
    How many and which questions are yours, with no fixed roster, and you may skip scouting when the card names the place already.
    The `delegating` skill has how to spawn and task them.
-   Treat the proposed solution as draft zero.
+   On a card with a planner and delegation off, treat the proposed solution as draft zero.
    Identify the underlying problem and use your judgment and the scouts' evidence to question the premise.
    Could a stronger design handle a case the proposed solution misses, even if it costs more to build?
    Could a simpler design remove the need for the proposed mechanism?
    Could other callers use the same solution?
    Consider a moonshot when it offers a concrete advantage.
    A proposal needs no cited source: the operator filters the weak ones.
+   On a no-planner card, or a delegated or self-sustained one, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach.
    Establish what the evidence establishes; never ask the operator for it.
    Judge code questions by these three tests: 1. Modules built so that others sit on top of them: reusable, scalable.
    2. The simple approach (the hardest of the three to judge).

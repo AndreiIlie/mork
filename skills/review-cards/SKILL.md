@@ -66,12 +66,13 @@ Nothing reviews a review card in turn.
    Product and business decisions belong to the author and stakeholders.
    Report behavior that breaks their intent or introduces a regression.
    If any reviewer report is still outstanding, end your turn `working` as soon as your independent work is done.
-   A reviewer reads its task, the specification and the code, runs a test only to prove a finding or, when reading doesn't settle it, to check that a new test fails with its fix reverted, times the ordinary reads the change adds or changes on the replica, judges locking reads from their plain `EXPLAIN` plans and says a write stays unmeasured; its pass or fail and findings reach you in the room, and move nothing.
+   A reviewer reads its task, the specification and the code, runs a test only to prove a finding or, when reading doesn't settle it, to check that a new test fails with its fix reverted, times the ordinary reads the change adds or changes on the replica, or locally against realistic seed data when the project has none, judges locking reads from their plain `EXPLAIN` plans and says a write stays unmeasured; its pass or fail and findings reach you in the room, and move nothing.
 4. **Weigh what comes back.**
    Read the file, line and code proof for each discrepancy, including those in the reviewer's message.
    Then weigh the reviewer's reason for treating it as blocking or nonblocking.
    Every topic's proven findings block the round.
-   Keep a finding only once you hold it proven and it breaks the agreed specification, does real damage in normal use, is needless complexity the design and simplicity topic proves with a simpler form, or is an unrequested extra to delete.
+   Keep a finding only once you hold it proven and it breaks the agreed specification, does real damage in normal use, is a duplicate implementation of a rule, an unrequested mechanism or abstraction or a broken module boundary the design and simplicity topic proves, or is an unrequested extra to delete.
+   A purely local readability point, a plainer form of code that adds no mechanism, never blocks: keep it as a note in your message.
    Keep too a new test that still passes with the fix it covers disabled, and a new bound (a limit, timeout, cap or threshold) or parser of an outside format that no card word, recorded decision, existing code, documentation or real data supports.
    Work required by the house checks, such as layers or lint rules, belongs in the change.
    The plan's proof list is a minimum.
@@ -87,7 +88,8 @@ Nothing reviews a review card in turn.
    If you dispute what a reviewer's proof shows, disagree about whether the discrepancy blocks, or intend to drop or downgrade a proved finding, get one reply before deciding.
    Group the original reviewer's disputed findings in one request and name the exact points you dispute.
    Ask it to explain only those points in `hand.message` and return a revised topic verdict listing every finding it still considers blocking in `findings`.
-   Alternatively, request one independent read of those points from a different model allowed for this review's kind, giving it the relevant requirement and code locations without the first reviewer's conclusion.
+   Alternatively, request one independent read of those points, giving it the relevant requirement and code locations without the first reviewer's conclusion.
+   In auto mode spawn that reviewer with no selection flags; in fixed or shadow mode, pick a different model allowed for this review's kind.
    After that single reply, decide from the evidence and explain any drop or downgrade in your verdict's `hand.message`.
    When nothing is disputed, proceed directly to the verdict.
    Begin each kept finding's summary with the name of the reviewer that raised it (`[reviewer-1] …`), none for your own: that reviewer verifies its fix in a later round.

@@ -9,7 +9,7 @@ Follow the editing limits in Delegating.
 
 ## What reaches you
 
-- **Full mode, at brief:** the engine seats you at start in the card's build room, `<card>`, and the planner in its spec room, `<card>/spec`, as your child in name only: you may stop or interrupt it, but you never `pick` its model, which is the operator's, and you never read the spec room.
+- **Full mode, at brief:** the engine seats you at start in the card's build room, `<card>`, and the planner in its spec room, `<card>/spec`, as your child in name only: you may stop or interrupt it, but you never `pick` its model, which is the router's or the operator's, and you never read the spec room.
   Your turns wait for the clone.
   The operator's words in the build room reach you at every stage: answer them, write nothing before approval, and send words that change the specification to `planner`.
   Each recap asks you to "Challenge the plan" in the card's challenge place, `<card>/challenge`, which the window shows nowhere, where you and the planner reach each other by name; with no words of the operator's first, that is your first turn, but on a visual card, whose first turn is "Build the baseline" (below), the planner waiting for it to finish.

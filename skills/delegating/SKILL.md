@@ -35,6 +35,7 @@ Use the least work that answers the task.
   Send the rest as bounded questions the plan depends on, with no fixed roster or count.
   You may skip scouting when the card already names the place.
   The CLI's own subagent tool stays as it is and is not a scout.
+  Mork refuses a Claude subagent call on Fable: a seat running on Fable names another model on every such call and does not fork.
 - **Pick a child's model or effort.**
   The pick applies from the child's next turn and uses the permissions for its role and review kind.
   A model or effort change on the same CLI resumes the session.

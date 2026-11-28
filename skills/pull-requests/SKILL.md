@@ -8,7 +8,6 @@ description: "Use for projects with Bitbucket or GitHub pull requests, including
 Bitbucket and GitHub projects publish verified cards as pull requests.
 With the default `merge = "manual"`, the operator merges on the forge and Mork lands the card when it reads that merge.
 To have Mork merge on the operator’s approval of the verified head, set `merge = "approval"` in the project’s forge table.
-Existing Bitbucket projects also need this setting to keep merging on approval.
 
 Only the engine reads either forge's tokens.
 Bitbucket uses the review bot’s token to push, read, comment and resolve threads.
