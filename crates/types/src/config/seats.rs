@@ -193,13 +193,13 @@ impl Cli {
     /// The efforts `model` on this CLI runs at, in order (fac-661).
     pub fn efforts(self, model: &str) -> &'static [Effort] {
         match self {
-            Self::Agy if model == OPUS => &[Effort::Low, Effort::Medium, Effort::High],
+            Self::Agy if matches!(model, OPUS | SONNET | CARBON) => &[Effort::Low, Effort::Medium, Effort::High],
             Self::Agy => &Effort::OFFERED,
             Self::Claude | Self::Codex => &Effort::ALL,
         }
     }
 
-    /// Whether `model` on this CLI runs at `effort`: agy's Opus takes low, medium and high; other agy models take no `max`.
+    /// Whether `model` on this CLI runs at `effort`.
     pub fn takes(self, model: &str, effort: Effort) -> bool {
         self.efforts(model).contains(&effort)
     }
@@ -269,6 +269,8 @@ pub(super) const SONNET: &str = "claude-sonnet-5-5";
 pub(super) const ASTRA: &str = "gpt-6.2-astra";
 /// Gemini 4 Neon's model id; agy takes `<model>-<effort>`.
 pub const NEON: &str = "gemini-4-neon";
+pub(super) const CARBON: &str = "gemini-4-carbon";
+pub(super) const HYDROGEN: &str = "gemini-4-hydrogen";
 /// agy's third-party quota bucket (fac-661); its Gemini Models bucket stays `account`.
 pub const AGY_3P_BUCKET: &str = "3p";
 
@@ -295,7 +297,13 @@ pub const CODEX_PRICES: &[(&str, [u64; 4])] = &[
 ];
 
 /// agy models' standard API dollars per million tokens, in thousandths and as `CODEX_PRICES`: thinking is output.
-pub const AGY_PRICES: &[(&str, [u64; 4])] = &[(NEON, [3000, 150, 0, 15000]), (OPUS, [4000, 200, 0, 20000])];
+pub const AGY_PRICES: &[(&str, [u64; 4])] = &[
+    (NEON, [3000, 150, 0, 15000]),
+    (CARBON, [4000, 200, 0, 20000]),
+    (HYDROGEN, [1500, 75, 0, 7500]),
+    (OPUS, [4000, 200, 0, 20000]),
+    (SONNET, [2000, 100, 0, 10000]),
+];
 
 /// A seat's roster phase, including the retired `spec` phase of a saved choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -400,7 +408,10 @@ pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
     (Cli::Codex, "gpt-6.1-terra", "terra"),
     (Cli::Codex, SOL, "sol"),
     (Cli::Agy, NEON, "Gemini 4 Neon"),
+    (Cli::Agy, CARBON, "Carbon"),
+    (Cli::Agy, HYDROGEN, "Hydrogen"),
     (Cli::Agy, OPUS, "opus 5.5"),
+    (Cli::Agy, SONNET, "sonnet"),
 ];
 
 /// Additional models offered to the operator's own pick alone (fac-441, fac-615), and the labels configured seats take.
