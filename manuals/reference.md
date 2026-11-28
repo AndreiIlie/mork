@@ -237,6 +237,8 @@ The views of places, as they change: a live stream, not a one-off read.
 
 Answers `{"watch": {"places": [...]}}`, then one line per place, `{"event": {"view": <view>}}` (`{"event": {"screen": ...}}` for `screen`), sent again when what it says changed: a state change that leaves a place's view as it was, its `revision` apart, sends nothing.
 A place is `main`, a card's room (`ex-550`), a full card's spec room (`ex-550/spec`) or challenge place (`ex-550/challenge`), which the window shows nowhere, a DM (`ex-550/foreman/dm`) or `screen`; names aren't checked.
+A seat watches only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
+Naming a place outside that reach, `main` and `screen` included, refuses the whole watch, as does a seat of no card.
 Without `tail`, a view carries the place's whole conversation, within its line; with it, only its latest `tail` messages, and the earlier ones whose ask is still open (`pinned`).
 By default a view is the conversation alone: `{"place", "revision", "messages", "earlier", "pinned"}`, with no header, agents, offers, plan, notes, sessions, outputs, `turns` or `lists`.
 With `--full` (JSON: `"full": true`) it is the whole view, described below, which can be large.
@@ -328,6 +330,8 @@ A full card's challenge place, `<card>/challenge`, which the window shows nowher
 
 Answers `{"history": {"place", "messages": [...], "earlier": n}}`: up to `count` of the place's messages just before the one numbered `before`, oldest first, as a view shows them, and how many came before them.
 A `before` past the newest message (`999999`) reads the latest page; `0` reads none.
+A seat reads only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
+A place outside that reach, `main` included, is refused, as is a seat of no card.
 Messages alone by default; with `--turns` (JSON: `"turns": true`) the page also carries its `turns`, each retained turn between its messages, as the window asks for them.
 A page past its line keeps the messages nearest `before` (`earlier` counts the rest), so asking again from its oldest reaches them; messages posted since move no page.
 A read: allowed during a reload.
