@@ -628,7 +628,7 @@ When weekly usage is ahead of pace, divide the fraction of time left by the frac
 Use a minimum of 1% quota left in this calculation.
 The highest applicable weekly price counts.
 Five-hour usage, time until reset and expected unspent cost of in-flight seats raise the price.
-Relative cost uses the measured cost estimate scaled by 3.5 for Claude and agy third-party models, 13 for Codex and 2 for agy Gemini.
+Relative cost uses the measured cost estimate scaled by 8.75 for Fable on Claude, 3.5 for other Claude and agy third-party models, 13 for Codex and 2 for agy Gemini.
 Ties follow list order.
 The winning pair's spare must be positive to start a pass.
 The bar is 100 minus that spare.
