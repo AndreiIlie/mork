@@ -636,11 +636,10 @@ fn triage_deduplicates_finding_numbers_across_verdict_items_and_views() {
 }
 
 #[test]
-fn reopen_brief_and_mock_withdraw_unsent_pending_triage_findings_and_keep_sent_ones() {
+fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_review() {
     use mork_types::AgentKey;
     use mork_types::review::Verdict;
 
-    // 1. Brief reopen while pending triage is open withdraws the unsent round's findings and releases reviewers.
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     s.built(CARD, "h1", "base1");
@@ -680,9 +679,9 @@ fn reopen_brief_and_mock_withdraw_unsent_pending_triage_findings_and_keep_sent_o
     s.round_asked(CARD);
     s.round_ends(CARD, &[], &[]);
     assert_eq!(s.card(&rc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
+}
 
-    // 2. Mock reopen withdraws unsent pending-triage findings while keeping already-sent earlier findings open.
-    let mut sv = Sim::new();
+fn start_visual_approved(sv: &mut Sim) {
     sv.config.mork.vite = Some("vite".into());
     sv.board(CARD, "web");
     sv.operator(json!({"start": {"card": CARD, "visual": true, "no-planner": true}})).unwrap();
@@ -696,6 +695,14 @@ fn reopen_brief_and_mock_withdraw_unsent_pending_triage_findings_and_keep_sent_o
     sv.turn(&format!("{CARD}/foreman"), offer);
     sv.operator(json!({"approve": {"card": CARD}})).unwrap();
     sv.settle_actions();
+}
+
+#[test]
+fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
+    use mork_types::AgentKey;
+
+    let mut sv = Sim::new();
+    start_visual_approved(&mut sv);
 
     sv.built(CARD, "h1", "base1");
     sv.checks(CARD, 0, &[]);

@@ -465,23 +465,18 @@ fn turn_cost_keeps_measured_tool_counts_only() {
     }
 }
 
-#[test]
-fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
+fn setup_drop_round_two(sim: &mut Sim, card: &str) -> String {
     use mork_types::protocol::ErrorCode;
 
-    let mut sim = Sim::new();
-    let card = "web-1";
-    let rc = start_round_one(&mut sim, card, "h1");
-    let foreman = format!("{rc}/foreman");
-    let r1 = format!("{rc}/reviewer-1");
-    let r2 = format!("{rc}/reviewer-2");
+    let rc = start_round_one(sim, card, "h1");
+    let (foreman, r1, r2) = (format!("{rc}/foreman"), format!("{rc}/reviewer-1"), format!("{rc}/reviewer-2"));
     sim.turn_sending(
         &foreman,
         &[spawn_cmd(&rc, "correctness", "Check"), spawn_cmd(&rc, "design", "Check")],
         reply("working", "Spawned"),
     );
-    run_turn(&mut sim, &r1, &[], verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, "Mistaken")]));
-    run_turn(&mut sim, &r2, &[], verdict_reply("review-fail", "Issue", vec![finding("src/b.rs", 8, "Real bug")]));
+    run_turn(sim, &r1, &[], verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, "Mistaken")]));
+    run_turn(sim, &r2, &[], verdict_reply("review-fail", "Issue", vec![finding("src/b.rs", 8, "Real bug")]));
     sim.round_ends(
         card,
         &[],
@@ -496,7 +491,6 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
     sim.operator(json!({"triage": {"card": card, "foreman": ["1", "2", "3"]}})).unwrap();
     sim.imported(card);
 
-    // Between rounds, agent drops are refused, and the reviewed card's foreman is buzzed on `--dropped`.
     assert!(
         sim.cmd(Sender::Agent(AgentKey::new(&r1)), json!({"resolve": {"card": rc, "n": 1, "dropped": "wrong"}}))
             .is_err()
@@ -512,14 +506,18 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
     sim.round_asked(card);
     let r2_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;
     assert!(r2_req.contains("--dropped '<words>'"), "{r2_req}");
-
     sim.turn_sending(
         &foreman,
         &[say_cmd(&rc, "reviewer-1", "Verify #1"), say_cmd(&rc, "reviewer-2", "Verify #2")],
         reply("working", "Tasked"),
     );
+    rc
+}
 
-    // Ownership, non-empty words, and PR-only `answer` guards hold during the round under way.
+fn assert_drop_guards_and_pass_round_two(sim: &mut Sim, rc: &str) {
+    use mork_types::protocol::ErrorCode;
+
+    let (foreman, r1, r2) = (format!("{rc}/foreman"), format!("{rc}/reviewer-1"), format!("{rc}/reviewer-2"));
     let (r1_job, _) = sim.turn_started_with_argv(&r1, &["x"]);
     assert_eq!(
         sim.cmd(Sender::Agent(AgentKey::new(&r2)), json!({"resolve": {"card": rc, "n": 1, "dropped": "mine"}}))
@@ -552,13 +550,7 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
             session: SessionSeen { started: true, ..SessionSeen::default() },
         },
     });
-
-    run_turn(
-        &mut sim,
-        &r2,
-        &[json!({"resolve": {"card": rc, "n": 2}})],
-        verdict_reply("review-pass", "Verified", vec![]),
-    );
+    run_turn(sim, &r2, &[json!({"resolve": {"card": rc, "n": 2}})], verdict_reply("review-pass", "Verified", vec![]));
     let f_id = sim.turn_started(&foreman);
     sim.cmd(
         Sender::Agent(AgentKey::new(&foreman)),
@@ -569,6 +561,14 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
         id: f_id,
         end: JobEnd::Finished { reply: Ok(verdict_reply("review-pass", "Clean", vec![])), session: Default::default() },
     });
+}
+
+#[test]
+fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
+    let mut sim = Sim::new();
+    let card = "web-1";
+    let rc = setup_drop_round_two(&mut sim, card);
+    assert_drop_guards_and_pass_round_two(&mut sim, &rc);
 
     assert_eq!(sim.card(&rc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
     let listed = sim.operator(json!({"findings": {"card": rc}})).unwrap();
@@ -579,14 +579,13 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
         k == "review.resolved" && d["n"] == 1 && d["dropped"] == true && d["words"].as_str().is_some()
     }));
 
-    // Quality counts only #2 as fixed and neither dropped finding as fixed or declined.
     let mut cards = std::collections::BTreeMap::new();
     let rows = sim
         .journal
         .iter()
         .filter(|(_, _, c, _)| c.as_deref() == Some(rc.as_str()))
         .map(|(seq, kind, _, data)| mork_core::views::quality::Event {
-            seq: *seq as i64,
+            seq: *seq,
             time: 100,
             kind: kind.clone(),
             data: data.clone(),
@@ -601,7 +600,6 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
     let declined_total: usize = q.findings.iter().map(|r| r.counts.declined).sum();
     assert_eq!((fixed_total, declined_total), (1, 0));
 
-    // Later rounds list the branch-dropped findings as settled, and PR reviews still require a thread reply.
     sim.suite(card, 1);
     sim.imported(card);
     sim.built(card, "h3", "base1");
@@ -613,7 +611,6 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
     assert!(r3_req.contains("#1 (round 1) src/a.rs:4: Mistaken read"), "{r3_req}");
     assert!(r3_req.contains("#3 (round 1) src/c.rs:2: Foreman mistaken read"), "{r3_req}");
 
-    // Entry/PR review without a person's reply on the thread still refuses `--dropped`.
     let mut pr_card = sim.card(&rc);
     pr_card.pr = Some(55);
     pr_card.review.as_deref_mut().unwrap().of = None;
