@@ -11,7 +11,6 @@ The planner (or the foreman on a no-planner card) changes that baseline at brief
   A mock already in the folder, an earlier run's restored one included, stays: fill only the surfaces it lacks.
 - **Reproduce, don't design.**
   Each page as it stands today, from the code: its layout, words, states and look, following the project's written rules, as the `visual-mocks` skill's "Visual mode" says.
-  A mock sets no `<base>`; a project file's address is written in full, starting `/@fs/<the clone's path>/`.
   When the request gives a link, render each page you reproduced once at its path under that link with the wall's headless Chromium before you report, and put a screenshot in your seat's `io/` folder (`MORK_IO`).
 - **One writer at a time.**
   No turn of yours starts while the card's mock holder (its planner, or its foreman on a no-planner card once the mock is open) runs, nor its turn while yours does.

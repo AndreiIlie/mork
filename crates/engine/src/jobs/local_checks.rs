@@ -100,7 +100,13 @@ fn print_findings(findings: &[Value]) {
         if let Some(fix) = f["fix"].as_str() {
             println!("    fix: {fix}");
         }
-        for line in f["proof"].as_str().unwrap_or_default().lines() {
+        let summary = f["summary"].as_str().unwrap_or_default();
+        let proof = f["proof"].as_str().unwrap_or_default();
+        // An audit's or comment's proof is its own heading line again: printing it says the finding twice.
+        if proof.lines().count() == 1 && proof.ends_with(summary) {
+            continue;
+        }
+        for line in proof.lines() {
             println!("    {line}");
         }
     }

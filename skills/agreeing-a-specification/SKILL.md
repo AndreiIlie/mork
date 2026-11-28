@@ -14,7 +14,8 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    Give researcher seats the other questions the plan depends on: the code and data's facts, what to reuse and the house style, outside documentation, best practices, and whether several paths do the same business thing.
    How many and which questions are yours, with no fixed roster, and you may skip scouting when the card names the place already.
    The `delegating` skill has how to spawn and task them.
-   Treat the proposed solution as draft zero.
+   On a no-planner card, or a delegated or self-sustained one, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach, and skip the draft-zero questioning and the moonshot that follow.
+   On a card with a planner and delegation off, treat the proposed solution as draft zero.
    Identify the underlying problem and use your judgment and the scouts' evidence to question the premise.
    Could a stronger design handle a case the proposed solution misses, even if it costs more to build?
    Could a simpler design remove the need for the proposed mechanism?
@@ -38,9 +39,9 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    For example, extending an existing check to more targets carries its warning policy into the plan.
    Never invent a second option to justify an ask.
    - **Off:** asks stay the operator's; hold the whole conversation below with him (the opener, shapes and pushback).
-   - **Delegated (the first level):** the engine gives each `answer` ask to the card's project's orchestrator automatically.
+   - **Delegated (the first level):** the engine gives each `answer` ask and each non-visual `approve-brief` ask to the card's project's orchestrator automatically, with no desktop notice.
      State plainly in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words: the orchestrator leaves that ask open for the operator and brings it to him instead of answering it.
-   - **Self-sustained (the second level):** the engine gives each `answer` ask to the project's orchestrator automatically, and the orchestrator answers all of them, departures and reversals included.
+   - **Self-sustained (the second level):** the engine gives the same asks to the project's orchestrator automatically, and the orchestrator answers all of them, departures and reversals included.
    **Draft the questions privately and settle genuine forks one at a time.**
    If consolidating paths that do the same business thing raises a fork, settle it first.
    Settle the overall approach, including any good reason to build nothing, before asking about details that depend on it.
@@ -134,15 +135,7 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    Leave the stage and approval as they stand.
    When the card's foreman or the operator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks you to agree it again: go through these steps from the approved plan, the decisions on the card and what its build and review found, and recap the new plan whole.
    A `blocked` ask and every engine ask stay the operator's and are never auto-given; the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
-8. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill says.
-   At the card's start the foreman's baseline seat reproduces the pages the card changes as they stand today, keeping a mock from the card's earlier run; a planner's turns wait until the foreman's `built` ends that step, and a no-planner foreman ends that step itself before starting the specification conversation.
-   Inspect the baseline and draft the design specified by the card.
-   Raise any unresolved design tradeoff or proposed departure before editing, under the card's delegation level.
-   Leave the mock untouched while a recap is under challenge or waits for approval, until the foreman objects or the operator's comment withdraws it.
-   A recap is the plan and the mock together: one from a turn launched before the baseline ended is not offered, and its approve ask shows the sketch, then the mock's link.
-   Only the operator approves it, at every delegation level, its ask never given to an orchestrator.
-   His approve ends the mock and asks the foreman for the build; after it make no mock but on his reopen.
-   His `mock` may reopen it in the same run until the final landing starts; on a no-planner card the foreman changes and offers the reopened mock in the card's room, leaving tracked repository files untouched until its new approve asks the foreman to continue, naming the decisions recorded since.
+8. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the baseline step first, any design tradeoff or departure raised before the first edit, the mock left untouched while a recap is under challenge or waits for approval, and plan and mock approved together by the operator alone.
 
 ## Scope: the idea, and what was settled
 

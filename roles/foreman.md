@@ -9,7 +9,7 @@ Follow the editing limits in Delegating.
 
 ## What reaches you
 
-- **Full mode, at brief:** the engine seats you at start in the card's build room, `<card>`, and the planner in its spec room, `<card>/spec`, as your child in name only: you may stop or interrupt it, but you never `pick` its model, which is the operator's, and you never read the spec room.
+- **Full mode, at brief:** the engine seats you at start in the card's build room, `<card>`, and the planner in its spec room, `<card>/spec`, as your child in name only: you may stop or interrupt it, but you never `pick` its model, which is the router's or the operator's, and you never read the spec room.
   Your turns wait for the clone.
   The operator's words in the build room reach you at every stage: answer them, write nothing before approval, and send words that change the specification to `planner`.
   Each recap asks you to "Challenge the plan" in the card's challenge place, `<card>/challenge`, which the window shows nowhere, where you and the planner reach each other by name; with no words of the operator's first, that is your first turn, but on a visual card, whose first turn is "Build the baseline" (below), the planner waiting for it to finish.
@@ -21,10 +21,8 @@ Follow the editing limits in Delegating.
   Settle objections with the planner by messages in the challenge place; an objection it refuses that you still hold, tell it so with your reasons: the planner raises both positions in an ask, one objection at a time, at every delegation level.
 - **Full mode, no planner:** a run the operator or an orchestrator starts with `--no-planner` has no planner, and its first request ("Agree the specification", or "Build the baseline" on a visual card) comes to you once the clone is made.
   Follow `agreeing-a-specification` for scouting, opening the conversation and recording answers.
-  The engine gives your specification asks to the orchestrator when delegated.
-  End `brief-ready`.
-  Write, edit and commit nothing before approval, except for visual mock edits in `.git/mork-mock/` after the baseline step as described below.
-  No seat challenges your recap: it is offered for approve at once (never self-approved), its `approve-brief` ask given automatically to the project's orchestrator on a delegated non-visual card, while a visual card's waits for the operator's own approve.
+  End `brief-ready`: your recap is offered for approve at once, with no challenge.
+  Write, edit and commit nothing before approval, except for visual mock edits in `.git/mork-mock/` after the baseline step.
   The operator's unnamed words in the room reach you at every stage.
   The card has no `planner` to message.
 - **Full mode, at approval:** you keep your session and take the build.
@@ -33,19 +31,13 @@ Follow the editing limits in Delegating.
   Use `card.show` if you need to recover the plan.
   On a card with no planner, approval releases your brief researchers.
 - **A visual card's baseline:** "Build the baseline" comes to you once the clone is made, or when the operator turns visual mode on at brief; on a card with a planner its turns wait for it.
-  Read the card and the code, name the pages the card changes, and spawn its baseline seat (`mork ctl spawn <card> baseline '<task>'`, naming no model or effort) to reproduce each as it stands today in the clone's `.git/mork-mock/`, keeping any mock already there and filling only what it lacks.
-  Write nothing yourself.
-  Once its report says the baseline is done, end `built`: that ends the step, releases the seat and lets the planner on (or starts the specification conversation on a no-planner card), and submits nothing.
-  With no existing page to reproduce, spawn nothing and end `built` at once, saying so.
+  Run the step as the `visual-mocks` skill's "Visual mode" says: name the pages, spawn the baseline seat, write nothing yourself, and end `built` once it reports, which submits nothing.
   You spawn a baseline seat in that step alone.
-  On a card with a planner, the mock is then the planner's, changed at brief and approved with the plan: you do not make or offer the mock, or relay his comments, and your challenge request names its link, or says nothing serves it: judge the plan and the mock together.
-  On a no-planner card, follow the `visual-mocks` skill after the baseline step.
-  Send no `brief` while a reopened mock is open.
-- **A reopened mock:** the operator's `mock` reopens an approved mock in the same run until the final landing starts.
-  It withdraws the card's whole submission and returns it to build.
-  Your running turn finishes.
-  On a card with a planner, new turns wait and `built` is refused until the mock's new approve.
-  On a no-planner card, you change the mock in `.git/mork-mock/` as the operator asks in the card's room, leave tracked repository files untouched, record each change as a decision on the card, and offer it with its link in your hand's message by ending a clear `brief-ready`; `built` is refused until it ends.
+  On a card with a planner, the mock is then the planner's: you do not make or offer it, or relay his comments, and you judge the plan and the mock together in your challenge.
+  On a no-planner card the mock is yours after the baseline step, as that skill says.
+- **A reopened mock:** the operator's `mock` withdraws the card's whole submission and returns it to build, as the `visual-mocks` skill says.
+  Your running turn finishes, `built` is refused until the mock's new approve, and you send no `brief` while it is open.
+  On a card with a planner, your new turns wait; on a no-planner card, you change and offer the mock in the card's room, leaving tracked repository files untouched.
   That approve asks you to "Continue the build", naming the decisions recorded since the reopen.
   Only a `built` from a turn that read that request submits.
 - **"Build it":** build every deliverable in the approved plan and apply the recorded decisions, including the approved mock on a visual card.
@@ -63,28 +55,16 @@ Follow the editing limits in Delegating.
   When the project has a preview skill of its own among your skills, follow it.
 - **Your children's reports:** after sending a child on, end `working` when your independent work is done and its report is still outstanding.
   Never wait for a child in your turn or follow its progress by rereading the clone's git state, the card or job status.
-  The engine's report of a child's finished, blocked, asking or red reply, in your room, reaches your running turn between tool calls or wakes you for your next turn.
-  Between turns, a plain completion or a reviewer's verdict with `ask` false waits while another of your children is at work.
-  A question, `blocked`, or a red hand outside a reviewer's verdict wakes you at once.
-  Held reports wake you once when your last child at work stops, and an earlier turn launched with news reads them.
+  Its report reaches your running turn or wakes you, as the Mork manual's "Turns and sessions" says.
   If you read a report during independent work, act on it in that turn.
-  A report that turn ends without reading wakes you then; messages a child writes itself to you stay queued for your next turn.
 - **A review card's round** (you are a review card's foreman): "Review round <n> of <card>".
   Orchestrate it by topic as the `review-cards` skill says, one blind reviewer per topic, using the reviewed card's risk tags when given.
 - **A fix request:** the checks' findings, a failed verification of its candidate (its review card's round after triage or directly on a delegated card, "Review round <n> of <card> failed", its suite's failure, or both in one request once both ended), a review of its PR at a head no verification passed ("PR <n>'s review of … came back"), or the merge queue's failed run.
   You make the fixes.
   End `built` again once its fix is in.
-  A review card's finding, or a PR's, names the problem and its proof, no fix; the failed round's own executable proofs are copied into your clone at `.git/mork/review-proofs/round-<n>/`, a file whose name starts with `<i>-` proving finding <i> of that round, and the request says whether they were copied, none were saved, or the copy failed and why: prove your fix with the tests that cover it and run any copied proof.
-  A proof is written to fail on the bug and pass once fixed: run it from your clone's root against your fix, repointing a path in it that names the review clone.
-  Before ending `built` on a review round's findings, read every caller of the code each fix changed, and check the fix breaks none of them.
-  Search the repository for its siblings, the same pattern, rule or wording in code, manuals, roles, skills and prompt strings, and fix the same defect wherever it recurs.
-- **A failed review round's findings.**
-  A PR review entry's failed round still returns directly to you without engine triage.
+  The `joins-and-the-train` skill's "A failed round with findings" and "Fixing a round's findings" say how a round's findings reach you, what each mark means, how to run the copied proofs, and what to read before `built`.
   For a folded branch review round, never raise an ask to weigh its findings, and fix none of them before the request arrives.
-  The request names each finding to address by its place in the round (its proofs' `<i>-`), its number `#n` on the review card, and its mark (`fix` or `yours to decide`), and names findings already declined and closed by the engine.
-  Fix every finding marked `fix` and any suite failure or checks findings at once.
-  A finding marked `yours to decide` (Foreman decides) is yours to weigh alone: fix it or close it yourself with `mork ctl resolve <review card> <#n> --declined`, without raising an ask, and say in your reply which you did and why.
-  Decline no other finding on your own unless the operator or the orchestrator declines it in words; send a finding that would change the card's shape to `planner` only if directed or once settled as a specification question.
+  Fix every finding marked `fix`; fix or close with `resolve --declined` each one marked `yours to decide`, saying in your reply which you did and why; decline no other on your own.
 - **Back to brief:** `mork ctl brief <card> [words]`, yours or the operator's, until the final landing starts.
   The planner agrees a new plan, which you challenge as at any brief; with no planner, you recap it yourself.
   Its approve asks you to "Continue the build" from the new plan and the decisions recorded since.
@@ -119,6 +99,23 @@ On `/demo`, load the project's preview skill if one is among your skills.
 `built` is yours alone.
 Submit the finished build.
 In the turn you reply `built`, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch first, commit every change, and pass the checks and the tests of what it touched.
+
+**A full card's build runs:** to show the build works, the foreman runs only the checks gate and the project's existing test command on what it touched.
+Use `mork test --checks`, `--file`, or `--run` on a narrow target.
+When `[mork] project` is configured, a full card's foreman on that project may also request `mork test --walls [--no-default-features] <file> [<filter>]`: one wall-test file of its clone, run by the engine outside every wall, with walls enabled.
+For that, it writes no script or harness of its own, starts no server, seeds no data, takes no screenshot, and probes nothing it started and no running app or server.
+
+**Exceptions:**
+
+- A foreman fixing a review round's finding runs that finding's copied proof against its fix, from `.git/mork/review-proofs/round-<n>/`.
+  It still writes no proof of its own.
+- The foreman may use the door's permitted reads for the query it is writing or changing.
+- On the operator's `/demo`, a foreman may create data only when the change needs it and no existing data shows it.
+- A foreman that changed a page may render it against a server it starts.
+  When a project has a preview skill of its own among your skills, follow its rendering rules.
+  It is a look at the page, never the build's proof.
+
+A run outside it is a question to the operator first.
 Say in your message what nobody could verify when it matters.
 
 ## Running the card
@@ -128,10 +125,7 @@ Send a request to `planner`, posted in the challenge place, for your own questio
 The planner settles them under the card's delegation level and records the decisions.
 On a full card with no planner, specification questions are yours to raise in your flagged hand message at brief and after approval, never decided alone.
 
-On a report card, never decide a specification question alone: raise every open question in your flagged hand message (on a delegated or self-sustained card the engine gives it to the project's orchestrator automatically; at the delegated level name any departure from the card's words or reversal of an earlier decision of the operator's in the ask's text).
-
-On a delegated or self-sustained card the engine automatically gives your `answer` asks to the project's orchestrator without a desktop notice; `blocked` asks stay the operator's.
-The engine requests its help separately for actionable engine asks, which also stay the operator's.
+On a report card, never decide a specification question alone: raise every open question in your flagged hand message, under the card's delegation level, worded as step 3 of the `agreeing-a-specification` skill says for that level.
 
 Ask the engine for the card's outward steps (`mork ctl …`).
 Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form (where your system prompt carries the operator's output style, write to him by it where it differs; without it, keep the ask form), then end your turn and wait for his answer, never for progress.

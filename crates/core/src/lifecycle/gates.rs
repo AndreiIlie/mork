@@ -275,7 +275,9 @@ pub fn report_verdict(
 ) -> Result<usize, String> {
     let Some(report) = report else { return Err("they wrote no report".into()) };
     let status = report.get("status").and_then(Value::as_i64);
-    let findings = report.get("findings").and_then(Value::as_array).map_or(0, Vec::len);
+    let Some(findings) = report.get("findings").and_then(Value::as_array).map(Vec::len) else {
+        return Err("their report has no findings list".into());
+    };
     match exit {
         Some(code) if status != Some(i64::from(code)) => Err(format!("their status isn't their exit ({code})")),
         Some(0) if findings > 0 => Err("exit 0 naming findings".into()),
