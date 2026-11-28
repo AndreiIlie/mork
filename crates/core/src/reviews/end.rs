@@ -20,8 +20,8 @@ pub fn moved(p: &mut Poster<'_>, subject: &Card, head: &Sha) {
     }
 }
 
-/// Our card's submission withdrawn (fac-591): its running round and unsent failed report (copying or `held`) count for
-/// nothing, its new findings gone; `afresh`, earlier rounds approve nothing more and their read isn't kept (fac-638).
+/// Our card's submission withdrawn (fac-591): its running round and unsent failed report (copying, `held` or in
+/// triage) count for nothing, its new findings gone; `afresh`, earlier rounds approve and carry nothing (fac-638).
 pub fn withdrawn(
     p: &mut Poster<'_>,
     subject: &Card,
@@ -33,7 +33,7 @@ pub fn withdrawn(
     let Some(mut rc) = card_for(p, subject) else { return };
     let mut gone = Vec::new();
     if let Some(review) = rc.review.as_deref_mut() {
-        let unsent = unsent(review, held);
+        let unsent = unsent(review, held || subject.triage.is_some());
         // A finding already given its fixer stays open: earlier rounds' reports were sent.
         let new =
             |f: &&mut Raised| !f.resolved && unsent.contains(&f.round) && f.action.is_none() && f.comment.is_none();
@@ -60,7 +60,7 @@ pub fn withdrawn(
 }
 
 // The failed rounds whose report never went out: each waiting for its proofs' copy, its copy dropped, and the last
-// one whose copy ended when its report is held for the suite.
+// one whose copy ended when its report is held for the suite or waiting in triage.
 fn unsent(review: &mut Review, held: bool) -> Vec<u32> {
     let pending = |r: &Round| matches!(r.proofs, Some(Proofs::Pending { .. }));
     let last = review.rounds.iter().rev().find(|r| r.verdict == Some(Verdict::Failed) && !pending(r)).map(|r| r.n);
