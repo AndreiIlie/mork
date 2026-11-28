@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use mork_types::card::{Card, Mode};
-use mork_types::config::Config;
+use mork_types::config::{Config, RoutingMode};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, Message, MessageKind};
 
@@ -183,14 +183,18 @@ fn picks(state: &State, a: &Agent, config: &Config, s: &mut Sections<'_>, out: &
 
 fn choices(state: &State, card: &Card, config: &Config, role: Role) -> String {
     if role == Role::Researcher && crate::lifecycle::lookback::automatic(card) {
-        return "For a researcher: spawn with the task alone. The engine chooses the model and effort from picks.pass at each spawn.".into();
+        return "For a researcher: omit model, effort and CLI flags. The engine chooses from picks.pass at each spawn."
+            .into();
     }
     let (_, child) = super::children::child(state, card, role);
     let at = super::models::standing(state, &child);
     let mode = match config.routing_mode(child.seat.as_str(), at) {
-        mork_types::config::RoutingMode::Auto => "auto routing, omit the selection to use the router",
-        mork_types::config::RoutingMode::Shadow => "shadow routing",
-        mork_types::config::RoutingMode::Fixed => "fixed routing",
+        RoutingMode::Auto if role != Role::Baseline => {
+            return format!("For a {}: auto routing chooses model and effort. Omit selection flags.", role.as_str());
+        }
+        RoutingMode::Auto => "auto routing",
+        RoutingMode::Shadow => "shadow routing",
+        RoutingMode::Fixed => "fixed routing",
     };
     if role == Role::Baseline {
         return format!("For a baseline seat: spawn without a selection ({mode}).");

@@ -174,6 +174,8 @@ pub enum Command {
         /// What a reviewer reviews, in its foreman's words (fac-559): required of a reviewer, refused of others.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        axes: Option<String>,
     },
     #[serde(rename = "ack")]
     Ack { ask: crate::AskId },

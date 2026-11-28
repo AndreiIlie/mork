@@ -1,9 +1,10 @@
 use std::cell::OnceCell;
 
 use mork_types::ProjectId;
-use mork_types::config::Standing;
+use mork_types::config::{RoutingMode, Standing};
 use mork_types::lookback::{Baseline, Counts, PassConfig, Read, Trigger};
 use mork_types::note::NoteWhat;
+use mork_types::routing::{Axes, NEUTRAL_HARDNESS, hardness};
 use serde::Serialize;
 
 use super::lookback::{self, Start};
@@ -25,6 +26,7 @@ pub(crate) fn offer(
     key: &str,
     name: &str,
     at: Standing,
+    axes: Option<&Axes>,
     ctx: Ctx<'_>,
 ) -> Option<Offer> {
     let seat = ctx.config.seat_in(name, at)?;
@@ -35,16 +37,16 @@ pub(crate) fn offer(
         role: crate::routing::seats::role(name, at.phase),
         leaf: Some(project.as_str()),
         partner: None,
-        hardness: mork_types::routing::NEUTRAL_HARDNESS,
+        hardness: axes.map_or(NEUTRAL_HARDNESS, |axes| hardness(axes.values())),
         size: None,
     };
     let rec = Inputs::new(state, ctx).choose(&req, &seat, &ctx.config.picks.as_ref()?.pass, name == "foreman");
-    Some(Offer { pair: rec.best()?.clone(), row: rec.row(&req, mork_types::config::RoutingMode::Auto) })
+    Some(Offer { pair: rec.best()?.clone(), row: rec.row(&req, RoutingMode::Auto, axes, None) })
 }
 
 pub(crate) fn starting_offer(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Option<Offer> {
     let key = format!("{}/foreman", lookback::next_id(state, project.as_str()));
-    offer(state, project, &key, "foreman", Standing::REPORT, ctx)
+    offer(state, project, &key, "foreman", Standing::REPORT, None, ctx)
 }
 
 pub(crate) fn bar(pair: &Offer) -> u32 {

@@ -3,11 +3,13 @@
 use mork_types::ask::Color;
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::command::Command;
+use mork_types::config::RoutingMode;
 use mork_types::reply::{Intent, Outcome, Reply, Role};
 use mork_types::review::Verdict;
+use mork_types::routing::Axes;
 use mork_types::state::{Agent, Choice, Job, MessageKind, Owed, Sender};
 use mork_types::{AgentKey, CardId, PlaceId, SeatName};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::decide::{Ctx, Decision};
 use crate::messages::places::{self, Who};
@@ -162,7 +164,7 @@ pub(crate) fn task(p: &mut Poster<'_>, who: &Who, from: &Sender, text: &str) {
 
 /// Creates a child before posting its task. Explicit selections must keep the seat's wall and the sender's permissions.
 pub(super) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    let Command::Spawn { card, role, task: task_text, model, effort, cli, topic } = cmd else {
+    let Command::Spawn { card, role, task: task_text, model, effort, cli, topic, axes } = cmd else {
         return Decision::refused("not a spawn command");
     };
     let id = CardId::new(card.as_str().to_lowercase());
@@ -173,26 +175,24 @@ pub(super) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -
     if task_text.trim().is_empty() {
         return Decision::invalid("`task` is empty: a child starts on its task");
     }
-    // One line, whatever its words hold: the room list shows it beside the reviewer's name.
-    let topic = topic.as_deref().map(mork_types::chat::line);
-    match (*role, topic.as_deref()) {
-        (Role::Reviewer, None | Some("")) => {
-            return Decision::refused("a reviewer needs its topic: `spawn --topic '<topic>'`, in your own words");
-        }
-        (Role::Reviewer, Some(_)) => {}
-        (_, Some(_)) => return Decision::refused("only a reviewer has a topic: drop `--topic`"),
-        (_, None) => {}
-    }
+    let topic = match spawn_topic(*role, topic.as_deref()) {
+        Ok(topic) => topic,
+        Err(e) => return Decision::refused(e),
+    };
+    let axes = match axes.as_deref().map(crate::lifecycle::routing_input::axes).transpose() {
+        Ok(axes) => axes,
+        Err(e) => return Decision::refused(e),
+    };
     let (who, mut agent) = child(state, c, *role);
     let Sender::Agent(parent) = from else { return Decision::refused("a child needs a seat to report to") };
     agent.parent = Some(parent.clone());
     agent.topic.clone_from(&topic);
     let mut p = Poster::for_ctx(state, ctx);
-    agent.choice =
-        match spawn_choice(&mut p, from, &agent, c, (model.as_deref(), effort.as_deref(), cli.as_deref()), ctx) {
-            Ok(choice) => choice,
-            Err(e) => return Decision::refused(e),
-        };
+    let selection = (model.as_deref(), effort.as_deref(), cli.as_deref());
+    let route = match select_for_spawn(&mut p, from, &mut agent, c, selection, axes.as_ref(), ctx) {
+        Ok(row) => row,
+        Err(e) => return Decision::refused(e),
+    };
     p.put_agent(agent);
     task(&mut p, &who, from, task_text.trim());
     let mut event = json!({"agent": who.key.as_str(), "role": role.as_str()});
@@ -202,31 +202,50 @@ pub(super) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -
     p.journal("child.spawned", Some(id.as_str()), event);
     let mut d = Decision::ok(json!({"spawn": {"agent": who.key.as_str(), "place": who.place.as_str()}}));
     p.finish(&mut d);
+    if let Some(row) = route {
+        d.journal("route", Some(id.as_str()), row);
+    }
     d
 }
 
-fn spawn_choice(
+fn spawn_topic(role: Role, topic: Option<&str>) -> Result<Option<String>, &'static str> {
+    // The room list needs the topic on one line beside the reviewer's name.
+    let topic = topic.map(mork_types::chat::line);
+    match (role, topic.as_deref()) {
+        (Role::Reviewer, None | Some("")) => {
+            Err("a reviewer needs its topic: `spawn --topic '<topic>'`, in your own words")
+        }
+        (Role::Reviewer, Some(_)) | (_, None) => Ok(topic),
+        (_, Some(_)) => Err("only a reviewer has a topic: drop `--topic`"),
+    }
+}
+
+fn select_for_spawn(
     p: &mut Poster<'_>,
     from: &Sender,
-    agent: &Agent,
+    agent: &mut Agent,
     card: &Card,
     (model, effort, cli): (Option<&str>, Option<&str>, Option<&str>),
+    axes: Option<&Axes>,
     ctx: Ctx<'_>,
-) -> Result<Option<Choice>, String> {
+) -> Result<Option<Value>, String> {
     let state = p.state;
-    let at = super::models::standing(state, agent);
+    let at = super::models::standing_on(state, card, agent);
+    let mode = ctx.config.routing_mode(agent.seat.as_str(), at);
     let selected = model.is_some() || effort.is_some() || cli.is_some();
     if agent.role == Role::Researcher && crate::lifecycle::lookback::automatic(card) {
-        if selected {
+        if mode != RoutingMode::Auto && selected {
             return Err(
                 "the engine chooses this auto pass's researchers: drop `--model`, `--effort` and `--cli`".into()
             );
         }
-        let offer = crate::lifecycle::trigger::offer(state, &card.project, agent.key.as_str(), "researcher", at, ctx)
-            .ok_or_else(|| "no quota pool is open for a researcher now".to_owned())?;
-        let choice = offer.pair.offer.choice(at.phase, offer.row["why"].as_str().unwrap_or_default());
+        let axes = Some(axes.unwrap_or(&card.axes));
+        let offer =
+            crate::lifecycle::trigger::offer(state, &card.project, agent.key.as_str(), "researcher", at, axes, ctx)
+                .ok_or("no quota pool is open for a researcher now")?;
+        agent.choice = Some(offer.pair.offer.choice(at.phase, offer.row["why"].as_str().unwrap_or_default()));
         p.journal("route", Some(card.id.as_str()), offer.row);
-        return Ok(Some(choice));
+        return Ok(None);
     }
     if agent.role == Role::Baseline && selected {
         return Err(
@@ -234,24 +253,22 @@ fn spawn_choice(
                 .into(),
         );
     }
-    if !selected
-        && (matches!(agent.role, Role::Reviewer | Role::Baseline)
-            || ctx.config.routing_mode(agent.seat.as_str(), at) == mork_types::config::RoutingMode::Auto)
-    {
-        return Ok(None);
+    if mode != RoutingMode::Auto && (selected || agent.role == Role::Researcher) {
+        if model.is_none() || effort.is_none() {
+            return Err("choose this child's model and effort: `spawn --model <model> --effort <effort>`".into());
+        }
+        let s =
+            super::models::selection(ctx.config, agent, at, model, effort, cli, super::models::By::of(state, from))?;
+        agent.choice = Some(Choice {
+            why: None,
+            cli: s.model.cli,
+            model: s.model.model,
+            effort: s.effort,
+            by: from.label(),
+            phase: Some(at.phase),
+        });
     }
-    if model.is_none() || effort.is_none() {
-        return Err("choose this child's model and effort: `spawn --model <model> --effort <effort>`".into());
-    }
-    let s = super::models::selection(ctx.config, agent, at, model, effort, cli, super::models::By::of(state, from))?;
-    Ok(Some(Choice {
-        why: None,
-        cli: s.model.cli,
-        model: s.model.model,
-        effort: s.effort,
-        by: from.label(),
-        phase: Some(at.phase),
-    }))
+    Ok(crate::routing::seats::spawned(state, card, agent, at, axes, ctx))
 }
 
 pub(super) const EMPTY_REVIEW: &str = "your review-fail has empty findings. Put each blocking finding in `findings`, or repeat `review-fail` with empty `findings` to confirm the failure";

@@ -1,11 +1,12 @@
 use mork_types::card::{Card, Mode};
 use mork_types::config::{RoutingMode, SeatPhase, Standing};
 use mork_types::reply::Role;
-use mork_types::routing::{NEUTRAL_HARDNESS, hardness};
+use mork_types::routing::{Axes, hardness};
 use mork_types::state::Agent;
 use serde_json::Value;
 
 use super::choose::{Inputs, Request};
+use crate::agents::children::is_child;
 use crate::agents::models::{phase_of, standing_on};
 use crate::decide::{Ctx, Decision};
 use crate::state::{Change, State};
@@ -20,7 +21,7 @@ pub(crate) fn role(name: &str, phase: SeatPhase) -> &str {
 
 // A single decision may create the card and both seats. Its planner's effective choice must be visible to its foreman.
 pub(crate) fn created(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
-    if !d.changes.iter().any(|c| matches!(c, Change::PutAgent(_))) {
+    if !d.changes.iter().any(|c| matches!(c, Change::PutAgent(a) if !is_child(a))) {
         return;
     }
     let mut changes = std::mem::take(&mut d.changes);
@@ -34,6 +35,10 @@ pub(crate) fn created(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
     let mut updates = Vec::new();
     for (i, change) in changes.iter().enumerate() {
         let Change::PutAgent(a) = change else { continue };
+        // Children route at spawn while their subtask axes are available.
+        if is_child(a) {
+            continue;
+        }
         let Some((id, _)) = a.key.as_str().split_once('/') else { continue };
         let card = cards.get(&mork_types::CardId::new(id)).copied().or_else(|| state.cards.get(id));
         let Some(card) = card.filter(|c| c.stage.is_live()) else { continue };
@@ -59,9 +64,9 @@ pub(crate) fn created(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
     let mut selected = std::collections::BTreeMap::new();
     let mut applied = Vec::new();
     for (i, card, mut a, at) in updates {
-        let partner = partner(state, card, &a, &selected, ctx);
+        let partner = planner_partner(state, card, &a, &selected, ctx);
         inputs.reserved.0.remove(a.key.as_str());
-        if let Some(row) = route(state, card, &mut a, at, partner.as_deref(), ctx, &inputs) {
+        if let Some(row) = route(state, card, &mut a, at, (partner.as_deref(), None), ctx, &inputs) {
             d.journal("route", Some(card.id.as_str()), row);
         }
         if a.role == Role::Planner
@@ -81,6 +86,21 @@ pub(crate) fn created(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
     d.changes = changes;
 }
 
+pub(crate) fn spawned(
+    state: &State,
+    card: &Card,
+    a: &mut Agent,
+    at: Standing,
+    axes: Option<&Axes>,
+    ctx: Ctx<'_>,
+) -> Option<Value> {
+    if ctx.config.routing_mode(a.seat.as_str(), at) == RoutingMode::Fixed {
+        return None;
+    }
+    let partner = if a.role == Role::Reviewer { review_partner(state, card) } else { None };
+    route(state, card, a, at, (partner, axes), ctx, &Inputs::new(state, ctx))
+}
+
 fn effective(a: &Agent, at: Standing, ctx: Ctx<'_>) -> Option<String> {
     a.pending
         .as_ref()
@@ -90,31 +110,32 @@ fn effective(a: &Agent, at: Standing, ctx: Ctx<'_>) -> Option<String> {
         .or_else(|| ctx.config.seat_in(a.seat.as_str(), at).map(|s| s.model))
 }
 
-fn partner(
+fn planner_partner(
     state: &State,
     card: &Card,
     a: &Agent,
     selected: &std::collections::BTreeMap<mork_types::CardId, String>,
     ctx: Ctx<'_>,
 ) -> Option<String> {
-    if a.role == Role::Foreman && card.mode == Mode::Full && !card.no_planner {
-        return selected
-            .get(&card.id)
-            .cloned()
-            .or_else(|| {
-                let key = format!("{}/planner", card.id);
-                state.agents.get(key.as_str()).and_then(|a| effective(a, Standing::WORK, ctx))
-            })
-            .or_else(|| ctx.config.seat("planner").map(|s| s.model));
-    }
-    if a.role != Role::Reviewer {
+    if a.role != Role::Foreman || card.mode != Mode::Full || card.no_planner {
         return None;
     }
+    selected
+        .get(&card.id)
+        .cloned()
+        .or_else(|| {
+            let key = format!("{}/planner", card.id);
+            state.agents.get(key.as_str()).and_then(|a| effective(a, Standing::WORK, ctx))
+        })
+        .or_else(|| ctx.config.seat("planner").map(|s| s.model))
+}
+
+fn review_partner<'a>(state: &'a State, card: &Card) -> Option<&'a str> {
     let id = crate::reviews::gate::reviewed_card_id(state, card)?;
     let subject = state.cards.get(id)?;
     let (head, model) = subject.gates.builder.as_ref()?;
     let reviewed = card.review.as_ref()?.open()?.submitted.as_ref()?;
-    (head == reviewed).then(|| model.clone())
+    (head == reviewed).then_some(model.as_str())
 }
 
 fn route(
@@ -122,7 +143,7 @@ fn route(
     card: &Card,
     a: &mut Agent,
     at: Standing,
-    partner: Option<&str>,
+    (partner, axes): (Option<&str>, Option<&Axes>),
     ctx: Ctx<'_>,
     inputs: &Inputs<'_>,
 ) -> Option<Value> {
@@ -139,7 +160,8 @@ fn route(
     } else {
         Some(card)
     };
-    let hardness = subject.map_or(NEUTRAL_HARDNESS, |c| hardness(c.axes.values()));
+    let empty = Axes::new();
+    let axes = axes.or(subject.map(|c| &c.axes)).unwrap_or(&empty);
     let size = card.review.as_ref().and_then(|r| r.first_size(card.first_seq));
     let req = Request {
         agent: a.key.as_str(),
@@ -148,11 +170,11 @@ fn route(
         role: role(name, at.phase),
         leaf,
         partner,
-        hardness,
+        hardness: hardness(axes.values()),
         size,
     };
     let rec = inputs.choose(&req, &seat, ctx.config.router_list(name, at).1, false);
-    let row = rec.row(&req, mode);
+    let row = rec.row(&req, mode, is_child(a).then_some(axes), a.topic.as_deref());
     if mode == RoutingMode::Auto
         && let Some(best) = rec.best()
     {

@@ -271,7 +271,7 @@ fn own_pr(rc: &Card, ours: &Card, forge: &str, landing: &str) -> String {
     out
 }
 
-const REVIEW_TIER: &str = "Use the `review-cards` skill to choose Quick, Standard or Deep review and assign its topics. With auto reviewer routing, omit the selection so the router picks model and effort. In fixed and shadow modes, follow the tier's effort rule.";
+const REVIEW_TIER: &str = "Use the `review-cards` skill to choose Quick, Standard or Deep review and assign its topics. Allowed models gives the reviewer's routing mode.";
 
 fn orchestrate(rc: &Card, id: &CardId, forge: &str) -> String {
     let tagged = tagged(forge);

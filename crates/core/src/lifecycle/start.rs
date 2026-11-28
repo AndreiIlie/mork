@@ -78,7 +78,7 @@ fn start_in(
     let carries = super::carried::members(p, id, mode, &options.carries, prior.as_ref(), ctx)?;
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
-    c.axes = super::routing_input::axes(options.axes.as_deref())?;
+    c.axes = options.axes.as_deref().map(super::routing_input::axes).transpose()?.unwrap_or_default();
     c.fixes = options.fixes.map(|id| super::routing_input::fixed(p, &id, &bc.project)).transpose()?;
     c.no_planner = options.no_planner;
     c.description = bc.description.clone();

@@ -134,6 +134,7 @@ pub const CATALOG: &[CommandSpec] = &[
             opt("effort", Str),
             opt("cli", Str),
             opt("topic", Str),
+            opt("axes", Str),
         ],
     ),
     cmd("ack", Messages, &[req("ask", Str)]),

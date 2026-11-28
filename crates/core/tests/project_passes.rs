@@ -349,7 +349,7 @@ fn auto_researcher_uses_the_current_offer_outside_child_picks() {
     let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["x"]);
     assert!(prompt.contains("from picks.pass"));
     picks(&mut s, &[(Cli::Agy, OPUS, &["medium"])]);
-    let spawn = json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code"}});
+    let spawn = json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code","axes":"rust=0.9,docs=0.3"}});
     let sender = Sender::Agent(FOREMAN.into());
     assert!(s.cmd(sender.clone(), spawn.clone()).unwrap_err().message.contains("no quota pool"));
     limit(&mut s, Cli::Agy, "3p", "week", Some(60), false, None);
@@ -358,6 +358,9 @@ fn auto_researcher_uses_the_current_offer_outside_child_picks() {
     assert!(s.cmd(sender, named).unwrap_err().message.contains("engine chooses"));
     let child = act(&mut s, spawn)["spawn"]["agent"].as_str().unwrap().to_owned();
     assert!(child.ends_with("/researcher-1"));
+    let (_, _, _, route) = s.journal.iter().find(|(_, kind, _, row)| kind == "route" && row["agent"] == child).unwrap();
+    assert_eq!(route["axes"], json!({"rust":0.9,"docs":0.3}));
+    assert_eq!(route["hardness"], 0.9);
     s.turn_started(&child);
     let chosen = s.state.agents[child.as_str()].choice.as_ref().unwrap();
     assert_eq!(
