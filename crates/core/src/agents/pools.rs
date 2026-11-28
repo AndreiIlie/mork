@@ -124,16 +124,22 @@ pub fn quote(
         .values()
         .filter(|l| l.cli == cli && (cli != Cli::Claude || l.account.as_ref().map(|a| a.id.as_str()) == account));
     let required = |name| weekly(rows.clone().find(|l| l.bucket == bucket && short_name(&l.window) == name)?, now);
-    let mut spare = required("week");
-    if cli == Cli::Claude && model.contains("fable") {
-        spare = spare.zip(required("fable")).map(|(a, b)| a.min(b));
+    let fable = cli == Cli::Claude && model.contains("fable");
+    let no_spare = Weekly::with_spare(0);
+    let main = required("week");
+    let mut measured = main.is_some();
+    let mut week = main.unwrap_or(no_spare);
+    if fable {
+        let extra = required("fable");
+        measured &= extra.is_some();
+        week.constrain(extra.unwrap_or(no_spare));
     }
-    let mut open = spare.is_some() && (cli != Cli::Claude || account.is_some());
+    let mut open = measured && (cli != Cli::Claude || account.is_some());
     let (reserved, hours) = reservations.points(cli, model);
     let mut short = 0.0_f64;
-    let mut measured = spare.is_some();
     for row in rows {
         let name = short_name(&row.window);
+        let expired = row.expired(now);
         let specific = match cli {
             Cli::Claude => name.strip_prefix("week ").is_some_and(|suffix| model.contains(suffix)),
             Cli::Codex => row.bucket == model,
@@ -143,28 +149,25 @@ pub fn quote(
             let part = short_part(row, now, hours);
             measured |= part.is_some();
             short = short.max(part.unwrap_or_default());
-            if !row.expired(now) {
+            if !expired {
                 open &= !row.reached && row.percent.is_none_or(|p| p <= bench::SHORT_CEILING);
             }
-        } else if !row.expired(now)
-            && (specific || row.bucket == bucket && (name == "week" || name == "fable" && model.contains("fable")))
-        {
-            open &= !row.reached;
-            if row.reached {
-                spare = Some(0);
+        } else if specific || row.bucket == bucket && (name == "week" || fable && name == "fable") {
+            if !expired && row.reached {
+                open = false;
+                week.constrain(no_spare);
                 measured = true;
             }
-            if specific && name.starts_with("week") {
-                let w = weekly(row, now);
-                open &= w.is_some();
-                spare = spare.zip(w).map(|(a, b)| a.min(b));
+            if specific && name.starts_with("week") && (!expired || cli == Cli::Claude) {
+                let window = weekly(row, now);
+                open &= window.is_some();
+                week.constrain(window.unwrap_or(no_spare));
             }
         }
     }
-    let spare = spare.unwrap_or_default();
     let reserved_part = (reserved / 20.0).min(1.0);
-    let price = if measured { weekly_price(spare) + bench::PRICE * (short + reserved_part) } else { bench::PRICE };
-    Quote { spare, open, reserved, reserved_part, short, price }
+    let price = week.price + if measured { bench::PRICE * (short + reserved_part) } else { 0.0 };
+    Quote { spare: week.spare, open, reserved, reserved_part, short, price }
 }
 
 pub fn weekly_price(spare: u32) -> f64 {
@@ -184,15 +187,42 @@ fn short_part(row: &Limit, now: i64, hours: f64) -> Option<f64> {
     Some((((used + hours) * (1.0 + left) / f64::from(bench::SHORT_CEILING)).min(1.0)).powi(2) * left)
 }
 
-fn weekly(row: &Limit, now: i64) -> Option<u32> {
-    if row.reached || (row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE) {
+#[derive(Clone, Copy)]
+struct Weekly {
+    spare: u32,
+    price: f64,
+}
+
+impl Weekly {
+    fn with_spare(spare: u32) -> Self {
+        Self { spare, price: weekly_price(spare) }
+    }
+
+    fn constrain(&mut self, other: Self) {
+        self.spare = self.spare.min(other.spare);
+        self.price = self.price.max(other.price);
+    }
+}
+
+fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
+    if row.cli == Cli::Claude && row.expired(now) {
+        // The reset lifts the old gate, but only a new reading can show spare in the new week.
+        return Some(Weekly::with_spare(0));
+    }
+    if row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE {
         return None;
     }
-    if row.reset_ms().is_none_or(|r| r <= now) {
-        return (row.cli != Cli::Claude && row.percent == Some(0)).then_some(UNTOUCHED_SPARE);
-    }
-    let length = length_ms(&row.window);
-    let (_, end) = pace(row.percent, row.reset_ms(), length, row.seen_ms)?;
-    let (gone, _) = pace(Some(0), row.reset_ms(), length, now)?;
-    u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()
+    let Some(reset) = row.reset_ms().filter(|r| *r > now) else {
+        return (row.cli != Cli::Claude && !row.reached && row.percent == Some(0))
+            .then(|| Weekly::with_spare(UNTOUCHED_SPARE));
+    };
+    let length = length_ms(&row.window)?;
+    let used = row.percent?;
+    let (_, end) = pace(Some(used), Some(reset), Some(length), row.seen_ms)?;
+    let (gone, _) = pace(Some(0), Some(reset), Some(length), now)?;
+    let spare = u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()?;
+    let quota_left = 100_u32.saturating_sub(used).max(1);
+    let ratio = (reset - now) as f64 * 100.0 / (length as f64 * f64::from(quota_left));
+    let price = if ratio > 1.0 { bench::PRICE * ratio } else { weekly_price(spare) };
+    Some(Weekly { spare, price })
 }

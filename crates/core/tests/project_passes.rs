@@ -313,11 +313,18 @@ fn untouched_stale_and_measured_zero_have_distinct_offers() {
     s.now += 7 * DAY / 4;
     assert_eq!(offers(&s)[0].quote.spare, 60, "80% projected unused times 75% elapsed");
     s.now += 7 * DAY / 4;
-    assert!(!offers(&s)[0].quote.open);
+    let expired = offers(&s)[0].quote;
+    assert!(expired.open);
+    assert_eq!(expired.spare, 0);
     limit(&mut s, Cli::Claude, "account", "week", Some(0), false, Some("live"));
     assert!(offers(&s)[0].quote.open);
-    s.now += 7 * DAY / 2 + 1;
-    assert!(!offers(&s)[0].quote.open, "zero Claude usage from the previous week reopened the pool");
+    s.now += 30 * DAY;
+    land(&mut s, PROJECT, 100);
+    tick(&mut s);
+    assert!(!running(&s), "an expired reading supplied spare for an automatic pass");
+    limit(&mut s, Cli::Claude, "account", "week", Some(0), false, Some("live"));
+    tick(&mut s);
+    assert!(running(&s));
 }
 
 #[test]

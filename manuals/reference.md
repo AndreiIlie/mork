@@ -431,6 +431,7 @@ Shadow records a recommendation and launches the usual selection.
 Auto selects a model and effort when the seat is made.
 Explicit selections take precedence.
 If every candidate pool is closed, the configured seat runs.
+A reported Claude weekly or Fable reset reopens that window for routing with zero spare until a fresh reading arrives.
 
 Candidates use the same `cli`, `model`, `label` and `efforts` fields as `picks.pass`.
 Configure them under `picks.planner`, `picks.foreman.work`, `picks.foreman.report`, `picks.review-foreman`, `picks.baseline`, `picks.researcher` or `picks.reviewer.inside` and `picks.reviewer.outside`.
@@ -613,9 +614,12 @@ A reached current window or a five-hour share above 88% closes the pair.
 A missing five-hour share permits a run unless the limit is reached.
 A required weekly reading must be usable and, on Codex and agy, at most ten minutes old.
 A fresh reading on those CLIs showing zero use with no future reset counts as 50 spare.
-An expired Claude week needs a new reading.
+An expired Claude weekly window supplies zero spare until a fresh reading arrives.
 One draw for the project's next pass picks among open pairs with positive spare.
 Its weekly price is 0.10 times the fraction without expiring spare, with a floor of 0.02.
+When weekly quota is ahead of pace, divide the fraction of time left by the fraction of quota left and multiply by 0.10.
+Use a minimum of 1% quota left in this calculation.
+The highest applicable weekly price counts.
 Five-hour usage, time until reset and expected unspent cost of in-flight seats raise the price.
 Relative cost uses the measured cost estimate scaled by 3.5 for Claude and agy third-party models, 13 for Codex and 2 for agy Gemini.
 Ties follow list order.

@@ -602,6 +602,77 @@ fn assert_score_progression(s: &Sim, stats: &mork_types::routing::Statistics, ar
 }
 
 #[test]
+fn weekly_prices_follow_time_left_and_quota_left() {
+    const WEEK: i64 = 7 * 86_400_000;
+    let mut s = configured("foreman", "auto", true);
+    let stats = Default::default();
+    let arms = [codex(SOL, Effort::High)];
+    for (elapsed, used, expected) in [
+        (WEEK / 100, 0, 0.099),
+        (WEEK / 100, 2, 0.101_020),
+        (WEEK / 5, 62, 0.210_526),
+        (WEEK * 4 / 5, 62, 0.082),
+        (3_600_000, 99, 9.940_476),
+        (3_600_000, 100, 9.940_476),
+    ] {
+        let limit = s.state.limits.values_mut().next().unwrap();
+        limit.percent = Some(used);
+        limit.resets_at = Some((s.now + WEEK - elapsed) / 1000);
+        let route = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &arms);
+        let price = route.best().unwrap().offer.quote.price;
+        assert!((price - expected).abs() < 0.000_001, "{used}% used at {elapsed}ms: {price}, expected {expected}");
+    }
+}
+
+#[test]
+fn claude_resets_reopen_fable_with_zero_spare() {
+    use mork_types::usage::Account;
+
+    let mut s = configured("foreman", "auto", true);
+    s.claude_account = Some("paid");
+    let mut week = Limit {
+        cli: Cli::Claude,
+        account: Some(Account { id: "paid".into(), plan: "max".into() }),
+        bucket: "account".into(),
+        window: "seven_day".into(),
+        percent: Some(20),
+        resets_at: Some(s.now / 1000 + 7 * 86_400 / 2),
+        reached: false,
+        seen_ms: s.now,
+    };
+    let fable = Limit {
+        window: "seven_day_overage_included".into(),
+        percent: Some(100),
+        resets_at: Some(s.now / 1000 + 60),
+        reached: true,
+        ..week.clone()
+    };
+    s.state.limits.insert(week.key(), week.clone());
+    s.state.limits.insert(fable.key(), fable);
+
+    let stats = Default::default();
+    let arms = [Arm { cli: Cli::Claude, model: "claude-fable-5-2".into(), effort: Effort::High }];
+    let route = |s: &Sim| recommend(s, &stats, "foreman.work", 0.5, None, 1, &arms);
+    assert!(route(&s).best().is_none());
+    s.now += 60_000;
+    let reopened = route(&s).best().unwrap().offer.quote;
+    assert!(reopened.open);
+    assert_eq!(reopened.spare, 0);
+    assert_eq!(reopened.price, 0.10);
+
+    week.percent = Some(100);
+    week.reached = true;
+    s.state.limits.insert(week.key(), week.clone());
+    let closed = route(&s);
+    assert!(closed.best().is_none());
+    assert!(closed.candidates[0].offer.quote.price > 0.10);
+    s.now = week.reset_ms().unwrap();
+    let reopened = route(&s).best().unwrap().offer.quote;
+    assert_eq!(reopened.spare, 0);
+    assert_eq!(reopened.price, 0.10);
+}
+
+#[test]
 fn five_hour_prices_include_the_reset_horizon_and_survive_the_ceiling() {
     use mork_types::usage::Account;
     let mut s = configured("foreman", "auto", true);
