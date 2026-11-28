@@ -70,8 +70,25 @@ pub struct PartnerEffect {
     pub weight: f64,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Term {
+    pub mean: f64,
+    pub sd: f64,
+    pub rows: f64,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Fit {
+    pub terms: BTreeMap<String, Term>,
+    pub typical_judges: f64,
+}
+
 #[derive(Debug, Default)]
 pub struct Statistics {
+    pub fits: BTreeMap<String, Fit>,
+    pub suites: BTreeMap<Arm, [Estimate; 2]>,
+    pub usual: BTreeMap<String, Estimate>,
+    pub rework: BTreeMap<(Cli,String), f64>,
     pub outcomes: BTreeMap<(String, Metric), BTreeMap<Arm, Levels>>,
     pub partners: BTreeMap<(String, String, String), PartnerEffect>,
     pub recent: Vec<(i64, Value)>,

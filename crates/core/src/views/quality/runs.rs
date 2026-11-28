@@ -42,11 +42,15 @@ pub(crate) fn runs(history: &History) -> Vec<Run<'_>> {
 
 pub(crate) fn builder<'a>(rows: &'a [Event], asked: Option<&Event>) -> Option<&'a Event> {
     let asked = asked?;
+    submitted(rows,asked.text("submitted"),asked.seq)
+}
+
+pub(crate) fn submitted<'a>(rows:&'a [Event], head:Option<&str>, before:i64)->Option<&'a Event>{
     let mut pending = None;
     let mut submissions = BTreeMap::new();
     let mut built = Vec::new();
     let mut cost = None;
-    for e in rows.iter().take_while(|e| e.seq < asked.seq) {
+    for e in rows.iter().take_while(|e| e.seq < before) {
         match e.kind.as_str() {
             "cost" if e.text("agent").is_some_and(|a| a.ends_with("/foreman")) => cost = Some(e),
             "reply" if e.text("outcome") == Some("built") && e.text("agent") == cost.and_then(|r| r.text("agent")) => {
@@ -61,7 +65,7 @@ pub(crate) fn builder<'a>(rows: &'a [Event], asked: Option<&Event>) -> Option<&'
             _ => {}
         }
     }
-    if let Some(head) = asked.text("submitted") {
+    if let Some(head) = head {
         return submissions.get(head).copied().flatten();
     }
     if let [only] = built.as_slice() { *only } else { None }

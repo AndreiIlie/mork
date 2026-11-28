@@ -1,0 +1,82 @@
+use mork_types::{config::bench, routing::{Arm,Fit,Term}};
+use std::collections::BTreeMap;
+
+pub(super) fn sigmoid(z:f64)->f64 { 1.0/(1.0+(-z).exp()) }
+
+fn prior(key:&str)->(f64,f64) {
+    if key=="hardness" {(bench::HARDNESS,1.0)}
+    else if key.starts_with("arm:") || key.starts_with("judge:") {(0.0,bench::ARM_PRECISION)}
+    else {(0.0,bench::FAMILY_PRECISION)}
+}
+
+pub(super) fn term(fit:Option<&Fit>,key:&str)->Term {
+    let (mean, precision)=prior(key);
+    fit.and_then(|f|f.terms.get(key)).copied().unwrap_or(Term{mean,sd:precision.sqrt().recip(),rows:0.0})
+}
+
+pub(super) fn arm_key(a:&Arm)->String { format!("{}:{}:{}",a.cli.as_str(),a.model,a.effort.as_str()) }
+pub(super) fn offset(index:f64)->f64 {0.036*(index-55.0)}
+
+pub(super) struct Row {
+    terms:BTreeMap<String,f64>, offset:f64, y:f64, weight:f64,
+}
+
+impl Row {
+    pub(super) fn new(a:&Arm,project:&str,h:f64,judges:&[Arm],y:f64,weight:f64)->Self {
+        let mut terms=BTreeMap::from([("base".into(),1.0),(format!("family:{}",a.model),1.0),
+            (format!("arm:{}",arm_key(a)),1.0),(format!("project:{project}"),1.0),("hardness".into(),h-0.5)]);
+        for j in judges {*terms.entry(format!("judge:{}",arm_key(j))).or_default()+=1.0;}
+        let index=bench::benchmark(&a.model,a.effort).map_or(55.0,|v|v.0);
+        Self {terms,offset:offset(index),y,weight}
+    }
+}
+
+struct Column { mean:f64, precision:f64, prior:f64, sd:f64, entries:Vec<(usize,f64)> }
+
+impl Column {
+    fn update(&mut self, rows:&[Row], logits:&mut [f64], hardness:bool)->f64 {
+        let mut gradient=(self.prior-self.mean)*self.precision;
+        let mut curvature=self.precision;
+        for &(i,x) in &self.entries {
+            let p=sigmoid(logits[i]);
+            gradient+=rows[i].weight*(rows[i].y-p)*x;
+            curvature+=rows[i].weight*p*(1.0-p)*x*x;
+        }
+        self.sd=curvature.sqrt().recip();
+        let mut next=self.mean+(gradient/curvature).clamp(-1.0,1.0);
+        if hardness {next=next.clamp(-8.0,-1.0);}
+        let step=next-self.mean;
+        self.mean=next;
+        for &(i,x) in &self.entries {logits[i]+=step*x;}
+        step.abs()
+    }
+}
+
+pub(super) fn learn(rows:&[Row])->Fit {
+    let mut cols=BTreeMap::new();
+    let mut logits=Vec::new();
+    for (i,row) in rows.iter().enumerate() {
+        let mut z=row.offset;
+        for (key,&x) in &row.terms {
+            let (prior,precision)=prior(key);
+            let col=cols.entry(key).or_insert_with(||Column{mean:prior,precision,prior,sd:0.0,entries:Vec::new()});
+            col.entries.push((i,x));
+            z+=prior*x;
+        }
+        logits.push(z);
+    }
+    for _ in 0..30 {
+        let mut max:f64=0.0;
+        for (k,c) in &mut cols {max=max.max(c.update(rows,&mut logits,k.as_str()=="hardness"));}
+        if max<1e-6 {break;}
+    }
+    let mut fit=Fit::default();
+    let weight=rows.iter().map(|r|r.weight).sum::<f64>();
+    for (key,col) in cols {
+        if key.starts_with("judge:") && weight>0.0 {
+            fit.typical_judges+=col.mean*col.entries.iter().map(|&(i,x)|x*rows[i].weight).sum::<f64>()/weight;
+        }
+        fit.terms.insert(key.clone(),Term{mean:col.mean,sd:col.sd,rows:col.entries.iter().map(|&(i,_)|rows[i].weight).sum()});
+    }
+    fit
+}

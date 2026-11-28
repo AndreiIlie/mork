@@ -36,7 +36,7 @@ pub(super) fn turns(obs: &mut Observer, run: &Run<'_>, project: &str) {
                 }
                 seat.route = Some(e);
             }
-            "cost" if ran(e) => record_turn(obs, seat, role, project, e),
+            "cost" if ran(e) => record_turn(obs, seat, role, (project,super::outcomes::hardness(run)), e),
             _ => {}
         }
     }
@@ -62,14 +62,16 @@ pub(super) fn turns(obs: &mut Observer, run: &Run<'_>, project: &str) {
     }
 }
 
-fn record_turn(obs: &mut Observer, seat: &mut SeatRun<'_>, role: &str, project: &str, e: &Event) {
+fn record_turn(obs: &mut Observer, seat: &mut SeatRun<'_>, role: &str, ctx: (&str,f64), e: &Event) {
     let Some(a) = arm(e) else { return };
     if let Some(route) = seat.route.take() {
         finish_route(obs, route, Some(&a));
     }
     if let Some(old) = seat.last.as_ref().filter(|last| **last != a && e.text("by") == Some("operator")) {
-        let leaf = if role == "reviewer" { seat.topic.map(lens) } else { Some(project) };
-        obs.add(role, metric(role), old, leaf, 0.0, OVERRIDE * decay(obs.now, e.time));
+        let leaf = if role == "reviewer" { seat.topic.map(lens) } else { Some(ctx.0) };
+        let weight=OVERRIDE*decay(obs.now,e.time);
+        if metric(role)==Metric::Quality {obs.learn(role,old,ctx,&[],0.0,weight);}
+        else {obs.add(role, metric(role), old, leaf, 0.0, weight);}
     }
     seat.last = Some(a.clone());
     if let Some(calls) = e.data["tools"]["calls"].as_u64() {
@@ -127,7 +129,9 @@ pub(super) fn costs(obs: &mut Observer, run: &Run<'_>, project: &str, builder: O
         let arm = if role == "foreman.work" { builder } else { first.as_ref() };
         let leaf = if role == "reviewer" { topics.get(agent).copied().flatten() } else { Some(project) };
         if let Some(a) = arm.filter(|_| !unknown) {
-            obs.add(role, Metric::Cost, a, leaf, weight * micros as f64 / 1_000_000.0, weight);
+            let sum=weight*micros as f64/1_000_000.0;
+            obs.stats.usual.entry(role.into()).or_default().add(sum*super::outcomes::scale(a),weight);
+            obs.add(role, Metric::Cost, a, leaf,sum, weight);
         }
     }
 }

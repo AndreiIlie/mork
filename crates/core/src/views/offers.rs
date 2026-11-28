@@ -235,8 +235,6 @@ pub(super) fn start_defaults(state: &State, place: &str, ctx: Ctx<'_>) -> Option
         from: if prior.is_some_and(|c| c.delegated) { "run" } else { "project" }.into(),
         visual: crate::lifecycle::visual::inherited(Mode::Full, prior),
         carries,
-        axes: None,
-        fixes: None,
         modes,
     })
 }

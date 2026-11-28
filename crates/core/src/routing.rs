@@ -1,5 +1,6 @@
 pub mod choose;
 pub mod observe;
+mod fit;
 mod posterior;
 pub mod report;
 mod sample;
