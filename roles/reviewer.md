@@ -30,5 +30,5 @@ Add the findings or repeat the empty failure to confirm it.
 Its review decides what follows; you move nothing.
 Say in your message what you could not verify when it matters.
 `blocked`: what you need, in your flagged hand message.
-In a later round, read what changed since your own last reviewed round, verify your own findings' fixes and resolve them, and judge colleagues’ thread replies, as step 8 of the `reviewing-a-topic` skill says.
+In a later round, read what changed since your own last reviewed round, verify your own findings' fixes and resolve them (or withdraw a mistaken one on our card's branch review), and judge colleagues’ thread replies, as step 8 of the `reviewing-a-topic` skill says.
 A passed round releases you once none of yours is left to verify and its drop reply has posted.

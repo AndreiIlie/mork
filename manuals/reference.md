@@ -1364,14 +1364,14 @@ Refused for a card that isn't a review card, or a number it has no finding under
 
 Example: `mork ctl resolve pr-web-42 3`, or `mork ctl resolve pr-web-42 4 --declined`
 
-`--dropped '<words>'` drops a finding because a colleague’s reason on its thread holds.
-It requires a person’s reply read on that thread and keeps the same sender and round-turn guards.
+`--dropped '<words>'` drops a finding because a colleague’s reason on its thread holds, or, on our card's branch review, withdraws a mistaken finding with its raiser's explanation.
+On a PR review or standalone branch review it requires a person’s reply read on that thread; both keep the same sender and round-turn guards.
 The reviewer gives its own one or two sentences.
-Its reply posts once, then the thread is resolved if it was not already.
+On a PR its reply posts once, then the thread is resolved if it was not already.
 A person resolving the thread alone closes no finding.
 `--dropped` and `--declined` cannot be combined.
-Words refused by the engine's outward check close no finding: reword the same reply.
-Answers `{"resolve": {"card", "n", "action"}}` for the drop’s reply action.
+Words refused by the engine's outward check on a PR reply close no finding: reword the same reply.
+Answers `{"resolve": {"card", "n", "action"}}` for a PR drop’s reply action, or `{"resolve": {"card", "n", "dropped": true}}` on our card's branch review.
 Later rounds list the drop as settled, not to be raised again.
 
 Example: `mork ctl resolve pr-web-42 3 --dropped 'The address has no account, so the history entry is not needed.'`

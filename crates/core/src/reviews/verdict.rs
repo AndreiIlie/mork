@@ -207,6 +207,7 @@ fn new_raised(n: u32, round: u32, by: &str, f: &Finding) -> Raised {
         thread_error: None,
         answer: None,
         dropped: None,
+        dropped_words: None,
     }
 }
 
@@ -283,7 +284,7 @@ fn premature(p: &mut Poster<'_>, rc: &Card, round: &Round) {
     let ns: Vec<u32> = open.iter().map(|f| f.n).collect();
     p.journal("review.premature", Some(rc.id.as_str()), json!({"n": round.n, "open": ns}));
     let mut text = format!(
-        "That pass counts for nothing: round {} can't pass while a finding waits for its raiser to verify its fix. Each reviewer verifies its own and resolves each one fixed, `mork ctl resolve {} <n>`, or one a standing decision of the operator's on the card rules out, with `--declined`, in a turn of this round; yours you verify and resolve yourself. Then give your verdict again, failing with what isn't fixed:",
+        "That pass counts for nothing: round {} can't pass while a finding waits for its raiser to verify its fix. Each reviewer verifies its own and resolves each one fixed, `mork ctl resolve {} <n>`, one a standing decision of the operator's on the card rules out, with `--declined`, or a mistaken finding of its own, with `--dropped '<words>'`, in a turn of this round; yours you verify, decline or drop yourself. Then give your verdict again, failing with what isn't fixed:",
         round.n, rc.id
     );
     for f in open {

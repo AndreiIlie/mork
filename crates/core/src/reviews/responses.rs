@@ -23,6 +23,9 @@ pub(super) fn respond(
     if let Err(words) = super::findings::current(state, from, &c).and_then(|()| eligible(&c, n, text, dropped)) {
         return Decision::refused(words);
     }
+    if dropped && !super::gate::entry(&c) {
+        return drop_branch(state, from, c, n, text.trim(), ctx);
+    }
     let Some(pr) = c.pr else { return Decision::refused("the finding has no PR") };
     let Some(commit) = c.head.clone() else { return Decision::refused("the review has no head") };
     let Some(r) = c.review.as_deref_mut() else { return Decision::refused("the card has no review") };
@@ -62,10 +65,32 @@ fn eligible(c: &Card, n: u64, text: &str, dropped: bool) -> Result<(), String> {
     if !dropped && f.answer.is_some() {
         return Err(format!("finding #{n} already has its one answer; later replies may still justify dropping it"));
     }
-    if !f.thread.as_ref().is_some_and(|t| !t.replies.is_empty()) {
+    let needs_thread = super::gate::entry(c) || !dropped;
+    if needs_thread && !f.thread.as_ref().is_some_and(|t| !t.replies.is_empty()) {
         return Err(format!("no person's reply was read on finding #{n}'s thread"));
     }
     Ok(())
+}
+
+fn drop_branch(state: &State, from: &Sender, mut c: Card, n: u64, words: &str, ctx: Ctx<'_>) -> Decision {
+    let id = c.id.clone();
+    let Some(f) = c.review.as_deref_mut().and_then(|r| r.raised.iter_mut().find(|f| u64::from(f.n) == n)) else {
+        return Decision::refused("no such finding");
+    };
+    let by = f.by.clone();
+    f.resolved = true;
+    f.dropped_words = Some(words.to_owned());
+    let passed = c.review.as_ref().and_then(|r| r.rounds.last()).is_some_and(|r| r.verdict == Some(Verdict::Passed));
+    let mut p = Poster::for_ctx(state, ctx);
+    p.put_card(c);
+    let data = json!({"n": n, "by": by, "from": from.label(), "dropped": true, "words": words});
+    p.journal("review.resolved", Some(id.as_str()), data);
+    if passed {
+        super::end::release(&mut p, &id, ctx.config);
+    }
+    let mut d = Decision::ok(json!({"resolve": {"card": id, "n": n, "dropped": true}}));
+    p.finish(&mut d);
+    d
 }
 
 fn remember(c: &mut Card, n: u64, action: &ActionId, dropped: bool) {

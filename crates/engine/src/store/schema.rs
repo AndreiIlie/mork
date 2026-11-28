@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 58 records project pass triggers and activity baselines (fac-789).
-pub const NEWEST: u32 = 58;
+/// Version 59 records internal branch-review drop explanations on `Raised` (fac-705).
+pub const NEWEST: u32 = 59;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

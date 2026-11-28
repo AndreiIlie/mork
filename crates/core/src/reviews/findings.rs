@@ -263,7 +263,7 @@ pub fn buzz(state: &State, from: &Sender, card: &CardId, n: u64, declines: bool)
         return None;
     }
     let words = format!(
-        "#{n} is {}'s finding: only the reviewer that raised a finding verifies its fix and resolves it; the operator may resolve any, and the reviewed card's foreman decline any with `--declined`.",
+        "#{n} is {}'s finding: only the reviewer that raised a finding verifies its fix, resolves it or drops it; the operator may resolve any, and the reviewed card's foreman decline any with `--declined`.",
         x.by
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))

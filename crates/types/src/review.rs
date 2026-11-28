@@ -104,6 +104,16 @@ pub struct Raised {
     pub answer: Option<ActionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped: Option<ActionId>,
+    /// Raiser's explanation when a mistaken finding is dropped on an internal branch review (fac-705).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped_words: Option<String>,
+}
+
+impl Raised {
+    /// Whether this finding was dropped by its raiser on a PR thread or an internal branch review.
+    pub fn is_dropped(&self) -> bool {
+        self.dropped.is_some() || self.dropped_words.is_some()
+    }
 }
 
 /// Each open finding's thread read for a round, including failures (fac-448).

@@ -5,11 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mork_core::decide::Event;
-use mork_types::Command;
-use mork_types::JobId;
 use mork_types::config::Config;
 use mork_types::protocol::{ErrorBody, ErrorCode, Request};
 use mork_types::state::{ORCHESTRATOR, Sender};
+use mork_types::{CardId, Command, JobId};
 use serde_json::{Value, json};
 
 use super::{Engine, Input, Phase};
@@ -203,10 +202,14 @@ impl Engine {
     }
 
     fn review_reply_words(&self, cmd: &Command) -> Result<(), ErrorBody> {
-        let text = match cmd {
-            Command::Answer { text, .. } | Command::Resolve { dropped: Some(text), .. } => text,
+        let (card, text) = match cmd {
+            Command::Answer { card, text, .. } | Command::Resolve { card, dropped: Some(text), .. } => (card, text),
             _ => return Ok(()),
         };
+        let id = CardId::new(card.as_str().to_lowercase());
+        if !self.state.cards.get(&id).is_some_and(|c| c.pr.is_some()) {
+            return Ok(());
+        }
         let secrets = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
         super::act_forge::check_words(&self.opts.home, &self.ctx.config, &secrets, text, "the reply on the PR").map_err(
             |failure| {

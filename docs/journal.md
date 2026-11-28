@@ -86,9 +86,11 @@ precedes both.
 
 ## Reading a card's history
 
-`review.answered` and a `review.resolved` row with `dropped: true` name the
+On a PR, `review.answered` and a `review.resolved` row with `dropped: true` name the
 reviewer's reply action. They record its accepted request; `action.done` records
-its posting. Words rejected before the request is recorded emit neither row
+its posting. Words rejected before the request is recorded emit neither row. On our
+card's branch review, `review.resolved` with `dropped: true` records `by` and `words`
+directly, with no outward action
 ([reviews/responses.rs](../crates/core/src/reviews/responses.rs)).
 
 A submission that would start the checks requests a fresh take, even when an

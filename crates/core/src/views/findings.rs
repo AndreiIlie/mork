@@ -13,7 +13,7 @@ use crate::state::State;
 
 /// A finding's state: a drop outranks a decline, which outranks a plain resolve.
 pub(crate) fn state_of(f: &Raised) -> FindingState {
-    match (f.dropped.is_some(), f.declined, f.resolved) {
+    match (f.is_dropped(), f.declined, f.resolved) {
         (true, ..) => FindingState::Dropped,
         (false, true, _) => FindingState::Declined,
         (false, false, true) => FindingState::Resolved,
@@ -74,7 +74,12 @@ pub(super) fn current_round(state: &State, card: &Card) -> Option<u32> {
 pub(super) fn round_findings<'a>(review: &'a Review, r: &Round) -> Vec<&'a Raised> {
     if !r.named.is_empty() {
         let mut seen = BTreeSet::new();
-        r.named.iter().copied().filter(|n| seen.insert(*n)).filter_map(|n| review.raised.iter().find(|f| f.n == n)).collect()
+        r.named
+            .iter()
+            .copied()
+            .filter(|n| seen.insert(*n))
+            .filter_map(|n| review.raised.iter().find(|f| f.n == n))
+            .collect()
     } else {
         review.raised.iter().filter(|f| f.round == r.n).collect()
     }
@@ -187,6 +192,7 @@ mod tests {
             thread_error: None,
             answer: None,
             dropped: dropped.then(|| ActionId::new("act-1")),
+            dropped_words: None,
         }
     }
 

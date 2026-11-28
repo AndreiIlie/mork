@@ -382,9 +382,14 @@ fn returned(rc: &Card, n: u32, projected: bool) -> String {
     if open.peek().is_none() {
         return out;
     }
+    let (drop, own) = if super::gate::entry(rc) {
+        ("", "verify and resolve")
+    } else {
+        (", or drops a mistaken finding of its own with `--dropped '<words>'`", "verify, decline or drop")
+    };
     let _ = write!(
         out,
-        "\n\nThe findings of the rounds before, not yet verified fixed, each with whoever raised it. Give each back to that reviewer by name: it verifies its own findings' fixes, and resolves each fix it verifies, `mork ctl resolve {} <n>`, or one a standing decision of the operator's on the card rules out, with `--declined`. Yours you verify and resolve yourself:",
+        "\n\nThe findings of the rounds before, not yet verified fixed, each with whoever raised it. Give each back to that reviewer by name: it verifies its own findings' fixes, and resolves each fix it verifies, `mork ctl resolve {} <n>`, or one a standing decision of the operator's on the card rules out, with `--declined`{drop}. Yours you {own} yourself:",
         rc.id
     );
     for f in open {
@@ -404,7 +409,7 @@ fn ruled(rc: &Card, resolved: &[u64]) -> String {
     let raised = rc.review.as_deref().map_or(&[][..], |r| &r.raised);
     let linked = rc.review.as_deref().is_some_and(|r| r.of.is_some());
     let settled = |f: &&mork_types::review::Raised| {
-        f.dropped.is_some() || (linked && f.declined) || resolved.contains(&u64::from(f.n))
+        f.is_dropped() || (linked && f.declined) || resolved.contains(&u64::from(f.n))
     };
     let mut ruled = raised.iter().filter(|f| f.resolved).filter(settled).peekable();
     if ruled.peek().is_none() {
