@@ -202,24 +202,12 @@ impl Engine {
     }
 
     fn review_reply_words(&self, cmd: &Command) -> Result<(), ErrorBody> {
-        let (card, text) = match cmd {
-            Command::Answer { card, text, .. } | Command::Resolve { card, dropped: Some(text), .. } => (card, text),
-            _ => return Ok(()),
-        };
-        let id = CardId::new(card.as_str().to_lowercase());
-        if !self.state.cards.get(&id).is_some_and(|c| c.pr.is_some()) {
-            return Ok(());
-        }
-        let secrets = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
-        super::act_forge::check_words(&self.opts.home, &self.ctx.config, &secrets, text, "the reply on the PR").map_err(
-            |failure| {
-                let (code, words) = match failure {
-                    mork_types::work::ActionFailure::Leak { words } => (ErrorCode::Leak, words),
-                    mork_types::work::ActionFailure::Internals { words } => (ErrorCode::Internals, words),
-                    other => (ErrorCode::Refused, format!("{other:?}")),
-                };
-                ErrorBody::new(code, format!("Reword the reply: {words}; nothing was recorded."))
-            },
+        check_review_reply_words(
+            &self.state,
+            &self.opts.home,
+            &self.ctx.config,
+            || crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry),
+            cmd,
         )
     }
 
@@ -416,5 +404,101 @@ impl Engine {
 
     pub(super) fn job_dir(&self, id: &JobId) -> JobDir {
         JobDir::new(self.opts.home.job(id.as_str()))
+    }
+}
+
+fn check_review_reply_words(
+    state: &mork_core::state::State,
+    home: &crate::paths::Home,
+    config: &Config,
+    secrets: impl FnOnce() -> crate::secrets::Secrets,
+    cmd: &Command,
+) -> Result<(), ErrorBody> {
+    let (card, text) = match cmd {
+        Command::Answer { card, text, .. } | Command::Resolve { card, dropped: Some(text), .. } => (card, text),
+        _ => return Ok(()),
+    };
+    let id = CardId::new(card.as_str().to_lowercase());
+    if !state.cards.get(&id).is_some_and(|c| c.pr.is_some()) {
+        return Ok(());
+    }
+    super::act_forge::check_words(home, config, &secrets(), text, "the reply on the PR").map_err(|failure| {
+        let (code, words) = match failure {
+            mork_types::work::ActionFailure::Leak { words } => (ErrorCode::Leak, words),
+            mork_types::work::ActionFailure::Internals { words } => (ErrorCode::Internals, words),
+            other => (ErrorCode::Refused, format!("{other:?}")),
+        };
+        ErrorBody::new(code, format!("Reword the reply: {words}; nothing was recorded."))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use mork_types::card::{Card, Mode};
+    use mork_types::review::Review;
+
+    use super::*;
+
+    #[test]
+    fn review_reply_words_skips_hide_checks_without_pr_and_enforces_on_pr_cards() {
+        let home = crate::paths::Home::new(PathBuf::from("/home/u/.local/share/mork"));
+        let mut config: Config = serde_json::from_value(json!({
+            "mork": {},
+            "git": {"author": "Test <t@example.invalid>"},
+            "projects": {}
+        }))
+        .unwrap();
+        config.internals.hide = true;
+
+        let mut state = mork_core::state::State::default();
+        let branch_rc = Card {
+            id: CardId::new("branch-web-web-1"),
+            project: "web".into(),
+            mode: Mode::Review,
+            review: Some(Box::new(Review { of: Some(CardId::new("web-1")), ..Review::default() })),
+            ..Card::default()
+        };
+        let adopted_pr = Card {
+            id: CardId::new("pr-web-7"),
+            project: "web".into(),
+            mode: Mode::Review,
+            pr: Some(7),
+            review: Some(Box::new(Review { of: Some(CardId::new("web-1")), ..Review::default() })),
+            ..Card::default()
+        };
+        state.cards.insert(branch_rc.id.clone(), branch_rc);
+        state.cards.insert(adopted_pr.id.clone(), adopted_pr);
+
+        let words = "Mork's reviewer-1 misread /home/u/.local/share/mork/clones/c1.";
+        let drop_cmd = |card: &str| Command::Resolve {
+            card: CardId::new(card),
+            n: 1,
+            declined: None,
+            dropped: Some(words.into()),
+        };
+
+        let mut gathered = false;
+        assert!(
+            check_review_reply_words(
+                &state,
+                &home,
+                &config,
+                || {
+                    gathered = true;
+                    crate::secrets::Secrets::default()
+                },
+                &drop_cmd("BRANCH-WEB-WEB-1")
+            )
+            .is_ok()
+        );
+        assert!(!gathered, "internal branch review should skip outward secret and hide checks");
+
+        let err =
+            check_review_reply_words(&state, &home, &config, crate::secrets::Secrets::default, &drop_cmd("pr-web-7"))
+                .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internals);
+        assert!(err.message.contains("Reword the reply"), "{}", err.message);
     }
 }

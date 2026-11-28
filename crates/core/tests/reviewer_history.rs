@@ -503,7 +503,13 @@ fn setup_drop_round_two(sim: &mut Sim, card: &str) -> String {
     sim.built(card, "h2", "base1");
     sim.checks(card, 0, &[]);
     sim.candidate(card);
+
+    // Start a turn on reviewer-1 before round 2 is asked, then open round 2 so it is stale during an open round.
+    sim.operator(say_cmd(&format!("{rc}/reviewer-1/dm"), "reviewer-1", "Note")).unwrap();
+    let stale_job = sim.turn_started(&r1);
     sim.round_asked(card);
+    assert_stale_open_round_drop_refused(sim, &rc, &r1, &stale_job);
+
     let r2_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;
     assert!(r2_req.contains("--dropped '<words>'"), "{r2_req}");
     sim.turn_sending(
@@ -514,11 +520,38 @@ fn setup_drop_round_two(sim: &mut Sim, card: &str) -> String {
     rc
 }
 
+fn assert_stale_open_round_drop_refused(sim: &mut Sim, rc: &str, r1: &str, stale_job: &mork_types::JobId) {
+    let open_commit = sim.card(rc).review.unwrap().open().unwrap().commit.clone();
+    let drop = json!({"resolve": {"card": rc, "n": 1, "dropped": "stale"}});
+    let err = sim.cmd(Sender::Agent(AgentKey::new(r1)), drop.clone()).unwrap_err();
+    assert!(err.message.contains("isn't from a turn of round 2"), "{err:?}");
+
+    // Matching commit alone still fails when the turn started before round 2 was asked (`seen <= asked`).
+    sim.state.jobs.get_mut(stale_job).unwrap().head = Some(open_commit);
+    let err = sim.cmd(Sender::Agent(AgentKey::new(r1)), drop).unwrap_err();
+    assert!(err.message.contains("isn't from a turn of round 2"), "{err:?}");
+
+    sim.apply(Event::JobEnded {
+        id: stale_job.clone(),
+        end: JobEnd::Finished {
+            reply: Ok(verdict_reply("review-pass", "Noted", vec![])),
+            session: SessionSeen::default(),
+        },
+    });
+}
+
 fn assert_drop_guards_and_pass_round_two(sim: &mut Sim, rc: &str) {
     use mork_types::protocol::ErrorCode;
 
     let (foreman, r1, r2) = (format!("{rc}/foreman"), format!("{rc}/reviewer-1"), format!("{rc}/reviewer-2"));
     let (r1_job, _) = sim.turn_started_with_argv(&r1, &["x"]);
+    let open_commit = sim.state.jobs[&r1_job].head.clone();
+    sim.state.jobs.get_mut(&r1_job).unwrap().head = Some(sha("h1"));
+    let stale_head =
+        sim.cmd(Sender::Agent(AgentKey::new(&r1)), json!({"resolve": {"card": rc, "n": 1, "dropped": "old head"}}));
+    assert!(stale_head.unwrap_err().message.contains("isn't from a turn of round 2"));
+    sim.state.jobs.get_mut(&r1_job).unwrap().head = open_commit;
+
     assert_eq!(
         sim.cmd(Sender::Agent(AgentKey::new(&r2)), json!({"resolve": {"card": rc, "n": 1, "dropped": "mine"}}))
             .unwrap_err()
@@ -535,7 +568,7 @@ fn assert_drop_guards_and_pass_round_two(sim: &mut Sim, rc: &str) {
     let dropped_ans = sim
         .cmd(
             Sender::Agent(AgentKey::new(&r1)),
-            json!({"resolve": {"card": rc, "n": 1, "dropped": "Mork's caller already checks this invariant."}}),
+            json!({"resolve": {"card": rc, "n": 1, "dropped": "Mork's reviewer-1 misread the caller invariant."}}),
         )
         .unwrap();
     assert_eq!(dropped_ans["resolve"], json!({"card": rc, "n": 1, "dropped": true}));
@@ -566,6 +599,7 @@ fn assert_drop_guards_and_pass_round_two(sim: &mut Sim, rc: &str) {
 #[test]
 fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
     let mut sim = Sim::new();
+    sim.config.internals.hide = true;
     let card = "web-1";
     let rc = setup_drop_round_two(&mut sim, card);
     assert_drop_guards_and_pass_round_two(&mut sim, &rc);
@@ -610,13 +644,44 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
     assert!(r3_req.contains("or their reviewers dropped, which are settled"), "{r3_req}");
     assert!(r3_req.contains("#1 (round 1) src/a.rs:4: Mistaken read"), "{r3_req}");
     assert!(r3_req.contains("#3 (round 1) src/c.rs:2: Foreman mistaken read"), "{r3_req}");
+    assert_pr_and_adopted_pr_drop_guards(&mut sim, card, &rc);
+}
 
-    let mut pr_card = sim.card(&rc);
-    pr_card.pr = Some(55);
-    pr_card.review.as_deref_mut().unwrap().of = None;
-    pr_card.review.as_deref_mut().unwrap().raised[0].resolved = false;
-    pr_card.review.as_deref_mut().unwrap().raised[0].dropped_words = None;
-    sim.state.cards.insert(CardId::new(&rc), pr_card);
+fn assert_pr_and_adopted_pr_drop_guards(sim: &mut Sim, card: &str, rc: &str) {
+    use mork_types::action::ActionWhat;
+    use mork_types::review::{Thread, ThreadReply};
+
+    // An adopted PR review (`of = Some(card)` and `pr = Some(55)`) keeps PR thread-reply and ReplyComment guards.
+    let mut adopted = sim.card(rc);
+    adopted.pr = Some(55);
+    adopted.review.as_deref_mut().unwrap().raised[0].resolved = false;
+    adopted.review.as_deref_mut().unwrap().raised[0].dropped_words = None;
+    adopted.review.as_deref_mut().unwrap().raised[0].comment = Some(99);
+    sim.state.cards.insert(CardId::new(rc), adopted);
+
+    let err = sim.operator(json!({"resolve": {"card": rc, "n": 1, "dropped": "try without thread"}})).unwrap_err();
+    assert!(err.message.contains("no person's reply was read on finding #1's thread"), "{err:?}");
+
+    sim.round_ends(card, &[], &[]);
+    let premature = sim.engine_to(rc, "foreman").pop().unwrap().text;
+    assert!(!premature.contains("mistaken finding of its own"), "{premature}");
+
+    let mut with_reply = sim.card(rc);
+    with_reply.review.as_deref_mut().unwrap().raised[0].thread = Some(Thread {
+        replies: vec![ThreadReply { id: 1, by: "colleague".into(), at: "t".into(), text: "Already checked.".into() }],
+        resolved: None,
+    });
+    sim.state.cards.insert(CardId::new(rc), with_reply);
+    let ans = sim.operator(json!({"resolve": {"card": rc, "n": 1, "dropped": "That holds."}})).unwrap();
+    assert!(ans["resolve"]["action"].is_string(), "{ans}");
+    assert!(sim.pending().iter().any(|a| matches!(&a.what, ActionWhat::ReplyComment { pr: 55, comment: 99, .. })));
+
+    let mut pr_entry = sim.card(rc);
+    pr_entry.review.as_deref_mut().unwrap().of = None;
+    pr_entry.review.as_deref_mut().unwrap().raised[0].resolved = false;
+    pr_entry.review.as_deref_mut().unwrap().raised[0].dropped = None;
+    pr_entry.review.as_deref_mut().unwrap().raised[0].thread = None;
+    sim.state.cards.insert(CardId::new(rc), pr_entry);
     let err = sim.operator(json!({"resolve": {"card": rc, "n": 1, "dropped": "try without thread"}})).unwrap_err();
     assert!(err.message.contains("no person's reply was read on finding #1's thread"), "{err:?}");
 }

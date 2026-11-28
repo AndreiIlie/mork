@@ -618,21 +618,34 @@ fn triage_deduplicates_finding_numbers_across_verdict_items_and_views() {
 
     let rev = s.card(&rc).review.unwrap();
     assert_eq!(rev.rounds.last().unwrap().named, vec![1, 3]);
+    assert_eq!(s.card(&rc).findings.len(), 2);
     assert_eq!((rev.raised[0].summary.as_str(), rev.raised[0].proof.as_str()), ("Updated first", "p1-keep"));
 
     let pending = s.card(CARD).triage.unwrap();
-    assert_eq!(pending.items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 2, n: 3 }]);
+    assert_eq!(pending.items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 3, n: 3 }]);
+    assert_deduplicated_views(&s, &rc);
 
-    // Even if a stored PendingTriage or Round carries duplicate entries, views deduplicate by finding number.
-    let mut c = s.card(CARD);
-    c.triage.as_mut().unwrap().items.push(TriageItem { pos: 3, n: 1 });
-    s.state.cards.insert(c.id.clone(), c);
-    let pv = place(&s.state, CARD, None, &Outside::default(), s.ctx());
-    let view_ns: Vec<u32> = pv.triage.unwrap().findings.iter().map(|x| x.n).collect();
-    assert_eq!(view_ns, vec![1, 3]);
+    let ans = s.operator(json!({"triage": {"card": CARD, "fix": ["1", "3"]}})).unwrap();
+    assert_eq!(ans["triage"]["fix"], json!([1, 3]));
+    s.imported(CARD);
+    let fix_req = s.engine_to(CARD, "foreman").pop().unwrap().text;
+    assert!(fix_req.contains("1. (#1) [fix]") && fix_req.contains("3. (#3) [fix]"), "{fix_req}");
+}
 
-    let ans = s.operator(json!({"triage": {"card": CARD, "fix": ["1"], "decline": ["3"]}})).unwrap();
-    assert_eq!((&ans["triage"]["fix"], &ans["triage"]["decline"]), (&json!([1]), &json!([3])));
+fn assert_deduplicated_views(s: &Sim, rc: &str) {
+    use mork_types::review::TriageItem;
+
+    let mut dup = s.state.clone();
+    dup.cards.get_mut(CARD).unwrap().triage.as_mut().unwrap().items.push(TriageItem { pos: 5, n: 1 });
+    dup.cards.get_mut(rc).unwrap().review.as_deref_mut().unwrap().rounds.last_mut().unwrap().named = vec![1, 3, 1];
+
+    let pv = place(&dup, CARD, None, &Outside::default(), s.ctx());
+    let triage_ns: Vec<u32> = pv.triage.unwrap().findings.iter().map(|x| x.n).collect();
+    assert_eq!(triage_ns, vec![1, 3]);
+
+    let r2 = pv.overview.unwrap().stages.into_iter().find_map(|st| st.round.filter(|r| r.n == 2)).unwrap();
+    let round_ns: Vec<u32> = r2.findings.iter().map(|x| x.n).collect();
+    assert_eq!(round_ns, vec![1, 3]);
 }
 
 #[test]
@@ -681,10 +694,10 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
     assert_eq!(s.card(&rc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
 }
 
-fn start_visual_approved(sv: &mut Sim) {
+fn start_visual_approved(sv: &mut Sim, delegated: bool) {
     sv.config.mork.vite = Some("vite".into());
     sv.board(CARD, "web");
-    sv.operator(json!({"start": {"card": CARD, "visual": true, "no-planner": true}})).unwrap();
+    sv.operator(json!({"start": {"card": CARD, "visual": true, "no-planner": true, "delegated": delegated}})).unwrap();
     sv.settle_actions();
     let clone = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     sv.end_job(&clone, json!({}));
@@ -697,12 +710,44 @@ fn start_visual_approved(sv: &mut Sim) {
     sv.settle_actions();
 }
 
+fn verify_reopened_mock_next_round(sv: &mut Sim, vrc: &str) {
+    use mork_types::AgentKey;
+    use mork_types::review::Verdict;
+
+    sv.turn(&format!("{CARD}/foreman"), reply("brief-ready", "Updated mock"));
+    sv.operator(json!({"approve": {"card": CARD}})).unwrap();
+    sv.settle_actions();
+    sv.built(CARD, "h3", "base1");
+    sv.checks(CARD, 0, &[]);
+    sv.candidate(CARD);
+    sv.round_asked(CARD);
+
+    // Already-sent #1 still blocks premature pass, while withdrawn #2 does not.
+    sv.round_ends(CARD, &[], &[]);
+    assert!(sv.journal.iter().any(|(_, k, _, d)| k == "review.premature" && d["open"] == json!([1])));
+
+    sv.turn_sending(
+        &format!("{vrc}/foreman"),
+        &[json!({"say": {"place": vrc, "to": "reviewer-1", "text": "Verify #1", "kind": "request"}})],
+        reply("working", "Tasked"),
+    );
+    let r1 = format!("{vrc}/reviewer-1");
+    let r1_job = sv.turn_started(&r1);
+    sv.cmd(Sender::Agent(AgentKey::new(&r1)), json!({"resolve": {"card": vrc, "n": 1}})).unwrap();
+    sv.apply(Event::JobEnded {
+        id: r1_job,
+        end: JobEnd::Finished { reply: Ok(reply("review-pass", "Verified #1")), session: SessionSeen::default() },
+    });
+    sv.round_ends(CARD, &[], &[]);
+    assert_eq!(sv.card(vrc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
+}
+
 #[test]
 fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     use mork_types::AgentKey;
 
     let mut sv = Sim::new();
-    start_visual_approved(&mut sv);
+    start_visual_approved(&mut sv, true);
 
     sv.built(CARD, "h1", "base1");
     sv.checks(CARD, 0, &[]);
@@ -722,7 +767,7 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     sv.round_ends(CARD, &[], &[f("src/a.rs", 3, "[reviewer-1] Sent round-1 bug", "p1")]);
     sv.proofs_copied();
     sv.suite(CARD, 0);
-    sv.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
+    assert!(sv.card(CARD).triage.is_none(), "delegated round 1 dispatches directly");
     sv.imported(CARD);
 
     sv.built(CARD, "h2", "base1");
@@ -739,7 +784,7 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     );
     sv.proofs_copied();
     sv.suite(CARD, 0);
-    assert!(sv.card(CARD).triage.is_some());
+    assert_eq!(sv.card(CARD).triage.as_ref().map(|t| t.stalemate), Some(true));
 
     sv.operator(json!({"mock": {"card": CARD}})).unwrap();
     sv.settle_actions();
@@ -747,6 +792,9 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     let vrev = sv.card(&vrc).review.unwrap();
     assert!(!vrev.raised[0].resolved && !vrev.raised[0].withdrawn, "already-sent finding #1 stays open");
     assert!(vrev.raised[1].resolved && vrev.raised[1].withdrawn, "unsent triage finding #2 is withdrawn");
+    assert!(sv.journal.iter().any(|(_, k, _, d)| k == "review.findings.withdrawn" && d["findings"] == json!([2])));
     assert!(sv.state.agents.contains_key(&AgentKey::new(format!("{vrc}/reviewer-1"))));
     assert!(!sv.state.agents.contains_key(&AgentKey::new(format!("{vrc}/reviewer-2"))));
+
+    verify_reopened_mock_next_round(&mut sv, &vrc);
 }
