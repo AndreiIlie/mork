@@ -18,7 +18,7 @@ Nothing reviews a review card in turn.
    Standard colleague reviews keep correctness lint and layers, omitting known ESLint style, copies and words findings with dropped counts.
    Your session's "Under review" is the card's agreed specification, its marked later decisions included; the rest of its room stays out.
    A pull request comes against its destination, merged into it, a branch against the base, after their checks, its whole suite running beside your round.
-2. **Choose the review tier, topics and effort.**
+2. **Choose the review tier and topics.**
    Read the diff (`git diff <base> <commit>`), the plan when given, and the reviewed card's risk tags when named in the request.
    On a pushed PR, use the source-head endpoints the request names to read changes since the last completed review, failed rounds included, even after a rebase, force-push or revert.
    In a later round, read the preceding-round comparison the request names: `git diff refs/rounds/<n>-on-base <commit>` for the card's own changes without the merged base (when the request provides it) plus `git diff <prev-base> <curr-base>` for the base's own changes, or `git diff refs/rounds/<n> <commit>` when the base did not move or no projected ref was built.
@@ -48,7 +48,7 @@ Nothing reviews a review card in turn.
 3. **Task one blind reviewer per topic** with `mork ctl spawn <card> reviewer '<task>' --topic '<topic>'`.
    Use `--task-file <path>` in place of `'<task>'` for a task with quotes or parentheses.
    When Allowed models shows auto routing for reviewers, omit the selection flags.
-   The router chooses both model and effort, including for Deep reviews.
+   The router chooses both model and effort, including for Deep reviews, and `spawn` ignores selection flags.
    In fixed and shadow mode, select the tier's starting effort from the review kind's configured default and its permitted picks.
    Omit selection flags for the default.
    For an explicit selection use `--model <model> --effort <effort>`, following the `delegating` skill for unresolved doubts.
