@@ -162,9 +162,7 @@ fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
     let base = &sim.journal.iter().find(|(_, k, id, _)| k == "card.base" && id.as_deref() == Some(&rc)).unwrap().3;
     assert_eq!(base["base"], json!(common::sha("base1")));
     assert_eq!(base["at"], json!(common::sha("h1")));
-    let rows = routes(&sim, &key);
-    assert_eq!(rows.len(), 1);
-    let row = rows[0];
+    let [row]: [&Value; 1] = routes(&sim, &key).try_into().unwrap();
     assert_eq!(row["partner"], SOL);
     assert_eq!(row["leaf"], "performance");
     assert_eq!(row["topic"], "Runtime performance");
