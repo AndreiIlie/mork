@@ -34,6 +34,13 @@ struct RaisedVerdict {
     positions: Vec<u32>,
 }
 
+impl RaisedVerdict {
+    // Stored on `Proofs::Pending` only when compacted duplicates shifted verdict positions away from `Round.named`.
+    fn pending_positions(&self) -> Vec<u32> {
+        if self.positions == self.named { Vec::new() } else { self.positions.clone() }
+    }
+}
+
 /// The review card's foreman's verdict, `review-pass` or `review-fail`.
 pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<'_>) {
     let open = rc.review.as_ref().and_then(|x| x.open()).cloned();
@@ -55,9 +62,10 @@ pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<
     let Some(review) = rc.review.as_deref_mut() else { return };
     let kept = finding_ids(review, &raised.named);
     if let Some(round) = review.open_mut() {
+        let pending = raised.pending_positions();
         round.verdict = Some(if passed { Verdict::Passed } else { Verdict::Failed });
         round.named = raised.named;
-        round.proofs = fixer.as_ref().map(|_| Proofs::Pending { said: said.clone(), named: raised.positions.clone() });
+        round.proofs = fixer.as_ref().map(|_| Proofs::Pending { said: said.clone(), named: pending });
     }
     if passed {
         review.approved.extend(open.contents());
@@ -146,7 +154,7 @@ pub fn copied(p: &mut Poster<'_>, id: &CardId, round: u32, result: &Result<u32, 
     p.put_card(rc.clone());
     p.journal("review.proofs", Some(id.as_str()), json!({"n": round, "result": r.proofs}));
     let Some(card) = super::gate::subject(p, &rc).filter(|c| c.stage.is_live()) else { return };
-    // Pre-59 Pending records carry no separate position list; their round's named list holds it.
+    // `named` is empty when no duplicates compacted `r.named`, so `r.named` holds the round's positions.
     let positions = if named.is_empty() { &r.named } else { &named };
     failed(p, &rc, card, &r, (next, &said, positions), ctx);
 }

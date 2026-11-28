@@ -223,7 +223,7 @@ pub struct ReportedFinding {
 #[serde(rename_all = "kebab-case")]
 pub enum Proofs {
     /// Not yet copied: the failed verdict's report waits for the copy; `said` is the verdict's own words,
-    /// told when it named no findings, and `named` keeps each verdict entry's finding number in order.
+    /// told when it named no findings, and `named` keeps verdict positions when duplicates compacted `Round.named`.
     Pending {
         said: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

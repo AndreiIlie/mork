@@ -799,14 +799,12 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     verify_reopened_mock_next_round(&mut sv, &vrc);
 }
 
-fn setup_legacy_pending_proofs(delegated: bool) -> Sim {
-    use mork_types::review::Proofs;
+#[test]
+fn pending_proofs_stores_positions_only_when_duplicates_compacted_named() {
+    use mork_types::review::{Proofs, TriageItem};
 
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    if delegated {
-        s.operator(json!({"delegate": {"card": CARD}})).unwrap();
-    }
     s.built(CARD, "h1", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
@@ -817,31 +815,34 @@ fn setup_legacy_pending_proofs(delegated: bool) -> Sim {
         &[f("src/a.rs", 3, "[reviewer-1] First bug", "p1"), f("src/b.rs", 9, "[reviewer-2] Second bug", "p2")],
     );
     let rc = s.review_card(CARD);
-    let legacy: Proofs = serde_json::from_value(json!({"pending": {"said": ""}})).unwrap();
-    s.state.cards.get_mut(rc.as_str()).unwrap().review.as_deref_mut().unwrap().rounds[0].proofs = Some(legacy);
+    let r1_proofs = s.card(&rc).review.unwrap().rounds[0].proofs.clone();
+    assert_eq!(r1_proofs, Some(Proofs::Pending { said: String::new(), named: Vec::new() }));
+    assert_eq!(serde_json::to_value(&r1_proofs).unwrap(), json!({"pending": {"said": ""}}));
+
     s.intents.clear();
-    s
-}
-
-#[test]
-fn recovering_schema_58_pending_proofs_preserves_round_findings_in_triage_and_dispatch() {
-    use mork_types::review::TriageItem;
-
-    let mut s = setup_legacy_pending_proofs(false);
     s.apply(Event::Started);
     s.proofs_copied();
     s.suite(CARD, 0);
-    let pending = s.card(CARD).triage.unwrap();
-    assert_eq!(pending.items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 2, n: 2 }]);
+    assert_eq!(s.card(CARD).triage.unwrap().items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 2, n: 2 }]);
+    s.operator(json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).unwrap();
+    s.imported(CARD);
 
-    let mut sd = setup_legacy_pending_proofs(true);
-    sd.apply(Event::Started);
-    sd.proofs_copied();
-    sd.suite(CARD, 0);
-    sd.imported(CARD);
-    let fix_req = sd.engine_to(CARD, "foreman").pop().unwrap().text;
-    assert!(
-        fix_req.contains("1. (#1) [yours to decide]") && fix_req.contains("2. (#2) [yours to decide]"),
-        "{fix_req}"
+    s.built(CARD, "h2", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    s.round_ends(
+        CARD,
+        &[],
+        &[
+            f("src/a.rs", 5, "[reviewer-1] #1 First", "p1"),
+            f("src/a.rs", 8, "[reviewer-2] #1 Repeat", "p1b"),
+            f("src/c.rs", 4, "[reviewer-1] Third", "p3"),
+        ],
     );
+    let r2_proofs = s.card(&rc).review.unwrap().rounds[1].proofs.clone();
+    assert_eq!(r2_proofs, Some(Proofs::Pending { said: String::new(), named: vec![1, 1, 3] }));
+    s.proofs_copied();
+    s.suite(CARD, 0);
+    assert_eq!(s.card(CARD).triage.unwrap().items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 3, n: 3 }]);
 }
