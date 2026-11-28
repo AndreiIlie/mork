@@ -176,10 +176,21 @@ fn internals_hide_off_allows_provenance_but_still_refuses_home_paths() {
     );
 
     let on = Internals { hide: true, ..Internals::default() };
-    for blocked in ["Co-Authored-By: Someone", "Generated with tool", "🤖", "reviewer-1", "Claude", "path /f/x"] {
+    for blocked in [
+        "Co-Authored-By: Someone",
+        "Generated with tool",
+        "🤖",
+        "reviewer-1",
+        "Claude",
+        "path /f/x",
+        "Carbon (Gemini 4)",
+        "Hydrogen (Gemini 4)",
+    ] {
         assert!(internals(&on, "/f", blocked).is_some(), "hide=true should block: {blocked}");
     }
-    assert_eq!(internals(&on, "/f", "plain commit message"), None);
+    for sample in ["plain commit message", "Preserve carbon copy recipients", "Fix hydrogen sensor fixture"] {
+        assert_eq!(internals(&on, "/f", sample), None, "hide=true should allow: {sample}");
+    }
 }
 
 #[test]

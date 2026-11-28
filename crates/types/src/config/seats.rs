@@ -408,8 +408,8 @@ pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
     (Cli::Codex, "gpt-6.1-terra", "terra"),
     (Cli::Codex, SOL, "sol"),
     (Cli::Agy, NEON, "Gemini 4 Neon"),
-    (Cli::Agy, CARBON, "Carbon"),
-    (Cli::Agy, HYDROGEN, "Hydrogen"),
+    (Cli::Agy, CARBON, "Carbon (Gemini 4)"),
+    (Cli::Agy, HYDROGEN, "Hydrogen (Gemini 4)"),
     (Cli::Agy, OPUS, "opus 5.5"),
     (Cli::Agy, SONNET, "sonnet"),
 ];
