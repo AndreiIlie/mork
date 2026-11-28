@@ -73,7 +73,8 @@ pub(super) fn current_round(state: &State, card: &Card) -> Option<u32> {
 
 pub(super) fn round_findings<'a>(review: &'a Review, r: &Round) -> Vec<&'a Raised> {
     if !r.named.is_empty() {
-        r.named.iter().filter_map(|&n| review.raised.iter().find(|f| f.n == n)).collect()
+        let mut seen = BTreeSet::new();
+        r.named.iter().copied().filter(|n| seen.insert(*n)).filter_map(|n| review.raised.iter().find(|f| f.n == n)).collect()
     } else {
         review.raised.iter().filter(|f| f.round == r.n).collect()
     }
@@ -118,9 +119,11 @@ pub(super) fn triage_for_card(state: &State, card: &Card) -> Option<TriageView> 
         return None;
     }
     let review = state.cards.get(&t.review)?.review.as_deref()?;
+    let mut seen = BTreeSet::new();
     let findings = t
         .items
         .iter()
+        .filter(|item| seen.insert(item.n))
         .filter_map(|item| {
             let f = review.raised.iter().find(|x| x.n == item.n)?;
             Some(TriageFindingView {

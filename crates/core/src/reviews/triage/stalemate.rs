@@ -19,3 +19,12 @@ pub(super) fn stalemate_prev(rc: &Card, pending: &PendingTriage) -> Option<(u32,
     let curr_open: BTreeSet<u32> = pending.items.iter().map(|i| i.n).filter(|n| !resolved.contains(n)).collect();
     (!curr_open.is_empty() && prev_set.is_subset(&curr_open)).then_some((prev.n, prev_set))
 }
+
+pub(super) fn stalemate_summary(prev: u32, repeated: usize, total: usize) -> String {
+    let word = if repeated == 1 { "finding" } else { "findings" };
+    if total > repeated {
+        format!("{repeated} unresolved {word} repeated from round {prev} ({total} for triage).")
+    } else {
+        format!("{repeated} unresolved {word} repeated from round {prev}.")
+    }
+}

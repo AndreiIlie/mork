@@ -2,7 +2,7 @@
 //! card's failed round or a delegated review stalemate behind a triage ask, else sends findings directly.
 
 mod stalemate;
-use stalemate::stalemate_prev;
+use stalemate::{stalemate_prev, stalemate_summary};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,8 +34,14 @@ pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round
     if !c.stage.is_live() || c.landing == Some(Landing::HandMerged) {
         return;
     }
-    let items: Vec<TriageItem> =
-        round.named.iter().enumerate().map(|(i, &n)| TriageItem { pos: (i + 1) as u32, n }).collect();
+    let mut seen = BTreeSet::new();
+    let items: Vec<TriageItem> = round
+        .named
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| seen.insert(**n))
+        .map(|(i, &n)| TriageItem { pos: (i + 1) as u32, n })
+        .collect();
     let held = PendingTriage {
         ask: AskId::default(),
         review: rc.id.clone(),
@@ -105,15 +111,6 @@ pub(crate) fn release_on_delegate(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>)
     p.put_card(c.clone());
     if let Some(pending) = pending {
         dispatch_direct(p, c, &pending, None, ctx);
-    }
-}
-
-fn stalemate_summary(prev: u32, repeated: usize, total: usize) -> String {
-    let word = if repeated == 1 { "finding" } else { "findings" };
-    if total > repeated {
-        format!("{repeated} unresolved {word} repeated from round {prev} ({total} for triage).")
-    } else {
-        format!("{repeated} unresolved {word} repeated from round {prev}.")
     }
 }
 

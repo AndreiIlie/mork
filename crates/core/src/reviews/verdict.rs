@@ -148,28 +148,45 @@ pub fn recover(p: &mut Poster<'_>) {
 // (fac-111). One still open, named by its `#<n>`, isn't raised twice: it takes the verdict's words (fac-346).
 fn raise(rc: &mut Card, round: u32, findings: &[Finding]) -> (Vec<Finding>, Vec<u32>) {
     let Some(review) = rc.review.as_deref_mut() else { return (findings.to_vec(), Vec::new()) };
-    let (mut out, mut named) = (Vec::new(), Vec::new());
+    let (mut out, mut named, mut seen) = (Vec::new(), Vec::new(), std::collections::BTreeSet::new());
     for f in findings {
         let (by, rest) = raiser(&f.summary);
         let (kept, summary) = numbered(rest);
         let f = Finding { summary: summary.to_owned(), ..f.clone() };
-        let same = |x: &Raised| !x.resolved && x.file == f.file && x.line == f.line && x.summary == f.summary;
-        if let Some(x) = kept.and_then(|n| review.raised.iter_mut().find(|x| !x.resolved && x.n == n)) {
-            x.file.clone_from(&f.file);
-            x.line = f.line;
-            x.summary.clone_from(&f.summary);
-            x.proof.clone_from(&f.proof);
-            named.push(x.n);
-        } else if let Some(x) = review.raised.iter().find(|x| same(x)) {
-            named.push(x.n);
-        } else {
-            let n = review.raised.last().map_or(1, |x| x.n + 1);
-            review.raised.push(new_raised(n, round, by, &f));
+        if let Some(n) = raise_one(review, round, (by, kept), &f, &mut seen) {
             named.push(n);
+            out.push(f);
         }
-        out.push(f);
     }
     (out, named)
+}
+
+// Each finding number enters a round's verdict at most once so duplicate entries cannot clobber or wedge triage.
+fn raise_one(
+    review: &mut mork_types::review::Review,
+    round: u32,
+    (by, kept): (&str, Option<u32>),
+    f: &Finding,
+    seen: &mut std::collections::BTreeSet<u32>,
+) -> Option<u32> {
+    if let Some(x) = kept.and_then(|n| review.raised.iter_mut().find(|x| !x.resolved && x.n == n)) {
+        if !seen.insert(x.n) {
+            return None;
+        }
+        x.file.clone_from(&f.file);
+        x.line = f.line;
+        x.summary.clone_from(&f.summary);
+        x.proof.clone_from(&f.proof);
+        return Some(x.n);
+    }
+    let same = |x: &Raised| !x.resolved && x.file == f.file && x.line == f.line && x.summary == f.summary;
+    if let Some(x) = review.raised.iter().find(|x| same(x)) {
+        return seen.insert(x.n).then_some(x.n);
+    }
+    let n = review.raised.last().map_or(1, |x| x.n + 1);
+    seen.insert(n);
+    review.raised.push(new_raised(n, round, by, f));
+    Some(n)
 }
 
 fn new_raised(n: u32, round: u32, by: &str, f: &Finding) -> Raised {

@@ -104,10 +104,16 @@ export function TriagePanel({
     () => EMPTY_ENTRY,
   );
   const [proofs, setProofs] = useState<Record<number, boolean>>({});
-  const left = triage.findings.filter((f) => choices[f.n] === undefined).length;
-  const count = (c: Choice) => triage.findings.filter((f) => choices[f.n] === c).length;
+  const seen = new Set<number>();
+  const findings = triage.findings.filter((f) => {
+    if (seen.has(f.n)) return false;
+    seen.add(f.n);
+    return true;
+  });
+  const left = findings.filter((f) => choices[f.n] === undefined).length;
+  const count = (c: Choice) => findings.filter((f) => choices[f.n] === c).length;
   const tally =
-    left === triage.findings.length
+    left === findings.length
       ? `${left} to choose`
       : [
           `${count("Fix")} fix`,
@@ -121,7 +127,7 @@ export function TriagePanel({
     const fix: string[] = [];
     const decline: string[] = [];
     const foreman: string[] = [];
-    for (const f of triage.findings) {
+    for (const f of findings) {
       const c = choices[f.n];
       if (c === "Fix") fix.push(String(f.n));
       else if (c === "Decline") decline.push(String(f.n));
@@ -142,7 +148,7 @@ export function TriagePanel({
   return (
     <div>
       <ul className="divide-y divide-gray-400">
-        {triage.findings.map((f) => (
+        {findings.map((f) => (
           <li key={f.n} data-unfold-row className="py-2 pl-4 pr-2">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <button
