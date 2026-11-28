@@ -146,7 +146,9 @@ pub fn copied(p: &mut Poster<'_>, id: &CardId, round: u32, result: &Result<u32, 
     p.put_card(rc.clone());
     p.journal("review.proofs", Some(id.as_str()), json!({"n": round, "result": r.proofs}));
     let Some(card) = super::gate::subject(p, &rc).filter(|c| c.stage.is_live()) else { return };
-    failed(p, &rc, card, &r, (next, &said, &named), ctx);
+    // Pre-59 Pending records carry no separate position list; their round's named list holds it.
+    let positions = if named.is_empty() { &r.named } else { &named };
+    failed(p, &rc, card, &r, (next, &said, positions), ctx);
 }
 
 /// A failed round's proofs whose copy a restart cut short are copied again (fac-377).
