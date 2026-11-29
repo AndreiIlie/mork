@@ -119,7 +119,7 @@ fn live(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>, out: &mut 
     fixed(state, a, ctx.config, (s, true), out);
     let _ = write!(out, "\n## Context size\n\n{}\n", context_line(a, ctx));
     if let Some(c) = card_of(state, a) {
-        out.push_str(&crate::reviews::rounds::under_way(c));
+        out.push_str(&crate::reviews::verdict::under_way(c));
         out.push_str(&crate::reviews::history::for_reviewer(c, a));
     }
     let news = news(state, a);

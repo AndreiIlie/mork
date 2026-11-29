@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use mork_types::CardId;
 use mork_types::card::Card;
 use mork_types::config::ColleagueReview;
-use mork_types::review::{Review, Round, Verdict};
+use mork_types::review::{Round, Verdict};
 use mork_types::work::{Cloned, RebasedPrevious};
 
 use super::verdict::PROOF_RULE;
@@ -456,24 +456,6 @@ fn plan(subject: &Card) -> String {
         }
     }
     out
-}
-
-/// What a review card's agents are told of its round at every turn: the commit and base under
-/// review, whose verdict alone counts. None for any other card.
-pub fn under_way(rc: &Card) -> String {
-    if rc.mode != mork_types::card::Mode::Review {
-        return String::new();
-    }
-    match rc.review.as_deref().and_then(Review::pending).filter(|o| o.asked.is_some()) {
-        Some(o) if o.has_verdict() => {
-            format!("\n## The round under way\n\nRound {} has a verdict awaiting the PR head comparison.\n", o.n)
-        }
-        Some(o) => format!(
-            "\n## The round under way\n\nRound {}: commit `{}` against base `{}`, the card's clone at it. A verdict counts for it alone.\n",
-            o.n, o.commit, o.base
-        ),
-        None => "\n## The round under way\n\nNone: no round waits for a verdict now.\n".to_owned(),
-    }
 }
 
 // What a colleague's review card's foreman is asked besides its candidate: where its verdict and

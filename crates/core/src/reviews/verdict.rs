@@ -334,6 +334,23 @@ fn stale(p: &mut Poster<'_>, rc: &Card, job: &Job) {
     crate::messages::requests::tell_agent(p, &rc.id, Role::Foreman, "verdict not counted", &text);
 }
 
+/// The prompt's standing verdict status for a review card.
+pub(crate) fn under_way(rc: &Card) -> String {
+    if rc.mode != Mode::Review {
+        return String::new();
+    }
+    match rc.review.as_deref().and_then(|r| r.pending()).filter(|o| o.asked.is_some()) {
+        Some(o) if o.has_verdict() => {
+            format!("\n## The round under way\n\nRound {} has a verdict awaiting the PR head comparison.\n", o.n)
+        }
+        Some(o) => format!(
+            "\n## The round under way\n\nRound {}: commit `{}` against base `{}`, the card's clone at it. A verdict counts for it alone.\n",
+            o.n, o.commit, o.base
+        ),
+        None => "\n## The round under way\n\nNone: no round waits for a verdict now.\n".to_owned(),
+    }
+}
+
 // Our card's pass while a finding waits for its raiser counts for nothing (fac-111): its round stays
 // asked, for each raiser to verify and resolve its findings in a turn of it before a verdict.
 fn premature(p: &mut Poster<'_>, rc: &Card, round: &Round) {
