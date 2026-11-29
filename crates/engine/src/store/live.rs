@@ -23,14 +23,14 @@ const BUILDS_KEPT: usize = 20;
 
 // Every card id, and those to load.
 struct Chosen {
-    all: BTreeMap<String, ProjectId>,
+    all: BTreeSet<String>,
     load: BTreeSet<String>,
 }
 
 impl Chosen {
     // The card a record's id names first (`<card>/...`), if it is a card's.
     fn card_of<'a>(&self, id: &'a str) -> Option<&'a str> {
-        id.split('/').next().filter(|c| self.all.contains_key(*c))
+        id.split('/').next().filter(|c| self.all.contains(*c))
     }
 
     // A record of a card loaded, or of no card.
@@ -39,7 +39,7 @@ impl Chosen {
     }
 
     fn add(&mut self, card: Option<&CardId>) {
-        if let Some(c) = card.filter(|c| self.all.contains_key(c.as_str())) {
+        if let Some(c) = card.filter(|c| self.all.contains(c.as_str())) {
             self.load.insert(c.as_str().to_owned());
         }
     }
@@ -55,7 +55,7 @@ impl Store {
         {
             load_entity(&mut s, &kind, &data)?;
         }
-        let mut chosen = self.cards_chosen()?;
+        let mut chosen = self.cards_chosen(&mut s.unloaded.cards)?;
         let unsettled = self.unsettled_jobs()?;
         let (unfinished, settled) = self.actions_by_status()?;
         for j in &unsettled {
@@ -74,12 +74,7 @@ impl Store {
         self.load_jobs(&mut s, &chosen, unsettled)?;
         self.load_actions(&mut s, &chosen, unfinished, settled)?;
         self.load_messages(&mut s, &chosen)?;
-        s.unloaded.cards = chosen
-            .all
-            .into_iter()
-            .filter(|(id, _)| !chosen.load.contains(id))
-            .map(|(id, project)| (CardId::new(id), project))
-            .collect();
+        s.unloaded.cards.retain(|id, _| !chosen.load.contains(id.as_str()));
         let more: BTreeSet<CardId> =
             s.cards.values().flat_map(companions).filter(|c| s.unloaded.cards.contains_key(c)).collect();
         for (id, r) in self.cards_records(&more)? {
@@ -92,9 +87,9 @@ impl Store {
         Ok(s)
     }
 
-    // Live cards, and ended ones with a seat in its closing turn or an open ask.
-    fn cards_chosen(&self) -> Result<Chosen> {
-        let mut chosen = Chosen { all: BTreeMap::new(), load: BTreeSet::new() };
+    // Ended cards stay indexed by project even after their histories leave memory.
+    fn cards_chosen(&self, ended: &mut BTreeMap<CardId, ProjectId>) -> Result<Chosen> {
+        let mut chosen = Chosen { all: BTreeSet::new(), load: BTreeSet::new() };
         let sql = "SELECT id, json_extract(data, '$.stage'), json_extract(data, '$.project') \
                    FROM entities WHERE kind = 'card'";
         let mut stmt = self.conn.prepare(sql)?;
@@ -102,10 +97,12 @@ impl Store {
             stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
         for row in rows {
             let (id, stage, project) = row?;
-            if stage != "done" && stage != "closed" {
+            if matches!(stage.as_str(), "done" | "closed") {
+                ended.insert(CardId::new(id.as_str()), ProjectId::new(project));
+            } else {
                 chosen.load.insert(id.clone());
             }
-            chosen.all.insert(id, ProjectId::new(project));
+            chosen.all.insert(id);
         }
         let held = "SELECT id, '' FROM entities WHERE (kind = 'agent' AND json_extract(data, '$.retiring') IS NOT NULL) \
                     OR (kind = 'ask' AND json_extract(data, '$.open'))";
@@ -432,7 +429,7 @@ fn job_card(chosen: &Chosen, j: &Job) -> Option<CardId> {
 // longest card id it begins with, followed by a `-`.
 fn job_id_card<'a>(chosen: &Chosen, id: &'a str) -> Option<&'a str> {
     let rest = id.get(16..)?;
-    rest.match_indices('-').map(|(i, _)| &rest[..i]).rfind(|c| chosen.all.contains_key(*c))
+    rest.match_indices('-').map(|(i, _)| &rest[..i]).rfind(|c| chosen.all.contains(*c))
 }
 
 // The owner a job's id names, its `/` made `-`.

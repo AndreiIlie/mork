@@ -148,7 +148,7 @@ For every project with configured checks, the engine first scans the submitted c
 The same scan runs on an integration candidate when its checks run.
 A match stops checks before review and reports the kind of secret, file, line and commit.
 Once the checks pass, or when none are configured, verification starts.
-Its review card's round and its whole suite run side by side on its candidate.
+Its review card's round runs on its candidate alongside its whole suite when one is configured.
 Once verified, it enters the merge queue, which lands only what its review card approved, or, on a repository with PRs, it is published for the operator to merge on the forge by default or to approve when the project uses approval merging), **report** (a report from a read-only clone, ended by `done`, which also closes it as done on its board), or **review** (a review card: our card's branch, a pull request, or a colleague's branch).
 
 A full card's stages are `starting`, `brief`, `build`, `checks`, `ready`, `merging` (verifying, in the merge queue, or waiting outside the queue for a published PR to merge), and `done`.
