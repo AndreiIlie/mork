@@ -45,14 +45,14 @@ The family is the model of the card's foreman seat at its first recorded turn. R
 - **Selection bias.** The tracked branches are 13 days of a 41-day record, and the families did not run over the same days or on the same work. 42 of the 45 Gemini branches ran between 21 and 25 November. The median diff was 15 files for Gemini, 12 for Codex and 5 for Claude. A third of the Claude branches (12 of 33) ran on 17 November alone, when the failure rate that day was 25%.
 - **Review standards tightened.** The first-round failure rate was not stable over the weeks, and it rose sharply as the tracked period began.
 
-  | ISO week (UTC) | Failed round 1 | Rate | Findings per failed branch |
+  | ISO week (UTC) | Failed round 1 | Rate | Findings per branch that failed round 1 |
   | --- | --- | --- | --- |
   | 43 (19 Oct) | 39 of 93 | 41.9% | 2.15 |
   | 44 | 19 of 49 | 38.8% | 1.63 |
   | 45 | 20 of 64 | 31.2% | 2.45 |
   | 46 | 15 of 74 | 20.3% | 2.33 |
   | 47 | 44 of 84 | 52.4% | 4.45 |
-  | 48 (to 29 Nov) | 84 of 130 | 64.6% | 4.68 |
+  | 48 (to 29 Nov) | 84 of 130 | 64.6% | 4.67 |
 
   The rise is consistent with reviewers becoming stricter, but it is not proof of it: branch size and difficulty also vary by week, and the table cannot separate the two. It does show why 63.3% for the tracked subset and 44.7% for everything should not be compared with each other.
 - **The family is the foreman seat's.** On 55 of the 199 branches the foreman handed implementation to a builder child, and on 50 of those the child ran on another family. Crediting the builder child instead gives Claude 39 of 60, Codex 48 of 95 and Gemini 39 of 44.
@@ -68,7 +68,7 @@ Each case: the green state the builder reached, what the reviewer wrote, and wha
 
 Card: scheduled and automatic maintenance passes. Builder: Codex. Reviewers: Claude, three of four found it independently. Round 1 failed with 6 findings, round 2 passed.
 
-- Finding at `crates/core/src/lifecycle/stops.rs:305`: "An early `done` on an engine-started (scheduled or auto) pass writes no baseline, so the trigger starts the same pass again at the next tick. Each early done spends another unattended run's quota."
+- Finding at `crates/core/src/lifecycle/stops.rs:305`: "An early `done` on an engine-started (scheduled or auto) pass writes no baseline, so the trigger starts the same pass again at the next tick. Each early done spends another unattended run's quota, and a scheduled pass can't be dismissed with done."
 - Why the tests missed it: they covered `close` on such a pass and never `done`. The reviewer's proof was a test that sent `done` and ticked, and it failed with a second pass live.
 - Fix: both ways of ending a pass now reset the baseline. A production defect: each early `done` would have spent quota again.
 
@@ -80,7 +80,7 @@ Finding at `crates/core/tests/project_passes.rs:202`: the account-switch quota t
 
 Card: editing the configuration file from the web settings page. Builder: Codex. Reviewers: Claude. Three rounds, 10 findings, all fixed.
 
-- Finding at `crates/engine/src/runtime/settings.rs:63`: the new test "still passes with `invalid_config_command`'s input redaction disabled". It put the secret in a map key, where the parser prints it raw, so the final mask caught it either way. "No test sends a secret where serde escapes it."
+- Finding at `crates/engine/src/runtime/settings.rs:63`: the new test "still passes with invalid_config_command's input redaction disabled". It put the secret in a map key, where the parser prints it raw, so the final mask caught it either way. "No test sends a secret where serde escapes it, so removing the redaction would go unnoticed and an escaped secret would reach the browser."
 - With the redaction disabled in a scratch copy, the same secret sent as a value reached the browser unmasked. The production code was correct, and the fix added the value case to the test.
 
 ### Clicking Auto then Manual deleted saved settings (fac-792)
@@ -96,7 +96,7 @@ Card: review triage fixes. Builder: Gemini. Reviewers: Codex, all three blind re
 
 ### Adopted PR reviews treated as local ones (fac-705)
 
-Finding at `crates/core/src/reviews/responses.rs:26`: "Adopted PR reviews bypass PR thread-reply checks and forge actions on `resolve --dropped`". An adopted PR review has both a parent card and a PR, and the code read "has a parent card" as "no PR". A reviewer could drop a finding locally while the PR thread stayed open on the forge. The plan carried the same wrong assumption, and no test combined the two properties. Fixed with a gate that checks both.
+Finding at `crates/core/src/reviews/responses.rs:26`: "Adopted PR reviews bypass PR thread-reply checks and forge actions on resolve --dropped". An adopted PR review has both a parent card and a PR, and the code read a parent card as meaning no PR. A reviewer could drop a finding locally while the PR thread stayed open on the forge. The plan carried the same wrong assumption, and no test combined the two properties. Fixed with a gate that checks both.
 
 ### A fix that lost data on upgrade, then a shim (fac-705)
 
@@ -110,21 +110,27 @@ Finding at `crates/core/tests/routing.rs:223`: the proof "still passes with the 
 
 ### Dropping the planner's learning rows (fac-806)
 
-Finding at `crates/core/src/routing/observe.rs:98`: the builder wrapped planner learning in a builder-match guard, so "verified runs with an approved planner but no matched builder lose their planner row, which the base kept". The reviewer counted it on the journal: 3 of the 11 verified planner runs from card 736 to 804 would have lost their row (two visual cards and one resubmission). It began as a reviewer's non-blocking note and the review foreman sent it back for a count against the plan's exact words. Details in the [fac-806 walkthrough](walkthrough-fac-806.md).
+Card: the router's contextual auto-routing core, which picks each seat's model and effort from quota price and past outcomes. Builder: Codex. Reviewers: Claude. Two rounds, 10 findings, all fixed.
+
+- Finding at `crates/core/src/routing/observe.rs:98`: the builder wrapped planner learning in a builder-match guard, so "Verified runs with an approved planner but no matched builder lose their planner row, which the base kept."
+- Why the tests missed it: the suite had no case for a verified run without a matched builder, which is what a visual card's baseline, a resubmission before round 1 or a superseded round produces. The reviewer counted it on the real journal: 3 of the 11 verified planner runs from card 736 to 804 would have lost their row. It began as a reviewer's non-blocking note, and the review foreman sent it back for a count against the plan's exact words.
+- Fix: planner learning no longer depends on the builder match, with a regression test for that shape. A production defect: 3 of 11 recent planner runs would have taught the router nothing.
 
 ### A gate no test could fail (fac-806)
 
-Finding at `crates/core/src/routing/choose.rs:111`: removing the filter that keeps closed quota pools out of the safety gate "passes every mork-core test". The reviewer proved it by mutation: a closed top-rated pool could rule out every open model. The code was right at that head, and the test was added. Details in the same walkthrough.
+Same card, builder and reviewers.
+
+- Finding at `crates/core/src/routing/choose.rs:111`: letting closed-pool candidates set the safety gate's best lower bound "passes every mork-core test". The reviewer proved it by mutation in a scratch copy: with the filter removed, a closed top-rated pool could rule out every open model and leave a seat with no pick.
+- Why the tests missed it: the test that closes a pool asserted prices only, and the test that gates an arm never closed one.
+- Fix: a test where a closed candidate must leave the winner unchanged. The code was correct at that head, so this one is a missing guard, not a live defect. Both fac-806 cases are told in the [walkthrough](walkthrough-fac-806.md).
 
 ## Method
 
-These are the reads I used, in order. All are `mork ctl` commands on my local engine.
+These are the reads I used, in order. All are `mork ctl` commands on my local engine, and the figures are a snapshot taken on 2026-11-29 UTC before card fac-794's first verdict (09:32). Cards still open then (fac-794 and this card's own fac-813) are not counted.
 
-1. Enumerate cards `fac-1` to `fac-813` with `card.show fac-N` and `findings fac-N`, which also names each card's branch review card (`branch-factory-fac-N`).
-2. For each review card, read its journal with `history.journal branch-factory-fac-N 200 --kinds review.verdict,review.resolved,review.asked,review.superseded,review.ended,card.start`, paging back until nothing is left.
-3. Count a reviewed branch as a review card with at least one `review.verdict` row. Count it as failing round 1 when its first verdict row has `passed` false.
-4. Count findings from `findings fac-N`, one per raised finding, and match each to its `review.resolved` row: fixed when neither `declined` nor `dropped`, declined when `declined`.
+1. Enumerate cards `fac-1` to `fac-812` with `card.show fac-N`. Keep each card that has a review card named `branch-factory-fac-N`: 496 of them. Thirteen older cards (`fac-92` to `fac-115`) used `review-fac-N` cards, which stored no findings and are left out.
+2. For each of the 496, read its journal with `history.journal branch-factory-fac-N 200 --kinds review.verdict,review.resolved,review.asked,review.superseded,review.ended,card.start`, paging back until nothing is left.
+3. Count a reviewed branch as a review card with at least one `review.verdict` row. That removes two of the 496 (fac-794, still open, and fac-805, closed before any verdict) and leaves 494. Count it as failing round 1 when its first verdict row has `passed` false.
+4. For those 494, count findings from `findings fac-N`, one per raised finding, and match each to its `review.resolved` row: fixed when neither `declined` nor `dropped`, declined when `declined`.
 5. For the tracked subset, read `history.journal fac-N 200 --kinds cost` and take the model of the first cost row whose seat is `fac-N/foreman`. Map it to a family by the model name: Claude, GPT (Codex), Gemini.
 6. For the weekly table, group the first verdict's time by ISO week in UTC.
-
-Figures are as of 2026-11-29. Cards that finished after that date are not in them.

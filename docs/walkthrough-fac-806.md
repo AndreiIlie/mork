@@ -6,7 +6,7 @@ All times are UTC on 2026-11-28. Quotes are from the card's rooms and review fin
 
 ## The card
 
-fac-806 is titled "Contextual auto-routing core: hardness input, live quota escrow, safe exploration, and clean outcomes". It changes how Mork picks a model and effort for each seat: choose the cheapest pair likely to finish cleanly, price the subscription quota each choice would burn, and learn from review and test outcomes. The earlier router treated every card as equally hard, priced a pool at its floor whenever it had spare weekly quota, cut a pool off abruptly at 60% of its five-hour window, and ignored seats already running when pricing a new launch.
+fac-806 is the first stage of contextual auto-routing: a router core with a hardness input, live quota reservations, safe exploration of untried models and clean outcome records. It changes how Mork picks a model and effort for each seat: choose the cheapest pair likely to finish cleanly, price the subscription quota each choice would burn, and learn from review and test outcomes. The earlier router treated every card as equally hard, priced a pool at its floor whenever it had spare weekly quota, cut a pool off abruptly at 60% of its five-hour window, and ignored seats already running when pricing a new launch.
 
 It landed as 6 commits, 54 files, +1,902 and -262 lines, with four new modules in `crates/core`.
 
@@ -73,7 +73,7 @@ The findings, 10 in all:
 | 9 | `docs/journal.md:16` | The journal doc described fields the code did not write. |
 | 10 | `docs/journal.md:20` | The `card.base` row documented wrongly. |
 
-Findings 2 and 3 are the ones green tests could not show. The reviewer changed one line of the code in a scratch copy and the whole `mork-core` suite still passed. Each of those became a script the foreman ran against its fix.
+Findings 1, 2 and 3 each came with an executable proof script. Findings 2 and 3 are the ones green tests could not show: the reviewer changed one line of the code in a scratch copy and the whole `mork-core` suite still passed. Finding 1 was a real shape from the journal that the code mishandled. The foreman ran all three scripts against its fix.
 
 Findings 1, 9 and 10 began as non-blocking notes. The review foreman reread the notes against the plan's exact words and sent one back: "Two points I'd weigh as blocking where your report did not; one reply on each, then a revised topic verdict." The reviewer then counted on the project's journal: 3 of 11 recent verified planner runs would have lost their planner row. It rewrote its verdict with all three as blocking.
 
