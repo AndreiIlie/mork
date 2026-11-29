@@ -125,7 +125,7 @@ impl Rig {
     pub fn command_at(&self, bin: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Command {
         let mut c = Command::new(bin);
         c.args(args).envs(self.t.env()).envs(self.env.iter().map(|(a, b)| (a, b)));
-        c.env_remove("MORK_AGENT_SOCK");
+        c.env_remove("MORK_AGENT_SOCK").env_remove("MORK_JOB").env_remove("MORK_AGENT");
         c
     }
 

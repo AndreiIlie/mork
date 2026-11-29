@@ -9,13 +9,13 @@ use crate::config::{ConfigError, key_line, table_line};
 pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> {
     check_skills(text, config)?;
     check_claude_accounts(text, config)?;
-    check_domains(text, "mork", &config.mork.domains)?;
+    check_domains(text, &["mork"], &config.mork.domains)?;
     for (name, project) in &config.projects {
-        let table = format!("projects.{name}");
+        let table = ["projects", name.as_str()];
         check_domains(text, &table, &project.domains)?;
         if let Some(range) = project.host_ports.iter().find(|r| r.from < 1024) {
             return Err(ConfigError::Value {
-                line: key_line(text, Some(&table), "host_ports"),
+                line: key_line(text, &table, "host_ports"),
                 message: format!("project `{name}` host_ports includes port {}, below the minimum of 1024", range.from),
             });
         }
@@ -40,7 +40,7 @@ fn check_skills(text: &str, config: &Config) -> Result<(), ConfigError> {
     let ok = skills.starts_with('/') && skills.split('/').all(|c| c != "." && c != "..");
     if !ok {
         return Err(ConfigError::Value {
-            line: key_line(text, Some("mork"), "skills"),
+            line: key_line(text, &["mork"], "skills"),
             message: "`skills` must be an absolute path with no `.` or `..` component".into(),
         });
     }
@@ -56,25 +56,25 @@ fn check_claude_accounts(text: &str, config: &Config) -> Result<(), ConfigError>
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
         if !valid_name {
             return Err(ConfigError::Value {
-                line: key_line(text, Some("claude_accounts"), name),
+                line: key_line(text, &["claude_accounts"], name),
                 message: format!("invalid Claude account name `{name}`: use `[A-Za-z0-9._-]`, not `.` or `..`"),
             });
         }
         if header.trim().is_empty() {
             return Err(ConfigError::Value {
-                line: key_line(text, Some("claude_accounts"), name),
+                line: key_line(text, &["claude_accounts"], name),
                 message: format!("Claude account `{name}` must have a non-empty header"),
             });
         }
         if matches!(header.as_str(), "codex" | "agy gemini" | "agy 3p") {
             return Err(ConfigError::Value {
-                line: key_line(text, Some("claude_accounts"), name),
+                line: key_line(text, &["claude_accounts"], name),
                 message: format!("Claude account `{name}` uses the built-in pool header `{header}`"),
             });
         }
         if let Some(other) = headers.insert(header, name) {
             return Err(ConfigError::Value {
-                line: key_line(text, Some("claude_accounts"), name),
+                line: key_line(text, &["claude_accounts"], name),
                 message: format!("Claude accounts `{other}` and `{name}` share the pool header `{header}`"),
             });
         }
@@ -169,32 +169,32 @@ fn check_projects(text: &str, config: &mut Config) -> Result<(), ConfigError> {
         check_passes(text, name.as_str(), p, has_pairs)?;
         let approval = p.forge.merges_on_approval();
         if let mork_types::config::ForgeConfig::Github { token, approver, .. } = &mut p.forge {
-            let table = format!("projects.{name}.forge");
+            let table = ["projects", name.as_str(), "forge"];
             if !std::path::Path::new(token).is_absolute() {
                 return Err(ConfigError::Value {
-                    line: key_line(text, Some(&table), "token"),
+                    line: key_line(text, &table, "token"),
                     message: format!("project {name} forge.token must be an absolute path"),
                 });
             }
             *approver = approver.as_deref().map(|s| s.trim().to_owned());
             if approval && approver.as_deref().is_none_or(str::is_empty) {
                 return Err(ConfigError::Value {
-                    line: key_line(text, Some(&table), "merge"),
+                    line: key_line(text, &table, "merge"),
                     message: format!("project {name} forge.approver is required for approval merges"),
                 });
             }
         }
         if p.forge.review_tag().is_some_and(|tag| tag.trim().is_empty()) {
             return Err(ConfigError::Value {
-                line: key_line(text, Some(&format!("projects.{name}.forge")), "review_tag"),
+                line: key_line(text, &["projects", name.as_str(), "forge"], "review_tag"),
                 message: format!("project `{name}` `review_tag` must not be empty"),
             });
         }
         if let Some(t) = &p.tickets {
-            let table = format!("projects.{name}.tickets");
+            let table = ["projects", name.as_str(), "tickets"];
             if !std::path::Path::new(t.token()).is_absolute() {
                 return Err(ConfigError::Value {
-                    line: key_line(text, Some(&table), "token"),
+                    line: key_line(text, &table, "token"),
                     message: format!("project {name} tickets.token must be an absolute path"),
                 });
             }
@@ -204,7 +204,7 @@ fn check_projects(text: &str, config: &mut Config) -> Result<(), ConfigError> {
                 && !has_ws_or_ctrl(t.api());
             if !api_ok {
                 return Err(ConfigError::Value {
-                    line: key_line(text, Some(&table), "api"),
+                    line: key_line(text, &table, "api"),
                     message: format!(
                         "project `{name}` `tickets.api` must be an `https://` URL with no trailing `/` or whitespace"
                     ),
@@ -212,7 +212,7 @@ fn check_projects(text: &str, config: &mut Config) -> Result<(), ConfigError> {
             }
             if !web_url(t.page()) {
                 return Err(ConfigError::Value {
-                    line: key_line(text, Some(&table), "page"),
+                    line: key_line(text, &table, "page"),
                     message: format!(
                         "project `{name}` `tickets.page` must be an `http://` or `https://` URL with no whitespace"
                     ),
@@ -226,16 +226,16 @@ fn check_projects(text: &str, config: &mut Config) -> Result<(), ConfigError> {
 fn check_tunnels(text: &str, config: &Config) -> Result<(), ConfigError> {
     let mut ports: BTreeMap<u16, &str> = BTreeMap::new();
     for (name, t) in &config.tunnels {
-        let table = format!("tunnels.{name}");
+        let table = ["tunnels", name.as_str()];
         if name.is_empty() || has_ws_or_ctrl(name) {
             return Err(ConfigError::Value {
-                line: table_line(text, &table),
+                line: table_line(text, &format!("tunnels.{name}")),
                 message: format!("tunnel name `{name}` must not be empty or hold whitespace"),
             });
         }
         if t.alias.is_empty() || t.alias.starts_with('-') || has_ws_or_ctrl(&t.alias) {
             return Err(ConfigError::Value {
-                line: key_line(text, Some(&table), "alias"),
+                line: key_line(text, &table, "alias"),
                 message: format!(
                     "tunnel `{name}` `alias` must be non-empty, not start with `-`, and hold no whitespace"
                 ),
@@ -243,25 +243,25 @@ fn check_tunnels(text: &str, config: &Config) -> Result<(), ConfigError> {
         }
         if t.port == 0 {
             return Err(ConfigError::Value {
-                line: key_line(text, Some(&table), "port"),
+                line: key_line(text, &table, "port"),
                 message: format!("tunnel `{name}` `port` must be non-zero"),
             });
         }
         if let Some(other) = ports.insert(t.port, name.as_str()) {
             return Err(ConfigError::Value {
-                line: key_line(text, Some(&table), "port"),
+                line: key_line(text, &table, "port"),
                 message: format!("tunnel `{name}` shares local port {} with `{other}`", t.port),
             });
         }
         if t.remote_port == 0 {
             return Err(ConfigError::Value {
-                line: key_line(text, Some(&table), "remote_port"),
+                line: key_line(text, &table, "remote_port"),
                 message: format!("tunnel `{name}` `remote_port` must be non-zero"),
             });
         }
         if !web_url(&t.url) {
             return Err(ConfigError::Value {
-                line: key_line(text, Some(&table), "url"),
+                line: key_line(text, &table, "url"),
                 message: format!("tunnel `{name}` `url` must be an `http://` or `https://` URL with no whitespace"),
             });
         }
@@ -279,7 +279,7 @@ pub(crate) fn caches(text: &str, config: &mut mork_types::config::MorkConfig) ->
                 Path::new(name).ancestors().skip(1).any(|p| config.cache_files.iter().any(|f| Path::new(f) == p));
             if invalid || under_file || (key == "cache_files" && folders.contains(name)) {
                 return Err(ConfigError::Value {
-                    line: key_line(text, Some("mork"), key),
+                    line: key_line(text, &["mork"], key),
                     message: format!("invalid or conflicting {key} entry: {name:?}"),
                 });
             }
@@ -295,12 +295,12 @@ pub(crate) fn caches(text: &str, config: &mut mork_types::config::MorkConfig) ->
     Ok(())
 }
 
-fn check_domains(text: &str, table: &str, entries: &[String]) -> Result<(), ConfigError> {
+fn check_domains(text: &str, table: &[&str], entries: &[String]) -> Result<(), ConfigError> {
     for entry in entries {
         if destination(entry, Some(443)).is_none() {
             return Err(ConfigError::Value {
-                line: key_line(text, Some(table), "domains"),
-                message: format!("invalid domains entry {entry:?} in {table}: expected host or host:port"),
+                line: key_line(text, table, "domains"),
+                message: format!("invalid domains entry {entry:?} in {}: expected host or host:port", table.join(".")),
             });
         }
     }

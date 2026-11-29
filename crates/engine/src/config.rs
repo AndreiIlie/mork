@@ -128,7 +128,7 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
         if o.advisor.is_some() && no_claude {
             let cli = config.seat(name).map_or("codex", |s| s.cli.as_str());
             return Err(ConfigError::Value {
-                line: key_line(text, Some(&format!("seats.{name}")), "advisor"),
+                line: key_line(text, &["seats", name], "advisor"),
                 message: format!("`advisor` is for Claude seats: `{name}` runs {cli}"),
             });
         }
@@ -150,13 +150,13 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
 fn context_settings(text: &str, settings: &mork_types::config::MorkConfig) -> Result<(), ConfigError> {
     if settings.context_cap != 0 && !(CONTEXT_CAP_MIN..=CONTEXT_CAP_MAX).contains(&settings.context_cap) {
         return Err(ConfigError::Value {
-            line: key_line(text, Some("mork"), "context_cap"),
+            line: key_line(text, &["mork"], "context_cap"),
             message: format!("`context_cap` must be 0 or between {CONTEXT_CAP_MIN} and {CONTEXT_CAP_MAX}"),
         });
     }
     if settings.fresh_context_percent > 100 {
         return Err(ConfigError::Value {
-            line: key_line(text, Some("mork"), "fresh_context_percent"),
+            line: key_line(text, &["mork"], "fresh_context_percent"),
             message: "`fresh_context_percent` must be a whole percentage from 0 to 100".into(),
         });
     }
@@ -175,7 +175,7 @@ fn walled_seats(text: &str, config: &Config) -> Result<(), ConfigError> {
         } else {
             continue;
         };
-        return Err(ConfigError::Value { line: key_line(text, Some(&format!("seats.{name}")), "wall"), message });
+        return Err(ConfigError::Value { line: key_line(text, &["seats", name], "wall"), message });
     }
     Ok(())
 }
@@ -191,7 +191,7 @@ fn slice(text: &str, s: &mork_types::config::SliceConfig) -> Result<(), ConfigEr
     for (key, w) in [("cpu_weight", s.cpu_weight), ("io_weight", s.io_weight)] {
         if !(1..=10_000).contains(&w) {
             let message = format!("`{key}` must be a whole number from 1 to 10000");
-            return Err(ConfigError::Value { line: key_line(text, Some("slice"), key), message });
+            return Err(ConfigError::Value { line: key_line(text, &["slice"], key), message });
         }
     }
     let m = s.memory_high.as_str();
@@ -204,7 +204,7 @@ fn slice(text: &str, s: &mork_types::config::SliceConfig) -> Result<(), ConfigEr
     };
     if !ok {
         let message = "`memory_high` must be a share of the RAM (`75%`) or a size (`24G`)".into();
-        return Err(ConfigError::Value { line: key_line(text, Some("slice"), "memory_high"), message });
+        return Err(ConfigError::Value { line: key_line(text, &["slice"], "memory_high"), message });
     }
     Ok(())
 }
@@ -243,21 +243,21 @@ fn tables_are_tables(text: &str, table: &toml::Table) -> Result<(), ConfigError>
         "tunnels",
     ]) {
         if let Some(v) = table.get(name).filter(|v| !v.is_table()) {
-            let line = key_line(text, None, name);
+            let line = key_line(text, &[], name);
             return Err(ConfigError::NotATable { line, name: name.to_owned(), found: v.type_str() });
         }
     }
     for outer in ["projects", "seats", "tunnels"] {
         for (name, v) in table.get(outer).and_then(|v| v.as_table()).into_iter().flatten() {
             if !v.is_table() {
-                let line = key_line(text, Some(outer), name);
+                let line = key_line(text, &[outer], name);
                 return Err(ConfigError::NotATable { line, name: format!("{outer}.{name}"), found: v.type_str() });
             }
         }
     }
     for (name, p) in table.get("projects").and_then(|v| v.as_table()).into_iter().flatten() {
         if let Some(v) = p.as_table().and_then(|t| t.get("tickets")).filter(|v| !v.is_table()) {
-            let line = key_line(text, Some(&format!("projects.{name}")), "tickets");
+            let line = key_line(text, &["projects", name], "tickets");
             return Err(ConfigError::NotATable { line, name: format!("projects.{name}.tickets"), found: v.type_str() });
         }
     }
@@ -280,23 +280,14 @@ pub(crate) fn table_line(text: &str, table: &str) -> usize {
     1
 }
 
-pub(crate) fn key_line(text: &str, table: Option<&str>, key: &str) -> usize {
-    let mut current: Option<String> = None;
-    for (i, l) in text.lines().enumerate() {
-        let t = l.trim();
-        if let Some(h) = t.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-            current = Some(clean_header(h.trim_matches(['[', ']']).trim()));
-            continue;
-        }
-        let Some((k, _)) = t.split_once('=') else { continue };
-        let k = clean_header(k.trim());
-        let here = current.as_deref() == table && k == key;
-        let dotted = current.is_none() && table.is_some_and(|tb| k == format!("{tb}.{key}"));
-        if here || dotted {
-            return i + 1;
-        }
+pub(crate) fn key_line(text: &str, path: &[&str], key: &str) -> usize {
+    let Ok(root) = toml::de::DeTable::parse(text) else { return 1 };
+    let mut table = root.get_ref();
+    for part in path {
+        let Some(next) = table.get(*part).and_then(|v| v.get_ref().as_table()) else { return 1 };
+        table = next;
     }
-    1
+    table.get_key_value(key).map_or(1, |(key, _)| line_of(text, key.span().start))
 }
 
 fn line_at(text: &str, key: &str) -> usize {
@@ -309,10 +300,17 @@ fn located(text: &str, e: &toml::de::Error) -> ConfigError {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConfigError, parse};
+    use super::{ConfigError, key_line, parse};
 
     const WAKE_PROJECT: &str = "[mork]\nproject = \"example.com\"\n[git]\nauthor = \"A <a@b>\"\n\
                                [projects.\"example.com\"]\nrepo = \"/repo\"\nboard = { kind = \"markdown\", path = \"/board\" }\ntest = \"true\"\n";
+
+    #[test]
+    fn diagnostic_keys_follow_toml_paths() {
+        let text = "projects.example.com.port = 1\n[projects.\"example.com\"] # project\n\"port\" = 2";
+        assert_eq!(key_line(text, &["projects", "example.com"], "port"), 3);
+        assert_eq!(key_line(text, &["projects", "example", "com"], "port"), 1);
+    }
 
     #[test]
     fn routing_validates_the_effective_role_list() -> Result<(), ConfigError> {
