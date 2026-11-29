@@ -162,7 +162,6 @@ fn route(
     let req = Request {
         agent: a.key.as_str(),
         run: card.run,
-        phase: at.phase,
         mode,
         role: role(name, at.phase),
         leaf,

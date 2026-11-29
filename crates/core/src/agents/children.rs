@@ -242,7 +242,7 @@ fn select_for_spawn(
         let axes = Some(axes.unwrap_or(&card.axes));
         let offer =
             crate::lifecycle::trigger::offer(state, &card.project, agent.key.as_str(), "researcher", at, axes, ctx)
-                .ok_or("no quota pool is open for a researcher now")?;
+                .ok_or("no pair is eligible for a researcher now: none is open and meets the benchmark and tool reliability floors")?;
         agent.choice = Some(offer.pair.offer.choice(at.phase, offer.row["why"].as_str().unwrap_or_default()));
         p.journal("route", Some(card.id.as_str()), offer.row);
         return Ok(None);

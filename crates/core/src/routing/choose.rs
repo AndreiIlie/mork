@@ -1,4 +1,4 @@
-use mork_types::config::{Cli, PickModel, RoutingMode, Seat, SeatPhase, Standing, bench};
+use mork_types::config::{Cli, PickModel, RoutingMode, Seat, Standing, bench};
 use mork_types::review::DiffSize;
 use mork_types::routing::{Arm, Axes, Estimate, Metric, NEUTRAL_HARDNESS, Statistics, SuiteCounts};
 use mork_types::usage::Limit;
@@ -6,14 +6,13 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-use super::{fit, metric, posterior::Population, sample::Draw};
+use super::{fit, metric, posterior::Population};
 use crate::agents::pools::{self, Offer, Reservations, Stances};
 use crate::{decide::Ctx, state::State};
 
 pub struct Request<'a> {
     pub agent: &'a str,
     pub run: u32,
-    pub phase: SeatPhase,
     pub mode: RoutingMode,
     pub role: &'a str,
     pub leaf: Option<&'a str>,
@@ -22,24 +21,44 @@ pub struct Request<'a> {
     pub size: Option<DiffSize>,
 }
 
+/// The signed parts of a candidate's score, which they sum to.
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct Terms {
+    pub quality: f64,
+    pub exploration: f64,
+    pub rework: f64,
+    pub spend: f64,
+}
+
+impl Terms {
+    fn parts(self) -> [(&'static str, f64); 4] {
+        [
+            ("quality", self.quality),
+            ("exploration", self.exploration),
+            ("rework", self.rework),
+            ("direct spend", self.spend),
+        ]
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub struct Candidate {
     #[serde(flatten)]
     pub offer: Offer,
     pub mean: f64,
-    pub draw: f64,
+    pub adjusted: f64,
+    pub sd: f64,
     pub cost: f64,
     pub relative_cost: f64,
-    pub synergy: f64,
+    #[serde(flatten)]
+    pub terms: Terms,
     pub score: f64,
-    pub clean: f64,
     pub suite: f64,
     pub upper: Option<f64>,
     pub neutral: Option<f64>,
+    pub reliability: Option<f64>,
     pub eligible: bool,
     pub own: f64,
-    quality_part: f64,
-    price_part: f64,
 }
 
 impl Candidate {
@@ -119,24 +138,21 @@ impl<'a> Inputs<'a> {
         let pop = Population { stats, role: req.role, mean_index: mean_index(&offers) };
         let usual = usual(stats, req.role);
         let rework = self.round_price(stats);
-        let seed = format!("{}:{}:{:?}", req.agent, req.run, req.phase);
-        let mut candidates =
-            offers.into_iter().map(|o| candidate(o, req, &pop, &seed, usual, rework)).collect::<Vec<_>>();
-        let eligible = |c: &Candidate| c.offer.quote.open && (!need_spare || c.offer.quote.spare > 0);
+        let mut candidates = offers.into_iter().map(|o| candidate(o, req, &pop, usual, rework)).collect::<Vec<_>>();
+        let floor = index_floor(req);
+        let eligible =
+            |c: &Candidate| c.offer.quote.open && (!need_spare || c.offer.quote.spare > 0) && supports(c, floor);
         let best = candidates.iter().filter(|c| eligible(c)).filter_map(|c| c.neutral).reduce(f64::max);
         let margin = fit::margin(stats.fits.get(req.role), req.hardness);
         for c in &mut candidates {
             c.eligible = eligible(c) && c.upper.zip(best).is_none_or(|(u, b)| u >= b - margin);
         }
-        if req.mode == RoutingMode::Auto
-            && let Some(family) = req.partner.and_then(model_family)
-        {
-            prefer_other_family(&mut candidates, family);
-        }
+        let family = req.partner.and_then(model_family).filter(|_| req.mode == RoutingMode::Auto);
+        let narrowed = family.is_some_and(|family| prefer_other_family(&mut candidates, family));
         let mut ranked = candidates.iter().enumerate().filter(|(_, c)| c.eligible).collect::<Vec<_>>();
         ranked.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
         let winner = ranked.first().map(|(i, _)| *i);
-        let why = explanation(req, &ranked);
+        let why = explanation(req, &ranked, narrowed);
         Recommendation { candidates, winner, why, rework, usual }
     }
 }
@@ -146,28 +162,62 @@ fn model_family(model: &str) -> Option<&str> {
     matches!(prefix, "gpt" | "claude" | "gemini").then_some(prefix)
 }
 
-fn prefer_other_family(candidates: &mut [Candidate], partner_family: &str) {
+// True when it set aside eligible candidates of the partner's family.
+fn prefer_other_family(candidates: &mut [Candidate], partner_family: &str) -> bool {
     let other = |c: &Candidate| model_family(&c.offer.model).is_some_and(|family| family != partner_family);
-    if candidates.iter().any(|c| c.eligible && other(c)) {
-        for candidate in candidates {
-            candidate.eligible &= other(candidate);
-        }
+    if !candidates.iter().any(|c| c.eligible && other(c)) {
+        return false;
     }
+    let before = candidates.iter().filter(|c| c.eligible).count();
+    for candidate in candidates.iter_mut() {
+        candidate.eligible &= other(candidate);
+    }
+    before > candidates.iter().filter(|c| c.eligible).count()
 }
 
-fn explanation(req: &Request<'_>, ranked: &[(usize, &Candidate)]) -> String {
+// A supporting seat's pair qualifies on its benchmark index and measured tool reliability.
+fn supports(c: &Candidate, floor: f64) -> bool {
+    c.reliability.is_none_or(|r| r >= bench::TOOL_RELIABILITY && c.offer.index >= floor)
+}
+
+fn index_floor(req: &Request<'_>) -> f64 {
+    let above = if req.role == "researcher" { (req.hardness - NEUTRAL_HARDNESS).max(0.0) } else { 0.0 };
+    bench::SUPPORT_INDEX + bench::RESEARCH_INDEX_RISE * above
+}
+
+fn explanation(req: &Request<'_>, ranked: &[(usize, &Candidate)], narrowed: bool) -> String {
     let prefix = format!("{} at hardness {:.2}", req.agent, req.hardness);
+    let family = match req.partner.filter(|_| narrowed) {
+        Some(partner) => format!(", outside {partner}'s model family"),
+        None => String::new(),
+    };
     let Some((_, winner)) = ranked.first() else { return format!("{prefix}: no eligible choice") };
     let Some((_, next)) = ranked.get(1) else {
-        return format!("{prefix}: {} is the only eligible choice", winner.label());
+        return format!("{prefix}: {} is the only eligible choice{family}", winner.label());
     };
-    let parts = [
-        ("clean chance", winner.quality_part - next.quality_part),
-        ("price", next.price_part - winner.price_part),
-        ("synergy", winner.synergy - next.synergy),
-    ];
-    let reason = parts.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("score", |v| v.0);
-    format!("{prefix}: {} over {} on {reason}", winner.label(), next.label())
+    let role = metric(req.role);
+    // The deltas are winner minus runner-up and sum to the score gap; a part the role never scores is left out.
+    let scored = |i: usize| match role {
+        Metric::Quality => true,
+        Metric::Catch => i != 2,
+        _ => i == 3,
+    };
+    let deltas = winner
+        .terms
+        .parts()
+        .into_iter()
+        .zip(next.terms.parts())
+        .enumerate()
+        .filter(|(i, _)| scored(*i))
+        .map(|(_, ((name, w), (_, n)))| format!("{name} {:+}", w - n))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let floors = if role == Metric::Reliability {
+        ", among pairs meeting the benchmark and tool reliability floors"
+    } else {
+        ""
+    };
+    format!("{prefix}: {} over {}: {deltas}{floors}{family}", winner.label(), next.label())
 }
 
 pub(super) fn mean_index(offers: &[Offer]) -> f64 {
@@ -195,59 +245,64 @@ fn stake(hardness: f64, size: Option<DiffSize>) -> f64 {
     2.0 * fit::sigmoid(4.0 * (hardness - NEUTRAL_HARDNESS) + size)
 }
 
-fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, seed: &str, usual: f64, rework: f64) -> Candidate {
+// Reviewers on these lenses explore at neutral hardness too: a miss there costs least.
+const SECONDARY: [&str; 2] = ["design", "performance"];
+
+fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, usual: f64, rework: f64) -> Candidate {
     let arm = Arm { cli: offer.cli, model: offer.model.clone(), effort: offer.effort };
-    let metric = metric(req.role);
-    let suite = if req.role == "foreman.work" { suite(pop.stats, &arm, |counts| counts.given_clean) } else { 1.0 };
-    let (mean, draw, bounds, quality_part, cost_weight) = if metric == Metric::Quality {
-        let p = fit::predict(pop.stats.fits.get(req.role), &arm, offer.index, req, suite, seed);
-        (
-            p.mean,
-            p.draw,
-            Some((p.upper, p.neutral)),
-            (1.0 + 2.0 * rework / usual) * p.draw.max(f64::MIN_POSITIVE).ln(),
-            2.0,
-        )
-    } else {
-        let outcome = pop.levels(metric, &arm, req.leaf)[1];
-        let mut rng = Draw::new(&format!("{seed}:{}", fit::arm_key(&arm)));
-        let mut draw = rng.beta(outcome.mean, outcome.weight);
-        let mut mean = outcome.mean;
-        if metric == Metric::Catch {
-            let p = pop.levels(Metric::Precision, &arm, req.leaf)[1];
-            draw *= rng.beta(p.mean, p.weight);
-            mean *= p.mean;
-        } else {
-            draw *= offer.index / 100.0;
-            mean *= offer.index / 100.0;
-        }
-        let stake = match req.role {
-            "reviewer" => stake(req.hardness, req.size),
-            "researcher" => stake(req.hardness, None),
-            _ => 1.0,
-        };
-        (mean, draw, None, stake * draw, 1.0)
-    };
     let cost = pop.levels(Metric::Cost, &arm, req.leaf)[1].mean;
-    let relative_cost = cost * offer.scale / usual;
-    let synergy = pop.synergy(&arm.model, req.partner);
     let own = offer.quote.price * cost * offer.scale;
-    let price_part = cost_weight * own / usual;
-    Candidate {
-        offer,
-        mean,
-        draw,
+    let mut c = Candidate {
+        mean: 1.0,
+        adjusted: 1.0,
+        sd: 0.0,
         cost,
-        relative_cost,
-        synergy,
-        score: quality_part + synergy - price_part,
-        clean: draw,
-        suite,
-        upper: bounds.map(|b| b.0),
-        neutral: bounds.map(|b| b.1),
+        relative_cost: cost * offer.scale / usual,
+        terms: Terms { spend: -own / usual, ..Terms::default() },
+        score: 0.0,
+        suite: 1.0,
+        upper: None,
+        neutral: None,
+        reliability: None,
         eligible: false,
         own,
-        quality_part,
-        price_part,
+        offer,
+    };
+    match metric(req.role) {
+        Metric::Quality => fitted(&mut c, &arm, req, pop, rework / usual),
+        Metric::Catch => reviewed(&mut c, &arm, req, pop),
+        _ => {
+            let reliability = pop.levels(Metric::Reliability, &arm, req.leaf)[1].mean;
+            (c.mean, c.adjusted, c.reliability) = (reliability, reliability, Some(reliability));
+        }
     }
+    c.score = c.terms.parts().iter().map(|part| part.1).sum();
+    c
+}
+
+fn fitted(c: &mut Candidate, arm: &Arm, req: &Request<'_>, pop: &Population<'_>, round: f64) {
+    if req.role == "foreman.work" {
+        c.suite = suite(pop.stats, arm, |counts| counts.given_clean);
+    }
+    let p = fit::predict(pop.stats.fits.get(req.role), arm, c.offer.index, req.leaf, req.hardness, c.suite);
+    let ln = |p: f64| p.max(f64::MIN_POSITIVE).ln();
+    (c.mean, c.adjusted, c.sd) = (p.mean, p.adjusted, p.sd);
+    (c.upper, c.neutral) = (Some(p.upper), Some(p.neutral));
+    c.terms.quality = ln(p.mean);
+    c.terms.exploration = ln(p.adjusted) - ln(p.mean);
+    c.terms.rework = 2.0 * round * ln(p.adjusted);
+    c.terms.spend *= 2.0;
+}
+
+fn reviewed(c: &mut Candidate, arm: &Arm, req: &Request<'_>, pop: &Population<'_>) {
+    let catch = pop.levels(Metric::Catch, arm, req.leaf)[1];
+    let precision = pop.levels(Metric::Precision, arm, req.leaf)[1];
+    let second = |p: super::posterior::Posterior| p.variance() + p.mean * p.mean;
+    c.mean = catch.mean * precision.mean;
+    c.sd = (second(catch) * second(precision) - c.mean * c.mean).max(0.0).sqrt();
+    let wider = if req.leaf.is_some_and(|lens| SECONDARY.contains(&lens)) { 0.5 } else { 0.0 };
+    c.adjusted = (c.mean + (1.0 + wider - 2.0 * req.hardness) * c.sd).clamp(0.0, 1.0);
+    let stake = stake(req.hardness, req.size);
+    c.terms.quality = stake * c.mean;
+    c.terms.exploration = stake * (c.adjusted - c.mean);
 }

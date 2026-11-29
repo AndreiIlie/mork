@@ -63,18 +63,18 @@ pub(super) fn turns(obs: &mut Observer, run: &Run<'_>, project: &str) {
     }
 }
 
-fn record_turn(obs: &mut Observer, seat: &mut SeatRun<'_>, role: &str, ctx: (&str, f64), e: &Event) {
+fn record_turn(obs: &mut Observer, seat: &mut SeatRun<'_>, role: &str, ctx: (&str, Option<f64>), e: &Event) {
     let Some(a) = arm(e) else { return };
     if let Some(route) = seat.route.take() {
         finish_route(obs, route, Some(&a));
     }
     if let Some(old) = seat.last.as_ref().filter(|last| **last != a && e.text("by") == Some("operator")) {
-        let leaf = if role == "reviewer" { seat.topic.map(lens) } else { Some(ctx.0) };
         let weight = OVERRIDE * decay(obs.now, e.time);
-        if metric(role) == Metric::Quality {
-            obs.learn(role, old, ctx, &[], 0.0, weight);
-        } else {
-            obs.add(role, metric(role), old, leaf, 0.0, weight);
+        // A supporting seat's reliability is its measured tool calls alone: a re-pick says nothing of them.
+        match metric(role) {
+            Metric::Quality => obs.learn(role, old, ctx, &[], 0.0, weight),
+            Metric::Catch => obs.add(role, Metric::Catch, old, seat.topic.map(lens), 0.0, weight),
+            _ => {}
         }
     }
     seat.last = Some(a.clone());

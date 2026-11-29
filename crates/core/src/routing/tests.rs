@@ -1,7 +1,7 @@
-use super::{observe, posterior::Population, sample::Draw};
+use super::{fit, observe, posterior::Population};
 use crate::views::quality::{Event, History};
 use mork_types::config::{Cli, Effort, OPUS, SOL};
-use mork_types::routing::{Arm, Estimate, Levels, Metric, Statistics};
+use mork_types::routing::{Arm, Estimate, Fit, Levels, Metric, Statistics, Term};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -10,18 +10,44 @@ fn arm(model: &str) -> Arm {
 }
 
 #[test]
-fn beta_draws_repeat_and_preserve_the_mean() {
-    let mut a = Draw::new("seat-1");
-    let mut b = Draw::new("seat-1");
-    let mut total = 0.0;
-    for _ in 0..10000 {
-        let draw = a.beta(0.09, 7.0);
-        assert_eq!(draw, b.beta(0.09, 7.0));
-        total += draw;
-    }
-    assert!((total / 10000.0 - 0.09).abs() < 0.006);
+fn decay_halves_in_thirty_days_and_full_spare_prices_at_the_floor() {
     assert_eq!(observe::decay(30 * 86_400_000, 0), 0.5);
     assert_eq!(crate::agents::pools::weekly_price(100), 0.02);
+}
+
+#[test]
+fn an_inverted_effort_ladder_pools_by_precision_within_its_own_cli_track() {
+    let opus = |cli, effort| Arm { cli, model: OPUS.into(), effort };
+    let mut fit = Fit::default();
+    // High is fitted far above xhigh on Claude; medium, low and max are untried and keep their priors.
+    for (effort, mean, sd) in [(Effort::High, 0.6, 0.2), (Effort::Xhigh, -0.5, 0.1)] {
+        fit.terms.insert(format!("arm:{}", fit::arm_key(&opus(Cli::Claude, effort))), Term { mean, sd, rows: 9.0 });
+    }
+    let z = |cli, effort| {
+        let arm = opus(cli, effort);
+        let index = mork_types::config::bench::benchmark(OPUS, effort).unwrap().0;
+        fit::predict(Some(&fit), &arm, index, None, 0.5, 1.0).neutral
+    };
+    let raw = |effort, mean| fit::offset(mork_types::config::bench::benchmark(OPUS, effort).unwrap().0) + mean;
+    let (high, xhigh) = (raw(Effort::High, 0.6), raw(Effort::Xhigh, -0.5));
+    let (wh, wx) = (0.2f64.powi(-2), 0.1f64.powi(-2));
+    let pooled = (high * wh + xhigh * wx) / (wh + wx);
+    assert!(high > xhigh && pooled < raw(Effort::Max, 0.0));
+    for effort in [Effort::High, Effort::Xhigh] {
+        assert!((z(Cli::Claude, effort) - pooled).abs() < 1e-12, "{effort:?}");
+    }
+    // Efforts already in order keep their own estimate, the untried ones their benchmark prior.
+    for effort in [Effort::Low, Effort::Medium, Effort::Max] {
+        assert!((z(Cli::Claude, effort) - raw(effort, 0.0)).abs() < 1e-12, "{effort:?}");
+    }
+    let ladder = Effort::ALL.map(|effort| z(Cli::Claude, effort));
+    assert!(ladder.windows(2).all(|w| w[0] <= w[1]));
+    // The same model on another CLI is a track of its own, untouched by Claude's evidence.
+    let agy = Effort::ALL.into_iter().filter(|e| Cli::Agy.takes(OPUS, *e)).collect::<Vec<_>>();
+    assert!(agy.contains(&Effort::High));
+    for effort in agy {
+        assert!((z(Cli::Agy, effort) - raw(effort, 0.0)).abs() < 1e-12, "{effort:?}");
+    }
 }
 
 #[test]
@@ -56,45 +82,6 @@ fn history(mode: &str, rows: Vec<(i64, &str, Value)>) -> History {
     }
 }
 
-#[test]
-fn sparse_partners_and_shared_difficulty_have_zero_synergy() {
-    let mut counts = BTreeMap::new();
-    for (model, partner, wins, weight) in [
-        ("astra", "fable", 1.0, 19.0),
-        ("neon", "fable", 8.0, 20.0),
-        ("sol", "fable", 3.0, 15.0),
-        ("sol", "opus", 12.0, 24.0),
-    ] {
-        counts.insert((model.to_owned(), partner.to_owned()), Estimate { sum: wins, weight });
-    }
-    assert!(super::posterior::fit_partners(counts.clone()).all(|(_, e)| e.synergy == 0.0));
-
-    // Opus lifts both Sol and Neon by 0.3, with different amounts of evidence.
-    counts.insert(("neon".into(), "opus".into()), Estimate { sum: 7.0, weight: 10.0 });
-    assert!(super::posterior::fit_partners(counts).all(|(_, e)| e.synergy == 0.0));
-}
-
-#[test]
-fn uneven_pair_weights_center_both_margins_before_shrinkage() {
-    let mut counts = BTreeMap::new();
-    let mut expected = BTreeMap::new();
-    for (model, partner, weight, baseline, shift, excess) in [
-        ("a", "x", 10.0, 0.6, -0.2, 1.0),
-        ("a", "y", 20.0, 0.6, 0.1, -3.0),
-        ("a", "z", 25.0, 0.6, 0.0, 2.0),
-        ("b", "x", 70.0, 0.4, -0.2, -1.0),
-        ("b", "y", 15.0, 0.4, 0.1, 3.0),
-        ("b", "z", 8.0, 0.4, 0.0, -2.0),
-    ] {
-        let key = (model.to_owned(), partner.to_owned());
-        expected.insert(key.clone(), excess / (weight + 7.0));
-        counts.insert(key, Estimate { sum: (baseline + shift) * weight + excess, weight });
-    }
-    for (key, effect) in super::posterior::fit_partners(counts) {
-        assert!((effect.synergy - expected[&key]).abs() < 1e-12, "{key:?}");
-    }
-}
-
 fn cost(id: &str, job: &str, model: &str, delta: u64) -> Value {
     let arm = arm(model);
     json!({"agent":id,"job":job,"cli":arm.cli,"model":model,"effort":"high","ran":true,"by":"mork.toml","delta":delta})
@@ -125,7 +112,7 @@ fn override_shadow_and_tools_follow_jobs_that_reached_the_model() {
     let stats = observe::aggregate(0, &BTreeMap::from([("a".into(), history("report", rows))]));
     assert_eq!(stats.shadow["researcher"], [1, 1]);
     let reliability = &stats.outcomes[&("researcher".into(), Metric::Reliability)];
-    assert_eq!((reliability[&arm(SOL)].global.sum, reliability[&arm(SOL)].global.weight), (0.75, 3.0));
+    assert_eq!((reliability[&arm(SOL)].global.sum, reliability[&arm(SOL)].global.weight), (0.75, 1.0));
     assert_eq!(reliability[&arm(OPUS)].global.weight, 1.0);
     assert_eq!(stats.outcomes[&("researcher".into(), Metric::Cost)][&arm(SOL)].global.sum, 0.0005);
 }
@@ -155,21 +142,35 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
     let mut cards = BTreeMap::from([("a".into(), history("full", rows)), ("r".into(), history("review", reviews))]);
     let stats = observe::aggregate(0, &cards);
     assert_eq!(stats.outcomes[&("foreman.work".into(), Metric::Cost)][&arm(SOL)].global.sum, 2.5);
-    for (role, model, score) in [("foreman.work", SOL, 0.0), ("planner", OPUS, 0.125)] {
-        let arm = arm(model);
-        let expected = super::fit::learn(&[super::fit::Row::new(&arm, "web", 0.5, &[], score, 1.0)]);
-        let key = format!("arm:{}", super::fit::arm_key(&arm));
-        assert_eq!(stats.fits[role].terms[&key].mean, expected.terms[&key].mean);
-    }
-    assert_eq!(stats.partners[&("foreman.work".into(), SOL.into(), OPUS.into())].weight, 1.0);
+    // The start logged no axes: both rows weigh 0.35 and teach the hardness slope nothing.
+    // The planner's label is the builder's, whatever its objections and the return to brief.
+    let learned = |stats: &Statistics, h: Option<f64>, weight: f64| {
+        for (role, model) in [("foreman.work", SOL), ("planner", OPUS)] {
+            let arm = arm(model);
+            let expected = fit::learn(&[fit::Row::new(&arm, "web", h, &[], 0.0, weight)]);
+            let key = format!("arm:{}", fit::arm_key(&arm));
+            let terms = &stats.fits[role].terms;
+            assert_eq!(terms[&key].mean, expected.terms[&key].mean);
+            assert_eq!(terms[&key].rows, weight);
+            assert_eq!(terms.contains_key("hardness"), h.is_some());
+        }
+    };
+    learned(&stats, None, 0.35);
+    start_axes(&mut cards, json!({}));
+    learned(&observe::aggregate(0, &cards), Some(0.5), 1.0);
+    start_axes(&mut cards, json!({"core":0.9}));
+    learned(&observe::aggregate(0, &cards), Some(0.9), 1.0);
 
     for history in cards.values_mut() {
         history.rows.retain(|e| e.kind != "build.requested");
     }
     let unmatched = observe::aggregate(0, &cards);
-    assert_eq!(json!(unmatched.fits["planner"]), json!(stats.fits["planner"]));
+    assert!(unmatched.fits.contains_key("planner"));
     assert!(!unmatched.fits.contains_key("foreman.work"));
-    assert!(unmatched.partners.is_empty());
+}
+
+fn start_axes(cards: &mut BTreeMap<String, History>, axes: Value) {
+    cards.get_mut("a").unwrap().rows[0].data["axes"] = axes;
 }
 
 #[test]
@@ -185,7 +186,7 @@ fn regression_links_use_the_landed_submission_and_the_one_accepted_panel() {
         let orig = history(
             "full",
             vec![
-                (1, "card.start", json!({"mode":"full","run":2})),
+                (1, "card.start", json!({"mode":"full","run":2,"axes":{}})),
                 (2, "cost", cost("a/foreman", "build", SOL, 100)),
                 (3, "build.requested", json!({"job":"build"})),
                 (4, "build.submitted", json!({"head":"h"})),
@@ -231,7 +232,7 @@ fn a_close_charges_only_the_explicitly_named_seats() {
         let c = history(
             "full",
             vec![
-                (1, "card.start", json!({"mode":"full"})),
+                (1, "card.start", json!({"mode":"full","axes":{}})),
                 (2, "cost", cost("a/planner", "p", SOL, 1)),
                 (3, "reply", json!({"agent":"a/planner","outcome":"brief-ready"})),
                 (4, "brief.approved", json!({})),
@@ -281,7 +282,7 @@ fn superseded_rounds_and_suites_on_other_candidates_supply_no_outcomes() {
     let c = history(
         "full",
         vec![
-            (1, "card.start", json!({"mode":"full"})),
+            (1, "card.start", json!({"mode":"full","axes":{}})),
             (2, "cost", cost("a/foreman", "b1", OPUS, 1)),
             (3, "build.requested", json!({"job":"b1"})),
             (4, "build.submitted", json!({"head":"h1"})),

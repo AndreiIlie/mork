@@ -41,39 +41,58 @@ pub(super) fn offset(index: f64) -> f64 {
 
 pub(super) struct Prediction {
     pub mean: f64,
-    pub draw: f64,
+    pub adjusted: f64,
+    pub sd: f64,
     pub upper: f64,
     pub neutral: f64,
 }
 
-pub(super) fn predict(
-    fit: Option<&Fit>,
-    a: &Arm,
-    index: f64,
-    req: &super::choose::Request<'_>,
-    suite: f64,
-    seed: &str,
-) -> Prediction {
-    let family = format!("family:{}", a.model);
-    let arm = format!("arm:{}", arm_key(a));
-    let f = term(fit, &family);
-    let t = term(fit, &arm);
-    let z0 = offset(index)
+fn arm_term(fit: Option<&Fit>, a: &Arm) -> Term {
+    term(fit, &format!("arm:{}", arm_key(a)))
+}
+
+// Quality never falls as effort rises on one CLI and model: efforts fitted out of order
+// pool at their precision-weighted mean, so a noisy arm cannot outrank a stronger effort.
+fn projected(fit: Option<&Fit>, a: &Arm, index: f64) -> f64 {
+    let mut blocks = Vec::<(f64, f64, bool)>::new();
+    for effort in Effort::ALL {
+        let Some((index, _)) = bench::benchmark(&a.model, effort).filter(|_| a.cli.takes(&a.model, effort)) else {
+            continue;
+        };
+        let t = arm_term(fit, &Arm { effort, ..a.clone() });
+        let precision = t.sd.powi(2).recip();
+        blocks.push(((offset(index) + t.mean) * precision, precision, effort == a.effort));
+        while let [.., low, high] = blocks.as_slice()
+            && low.0 / low.1 > high.0 / high.1
+        {
+            let merged = (low.0 + high.0, low.1 + high.1, low.2 || high.2);
+            blocks.truncate(blocks.len() - 2);
+            blocks.push(merged);
+        }
+    }
+    let own = blocks.iter().find(|b| b.2).map(|b| b.0 / b.1);
+    own.unwrap_or_else(|| offset(index) + arm_term(fit, a).mean)
+}
+
+pub(super) fn predict(fit: Option<&Fit>, a: &Arm, index: f64, leaf: Option<&str>, h: f64, suite: f64) -> Prediction {
+    let f = term(fit, &format!("family:{}", a.model));
+    let sd = f.sd.hypot(arm_term(fit, a).sd);
+    let z0 = projected(fit, a, index)
         + term(fit, "base").mean
         + f.mean
-        + t.mean
-        + term(fit, &format!("project:{}", req.leaf.unwrap_or_default())).mean
+        + term(fit, &format!("project:{}", leaf.unwrap_or_default())).mean
         + fit.map_or(0.0, |v| v.typical_judges);
-    let z = z0 + term(fit, "hardness").mean * (req.hardness - NEUTRAL_HARDNESS);
-    let draw = |k: &str| super::sample::Draw::new(&format!("{seed}:{k}")).normal();
+    let z = z0 + term(fit, "hardness").mean * (h - NEUTRAL_HARDNESS);
     let logit = |z: f64| {
         let p = (sigmoid(z) * suite).clamp(f64::MIN_POSITIVE, 1.0 - f64::EPSILON);
         p.ln() - (-p).ln_1p()
     };
     Prediction {
         mean: sigmoid(z) * suite,
-        draw: sigmoid(z + draw(&family) * f.sd + draw(&arm) * t.sd) * suite,
-        upper: logit(z0 + 1.28 * f.sd.hypot(t.sd)),
+        // Easy work scores an uncertain arm at its upside, hard work at its downside.
+        adjusted: sigmoid(z + (1.0 - 2.0 * h) * sd) * suite,
+        sd,
+        upper: logit(z0 + 1.28 * sd),
         neutral: logit(z0),
     }
 }
@@ -92,14 +111,17 @@ pub(super) struct Row {
 }
 
 impl Row {
-    pub(super) fn new(a: &Arm, project: &str, h: f64, judges: &[Arm], y: f64, weight: f64) -> Self {
+    // A run whose hardness was never logged must teach the slope nothing, so it has no hardness term.
+    pub(super) fn new(a: &Arm, project: &str, h: Option<f64>, judges: &[Arm], y: f64, weight: f64) -> Self {
         let mut terms = BTreeMap::from([
             ("base".into(), 1.0),
             (format!("family:{}", a.model), 1.0),
             (format!("arm:{}", arm_key(a)), 1.0),
             (format!("project:{project}"), 1.0),
-            ("hardness".into(), h - NEUTRAL_HARDNESS),
         ]);
+        if let Some(h) = h {
+            terms.insert("hardness".into(), h - NEUTRAL_HARDNESS);
+        }
         for j in judges {
             *terms.entry(format!("judge:{}", arm_key(j))).or_default() += 1.0;
         }

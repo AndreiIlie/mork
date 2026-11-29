@@ -14,6 +14,11 @@ pub const BURN_SPARE: u32 = 100;
 pub const SAVE_SPARE: u32 = 0;
 pub const GATE_MARGIN: f64 = 0.5;
 pub const USUAL_COST: f64 = 15.0;
+/// The benchmark index a supporting seat's pair needs, and its rise per unit of researcher hardness above neutral.
+pub const SUPPORT_INDEX: f64 = 40.0;
+pub const RESEARCH_INDEX_RISE: f64 = 20.0;
+/// The share of measured tool calls a supporting seat's pair must complete.
+pub const TOOL_RELIABILITY: f64 = 0.90;
 
 pub fn points_per_dollar(cli: Cli, bucket: &str) -> (f64, f64) {
     match cli {

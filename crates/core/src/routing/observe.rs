@@ -5,9 +5,9 @@ mod seats;
 use std::collections::BTreeMap;
 
 use mork_types::config::{Cli, Effort};
-use mork_types::routing::{Arm, Estimate, Metric, Statistics};
+use mork_types::routing::{Arm, Metric, Statistics};
 
-use super::{HALF_LIFE, PLANNER, WINDOW};
+use super::{HALF_LIFE, LEGACY, WINDOW};
 use crate::views::quality::{Event, History, runs};
 
 pub(super) fn decay(now: i64, time: i64) -> f64 {
@@ -35,11 +35,16 @@ struct Observer {
     stats: Statistics,
     samples: BTreeMap<String, Vec<super::fit::Row>>,
     review_weight: f64,
-    pair_counts: BTreeMap<String, BTreeMap<(String, String), Estimate>>,
+}
+
+// Runs started before hardness was logged count for less in the quality fits.
+fn legacy(hardness: Option<f64>) -> f64 {
+    if hardness.is_some() { 1.0 } else { LEGACY }
 }
 
 impl Observer {
-    fn learn(&mut self, role: &str, a: &Arm, ctx: (&str, f64), judges: &[Arm], y: f64, w: f64) {
+    fn learn(&mut self, role: &str, a: &Arm, ctx: (&str, Option<f64>), judges: &[Arm], y: f64, w: f64) {
+        let w = w * legacy(ctx.1);
         if w <= 0.0 {
             return;
         }
@@ -56,37 +61,14 @@ impl Observer {
             levels.leaves.entry(leaf.to_owned()).or_default().add(sum, weight);
         }
     }
-
-    fn pair(&mut self, role: &str, arm: &Arm, partner: Option<&str>, sum: f64, weight: f64) {
-        if let Some(partner) = partner.filter(|_| weight > 0.0) {
-            self.pair_counts
-                .entry(role.to_owned())
-                .or_default()
-                .entry((arm.model.clone(), partner.to_owned()))
-                .or_default()
-                .add(sum, weight);
-        }
-    }
 }
 
 /// Builds a snapshot from complete, sequenced histories for outcomes in the observation window.
 pub fn aggregate(now: i64, cards: &BTreeMap<String, History>) -> Statistics {
-    let mut obs = Observer {
-        now,
-        stats: Statistics::default(),
-        samples: Default::default(),
-        review_weight: 0.0,
-        pair_counts: BTreeMap::new(),
-    };
-    let mut partners = BTreeMap::new();
+    let mut obs = Observer { now, stats: Statistics::default(), samples: Default::default(), review_weight: 0.0 };
     let fixes = outcomes::fixes(cards, now);
     runs::with_runs(cards, |id, run, reviews| {
         let asked = reviews.iter().copied().filter(|r| r.kind == "review.asked");
-        for event in asked.clone() {
-            if let Some(a) = runs::builder(run.rows, Some(event)).and_then(arm) {
-                partners.insert(event.seq, a.model);
-            }
-        }
         let verdict = reviews.iter().copied().find(|e| e.kind == "review.verdict");
         let judged = verdict.and_then(|v| asked.clone().rfind(|a| a.seq < v.seq && a.round() == v.round()));
         let builder = runs::builder(run.rows, judged).and_then(arm);
@@ -104,7 +86,7 @@ pub fn aggregate(now: i64, cards: &BTreeMap<String, History>) -> Statistics {
                 seats::costs(&mut obs, &run, &card.project, None);
             }
         }
-        reviewers::collect(&mut obs, card, &partners, &mut rounds);
+        reviewers::collect(&mut obs, card, &mut rounds);
     }
     reviewers::catch(&mut obs, &rounds);
     for (role, rows) in obs.samples {
@@ -112,11 +94,6 @@ pub fn aggregate(now: i64, cards: &BTreeMap<String, History>) -> Statistics {
     }
     for v in obs.stats.rework.values_mut() {
         *v /= obs.review_weight;
-    }
-    for (role, counts) in obs.pair_counts {
-        for ((model, partner), effect) in super::posterior::fit_partners(counts) {
-            obs.stats.partners.insert((role.clone(), model, partner), effect);
-        }
     }
     obs.stats
 }
@@ -136,18 +113,14 @@ fn verified(
     let first = f64::from(clean);
     let ctx = (project, outcomes::hardness(run));
     let rows = &run.rows[..run.rows.partition_point(|e| e.seq < event.seq)];
-    let planner = approved(rows);
     if let (Some(v), Some((ask, builder))) = (verdict, submission) {
         let judges = outcomes::reports(reviews, ask.round(), v.seq, false).into_values().collect::<Vec<_>>();
         obs.learn("foreman.work", builder, ctx, &judges, first, weight);
-        outcomes::suite(obs, run, builder, ask, clean, weight);
-        obs.pair("foreman.work", builder, planner.as_ref().map(|p| p.model.as_str()), weight * first, weight);
+        outcomes::suite(obs, run, builder, ask, clean, weight * legacy(ctx.1));
     }
-    let Some(planner) = planner else { return };
-    let objections = rows.iter().filter(|e| e.kind == "challenge.answered" && e.data["objections"] == true).count();
-    let stayed = !rows.iter().any(|e| e.kind == "card.rebriefed");
-    let score = PLANNER[0] / (1.0 + objections as f64) + PLANNER[1] * f64::from(stayed) + PLANNER[2] * first;
-    obs.learn("planner", &planner, ctx, &[], score, weight);
+    if let Some(planner) = approved(rows) {
+        obs.learn("planner", &planner, ctx, &[], first, weight);
+    }
 }
 
 fn approved(rows: &[Event]) -> Option<Arm> {

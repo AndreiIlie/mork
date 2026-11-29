@@ -57,52 +57,6 @@ fn routes<'a>(sim: &'a Sim, key: &str) -> Vec<&'a Value> {
     sim.journal.iter().filter(|(_, k, _, d)| k == "route" && d["agent"] == key).map(|r| &r.3).collect()
 }
 
-fn partner_history(builders: [&str; 2], solo_wins: usize) -> mork_types::routing::Statistics {
-    use mork_core::views::quality::{Event, History};
-    use std::collections::BTreeMap;
-
-    let mut cards = BTreeMap::new();
-    let mut seq = 0;
-    let mut event = |kind: &str, data: Value| {
-        seq += 1;
-        Event { seq, time: 0, kind: kind.into(), data }
-    };
-    let planners = [OPUS, "claude-fable-5-2"];
-    let partnered = builders.into_iter().enumerate().flat_map(|(b, builder)| {
-        planners.into_iter().enumerate().map(move |(p, planner)| (builder, Some(planner), b != p))
-    });
-    let solo = std::iter::repeat_n((builders[0], None, true), solo_wins);
-    for (i, (builder, planner, first_pass)) in partnered.chain(solo).enumerate() {
-        let id = format!("card-{i}");
-        let mut rows = vec![event("card.start", json!({"mode":"full"}))];
-        if let Some(planner) = planner {
-            let key = format!("{id}/planner");
-            rows.push(event("cost", json!({"agent":key,"cli":"claude","model":planner,"effort":"high","ran":true})));
-            rows.push(event("reply", json!({"agent":key,"outcome":"brief-ready"})));
-        }
-        rows.push(event("brief.approved", json!({})));
-        let key = format!("{id}/foreman");
-        rows.push(event(
-            "cost",
-            json!({"agent":key,"job":"build","cli":"codex","model":builder,"effort":"high","ran":true}),
-        ));
-        rows.push(event("build.requested", json!({"job":"build"})));
-        rows.push(event("build.submitted", json!({"head":"abc"})));
-        let mut review = vec![
-            event("card.start", json!({"mode":"review","of":id})),
-            event("review.asked", json!({"n":1,"submitted":"abc"})),
-            event("review.verdict", json!({"n":1})),
-        ];
-        if !first_pass {
-            review.push(event("review.verdict", json!({"n":2})));
-        }
-        rows.push(event("merge.tested", json!({})));
-        cards.insert(format!("{id}-review"), History { rows: review, ..History::default() });
-        cards.insert(id, History { rows, project: "web".into(), ..History::default() });
-    }
-    mork_core::routing::observe::aggregate(0, &cards)
-}
-
 #[test]
 fn start_routes_once_and_explicit_selections_win() {
     let key = "web-1/planner";
@@ -209,7 +163,7 @@ fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
 #[test]
 fn auto_reviewers_avoid_the_builders_family_across_clis() {
     use mork_core::routing::choose::{Inputs, Request};
-    use mork_types::config::{PickModel, SeatPhase};
+    use mork_types::config::PickModel;
 
     let mut s = configured("reviewer", "auto", true);
     s.claude_account = Some("paid");
@@ -224,7 +178,6 @@ fn auto_reviewers_avoid_the_builders_family_across_clis() {
         let req = Request {
             agent: "branch-web-1/reviewer-1",
             run: 1,
-            phase: SeatPhase::Work,
             mode,
             role: "reviewer",
             leaf: Some("correctness"),
@@ -244,71 +197,6 @@ fn auto_reviewers_avoid_the_builders_family_across_clis() {
     assert!(fallback.candidates[..2].iter().all(|c| c.eligible));
     assert!(!fallback.candidates[2].eligible);
     assert!(fallback.best().unwrap().offer.model.starts_with("claude-"));
-}
-
-#[test]
-fn price_exploration_and_partner_history_change_the_winning_model() {
-    use mork_core::routing::choose::{Inputs, Request};
-    use mork_types::config::{PickModel, SeatPhase};
-    use mork_types::routing::Statistics;
-    let mut sim = configured("foreman", "auto", true);
-    let limit = sim.state.limits.values_mut().next().unwrap();
-    limit.percent = Some(0);
-    limit.resets_at = Some((sim.now + 60_000) / 1000);
-    let seat = sim.config.seat("foreman").unwrap();
-    let expensive = "gpt-6.2-astra";
-    let candidates = [SOL, expensive].map(|model| PickModel {
-        cli: Cli::Codex,
-        model: model.into(),
-        label: model.into(),
-        efforts: vec![Effort::High],
-    });
-    let req = Request {
-        agent: "web-1/foreman",
-        role: "foreman.work",
-        run: 1,
-        phase: SeatPhase::Work,
-        mode: RoutingMode::Auto,
-        hardness: 0.5,
-        size: None,
-        leaf: Some("web"),
-        partner: None,
-    };
-    let choose = |stats: &Statistics, req: &Request<'_>| {
-        let inputs = Inputs::new(&sim.state, mork_core::decide::Ctx { routing: Some(stats), ..sim.ctx() });
-        inputs.choose(req, &seat, &candidates, false)
-    };
-    let partnered = partner_history([SOL, expensive], 0);
-    let with_solo = partner_history([SOL, expensive], 8);
-    let key = format!("arm:codex:{SOL}:high");
-    let sol = with_solo.fits["foreman.work"].terms[&key];
-    assert_eq!(sol.rows, 10.0);
-    assert!(sol.mean > partnered.fits["foreman.work"].terms[&key].mean);
-    assert_eq!(with_solo.partners.len(), 4);
-    assert_eq!(partnered.partners, with_solo.partners);
-    let with_opus = Request { partner: Some(OPUS), ..req };
-    for history in [&partnered, &with_solo] {
-        let routed = choose(history, &with_opus);
-        assert_eq!(routed.candidates[0].synergy, -0.0625);
-        assert_eq!(routed.candidates[1].synergy, 0.0625);
-    }
-
-    let mut explored = std::collections::BTreeSet::new();
-    let mut flipped = false;
-    for run in 1..100 {
-        let ordinary = choose(&partnered, &Request { run, ..req });
-        let paired = choose(&partnered, &Request { run, ..with_opus });
-        assert!(ordinary.candidates.iter().all(|c| c.offer.quote.open && c.offer.quote.spare == 100));
-        explored.insert(ordinary.best().unwrap().offer.model.clone());
-        if ordinary.best().unwrap().offer.model == SOL
-            && paired.best().unwrap().offer.model == expensive
-            && paired.why.ends_with("on synergy")
-        {
-            flipped = true;
-        }
-    }
-    assert_eq!(explored.len(), 2, "eligible arms both receive draws");
-    assert!(flipped, "partner history can decide the recommendation under the same draw");
 }
 
 #[test]
@@ -368,6 +256,7 @@ fn the_card_room_gets_the_selected_arms_reason_on_first_launch() {
     use mork_types::work::Purpose;
     for (mode, replaced) in [("auto", false), ("shadow", false), ("auto", true)] {
         let mut s = configured("planner", mode, true);
+        s.config.picks.as_mut().unwrap().planner[0].efforts = vec![Effort::High, Effort::Xhigh];
         s.board("web-1", "web");
         s.operator(json!({"start":{"card":"web-1"}})).unwrap();
         s.settle_actions();
@@ -377,8 +266,17 @@ fn the_card_room_gets_the_selected_arms_reason_on_first_launch() {
         let id = s.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
         s.end_job(&id, json!({}));
         s.settle_actions();
-        let why = routes(&s, "web-1/planner")[0]["why"].as_str().unwrap().to_owned();
+        let row = routes(&s, "web-1/planner")[0];
+        let why = row["why"].as_str().unwrap().to_owned();
         assert!(why.contains(SOL));
+        // The journaled terms sum to each score, and the line's deltas to the gap between the two.
+        let scores = row["candidates"].as_array().unwrap().iter().map(|c| {
+            let sum = ["quality", "exploration", "rework", "spend"].iter().map(|k| c[k].as_f64().unwrap()).sum::<f64>();
+            assert!((sum - c["score"].as_f64().unwrap()).abs() < 1e-12);
+            sum
+        });
+        let scores = scores.collect::<Vec<_>>();
+        assert!((why_sum(&why).abs() - (scores[0] - scores[1]).abs()).abs() < 1e-12, "{why}");
         if replaced {
             s.operator(json!({"pick":{"agent":"web-1/planner","cli":"claude","model":OPUS,"effort":"high"}})).unwrap();
         }
@@ -459,7 +357,6 @@ fn recommend(
     let inputs = Inputs::new(&s.state, mork_core::decide::Ctx { routing: Some(stats), ..s.ctx() });
     let req = Request {
         agent: "web-1/foreman",
-        phase: mork_types::config::SeatPhase::Work,
         mode: RoutingMode::Auto,
         run,
         role,
@@ -650,29 +547,160 @@ fn hardness_narrows_exploration_and_prices_rework_on_the_reviewers_pool() {
         assert!(r.best().unwrap().eligible);
     }
     assert_score_progression(&s, &stats, &arms);
+    assert_deterministic_exploration(&s, &stats, &tried);
 }
 
 fn assert_score_progression(s: &Sim, stats: &mork_types::routing::Statistics, arms: &[Arm]) {
     for role in ["planner", "foreman.work"] {
-        let mut witnessed = false;
-        for run in 1..=100 {
-            let test = |h, list: &[Arm]| recommend(s, stats, role, h, None, run, list);
-            let routes = [0.1, 0.5, 0.75, 0.9, 1.0].map(|h| test(h, &arms[..2]));
-            let gap = |r: &mork_core::routing::choose::Recommendation| r.candidates[1].score - r.candidates[0].score;
-            if routes[0].winner == Some(0)
-                && routes[3].winner == Some(1)
-                && gap(&routes[0]) < 0.0
-                && gap(&routes[3]) > 0.0
-            {
-                assert!(routes.windows(2).all(|w| gap(&w[0]) < gap(&w[1])));
-                for h in [0.1, 0.5, 0.9] {
-                    assert_eq!(gap(&test(h, &arms[..2])), gap(&test(h, arms)));
+        let test = |h, list: &[Arm]| recommend(s, stats, role, h, None, 1, list);
+        let gap = |r: &mork_core::routing::choose::Recommendation| r.candidates[1].score - r.candidates[0].score;
+        let routes = [0.1, 0.5, 0.75, 0.9, 1.0].map(|h| test(h, &arms[..2]));
+        assert!(
+            routes.windows(2).all(|w| gap(&w[0]) < gap(&w[1])),
+            "{role}: the strong pair's lead grows with hardness"
+        );
+        for h in [0.1, 0.5, 0.9] {
+            assert_eq!(gap(&test(h, &arms[..2])), gap(&test(h, arms)));
+        }
+    }
+}
+
+// The fixture's one tried pair is Sol high; every other pair has only its benchmark prior.
+fn assert_deterministic_exploration(s: &Sim, stats: &mork_types::routing::Statistics, tried: &Arm) {
+    let arms = [codex(SOL, Effort::Low), codex("gpt-6.2-astra", Effort::Low), codex(SOL, Effort::Max), tried.clone()];
+    let route = |h, list: &[Arm]| recommend(s, stats, "foreman.work", h, None, 1, list);
+    let neutral = route(0.5, &arms);
+    assert!(neutral.candidates.iter().all(|c| c.terms.exploration == 0.0 && c.adjusted == c.mean));
+    for (h, sign) in [(0.1, 1.0), (0.9, -1.0)] {
+        let r = route(h, &arms);
+        assert!(r.candidates.iter().all(|c| c.terms.exploration * sign > 0.0), "hardness {h}");
+        let (known, unknown) = (&r.candidates[0], &r.candidates[1]);
+        assert!(unknown.sd > known.sd, "an untried family is the less certain");
+        assert!((unknown.terms.exploration - known.terms.exploration) * sign > 0.0, "hardness {h}");
+    }
+    // Easy work: the untried family's upside beats a better point estimate at a lower price.
+    let cheap = &arms[..2];
+    let easy = route(0.3, cheap);
+    assert_eq!((route(0.5, cheap).winner, easy.winner), (Some(0), Some(1)));
+    assert!(easy.candidates[0].mean > easy.candidates[1].mean && easy.candidates[0].own < easy.candidates[1].own);
+    // Hard work: the tried effort beats the stronger untried one of its own track.
+    let strong = &arms[2..];
+    let hard = route(0.9, strong);
+    assert_eq!((route(0.5, strong).winner, hard.winner), (Some(0), Some(1)));
+    assert!(hard.candidates[0].mean > hard.candidates[1].mean && hard.candidates[0].sd > hard.candidates[1].sd);
+    // Nothing is drawn: another run of the same seat scores the same.
+    let again = recommend(s, stats, "foreman.work", 0.3, None, 7, cheap);
+    assert_eq!(
+        again.candidates.iter().map(|c| c.score).collect::<Vec<_>>(),
+        [easy.candidates[0].score, easy.candidates[1].score]
+    );
+}
+
+// The signed deltas a why line prints, summed.
+fn why_sum(why: &str) -> f64 {
+    let (_, deltas) = why.split_once(" over ").unwrap().1.split_once(": ").unwrap();
+    deltas.split(", ").filter_map(|part| part.rsplit_once(' ')?.1.parse::<f64>().ok()).sum()
+}
+
+fn assert_why_is_exact(r: &mork_core::routing::choose::Recommendation) {
+    let Some(winner) = r.best() else { return };
+    let next =
+        r.candidates.iter().enumerate().filter(|(i, c)| c.eligible && Some(*i) != r.winner).map(|(_, c)| c.score);
+    let Some(next) = next.reduce(f64::max) else { return };
+    assert!((why_sum(&r.why) - (winner.score - next)).abs() < 1e-12, "{}", r.why);
+}
+
+#[test]
+fn a_sweep_over_hardness_and_spare_keeps_exploration_signed_and_the_explanation_exact() {
+    let mut s = configured("foreman", "auto", true);
+    let tried = codex(SOL, Effort::High);
+    let mut rows = Histories::new();
+    for i in 0..40 {
+        let clean = i % 4 != 0;
+        observed(
+            &mut rows,
+            Observation {
+                project: "web",
+                builder: &tried,
+                judge: &tried,
+                h: 0.5,
+                clean,
+                suite: None,
+                review_cost: 9_000_000,
+            },
+        );
+    }
+    let learned = mork_core::routing::observe::aggregate(0, &rows);
+    let cold = mork_types::routing::Statistics::default();
+    let arms =
+        [codex(SOL, Effort::Low), tried, codex("gpt-6.2-astra", Effort::Medium), codex("gpt-6.1-terra", Effort::Xhigh)];
+    for used in [0, 50, 100] {
+        let week = s.state.limits.values_mut().next().unwrap();
+        week.percent = Some(used);
+        week.resets_at = Some((s.now + 3 * 86_400_000) / 1000);
+        for (stats, role) in [&cold, &learned]
+            .into_iter()
+            .flat_map(|stats| ["planner", "foreman.work", "reviewer", "researcher"].map(|r| (stats, r)))
+        {
+            for h in (0..=10).map(|h| f64::from(h) / 10.0) {
+                let r = recommend(&s, stats, role, h, None, 1, &arms);
+                assert_why_is_exact(&r);
+                for c in &r.candidates {
+                    let t = c.terms;
+                    assert_eq!(c.score, t.quality + t.exploration + t.rework + t.spend);
+                    let signed = if role == "researcher" { 0.0 } else { (0.5 - h).signum() * f64::from(h != 0.5) };
+                    assert!(t.exploration * signed >= 0.0 && (signed != 0.0 || t.exploration == 0.0), "{role} at {h}");
                 }
-                witnessed = true;
-                break;
             }
         }
-        assert!(witnessed, "{role} moves from cheap to strong at full spare");
+    }
+}
+
+#[test]
+fn equal_direct_spend_and_avoided_rework_cancel_at_the_payers_price() {
+    let mut s = configured("foreman", "auto", true);
+    let week = s.state.limits.values_mut().next().unwrap();
+    week.resets_at = Some((s.now + 60_000) / 1000);
+    let tried = codex(SOL, Effort::High);
+    let arms = [codex(SOL, Effort::Low), codex(SOL, Effort::Max)];
+    let other = Arm { cli: Cli::Claude, model: "claude-fable-5-2".into(), effort: Effort::High };
+    // The payer shares the builders' pool at its floor price, then sits on an unread pool at the default price.
+    for (payer, price) in [(&tried, 0.02), (&other, 0.10)] {
+        let route = |review_cost| {
+            let mut rows = Histories::new();
+            for i in 0..40 {
+                let clean = i % 4 != 0;
+                observed(
+                    &mut rows,
+                    Observation {
+                        project: "web",
+                        builder: &tried,
+                        judge: payer,
+                        h: 0.5,
+                        clean,
+                        suite: None,
+                        review_cost,
+                    },
+                );
+            }
+            let stats = mork_core::routing::observe::aggregate(0, &rows);
+            let r = recommend(&s, &stats, "foreman.work", 0.3, None, 1, &arms);
+            let amount = stats.rework[&(payer.cli, payer.model.clone())];
+            assert!((r.rework - amount * price).abs() < 1e-10);
+            r
+        };
+        let first = route(1_000_000);
+        let [cheap, strong] = [&first.candidates[0], &first.candidates[1]];
+        assert_eq!(cheap.offer.quote.price, 0.02);
+        // The strong pair's added spend equals the rework its better chance avoids at this round price.
+        let round = (strong.own - cheap.own) / (strong.adjusted.ln() - cheap.adjusted.ln());
+        let matched = route((1_000_000.0 * round / first.rework).round() as u64);
+        let [cheap, strong] = [matched.candidates[0].terms, matched.candidates[1].terms];
+        let (rework, spend) = (strong.rework - cheap.rework, strong.spend - cheap.spend);
+        assert!(rework > 0.0 && (rework + spend).abs() < 1e-6, "{rework} against {spend}");
+        let gap = matched.candidates[1].score - matched.candidates[0].score;
+        assert!((gap - (strong.quality - cheap.quality) - (strong.exploration - cheap.exploration)).abs() < 1e-6);
+        assert_why_is_exact(&matched);
     }
 }
 
@@ -871,20 +899,6 @@ fn reviewer_stake_responds_to_hardness_and_both_measured_dimensions() {
 }
 
 #[test]
-fn researcher_stake_scales_quality_for_the_same_draw() {
-    let s = configured("researcher", "auto", true);
-    let stats = mork_types::routing::Statistics::default();
-    let a = [codex(SOL, Effort::High)];
-    let recommend = |h| recommend(&s, &stats, "researcher", h, None, 1, &a);
-    let (easy, neutral, hard) = (recommend(0.2), recommend(0.5), recommend(0.8));
-    let usual = neutral.usual;
-    let (easy, neutral, hard) = (easy.best().unwrap(), neutral.best().unwrap(), hard.best().unwrap());
-    assert_eq!(easy.draw, hard.draw);
-    assert_eq!(neutral.score, neutral.draw + neutral.synergy - neutral.own / usual);
-    assert!(easy.score < neutral.score && neutral.score < hard.score);
-}
-
-#[test]
 fn researcher_spawn_selection_follows_its_routing_mode() {
     for mode in ["fixed", "shadow", "auto"] {
         let mut sim = configured("researcher", mode, true);
@@ -975,4 +989,134 @@ fn fable_costs_its_sub_cap_rate_on_claude() {
     let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &[claude("claude-fable-5-2"), claude(OPUS)]);
     assert_eq!(r.candidates[0].offer.scale, 8.75);
     assert_eq!(r.candidates[1].offer.scale, 3.5);
+}
+
+#[test]
+fn design_and_performance_reviewers_explore_where_other_lenses_use_the_point_estimate() {
+    use mork_core::routing::choose::{Inputs, Request};
+    let s = configured("reviewer", "auto", true);
+    let list = s.config.picks.as_ref().unwrap().reviewer.inside.clone();
+    let exploration = |leaf, hardness| {
+        let req = Request {
+            agent: "branch-web-1/reviewer-1",
+            run: 1,
+            mode: RoutingMode::Auto,
+            role: "reviewer",
+            leaf: Some(leaf),
+            partner: None,
+            hardness,
+            size: None,
+        };
+        let r = Inputs::new(&s.state, s.ctx()).choose(&req, &s.config.seat("reviewer").unwrap(), &list, false);
+        let c = r.best().unwrap();
+        assert!(c.sd > 0.0 && (0.0..=1.0).contains(&c.adjusted));
+        c.terms.exploration
+    };
+    for lens in ["correctness", "integrity", "other"] {
+        assert!(exploration(lens, 0.2) > 0.0);
+        assert_eq!(exploration(lens, 0.5), 0.0);
+        assert!(exploration(lens, 0.75) < 0.0);
+    }
+    for lens in ["design", "performance"] {
+        assert!(exploration(lens, 0.2) > exploration("correctness", 0.2));
+        assert!(exploration(lens, 0.5) > 0.0);
+        assert_eq!(exploration(lens, 0.75), 0.0);
+        assert!(exploration(lens, 1.0) < 0.0 && exploration(lens, 1.0) > exploration("correctness", 1.0));
+    }
+}
+
+const SUPPORTING: [&str; 4] = ["researcher", "review-foreman", "baseline", "foreman.report"];
+
+// Codex pairs on one pool, cheapest first from the second: 38.11, then 40.55, 42.54, 45.25, 52.43 and 54.84.
+fn supporting_arms() -> [Arm; 6] {
+    let terra = "gpt-6.1-terra";
+    [
+        codex(terra, Effort::Medium),
+        codex(SOL, Effort::Low),
+        codex(terra, Effort::High),
+        codex(terra, Effort::Xhigh),
+        codex(SOL, Effort::Medium),
+        codex(SOL, Effort::High),
+    ]
+}
+
+#[test]
+fn supporting_seats_take_the_cheapest_pair_at_or_above_the_benchmark_floor() {
+    let s = configured("researcher", "auto", true);
+    let stats = mork_types::routing::Statistics::default();
+    let arms = supporting_arms();
+    let winner = |role, h| {
+        let r = recommend(&s, &stats, role, h, None, 1, &arms);
+        assert!(!r.candidates[0].eligible && r.candidates[0].own < r.candidates[1].own, "the cheapest is under 40");
+        for c in &r.candidates {
+            assert_eq!(c.reliability, Some(0.9), "an untried pair holds the cold-start estimate, which qualifies");
+            assert_eq!(c.score, -c.own / r.usual);
+        }
+        assert_why_is_exact(&r);
+        assert!(r.why.ends_with("among pairs meeting the benchmark and tool reliability floors"), "{}", r.why);
+        r.winner.unwrap()
+    };
+    for role in SUPPORTING {
+        assert_eq!(winner(role, 0.5), 1, "{role}");
+    }
+    for role in &SUPPORTING[1..] {
+        assert_eq!(winner(role, 1.0), 1, "only a researcher's floor rises with hardness");
+    }
+    // The researcher's floor is 40 up to neutral hardness, then 40.6, 42.6, 45.4 and 50.
+    for (h, pair) in [(0.0, 1), (0.5, 1), (0.53, 2), (0.63, 3), (0.77, 4), (1.0, 4)] {
+        assert_eq!(winner("researcher", h), pair, "hardness {h}");
+    }
+}
+
+fn researcher_run(rows: Vec<(&Arm, &str, Option<(u64, u64)>)>) -> mork_core::views::quality::History {
+    use mork_core::views::quality::{Event, History};
+    let event = |seq, kind: &str, data| Event { seq, time: 0, kind: kind.into(), data };
+    let mut out = vec![event(1, "card.start", json!({"mode":"report","axes":{}}))];
+    for (i, (a, by, tools)) in rows.into_iter().enumerate() {
+        let mut cost = json!({"agent":"c/researcher-1","job":format!("j{i}"),"cli":a.cli,"model":a.model,
+            "effort":a.effort,"ran":true,"by":by,"delta":0});
+        if let Some((calls, failed)) = tools {
+            cost["tools"] = json!({"calls":calls,"failed":failed});
+        }
+        out.push(event(2 + i as i64, "cost", cost));
+    }
+    out.push(event(90, "card.stage", json!({"stage":"done"})));
+    History { project: "web".into(), mode: "report".into(), rows: out, ..History::default() }
+}
+
+#[test]
+fn failed_tool_calls_disqualify_a_cheaper_pair_and_an_operator_repick_alone_does_not() {
+    use mork_types::routing::Metric;
+    let s = configured("researcher", "auto", true);
+    let arms = supporting_arms();
+    let (cheap, steady) = (&arms[1], &arms[5]);
+    let healthy = || {
+        let runs = (0..30).map(|i| (format!("ok-{i}"), researcher_run(vec![(steady, "mork.toml", Some((10, 0)))])));
+        runs.collect::<Histories>()
+    };
+    let route = |cards: &Histories| {
+        let stats = mork_core::routing::observe::aggregate(0, cards);
+        let r = recommend(&s, &stats, "researcher", 0.5, None, 1, &arms);
+        let measured = stats.outcomes.get(&("researcher".into(), Metric::Reliability)).and_then(|rows| rows.get(cheap));
+        (r.winner.unwrap(), r.candidates[1].reliability.unwrap(), measured.map(|l| (l.global.sum, l.global.weight)))
+    };
+    assert_eq!(route(&healthy()).0, 1);
+
+    let mut repicked = healthy();
+    for i in 0..3 {
+        let rows = vec![(cheap, "mork.toml", Some((10, 0))), (steady, "operator", None)];
+        repicked.insert(format!("repick-{i}"), researcher_run(rows));
+    }
+    let (winner, reliability, measured) = route(&repicked);
+    assert_eq!((winner, measured), (1, Some((3.0, 3.0))), "a re-pick adds no reliability observation");
+    assert!(reliability >= 0.9);
+
+    let mut failing = healthy();
+    for i in 0..3 {
+        failing.insert(format!("bad-{i}"), researcher_run(vec![(cheap, "mork.toml", Some((10, 5)))]));
+    }
+    let (winner, reliability, measured) = route(&failing);
+    assert_eq!(measured, Some((1.5, 3.0)));
+    assert!(reliability < 0.9);
+    assert_eq!(winner, 2, "the next cheapest qualifier takes over");
 }

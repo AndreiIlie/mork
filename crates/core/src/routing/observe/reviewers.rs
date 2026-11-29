@@ -13,11 +13,10 @@ struct Reviewer {
 
 pub(super) struct Round {
     reviewers: Vec<Reviewer>,
-    partner: Option<String>,
     weight: f64,
 }
 
-pub(super) fn collect(obs: &mut Observer, card: &History, partners: &BTreeMap<i64, String>, out: &mut Vec<Round>) {
+pub(super) fn collect(obs: &mut Observer, card: &History, out: &mut Vec<Round>) {
     if !card.rows.iter().any(|r| r.kind == "review.verdict") {
         return;
     }
@@ -37,20 +36,13 @@ pub(super) fn collect(obs: &mut Observer, card: &History, partners: &BTreeMap<i6
             let weight = decay(obs.now, f.time);
             obs.add("reviewer", Metric::Precision, &arm, leaf, weight * f64::from(f.fixed), weight);
         }
-        bound(obs, rows, partners, &fixed, out);
+        bound(obs, rows, &fixed, out);
     }
 }
 
-fn bound(
-    obs: &Observer,
-    rows: &[Event],
-    partners: &BTreeMap<i64, String>,
-    fixed: &BTreeMap<(u64, String), usize>,
-    out: &mut Vec<Round>,
-) {
+fn bound(obs: &Observer, rows: &[Event], fixed: &BTreeMap<(u64, String), usize>, out: &mut Vec<Round>) {
     let mut topics = BTreeMap::new();
     let mut jobs = BTreeMap::new();
-    let mut builders = BTreeMap::new();
     let mut reports = BTreeMap::<u64, BTreeMap<&str, Reviewer>>::new();
     for e in rows {
         match e.kind.as_str() {
@@ -61,9 +53,6 @@ fn bound(
                 if let (Some(job), Some(a)) = (e.text("job"), arm(e)) {
                     jobs.insert(job, a);
                 }
-            }
-            "review.asked" => {
-                builders.insert(e.round(), partners.get(&e.seq));
             }
             "reply" if matches!(e.text("outcome"), Some("review-pass" | "review-fail")) => {
                 let (Some(n), Some(id), Some(job)) = (e.data["round"].as_u64(), e.text("agent"), e.text("job")) else {
@@ -78,8 +67,7 @@ fn bound(
             "review.verdict" => {
                 let Some(n) = e.round() else { continue };
                 let reviewers = reports.remove(&n).unwrap_or_default().into_values().collect();
-                let partner = builders.get(&Some(n)).copied().flatten().cloned();
-                out.push(Round { reviewers, partner, weight: decay(obs.now, e.time) });
+                out.push(Round { reviewers, weight: decay(obs.now, e.time) });
             }
             _ => {}
         }
@@ -111,7 +99,6 @@ pub(super) fn catch(obs: &mut Observer, rounds: &[Round]) {
             let wins = v.fixed as f64 * r.weight;
             let losses = (total - v.fixed) as f64 * r.weight * baseline / (all - baseline);
             obs.add("reviewer", Metric::Catch, &v.arm, v.lens.as_deref(), wins, wins + losses);
-            obs.pair("reviewer", &v.arm, r.partner.as_deref(), wins, wins + losses);
         }
     }
 }

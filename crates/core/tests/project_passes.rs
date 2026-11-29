@@ -200,7 +200,7 @@ fn check_start(s: &mut Sim) {
     assert_eq!(data["pool"], "codex");
     assert_eq!(data["model"], SOL);
     assert_eq!(data["effort"], "high");
-    assert!(data["pair_score"].as_f64().unwrap() > 0.0);
+    assert!(data["pair_score"].as_f64().unwrap() < 0.0, "a supporting pair scores its priced cost alone");
 }
 
 #[test]
@@ -348,6 +348,23 @@ fn auto_pass_bar_and_launch_share_one_draw_across_pools() {
 }
 
 #[test]
+fn an_auto_pass_waits_while_no_pair_meets_the_benchmark_floor() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    // Terra medium's index is 38.11, under the report foreman's floor of 40.
+    picks(&mut s, &[(Cli::Codex, "gpt-6.1-terra", &["medium"])]);
+    land(&mut s, PROJECT, 100);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    tick(&mut s);
+    assert!(!running(&s), "a pass started on a pair under the floor");
+    picks(&mut s, &[(Cli::Codex, "gpt-6.1-terra", &["medium", "high"])]);
+    tick(&mut s);
+    assert!(running(&s));
+    let start = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
+    assert_eq!(start["effort"], "high");
+}
+
+#[test]
 fn auto_researcher_uses_the_current_offer_outside_child_picks() {
     let mut s = Sim::new();
     auto(&mut s, Cli::Codex, SOL);
@@ -360,8 +377,12 @@ fn auto_researcher_uses_the_current_offer_outside_child_picks() {
     picks(&mut s, &[(Cli::Agy, OPUS, &["medium"])]);
     let spawn = json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code","axes":"rust=0.9,docs=0.3"}});
     let sender = Sender::Agent(FOREMAN.into());
-    assert!(s.cmd(sender.clone(), spawn.clone()).unwrap_err().message.contains("no quota pool"));
+    assert!(s.cmd(sender.clone(), spawn.clone()).unwrap_err().message.contains("no pair is eligible"));
     limit(&mut s, Cli::Agy, "3p", "week", Some(60), false, None);
+    // Opus medium's index is 48.26: the hardest research needs 50, hardness 0.9 needs 48.
+    let mut hardest = spawn.clone();
+    hardest["spawn"]["axes"] = json!("rust=1");
+    assert!(s.cmd(sender.clone(), hardest).unwrap_err().message.contains("no pair is eligible"));
     let mut named = spawn.clone();
     named["spawn"]["model"] = json!(OPUS);
     assert!(s.cmd(sender, named).unwrap_err().message.contains("engine chooses"));
@@ -561,7 +582,7 @@ fn a_stance_reshapes_its_pools_quote_and_leaves_an_ahead_of_pace_price() {
 #[test]
 fn ordinary_routing_reads_a_stance_as_a_pass_does() {
     use mork_core::routing::choose::{Inputs, Request};
-    use mork_types::config::{RoutingMode, SeatPhase};
+    use mork_types::config::RoutingMode;
 
     let mut s = Sim::new();
     auto(&mut s, Cli::Codex, SOL);
@@ -569,7 +590,6 @@ fn ordinary_routing_reads_a_stance_as_a_pass_does() {
     let req = Request {
         agent: "web-1/researcher-1",
         run: 1,
-        phase: SeatPhase::Work,
         mode: RoutingMode::Auto,
         role: "researcher",
         leaf: None,

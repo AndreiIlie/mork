@@ -33,7 +33,6 @@ pub(crate) fn offer(
     let req = Request {
         agent: key,
         run: 1,
-        phase: at.phase,
         mode: RoutingMode::Auto,
         role: crate::routing::seats::role(name, at.phase),
         leaf: Some(project.as_str()),

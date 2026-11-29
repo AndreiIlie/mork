@@ -2,9 +2,10 @@ use super::{Event, History, Observer, approved, arm, decay, ran, runs};
 use mork_types::routing::{Arm, Metric};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn hardness(run: &runs::Run<'_>) -> f64 {
-    let axes = run.rows.iter().find(|e| e.kind == "card.start").and_then(|e| e.data["axes"].as_object());
-    mork_types::routing::hardness(axes.into_iter().flat_map(|axes| axes.values()).filter_map(|v| v.as_number()))
+// None for a run whose start logged no axes object: an empty object is logged neutral hardness.
+pub(super) fn hardness(run: &runs::Run<'_>) -> Option<f64> {
+    let axes = run.rows.iter().find(|e| e.kind == "card.start")?.data["axes"].as_object()?;
+    Some(mork_types::routing::hardness(axes.values().filter_map(|v| v.as_number())))
 }
 
 pub(super) fn scale(a: &Arm) -> f64 {

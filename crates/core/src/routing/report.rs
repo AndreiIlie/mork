@@ -33,13 +33,6 @@ pub fn answer(config: &Config, inputs: &Inputs<'_>, stats: &Statistics) -> Value
             ));
         }
     }
-    let synergy: Vec<_> = stats
-        .partners
-        .iter()
-        .map(|((role, model, partner), effect)| {
-            json!({"role":role, "model":model, "partner":partner, "weight":effect.weight, "synergy":effect.synergy})
-        })
-        .collect();
     let picks: Vec<_> = stats.recent.iter().map(|(_, row)| row).collect();
     let shadow: BTreeMap<_, _> =
         stats.shadow.iter().map(|(role, [matched, total])| (role, json!({"matched":matched,"total":total}))).collect();
@@ -53,7 +46,7 @@ pub fn answer(config: &Config, inputs: &Inputs<'_>, stats: &Statistics) -> Value
         .map(|&(name, at)| role(name, at.phase))
         .map(|r| (r, super::choose::usual(stats, r)))
         .collect::<BTreeMap<_, _>>();
-    json!({"routing":{"fits":stats.fits,"usual":usual,"review_round_spend":spend,"roles":roles,"pools":pools,"synergy":synergy,"picks":picks,"shadow":shadow}})
+    json!({"routing":{"fits":stats.fits,"usual":usual,"review_round_spend":spend,"roles":roles,"pools":pools,"picks":picks,"shadow":shadow}})
 }
 
 fn profile(

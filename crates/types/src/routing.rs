@@ -66,12 +66,6 @@ pub struct Levels {
     pub leaves: BTreeMap<String, Estimate>,
 }
 
-#[derive(Debug, PartialEq)]
-pub struct PartnerEffect {
-    pub synergy: f64,
-    pub weight: f64,
-}
-
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Term {
     pub mean: f64,
@@ -98,7 +92,6 @@ pub struct Statistics {
     pub usual: BTreeMap<String, Estimate>,
     pub rework: BTreeMap<(Cli, String), f64>,
     pub outcomes: BTreeMap<(String, Metric), BTreeMap<Arm, Levels>>,
-    pub partners: BTreeMap<(String, String, String), PartnerEffect>,
     pub recent: Vec<(i64, Value)>,
     pub shadow: BTreeMap<String, [usize; 2]>,
 }
