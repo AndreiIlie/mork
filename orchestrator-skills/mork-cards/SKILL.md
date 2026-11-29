@@ -57,6 +57,18 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|re
   Before passing `--model` or `--effort` then, read the live `mork.toml` and `mork ctl usage`, the weekly pace and reset as well as the share used.
   When you pick by hand, keep the planner and the foreman, and the foreman and its reviewers, on different model families; the router weighs that itself for `auto` seats.
   `start` refuses Fable, Astra and `max` to every sender.
+- **Hardness, 0..1:** the risk that a review-failing bug survives green local tests, ignoring LOC and file count. Pick 1 to 4 active tags from: docs, ui, cli, api, db, billing, integration, gameplay, systems, concurrency, security, build.
+  Score each tag alone: its Base + min(0.15, 0.05 * YES count), never copying another tag's peak. Its Base is the highest tier any part of its change fits.
+  0.10 Mechanical: no runtime branching or state invariants; a compiler, linter or visual diff proves correctness.
+  0.30 Closed-loop: deterministic logic that local tests run on the real path, edges included, without mocking the risky part.
+  0.55 Leaky oracle: money or billing math, migrations, authz rules, or local tests that rely on mocks or fixtures, miss legacy side effects, or leave rendered or integration edges unverified.
+  0.80 Oracle-blind: bugs routinely survive thorough tests: concurrency or races, security or sandbox, unsafe lifecycles, ledger idempotency, hard algorithms.
+  Modifiers, strict YES or NO, +0.05 each, counted per tag:
+  Weak guardrails: weakly typed, undocumented, or sparsely tested legacy code.
+  External contract: persistent schema, API or wire format, rendered artifact like a PDF, or shared cross-module state.
+  Dirty paths: retries, rollback, partial failure, adversarial or malformed input, or rounding, time or locale edges.
+  Spec gaps: edge-case behavior or backwards compatibility left to builder judgment.
+  Pass each active tag to start --axes as tag=score; the largest sets hardness.
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.
   A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.
