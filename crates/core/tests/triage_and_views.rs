@@ -327,29 +327,27 @@ fn overview_labels(o: &mork_types::view::OverviewView) -> Vec<&str> {
 
 #[test]
 fn overview_marks_interrupted_land_visits_and_the_eventual_landing() {
-    use mork_core::views::timeline::{Mark, Point};
     use mork_types::view::OverviewStageAt::{BaseMoved, Current, Failed, Passed};
 
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     let mut card = s.card(CARD);
-    let mut outside = timeline_outside(&s);
-    let mut advance = |mark, stage| {
+    let mut advance = |kind: &str, data, stage| {
         s.now += 1000;
-        outside.timelines.get_mut(&card.id).unwrap().push(Point { at: s.now, mark });
+        s.journal.push((s.now, kind.to_owned(), Some(CARD.to_owned()), data));
         card.stage = stage;
         s.state.cards.insert(card.id.clone(), card.clone());
-        place(&s.state, CARD, None, &outside, s.ctx()).overview.unwrap().stages
+        place(&s.state, CARD, None, &timeline_outside(&s), s.ctx()).overview.unwrap().stages
     };
 
-    for (exit, stage, label, status, summary) in [
-        (Mark::Stage(Stage::Build), Stage::Build, "Build", Failed, ""),
-        (Mark::Reverify { base_moved: false }, Stage::Merging, "Verify", Failed, ""),
-        (Mark::Reverify { base_moved: true }, Stage::Merging, "Verify", BaseMoved, "base moved"),
+    for (exit, data, stage, label, status, summary) in [
+        ("card.stage", json!({"stage": "build"}), Stage::Build, "Build", Failed, ""),
+        ("merge.reverify", json!({}), Stage::Merging, "Verify", Failed, ""),
+        ("merge.reverify", json!({"base_moved": true}), Stage::Merging, "Verify", BaseMoved, "base moved"),
     ] {
-        advance(Mark::Stage(Stage::Merging), Stage::Merging);
-        advance(Mark::Verified, Stage::Merging);
-        let rows = advance(exit, stage);
+        advance("card.stage", json!({"stage": "merging"}), Stage::Merging);
+        advance("merge.tested", json!({}), Stage::Merging);
+        let rows = advance(exit, data, stage);
         let current = rows.last().unwrap();
         let interrupted = &rows[rows.len() - 2];
         assert_eq!((current.label.as_str(), current.at), (label, Current));
@@ -360,9 +358,9 @@ fn overview_marks_interrupted_land_visits_and_the_eventual_landing() {
         assert_eq!(interrupted.end_ms, Some(current.start_ms));
     }
 
-    let queued = advance(Mark::Verified, Stage::Merging);
+    let queued = advance("merge.tested", json!({}), Stage::Merging);
     assert_eq!(queued.last().unwrap().at, Current);
-    let done = advance(Mark::End, Stage::Done);
+    let done = advance("card.landed", json!({}), Stage::Done);
     let visits: Vec<_> = done.iter().filter(|row| row.label == "Land").map(|row| row.at).collect();
     assert_eq!(visits, [Failed, Failed, BaseMoved, Passed]);
 }
