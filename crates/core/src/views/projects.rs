@@ -9,10 +9,7 @@ use crate::state::State;
 use super::outside::Outside;
 
 pub(super) fn projects(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Vec<ProjectView> {
-    ctx.config
-        .ordered_projects()
-        .map(|project| project_view(state, project, outside, ctx))
-        .collect()
+    ctx.config.ordered_projects().map(|project| project_view(state, project, outside, ctx)).collect()
 }
 
 fn project_view(state: &State, project: &mork_types::ProjectId, outside: &Outside, ctx: Ctx<'_>) -> ProjectView {

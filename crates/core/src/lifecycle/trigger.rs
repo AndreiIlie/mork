@@ -21,7 +21,7 @@ pub(crate) struct Offer {
 }
 
 pub(crate) enum OfferCheck {
-    Ready(Offer),
+    Ready(Box<Offer>),
     NoSpareQuota,
     NoEligibleModel,
 }
@@ -50,7 +50,7 @@ fn evaluate_offer(
     };
     let rec = Inputs::new(state, ctx).choose(&req, &seat, &picks.pass, name == "foreman");
     match rec.best() {
-        Some(best) => OfferCheck::Ready(Offer { pair: best.clone(), row: rec.row(&req, axes, None) }),
+        Some(best) => OfferCheck::Ready(Box::new(Offer { pair: best.clone(), row: rec.row(&req, axes, None) })),
         None if rec.any_supported => OfferCheck::NoSpareQuota,
         None => OfferCheck::NoEligibleModel,
     }
@@ -66,7 +66,7 @@ pub(crate) fn offer(
     ctx: Ctx<'_>,
 ) -> Option<Offer> {
     match evaluate_offer(state, project, key, name, at, axes, ctx) {
-        OfferCheck::Ready(offer) => Some(offer),
+        OfferCheck::Ready(offer) => Some(*offer),
         OfferCheck::NoSpareQuota | OfferCheck::NoEligibleModel => None,
     }
 }
@@ -78,7 +78,7 @@ pub(crate) fn starting_check(state: &State, project: &ProjectId, ctx: Ctx<'_>) -
 
 pub(crate) fn starting_offer(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Option<Offer> {
     match starting_check(state, project, ctx) {
-        OfferCheck::Ready(offer) => Some(offer),
+        OfferCheck::Ready(offer) => Some(*offer),
         OfferCheck::NoSpareQuota | OfferCheck::NoEligibleModel => None,
     }
 }
@@ -262,13 +262,7 @@ fn waiting_reason(state: &State, project: &ProjectId, read: Read, target: u32, s
     "ready".into()
 }
 
-pub(crate) fn auto_view(
-    state: &State,
-    project: &ProjectId,
-    read: Read,
-    offer: &OfferCheck,
-    ctx: Ctx<'_>,
-) -> AutoView {
+pub(crate) fn auto_view(state: &State, project: &ProjectId, read: Read, offer: &OfferCheck, ctx: Ctx<'_>) -> AutoView {
     let base = baseline(state, project, read, ctx.now);
     let sc = score(state, &base, ctx);
     // Floor so a score just under target never displays equal to the integer bar before crossing.
