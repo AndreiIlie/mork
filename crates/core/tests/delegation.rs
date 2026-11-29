@@ -500,3 +500,51 @@ fn orchestrator_plan_correction_marks_approve_brief_over_other_given_asks() {
     let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
     assert_eq!(last.delegated.as_ref(), Some(&plan_id));
 }
+
+#[test]
+fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({"delegated": true}));
+    let mut question = reply("working", "Question");
+    question["hand"]["message"] = json!("Keep the existing route?");
+    question["hand"]["ask"] = json!(true);
+    question["hand"]["options"] = json!(["Keep it", "Remove it"]);
+    question["hand"]["pick"] = json!(1);
+    question["hand"]["reason"] = json!("Simpler.");
+    s.turn(&format!("{CARD}/planner"), question);
+    let answer_id = open_ask(&s, AskKind::Answer).id.clone();
+    assert!(s.state.asks[&answer_id].given);
+
+    for foreign in ["ex", "mork"] {
+        let sender = Sender::Orchestrator(foreign.into());
+        let err = s
+            .cmd(sender.clone(), json!({"say": {"place": format!("{CARD}/spec"), "text": "Pick 1", "choice": 1}}))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Refused, "{foreign}: --choice must be refused on another project's card");
+
+        s.cmd(sender, json!({"say": {"place": format!("{CARD}/spec"), "text": "Foreign note"}})).unwrap();
+        assert!(s.state.asks[&answer_id].open, "{foreign}: must not close another project's auto-given answer ask");
+        let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
+        assert!(last.delegated.is_none(), "{foreign}: must not mark message delegated");
+    }
+
+    // Also holds during live delivery (when the target seat has a running job).
+    let _job = s.turn_started(&format!("{CARD}/planner"));
+    s.cmd(
+        Sender::Orchestrator("ex".into()),
+        json!({"say": {"place": format!("{CARD}/spec"), "text": "Foreign live note"}}),
+    )
+    .unwrap();
+    assert!(s.state.asks[&answer_id].open, "live delivery from another project's orchestrator must not close ask");
+    let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
+    assert!(last.delegated.is_none());
+
+    s.cmd(
+        Sender::Orchestrator("web".into()),
+        json!({"say": {"place": format!("{CARD}/spec"), "text": "Keep it", "choice": 1}}),
+    )
+    .unwrap();
+    assert!(!s.state.asks[&answer_id].open, "own project's orchestrator closes the given answer ask");
+    let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
+    assert_eq!(last.delegated.as_ref(), Some(&answer_id));
+}

@@ -1115,7 +1115,7 @@ An agy selection requires a walled seat.
 A child's configured models appear first, then the rest, each once by CLI and model.
 A new model is configured in `mork.toml` first.
 
-A foreman's pick of its card's planner is refused: the planner is its child in name only, its model `start`'s and the operator's.
+Any seat's `pick` of a planner is refused: the planner is no child, and only `start`, the router, the operator or a project orchestrator picks its model.
 A baseline seat has no list: only the operator picks it.
 A foreman's pick of a researcher or reviewer uses the child selection lists: `[[picks.researcher]]` or only the reviewer list for the review card's kind, `[[picks.reviewer.inside]]` or `[[picks.reviewer.outside]]`.
 An absent or empty list permits no foreman-selected model for that role or review kind; the other review kind, seat defaults and the code's catalog never supply permissions.
@@ -1545,7 +1545,7 @@ Example: `mork ctl action.retry act-12`
 ### action.drop
 
 Gives up a held action.
-A door call's is the operator's alone; its requester is told.
+A door call's or held landing action's (`Merge` or `MoveBase`) is the operator's alone (all other senders are refused); a door call's requester is told.
 
 Answers `{"action.drop": {"action"}}`.
 Refused when it isn't held.
@@ -1556,7 +1556,7 @@ Example: `mork ctl action.drop act-12`
 
 Marks a held action done by hand, with a note: what follows it runs as if it had returned.
 
-A door call's is the operator's alone, and only one that ran.
+A door call's (and only one that ran) or held landing action's (`Merge` or `MoveBase`) is the operator's alone (all other senders are refused).
 Answers `{"action.done": {"action"}}`.
 Refused when it isn't held.
 
