@@ -276,7 +276,7 @@ fn returning_reviewer_sees_verdict_reported_and_kept_findings_and_foreman_sees_k
     assert!(p2_r3.contains("- #2 (from round 1, open) src/b.rs:22: Still broken in round 2"), "{p2_r3}");
 }
 
-fn setup_withdrawn_round(sim: &mut Sim, card: &str) -> (String, mork_types::state::Agent) {
+fn setup_withdrawn_round(sim: &mut Sim, card: &str) -> String {
     let rc = start_round_one(sim, card, "h1");
     let foreman = format!("{rc}/foreman");
     let r1 = format!("{rc}/reviewer-1");
@@ -306,11 +306,10 @@ fn setup_withdrawn_round(sim: &mut Sim, card: &str) -> (String, mork_types::stat
             finding("src/a.rs", 4, "[reviewer-1] Fourth"),
         ],
     );
-    let saved_r1 = sim.state.agents.get(&AgentKey::new(&r1)).unwrap().clone();
     sim.suite(card, 0);
     sim.operator(json!({"brief": {"card": card, "words": "Replan"}})).unwrap();
     sim.settle_actions();
-    (rc, saved_r1)
+    rc
 }
 
 fn seed_all_statuses_and_superseded(sim: &mut Sim, rc: &str) {
@@ -350,17 +349,16 @@ fn replan_and_ask_next_round(sim: &mut Sim, card: &str, head: &str) {
 #[test]
 fn finding_statuses_withdrawn_dropped_answered_superseded_afresh_and_resumed_closing_reviewer() {
     let mut sim = Sim::new();
-    let (rc, saved_r1) = setup_withdrawn_round(&mut sim, "web-2");
+    let rc = setup_withdrawn_round(&mut sim, "web-2");
     let r1 = format!("{rc}/reviewer-1");
 
     let card = sim.card(&rc);
     let rev = card.review.as_ref().unwrap();
     assert!(rev.raised.iter().all(|f| f.resolved && f.withdrawn));
     assert_eq!(rev.afresh, Some(2));
-    assert!(!sim.state.agents.contains_key(&AgentKey::new(&r1)));
+    assert!(sim.state.agents[r1.as_str()].retiring.is_none());
 
     seed_all_statuses_and_superseded(&mut sim, &rc);
-    sim.state.agents.insert(saved_r1.key.clone(), saved_r1);
 
     let dm = format!("{r1}/dm");
     sim.operator(json!({"say": {"place": dm, "to": "reviewer-1", "text": "Status check", "kind": "request"}})).unwrap();
@@ -404,10 +402,10 @@ fn finding_statuses_withdrawn_dropped_answered_superseded_afresh_and_resumed_clo
 #[test]
 fn released_reviewer_marked_for_removal_is_omitted_from_kept_reviewers() {
     let mut sim = Sim::new();
-    let (rc, saved_r1) = setup_withdrawn_round(&mut sim, "web-3");
-    let mut removed = saved_r1;
+    let rc = setup_withdrawn_round(&mut sim, "web-3");
+    let key = AgentKey::new(format!("{rc}/reviewer-1"));
+    let removed = sim.state.agents.get_mut(&key).unwrap();
     removed.retiring = Some(Retiring { remove: true, asked: false, resumed: false, live: false });
-    sim.state.agents.insert(removed.key.clone(), removed);
 
     replan_and_ask_next_round(&mut sim, "web-3", "h2");
     let next_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;
