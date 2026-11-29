@@ -649,6 +649,7 @@ Pulse covers commits since its last run, ended cards since that run started, and
 With no saved commit, Pulse looks for the last recorded base tip before the seven-day cutoff; the skill gives the fallback if that tip is unavailable.
 With no ended-card cursor, Pulse reads the past seven days of ends.
 Deep Sweep reads the whole code at the fixed commit for dead code, dead tests, risks and wording.
+Its input file includes reachable landings to trace proposals to the card that introduced the lines.
 Both reads receive the open board cards and group their findings into proposal notes.
 Dream verifies and consolidates project memory at the fixed commit and folds handled lesson notes.
 
@@ -848,6 +849,7 @@ On other cards, researchers in fixed and shadow mode require `model` and `effort
 `--axes rust=0.7,sql=0.8` replaces the inherited axes for this task, using the same format as `start --axes`.
 The default is the card's axes, or the reviewed card's axes on a linked review.
 The largest axis sets hardness, with 0.5 when there are no axes.
+Auto reviewer routing raises hardness to at least 0.55 when the reviewed card has risk tags or the current round has at least 300 changed lines.
 The child's `route` row holds its effective axes and, for a reviewer, its topic.
 A reviewer requires `topic`, what it reviews in the foreman's own words.
 Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).

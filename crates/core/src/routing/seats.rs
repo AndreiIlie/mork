@@ -159,6 +159,12 @@ fn route(
     let empty = Axes::new();
     let axes = axes.or(subject.map(|c| &c.axes)).unwrap_or(&empty);
     let size = card.review.as_ref().and_then(|r| r.first_size(card.first_seq));
+    let hardness = hardness(axes.values());
+    let hardness = if mode == RoutingMode::Auto && a.role == Role::Reviewer && deep_or_tagged(card, subject) {
+        hardness.max(0.55)
+    } else {
+        hardness
+    };
     let req = Request {
         agent: a.key.as_str(),
         run: card.run,
@@ -166,7 +172,7 @@ fn route(
         role: role(name, at.phase),
         leaf,
         partner,
-        hardness: hardness(axes.values()),
+        hardness,
         size,
     };
     let rec = inputs.choose(&req, &seat, ctx.config.router_list(name, at).1, false);
@@ -182,4 +188,9 @@ fn route(
         }
     }
     Some(row)
+}
+
+fn deep_or_tagged(card: &Card, subject: Option<&Card>) -> bool {
+    subject.is_some_and(|c| !c.risks.is_empty())
+        || card.review.as_ref().and_then(|r| r.open()).and_then(|r| r.size).is_some_and(|s| s.lines >= 300)
 }
