@@ -8,12 +8,12 @@ use mork_types::state::{Agent, AgentStatus, HeldReports, Owed, Sender};
 use crate::messages::places::{self, Who};
 use crate::post::Poster;
 
-/// Holds `child`'s completion report, of review round `round` or none, for its foreman `to` while another of its
-/// children is at work: whether it did. A planner's researchers' reports are never held.
-pub(super) fn hold(p: &mut Poster<'_>, to: &Who, child: &AgentKey, round: Option<u32>) -> bool {
+/// Holds a completion report, of review round `round` or none, for its foreman `to` while any of its children is at
+/// work: whether it did. A planner's researchers' reports are never held.
+pub(super) fn hold(p: &mut Poster<'_>, to: &Who, round: Option<u32>) -> bool {
     let Some(mut f) = p.agent(&to.key).filter(|_| to.role == Role::Foreman) else { return false };
     // A turn its live delivery missed takes the report at its end, and a wake already owed carries it (fac-389).
-    if in_turn(p, &f) || waking(&f) || !children(p, &to.key).iter().any(|a| a.key != *child && at_work(a, p.now)) {
+    if in_turn(p, &f) || waking(&f) || !children(p, &to.key).iter().any(|a| at_work(p, a)) {
         return false;
     }
     // As a wake merges its causes: the round stands only while every held report is that round's (fac-277).
@@ -35,7 +35,7 @@ pub(crate) fn release(p: &mut Poster<'_>, touched: &[AgentKey]) {
     foremen.dedup();
     for key in foremen {
         let Some(f) = p.remaining_agent(&key).filter(|a| a.held_reports.is_some()) else { continue };
-        if !children(p, &key).iter().any(|a| at_work(a, p.now)) {
+        if !children(p, &key).iter().any(|a| at_work(p, a)) {
             release_one(p, f);
         }
     }
@@ -68,13 +68,13 @@ fn in_turn(p: &Poster<'_>, f: &Agent) -> bool {
     matches!(f.status, AgentStatus::Working { .. }) || super::closing::running(p, &f.key)
 }
 
-// At work: a turn of its runs, its closing turn aside, or one owed it may start as the scheduler counts time
-// (`turns::due`), unpaused.
-fn at_work(a: &Agent, now: i64) -> bool {
-    if matches!(a.status, AgentStatus::Working { .. }) {
+// At work: a turn of its runs (its closing turn aside), settles in another decision, or one owed it may start as the
+// scheduler counts time (`turns::due`), unpaused.
+fn at_work(p: &Poster<'_>, a: &Agent) -> bool {
+    if matches!(a.status, AgentStatus::Working { .. }) || super::closing::running(p, &a.key) {
         !super::closing::asked(a)
     } else {
-        a.retiring.is_none() && super::turns::ready_for_turn(a, now)
+        a.retiring.is_none() && super::turns::ready_for_turn(a, p.now)
     }
 }
 

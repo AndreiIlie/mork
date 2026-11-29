@@ -289,7 +289,9 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         return true;
     }
     let finished = matches!(r.outcome, Outcome::Built | Outcome::Reported | Outcome::ReviewPass | Outcome::ReviewFail);
-    let asks = r.hand.ask || r.hand.color == Color::Red;
+    // A reviewer's verdict with `ask` false counts as a completion even with a red hand (fac-358).
+    let verdict = matches!(r.outcome, Outcome::ReviewPass | Outcome::ReviewFail) && !r.hand.ask;
+    let asks = r.hand.ask || (r.hand.color == Color::Red && !verdict);
     let done = match r.outcome {
         Outcome::Built | Outcome::Reported => "finished its task",
         Outcome::ReviewPass => "passed its topic",
@@ -318,12 +320,10 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
     if p.deliver_report(&recipient, &who.key, seq) {
         return true;
     }
-    // A finished report is a completion (fac-314), a reviewer's also covered by its round's verdict (fac-277);
-    // a question never is, but a verdict's red hand alone asks nothing (fac-358).
-    let verdict = matches!(r.outcome, Outcome::ReviewPass | Outcome::ReviewFail) && !r.hand.ask;
-    if finished && (!asks || verdict) {
-        // A sibling still at work holds it, so its foreman wakes once for them all (fac-528).
-        if !super::held::hold(p, &recipient, &who.key, round) {
+    // A finished report is a completion (fac-314), a reviewer's also covered by its round's verdict (fac-277).
+    if finished && !asks {
+        // Any child still at work (sibling or settling child) holds it, so its foreman wakes once (fac-528).
+        if !super::held::hold(p, &recipient, round) {
             p.wake_for_report(&recipient, &from, round);
         }
     } else {
