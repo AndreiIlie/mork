@@ -470,9 +470,12 @@ Reviewers are scored on their catch rate times precision, moved the same way and
 Design and performance reviewers get half a deviation more, so they still explore at average hardness.
 The score has four signed parts: quality, exploration, rework and direct spend.
 Direct spend is the pair's estimated dollars times its pool's cost scale and quota price.
+The cost scale is 35 times the pool's weekly quota points per dollar.
 Rework is a review round's scaled spend at each payer's own quota price, weighing the logarithm of the clean chance.
 Both are divided by the usual cost for the role.
 Researchers, review foremen, baseline seats and report foremen take the cheapest quota-priced pair that qualifies.
+For Pulse and Deep Sweep foremen and researchers, the router uses reviewer catch and precision to score qualifying pairs.
+It uses hardness 0.8 for the foreman and the researcher's spawn hardness plus 0.10, capped at 1.
 A pair qualifies with a benchmark index of at least 40 and tool reliability of at least 90%: the share of tool calls it completed in each run, averaged over its runs and shrunk toward 90%.
 An untried pair qualifies on reliability, whatever the other pairs measured.
 A researcher's benchmark floor rises in a straight line from 40 at average hardness to 50 at the hardest.
@@ -693,16 +696,18 @@ A required weekly reading must be usable and, on Codex and agy, at most ten minu
 A fresh reading on those CLIs showing zero use with no future reset counts as 50 spare.
 A `burn` stance counts a pool's spare as 100 and a `save` stance as 0, whatever the readings say.
 An expired Claude weekly window supplies zero spare until a fresh reading arrives.
-The project's next pass takes the cheapest quota-priced pair among open pairs with positive spare that meet the report foreman's benchmark and tool reliability floors.
+For each auto pass, the engine considers open pairs with positive spare that meet the report foreman's benchmark and tool reliability floors.
+Dream takes the cheapest quota-priced pair.
+Pulse and Deep Sweep take the highest reviewer score at hardness 0.8.
 Its weekly price is 0.10 times the fraction without expiring spare, with a floor of 0.02.
 When weekly usage is ahead of pace, divide the fraction of time left by the fraction of quota left and multiply by 0.10.
 Use a minimum of 1% quota left in this calculation.
 The highest applicable weekly price counts.
 Five-hour usage, time until reset and expected unspent cost of in-flight seats raise the price.
-Relative cost uses the measured cost estimate scaled by 8.75 for Fable on Claude, 3.5 for other Claude and agy third-party models, 13 for Codex and 2 for agy Gemini.
+Relative cost uses the pool's cost scale of 35 times its weekly quota points per dollar.
 Ties follow list order.
 The winning pair's spare must be positive to start a pass.
-The bar is 100 minus that spare.
+Each pass's bar is 100 minus the spare of its winning pair.
 The pass furthest above its bar starts, with ties in project then pass order.
 One auto pass can be live across all projects.
 While a real card has work running or owed, including a closing turn waiting for clone removal, auto starts no new turn.
@@ -865,6 +870,7 @@ On other cards, researchers in fixed and shadow mode require `model` and `effort
 `--axes rust=0.7,sql=0.8` replaces the inherited axes for this task, using the same format as `start --axes`.
 The default is the card's axes, or the reviewed card's axes on a linked review.
 The largest axis sets hardness, with 0.5 when there are no axes.
+Pulse and Deep Sweep researcher routing adds 0.10 to that hardness, capped at 1.
 Auto reviewer routing raises hardness to at least 0.55 for the integrity topic or risk tags on the reviewed card.
 The child's `route` row holds its effective axes and, for a reviewer, its topic.
 A reviewer requires `topic`, what it reviews in the foreman's own words.
