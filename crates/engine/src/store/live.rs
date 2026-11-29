@@ -55,6 +55,7 @@ impl Store {
         {
             load_entity(&mut s, &kind, &data)?;
         }
+        self.load_deep_sweep_progress(&mut s)?;
         let mut chosen = self.cards_chosen(&mut s.unloaded.cards)?;
         let unsettled = self.unsettled_jobs()?;
         let (unfinished, settled) = self.actions_by_status()?;

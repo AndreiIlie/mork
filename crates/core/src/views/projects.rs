@@ -28,10 +28,8 @@ fn project_view(state: &State, project: &mork_types::ProjectId, outside: &Outsid
             });
             let running = live.filter(|(_, active)| *active == read).map(|(id, _)| id.clone());
             let mode = ctx.config.projects[project].passes.get(&read).map(|p| p.mode).unwrap_or_default();
-            let auto = (mode == Trigger::Auto && running.is_none()).then(|| {
-                let check = trigger::starting_check(state, project, read, ctx);
-                trigger::auto_view(state, project, read, &check, ctx)
-            });
+            let auto =
+                (mode == Trigger::Auto && running.is_none()).then(|| trigger::auto_view(state, project, read, ctx));
             ReadView { read, last, running, mode, auto }
         })
         .collect();

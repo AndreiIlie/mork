@@ -282,7 +282,7 @@ fn auto_checks_activity_the_bar_and_each_applicable_window() {
     s.now += 30 * DAY;
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     tick(&mut s);
-    assert!(!running(&s), "days alone started a pass");
+    assert!(!running(&s), "elapsed time started a pass");
     land(&mut s, PROJECT, 1);
     limit(&mut s, Cli::Codex, "account", "week", Some(49), false, None);
     tick(&mut s);
@@ -318,8 +318,7 @@ fn dream_beats_an_eligible_pulse_on_new_project_edits_and_lessons() {
         set_pass(&mut s, PROJECT, read, json!({"mode":"auto"}));
     }
     tick(&mut s);
-    s.now += 14 * DAY;
-    land(&mut s, PROJECT, 1);
+    land(&mut s, PROJECT, 20);
     for n in 0..5 {
         note(&mut s, PROJECT, "lesson");
         s.operator(write(&format!("new-{n}"), PROJECT)).unwrap();
@@ -330,7 +329,83 @@ fn dream_beats_an_eligible_pulse_on_new_project_edits_and_lessons() {
     let score = &s.journal.iter().find(|(_, k, _, _)| k == "card.start").unwrap().3["score"];
     assert_eq!(score["notes"], 50.0);
     assert_eq!(score["edits"], 20.0);
-    assert!(score["total"].as_f64().unwrap() >= 120.0);
+    assert_eq!(score["total"], 70.0);
+    assert!(score.get("days").is_none());
+}
+
+#[test]
+fn dream_on_burn_waits_for_more_than_one_memory_edit() {
+    let mut s = Sim::new();
+    picks(&mut s, &[(Cli::Codex, SOL, &["high"])]);
+    set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
+    stance(&mut s, "codex", "burn");
+    tick(&mut s);
+    s.operator(write("first", PROJECT)).unwrap();
+    s.now += 30 * DAY;
+    let before = pass_row(&s, PROJECT, Read::Dream).auto.unwrap();
+    assert_eq!((before.score, before.target, before.active), (4, Some(5), false));
+    tick(&mut s);
+    assert!(!running(&s));
+    s.operator(write("second", PROJECT)).unwrap();
+    tick(&mut s);
+    assert_eq!(s.card(CARD).lookback.unwrap().read, Read::Dream);
+}
+
+fn complete_manual_pass(s: &mut Sim, read: &str) {
+    let started = s.operator(json!({"lookback":{"project":PROJECT, "read":read}})).unwrap();
+    let card = started["lookback"]["card"].as_str().unwrap();
+    cloned(s, card);
+    s.turn(&format!("{card}/foreman"), reply("report-ready", "Ready"));
+    s.operator(json!({"done":{"card":card}})).unwrap();
+}
+
+#[test]
+fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"auto"}));
+    complete_manual_pass(&mut s, "deep-sweep");
+    for _ in 0..5 {
+        complete_manual_pass(&mut s, "pulse");
+    }
+    stance(&mut s, "codex", "burn");
+    let waiting = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
+    assert_eq!((waiting.score, waiting.target), (5, Some(6)));
+    assert_eq!(waiting.waiting.as_deref(), Some("waiting for completed Pulses"));
+    tick(&mut s);
+    assert!(!running(&s));
+
+    complete_manual_pass(&mut s, "pulse");
+    let ready_at = s.state.lookbacks[PROJECT][&Read::DeepSweep].ended_ms + 7 * DAY;
+    s.now = ready_at - 1_001;
+    tick(&mut s);
+    assert!(!running(&s));
+    let cooling = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
+    assert_eq!((cooling.score, cooling.target, cooling.active), (6, Some(6), false));
+
+    s.now += 1;
+    assert_eq!(pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap().waiting.as_deref(), Some("ready"));
+    stance(&mut s, "codex", "normal");
+    tick(&mut s);
+    assert!(!running(&s));
+    stance(&mut s, "codex", "burn");
+    land(&mut s, PROJECT, 100);
+    let projects = s.operator(json!({"projects":{}})).unwrap();
+    let project = projects["projects"]["projects"].as_array().unwrap().iter().find(|p| p["name"] == PROJECT).unwrap();
+    let row = &project["passes"][1];
+    assert_eq!((&row["pulses"], &row["target"]), (&json!(6), &json!(6)));
+    assert!(row.get("score").is_none());
+
+    tick(&mut s);
+    let card = live(&s.state, &PROJECT.into()).unwrap().0.clone();
+    assert_eq!(s.card(card.as_str()).lookback.unwrap().read, Read::DeepSweep);
+    let started = &s.journal.iter().rev().find(|(_, k, _, _)| k == "card.start").unwrap().3;
+    assert_eq!((&started["pulses"], &started["target"]), (&row["pulses"], &row["target"]));
+
+    s.operator(json!({"close":{"card":card, "why":"Dismiss the unlocked sweep"}})).unwrap();
+    assert_eq!(pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap().score, 0);
+    tick(&mut s);
+    assert_eq!(live(&s.state, &PROJECT.into()).unwrap().1, Read::Pulse);
 }
 
 #[test]
@@ -791,10 +866,19 @@ fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
     tick(&mut s);
     assert!(!running(&s), "activity below the bar");
     stance(&mut s, "codex", "burn");
+    s.now += 30 * DAY;
     tick(&mut s);
-    assert!(running(&s), "a burned pool's spare is full, so its bar is 0");
+    assert!(!running(&s), "one landing falls short even on burn after a long quiet period");
+    land(&mut s, PROJECT, 19);
+    let progress = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert_eq!((progress.score, progress.target, progress.active), (48, Some(50), false));
+    tick(&mut s);
+    assert!(!running(&s));
+    land(&mut s, PROJECT, 20);
+    tick(&mut s);
+    assert!(running(&s), "twenty landings reach the minimum on burn");
     let start = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
-    assert_eq!((start["bar"].as_i64(), start["spare"].as_i64()), (Some(0), Some(100)));
+    assert_eq!((start["bar"].as_i64(), start["spare"].as_i64()), (Some(50), Some(100)));
 
     for word in ["save", "skip"] {
         let mut s = Sim::new();
@@ -895,8 +979,7 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     s.now += 30 * DAY;
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     let activity = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
-    assert!(activity.score > 70 && !activity.active);
-    assert_eq!(activity.waiting.as_deref(), Some("waiting for activity"));
+    assert_eq!(activity, below);
 
     land(&mut s, PROJECT, 100);
     s.through_brief("web-1", "web");
@@ -914,15 +997,14 @@ fn screen_projects_reports_cross_pass_and_running_states() {
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
     set_pass(&mut s, "ex", Read::Pulse, json!({"mode":"auto"}));
     tick(&mut s);
-    s.now += 14 * DAY;
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
-    land(&mut s, PROJECT, 10);
-    land(&mut s, "ex", 10);
+    land(&mut s, PROJECT, 100);
+    land(&mut s, "ex", 100);
     // Equal positive margins on both Pulse passes leave neither behind a strictly higher-scoring pass.
     assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().waiting.as_deref(), Some("ready"));
     assert_eq!(pass_row(&s, "ex", Read::Pulse).auto.unwrap().waiting.as_deref(), Some("ready"));
 
-    for n in 0..5 {
+    for n in 0..10 {
         note(&mut s, PROJECT, "lesson");
         s.operator(write(&format!("n-{n}"), PROJECT)).unwrap();
     }

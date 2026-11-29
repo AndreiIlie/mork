@@ -7,6 +7,7 @@ use mork_types::reply::Role;
 use mork_types::routing::{Axes, NEUTRAL_HARDNESS, hardness};
 use mork_types::state::Agent;
 use serde::Serialize;
+use serde_json::{Value, json};
 
 use super::lookback::{self, Start};
 use crate::agents::turns;
@@ -14,6 +15,11 @@ use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::routing::choose::{Candidate as Pair, Inputs, Request};
 use crate::state::{Change, State};
+
+const PULSE_FLOOR: u32 = 50;
+const DREAM_FLOOR: u32 = 5;
+const SWEEP_PULSES: u32 = 6;
+const SWEEP_COOLDOWN_MS: i64 = 7 * 86_400_000;
 
 pub(crate) struct Offer {
     pub pair: Pair,
@@ -80,15 +86,11 @@ pub(crate) fn starting_check(state: &State, project: &ProjectId, read: Read, ctx
     evaluate_offer(state, (project, read), &key, Role::Foreman, Standing::REPORT, None, ctx)
 }
 
-pub(crate) fn starting_offer(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> Option<Offer> {
+fn starting_offer(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> Option<Offer> {
     match starting_check(state, project, read, ctx) {
         OfferCheck::Ready(offer) => Some(*offer),
         OfferCheck::NoSpareQuota | OfferCheck::NoEligibleModel => None,
     }
-}
-
-pub(crate) fn bar(pair: &Offer) -> u32 {
-    100 - pair.pair.offer.quote.spare
 }
 
 fn any_auto_live(state: &State) -> bool {
@@ -106,8 +108,8 @@ fn idle(p: &Poster<'_>) -> bool {
 struct Candidate<'a> {
     project: &'a ProjectId,
     read: Read,
-    score: Score,
-    margin: f64,
+    progress: Progress,
+    priority: f64,
     pair: Offer,
 }
 
@@ -125,14 +127,15 @@ fn first_scheduled_due(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Opti
 fn pick_project_auto<'a>(state: &State, project: &'a ProjectId, ctx: Ctx<'a>, auto: &mut Option<Candidate<'a>>) {
     let passes = &ctx.config.projects[project].passes;
     for (&read, _) in passes.iter().filter(|(_, pass)| pass.mode == Trigger::Auto) {
-        let sc = score(state, &baseline(state, project, read, ctx.now), ctx);
-        if !sc.active() {
+        let progress = progress(state, project, read, ctx);
+        if !progress.active() {
             continue;
         }
         let Some(pair) = starting_offer(state, project, read, ctx) else { continue };
-        let margin = sc.total - f64::from(bar(&pair));
-        if margin > 0.0 {
-            prefer(auto, Candidate { project, read, score: sc, margin, pair });
+        let target = progress.target_for_spare(pair.pair.offer.quote.spare);
+        if progress.blocking(target).is_none() {
+            let priority = progress.priority(target);
+            prefer(auto, Candidate { project, read, progress, priority, pair });
         }
     }
 }
@@ -176,17 +179,17 @@ pub(crate) fn due(p: &mut Poster<'_>, ctx: Ctx<'_>) {
         lookback::begin(p, project, read, Start::Scheduled(met), ctx);
     }
     if let Some(c) = picked.auto {
-        lookback::begin(p, c.project, c.read, Start::Auto(&c.pair, &c.score), ctx);
+        lookback::begin(p, c.project, c.read, Start::Auto(&c.pair, &c.progress), ctx);
     }
 }
 
 fn prefer<'a>(best: &mut Option<Candidate<'a>>, next: Candidate<'a>) {
-    if best.as_ref().is_none_or(|b| next.margin > b.margin) {
+    if best.as_ref().is_none_or(|b| next.priority > b.priority) {
         *best = Some(next);
     }
 }
 
-pub(crate) fn baseline(state: &State, project: &ProjectId, read: Read, now: i64) -> Baseline {
+fn baseline(state: &State, project: &ProjectId, read: Read, now: i64) -> Baseline {
     if let Some(b) = state.baselines.get(&(project.clone(), read)) {
         return b.clone();
     }
@@ -234,12 +237,9 @@ fn read_label(read: Read) -> &'static str {
     }
 }
 
-fn waiting_reason(state: &State, project: &ProjectId, target: u32, sc: &Score, ctx: Ctx<'_>) -> String {
-    if sc.total <= f64::from(target) {
-        return "below target".into();
-    }
-    if !sc.active() {
-        return "waiting for activity".into();
+fn waiting_reason(state: &State, project: &ProjectId, target: u32, progress: &Progress, ctx: Ctx<'_>) -> String {
+    if let Some(reason) = progress.blocking(target) {
+        return reason.into();
     }
     if let Some((_, active)) = lookback::live(state, project) {
         return format!("waiting for {}", read_label(active));
@@ -254,30 +254,91 @@ fn waiting_reason(state: &State, project: &ProjectId, target: u32, sc: &Score, c
     if picked.scheduled.iter().any(|(p, _, _)| *p == project) {
         return "scheduled pass due".into();
     }
-    let margin = sc.total - f64::from(target);
-    if picked.auto.is_some_and(|w| w.margin > margin) {
-        return "behind higher-scoring pass".into();
+    let priority = progress.priority(target);
+    if let Some(next) = picked.auto.filter(|w| w.priority > priority) {
+        return if next.read == Read::DeepSweep { "behind Deep sweep" } else { "behind higher-scoring pass" }.into();
     }
     "ready".into()
 }
 
-pub(crate) fn auto_view(state: &State, project: &ProjectId, read: Read, offer: &OfferCheck, ctx: Ctx<'_>) -> AutoView {
-    let base = baseline(state, project, read, ctx.now);
-    let sc = score(state, &base, ctx);
-    // Floor so a score just under target never displays equal to the integer bar before crossing.
-    let score_val = sc.total.clamp(0.0, f64::from(u32::MAX)).floor() as u32;
-    let active = sc.active();
-    match offer {
-        OfferCheck::Ready(pair) => {
-            let target = bar(pair);
-            let waiting = Some(waiting_reason(state, project, target, &sc, ctx));
-            AutoView { score: score_val, target: Some(target), active, waiting }
+pub(crate) fn auto_view(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> AutoView {
+    let progress = progress(state, project, read, ctx);
+    let (target, waiting) = match starting_check(state, project, read, ctx) {
+        OfferCheck::Ready(offer) => {
+            let target = progress.target_for_spare(offer.pair.offer.quote.spare);
+            (Some(target), waiting_reason(state, project, target, &progress, ctx))
         }
-        OfferCheck::NoSpareQuota => {
-            AutoView { score: score_val, target: None, active, waiting: Some("no spare quota".into()) }
+        OfferCheck::NoSpareQuota => (progress.target(None), "no spare quota".into()),
+        OfferCheck::NoEligibleModel => (progress.target(None), "no eligible pass model".into()),
+    };
+    AutoView { score: progress.displayed(), target, active: progress.active(), waiting: Some(waiting) }
+}
+
+pub(crate) enum Progress {
+    Scored { score: Score, floor: u32 },
+    Sweep { pulses: u32, cooling_down: bool },
+}
+
+impl Progress {
+    fn target_for_spare(&self, spare: u32) -> u32 {
+        match self {
+            Self::Scored { floor, .. } => (100 - spare).max(*floor),
+            Self::Sweep { .. } => SWEEP_PULSES,
         }
-        OfferCheck::NoEligibleModel => {
-            AutoView { score: score_val, target: None, active, waiting: Some("no eligible pass model".into()) }
+    }
+
+    fn target(&self, spare: Option<u32>) -> Option<u32> {
+        match self {
+            Self::Scored { .. } => spare.map(|spare| self.target_for_spare(spare)),
+            Self::Sweep { .. } => Some(SWEEP_PULSES),
+        }
+    }
+
+    fn displayed(&self) -> u32 {
+        match self {
+            // Truncate so a fractional score below target cannot display as equal.
+            Self::Scored { score, .. } => score.total as u32,
+            Self::Sweep { pulses, .. } => *pulses,
+        }
+    }
+
+    fn active(&self) -> bool {
+        match self {
+            Self::Scored { score, floor } => score.total >= f64::from(*floor),
+            Self::Sweep { pulses, cooling_down } => *pulses >= SWEEP_PULSES && !cooling_down,
+        }
+    }
+
+    fn blocking(&self, target: u32) -> Option<&'static str> {
+        match self {
+            Self::Scored { score, floor } => {
+                let margin = score.total - f64::from(target);
+                (margin < 0.0 || (margin == 0.0 && target > *floor)).then_some("below target")
+            }
+            Self::Sweep { pulses, .. } if *pulses < SWEEP_PULSES => Some("waiting for completed Pulses"),
+            Self::Sweep { cooling_down, .. } => cooling_down.then_some("waiting for seven days since last Deep sweep"),
+        }
+    }
+
+    fn priority(&self, target: u32) -> f64 {
+        match self {
+            Self::Scored { score, .. } => score.total - f64::from(target),
+            // A due sweep wins over scored passes without assigning it a churn score.
+            Self::Sweep { .. } => f64::INFINITY,
+        }
+    }
+
+    pub(crate) fn record(&self, data: &mut Value, spare: Option<u32>) {
+        let target = self.target(spare);
+        match self {
+            Self::Scored { score, .. } => {
+                data["score"] = json!(score);
+                data["bar"] = json!(target);
+            }
+            Self::Sweep { pulses, .. } => {
+                data["pulses"] = json!(pulses);
+                data["target"] = json!(target);
+            }
         }
     }
 }
@@ -290,30 +351,35 @@ pub(crate) struct Score {
     edits: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     notes: Option<f64>,
-    days: f64,
     total: f64,
 }
 
-impl Score {
-    fn active(&self) -> bool {
-        [self.landings, self.edits, self.notes].into_iter().flatten().any(|part| part > 0.0)
-    }
-}
-
-pub(crate) fn score(state: &State, base: &Baseline, ctx: Ctx<'_>) -> Score {
-    let counts = lookback::counts(state, &base.project);
-    let elapsed = ctx.now.saturating_sub(base.at_ms).max(0) as f64 / 86_400_000.0;
-    let part = |x, half| 100.0 * x / (x + half);
-    let landed = counts.landings.saturating_sub(base.counts.landings) as f64;
-    let (landings, edits, notes, days) = match base.read {
-        Read::Pulse => (Some(part(landed, 20.0)), None, None, part(elapsed, 7.0)),
-        Read::DeepSweep => (Some(part(landed, 200.0)), None, None, part(elapsed, 30.0)),
-        Read::Dream => {
-            let edits = counts.memory_edits.saturating_sub(base.counts.memory_edits) as f64;
-            let new_notes = notes(state, base, ctx).count() as f64;
-            (None, Some(part(edits, 20.0)), Some(part(new_notes, 5.0)), part(elapsed, 14.0))
+pub(crate) fn progress(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> Progress {
+    let base = baseline(state, project, read, ctx.now);
+    let counts = lookback::counts(state, project);
+    let part = |x: u64, half| 100.0 * x as f64 / (x as f64 + half);
+    match read {
+        Read::Pulse => {
+            let total = part(counts.landings.saturating_sub(base.counts.landings), 20.0);
+            Progress::Scored {
+                score: Score { landings: Some(total), edits: None, notes: None, total },
+                floor: PULSE_FLOOR,
+            }
         }
-    };
-    let total = days + landings.unwrap_or_default() + edits.unwrap_or_default() + notes.unwrap_or_default();
-    Score { landings, edits, notes, days, total }
+        Read::DeepSweep => {
+            let pulses = state.deep_sweep_pulses.get(project).copied().unwrap_or_default();
+            let cooling_down = state
+                .lookbacks
+                .get(project)
+                .and_then(|reads| reads.get(&Read::DeepSweep))
+                .is_some_and(|c| ctx.now.saturating_sub(c.ended_ms) < SWEEP_COOLDOWN_MS);
+            Progress::Sweep { pulses, cooling_down }
+        }
+        Read::Dream => {
+            let edits = part(counts.memory_edits.saturating_sub(base.counts.memory_edits), 20.0);
+            let lessons = part(notes(state, &base, ctx).count() as u64, 5.0);
+            let score = Score { landings: None, edits: Some(edits), notes: Some(lessons), total: edits + lessons };
+            Progress::Scored { score, floor: DREAM_FLOOR }
+        }
+    }
 }

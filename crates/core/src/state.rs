@@ -51,6 +51,8 @@ pub struct State {
     pub landings: BTreeMap<mork_types::ProjectId, u64>,
     pub baselines: BTreeMap<(mork_types::ProjectId, mork_types::lookback::Read), mork_types::lookback::Baseline>,
     pub lookbacks: BTreeMap<mork_types::ProjectId, BTreeMap<mork_types::lookback::Read, mork_types::lookback::Cursor>>,
+    /// Completed Pulses toward the next Deep sweep, rebuilt from lookback journal rows at start.
+    pub deep_sweep_pulses: BTreeMap<mork_types::ProjectId, u32>,
     /// The memories' files, by [`mork_types::memory::MemoryFile::key`] (fac-159).
     pub memory_files: BTreeMap<String, mork_types::memory::MemoryFile>,
     /// Each memory's cumulative counts, by its name.
@@ -123,6 +125,10 @@ pub enum Change {
         count: u64,
     },
     PutLookback(mork_types::lookback::Cursor),
+    SetDeepSweepPulses {
+        project: mork_types::ProjectId,
+        count: u32,
+    },
     PutMemoryFile(Box<mork_types::memory::MemoryFile>),
     RemoveMemoryFile {
         key: String,
@@ -159,7 +165,13 @@ pub enum Change {
 impl Change {
     /// Whether the store keeps it: the in-memory parts of the state aren't stored.
     pub fn is_stored(&self) -> bool {
-        !matches!(self, Self::SetBoard { .. } | Self::SetOpenPrs { .. } | Self::SetChecksFolder { .. })
+        !matches!(
+            self,
+            Self::SetBoard { .. }
+                | Self::SetOpenPrs { .. }
+                | Self::SetChecksFolder { .. }
+                | Self::SetDeepSweepPulses { .. }
+        )
     }
 }
 
@@ -214,7 +226,8 @@ impl State {
             | Change::PutAuto(_)
             | Change::PutBaseline(_)
             | Change::PutLandings { .. }
-            | Change::PutLookback(_) => self.apply_more(c),
+            | Change::PutLookback(_)
+            | Change::SetDeepSweepPulses { .. } => self.apply_more(c),
             Change::PutMemoryFile(_) | Change::RemoveMemoryFile { .. } | Change::PutMemoryTally(_) => {
                 self.apply_memory(c);
             }
@@ -245,6 +258,8 @@ impl State {
             self.landings.insert(project.clone(), *n);
         } else if let Change::PutLookback(c) = c {
             self.lookbacks.entry(c.project.clone()).or_default().insert(c.read, c.clone());
+        } else if let Change::SetDeepSweepPulses { project, count } = c {
+            self.deep_sweep_pulses.insert(project.clone(), *count);
         }
     }
 

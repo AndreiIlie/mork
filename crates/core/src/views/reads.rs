@@ -123,10 +123,13 @@ pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
                 let running = live.filter(|(_, active)| *active == read).map(|(id, _)| id);
                 if config.mode == mork_types::lookback::Trigger::Auto {
                     use crate::lifecycle::trigger;
-                    let base = trigger::baseline(state, name, read, ctx.now);
-                    let bar = trigger::starting_offer(state, name, read, ctx).as_ref().map(trigger::bar);
-                    return json!({"read": read, "mode": config.mode, "last": last, "running": running,
-                        "score": trigger::score(state, &base, ctx), "bar": bar});
+                    let spare = match trigger::starting_check(state, name, read, ctx) {
+                        trigger::OfferCheck::Ready(offer) => Some(offer.pair.offer.quote.spare),
+                        _ => None,
+                    };
+                    let mut row = json!({"read": read, "mode": config.mode, "last": last, "running": running});
+                    trigger::progress(state, name, read, ctx).record(&mut row, spare);
+                    return row;
                 }
                 json!({"read": read, "mode": config.mode, "landings": config.landings, "edits": config.edits,
                     "notes": config.notes, "days": config.days, "last": last, "running": running})

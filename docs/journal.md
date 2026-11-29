@@ -37,7 +37,11 @@ A stale verdict has no bound round.
 
 A pass’s `card.start` row carries its `trigger`.
 A scheduled start includes the `threshold` met.
-An auto start records the activity `score` parts and `total`, the `bar`, and the winning offer’s `pool`, `spare`, `cli`, `model`, `effort` and `pair_score`.
+An auto start records the winning offer’s `pool`, `spare`, `cli`, `model`, `effort` and `pair_score`.
+Pulse and Dream record the activity `score` parts and `total`, and the effective target in `bar`.
+Deep sweep records completed `pulses` since its latest reset and the `target` of six.
+`lookback.done` records the completed pass's `cursor`.
+`lookback.dismissed` records the `project` and `read` when an engine-started Deep sweep ends early and consumes its unlock.
 A Dream foreman's `memory.write` and `memory.delete` rows carry the contents before and after the edit.
 Its `notes.deleted` row keeps the deleted lessons’ text keyed by note ID.
 

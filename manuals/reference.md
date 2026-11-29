@@ -621,7 +621,7 @@ An exact ID takes precedence over a displayed name.
 A Claude pool is its account's, so a switch of accounts never carries a stance across, and a signed-out saved account can hold one for when it is live.
 
 Normal clears the stance.
-Burn counts the pool's weekly spare as full, so its price falls to the floor and an auto pass on it clears its bar at once.
+Burn counts the pool's weekly spare as full, so its ordinary weekly price falls to the floor and an auto pass can run at its activity minimum.
 It also stands in for a weekly reading that is missing, so a pool with no usable reading opens.
 Save counts the spare as none: no auto pass starts on the pool, though routing may still use it.
 Skip closes the pool to routing and auto passes.
@@ -647,7 +647,8 @@ The configured projects, in the order their tables appear in `mork.toml`.
 Each entry in `projects.projects` has `name`, `base`, `prefix` (the board's card ID prefix), `local`, `forge` and `auto.on`.
 The `passes` rows give each read's mode, last completion and running card.
 Scheduled rows include thresholds.
-Auto rows give the live `score` parts and `total`, and the current `bar`, or `null` when quota prevents a start.
+Auto Pulse and Dream rows give the live `score` parts and `total`, and the current `bar`, or `null` when quota prevents a start.
+An auto Deep sweep row gives the completed `pulses` since its latest reset and the `target` of six.
 A local project has `local: true` and `forge: {"kind":"local"}`.
 A Bitbucket project has `local: false` and its `forge` holds `kind`, `workspace` and `slug`.
 A GitHub project also has `local: false` and exposes `kind`, `owner` and `repo`.
@@ -680,12 +681,13 @@ Completion records the run's starting counts and the end time.
 Dream excludes its own edits from the next trigger.
 Ending an engine-started run early with `done` or `close` resets the thresholds the same way and preserves the previous completed read's date and range.
 
-Auto scores each signal since the baseline as `100 * x / (x + half)` and adds the parts.
-Pulse uses halves of 20 landings and 7 days.
-Deep Sweep uses 200 landings and 30 days.
-Dream uses 20 memory edits, 5 lesson notes and 14 days.
-Pulse and Deep Sweep need a new landing.
-Dream needs a new edit or lesson.
+Auto Pulse scores landings since its baseline as `100 * x / (x + 20)` and requires at least 20 landings.
+Landings count the engine's recorded card and PR landings.
+Auto Dream uses `100 * x / (x + half)` for each signal and adds the parts, with halves of 20 memory edits and 5 lesson notes.
+Dream requires at least five points.
+Six completed Pulses in any mode unlock one auto Deep sweep for the project.
+If a Deep sweep has completed before, at least seven days must have passed since that completion.
+A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
 For each allowed pair in `picks.pass`, the engine uses the quota pool available to its seat, including only the signed-in account on Claude.
 The weekly spare is the percent projected unused at reset from the reading, multiplied by the fraction of that window now elapsed.
@@ -707,8 +709,9 @@ Five-hour usage, time until reset and expected unspent cost of in-flight seats r
 Relative cost uses the pool's cost scale of 35 times its weekly quota points per dollar.
 Ties follow list order.
 The winning pair's spare must be positive to start a pass.
-Each pass's bar is 100 minus the spare of its winning pair.
-The pass furthest above its bar starts, with ties in project then pass order.
+Pulse and Dream must reach their activity minimum and exceed the quota bar of 100 minus the winning pair's spare when it is above that minimum.
+The first eligible auto Deep sweep in project order starts before Pulse or Dream.
+Among eligible Pulse and Dream passes, the one furthest above its effective target starts, with ties in project then pass order.
 One auto pass can be live across all projects.
 While a real card has work running or owed, including a closing turn waiting for clone removal, auto starts no new turn.
 Running turns finish.

@@ -60,7 +60,6 @@ function lastRunText(row: ReadView, nowMs: number): string {
 
 function autoPercent(auto: AutoView): number {
   if (auto.target === null) return 0;
-  if (auto.target === 0) return auto.score > 0 ? 100 : 0;
   return Math.min(100, (auto.score * 100) / auto.target);
 }
 
@@ -106,13 +105,14 @@ function LookBack({ project, rows, nowMs, live }: { project: string; rows: ReadV
                       <span className="w-[104px] shrink-0">
                         <ProgressBar
                           percent={autoPercent(auto)}
-                          tone={auto.active && auto.score >= auto.target ? "strong" : "neutral"}
+                          tone={auto.active && auto.score >= auto.target && auto.waiting !== "below target" ? "strong" : "neutral"}
                           height={4}
                         />
                       </span>
                     )}
                     <span className={`min-w-0 truncate ${MONO} text-gray-900`}>
                       {auto.target !== null ? `${auto.score} / ${auto.target}` : `score ${auto.score}`}
+                      {r.read === "deep-sweep" && " Pulses"}
                       {auto.waiting !== null && <span className="text-gray-700"> · {auto.waiting}</span>}
                     </span>
                   </div>

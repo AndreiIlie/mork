@@ -68,7 +68,7 @@ pub(super) fn start(state: &State, project: &ProjectId, read: Option<&str>, ctx:
 pub(super) enum Start<'a> {
     Manual,
     Scheduled(&'a str),
-    Auto(&'a super::trigger::Offer, &'a super::trigger::Score),
+    Auto(&'a super::trigger::Offer, &'a super::trigger::Progress),
 }
 
 pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: Start<'_>, ctx: Ctx<'_>) -> CardId {
@@ -93,7 +93,7 @@ pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: 
     match start {
         Start::Manual => {}
         Start::Scheduled(met) => data["threshold"] = json!(met),
-        Start::Auto(routed, score) => {
+        Start::Auto(routed, progress) => {
             let pair = &routed.pair.offer;
             let who = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Foreman);
             let mut agent = crate::post::new_agent(&who);
@@ -103,9 +103,10 @@ pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: 
                 pair.choice(mork_types::config::SeatPhase::Report, routed.row["why"].as_str().unwrap_or_default()),
             );
             p.put_agent(agent);
-            data = json!({"run": 1, "mode": "report", "trigger": trigger, "score": score, "bar": super::trigger::bar(routed),
+            data = json!({"run": 1, "mode": "report", "trigger": trigger,
                 "spare": pair.quote.spare, "pool": pair.pool, "cli": pair.cli, "model": pair.model, "effort": pair.effort,
                 "pair_score": routed.pair.score});
+            progress.record(&mut data, Some(pair.quote.spare));
         }
     }
     p.journal("card.start", Some(id.as_str()), data);
@@ -168,6 +169,10 @@ pub(super) fn cloned(card: &mut Card, result: &Value) {
 pub(super) fn dismissed(p: &mut Poster<'_>, card: &Card) {
     if let Some(run) = card.lookback.as_ref().filter(|r| r.trigger != Trigger::Manual) {
         rearm(p, card, run);
+        if run.read == Read::DeepSweep {
+            set_sweep_progress(p, &card.project, 0);
+            p.journal("lookback.dismissed", Some(card.id.as_str()), json!({"project": card.project, "read": run.read}));
+        }
     }
 }
 
@@ -184,6 +189,14 @@ fn rearm(p: &mut Poster<'_>, card: &Card, run: &Run) {
 pub(super) fn completed(p: &mut Poster<'_>, card: &Card) {
     let Some(run) = card.lookback.as_ref() else { return };
     rearm(p, card, run);
+    match run.read {
+        Read::Pulse => {
+            let count = p.state.deep_sweep_pulses.get(&card.project).copied().unwrap_or_default();
+            set_sweep_progress(p, &card.project, count.saturating_add(1));
+        }
+        Read::DeepSweep => set_sweep_progress(p, &card.project, 0),
+        Read::Dream => {}
+    }
     let commit = run.through.clone().or_else(|| previous(p.state, &card.project, run.read)?.commit.clone());
     let cursor = Cursor {
         project: card.project.clone(),
@@ -194,6 +207,10 @@ pub(super) fn completed(p: &mut Poster<'_>, card: &Card) {
     };
     p.journal("lookback.done", Some(card.id.as_str()), json!({"cursor": cursor}));
     p.other.push(Change::PutLookback(cursor));
+}
+
+fn set_sweep_progress(p: &mut Poster<'_>, project: &ProjectId, count: u32) {
+    p.other.push(Change::SetDeepSweepPulses { project: project.clone(), count });
 }
 
 fn description(run: &Run, started_ms: i64, prepared: bool) -> String {

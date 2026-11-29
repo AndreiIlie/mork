@@ -19,6 +19,32 @@ pub(crate) struct Landing {
 }
 
 impl Store {
+    pub(super) fn load_deep_sweep_progress(&self, state: &mut State) -> Result<()> {
+        // Journal sequence orders completions and dismissals even when they share a timestamp.
+        let sql = "SELECT coalesce(json_extract(data, '$.cursor.project'), json_extract(data, '$.project')),
+                          coalesce(json_extract(data, '$.cursor.read'), json_extract(data, '$.read'))
+                   FROM events WHERE kind IN ('lookback.done', 'lookback.dismissed') ORDER BY seq";
+        let mut stmt = self.conn.prepare(sql)?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let (Some(project), Some(read)) = (row.get::<_, Option<String>>(0)?, row.get::<_, Option<String>>(1)?)
+            else {
+                continue;
+            };
+            match read.as_str() {
+                "pulse" => {
+                    let count = state.deep_sweep_pulses.entry(ProjectId::new(project)).or_default();
+                    *count = count.saturating_add(1);
+                }
+                "deep-sweep" => {
+                    state.deep_sweep_pulses.insert(ProjectId::new(project), 0);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// A project's recorded landings, including those whose old records only know the head.
     pub(crate) fn lookback_landings(&self, project: &ProjectId) -> Result<Vec<Landing>> {
         let sql = "SELECT landed.card, landed.time, landed.data, (
