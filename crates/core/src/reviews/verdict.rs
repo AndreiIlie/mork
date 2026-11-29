@@ -49,10 +49,28 @@ pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<
     let Some(open) = open.filter(|o| given(o) && job.head.as_ref() == Some(&o.commit)) else {
         return stale(p, &rc, job);
     };
+    if let Some(review) = rc.review.as_mut().filter(|r| r.head_change.is_some()) {
+        review.deferred_verdict.get_or_insert_with(|| Box::new(r.clone()));
+        return p.put_card(rc);
+    }
+    apply_verdict(p, rc, r, &open, ctx);
+}
+
+/// Applies a verdict held for the comparison of this round's source head, if one arrived.
+pub(super) fn head_ready(p: &mut Poster<'_>, mut rc: Card, ctx: Ctx<'_>) {
+    let deferred = rc.review.as_mut().and_then(|r| r.deferred_verdict.take());
+    let open = rc.review.as_deref().and_then(|r| r.open()).cloned();
+    p.put_card(rc.clone());
+    if let (Some(r), Some(open)) = (deferred, open) {
+        apply_verdict(p, rc, &r, &open, ctx);
+    }
+}
+
+fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx: Ctx<'_>) {
     let passed = r.outcome == Outcome::ReviewPass;
     let waiting = rc.review.as_ref().is_some_and(|x| x.open_findings().next().is_some());
     if passed && waiting && !super::gate::entry(&rc) {
-        return premature(p, &rc, &open);
+        return premature(p, &rc, open);
     }
     let raised = if passed { RaisedVerdict::default() } else { raise(&mut rc, open.n, &r.findings) };
     // A failed round's report waits for its proofs' copy to end, and so does the round asked while it ran (fac-377).
@@ -86,9 +104,9 @@ pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<
     }
     let Some(card) = super::gate::subject(p, &rc).filter(|c| c.stage.is_live()) else { return };
     if !passed || super::gate::entry(&rc) {
-        return failed(p, &rc, card, &open, (next, &said, &raised.positions), ctx);
+        return failed(p, &rc, card, open, (next, &said, &raised.positions), ctx);
     }
-    say_passed(p, &card.id, &open);
+    say_passed(p, &card.id, open);
     // What was asked while it ran is reviewed now, as far as it passed none of it.
     if let Some(n) = next {
         super::gate::ask(p, &card, &n.commit, &n.base, &n.contents(), n.test_changes, ctx);

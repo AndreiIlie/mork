@@ -435,7 +435,7 @@ impl<'a> Poster<'a> {
     /// Everything, as changes, with a journal line per message.
     pub fn finish(mut self, d: &mut Decision) {
         self.drop_ended_turns();
-        // Every path by which a foreman's last child at work stops passes here: its held reports wake it (fac-528).
+        // The last active numbered child can stop in any decision that changes its seat.
         let touched: Vec<AgentKey> = self.agents.keys().chain(&self.removed).cloned().collect();
         crate::agents::held::release(&mut self, &touched);
         for p in self.places.into_values() {

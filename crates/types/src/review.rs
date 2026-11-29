@@ -37,6 +37,9 @@ pub struct Review {
     /// A new PR source head whose comparison must settle before the current run reports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head_change: Option<HeadChange>,
+    /// The round's first verdict, held until its pending PR comparison settles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deferred_verdict: Option<Box<crate::reply::Reply>>,
     /// The PR author's description, as context for what the PR means to do.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,

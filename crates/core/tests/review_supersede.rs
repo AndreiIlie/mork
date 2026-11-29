@@ -208,7 +208,9 @@ fn identical_pr_diff_keeps_the_verdict_and_reports_on_the_latest_head() {
     assert_eq!(sim.card(card).head, Some(h1));
 
     finish_turn(&mut sim, foreman, reply("review-pass", "Clean"));
-    assert!(sim.card(card).review.unwrap().finished.is_none(), "publication must wait for the head comparison");
+    let review = sim.card(card).review.unwrap();
+    assert!(review.finished.is_none() && review.open().is_some(), "the verdict must wait for the head comparison");
+    assert!(review.approved.is_empty());
     fetched_pr_head(&mut sim, card, &current, true, "base1");
     let review = sim.card(card).review.unwrap();
     assert_eq!(review.rounds.len(), 1);
@@ -226,14 +228,44 @@ fn an_unproven_pr_diff_supersedes_the_running_round_after_fetch() {
     settle_fetch(&mut sim, "ex", "feat-5603", &h1, "base1");
     drive_entry_to_round(&mut sim, card, &sha("candidate"), &["src/a.rs"]);
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &h2)] });
+    sim.turn(
+        "pr-ex-5603/foreman",
+        verdict_reply("review-fail", "Bug", vec![finding("src/a.rs", 1, "bug on the previous head")]),
+    );
     let review = sim.card(card).review.unwrap();
     assert!(review.open().is_some());
+    assert!(review.raised.is_empty());
     fetched_pr_head(&mut sim, card, &review.head_change.unwrap(), false, "base2");
 
     let c = sim.card(card);
     assert_eq!(c.head, Some(h2));
     assert_eq!(c.base_tip, Some(sha("base2")));
-    assert_eq!(c.review.unwrap().rounds[0].verdict, Some(Verdict::Superseded));
+    let review = c.review.unwrap();
+    assert_eq!(review.rounds[0].verdict, Some(Verdict::Superseded));
+    assert!(review.raised.is_empty() && review.deferred_verdict.is_none());
+}
+
+#[test]
+fn polling_retries_a_pr_comparison_that_finished_while_stopped() {
+    let mut sim = Sim::new();
+    let (h1, h2) = (sha("h1"), sha("h2"));
+    let card = "pr-ex-5603";
+    let poll = |sim: &mut Sim| sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &h2)] });
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &h1)] });
+    settle_fetch(&mut sim, "ex", "feat-5603", &h1, "base1");
+    drive_entry_to_round(&mut sim, card, &sha("candidate"), &["src/a.rs"]);
+    poll(&mut sim);
+    let first = sim.card(card).review.unwrap().head_change.unwrap();
+    sim.operator(json!({"stop": {"card": card}})).unwrap();
+    fetched_pr_head(&mut sim, card, &first, true, "base1");
+    sim.operator(json!({"resume": {"card": card}})).unwrap();
+    poll(&mut sim);
+    let next = sim.card(card).review.unwrap().head_change.unwrap();
+    assert_ne!(first.fetch, next.fetch);
+    poll(&mut sim);
+    assert_eq!(sim.card(card).review.unwrap().head_change.as_ref(), Some(&next));
+    fetched_pr_head(&mut sim, card, &next, true, "base1");
+    assert_eq!(sim.card(card).head, Some(h2));
 }
 
 fn setup_linked_round_two(sim: &mut Sim, card: &str, c2: &Sha) -> (String, JobId) {

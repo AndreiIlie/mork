@@ -148,6 +148,7 @@ fn carried(mut r: Review) -> Review {
     r.finished = None;
     r.next = None;
     r.head_change = None;
+    r.deferred_verdict = None;
     for x in r.rounds.iter_mut().filter(|x| x.verdict.is_none()) {
         x.verdict = Some(mork_types::review::Verdict::Superseded);
     }

@@ -242,10 +242,15 @@ pub fn fetch(c: &Call, project: &str) -> Result<Value, ActionFailure> {
 
 fn same_review_diff(c: &Call, mirror: &Path, change: &HeadChange, project: &Project) -> bool {
     let tree = |head: &Sha| mirror::tree(&c.home, mirror, head.as_str());
-    // Equal trees give the same diff against the verified destination, including modes and binary blobs.
     let equal = tree(&change.old_head).zip(tree(&change.head)).is_some_and(|(old, new)| old == new);
+    // Identical source trees can merge differently when their common ancestor with the base changes.
+    let integrates = || {
+        let merged = mirror::integrated_tree(&c.home, mirror, change.head.as_str(), change.base.as_str());
+        tree(&change.candidate).zip(merged).is_some_and(|(reviewed, new)| reviewed == new)
+    };
     // A new commit can introduce a secret in its history even if its final tree matches.
     equal
+        && integrates()
         && (project.checks.is_none()
             || matches!(
                 mirror::added_secret(&c.home, mirror, change.base.as_str(), change.head.as_str(), &c.secrets()),

@@ -167,6 +167,15 @@ pub fn tree(home: &Home, mirror: &Path, commit: &str) -> Option<String> {
     git(home, mirror, &["rev-parse", "--verify", "-q", &spec], FETCH).ok()
 }
 
+/// Reads the tree a PR head would have after integrating its destination.
+pub(crate) fn integrated_tree(home: &Home, mirror: &Path, head: &str, base: &str) -> Option<String> {
+    // The candidate leaves a head already behind its destination at the head.
+    if is_ancestor(home, mirror, head, base) {
+        return tree(home, mirror, head);
+    }
+    git(home, mirror, &["merge-tree", "--write-tree", "--no-messages", "--", head, base], FETCH).ok()
+}
+
 pub fn parents(home: &Home, mirror: &Path, commit: &str) -> Vec<String> {
     git(home, mirror, &["rev-list", "--parents", "-n", "1", commit], FETCH)
         .map(|o| o.split_whitespace().skip(1).map(str::to_owned).collect())

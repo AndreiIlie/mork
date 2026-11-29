@@ -1,10 +1,11 @@
 //! Eligible open PRs into the base or with a matching review tag are verified on first sight or a new head.
 //! GitHub fork PRs and our own already verified heads are excluded (fac-375).
 
+use mork_types::action::ActionStatus;
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode};
 use mork_types::config::ProjectConfig;
-use mork_types::review::{HeadChange, Review, Verdict};
+use mork_types::review::{HeadChange, Review};
 use mork_types::work::OpenPr;
 use mork_types::{ActionId, CardId};
 use serde_json::Value;
@@ -117,10 +118,10 @@ fn update_live(
     if moved {
         let dest = r.dest.as_deref().unwrap_or(base);
         if dest == pr.dest
-            && let Some(round) = comparing_round(r)
+            && let Some(round) = r.open()
             && let Some(old_head) = &c.head
         {
-            if r.head_change.as_ref().is_none_or(|change| change.head != pr.head) {
+            if r.head_change.as_ref().is_none_or(|change| needs_fetch(p, pr, change)) {
                 let fetch = fetch.get_or_insert_with(|| p.fetch(c.project.as_str())).clone();
                 r.head_change = Some(HeadChange {
                     fetch,
@@ -143,17 +144,17 @@ fn update_live(
         return entries::moved(p, c, &pr.head);
     }
     let cancelled = (current || !follows && !c.paused) && r.head_change.take().is_some();
-    if synced || context_changed || cancelled {
-        p.put_card(c.clone());
-    }
     if cancelled {
-        crate::queue::runs::reviewed(p, &c.id, ctx);
+        super::verdict::head_ready(p, c, ctx);
+    } else if synced || context_changed {
+        p.put_card(c);
     }
 }
 
-fn comparing_round(r: &Review) -> Option<&mork_types::review::Round> {
-    // A newer observation can replace a pending comparison even if the verdict arrived meanwhile.
-    r.open().or_else(|| r.head_change.as_ref().and_then(|_| r.rounds.last()))
+fn needs_fetch(p: &Poster<'_>, pr: &OpenPr, change: &HeadChange) -> bool {
+    change.head != pr.head
+        || p.action(change.fetch.as_str())
+            .is_none_or(|a| a.cancelled || matches!(a.status, ActionStatus::Done | ActionStatus::Dropped))
 }
 
 /// Settles only comparisons that still describe the latest observed change and run.
@@ -171,8 +172,7 @@ pub(crate) fn fetched(p: &mut Poster<'_>, project: &str, result: &Value, ctx: Ct
             continue;
         }
         if same && bind_head(&mut c, &change) {
-            p.put_card(c);
-            crate::queue::runs::reviewed(p, &id, ctx);
+            super::verdict::head_ready(p, c, ctx);
         } else {
             crate::queue::entries::moved(p, c, &change.head);
         }
@@ -181,18 +181,17 @@ pub(crate) fn fetched(p: &mut Poster<'_>, project: &str, result: &Value, ctx: Ct
 
 fn bind_head(c: &mut Card, change: &HeadChange) -> bool {
     let Some(r) = c.review.as_deref_mut() else { return false };
-    let Some(round) = r.rounds.last_mut().filter(|round| {
+    let Some(round) = r.open_mut().filter(|round| {
         round.n == change.round
             && round.commit == change.candidate
             && round.base == change.base
-            && round.verdict != Some(Verdict::Superseded)
             && round.head.as_ref() == Some(&change.old_head)
     }) else {
         return false;
     };
-    r.head_change = None;
     c.head = Some(change.head.clone());
     round.head = c.head.clone();
+    r.head_change = None;
     true
 }
 

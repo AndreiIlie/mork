@@ -114,7 +114,7 @@ Nothing reviews a review card in turn.
    `review-pass` approves each of the round's files as the commit has them; `review-fail`, with the proven findings, holds them for that triage or sends them to our card's foreman.
    A verdict on another commit, or from a turn begun before the round's request, counts for nothing: you are told which round waits.
    When the round is superseded by a new head, stop the reviewers' work and wait for the new candidate's round.
-   A PR push with an identical diff against the same destination commit keeps the running round at its existing candidate.
+   A PR push with an identical diff against the same destination commit and the same integrated tree keeps the running round.
 6. **A later round starts from what changed, with the same reviewers.**
    Our card's branch round is asked when a candidate touches files no passed round approved as the candidate has them.
    Files the earlier round approved and the base left as they were keep their approval.
