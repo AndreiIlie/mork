@@ -75,9 +75,9 @@ Add one `--file` per affected path.
 Use a card-ready title and say what to change, why it matters and which finds it covers.
 Cite each file-based find as `file:line` at the fixed commit, or `<commit>:<path>:<line>` for historical evidence.
 Trace each bug, regression or risk find to the commit that introduced its cited lines: `git blame` them at the fixed commit.
-Pulse names that commit's card when a landing's `before..after` range holds it (`git rev-list <before>..<after>`).
-Deep Sweep has no landings input, so it asks the project's orchestrator for the landed full card that holds the commit, as Pulse asks it for base movements.
-Pulse asks the same for a commit outside its landings.
+Pulse and Deep Sweep name that commit's card when a range in the input file's `landings` holds it (`git rev-list <before>..<after>`).
+Deep Sweep's landings are reachable from its fixed commit, including landings before its last run.
+Pulse asks the project's orchestrator for the landed card when a commit falls outside its landing records.
 Then write `Fixes: <card-id>` as its own line in the proposal's text, only when that card is a landed full card of this project whose landing holds the defect's lines.
 Cleanup and wording finds never carry it, and a guess, a direct commit or no answer leaves the line out.
 For friction in ended cards, cite the cards and runs.
