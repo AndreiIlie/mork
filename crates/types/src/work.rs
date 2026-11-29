@@ -142,6 +142,9 @@ pub struct Taken {
     pub rewrites_pushed: bool,
     /// The base's tip in the mirror now.
     pub base_tip: Sha,
+    /// The forbidden wording in a commit message added by this head, when any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub internals: Option<String>,
     /// What it makes of each file it changes against the fork point (fac-95).
     #[serde(default)]
     pub contents: crate::review::Contents,

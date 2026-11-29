@@ -70,6 +70,7 @@ pub(super) fn rustfmt(root: &Path, text: &str) -> Result<Vec<Value>, String> {
 }
 
 pub(super) fn clippy(root: &Path, text: &str) -> Result<Vec<Value>, String> {
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let v: Value = serde_json::from_str(line).map_err(|e| format!("clippy JSON: {e}: {line}"))?;
@@ -80,16 +81,36 @@ pub(super) fn clippy(root: &Path, text: &str) -> Result<Vec<Value>, String> {
         if !matches!(m["level"].as_str(), Some("warning" | "error")) {
             continue;
         }
-        let Some(span) = m["spans"].as_array().and_then(|ss| ss.iter().find(|s| s["is_primary"] == true)) else {
-            continue;
-        };
-        let file = span["file_name"].as_str().ok_or("clippy span has no file")?;
-        let number = span["line_start"].as_u64().ok_or("clippy span has no line")?;
-        let summary = m["message"].as_str().ok_or("clippy message has no summary")?;
-        let proof = m["rendered"].as_str().unwrap_or(summary).trim();
-        out.push(finding(root, file, number, summary, proof, "clippy")?);
+        let Some(spans) = m["spans"].as_array() else { continue };
+        if let Some(primary) = spans.iter().find(|s| s["is_primary"] == true) {
+            out.push(clippy_finding(&root, &v, primary, spans)?);
+        }
     }
     Ok(out)
+}
+
+fn clippy_finding(root: &Path, diagnostic: &Value, primary: &Value, spans: &[Value]) -> Result<Value, String> {
+    let m = &diagnostic["message"];
+    let summary = m["message"].as_str().ok_or("clippy message has no summary")?;
+    let proof = m["rendered"].as_str().unwrap_or(summary).trim();
+    let at = |file: &str, line| finding(root, file, line, summary, proof, "clippy");
+    let locate = |span: &Value| {
+        let file = span["file_name"].as_str().ok_or("clippy span has no file")?;
+        let line = span["line_start"].as_u64().ok_or("clippy span has no line")?;
+        at(file, line)
+    };
+    let file = primary["file_name"].as_str().ok_or("clippy span has no file")?;
+    let path = root.join(file);
+    if m["level"] != "error" || path.canonicalize().unwrap_or(path).starts_with(root) {
+        return locate(primary);
+    }
+    let call_sites = std::iter::successors(primary.pointer("/expansion/span"), |&s| s.pointer("/expansion/span"));
+    let mut alternatives = call_sites.chain(spans.iter().filter(|&span| !std::ptr::eq(span, primary)));
+    if let Some(found) = alternatives.find_map(|span| locate(span).ok()) {
+        return Ok(found);
+    }
+    let source = diagnostic.pointer("/target/src_path").and_then(Value::as_str);
+    source.and_then(|file| at(file, 1).ok()).map_or_else(|| at("Cargo.toml", 1), Ok)
 }
 
 pub(super) fn problem(root: &Path, text: &str, tool: &str) -> Result<Value, String> {
@@ -118,4 +139,50 @@ pub(super) fn problem(root: &Path, text: &str, tool: &str) -> Result<Value, Stri
         return finding(root, &manifest, 1, text, text, tool);
     }
     Err(format!("can't locate {tool} problem: {text}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn compiler_error(spans: Value, source: &str) -> Value {
+        json!({"reason":"compiler-message","target":{"src_path":source},
+            "message":{"level":"error","message":"mismatched types","rendered":"error[E0308]: mismatched types",
+                "spans":spans}})
+    }
+
+    #[test]
+    fn compiler_error_in_an_external_macro_uses_the_local_call_site() {
+        let diagnostic = compiler_error(
+            json!([{"is_primary":true,"file_name":"/rustc/hash/library/core/src/macros/mod.rs","line_start":37,
+                "expansion":{"span":{"file_name":"/rustc/hash/macros.rs","line_start":9,
+                    "expansion":{"span":{"file_name":"crates/xtask/src/main.rs","line_start":5}}}}},
+                {"is_primary":false,"file_name":"crates/xtask/src/checks.rs","line_start":8}]),
+            "crates/xtask/src/main.rs",
+        );
+        let found = clippy(&xtask::root(), &diagnostic.to_string()).unwrap();
+        assert_eq!(
+            found,
+            [json!({"file":"crates/xtask/src/main.rs","line":5,"tool":"clippy","summary":"mismatched types",
+                "proof":"error[E0308]: mismatched types"})]
+        );
+    }
+
+    #[test]
+    fn compiler_error_without_a_local_call_site_uses_a_local_anchor() {
+        let outside = json!({"is_primary":true,"file_name":"/rustc/hash/macros.rs","line_start":37});
+        let secondary = json!({"is_primary":false,"file_name":"crates/xtask/src/checks.rs","line_start":8});
+        let source = "crates/xtask/src/main.rs";
+        for (spans, target, file, line) in [
+            (json!([outside, secondary]), source, "crates/xtask/src/checks.rs", 8),
+            (json!([outside]), source, source, 1),
+            (json!([outside]), "/rustc/hash/main.rs", "Cargo.toml", 1),
+        ] {
+            let diagnostic = compiler_error(spans, target);
+            let found = clippy(&xtask::root(), &diagnostic.to_string()).unwrap();
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0]["file"], file);
+            assert_eq!(found[0]["line"], line);
+        }
+    }
 }

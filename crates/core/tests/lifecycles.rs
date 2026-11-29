@@ -571,6 +571,37 @@ fn a_secret_in_the_submitted_history_stops_verification() {
 }
 
 #[test]
+fn forbidden_commit_wording_returns_a_submission_before_checks_or_verification() {
+    for checks in [false, true] {
+        let mut s = Sim::new();
+        if !checks {
+            s.config.projects.get_mut("web").unwrap().checks = None;
+        }
+        s.through_brief(LOCAL, "web");
+        let foreman = format!("{LOCAL}/foreman");
+        s.turn(&foreman, reply("working", "Checkpoint"));
+        s.take_with_internals(LOCAL, "h1", "base1", &["src/a.rs"], Some("`Generated with`"));
+        assert_eq!(s.card(LOCAL).revisions, 0);
+        assert_eq!(s.card(LOCAL).head, Some(sha("h1")));
+
+        s.operator(json!({"say": {"place": LOCAL, "text": "Submit the build."}})).unwrap();
+        s.turn(&foreman, reply("built", "Built"));
+        s.take_with_internals(LOCAL, "h1", "base1", &["src/a.rs"], Some("`Generated with`"));
+        let card = s.card(LOCAL);
+        assert_eq!(card.stage, Stage::Build);
+        assert_eq!(card.revisions, 1);
+        assert!(!card.gates.built_pending);
+        assert!(card.gates.checking.is_none());
+        assert!(s.open_jobs(|p| matches!(p, Purpose::Check { .. } | Purpose::Candidate { .. })).is_empty());
+        assert!(!s.journal.iter().any(|(_, kind, _, _)| kind == "build.submitted"));
+        foreman_asked(&s, LOCAL, "`Generated with` in a commit message");
+
+        s.built(LOCAL, "h2", "base1");
+        assert_eq!(s.stage(LOCAL), if checks { Stage::Checks } else { Stage::Merging });
+    }
+}
+
+#[test]
 fn a_checks_report_without_a_findings_list_is_untrusted_on_exit_0() {
     for findings in [None, Some(json!("none"))] {
         let mut s = Sim::new();
