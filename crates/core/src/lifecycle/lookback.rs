@@ -13,6 +13,11 @@ use crate::state::{Change, State};
 
 const WEEK_MS: i64 = 7 * 86_400_000;
 
+/// The journal kind of a completed look-back.
+pub const DONE_EVENT: &str = "lookback.done";
+/// The journal kind of a dismissed look-back that consumes a Deep sweep unlock.
+pub const DISMISSED_EVENT: &str = "lookback.dismissed";
+
 pub(crate) fn automatic(card: &Card) -> bool {
     card.lookback.as_ref().is_some_and(|r| r.trigger == Trigger::Auto)
 }
@@ -169,9 +174,8 @@ pub(super) fn cloned(card: &mut Card, result: &Value) {
 pub(super) fn dismissed(p: &mut Poster<'_>, card: &Card) {
     if let Some(run) = card.lookback.as_ref().filter(|r| r.trigger != Trigger::Manual) {
         rearm(p, card, run);
-        if run.read == Read::DeepSweep {
-            set_sweep_progress(p, &card.project, 0);
-            p.journal("lookback.dismissed", Some(card.id.as_str()), json!({"project": card.project, "read": run.read}));
+        if update_sweep_progress(p, &card.project, DISMISSED_EVENT, run.read) {
+            p.journal(DISMISSED_EVENT, Some(card.id.as_str()), json!({"project": card.project, "read": run.read}));
         }
     }
 }
@@ -189,14 +193,7 @@ fn rearm(p: &mut Poster<'_>, card: &Card, run: &Run) {
 pub(super) fn completed(p: &mut Poster<'_>, card: &Card) {
     let Some(run) = card.lookback.as_ref() else { return };
     rearm(p, card, run);
-    match run.read {
-        Read::Pulse => {
-            let count = p.state.deep_sweep_pulses.get(&card.project).copied().unwrap_or_default();
-            set_sweep_progress(p, &card.project, count.saturating_add(1));
-        }
-        Read::DeepSweep => set_sweep_progress(p, &card.project, 0),
-        Read::Dream => {}
-    }
+    update_sweep_progress(p, &card.project, DONE_EVENT, run.read);
     let commit = run.through.clone().or_else(|| previous(p.state, &card.project, run.read)?.commit.clone());
     let cursor = Cursor {
         project: card.project.clone(),
@@ -205,12 +202,24 @@ pub(super) fn completed(p: &mut Poster<'_>, card: &Card) {
         ended_ms: p.now,
         read: run.read,
     };
-    p.journal("lookback.done", Some(card.id.as_str()), json!({"cursor": cursor}));
+    p.journal(DONE_EVENT, Some(card.id.as_str()), json!({"cursor": cursor}));
     p.other.push(Change::PutLookback(cursor));
 }
 
-fn set_sweep_progress(p: &mut Poster<'_>, project: &ProjectId, count: u32) {
+fn update_sweep_progress(p: &mut Poster<'_>, project: &ProjectId, kind: &str, read: Read) -> bool {
+    let count = p.state.deep_sweep_pulses.get(project).copied().unwrap_or_default();
+    let Some(count) = sweep_pulses_after(count, kind, read) else { return false };
     p.other.push(Change::SetDeepSweepPulses { project: project.clone(), count });
+    true
+}
+
+/// Returns the new Pulse count when a look-back journal event advances or resets it.
+pub fn sweep_pulses_after(count: u32, kind: &str, read: Read) -> Option<u32> {
+    match (kind, read) {
+        (DONE_EVENT, Read::Pulse) => Some(count.saturating_add(1)),
+        (DONE_EVENT | DISMISSED_EVENT, Read::DeepSweep) => Some(0),
+        _ => None,
+    }
 }
 
 fn description(run: &Run, started_ms: i64, prepared: bool) -> String {

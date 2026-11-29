@@ -1,7 +1,9 @@
+use mork_core::lifecycle::lookback::{DISMISSED_EVENT, DONE_EVENT, sweep_pulses_after};
 use mork_core::maintenance::changelog;
 use mork_core::state::{Change, State};
 use mork_types::ProjectId;
 use mork_types::action::Action;
+use mork_types::lookback::Read;
 use rusqlite::params;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -22,24 +24,21 @@ impl Store {
     pub(super) fn load_deep_sweep_progress(&self, state: &mut State) -> Result<()> {
         // Journal sequence orders completions and dismissals even when they share a timestamp.
         let sql = "SELECT coalesce(json_extract(data, '$.cursor.project'), json_extract(data, '$.project')),
-                          coalesce(json_extract(data, '$.cursor.read'), json_extract(data, '$.read'))
-                   FROM events WHERE kind IN ('lookback.done', 'lookback.dismissed') ORDER BY seq";
+                          coalesce(json_extract(data, '$.cursor.read'), json_extract(data, '$.read')), kind
+                   FROM events WHERE kind IN (?1, ?2) ORDER BY seq";
         let mut stmt = self.conn.prepare(sql)?;
-        let mut rows = stmt.query([])?;
+        let mut rows = stmt.query(params![DONE_EVENT, DISMISSED_EVENT])?;
         while let Some(row) = rows.next()? {
             let (Some(project), Some(read)) = (row.get::<_, Option<String>>(0)?, row.get::<_, Option<String>>(1)?)
             else {
                 continue;
             };
-            match read.as_str() {
-                "pulse" => {
-                    let count = state.deep_sweep_pulses.entry(ProjectId::new(project)).or_default();
-                    *count = count.saturating_add(1);
-                }
-                "deep-sweep" => {
-                    state.deep_sweep_pulses.insert(ProjectId::new(project), 0);
-                }
-                _ => {}
+            let Some(read) = Read::named(&read) else { continue };
+            let kind: String = row.get(2)?;
+            let project = ProjectId::new(project);
+            let count = state.deep_sweep_pulses.get(&project).copied().unwrap_or_default();
+            if let Some(count) = sweep_pulses_after(count, &kind, read) {
+                state.deep_sweep_pulses.insert(project, count);
             }
         }
         Ok(())
