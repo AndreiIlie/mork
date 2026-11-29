@@ -122,12 +122,7 @@ pub enum Command {
     #[serde(rename = "claude.account")]
     ClaudeAccount { name: String },
     #[serde(rename = "stance")]
-    Stance {
-        pool: String,
-        stance: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        until_reset: Option<bool>,
-    },
+    Stance { pool: String, stance: String, until_reset: Option<bool> },
     #[serde(rename = "projects")]
     Projects {},
     #[serde(rename = "lookback")]

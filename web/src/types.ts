@@ -233,7 +233,7 @@ export type Command =
   | { stance: {
       pool: string;
       stance: string;
-      until_reset?: boolean;
+      until_reset: boolean | null;
     } }
   | { projects: Record<string, never> }
   | { lookback: {

@@ -244,7 +244,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
   // Until reset is a choice made before a stance is held: it rides on the next pick, and is the held stance's own once set.
   const send = (g: PoolGroup, word: StanceWord, until: boolean) => {
     const stance = word.toLowerCase();
-    const command = { stance: { pool: g.name, stance, ...(until && stance !== "normal" ? { until_reset: true } : {}) } };
+    const command = { stance: { pool: g.name, stance, until_reset: until && stance !== "normal" } };
     press(`${g.key}\0stance`, { label: word, command });
   };
 
