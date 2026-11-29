@@ -39,7 +39,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 - **A full card's planner** (`<card>/planner`) works in the card's spec room: it agrees the specification, records decisions and offers the plan once its foreman's challenge finds no objection.
   It can spawn researchers and raise asks to the operator.
   The engine seats it at start as its foreman's child in name only: the foreman may stop or interrupt it, and the foreman's messages reach its running turn.
-  It is no numbered child: its hand and asks reach the operator, and the router or the operator picks its model, never the foreman, whose `pick` of it is refused.
+  It is no numbered child: its hand and asks reach the operator, and the router, the operator or an orchestrator picks its model, never any seat, whose `pick` of it is refused.
   Its seat stays with the card after approval for specification questions addressed to it.
   On a visual card it also changes the mock at brief, on the baseline of today's pages, beside the plan; after the plan's approve it makes no mock but on the operator's reopen.
 - **A card's foreman** on a full card is seated at start with its planner, in the card's build room, its turns waiting for the clone.

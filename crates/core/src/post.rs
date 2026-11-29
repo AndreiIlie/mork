@@ -13,7 +13,7 @@ use mork_types::action::Action;
 use mork_types::ask::{Ask, AskKind};
 use mork_types::card::Card;
 use mork_types::state::{Agent, AgentStatus, Message, MessageKind, Owed, Place, Sender};
-use mork_types::{AgentKey, AskId, CardId};
+use mork_types::{AgentKey, AskId, CardId, ProjectId};
 use serde_json::json;
 
 use crate::decide::{Decision, Intent, Journal};
@@ -38,6 +38,7 @@ pub struct Poster<'a> {
     pub other: Vec<Change>,
     /// Whether a config allows desktop notices.
     pub notices: bool,
+    mork_project: Option<ProjectId>,
     /// The job this decision settles: a stop decided in it leaves that one alone.
     pub ending: Option<mork_types::JobId>,
     /// A merge train is being kept true (fac-68): what it does keeps none again.
@@ -61,6 +62,7 @@ impl<'a> Poster<'a> {
             removed: Vec::new(),
             other: Vec::new(),
             notices: true,
+            mork_project: None,
             ending: None,
             train: false,
         }
@@ -70,6 +72,7 @@ impl<'a> Poster<'a> {
     pub fn for_ctx(state: &'a State, ctx: crate::decide::Ctx<'_>) -> Self {
         let mut p = Self::new(state, ctx.now);
         p.notices = ctx.config.mork.notifications;
+        p.mork_project = ctx.config.mork.project.clone();
         p
     }
 
@@ -306,11 +309,10 @@ impl<'a> Poster<'a> {
     fn answered(&mut self, who: &Who, from: &Sender) {
         if *from == Sender::Operator || from.is_orchestrator() {
             // Only the operator's message closes an ask at will; an orchestrator's closes just those given to it (fac-288).
-            let only_given = from.is_orchestrator();
             let intent = self.messages.iter().rev().find(|m| m.from == *from).and_then(|m| m.intent);
             let mut given = crate::lifecycle::brief::close_given_plan(self, who, from, intent);
-            given.extend(self.close_answers(&who.key, only_given, true));
-            given.extend(self.close_by_message(who, only_given));
+            given.extend(self.close_answers(&who.key, Some(from), true));
+            given.extend(self.close_by_message(who, from));
             // An orchestrator's message that closes a given ask is marked with it: plan or answer ask first (fac-160).
             if from.is_orchestrator()
                 && let Some(id) = given.into_iter().next()
@@ -318,6 +320,22 @@ impl<'a> Poster<'a> {
             {
                 m.delegated = Some(id);
             }
+        }
+    }
+
+    fn ask_project(&self, a: &Ask) -> Option<ProjectId> {
+        if let Some(id) = a.card.clone().or_else(|| crate::messages::places::card_of(self.state, &a.place)) {
+            return self.card(&id).map(|c| c.project);
+        }
+        self.mork_project.clone()
+    }
+
+    // An orchestrator's message closes only asks given to its own project's orchestrator.
+    fn closes_ask(&self, a: &Ask, from: Option<&Sender>) -> bool {
+        match from {
+            Some(Sender::Orchestrator(p)) => a.given && self.ask_project(a).as_ref() == Some(p),
+            Some(Sender::Operator) | None => true,
+            Some(_) => false,
         }
     }
 
@@ -348,11 +366,11 @@ impl<'a> Poster<'a> {
 
     // A message from the operator answers its `blocked` and `error` asks, and its card's `stuck` for any of its
     // agents (M5.35); an orchestrator's, only those given to it. Returns the ids of those given to an orchestrator.
-    fn close_by_message(&mut self, who: &Who, only_given: bool) -> Vec<AskId> {
+    fn close_by_message(&mut self, who: &Who, from: &Sender) -> Vec<AskId> {
         let card = crate::messages::places::card_of(self.state, &who.place);
         let open: Vec<Ask> = self
             .all_asks()
-            .filter(|a| a.open && (a.given || !only_given))
+            .filter(|a| a.open && self.closes_ask(a, Some(from)))
             .filter(|a| match a.kind {
                 AskKind::Blocked | AskKind::Error => a.agent.as_ref() == Some(&who.key),
                 AskKind::Stuck => card.as_ref().is_some_and(|c| a.place == c.as_str()),
@@ -389,18 +407,18 @@ impl<'a> Poster<'a> {
 
     /// Closes an agent's open `answer` ask; returns the ids of those that were given to an orchestrator.
     pub fn close_answer(&mut self, key: &AgentKey) -> Vec<AskId> {
-        self.close_answers(key, false, false)
+        self.close_answers(key, None, false)
     }
 
     // An ask closed by the operator's or the orchestrator's message is answered then; one replaced or withdrawn is not.
-    fn close_answers(&mut self, key: &AgentKey, only_given: bool, answered: bool) -> Vec<AskId> {
+    fn close_answers(&mut self, key: &AgentKey, from: Option<&Sender>, answered: bool) -> Vec<AskId> {
         let open: Vec<Ask> = self
             .state
             .asks
             .values()
             .chain(self.asks.values())
             .filter(|a| {
-                a.kind == AskKind::Answer && a.open && (a.given || !only_given) && a.agent.as_ref() == Some(key)
+                a.kind == AskKind::Answer && a.open && self.closes_ask(a, from) && a.agent.as_ref() == Some(key)
             })
             .cloned()
             .collect();

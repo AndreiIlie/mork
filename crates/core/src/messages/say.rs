@@ -53,7 +53,7 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
     {
         return crate::decide::buzz::buzzed(from, cmd, e);
     }
-    if let Err(e) = super::images::allowed(state, from, images).and_then(|()| chosen(state, from, &who, choice)) {
+    if let Err(e) = super::images::allowed(state, from, images).and_then(|()| chosen(state, from, &who, choice, ctx)) {
         return Decision::refused(e);
     }
     let label = label(state, &place, &who);
@@ -84,16 +84,25 @@ fn label(state: &State, place: &str, who: &places::Who) -> String {
 }
 
 // An answer's chosen option names one the addressed seat's open ask offers (fac-696): an orchestrator's, one the
-// ask given to it offers, as its message answers only that.
-fn chosen(state: &State, from: &Sender, who: &places::Who, choice: Option<u32>) -> Result<(), String> {
+// ask given to it on its own project offers, as its message answers only that.
+fn chosen(state: &State, from: &Sender, who: &places::Who, choice: Option<u32>, ctx: Ctx<'_>) -> Result<(), String> {
     let Some(n) = choice else { return Ok(()) };
     let offers = |c: &mork_types::ask::Choices| usize::try_from(n).is_ok_and(|n| (1..=c.options.len()).contains(&n));
-    let open = state.asks.values().filter(|a| {
-        a.open
-            && a.kind == AskKind::Answer
-            && a.agent.as_ref() == Some(&who.key)
-            && (a.given || !from.is_orchestrator())
-    });
+    let given_to = |a: &mork_types::ask::Ask| match from {
+        Sender::Orchestrator(p) => {
+            let project = if let Some(id) = a.card.clone().or_else(|| places::card_of(state, &a.place)) {
+                state.cards.get(&id).map(|c| &c.project)
+            } else {
+                ctx.config.mork.project.as_ref()
+            };
+            a.given && project == Some(p)
+        }
+        Sender::Operator | Sender::Agent(_) | Sender::Engine | Sender::Pa => true,
+    };
+    let open = state
+        .asks
+        .values()
+        .filter(|a| a.open && a.kind == AskKind::Answer && a.agent.as_ref() == Some(&who.key) && given_to(a));
     if open.filter_map(|a| a.choices.as_ref()).any(offers) {
         Ok(())
     } else {

@@ -64,20 +64,35 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
         let declines = matches!(cmd, Command::Resolve { declined: Some(true), dropped: None, .. });
         return crate::reviews::findings::buzz(state, from, card, *n, declines);
     }
-    // `action.retry` of a merge is a merge (M3.1): the same consent is needed.
-    let card = if let Command::Merge { card } = cmd {
-        card.clone()
-    } else if let Command::ActionRetry { action } = cmd
+    if let Some(e) = landing_buzz(state, from, cmd, ctx) {
+        return Some(e);
+    }
+    None
+}
+
+// Merging or settling a held landing action needs the operator's consent (M3.1).
+fn landing_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option<ErrorBody> {
+    if *from == Sender::Operator {
+        return None;
+    }
+    let (card, action) = if let Command::Merge { card } = cmd {
+        (card.clone(), false)
+    } else if let Command::ActionRetry { action } | Command::ActionDrop { action } | Command::ActionDone { action, .. } =
+        cmd
         && let Some(ActionWhat::Merge { card, .. } | ActionWhat::MoveBase { card, .. }) =
             state.actions.get(action.as_str()).map(|a| &a.what)
     {
-        card.clone()
+        (card.clone(), true)
     } else {
         return None;
     };
-    let c = state.cards.get(&CardId::new(card.as_str().to_lowercase()))?;
-    let project = ctx.config.projects.get(&c.project)?;
-    merge_buzz(from, c, card.as_str(), project)
+    if let Some(c) = state.cards.get(&CardId::new(card.as_str().to_lowercase()))
+        && let Some(project) = ctx.config.projects.get(&c.project)
+    {
+        return merge_buzz(from, c, card.as_str(), project);
+    }
+    action
+        .then(|| ErrorBody::new(ErrorCode::Buzz, format!("Settling {card}'s landing action is the operator's alone.")))
 }
 
 fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option<ErrorBody> {
