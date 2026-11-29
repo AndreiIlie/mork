@@ -15,7 +15,6 @@ pub(super) fn projects(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Vec<Pr
 fn project_view(state: &State, project: &mork_types::ProjectId, outside: &Outside, ctx: Ctx<'_>) -> ProjectView {
     let live = crate::lifecycle::lookback::live(state, project);
     let completed = state.lookbacks.get(project);
-    let offer = std::cell::OnceCell::new();
     let rows = Read::ALL
         .into_iter()
         .map(|read| {
@@ -30,8 +29,8 @@ fn project_view(state: &State, project: &mork_types::ProjectId, outside: &Outsid
             let running = live.filter(|(_, active)| *active == read).map(|(id, _)| id.clone());
             let mode = ctx.config.projects[project].passes.get(&read).map(|p| p.mode).unwrap_or_default();
             let auto = (mode == Trigger::Auto && running.is_none()).then(|| {
-                let check = offer.get_or_init(|| trigger::starting_check(state, project, ctx));
-                trigger::auto_view(state, project, read, check, ctx)
+                let check = trigger::starting_check(state, project, read, ctx);
+                trigger::auto_view(state, project, read, &check, ctx)
             });
             ReadView { read, last, running, mode, auto }
         })

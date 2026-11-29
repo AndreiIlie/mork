@@ -220,6 +220,7 @@ fn auto_reviewers_avoid_the_builders_family_across_clis() {
             run: 1,
             mode,
             role: "reviewer",
+            audit: false,
             leaf: Some("correctness"),
             partner: Some(OPUS),
             hardness: 0.5,
@@ -400,6 +401,7 @@ fn recommend(
         mode: RoutingMode::Auto,
         run,
         role,
+        audit: false,
         leaf: Some("web"),
         partner: None,
         hardness: h,
@@ -971,6 +973,51 @@ fn researcher_spawn_selection_follows_its_routing_mode() {
 }
 
 #[test]
+fn manual_audit_passes_route_on_catch_and_other_reports_route_on_spend() {
+    for (read, audit) in [(Some("pulse"), true), (Some("deep-sweep"), true), (Some("dream"), false), (None, false)] {
+        let mut s = configured("foreman", "auto", true);
+        s.config.seats.insert("researcher".into(), s.config.seats["foreman"].clone());
+        let mut models = s.config.picks.as_ref().unwrap().researcher.clone();
+        models[0].efforts.push(Effort::Medium);
+        let picks = s.config.picks.as_mut().unwrap();
+        picks.researcher.clone_from(&models);
+        picks.foreman.report = models;
+        let card = if let Some(read) = read {
+            s.operator(json!({"lookback":{"project":"web","read":read}})).unwrap();
+            "lookback-web-1"
+        } else {
+            s.board("web-1", "web");
+            s.operator(json!({"start":{"card":"web-1","mode":"report"}})).unwrap();
+            "web-1"
+        };
+        s.settle_actions();
+        s.answer_job("report clone", |p| matches!(p, mork_types::work::Purpose::Clone { .. }), json!({}));
+        s.settle_actions();
+        let foreman = format!("{card}/foreman");
+        let child = s
+            .cmd(
+                Sender::Agent(foreman.clone().into()),
+                json!({"spawn":{"card":card,"role":"researcher","task":"Read the code","axes":"rust=0.55"}}),
+            )
+            .unwrap();
+        let researcher = child["spawn"]["agent"].as_str().unwrap();
+        for (agent, role, hardness) in [
+            (&*foreman, "foreman.report", if audit { 0.8 } else { 0.5 }),
+            (researcher, "researcher", if audit { 0.65 } else { 0.55 }),
+        ] {
+            let rows = routes(&s, agent);
+            assert_eq!(rows.len(), 1, "{agent}");
+            let row = rows[0];
+            assert_eq!(row["role"], role);
+            assert_eq!(row["hardness"], hardness);
+            let why = row["why"].as_str().unwrap();
+            assert_eq!(why.contains("quality "), audit);
+            assert!(why.contains("benchmark and tool reliability floors"));
+        }
+    }
+}
+
+#[test]
 fn spawn_axes_validate_and_replace_the_card_axes_for_one_child() {
     let mut s = configured("researcher", "auto", true);
     s.board("web-1", "web");
@@ -1042,6 +1089,7 @@ fn design_and_performance_reviewers_explore_where_other_lenses_use_the_point_est
             run: 1,
             mode: RoutingMode::Auto,
             role: "reviewer",
+            audit: false,
             leaf: Some(leaf),
             partner: None,
             hardness,

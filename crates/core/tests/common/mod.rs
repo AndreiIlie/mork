@@ -16,6 +16,7 @@ use mork_types::action::{Action, ActionWhat};
 use mork_types::card::{BoardCard, Card, Stage};
 use mork_types::config::Config;
 use mork_types::protocol::ErrorBody;
+use mork_types::routing::Statistics;
 use mork_types::state::{Message, Sender};
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
@@ -66,6 +67,7 @@ pub struct Sim {
     pub config: Config,
     pub now: i64,
     pub claude_account: Option<&'static str>,
+    pub routing: Option<Statistics>,
     /// Intents not yet carried out.
     pub intents: Vec<Intent>,
     /// Journal rows emitted by `decide`, in order, for timeline-backed view tests.
@@ -82,6 +84,7 @@ impl Sim {
             config: config(),
             now: 1_792_000_000_000,
             claude_account: None,
+            routing: None,
             intents: Vec::new(),
             journal: Vec::new(),
             tip: "base1",
@@ -90,7 +93,13 @@ impl Sim {
     }
 
     pub fn ctx(&self) -> Ctx<'_> {
-        Ctx { routing: None, now: self.now, config: &self.config, faults: false, claude_account: self.claude_account }
+        Ctx {
+            routing: self.routing.as_ref(),
+            now: self.now,
+            config: &self.config,
+            faults: false,
+            claude_account: self.claude_account,
+        }
     }
 
     /// Decides one event and commits its changes, a second later than the last.

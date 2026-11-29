@@ -15,6 +15,7 @@ pub struct Request<'a> {
     pub run: u32,
     pub mode: RoutingMode,
     pub role: &'a str,
+    pub audit: bool,
     pub leaf: Option<&'a str>,
     pub partner: Option<&'a str>,
     pub hardness: f64,
@@ -198,7 +199,7 @@ fn explanation(req: &Request<'_>, ranked: &[(usize, &Candidate)], narrowed: bool
     let Some((_, next)) = ranked.get(1) else {
         return format!("{prefix}: {} is the only eligible choice{family}", winner.label());
     };
-    let role = metric(req.role);
+    let role = if req.audit { Metric::Catch } else { metric(req.role) };
     // The deltas are winner minus runner-up and sum to the score gap; a part the role never scores is left out.
     let scored = |i: usize| match role {
         Metric::Quality => true,
@@ -215,7 +216,7 @@ fn explanation(req: &Request<'_>, ranked: &[(usize, &Candidate)], narrowed: bool
         .map(|(_, ((name, w), (_, n)))| format!("{name} {:+}", w - n))
         .collect::<Vec<_>>()
         .join(", ");
-    let floors = if role == Metric::Reliability {
+    let floors = if req.audit || role == Metric::Reliability {
         ", among pairs meeting the benchmark and tool reliability floors"
     } else {
         ""
@@ -273,10 +274,16 @@ fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, usual: f64, 
     };
     match metric(req.role) {
         Metric::Quality => fitted(&mut c, &arm, req, pop, rework / usual),
-        Metric::Catch => reviewed(&mut c, &arm, req, pop),
+        Metric::Catch => reviewed(&mut c, &arm, req, pop, req.leaf),
         Metric::Precision | Metric::Reliability | Metric::Cost => {
             let reliability = pop.levels(Metric::Reliability, &arm, req.leaf)[1].mean;
-            (c.mean, c.adjusted, c.reliability) = (reliability, reliability, Some(reliability));
+            c.reliability = Some(reliability);
+            if req.audit {
+                let reviewer = Population { role: "reviewer", ..*pop };
+                reviewed(&mut c, &arm, req, &reviewer, None);
+            } else {
+                (c.mean, c.adjusted) = (reliability, reliability);
+            }
         }
     }
     c.score = c.terms.parts().iter().map(|part| part.1).sum();
@@ -297,13 +304,13 @@ fn fitted(c: &mut Candidate, arm: &Arm, req: &Request<'_>, pop: &Population<'_>,
     c.terms.spend *= 2.0;
 }
 
-fn reviewed(c: &mut Candidate, arm: &Arm, req: &Request<'_>, pop: &Population<'_>) {
-    let catch = pop.levels(Metric::Catch, arm, req.leaf)[1];
-    let precision = pop.levels(Metric::Precision, arm, req.leaf)[1];
+fn reviewed(c: &mut Candidate, arm: &Arm, req: &Request<'_>, pop: &Population<'_>, leaf: Option<&str>) {
+    let catch = pop.levels(Metric::Catch, arm, leaf)[1];
+    let precision = pop.levels(Metric::Precision, arm, leaf)[1];
     let second = |p: super::posterior::Posterior| p.variance() + p.mean * p.mean;
     c.mean = catch.mean * precision.mean;
     c.sd = (second(catch) * second(precision) - c.mean * c.mean).max(0.0).sqrt();
-    let wider = if req.leaf.is_some_and(|lens| SECONDARY.contains(&lens)) { 0.5 } else { 0.0 };
+    let wider = if leaf.is_some_and(|lens| SECONDARY.contains(&lens)) { 0.5 } else { 0.0 };
     c.adjusted = (c.mean + (1.0 + wider - 2.0 * req.hardness) * c.sd).clamp(0.0, 1.0);
     let stake = stake(req.hardness, req.size);
     c.terms.quality = stake * c.mean;

@@ -1,7 +1,9 @@
 use mork_types::ProjectId;
+use mork_types::card::Card;
 use mork_types::config::{RoutingMode, Standing};
 use mork_types::lookback::{AutoView, Baseline, Counts, PassConfig, Read, Trigger};
 use mork_types::note::NoteWhat;
+use mork_types::reply::Role;
 use mork_types::routing::{Axes, NEUTRAL_HARDNESS, hardness};
 use mork_types::state::Agent;
 use serde::Serialize;
@@ -13,7 +15,6 @@ use crate::post::Poster;
 use crate::routing::choose::{Candidate as Pair, Inputs, Request};
 use crate::state::{Change, State};
 
-#[derive(Clone)]
 pub(crate) struct Offer {
     pub pair: Pair,
     pub row: serde_json::Value,
@@ -27,27 +28,30 @@ pub(crate) enum OfferCheck {
 
 fn evaluate_offer(
     state: &State,
-    project: &ProjectId,
+    (project, read): (&ProjectId, Read),
     key: &str,
-    name: &str,
+    role: Role,
     at: Standing,
     axes: Option<&Axes>,
     ctx: Ctx<'_>,
 ) -> OfferCheck {
+    let name = role.as_str();
     let (Some(seat), Some(picks)) = (ctx.config.seat_in(name, at), ctx.config.picks.as_ref()) else {
         return OfferCheck::NoEligibleModel;
     };
+    let audit = lookback::audit(read, role, axes);
     let req = Request {
         agent: key,
         run: 1,
         mode: RoutingMode::Auto,
         role: crate::routing::seats::role(name, at.phase),
+        audit: audit.is_some(),
         leaf: Some(project.as_str()),
         partner: None,
-        hardness: axes.map_or(NEUTRAL_HARDNESS, |axes| hardness(axes.values())),
+        hardness: audit.unwrap_or_else(|| axes.map_or(NEUTRAL_HARDNESS, |axes| hardness(axes.values()))),
         size: None,
     };
-    let rec = Inputs::new(state, ctx).choose(&req, &seat, &picks.pass, name == "foreman");
+    let rec = Inputs::new(state, ctx).choose(&req, &seat, &picks.pass, role == Role::Foreman);
     match rec.best() {
         Some(best) => OfferCheck::Ready(Box::new(Offer { pair: best.clone(), row: rec.row(&req, axes, None) })),
         None if rec.any_supported => OfferCheck::NoSpareQuota,
@@ -57,26 +61,27 @@ fn evaluate_offer(
 
 pub(crate) fn offer(
     state: &State,
-    project: &ProjectId,
+    card: &Card,
     key: &str,
-    name: &str,
+    role: Role,
     at: Standing,
     axes: Option<&Axes>,
     ctx: Ctx<'_>,
 ) -> Option<Offer> {
-    match evaluate_offer(state, project, key, name, at, axes, ctx) {
+    let read = card.lookback.as_ref()?.read;
+    match evaluate_offer(state, (&card.project, read), key, role, at, axes, ctx) {
         OfferCheck::Ready(offer) => Some(*offer),
         OfferCheck::NoSpareQuota | OfferCheck::NoEligibleModel => None,
     }
 }
 
-pub(crate) fn starting_check(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> OfferCheck {
+pub(crate) fn starting_check(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> OfferCheck {
     let key = format!("{}/foreman", lookback::next_id(state, project.as_str()));
-    evaluate_offer(state, project, &key, "foreman", Standing::REPORT, None, ctx)
+    evaluate_offer(state, (project, read), &key, Role::Foreman, Standing::REPORT, None, ctx)
 }
 
-pub(crate) fn starting_offer(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Option<Offer> {
-    match starting_check(state, project, ctx) {
+pub(crate) fn starting_offer(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> Option<Offer> {
+    match starting_check(state, project, read, ctx) {
         OfferCheck::Ready(offer) => Some(*offer),
         OfferCheck::NoSpareQuota | OfferCheck::NoEligibleModel => None,
     }
@@ -119,16 +124,15 @@ fn first_scheduled_due(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Opti
 
 fn pick_project_auto<'a>(state: &State, project: &'a ProjectId, ctx: Ctx<'a>, auto: &mut Option<Candidate<'a>>) {
     let passes = &ctx.config.projects[project].passes;
-    if !passes.values().any(|pass| pass.mode == Trigger::Auto) {
-        return;
-    }
-    let Some(pair) = starting_offer(state, project, ctx) else { return };
-    let target = f64::from(bar(&pair));
     for (&read, _) in passes.iter().filter(|(_, pass)| pass.mode == Trigger::Auto) {
         let sc = score(state, &baseline(state, project, read, ctx.now), ctx);
-        let margin = sc.total - target;
-        if sc.active() && margin > 0.0 {
-            prefer(auto, Candidate { project, read, score: sc, margin, pair: pair.clone() });
+        if !sc.active() {
+            continue;
+        }
+        let Some(pair) = starting_offer(state, project, read, ctx) else { continue };
+        let margin = sc.total - f64::from(bar(&pair));
+        if margin > 0.0 {
+            prefer(auto, Candidate { project, read, score: sc, margin, pair });
         }
     }
 }

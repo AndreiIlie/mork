@@ -9,6 +9,7 @@ use super::choose::{Inputs, Request};
 use crate::agents::children::is_child;
 use crate::agents::models::{phase_of, standing_on};
 use crate::decide::{Ctx, Decision};
+use crate::lifecycle::lookback;
 use crate::state::{Change, State};
 
 pub(crate) fn role(name: &str, phase: SeatPhase) -> &str {
@@ -159,23 +160,16 @@ fn route(
     let empty = Axes::new();
     let axes = axes.or(subject.map(|c| &c.axes)).unwrap_or(&empty);
     let size = card.review.as_ref().and_then(|r| r.first_size(card.first_seq));
-    let hardness = hardness(axes.values());
-    let hardness = if mode == RoutingMode::Auto
-        && a.role == Role::Reviewer
-        && (leaf == Some("integrity") || subject.is_some_and(|c| !c.risks.is_empty()))
-    {
-        hardness.max(0.55)
-    } else {
-        hardness
-    };
+    let audit = card.lookback.as_ref().and_then(|run| lookback::audit(run.read, a.role, Some(axes)));
     let req = Request {
         agent: a.key.as_str(),
         run: card.run,
         mode,
         role: role(name, at.phase),
+        audit: audit.is_some(),
         leaf,
         partner,
-        hardness,
+        hardness: audit.unwrap_or_else(|| seat_hardness(a.role, mode, leaf, subject, axes)),
         size,
     };
     let rec = inputs.choose(&req, &seat, ctx.config.router_list(name, at).1, false);
@@ -191,4 +185,16 @@ fn route(
         }
     }
     Some(row)
+}
+
+fn seat_hardness(role: Role, mode: RoutingMode, leaf: Option<&str>, subject: Option<&Card>, axes: &Axes) -> f64 {
+    let hardness = hardness(axes.values());
+    if mode == RoutingMode::Auto
+        && role == Role::Reviewer
+        && (leaf == Some("integrity") || subject.is_some_and(|c| !c.risks.is_empty()))
+    {
+        hardness.max(0.55)
+    } else {
+        hardness
+    }
 }

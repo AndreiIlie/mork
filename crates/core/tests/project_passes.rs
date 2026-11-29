@@ -14,6 +14,7 @@ use mork_types::card::Stage;
 use mork_types::config::{Cli, Effort, OPUS, SOL};
 use mork_types::lookback::{Cursor, PassConfig, Read, Trigger};
 use mork_types::protocol::ErrorCode;
+use mork_types::routing::{Arm, Estimate, Levels, Metric, Statistics};
 use mork_types::state::{Owed, Retiring, Sender};
 use mork_types::usage::{Account, Held, Limit, Stance};
 use mork_types::work::Purpose;
@@ -263,7 +264,10 @@ fn check_start(s: &mut Sim) {
     assert_eq!(data["pool"], "codex");
     assert_eq!(data["model"], SOL);
     assert_eq!(data["effort"], "high");
-    assert!(data["pair_score"].as_f64().unwrap() < 0.0, "a supporting pair scores its priced cost alone");
+    let route = s.journal.iter().find(|(_, kind, _, _)| kind == "route").unwrap();
+    let candidate = &route.3["candidates"][0];
+    assert_eq!(data["pair_score"], candidate["score"]);
+    assert!(candidate["quality"].as_f64().unwrap() > 0.0);
 }
 
 #[test]
@@ -393,21 +397,44 @@ fn untouched_stale_and_measured_zero_have_distinct_offers() {
 }
 
 #[test]
-fn auto_pass_bar_and_launch_share_one_draw_across_pools() {
+fn auto_pass_bars_match_their_launch_pools() {
     let mut s = Sim::new();
     auto(&mut s, Cli::Codex, SOL);
-    picks(&mut s, &[(Cli::Codex, SOL, &["low", "high"]), (Cli::Agy, OPUS, &["medium"])]);
-    land(&mut s, PROJECT, 100);
+    picks(&mut s, &[(Cli::Codex, SOL, &["medium"]), (Cli::Claude, OPUS, &["medium"])]);
+    set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
+    let mut stats = Statistics::default();
+    let catch = stats.outcomes.entry(("reviewer".into(), Metric::Catch)).or_default();
+    for (cli, model, sum) in [(Cli::Codex, SOL, 10.0), (Cli::Claude, OPUS, 90.0)] {
+        let arm = Arm { cli, model: model.into(), effort: Effort::Medium };
+        catch.insert(arm, Levels { global: Estimate { sum, weight: 100.0 }, ..Levels::default() });
+    }
+    s.routing = Some(stats);
+    tick(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
-    limit(&mut s, Cli::Agy, "3p", "week", Some(60), false, None);
+    limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
+    land(&mut s, PROJECT, 100);
     let projects = s.operator(json!({"projects":{}})).unwrap();
     let project = projects["projects"]["projects"].as_array().unwrap().iter().find(|p| p["name"] == PROJECT).unwrap();
+    let pulse_bar = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().target;
+    let dream_bar = pass_row(&s, PROJECT, Read::Dream).auto.unwrap().target;
+    assert_eq!((pulse_bar, dream_bar), (Some(70), Some(60)));
+    assert_eq!(project["passes"][0]["bar"], json!(pulse_bar));
+    assert_eq!(project["passes"][2]["bar"], json!(dream_bar));
+
     tick(&mut s);
-    let row = |kind| &s.journal.iter().find(|(_, k, c, _)| k == kind && c.as_deref() == Some(CARD)).unwrap().3;
-    assert_eq!(row("card.start")["bar"], project["passes"][0]["bar"]);
-    assert_eq!(row("route")["pick"]["model"], SOL);
-    assert_eq!(row("route")["pick"]["effort"], row("card.start")["effort"]);
-    assert_eq!(row("card.start")["spare"], 40);
+    s.operator(json!({"close":{"card":CARD,"why":"finish the Pulse fixture"}})).unwrap();
+    for _ in 0..10 {
+        note(&mut s, PROJECT, "lesson");
+    }
+    tick(&mut s);
+    for (card, model, hardness, bar) in [(CARD, OPUS, 0.8, pulse_bar), ("lookback-web-2", SOL, 0.5, dream_bar)] {
+        let row = |kind| &s.journal.iter().find(|(_, k, c, _)| k == kind && c.as_deref() == Some(card)).unwrap().3;
+        assert_eq!(row("card.start")["bar"], json!(bar));
+        assert_eq!(row("card.start")["model"], model);
+        assert_eq!(row("route")["pick"]["model"], model);
+        assert_eq!(row("route")["pick"]["effort"], row("card.start")["effort"]);
+        assert_eq!(row("route")["hardness"], hardness);
+    }
 }
 
 #[test]
@@ -438,13 +465,13 @@ fn auto_researcher_uses_the_current_offer_outside_child_picks() {
     let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["x"]);
     assert!(prompt.contains("from picks.pass"));
     picks(&mut s, &[(Cli::Agy, OPUS, &["medium"])]);
-    let spawn = json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code","axes":"rust=0.9,docs=0.3"}});
+    let spawn = json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code","axes":"rust=0.8,docs=0.3"}});
     let sender = Sender::Agent(FOREMAN.into());
     assert!(s.cmd(sender.clone(), spawn.clone()).unwrap_err().message.contains("no pair is eligible"));
     limit(&mut s, Cli::Agy, "3p", "week", Some(60), false, None);
-    // Opus medium's index is 48.26: the hardest research needs 50, hardness 0.9 needs 48.
+    // Opus medium's index is 48.26: boosted hardness 1.0 needs 50, boosted 0.9 needs 48.
     let mut hardest = spawn.clone();
-    hardest["spawn"]["axes"] = json!("rust=1");
+    hardest["spawn"]["axes"] = json!("rust=0.9");
     assert!(s.cmd(sender.clone(), hardest).unwrap_err().message.contains("no pair is eligible"));
     let mut named = spawn.clone();
     named["spawn"]["model"] = json!(OPUS);
@@ -452,7 +479,7 @@ fn auto_researcher_uses_the_current_offer_outside_child_picks() {
     let child = act(&mut s, spawn)["spawn"]["agent"].as_str().unwrap().to_owned();
     assert!(child.ends_with("/researcher-1"));
     let (_, _, _, route) = s.journal.iter().find(|(_, kind, _, row)| kind == "route" && row["agent"] == child).unwrap();
-    assert_eq!(route["axes"], json!({"rust":0.9,"docs":0.3}));
+    assert_eq!(route["axes"], json!({"rust":0.8,"docs":0.3}));
     assert_eq!(route["hardness"], 0.9);
     s.turn_started(&child);
     let chosen = s.state.agents[child.as_str()].choice.as_ref().unwrap();
@@ -460,6 +487,29 @@ fn auto_researcher_uses_the_current_offer_outside_child_picks() {
         (chosen.cli, chosen.model.as_str(), chosen.effort, chosen.by.as_str()),
         (Cli::Agy, OPUS, Effort::Medium, "router")
     );
+}
+
+#[test]
+fn auto_pass_researchers_route_at_their_boosted_spawn_axes() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    land(&mut s, PROJECT, 100);
+    limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
+    tick(&mut s);
+    cloned(&mut s, CARD);
+    picks(&mut s, &[(Cli::Codex, SOL, &["medium", "max"])]);
+    let mut stats = Statistics::default();
+    stats.usual.insert("researcher".into(), Estimate { sum: 10.0, weight: 1.0 });
+    s.routing = Some(stats);
+
+    for (axes, hardness, effort) in [("docs=0.1", 0.2, Effort::Medium), ("rust=0.95", 1.0, Effort::Max)] {
+        let spawn = act(&mut s, json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code","axes":axes}}));
+        let child = spawn["spawn"]["agent"].as_str().unwrap();
+        let (_, _, _, route) = s.journal.iter().find(|(_, k, _, d)| k == "route" && d["agent"] == child).unwrap();
+        assert_eq!(route["hardness"], hardness);
+        assert_eq!(route["pick"]["effort"], json!(effort));
+        assert_eq!(s.state.agents[child].choice.as_ref().unwrap().effort, effort);
+    }
 }
 
 #[test]
@@ -655,6 +705,7 @@ fn ordinary_routing_reads_a_stance_as_a_pass_does() {
         run: 1,
         mode: RoutingMode::Auto,
         role: "researcher",
+        audit: false,
         leaf: None,
         partner: None,
         hardness: 0.5,

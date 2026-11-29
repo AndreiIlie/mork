@@ -2,6 +2,8 @@
 
 use mork_types::card::{Card, Mode};
 use mork_types::lookback::{Baseline, Counts, Cursor, INPUT_FILE, Read, Run, Trigger};
+use mork_types::reply::Role;
+use mork_types::routing::{Axes, NEUTRAL_HARDNESS, hardness};
 use mork_types::{CardId, ProjectId, Sha};
 use serde_json::{Value, json};
 
@@ -13,6 +15,18 @@ const WEEK_MS: i64 = 7 * 86_400_000;
 
 pub(crate) fn automatic(card: &Card) -> bool {
     card.lookback.as_ref().is_some_and(|r| r.trigger == Trigger::Auto)
+}
+
+pub(crate) fn audit(read: Read, role: Role, axes: Option<&Axes>) -> Option<f64> {
+    use crate::routing::{AUDIT_BOOST, AUDIT_HARDNESS};
+
+    match (read, role) {
+        (Read::Pulse | Read::DeepSweep, Role::Foreman) => Some(AUDIT_HARDNESS),
+        (Read::Pulse | Read::DeepSweep, Role::Researcher) => {
+            Some((axes.map_or(NEUTRAL_HARDNESS, |axes| hardness(axes.values())) + AUDIT_BOOST).min(1.0))
+        }
+        _ => None,
+    }
 }
 
 /// A project's next look-back card, numbered from 1 over its cards loaded or not: each has a room of its own.
