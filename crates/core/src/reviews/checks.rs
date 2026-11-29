@@ -23,7 +23,12 @@ pub fn output(saved: &str, bar: ColleagueReview) -> String {
         None => true,
     });
     let retained = findings.len();
-    let mut out = format!("The checks retain {retained} findings:\n{report}");
+    let dropped_all = retained == 0 && dropped.iter().any(|n| *n > 0) && report["status"] == 1;
+    let mut out = if dropped_all {
+        format!("The checks exited 1 on lint findings omitted by the Standard colleague review bar.\n{report}")
+    } else {
+        format!("The checks retain {retained} findings:\n{report}")
+    };
     for (label, count) in ["ESLint style", "copies", "words"].iter().zip(dropped) {
         let _ = write!(out, "\nDropped {label} findings: {count}.");
     }

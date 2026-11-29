@@ -1,6 +1,7 @@
 //! What the engine read of the world for the views, none of it in the state.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use mork_types::lookback::Read;
 use mork_types::view::{Phase, PinLine, Resources, Share, SuiteProgress};
@@ -19,6 +20,7 @@ pub struct Outside {
     pub phase: Phase,
     pub usage: Vec<Share>,
     pub pools: Vec<mork_types::view::PoolView>,
+    pub pasted: Option<PathBuf>,
     pub resources: Option<Resources>,
     /// Each live card run's timeline marks, from its journal (4.19).
     pub timelines: BTreeMap<CardId, Vec<Point>>,

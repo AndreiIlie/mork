@@ -14,8 +14,8 @@ use super::Engine;
 use super::work::{done, failed, finished};
 use crate::git::{self, mirror};
 
-fn read_json(p: &Path) -> Option<Value> {
-    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+pub(super) fn read_report(io: &Path, name: &str) -> Option<Value> {
+    serde_json::from_str(&crate::files::read_to_string_beneath(io, Path::new(name)).ok()?).ok()
 }
 
 impl Engine {
@@ -66,6 +66,13 @@ impl Engine {
 
     // An install's failure is in the last lines it printed, not the first of its warnings.
     fn failure_words(&self, purpose: &Purpose, dir: &crate::jobs::folder::JobDir, code: i32) -> String {
+        if matches!(purpose, Purpose::Check { .. }) && code == 1 {
+            let mut lines = std::fs::read_to_string(dir.out()).unwrap_or_default();
+            lines.push('\n');
+            lines.push_str(&std::fs::read_to_string(dir.err()).unwrap_or_default());
+            let tail: Vec<_> = lines.lines().rev().take(20).collect();
+            return tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+        }
         if !matches!(purpose, Purpose::Install { .. }) || code == 0 {
             return self.words(dir);
         }
@@ -84,7 +91,7 @@ impl Engine {
         let r = match purpose {
             Purpose::WallTests { .. } => return finished(json!({"exit": code})),
             Purpose::Check { card, head, .. } => {
-                return self.check_result(card, head, io, code, job.checks_at.as_deref());
+                return self.check_result(card, head, io, (code, words), job.checks_at.as_deref());
             }
             _ if !ok_exit => return failed(words.to_owned()),
             Purpose::Clone { card, at, .. } => self.cloned(card, at.as_str(), io),
@@ -94,7 +101,7 @@ impl Engine {
             }
             Purpose::Install { .. } => Ok(done()),
             Purpose::Bundle { .. } => {
-                read_json(&io.join("status.json")).map(finished).ok_or_else(|| "it wrote no status.json".to_owned())
+                read_report(io, "status.json").map(finished).ok_or_else(|| "it wrote no status.json".to_owned())
             }
             Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {
                 Ok(done())
@@ -124,7 +131,7 @@ impl Engine {
         };
         let resolved = self.operator_resolved(card);
         let mut result = json!({"fork": fork, "resolved": resolved});
-        if let Some(rebased) = read_json(&io.join("rebased.json")) {
+        if let Some(rebased) = read_report(io, "rebased.json") {
             result["rebased"] = rebased;
         }
         // An earlier run's mock goes on in this clone (fac-591).
@@ -145,9 +152,17 @@ impl Engine {
         by_operator.filter_map(|e| e.3["n"].as_u64()).collect()
     }
 
-    fn check_result(&self, card: &CardId, head: &Sha, io: &Path, code: i32, started: Option<&str>) -> JobEnd {
-        let report = read_json(&io.join("checks.json"));
-        let run = self.final_checks(card, head, &self.clone_dir(card.as_str()), code, report, started);
+    fn check_result(
+        &self,
+        card: &CardId,
+        head: &Sha,
+        io: &Path,
+        (code, words): (i32, &str),
+        started: Option<&str>,
+    ) -> JobEnd {
+        let report = read_report(io, "checks.json");
+        let mut run = self.final_checks(card, head, &self.clone_dir(card.as_str()), code, report, started);
+        self.keep_checks_failure(&mut run, words);
         finished(serde_json::to_value(run).unwrap_or_default())
     }
 
@@ -200,4 +215,23 @@ pub(super) fn copy_in(src: &Path, clone: &Path, rel: &str) -> std::io::Result<()
     let mut to = mork_sys::create_no_follow(&clone.join(rel))?;
     std::io::copy(&mut from, &mut to)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_reports_use_only_regular_files_in_io() {
+        let io = std::env::temp_dir().join(crate::random::uuid().unwrap());
+        std::fs::create_dir(&io).unwrap();
+        let report = io.join("report.json");
+        std::fs::write(&report, r#"{"status":0}"#).unwrap();
+        std::os::unix::fs::symlink(&report, io.join("linked.json")).unwrap();
+        let result = read_report(&io, "report.json");
+        let linked = read_report(&io, "linked.json");
+        std::fs::remove_dir_all(&io).unwrap();
+        assert_eq!(result, Some(json!({"status": 0})));
+        assert!(linked.is_none());
+    }
 }

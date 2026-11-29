@@ -261,8 +261,8 @@ pub fn wait(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     };
     p.journal("pr.waiting", Some(id.as_str()), json!({"pr": pr}));
     if verified {
-        let words =
-            format!("{id}'s PR {pr} is open: {link}. Its review round and suite passed on this head. {landing}");
+        let gates = super::runs::verification_gates(&c, ctx);
+        let words = format!("{id}'s PR {pr} is open: {link}. Its {gates} passed on this head. {landing}");
         super::members::say(p, &id, "its verified PR is open", &words);
         let repo = repo_of(&c, ctx.config);
         let body = crate::reviews::results::NO_FINDINGS.to_owned();

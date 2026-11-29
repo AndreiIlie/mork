@@ -49,6 +49,9 @@ Nothing reviews a review card in turn.
    Use `--task-file <path>` in place of `'<task>'` for a task with quotes or parentheses.
    When Allowed models shows auto routing for reviewers, omit the selection flags.
    The router chooses both model and effort, including for Deep reviews, and `spawn` ignores selection flags.
+   It applies a hardness floor of 0.55 when the reviewed card has risk tags or the current round has at least 300 changed lines.
+   For a smaller Deep review without risk tags, pass `--axes review=0.55` when the inherited hardness is below 0.55.
+   Find a linked card's inherited axes in its current run's `card.start` with `mork ctl history.journal <card> 10 --kinds card.start`.
    In fixed and shadow mode, select the tier's starting effort from the review kind's configured default and its permitted picks.
    Omit selection flags for the default.
    For an explicit selection use `--model <model> --effort <effort>`, following the `delegating` skill for unresolved doubts.
@@ -110,7 +113,8 @@ Nothing reviews a review card in turn.
    A standalone branch review with no linked implementation card keeps its ordinary report, without a hand.
    `review-pass` approves each of the round's files as the commit has them; `review-fail`, with the proven findings, holds them for that triage or sends them to our card's foreman.
    A verdict on another commit, or from a turn begun before the round's request, counts for nothing: you are told which round waits.
-   When the card has a new head before your verdict, the round is superseded: stop the reviewers' work, and the new head's round comes once its candidate is made.
+   When the round is superseded by a new head, stop the reviewers' work and wait for the new candidate's round.
+   A PR push with an identical diff against the same destination commit and the same integrated tree keeps the running round.
 6. **A later round starts from what changed, with the same reviewers.**
    Our card's branch round is asked when a candidate touches files no passed round approved as the candidate has them.
    Files the earlier round approved and the base left as they were keep their approval.

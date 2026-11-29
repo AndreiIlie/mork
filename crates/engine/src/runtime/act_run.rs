@@ -7,6 +7,7 @@ use std::path::Path;
 use mork_types::action::{Action, ActionWhat};
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::config::{Config, ProjectConfig as Project};
+use mork_types::review::HeadChange;
 use mork_types::work::{ActionFailure, Taken};
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
@@ -28,6 +29,7 @@ pub struct Call {
     pub heads: Vec<(CardId, Sha)>,
     /// The branches whose tips a fetch reports: a review card's, and its PR's destination (fac-95).
     pub branches: Vec<String>,
+    pub review_heads: BTreeMap<CardId, HeadChange>,
     /// Completed same-body comments on this PR, with IDs when available, excluded from crash
     /// recovery so another finding's thread cannot be claimed (R18, fac-111).
     pub same_done: Vec<Option<u64>>,
@@ -226,7 +228,34 @@ pub fn fetch(c: &Call, project: &str) -> Result<Value, ActionFailure> {
         .collect();
     let tips: BTreeMap<&String, String> = c.branches.iter().filter_map(|b| Some((b, tip_of(b)?))).collect();
     let branches: Vec<&String> = heads.iter().map(|h| &h.short).collect();
-    Ok(json!({"base_tip": tip, "branches": branches, "contains": contains, "tips": tips}))
+    let review_heads: BTreeMap<_, _> = c
+        .review_heads
+        .iter()
+        .map(|(id, change)| {
+            let on = tip_of(&change.dest);
+            let same = on.as_deref() == Some(change.base.as_str()) && same_review_diff(c, &m, change, &p);
+            (id, (change, same))
+        })
+        .collect();
+    Ok(json!({"base_tip": tip, "branches": branches, "contains": contains, "tips": tips, "review_heads": review_heads}))
+}
+
+fn same_review_diff(c: &Call, mirror: &Path, change: &HeadChange, project: &Project) -> bool {
+    let tree = |head: &Sha| mirror::tree(&c.home, mirror, head.as_str());
+    let equal = tree(&change.old_head).zip(tree(&change.head)).is_some_and(|(old, new)| old == new);
+    // Identical source trees can merge differently when their common ancestor with the base changes.
+    let integrates = || {
+        let merged = mirror::integrated_tree(&c.home, mirror, change.head.as_str(), change.base.as_str());
+        tree(&change.candidate).zip(merged).is_some_and(|(reviewed, new)| reviewed == new)
+    };
+    // A new commit can introduce a secret in its history even if its final tree matches.
+    equal
+        && integrates()
+        && (project.checks.is_none()
+            || matches!(
+                mirror::added_secret(&c.home, mirror, change.base.as_str(), change.head.as_str(), &c.secrets()),
+                Ok(None)
+            ))
 }
 
 // A full card landed on its PR: its head's commits (`refs/cards/<card>`) that neither the base, its

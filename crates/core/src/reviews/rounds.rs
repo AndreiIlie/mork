@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use mork_types::CardId;
 use mork_types::card::Card;
 use mork_types::config::ColleagueReview;
-use mork_types::review::{Review, Round, Verdict};
+use mork_types::review::{Round, Verdict};
 use mork_types::work::{Cloned, RebasedPrevious};
 
 use super::verdict::PROOF_RULE;
@@ -301,8 +301,10 @@ fn since(rc: &Card, n: u32, id: &CardId) -> String {
             " {id} went back to brief and its plan was agreed again: the rounds before approve nothing now. Reviewers on this round's topics read the whole change against the base and the new plan, as the commit has them:"
         );
     }
-    match before.and_then(|b| b.verdict.map(|v| (b.n, v))) {
-        None => " It reviews every file the change touches, as the commit has them:".to_owned(),
+    match before.and_then(|b| b.verdict.as_ref().map(|v| (b.n, v))) {
+        None | Some((_, Verdict::Deferred(_))) => {
+            " It reviews every file the change touches, as the commit has them:".to_owned()
+        }
         Some((_, Verdict::Passed)) => {
             format!(
                 " The rounds before approved the rest as it stands. This list shows the files changed since, leaving out files changed only by merging the base.{TRACE}"
@@ -360,7 +362,8 @@ fn carried(round: &Round) -> String {
 // its topic, what changed since its own last reviewed round, a skipped round included (fac-558, fac-651).
 fn returned(rc: &Card, n: u32, projected: bool) -> String {
     let Some(review) = rc.review.as_deref() else { return String::new() };
-    let after = review.rounds.iter().any(|r| r.n < n && r.verdict.is_some_and(|v| v != Verdict::Passed));
+    let after =
+        review.rounds.iter().any(|r| r.n < n && matches!(r.verdict, Some(Verdict::Failed | Verdict::Superseded)));
     let mut out = String::new();
     if afresh(rc, n) {
         out.push_str("\n\nReturning reviewers on current topics read the whole change again against the new plan and verify their own open findings. Earlier findings keep their dispositions.");
@@ -453,21 +456,6 @@ fn plan(subject: &Card) -> String {
         }
     }
     out
-}
-
-/// What a review card's agents are told of its round at every turn: the commit and base under
-/// review, whose verdict alone counts. None for any other card.
-pub fn under_way(rc: &Card) -> String {
-    if rc.mode != mork_types::card::Mode::Review {
-        return String::new();
-    }
-    match rc.review.as_deref().and_then(Review::open).filter(|o| o.asked.is_some()) {
-        Some(o) => format!(
-            "\n## The round under way\n\nRound {}: commit `{}` against base `{}`, the card's clone at it. A verdict counts for it alone.\n",
-            o.n, o.commit, o.base
-        ),
-        None => "\n## The round under way\n\nNone: no round waits for a verdict now.\n".to_owned(),
-    }
 }
 
 // What a colleague's review card's foreman is asked besides its candidate: where its verdict and

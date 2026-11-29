@@ -148,7 +148,7 @@ For every project with configured checks, the engine first scans the submitted c
 The same scan runs on an integration candidate when its checks run.
 A match stops checks before review and reports the kind of secret, file, line and commit.
 Once the checks pass, or when none are configured, verification starts.
-Its review card's round and its whole suite run side by side on its candidate.
+Its review card's round runs on its candidate alongside its whole suite when one is configured.
 Once verified, it enters the merge queue, which lands only what its review card approved, or, on a repository with PRs, it is published for the operator to merge on the forge by default or to approve when the project uses approval merging), **report** (a report from a read-only clone, ended by `done`, which also closes it as done on its board), or **review** (a review card: our card's branch, a pull request, or a colleague's branch).
 
 A full card's stages are `starting`, `brief`, `build`, `checks`, `ready`, `merging` (verifying, in the merge queue, or waiting outside the queue for a published PR to merge), and `done`.
@@ -348,10 +348,10 @@ Your reply ends the turn and any background work inside its job.
 Wait for any results you need from work inside that job before replying.
 A child seat has a job of its own and can keep working after your reply.
 Its report reaches your running turn or wakes you for a new one.
-Between a foreman's turns, a plain completion waits while another child is at work.
+Between a foreman's or planner's turns, a plain completion waits while another numbered child is at work.
 A reviewer's verdict with `ask` false counts as a completion even with a red hand.
-A question, `blocked`, or any other red hand wakes the foreman at once.
-Held reports wake it once when the last child at work stops, and an earlier turn launched with news reads them.
+A question, `blocked`, or any other red hand wakes the parent at once.
+Held reports wake the parent once when the last active numbered child stops, unless an earlier turn reads them in its news.
 
 Your session keeps its context from turn to turn until it ends; a restart or a reload of Mork doesn't end it, `fresh` does.
 A session's start gives you this manual, your role's, who you are, the reply contract, your card and your context; each later turn gives where the card stands, what is live, the news since your last turn and a reminder of the reply.

@@ -9,6 +9,7 @@ use mork_core::queue::order::in_queue;
 use mork_core::state::Change;
 use mork_types::action::ActionWhat;
 use mork_types::card::{Landing, Stage};
+use mork_types::lease::Pass;
 use mork_types::lookback::Read;
 use mork_types::protocol::ErrorCode;
 use mork_types::state::{MessageKind, Sender};
@@ -106,6 +107,34 @@ fn a_local_card_lands_through_the_merge_queue() {
     assert_eq!(s.state.landings.get("web"), Some(&1));
 }
 
+#[test]
+fn a_blank_suite_skips_the_job_and_still_waits_for_review() {
+    let mut s = Sim::new();
+    let blank = " \t".to_owned();
+    s.config.projects.get_mut("web").unwrap().test = blank.clone();
+    s.through_brief(LOCAL, "web");
+    s.built(LOCAL, "h1", "base1");
+    s.checks(LOCAL, 0, &[]);
+    s.state.passes.push(Pass { project: "web".into(), tree: format!("tree-{}", sha("h1")), command: vec![blank] });
+    s.candidate(LOCAL);
+
+    assert!(s.open_jobs(|p| matches!(p, Purpose::TrainRun { test: Some(_), .. })).is_empty());
+    assert!(matches!(s.card(LOCAL).landing, Some(Landing::Review(_))));
+    assert!(!in_queue(&s.card(LOCAL)) && !s.landing_asked(LOCAL));
+    let view = mork_core::views::place::place(&s.state, LOCAL, None, &Default::default(), s.ctx());
+    let suite = view.overview.unwrap().live.into_iter().find(|r| r.name == "Suite").unwrap();
+    assert_eq!(suite.words, "no suite configured");
+    assert!(!suite.working);
+    let messages = s.messages(LOCAL);
+    assert!(messages.iter().any(|m| m.headline == "no suite configured"));
+    assert!(messages.iter().all(|m| m.headline != "the suite's pass remembered"));
+
+    s.round_asked(LOCAL);
+    pass_and_land(&mut s, LOCAL, &[]);
+    assert!(s.journal.iter().all(|(_, kind, _, _)| kind != "suite.result"));
+    assert_eq!(s.state.passes.len(), 1);
+}
+
 fn assert_pr_landing_status(s: &Sim, expected: &str) {
     let view = mork_core::views::place::place(&s.state, PR, None, &Default::default(), s.ctx());
     let land = view.card.as_ref().and_then(|c| c.pipeline.last());
@@ -189,6 +218,26 @@ fn failed_checks_go_back_to_the_foreman() {
     assert_eq!(s.stage(LOCAL), Stage::Build);
     foreman_asked(&s, LOCAL, "Fix the checks' findings");
     fix_lands(&mut s, LOCAL, "h2", "base1", &[]);
+}
+
+#[test]
+fn empty_lint_failure_stays_untrusted_and_reports_the_reason() {
+    let mut s = Sim::new();
+    s.through_brief(LOCAL, "web");
+    s.built(LOCAL, "h1", "base1");
+    s.answer_job(
+        "checks",
+        |p| matches!(p, mork_types::work::Purpose::Check { .. }),
+        json!({
+            "head": sha("h1"), "exit": 1, "report": {"status": 1, "findings": []},
+            "folder_commit": "c1", "folder_dirty": false, "located": [],
+            "failure_output": "lint: could not read the ruleset"
+        }),
+    );
+    assert_eq!(s.stage(LOCAL), Stage::Checks);
+    assert!(s.state.asks.values().any(|a| a.open
+        && a.text.contains("exit 1 naming nothing")
+        && a.text.contains("lint: could not read the ruleset")));
 }
 
 #[test]

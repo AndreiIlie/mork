@@ -110,6 +110,7 @@ pub enum Master {
 /// One account pool's usage, pace and reset countdown, once it has a share or is reached.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Share {
+    pub pool_id: String,
     pub cli: String,
     /// `5h`, `week` or `fable`.
     pub window: String,
@@ -137,6 +138,7 @@ pub struct Share {
 /// One quota pool as Usage names it, with the stance held on it (fac-794).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PoolView {
+    pub id: String,
     /// `claude max`, `codex`, `agy gemini`, `agy 3p`.
     pub name: String,
     /// The stance in force, when one is.

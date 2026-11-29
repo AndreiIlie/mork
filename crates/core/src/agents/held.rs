@@ -1,5 +1,4 @@
-//! A foreman's finished children wake it once (fac-528): a completion report reaching it outside a turn while another
-//! of its children is at work is held, and the held reports wake it when the last child at work stops.
+//! Finished children outside their parent's turn wake it once, when the last active numbered child stops.
 
 use mork_types::AgentKey;
 use mork_types::reply::Role;
@@ -8,10 +7,11 @@ use mork_types::state::{Agent, AgentStatus, HeldReports, Owed, Sender};
 use crate::messages::places::{self, Who};
 use crate::post::Poster;
 
-/// Holds a completion report, of review round `round` or none, for its foreman `to` while any of its children is at
-/// work: whether it did. A planner's researchers' reports are never held.
+/// Holds a completion report for its parent `to` while any of its numbered children is at work.
 pub(super) fn hold(p: &mut Poster<'_>, to: &Who, round: Option<u32>) -> bool {
-    let Some(mut f) = p.agent(&to.key).filter(|_| to.role == Role::Foreman) else { return false };
+    let Some(mut f) = p.agent(&to.key).filter(|_| matches!(to.role, Role::Foreman | Role::Planner)) else {
+        return false;
+    };
     // A turn its live delivery missed takes the report at its end, and a wake already owed carries it (fac-389).
     if in_turn(p, &f) || waking(&f) || !children(p, &to.key).iter().any(|a| at_work(p, a)) {
         return false;
@@ -26,14 +26,13 @@ pub(super) fn hold(p: &mut Poster<'_>, to: &Who, round: Option<u32>) -> bool {
     true
 }
 
-/// Each foreman among `touched` or their parents whose held reports no child at work is left to follow wakes for
-/// them once, as their completion would have (fac-314), and again if it may run with that wake lost before launching.
+/// Wakes touched seats or their parents for their held reports once no child is at work.
 pub(crate) fn release(p: &mut Poster<'_>, touched: &[AgentKey]) {
-    let mut foremen: Vec<AgentKey> =
+    let mut recipients: Vec<AgentKey> =
         touched.iter().filter_map(|k| p.agent(k)).flat_map(|a| [a.parent, Some(a.key)]).flatten().collect();
-    foremen.sort();
-    foremen.dedup();
-    for key in foremen {
+    recipients.sort();
+    recipients.dedup();
+    for key in recipients {
         let Some(f) = p.remaining_agent(&key).filter(|a| a.held_reports.is_some()) else { continue };
         if !children(p, &key).iter().any(|a| at_work(p, a)) {
             release_one(p, f);
@@ -78,8 +77,7 @@ fn at_work(p: &Poster<'_>, a: &Agent) -> bool {
     }
 }
 
-// A foreman's numbered children as this decision has them, any it removed gone: its planner holds no report back
-// (fac-633).
-fn children(p: &Poster<'_>, foreman: &AgentKey) -> Vec<Agent> {
-    p.agents_where(|a| a.parent.as_ref() == Some(foreman) && super::children::is_child(a))
+// The planner's relationship to the foreman must never hold a report back.
+fn children(p: &Poster<'_>, parent: &AgentKey) -> Vec<Agent> {
+    p.agents_where(|a| a.parent.as_ref() == Some(parent) && super::children::is_child(a))
 }

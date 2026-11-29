@@ -93,6 +93,7 @@ fn hand_over(p: &mut Poster<'_>, c: &Card, config: &mork_types::config::Config) 
         planner.owed = None;
         planner.wake_after = false;
         planner.completion_wake = false;
+        planner.held_reports = None;
         p.put_agent(planner);
         crate::agents::closing::retire_live(p, &key, config);
         // A detached brief turn never runs `fresh::turn_ended` on settle (fac-670).

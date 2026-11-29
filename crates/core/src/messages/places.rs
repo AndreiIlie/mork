@@ -49,8 +49,10 @@ pub fn kind(state: &State, place: &str) -> PlaceKind {
     }
     let parts: Vec<&str> = place.split('/').collect();
     // An ended card the state doesn't hold is still a card (fac-336).
-    let known =
-        |card: &str| state.cards.contains_key(&CardId::new(card)) || state.unloaded.cards.contains(&CardId::new(card));
+    let known = |card: &str| {
+        let id = CardId::new(card);
+        state.cards.contains_key(&id) || state.unloaded.cards.contains_key(&id)
+    };
     match parts.as_slice() {
         [card] if known(card) => PlaceKind::Room(CardId::new(*card)),
         [card, "spec"] if known(card) => PlaceKind::Spec(CardId::new(*card)),
@@ -124,7 +126,7 @@ pub fn asks_room(state: &State, who: &Who) -> String {
 /// Whether a place is a card's that is done or closed: one the state doesn't hold is (fac-336).
 pub fn ended(state: &State, place: &str) -> bool {
     card_of(state, place)
-        .is_some_and(|c| state.cards.get(&c).map_or(state.unloaded.cards.contains(&c), |c| !c.stage.is_live()))
+        .is_some_and(|c| state.cards.get(&c).map_or(state.unloaded.cards.contains_key(&c), |c| !c.stage.is_live()))
 }
 
 fn card_has(card: &Card, role: Role) -> Result<(), String> {

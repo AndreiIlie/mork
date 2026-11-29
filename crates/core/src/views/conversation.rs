@@ -2,6 +2,7 @@
 //! come from existing jobs and messages, without adding a record (fac-138).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use mork_types::card::Mode;
 use mork_types::chat::{ChatTurn, MessagesView};
@@ -19,22 +20,22 @@ use crate::state::State;
 pub const MESSAGES_MAX: usize = 5000;
 
 /// A place's conversation alone, as `place` shows it (fac-280): nothing of its card, agents or work.
-pub fn messages(state: &State, place: &str, tail: Option<u64>) -> MessagesView {
+pub fn messages(state: &State, place: &str, tail: Option<u64>, pasted: Option<&Path>) -> MessagesView {
     let seats = receipts::recipients(state, place);
-    let (messages, earlier, pinned) = conversation(state, place, tail, &seats);
+    let (messages, earlier, pinned) = conversation(state, place, tail, &seats, pasted);
     MessagesView { place: PlaceId::new(place), revision: state.revision, messages, earlier, pinned }
 }
 
 /// Up to `count` of a place's messages just before the one numbered `before`, oldest first: a
 /// page of what a view's tail left out (fac-42).
-pub fn history(state: &State, place: &str, before: u64, count: u64) -> HistoryPage {
+pub fn history(state: &State, place: &str, before: u64, count: u64, pasted: Option<&Path>) -> HistoryPage {
     let all: Vec<&Message> = state.messages_in(place).collect();
     let open = ask_links(state);
     let rf = review_foreman(state, place);
     let seats = receipts::recipients(state, place);
     let end = all.iter().position(|m| m.seq >= before).unwrap_or(all.len());
     let start = end.saturating_sub(usize::try_from(count).unwrap_or(usize::MAX));
-    let messages = all[start..end].iter().map(|m| shown(m, &open, rf.as_ref(), &seats)).collect();
+    let messages = all[start..end].iter().map(|m| shown(m, &open, rf.as_ref(), &seats, pasted)).collect();
     HistoryPage { place: PlaceId::new(place), messages, earlier: start, turns: Vec::new() }
 }
 
@@ -45,6 +46,7 @@ pub(super) fn conversation(
     place: &str,
     tail: Option<u64>,
     seats: &[Recipient],
+    pasted: Option<&Path>,
 ) -> (Vec<MessageView>, usize, Vec<MessageView>) {
     let all: Vec<&Message> = state.messages_in(place).collect();
     let open = ask_links(state);
@@ -54,9 +56,9 @@ pub(super) fn conversation(
     let pinned = all[..earlier]
         .iter()
         .filter(|m| open.contains_key(&m.seq))
-        .map(|m| shown(m, &open, rf.as_ref(), seats))
+        .map(|m| shown(m, &open, rf.as_ref(), seats, pasted))
         .collect();
-    (all[earlier..].iter().map(|m| shown(m, &open, rf.as_ref(), seats)).collect(), earlier, pinned)
+    (all[earlier..].iter().map(|m| shown(m, &open, rf.as_ref(), seats, pasted)).collect(), earlier, pinned)
 }
 
 // A review card's foreman reads `review foreman` in its lines, as on the rail (fac-691).
@@ -70,8 +72,9 @@ fn shown(
     open: &BTreeMap<u64, &mork_types::AskId>,
     review_foreman: Option<&AgentKey>,
     seats: &[Recipient],
+    pasted: Option<&Path>,
 ) -> MessageView {
-    let mut v = MessageView { open_ask: open.get(&m.seq).copied().cloned(), ..message(m) };
+    let mut v = MessageView { open_ask: open.get(&m.seq).copied().cloned(), ..message(m, pasted) };
     v.pending = receipts::pending(seats, m);
     if let (Sender::Agent(k), Author::Agent { label, .. }) = (&m.from, &mut v.from)
         && Some(k) == review_foreman
@@ -86,7 +89,7 @@ fn ask_links(state: &State) -> BTreeMap<u64, &mork_types::AskId> {
 }
 
 // An engine message to an agent is a marker whose text unfolds under it (fac-384); one to the operator shows whole (5.7.5).
-pub(super) fn message(m: &Message) -> MessageView {
+fn message(m: &Message, pasted: Option<&Path>) -> MessageView {
     let (from, kind) = match &m.from {
         Sender::Operator => (Author::Operator, Line::Operator),
         Sender::Orchestrator(p) => (Author::Orchestrator { project: p.to_string() }, Line::Agent),
@@ -115,25 +118,28 @@ pub(super) fn message(m: &Message) -> MessageView {
         number: m.number,
         hand: m.hand.clone(),
         findings: m.findings.clone(),
-        images: m.images.iter().map(|p| image(p)).collect(),
+        images: m.images.iter().map(|p| image(p, pasted)).collect(),
         open_ask: None,
         choice: m.choice,
     }
 }
 
 // Bridge URLs name files relative to the two image stores. Other operator-supplied paths stay local.
-fn image(path: &str) -> ImageView {
+fn image(path: &str, pasted: Option<&Path>) -> ImageView {
     let parts: Vec<&str> = path.rsplit('/').take(4).collect();
     let url = match parts.as_slice() {
         [file, "published", job, "jobs"] if !file.is_empty() && !job.is_empty() => {
             Some(format!("/images/{}/{}", encoded(job), encoded(file)))
         }
-        [file, "pasted", ..] if !file.is_empty() && *file != "." && *file != ".." => {
-            Some(format!("/images/pasted/{}", encoded(file)))
-        }
-        _ => None,
+        _ => pasted.and_then(|pasted| paste_url(path, pasted)),
     };
     ImageView { path: path.to_owned(), url }
+}
+
+fn paste_url(path: &str, pasted: &Path) -> Option<String> {
+    let (parent, file) = path.rsplit_once('/')?;
+    let plain = !matches!(file, "" | "." | "..") && !file.contains(['\\', '\0']);
+    (plain && Path::new(parent) == pasted).then(|| format!("/images/pasted/{}", encoded(file)))
 }
 
 fn encoded(segment: &str) -> String {

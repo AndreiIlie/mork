@@ -20,16 +20,17 @@ impl Engine {
         } else {
             inputs["open_cards"] = json!(self.open_cards(card));
         }
-        let from = if run.read == Read::Pulse {
+        if run.read == Read::Pulse {
             let since = run.ended_since_ms.ok_or("pulse has no starting time for ended cards")?;
             let ended = self.store.lookback_ends(&card.project, since, card.started_ms).map_err(|e| e.to_string())?;
             inputs["ended_since_ms"] = json!(since);
             inputs["ended_cards"] = json!(ended);
             inputs["tool_failures"] =
                 json!(self.store.tool_failures(&card.project, since, card.started_ms).map_err(|e| e.to_string())?);
-            self.merged_inputs(card, run, at, &mut inputs)?
-        } else {
-            None
+        }
+        let from = match run.read {
+            Read::Pulse | Read::DeepSweep => self.merged_inputs(card, run, at, &mut inputs)?,
+            Read::Dream => None,
         };
         let path = Path::new(INPUT_FILE);
         if let Some(parent) = path.parent() {

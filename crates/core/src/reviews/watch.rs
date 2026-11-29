@@ -1,12 +1,14 @@
 //! Eligible open PRs into the base or with a matching review tag are verified on first sight or a new head.
 //! GitHub fork PRs and our own already verified heads are excluded (fac-375).
 
-use mork_types::CardId;
+use mork_types::action::ActionStatus;
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode};
 use mork_types::config::ProjectConfig;
-use mork_types::review::Review;
+use mork_types::review::{HeadChange, Review};
 use mork_types::work::OpenPr;
+use mork_types::{ActionId, CardId};
+use serde_json::Value;
 
 use crate::decide::{Ctx, Decision, Intent};
 use crate::messages::asks;
@@ -70,7 +72,7 @@ fn left(p: &mut Poster<'_>, project: &str, prs: &[OpenPr]) {
 // Persisted card heads prevent duplicate runs after restart (fac-98, fac-111).
 fn review_open(p: &mut Poster<'_>, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) {
     let tagged_project = ctx.config.projects.get(project).is_some_and(|c| c.forge.has_review_trigger());
-    let mut fetch = false;
+    let mut fetch = None;
     for pr in prs.iter().filter(|pr| !pr.fork) {
         crate::queue::approval::close_stale(p, project, pr);
         if ours(p, project, pr, ctx) {
@@ -79,29 +81,9 @@ fn review_open(p: &mut Poster<'_>, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) 
         let card = p.card(&super::cards::card_id(project, pr.pr));
         let auto = reviews_itself(project, pr, ctx) || published(p, project, pr);
         match card {
-            Some(mut c) if c.stage.is_live() => {
+            Some(c) if c.stage.is_live() => {
                 let follows = !tagged_project || auto || c.review.as_ref().is_some_and(|r| !r.auto);
-                if follows && crate::queue::entries::moves(&c, &pr.head) {
-                    if let Some(r) = c.review.as_deref_mut() {
-                        if tagged_project {
-                            r.dest = Some(pr.dest.clone()).filter(|d| !d.is_empty());
-                        }
-                        super::cards::copy_context(r, pr);
-                    }
-                    crate::queue::entries::moved(p, c, &pr.head);
-                    fetch = true;
-                } else if follows && crate::queue::entries::sync_open_head(&mut c, &pr.head) {
-                    if let Some(r) = c.review.as_deref_mut() {
-                        super::cards::copy_context(r, pr);
-                    }
-                    p.put_card(c);
-                } else if let Some(r) =
-                    c.review.as_deref_mut().filter(|r| r.tickets != pr.tickets || r.description != pr.description)
-                {
-                    // Context changes between heads too: a round yet to be asked reads the latest poll's.
-                    super::cards::copy_context(r, pr);
-                    p.put_card(c);
-                }
+                update_live(p, c, pr, (follows, &mut fetch), ctx);
             }
             Some(c) if !auto || crate::queue::entries::has(&c, &pr.head) => {}
             None if !auto => {}
@@ -111,13 +93,106 @@ fn review_open(p: &mut Poster<'_>, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) 
                     .unwrap_or_else(|| crate::queue::approval::MASTER.to_owned());
                 let review = Review { auto: true, dest: Some(dest), ..Review::default() };
                 super::cards::start(p, project, pr, review);
-                fetch = true;
+                fetch.get_or_insert_with(|| p.fetch(project));
             }
         }
     }
-    if fetch {
-        p.fetch(project);
+}
+
+fn update_live(
+    p: &mut Poster<'_>,
+    mut c: Card,
+    pr: &OpenPr,
+    (follows, fetch): (bool, &mut Option<ActionId>),
+    ctx: Ctx<'_>,
+) {
+    use crate::queue::entries;
+
+    let moved = follows && entries::moves(&c, &pr.head);
+    let synced = follows && entries::sync_open_head(&mut c, &pr.head);
+    let current = follows && !c.paused && entries::has(&c, &pr.head);
+    let base = ctx.config.projects.get(&c.project).map(|x| x.base.as_str()).unwrap_or_default();
+    let Some(r) = c.review.as_deref_mut() else { return };
+    let context_changed = r.tickets != pr.tickets || r.description != pr.description;
+    super::cards::copy_context(r, pr);
+    if moved {
+        let dest = r.dest.as_deref().unwrap_or(base);
+        if dest == pr.dest
+            && let Some(round) = r.pending()
+            && let Some(old_head) = &c.head
+        {
+            if r.head_change.as_ref().is_none_or(|change| needs_fetch(p, pr, change)) {
+                let fetch = fetch.get_or_insert_with(|| p.fetch(c.project.as_str())).clone();
+                r.head_change = Some(HeadChange {
+                    fetch,
+                    head: pr.head.clone(),
+                    old_head: old_head.clone(),
+                    dest: pr.dest.clone(),
+                    base: round.base.clone(),
+                    round: round.n,
+                    candidate: round.commit.clone(),
+                });
+                p.put_card(c);
+            } else if context_changed {
+                p.put_card(c);
+            }
+            return;
+        }
+        r.dest = Some(pr.dest.clone()).filter(|d| !d.is_empty());
+        r.head_change = None;
+        fetch.get_or_insert_with(|| p.fetch(c.project.as_str()));
+        return entries::moved(p, c, &pr.head);
     }
+    let cancelled = (current || !follows && !c.paused) && r.head_change.take().is_some();
+    if cancelled {
+        super::verdict::head_ready(p, c, ctx);
+    } else if synced || context_changed {
+        p.put_card(c);
+    }
+}
+
+fn needs_fetch(p: &Poster<'_>, pr: &OpenPr, change: &HeadChange) -> bool {
+    change.head != pr.head
+        || p.action(change.fetch.as_str())
+            .is_none_or(|a| a.cancelled || matches!(a.status, ActionStatus::Done | ActionStatus::Dropped))
+}
+
+/// Settles only comparisons that still describe the latest observed change and run.
+pub(crate) fn fetched(p: &mut Poster<'_>, project: &str, result: &Value, ctx: Ctx<'_>) {
+    let Ok(changes) = serde_json::from_value::<std::collections::BTreeMap<CardId, (HeadChange, bool)>>(
+        result["review_heads"].clone(),
+    ) else {
+        return;
+    };
+    for (id, (change, same)) in changes {
+        let Some(mut c) = p.card(&id).filter(|c| c.project == project && c.stage.is_live() && !c.paused) else {
+            continue;
+        };
+        if c.review.as_ref().and_then(|r| r.head_change.as_ref()) != Some(&change) {
+            continue;
+        }
+        if same && bind_head(&mut c, &change) {
+            super::verdict::head_ready(p, c, ctx);
+        } else {
+            crate::queue::entries::moved(p, c, &change.head);
+        }
+    }
+}
+
+fn bind_head(c: &mut Card, change: &HeadChange) -> bool {
+    let Some(r) = c.review.as_deref_mut() else { return false };
+    let Some(round) = r.pending_mut().filter(|round| {
+        round.n == change.round
+            && round.commit == change.candidate
+            && round.base == change.base
+            && round.head.as_ref() == Some(&change.old_head)
+    }) else {
+        return false;
+    };
+    c.head = Some(change.head.clone());
+    round.head = c.head.clone();
+    r.head_change = None;
+    true
 }
 
 // Whether a PR is our live card's publication at a head its verification passed on the base it merges into (fac-375):

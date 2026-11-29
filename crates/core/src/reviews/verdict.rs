@@ -49,10 +49,30 @@ pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<
     let Some(open) = open.filter(|o| given(o) && job.head.as_ref() == Some(&o.commit)) else {
         return stale(p, &rc, job);
     };
+    if let Some(round) = rc.review.as_mut().filter(|r| r.head_change.is_some()).and_then(|r| r.open_mut()) {
+        round.verdict = Some(Verdict::Deferred(Box::new(r.clone())));
+        return p.put_card(rc);
+    }
+    apply_verdict(p, rc, r, &open, ctx);
+}
+
+/// Applies a verdict held for the comparison of this round's source head, if one arrived.
+pub(super) fn head_ready(p: &mut Poster<'_>, mut rc: Card, ctx: Ctx<'_>) {
+    if let Some(round) = rc.review.as_mut().and_then(|r| r.pending_mut())
+        && let Some(Verdict::Deferred(reply)) = round.verdict.take()
+    {
+        let open = round.clone();
+        p.put_card(rc.clone());
+        return apply_verdict(p, rc, &reply, &open, ctx);
+    }
+    p.put_card(rc);
+}
+
+fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx: Ctx<'_>) {
     let passed = r.outcome == Outcome::ReviewPass;
     let waiting = rc.review.as_ref().is_some_and(|x| x.open_findings().next().is_some());
     if passed && waiting && !super::gate::entry(&rc) {
-        return premature(p, &rc, &open);
+        return premature(p, &rc, open);
     }
     let raised = if passed { RaisedVerdict::default() } else { raise(&mut rc, open.n, &r.findings) };
     // A failed round's report waits for its proofs' copy to end, and so does the round asked while it ran (fac-377).
@@ -72,7 +92,6 @@ pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<
     }
     let next = if fixer.is_some() { None } else { review.next.take() };
     rc.findings = raised.findings.clone();
-    rc.gates.review_asked = None;
     let id = rc.id.clone();
     p.put_card(rc.clone());
     let data =
@@ -86,9 +105,9 @@ pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<
     }
     let Some(card) = super::gate::subject(p, &rc).filter(|c| c.stage.is_live()) else { return };
     if !passed || super::gate::entry(&rc) {
-        return failed(p, &rc, card, &open, (next, &said, &raised.positions), ctx);
+        return failed(p, &rc, card, open, (next, &said, &raised.positions), ctx);
     }
-    say_passed(p, &card.id, &open);
+    say_passed(p, &card.id, open);
     // What was asked while it ran is reviewed now, as far as it passed none of it.
     if let Some(n) = next {
         super::gate::ask(p, &card, &n.commit, &n.base, &n.contents(), n.test_changes, ctx);
@@ -296,8 +315,7 @@ pub fn proofs(round: &Round) -> String {
     format!("\n\n{how}")
 }
 
-// A verdict of a turn that wasn't given the round's request, or about another commit: said to its
-// foreman, it counts for nothing.
+// A verdict counts only for an asked round still waiting for its reply.
 fn stale(p: &mut Poster<'_>, rc: &Card, job: &Job) {
     let open = rc.review.as_ref().and_then(|x| x.open());
     p.journal("review.stale", Some(rc.id.as_str()), json!({"head": job.head, "open": open.map(|o| o.n)}));
@@ -305,10 +323,32 @@ fn stale(p: &mut Poster<'_>, rc: &Card, job: &Job) {
         Some(o) => format!("Round {} waits for your verdict on commit {}.", o.n, o.commit.short()),
         None => "No round waits for a verdict now.".to_owned(),
     };
-    let text = format!(
-        "That verdict counts for nothing: it isn't about the round under way, or came before its request. {waits}"
-    );
+    let pending = rc.review.as_ref().and_then(|r| r.pending()).filter(|r| r.has_verdict());
+    let text = if let Some(r) = pending {
+        format!("That verdict counts for nothing: round {} already has a verdict awaiting the PR head comparison.", r.n)
+    } else {
+        format!(
+            "That verdict counts for nothing: it isn't about the round under way, or came before its request. {waits}"
+        )
+    };
     crate::messages::requests::tell_agent(p, &rc.id, Role::Foreman, "verdict not counted", &text);
+}
+
+/// The prompt's standing verdict status for a review card.
+pub(crate) fn under_way(rc: &Card) -> String {
+    if rc.mode != Mode::Review {
+        return String::new();
+    }
+    match rc.review.as_deref().and_then(|r| r.pending()).filter(|o| o.asked.is_some()) {
+        Some(o) if o.has_verdict() => {
+            format!("\n## The round under way\n\nRound {} has a verdict awaiting the PR head comparison.\n", o.n)
+        }
+        Some(o) => format!(
+            "\n## The round under way\n\nRound {}: commit `{}` against base `{}`, the card's clone at it. A verdict counts for it alone.\n",
+            o.n, o.commit, o.base
+        ),
+        None => "\n## The round under way\n\nNone: no round waits for a verdict now.\n".to_owned(),
+    }
 }
 
 // Our card's pass while a finding waits for its raiser counts for nothing (fac-111): its round stays

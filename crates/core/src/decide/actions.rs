@@ -146,6 +146,7 @@ fn follows(p: &mut Poster<'_>, id: &ActionId, what: &ActionWhat, v: &Value, ctx:
     let card = |p: &Poster<'_>, c: &CardId| p.card(c);
     match what {
         ActionWhat::Fetch { project, .. } => {
+            crate::reviews::watch::fetched(p, project, &v, ctx);
             crate::lifecycle::start::fetched(p, project, &v, ctx);
             crate::queue::train::fetched(p, project, &v, ctx);
             if let Some(tip) = v.get("base_tip").and_then(Value::as_str) {

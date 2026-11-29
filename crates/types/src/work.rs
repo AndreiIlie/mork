@@ -157,6 +157,9 @@ pub struct CheckRun {
     pub exit: Option<i32>,
     /// `io/checks.json`, when it was written.
     pub report: Option<serde_json::Value>,
+    /// The diagnostic tail for exit 1 with no reported findings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_output: Option<String>,
     /// The checks folder's commit, and whether it had uncommitted changes.
     pub folder_commit: String,
     pub folder_dirty: bool,

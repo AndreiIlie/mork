@@ -53,7 +53,8 @@ function ImagePreview({ url, name, onClose }: { url: string; name: string; onClo
   }
 
   useLayoutEffect(() => {
-    const modal = dialog.current!;
+    const modal = dialog.current;
+    if (modal === null) return;
     const room = modal.closest("main") ?? document.documentElement;
     const resize = () => {
       const rect = room.getBoundingClientRect();
@@ -66,11 +67,16 @@ function ImagePreview({ url, name, onClose }: { url: string; name: string; onClo
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(room);
-    return () => { observer.disconnect(); modal.close(); };
+    return () => {
+      observer.disconnect();
+      if (modal.open) modal.close();
+    };
   }, []);
 
   function close() {
-    dialog.current?.close();
+    const modal = dialog.current;
+    if (!modal?.open) return;
+    modal.close();
     onClose();
   }
 
@@ -118,6 +124,12 @@ function ImagePreview({ url, name, onClose }: { url: string; name: string; onClo
 
   return (
     <dialog ref={dialog} aria-label={`Preview ${name}`} onCancel={(event) => { event.preventDefault(); close(); }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
       className="fixed inset-auto m-0 max-h-none max-w-none border-0 bg-background-100 p-0 text-gray-1000 backdrop:bg-background-100/65">
       <div className="flex h-full flex-col">
         <header className="flex shrink-0 items-center gap-2 border-b border-gray-400 bg-background-200 px-gutter py-3">

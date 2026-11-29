@@ -10,13 +10,15 @@ Our card's branch enters verification once its head's checks pass or when none a
 The operator can request verification of an eligible PR or a branch with `review`, `review.merge` or `review.branch`.
 No `/merge` is waited for.
 Each is verified on a candidate of its own as it comes, `merging` while it runs, none waiting for another: only its suite waits for a test slot.
-A new head the poller reads on a pull request or a branch under review takes it through the steps again, on the same card; our card's new head takes it out, and passing its checks puts it back.
+A new head the poller reads on a pull request or branch under review starts verification again on the same card.
+A running PR review keeps its round when the new head has the same diff against the same destination commit and produces the same candidate tree.
+Our card's new head takes it out, and passing its checks puts it back.
 
 **Verification, in order:** its destination merged into the branch (`Merge <base> into <branch>`), then the project's checks, unless they passed on that commit; then, on that same commit, its review card's round and the whole suite side by side, neither waiting for the other.
 The round starts from the files no passed round approved as it has them.
 A pull request or branch starts from changes since its last reviewed source head, including failed rounds, rebases and reverts, with the whole change as context.
 Reviewers trace fixes and merged base changes into affected callers and dependents.
-The suite is skipped when the same tree already passed it under the same command.
+The suite is skipped when the project has no suite configured or the same tree already passed it under the same command.
 Both results come back together once both ended: a failed round never stops the suite, nor returns the card before it ends.
 
 **A candidate** is made and run in a disposable clone from the mirror's commits: the card's branch never sees it, and its agents may work on (a new head takes the card out).

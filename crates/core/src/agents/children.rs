@@ -5,7 +5,6 @@ use mork_types::card::{Card, Mode, Stage};
 use mork_types::command::Command;
 use mork_types::config::RoutingMode;
 use mork_types::reply::{Intent, Outcome, Reply, Role};
-use mork_types::review::Verdict;
 use mork_types::routing::Axes;
 use mork_types::state::{Agent, Choice, Job, MessageKind, Owed, Sender};
 use mork_types::{AgentKey, CardId, PlaceId, SeatName};
@@ -322,7 +321,10 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
     }
     // A finished report is a completion (fac-314), a reviewer's also covered by its round's verdict (fac-277).
     if finished && !asks {
-        // Any child still at work (sibling or settling child) holds it, so its foreman wakes once (fac-528).
+        if round.is_some_and(|n| round_has_verdict(card, n)) {
+            return true;
+        }
+        // Any child still at work holds it so its parent wakes once.
         if !super::held::hold(p, &recipient, round) {
             p.wake_for_report(&recipient, &from, round);
         }
@@ -390,7 +392,11 @@ fn reported_round(card: &Card, job: &Job) -> Option<u32> {
     let review = card.review.as_ref()?;
     let (seen, head) = (job.seen?, job.head.as_ref()?);
     let given = review.rounds.iter().rev().find(|x| x.asked.is_some_and(|a| a < seen) && &x.commit == head)?;
-    review.open().filter(|o| o.n == given.n).map(|o| o.n)
+    review.pending().filter(|o| o.n == given.n).map(|o| o.n)
+}
+
+fn round_has_verdict(card: &Card, n: u32) -> bool {
+    card.review.as_ref().is_some_and(|r| r.rounds.iter().any(|x| x.n == n && x.has_verdict()))
 }
 
 /// Whether the wake `a` is owed was only reviewer reports of a round that now has its verdict (fac-277): it
@@ -398,9 +404,7 @@ fn reported_round(card: &Card, job: &Job) -> Option<u32> {
 pub(super) fn covered_by_verdict(p: &Poster<'_>, a: &mut Agent) -> bool {
     let Some(n) = a.report_round else { return false };
     let card = crate::messages::places::card_of(p.state, &a.place).and_then(|c| p.card(&c));
-    let closed = card.and_then(|c| c.review).is_some_and(|r| {
-        r.rounds.iter().any(|x| x.n == n && matches!(x.verdict, Some(Verdict::Passed | Verdict::Failed)))
-    });
+    let closed = card.is_some_and(|c| round_has_verdict(&c, n));
     if !closed {
         return false;
     }

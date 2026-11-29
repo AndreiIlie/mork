@@ -41,7 +41,7 @@ impl Engine {
             }
             let unloaded = &self.state.unloaded.cards;
             let read = cards.iter().filter_map(|c| self.state.cards.get(c));
-            cards = read.flat_map(companions).filter(|c| unloaded.contains(c)).collect();
+            cards = read.flat_map(companions).filter(|c| unloaded.contains_key(c)).collect();
         }
     }
 }

@@ -19,6 +19,7 @@ pub type Row<'a> = (i64, Option<&'a str>, &'a str, &'a Value);
 /// One weekly usage pool's reading for `cards_left`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeekPool {
+    pub id: String,
     pub name: String,
     pub cli: Cli,
     pub bucket: String,
@@ -250,7 +251,7 @@ fn tightest_cards_left(
     for pool in pools {
         let Some(cards) = pool_cards_left(pool, cost_rows, parents) else { continue };
         if best.as_ref().is_none_or(|b| cards < b.cards) {
-            best = Some(CardsLeft { pool: pool.name.clone(), cards });
+            best = Some(CardsLeft { pool_id: pool.id.clone(), pool: pool.name.clone(), cards });
         }
     }
     best

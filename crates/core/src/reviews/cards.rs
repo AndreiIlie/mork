@@ -147,7 +147,8 @@ fn bound(state: &State, id: &CardId) -> Option<String> {
 fn carried(mut r: Review) -> Review {
     r.finished = None;
     r.next = None;
-    for x in r.rounds.iter_mut().filter(|x| x.verdict.is_none()) {
+    r.head_change = None;
+    for x in r.rounds.iter_mut().filter(|x| x.is_pending()) {
         x.verdict = Some(mork_types::review::Verdict::Superseded);
     }
     r
@@ -253,10 +254,10 @@ fn review_card(state: &State, id: &CardId) -> Result<Card, String> {
     if rc.stage.is_live() && rc.paused {
         return Err(format!("{rid} is stopped: `resume {rid}` first"));
     }
-    if review.and_then(Review::open).is_some() || rc.landing.is_some() {
+    if review.and_then(Review::pending).is_some() || rc.landing.is_some() {
         return Err(format!("A round of {rid} is under way: its verdict comes first"));
     }
-    let round_failed = review.and_then(Review::last_read).and_then(|r| r.verdict) == Some(Verdict::Failed);
+    let round_failed = review.and_then(Review::last_read).is_some_and(|r| r.verdict == Some(Verdict::Failed));
     let run_failed = review.and_then(|r| r.finished.as_ref()).is_some_and(|f| f.failed);
     if !round_failed && !run_failed {
         return Err(format!("{rid}'s last round and its last run didn't fail: there is nothing to run again"));

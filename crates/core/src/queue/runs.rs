@@ -3,6 +3,7 @@
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Candidate, Card, Landing};
+use mork_types::config::Config;
 use mork_types::landing::HeldRound;
 use mork_types::lease::Pass;
 use mork_types::suites::SuiteNews;
@@ -16,6 +17,12 @@ use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::reviews::gate;
 use crate::state::Change;
+
+pub(crate) const NO_SUITE: &str = "no suite configured";
+
+pub(crate) fn configured_suite<'a>(card: &Card, config: &'a Config) -> Option<&'a str> {
+    config.projects.get(&card.project).map(|p| p.test.as_str()).filter(|test| !test.trim().is_empty())
+}
 
 /// Whether a card is a PR's entry, ours or a colleague's.
 pub fn pr_entry(c: &Card) -> bool {
@@ -69,8 +76,11 @@ fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: V
         }
         k.queue = false;
         p.journal("merge.reverify", Some(c.id.as_str()), serde_json::json!({}));
-        let text = "Merging the base in changed files its review rounds approved: its verification started again outside the merge queue, its round and its suite. Once both pass, it enters the queue again at its back, or its approved PR merges while your approval stands.";
-        say(p, &c.id, "verification started again outside the merge queue", text);
+        let gates = verification_gates(&c, ctx);
+        let text = format!(
+            "Merging the base in changed files its review rounds approved. Its {gates} must pass again outside the merge queue. It then enters the queue at its back, or its approved PR merges while your approval stands."
+        );
+        say(p, &c.id, "verification started again outside the merge queue", &text);
     }
     let Some(commit) = k.commit.clone() else { return };
     // A PR entry's new head that keeps its failed round asks no round; its suite still runs (fac-350).
@@ -119,7 +129,7 @@ pub fn reviewed(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
 /// Whether a card's review round is under way, or a failed one's proofs are still being copied: its verification
 /// waits for it (fac-377).
 pub fn round_open(p: &Poster<'_>, c: &Card) -> bool {
-    gate::card_for(p, c).and_then(|rc| rc.review).is_some_and(|r| r.open().is_some() || r.proofs_pending())
+    gate::card_for(p, c).and_then(|rc| rc.review).is_some_and(|r| r.pending().is_some() || r.proofs_pending())
 }
 
 /// A failed round of our card under verification: held until its suite ends too, never cutting it short (fac-375, fac-680).
@@ -140,15 +150,22 @@ pub fn hold_round(p: &mut Poster<'_>, c: &Card, held: HeldRound, ctx: Ctx<'_>) -
 /// passes, 4.9.6).
 pub(crate) fn suite(p: &mut Poster<'_>, c: Card, k: Candidate, ctx: Ctx<'_>) {
     let Some(tree) = k.tree.clone() else { return };
-    let command = suite_command(&c, ctx);
+    let Some(test) = configured_suite(&c, ctx.config) else {
+        say(p, &c.id, NO_SUITE, "This project has no suite configured.");
+        return tested(p, c, k, None, ctx);
+    };
+    let mut command = vec![test.to_owned()];
+    if walls_owed(&c, ctx) {
+        command.push(WALLS.to_owned());
+    }
     let remembered = p.state.passes.iter().any(|x| x.project == c.project && x.tree == tree && x.command == command);
-    let Some(test) = command.first().cloned().filter(|_| !remembered) else {
+    if remembered {
         let text = format!("The suite passed on this tree before ({tree}): it isn't run again.");
         say(p, &c.id, "the suite's pass remembered", &text);
         return tested(p, c, k, None, ctx);
-    };
+    }
     let on = k.on.clone();
-    start(p, c, k, on, false, Some(test), ctx);
+    start(p, c, k, on, false, Some(test.to_owned()), ctx);
 }
 
 // A legacy success leaves wall-test records unproven, so it owes an explicit walled run.
@@ -356,15 +373,8 @@ fn unchanged(run: &FinalRun, head: &Sha, tree: &str) -> Result<(), String> {
 // passed outside the wall too. A pass remembered without it proves none of them (fac-65).
 const WALLS: &str = "its wall tests, outside every wall (fac-65)";
 
-// The project's suite command, as passes are remembered under (4.9.6); Mork's own, with
-// `WALLS`.
-fn suite_command(c: &Card, ctx: Ctx<'_>) -> Vec<String> {
-    let Some(p) = ctx.config.projects.get(&c.project) else { return Vec::new() };
-    let mut command = vec![p.test.clone()];
-    if walls_owed(c, ctx) {
-        command.push(WALLS.to_owned());
-    }
-    command
+pub(crate) fn verification_gates(c: &Card, ctx: Ctx<'_>) -> &'static str {
+    if configured_suite(c, ctx.config).is_some() { "review round and suite" } else { "review round" }
 }
 
 // Whether the card's suite has wall tests that need a run outside every wall: Mork's own

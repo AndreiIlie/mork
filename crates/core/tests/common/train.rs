@@ -57,6 +57,7 @@ impl Sim {
             head,
             exit: Some(exit),
             report: Some(report),
+            failure_output: None,
             folder_commit: "c1".into(),
             folder_dirty: false,
             located,

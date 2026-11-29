@@ -279,7 +279,10 @@ pub(crate) fn verdict(run: &CheckRun) -> Result<usize, String> {
     if run.folder_moved {
         return Err("the checks folder moved while they ran".into());
     }
-    report_verdict(run.exit, run.report.as_ref(), &run.located)
+    report_verdict(run.exit, run.report.as_ref(), &run.located).map_err(|why| match &run.failure_output {
+        Some(words) => format!("{why}\n{words}"),
+        None => why,
+    })
 }
 
 /// Why a checks run's exit and report can't be trusted (4.7.5), or its findings' count: the gate's,

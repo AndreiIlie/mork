@@ -39,7 +39,7 @@ pub(crate) fn for_reviewer(rc: &Card, a: &Agent) -> String {
     let entries: Vec<(&Round, Option<&ReviewerVerdict>, Vec<&Raised>)> = review
         .rounds
         .iter()
-        .filter(|r| r.verdict.is_some())
+        .filter(|r| !r.is_pending())
         .filter_map(|r| {
             let v = r.reviewers.get(name);
             let kept = kept_for(review, r, name);
@@ -167,7 +167,7 @@ fn last_round<'a>(review: &'a Review, n: u32, name: &str) -> Option<(&'a Round, 
         .rounds
         .iter()
         .rev()
-        .filter(|r| r.n < n && r.verdict.is_some())
+        .filter(|r| r.n < n && !r.is_pending())
         .find_map(|r| r.reviewers.get(name).map(|v| (r, v)))
 }
 

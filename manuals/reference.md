@@ -78,6 +78,9 @@ Manual mode permits the operator's own token.
 GitHub also accepts `review_tag`.
 GitHub PRs from forks appear in `prs` and are excluded from review and merge.
 
+Set a project's `test` command to `""` when it has no verification suite.
+Its review still runs and the Suite row says `no suite configured`.
+
 ### git_author
 
 Set `git_author = "Alex Smith <alex@example.org>"` in `[projects.<name>]` to choose that project's Git identity.
@@ -474,7 +477,8 @@ An untried pair qualifies on reliability, whatever the other pairs measured.
 A researcher's benchmark floor rises in a straight line from 40 at average hardness to 50 at the hardest.
 An operator's change of a supporting seat's model says nothing about its tool reliability.
 Children can supply subtask axes with `spawn --axes`.
-An outside review has average hardness by default.
+An outside review starts at average hardness without subtask axes.
+Auto routing raises its reviewers' hardness to at least 0.55 when the current round has at least 300 changed lines.
 Each recommendation names the winning pair and its closest eligible alternative, with the exact signed difference of each score part between them.
 It says in words when the partner's family was set aside or only one pair was eligible.
 Auto posts this line in the card room when the seat first launches on that choice.
@@ -542,7 +546,7 @@ The latest 20 router recommendations in the scope give the recommended pair and 
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"name", "stance", "until_ms", "reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
 `unknown` says why a window has no share.
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each pool the configured picks name that gave no reading, flagged `unread`.
 `stance` is present while a stance is in force on the pool, and `until_ms` when it ends at the weekly reset.
@@ -564,6 +568,7 @@ Readings for other Claude accounts stay stored and show again if the account bec
 While agy's token file exists, the engine reads both groups every 60 seconds with `agy --output-format json -p="/usage"` in a wall.
 The read starts no conversation and spends no quota.
 Each saved account's pool shows under the header configured for it in `[claude_accounts]` (for example, `claude max` for `account-max`).
+When that header is also the unsaved live account's name, the live name adds ` (live)`, then ` 2`, ` 3` and so on until unique.
 Pace uses the reading's time: used share divided by the share of its window then gone, rounded to whole percentages.
 Missing shares or reset times, or passed resets, have no pace.
 A passed reset shows as `stale`.
@@ -606,7 +611,9 @@ Example: `mork ctl claude.account account-team`
 
 Sets or clears the operator's stance on one quota pool: `mork ctl stance <pool> <burn|normal|save|skip> [--until-reset]`.
 The operator and the orchestrators may send it; every seat is refused.
-`pool` is a pool's name as Settings Usage shows it (`claude max`, `codex`, `agy gemini`, `agy 3p`), in quotes when it has a space.
+`pool` takes a pool ID from `usage.pools` or a name shown in Settings Usage (`claude max`, `codex`, `agy gemini`, `agy 3p`).
+Quote it when it has a space.
+An exact ID takes precedence over a displayed name.
 A Claude pool is its account's, so a switch of accounts never carries a stance across, and a signed-out saved account can hold one for when it is live.
 
 Normal clears the stance.
@@ -623,7 +630,7 @@ Refused when the pool has no weekly reset ahead; `normal` ignores it, as it clea
 Stances are kept across restarts, one per pool.
 
 Answers `{"stance": {"pool", "stance", "until_ms"}}`, `stance` being `null` once cleared and `until_ms` the end time when one was set.
-Refused when `pool` names no pool Usage shows, or more than one, when `stance` is none of the four words, or for a seat.
+Refused when `pool` matches no listed ID or unique display name, when `stance` is none of the four words, or for a seat.
 Each set or clear writes one `stance` journal row with its sender.
 The `usage` answer and Settings Usage show every pool with its stance.
 
@@ -657,6 +664,7 @@ Pulse covers commits since its last run, ended cards since that run started, and
 With no saved commit, Pulse looks for the last recorded base tip before the seven-day cutoff; the skill gives the fallback if that tip is unavailable.
 With no ended-card cursor, Pulse reads the past seven days of ends.
 Deep Sweep reads the whole code at the fixed commit for dead code, dead tests, risks and wording.
+Its input file includes reachable landings to trace proposals to the card that introduced the lines.
 Both reads receive the open board cards and group their findings into proposal notes.
 Dream verifies and consolidates project memory at the fixed commit and folds handled lesson notes.
 
@@ -698,7 +706,7 @@ The pass furthest above its bar starts, with ties in project then pass order.
 One auto pass can be live across all projects.
 While a real card has work running or owed, including a closing turn waiting for clone removal, auto starts no new turn.
 Running turns finish.
-A scheduled or auto run records its cursor and ends at `report-ready`.
+A scheduled or auto run records its cursor and ends at `report-ready` once its questions are answered or withdrawn.
 
 For a manually started pass, `done <card>` records the last run for its read once the report is ready, advancing its cursor to its fixed commit.
 An earlier `done` or `close` ends the card without recording a run.
@@ -856,6 +864,7 @@ On other cards, researchers in fixed and shadow mode require `model` and `effort
 `--axes rust=0.7,sql=0.8` replaces the inherited axes for this task, using the same format as `start --axes`.
 The default is the card's axes, or the reviewed card's axes on a linked review.
 The largest axis sets hardness, with 0.5 when there are no axes.
+Auto reviewer routing raises hardness to at least 0.55 when the reviewed card has risk tags or the current round has at least 300 changed lines.
 The child's `route` row holds its effective axes and, for a reviewer, its topic.
 A reviewer requires `topic`, what it reviews in the foreman's own words.
 Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).
@@ -914,11 +923,10 @@ The child is `<card>/<role>-<n>` (`ex-550/researcher-2`), numbered after the las
 Its parent posts `task` to the child’s DM, `<card>/<role>-<n>/dm`, as a request that wakes it.
 It has a session of its own, which its later tasks resume: the foreman's message to it by name (`researcher-1`), or the operator's in its DM.
 The engine reports its `built`, `reported` or `blocked` to its parent in its parent's room (the spec room for a planner's researcher), reaching its running turn between tool calls or waking it for its next turn: it submits nothing, the foreman alone submits the card with its own `built`, after merging `origin/<base>` in that turn.
-Between a foreman's turns, a question, `blocked`, or a red hand outside a reviewer's verdict wakes it at once.
-A plain completion or a reviewer's verdict with `ask` false, reaching a foreman between its turns with no wake owed it, while another of its children is at work (its turn running, or one owed it that may start now: unpaused, any usage limit reset) is held: the held reports wake the foreman once, carrying their round, when its last child at work stops by any end, and stay held until a turn it launches with its news reads them.
+Between a foreman's or planner's turns, a question, `blocked`, or a red hand outside a reviewer's verdict wakes it at once.
+A plain completion or a reviewer's verdict with `ask` false, reaching its parent between turns with no wake owed, while another numbered child is at work (its turn running, or one owed it that may start now: unpaused, any usage limit reset) is held: the held reports wake their parent once, carrying their round, when its last numbered child at work stops, and stay held until a turn reads them in its news.
 A retry or correction keeps them.
-Resuming the foreman restores a wake that a stop or second cut dropped, after the replay if one is owed.
-A planner's researchers wake it per report.
+Resuming the parent restores a wake that a stop or second cut dropped, after the replay if one is owed.
 A submitted head lacking the newest base tip the engine has seen gets a join request, the tip imported first, before the checks run in its clone.
 A researcher works in a folder of its own, the clone read-only at `$MORK_CLONE`.
 A visual card's baseline seat (`ex-550/baseline-1`) is its foreman's at the card's baseline step alone, one at a time: it works in the clone, reading it and writing only its `.git/mork-mock/`, and its `built` or `blocked` reports to the foreman, whose `built` ends the step and releases it.

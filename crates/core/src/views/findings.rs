@@ -90,6 +90,7 @@ pub(super) fn round_view(review: &Review, r: &Round) -> RoundView {
         Some(Verdict::Passed) => "passed",
         Some(Verdict::Failed) => "failed",
         Some(Verdict::Superseded) => "superseded",
+        Some(Verdict::Deferred(_)) => "verdict awaiting PR head comparison",
         None => "under way",
     };
     let findings: Vec<FindingView> = round_findings(review, r).into_iter().map(to_view).collect();

@@ -155,7 +155,7 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
     BoardRow {
         id: id.clone(),
         title: title.unwrap_or_default(),
-        ran: card.is_some() || state.unloaded.cards.contains(id),
+        ran: card.is_some() || state.unloaded.cards.contains_key(id),
         live,
         status: None,
         room: None,

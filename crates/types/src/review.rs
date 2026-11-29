@@ -34,6 +34,9 @@ pub struct Review {
     /// A PR's destination branch as the poller read it: its diff's base, and what it merges into.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dest: Option<String>,
+    /// A new PR source head whose comparison must settle before the current run reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_change: Option<HeadChange>,
     /// The PR author's description, as context for what the PR means to do.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
@@ -65,6 +68,18 @@ pub struct Review {
     /// nothing, and their failed verdicts pass nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub afresh: Option<u32>,
+}
+
+/// The source heads and destination commit a fetch compares for a running PR review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeadChange {
+    pub fetch: ActionId,
+    pub head: Sha,
+    pub old_head: Sha,
+    pub dest: String,
+    pub base: Sha,
+    pub round: u32,
+    pub candidate: Sha,
 }
 
 /// A finding a round raised (fac-111): its raiser verifies its fix before its comment is resolved.
@@ -237,16 +252,28 @@ pub enum Proofs {
     Failed { why: String },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Verdict {
     Passed,
     Failed,
+    /// The submitted verdict waits for the PR's head comparison before it can take effect.
+    Deferred(Box<crate::reply::Reply>),
     /// Its content changed before its verdict: a later round reviews what lands now.
     Superseded,
 }
 
 impl Round {
+    /// Whether the round has a submitted verdict, even if its effects are deferred.
+    pub fn has_verdict(&self) -> bool {
+        matches!(self.verdict, Some(Verdict::Passed | Verdict::Failed | Verdict::Deferred(_)))
+    }
+
+    /// Whether the round still needs a verdict or has one awaiting its head comparison.
+    pub fn is_pending(&self) -> bool {
+        matches!(self.verdict, None | Some(Verdict::Deferred(_)))
+    }
+
     /// Everything its pass approves: the files it reviews and those it carries.
     pub fn contents(&self) -> Contents {
         self.carried.iter().chain(&self.files).map(|(f, c)| (f.clone(), c.clone())).collect()
@@ -264,13 +291,22 @@ impl Review {
         self.rounds.iter().rev().find(|r| matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))
     }
 
-    /// The round under way: its clone being made, or asked, with no verdict yet.
+    /// The round whose verdict is still owed, including while its clone is prepared.
     pub fn open(&self) -> Option<&Round> {
         self.rounds.last().filter(|r| r.verdict.is_none())
     }
 
     pub fn open_mut(&mut self) -> Option<&mut Round> {
         self.rounds.last_mut().filter(|r| r.verdict.is_none())
+    }
+
+    /// The round that still blocks the candidate from reporting.
+    pub fn pending(&self) -> Option<&Round> {
+        self.rounds.last().filter(|r| r.is_pending())
+    }
+
+    pub fn pending_mut(&mut self) -> Option<&mut Round> {
+        self.rounds.last_mut().filter(|r| r.is_pending())
     }
 
     /// Whether a failed round's proofs are still to be copied: its report, and the next round, wait for it (fac-377).

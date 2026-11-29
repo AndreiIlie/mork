@@ -73,6 +73,56 @@ fn reports_from(sim: &Sim, place: &str, sender: &str) -> Vec<Message> {
     sim.messages(place).into_iter().filter(|m| m.from == from).collect()
 }
 
+fn planner_scouts(sim: &mut Sim, planner_reply: Value) -> (mork_types::JobId, mork_types::JobId) {
+    use mork_types::work::Purpose;
+
+    allow_researcher(sim);
+    let card = "web-12";
+    let planner = "web-12/planner";
+    sim.board(card, "web");
+    sim.operator(json!({"start": {"card": card}})).unwrap();
+    sim.settle_actions();
+    let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
+    sim.end_job(&clone, json!({}));
+    sim.settle_actions();
+    let tasks = [spawn_researcher("Part A", card), spawn_researcher("Part B", card)];
+    sim.turn_sending(planner, &tasks, planner_reply);
+
+    let first = sim.turn_started("web-12/researcher-1");
+    let second = sim.turn_started("web-12/researcher-2");
+    (first, second)
+}
+
+#[test]
+fn planner_scout_reports_wake_once_after_the_others_stop() {
+    let mut sim = Sim::new();
+    let planner = "web-12/planner";
+    let (first, second) = planner_scouts(&mut sim, reply("working", "Scouting"));
+    finish_turn(&mut sim, first, reply("reported", "Part A checked"));
+    assert!(!sim.owed(planner));
+    finish_turn(&mut sim, second, reply("reported", "Part B checked"));
+    let (_, prompt) = sim.turn_started_with_argv(planner, &["x"]);
+    assert!(prompt.contains("Part A checked") && prompt.contains("Part B checked"));
+}
+
+#[test]
+fn planning_approval_discards_held_scout_reports() {
+    let mut sim = Sim::new();
+    let mut recap = reply("brief-ready", "Plan ready");
+    recap["hand"]["message"] = json!("The plan.");
+    let (first, _) = planner_scouts(&mut sim, recap);
+    finish_turn(&mut sim, first, reply("reported", "Part A checked"));
+    let planner = "web-12/planner";
+    assert!(sim.state.agents[planner].held_reports.is_some());
+    sim.turn("web-12/foreman", reply("working", "No objection"));
+    sim.operator(json!({"approve": {"card": "web-12"}})).unwrap();
+
+    assert_eq!(sim.stage("web-12"), mork_types::card::Stage::Build);
+    let planner = &sim.state.agents[planner];
+    assert!(planner.held_reports.is_none());
+    assert!(!planner.wake_after && !matches!(planner.owed, Some(mork_types::state::Owed::Wake)));
+}
+
 #[test]
 fn companion_messages_alongside_verdict_hold_with_siblings_unless_request() {
     for kind in ["response", "update"] {

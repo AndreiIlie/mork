@@ -173,6 +173,7 @@ export type CardHeader = {
 export type CardId = string;
 
 export type CardsLeft = {
+  pool_id: string;
   pool: string;
   cards: number;
 };
@@ -1123,6 +1124,7 @@ export type Plan = {
 };
 
 export type PoolView = {
+  id: string;
   name: string;
   stance?: Stance;
   until_ms?: number;
@@ -1361,6 +1363,7 @@ export type Setting = {
 };
 
 export type Share = {
+  pool_id: string;
   cli: string;
   window: string;
   percent: number | null;
