@@ -1071,11 +1071,18 @@ fn an_untried_pair_passes_the_gate_a_proven_weak_one_fails() {
 #[test]
 fn fable_costs_its_sub_cap_rate_on_claude() {
     let s = configured("foreman", "auto", true);
-    let claude = |model: &str| Arm { cli: Cli::Claude, model: model.into(), effort: Effort::High };
+    let pools = [
+        (Cli::Claude, "claude-fable-5-2", 8.75),
+        (Cli::Claude, OPUS, 3.5),
+        (Cli::Codex, SOL, 7.35),
+        (Cli::Agy, "gemini-4-neon", 3.5),
+        (Cli::Agy, OPUS, 77.0),
+    ];
+    let arms = pools.map(|(cli, model, _)| Arm { cli, model: model.into(), effort: Effort::High });
     let stats = mork_types::routing::Statistics::default();
-    let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &[claude("claude-fable-5-2"), claude(OPUS)]);
-    assert_eq!(r.candidates[0].offer.scale, 8.75);
-    assert_eq!(r.candidates[1].offer.scale, 3.5);
+    let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &arms);
+    let scales = r.candidates.iter().map(|c| c.offer.scale).collect::<Vec<_>>();
+    assert_eq!(scales, pools.map(|(_, _, scale)| scale));
 }
 
 #[test]

@@ -14,6 +14,7 @@ pub const BURN_SPARE: u32 = 100;
 pub const SAVE_SPARE: u32 = 0;
 pub const GATE_MARGIN: f64 = 0.5;
 pub const USUAL_COST: f64 = 15.0;
+const WEEKLY_COST_MULTIPLIER: f64 = 35.0;
 /// The benchmark index a supporting seat's pair needs, and its rise per unit of researcher hardness above neutral.
 pub const SUPPORT_INDEX: f64 = 40.0;
 pub const RESEARCH_INDEX_RISE: f64 = 20.0;
@@ -25,8 +26,8 @@ pub fn points_per_dollar(cli: Cli, bucket: &str) -> (f64, f64) {
         Cli::Codex => (0.21, 1.0),
         Cli::Claude if bucket == "fable" => (0.25, 1.6),
         Cli::Claude => (0.10, 1.6),
-        Cli::Agy if bucket == "account" => (0.15, 0.5),
-        Cli::Agy => (0.15, 2.0),
+        Cli::Agy if bucket == "account" => (0.10, 0.5),
+        Cli::Agy => (2.2, 2.0),
     }
 }
 
@@ -48,12 +49,7 @@ pub fn benchmark(model: &str, effort: Effort) -> Option<(f64, f64)> {
     ladder.get(Effort::ALL.iter().position(|e| *e == effort)?).copied()
 }
 
-/// Converts benchmark dollars to spare percentage points for the quota pool a model spends.
+/// Converts estimated dollars to routing cost in proportion to weekly quota burn.
 pub fn cost_scale(cli: Cli, bucket: &str) -> f64 {
-    match cli {
-        Cli::Codex => 13.0,
-        Cli::Agy if bucket == "account" => 2.0,
-        Cli::Claude if bucket == "fable" => 8.75,
-        Cli::Claude | Cli::Agy => 3.5,
-    }
+    WEEKLY_COST_MULTIPLIER * points_per_dollar(cli, bucket).0
 }
