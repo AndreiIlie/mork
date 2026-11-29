@@ -2,13 +2,16 @@
 
 use super::usage::pace;
 use mork_types::config::{Cli, Effort, PickModel, Seat, Wall, agy_bucket, bench};
-use mork_types::usage::{Limit, length_ms, pool_name, short_name};
+use mork_types::usage::{Held, Limit, Stance, length_ms, pool_key, short_name};
 use std::collections::BTreeMap;
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
 pub(super) fn walls_kept(seat: &Seat, cli: Cli) -> bool {
     seat.wall != Wall::None || (cli != Cli::Agy && (seat.cli == Cli::Codex || cli == Cli::Claude))
 }
+
+/// The stances held on pools, by [`pool_key`].
+pub type Stances = BTreeMap<String, Held>;
 
 const POLLED_MAX_AGE: i64 = 10 * 60_000;
 const UNTOUCHED_SPARE: u32 = 50;
@@ -57,6 +60,9 @@ pub struct Quote {
     pub reserved_part: f64,
     pub short: f64,
     pub price: f64,
+    /// The stance in force on the pool, which shaped this quote (fac-794).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stance: Option<Stance>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -88,6 +94,7 @@ pub fn offers(
     limits: &BTreeMap<String, Limit>,
     now: i64,
     account: Option<&str>,
+    stances: &Stances,
     seat: &Seat,
     allowed: &[PickModel],
     reserved: &Reservations,
@@ -95,10 +102,8 @@ pub fn offers(
     let mut offers = Vec::new();
     for entry in allowed.iter().filter(|e| walls_kept(seat, e.cli)) {
         let cli = entry.cli;
-        let bucket = bucket(cli, &entry.model);
-        let pool = pool_name(cli, bucket);
-        let pool = if let Some(id) = account.filter(|_| cli == Cli::Claude) { format!("{pool} {id}") } else { pool };
-        let quote = quote(limits, now, account, cli, &entry.model, reserved);
+        let pool = pool_key(cli, bucket(cli, &entry.model), account);
+        let quote = quote(limits, now, account, stances, cli, &entry.model, reserved);
         for &effort in &entry.efforts {
             let Some((index, _)) = bench::benchmark(&entry.model, effort) else { continue };
             if cli.takes(&entry.model, effort) {
@@ -121,10 +126,43 @@ pub fn quote(
     limits: &BTreeMap<String, Limit>,
     now: i64,
     account: Option<&str>,
+    stances: &Stances,
     cli: Cli,
     model: &str,
     reservations: &Reservations,
 ) -> Quote {
+    let (reserved, hours) = reservations.points(cli, model);
+    let Gate { mut week, short, mut measured, shut, gap } = gate(limits, now, account, cli, model, hours);
+    let held = stances.get(&pool_key(cli, bucket(cli, model), account)).filter(|h| h.in_force(now));
+    let stance = held.map(|h| h.stance);
+    let mut open = !shut && !gap;
+    match stance {
+        Some(Stance::Skip) => open = false,
+        Some(Stance::Save) => week = week.stanced(bench::SAVE_SPARE),
+        Some(Stance::Burn) => {
+            // The stance stands in for a weekly reading that is missing, and for the price's in-flight part.
+            week = week.stanced(bench::BURN_SPARE);
+            open = !shut;
+            measured = true;
+        }
+        None => {}
+    }
+    let reserved_part = (reserved / 20.0).min(1.0);
+    let price = week.price + if measured { bench::PRICE * (short + reserved_part) } else { 0.0 };
+    Quote { spare: week.spare, open, reserved, reserved_part, short, price, stance }
+}
+
+// What a model's pool readings say before any stance. `shut` is a window that closes the pool whatever else is read,
+// `gap` a required weekly reading that is missing: only a `burn` stance opens past a gap.
+struct Gate {
+    week: Weekly,
+    short: f64,
+    measured: bool,
+    shut: bool,
+    gap: bool,
+}
+
+fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: Cli, model: &str, hours: f64) -> Gate {
     let bucket = bucket(cli, model);
     let rows = limits
         .values()
@@ -140,10 +178,17 @@ pub fn quote(
         measured &= extra.is_some();
         week.constrain(extra.unwrap_or(no_spare));
     }
-    let mut open = measured && (cli != Cli::Claude || account.is_some());
-    let (reserved, hours) = reservations.points(cli, model);
-    let mut short = 0.0_f64;
+    let mut gate = Gate { week, short: 0.0, measured, shut: cli == Cli::Claude && account.is_none(), gap: !measured };
     for row in rows {
+        gate.read(row, now, hours, cli, model);
+    }
+    gate
+}
+
+impl Gate {
+    fn read(&mut self, row: &Limit, now: i64, hours: f64, cli: Cli, model: &str) {
+        let bucket = bucket(cli, model);
+        let fable = cli == Cli::Claude && model.contains("fable");
         let name = short_name(&row.window);
         let expired = row.expired(now);
         let specific = match cli {
@@ -153,27 +198,22 @@ pub fn quote(
         };
         if name == "5h" && (row.bucket == bucket || specific) {
             let part = short_part(row, now, hours);
-            measured |= part.is_some();
-            short = short.max(part.unwrap_or_default());
-            if !expired {
-                open &= !row.reached && row.percent.is_none_or(|p| p <= bench::SHORT_CEILING);
-            }
+            self.measured |= part.is_some();
+            self.short = self.short.max(part.unwrap_or_default());
+            self.shut |= !expired && (row.reached || row.percent.is_some_and(|p| p > bench::SHORT_CEILING));
         } else if specific || row.bucket == bucket && (name == "week" || fable && name == "fable") {
             if !expired && row.reached {
-                open = false;
-                week.constrain(no_spare);
-                measured = true;
+                self.shut = true;
+                self.week.constrain(Weekly::with_spare(0));
+                self.measured = true;
             }
             if specific && name.starts_with("week") && (!expired || cli == Cli::Claude) {
                 let window = weekly(row, now);
-                open &= window.is_some();
-                week.constrain(window.unwrap_or(no_spare));
+                self.gap |= window.is_none();
+                self.week.constrain(window.unwrap_or(Weekly::with_spare(0)));
             }
         }
     }
-    let reserved_part = (reserved / 20.0).min(1.0);
-    let price = week.price + if measured { bench::PRICE * (short + reserved_part) } else { 0.0 };
-    Quote { spare: week.spare, open, reserved, reserved_part, short, price }
 }
 
 pub fn weekly_price(spare: u32) -> f64 {
@@ -207,6 +247,13 @@ impl Weekly {
     fn constrain(&mut self, other: Self) {
         self.spare = self.spare.min(other.spare);
         self.price = self.price.max(other.price);
+    }
+
+    // A stance replaces the spare the readings gave and the price follows it, but never lowers an ahead-of-pace
+    // price: `weekly` makes that one the only price above `PRICE`.
+    fn stanced(self, spare: u32) -> Self {
+        let ahead = if self.price > bench::PRICE { self.price } else { 0.0 };
+        Self { spare, price: weekly_price(spare).max(ahead) }
     }
 }
 

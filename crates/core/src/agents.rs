@@ -17,6 +17,7 @@ pub mod reply;
 pub mod required;
 pub mod seats;
 pub mod stalled;
+pub mod stance;
 pub mod subagents;
 pub mod turns;
 pub mod usage;
@@ -28,7 +29,7 @@ use mork_types::state::Sender;
 use crate::decide::{Ctx, Decision};
 use crate::state::State;
 
-/// `dm`, `spawn`, `fresh` or `pick`, past the buzz.
+/// `dm`, `spawn`, `fresh`, `pick` or `stance`, past the buzz.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     if let Command::Dm { card, role } = cmd {
         seats::dm(state, card, *role, ctx)
@@ -36,6 +37,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         children::spawn(state, from, cmd, ctx)
     } else if let Command::Fresh { agent } = cmd {
         fresh::fresh(state, from, agent, ctx)
+    } else if matches!(cmd, Command::Stance { .. }) {
+        stance::command(state, from, cmd, ctx)
     } else if let Command::Pick { agent, .. } = cmd {
         match planner_of(state, from, agent) {
             Some(e) => Decision::refused(e),

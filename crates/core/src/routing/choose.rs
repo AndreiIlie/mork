@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{fit, metric, posterior::Population, sample::Draw};
-use crate::agents::pools::{self, Offer, Reservations};
+use crate::agents::pools::{self, Offer, Reservations, Stances};
 use crate::{decide::Ctx, state::State};
 
 pub struct Request<'a> {
@@ -81,6 +81,8 @@ pub struct Inputs<'a> {
     pub limits: &'a BTreeMap<String, Limit>,
     pub now: i64,
     pub account: Option<&'a str>,
+    /// The stances held on pools, read by every quote so no caller can miss one (fac-794).
+    pub stances: &'a Stances,
     pub stats: Option<&'a Statistics>,
     pub reserved: Reservations,
     pub reviewer: Option<(Cli, String)>,
@@ -93,6 +95,7 @@ impl<'a> Inputs<'a> {
             limits: &state.limits,
             now: ctx.now,
             account: ctx.claude_account,
+            stances: &state.stances,
             stats: ctx.routing,
             reserved: super::reservations::snapshot(state, ctx),
             reviewer,
@@ -100,7 +103,9 @@ impl<'a> Inputs<'a> {
     }
 
     fn round_price(&self, stats: &Statistics) -> f64 {
-        let price = |cli, m: &str| pools::quote(self.limits, self.now, self.account, cli, m, &self.reserved).price;
+        let price = |cli, m: &str| {
+            pools::quote(self.limits, self.now, self.account, self.stances, cli, m, &self.reserved).price
+        };
         if stats.rework.is_empty() {
             return 12.0 * self.reviewer.as_ref().map_or(bench::PRICE, |(cli, m)| price(*cli, m));
         }
@@ -108,7 +113,7 @@ impl<'a> Inputs<'a> {
     }
 
     pub fn choose(&self, req: &Request<'_>, seat: &Seat, list: &[PickModel], need_spare: bool) -> Recommendation {
-        let offers = pools::offers(self.limits, self.now, self.account, seat, list, &self.reserved);
+        let offers = pools::offers(self.limits, self.now, self.account, self.stances, seat, list, &self.reserved);
         let empty = Statistics::default();
         let stats = self.stats.unwrap_or(&empty);
         let pop = Population { stats, role: req.role, mean_index: mean_index(&offers) };

@@ -43,6 +43,9 @@ pub struct Screen {
 pub struct TopLine {
     pub pin: PinLine,
     pub usage: Vec<Share>,
+    /// Every pool with its stance, those with no reading included (fac-794).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pools: Vec<PoolView>,
     pub phase: Phase,
     /// The machine's load, once the engine has sampled it; transient, never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,6 +132,22 @@ pub struct Share {
     /// The age of the signed-out account's latest reading, for example `2d`.
     #[serde(default)]
     pub read_ago: Option<String>,
+}
+
+/// One quota pool as Usage names it, with the stance held on it (fac-794).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoolView {
+    /// `claude max`, `codex`, `agy gemini`, `agy 3p`.
+    pub name: String,
+    /// The stance in force, when one is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stance: Option<crate::usage::Stance>,
+    /// When the stance ends, in epoch ms, when it was set until the weekly reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<i64>,
+    /// No window of the pool has a reading.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

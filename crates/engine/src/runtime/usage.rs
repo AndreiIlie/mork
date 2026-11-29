@@ -1,7 +1,7 @@
 use mork_core::state::State;
-use mork_types::config::Cli;
-use mork_types::usage::{Limit, LimitView};
-use mork_types::view::Share;
+use mork_types::config::{Cli, Picks, agy_bucket};
+use mork_types::usage::{Account, Limit, LimitView, pool_name};
+use mork_types::view::{PoolView, Share};
 
 use crate::claude_accounts::Accounts;
 use crate::cli::limits::ACCOUNT;
@@ -31,16 +31,7 @@ fn readings<'a>(state: &'a State, now: i64, accounts: &Accounts) -> Vec<Reading<
                 })
         })
         .map(|l| {
-            let name = l.account.as_ref().map_or_else(
-                || l.pool_name(),
-                |a| {
-                    saved
-                        .iter()
-                        .find(|(_, saved)| saved.id == a.id)
-                        .and_then(|(name, _)| accounts.header(name))
-                        .map_or_else(|| format!("claude {}", a.plan), str::to_owned)
-                },
-            );
+            let name = l.account.as_ref().map_or_else(|| l.pool_name(), |a| claude_name(accounts, a));
             let reset_ms = l.reset_ms();
             let stale = l.expired(now);
             let signed_out = l.cli == Cli::Claude && l.account.as_ref().map(|a| &a.id) != active.map(|a| &a.id);
@@ -70,6 +61,12 @@ fn readings<'a>(state: &'a State, now: i64, accounts: &Accounts) -> Vec<Reading<
         )
     });
     out
+}
+
+// A saved account shows under its configured header, any other under its plan.
+fn claude_name(accounts: &Accounts, account: &Account) -> String {
+    let saved = accounts.saved.iter().find(|(_, saved)| saved.id == account.id);
+    saved.and_then(|(name, _)| accounts.header(name)).map_or_else(|| format!("claude {}", account.plan), str::to_owned)
 }
 
 fn pool(r: &Reading<'_>) -> bool {
@@ -114,6 +111,73 @@ pub(super) fn shares(state: &State, now: i64, accounts: &Accounts) -> Vec<Share>
             }
         })
         .collect()
+}
+
+// A pool Usage lists: its name, the key its stance is held under, and whether no window of it has a reading.
+struct PoolRef {
+    name: String,
+    key: String,
+    unread: bool,
+}
+
+// Pools with a reading in Usage's order, then those a seat could be routed to that gave none: the live and saved
+// Claude accounts, and each other CLI's pool a pick names.
+fn pool_refs(state: &State, now: i64, accounts: &Accounts, picks: Option<&Picks>) -> Vec<PoolRef> {
+    let mut out: Vec<PoolRef> = Vec::new();
+    let read = readings(state, now, accounts);
+    let shown = read.iter().filter(|r| pool(r) && (r.limit.percent.is_some() || r.limit.reached));
+    let claude = accounts.live.iter().chain(accounts.saved.values());
+    let others = picks.into_iter().flat_map(Picks::models).filter(|m| m.cli != Cli::Claude);
+    let unread = claude
+        .map(|a| (claude_name(accounts, a), mork_types::usage::pool_key(Cli::Claude, "account", Some(&a.id))))
+        .chain(others.map(|m| {
+            let name = pool_name(m.cli, agy_bucket(&m.model));
+            (name.clone(), name)
+        }));
+    let listed = shown.map(|r| (r.name.clone(), r.limit.pool_key(), false)).chain(unread.map(|(n, k)| (n, k, true)));
+    for (name, key, unread) in listed {
+        if !out.iter().any(|p| p.key == key) {
+            out.push(PoolRef { name, key, unread });
+        }
+    }
+    out
+}
+
+/// Every pool with the stance in force on it, for the screen and the `usage` answer.
+pub(super) fn pools(state: &State, now: i64, accounts: &Accounts, picks: Option<&Picks>) -> Vec<PoolView> {
+    let held = |key: &str| state.stances.get(key).filter(|h| h.in_force(now));
+    pool_refs(state, now, accounts, picks)
+        .into_iter()
+        .map(|p| {
+            let held = held(&p.key);
+            PoolView {
+                name: p.name,
+                stance: held.map(|h| h.stance),
+                until_ms: held.and_then(|h| h.until_ms),
+                unread: p.unread,
+            }
+        })
+        .collect()
+}
+
+/// The key of the pool Usage shows as `name`, which the `stance` command holds its stance under.
+pub(super) fn pool_key(
+    state: &State,
+    now: i64,
+    accounts: &Accounts,
+    picks: Option<&Picks>,
+    name: &str,
+) -> Result<String, String> {
+    let all = pool_refs(state, now, accounts, picks);
+    let mut named = all.iter().filter(|p| p.name == name);
+    match (named.next(), named.next()) {
+        (Some(p), None) => Ok(p.key.clone()),
+        (Some(_), Some(_)) => Err(format!("more than one pool shows as `{name}`")),
+        (None, _) => {
+            let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
+            Err(format!("no pool named `{name}`; Usage shows: {}", names.join(", ")))
+        }
+    }
 }
 
 pub(super) fn week_pools(state: &State, now: i64, accounts: &Accounts) -> Vec<mork_core::views::burn::WeekPool> {
@@ -178,4 +242,45 @@ fn line(r: &Reading<'_>, now: i64) -> String {
         out.push_str(&format!(" (read {} ago)", age(now.saturating_sub(r.limit.seen_ms))));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use mork_types::config::{OPUS, PickModel};
+
+    use super::*;
+
+    fn key(state: &State, accounts: &Accounts, picks: Option<&Picks>, name: &str) -> Result<String, String> {
+        pool_key(state, 1, accounts, picks, name)
+    }
+
+    #[test]
+    fn a_pool_name_resolves_to_its_key_or_lists_what_usage_shows() {
+        let mut state = State::default();
+        let week = Limit {
+            cli: Cli::Codex,
+            account: None,
+            bucket: ACCOUNT.into(),
+            window: "week".into(),
+            percent: Some(5),
+            resets_at: Some(2_000_000_000),
+            reached: false,
+            seen_ms: 1,
+        };
+        state.limits.insert(week.key(), week);
+        let mut accounts = Accounts::default();
+        accounts.live = Some(Account { id: "a1".into(), plan: "max".into() });
+        accounts.saved.insert("work".into(), Account { id: "a2".into(), plan: "team".into() });
+        let agy = PickModel { cli: Cli::Agy, model: OPUS.into(), label: "opus".into(), efforts: Vec::new() };
+        let picks = Picks { pass: vec![agy], ..Picks::default() };
+
+        assert_eq!(key(&state, &accounts, None, "codex").unwrap(), "codex");
+        assert_eq!(key(&state, &accounts, None, "claude max").unwrap(), "claude a1");
+        assert_eq!(key(&state, &accounts, None, "claude team").unwrap(), "claude a2");
+        assert_eq!(key(&state, &accounts, Some(&picks), "agy 3p").unwrap(), "agy 3p");
+        let unknown = key(&state, &accounts, None, "agy 3p").unwrap_err();
+        assert_eq!(unknown, "no pool named `agy 3p`; Usage shows: codex, claude max, claude team");
+        accounts.saved.insert("old".into(), Account { id: "a3".into(), plan: "max".into() });
+        assert!(key(&state, &accounts, None, "claude max").unwrap_err().contains("more than one pool"));
+    }
 }

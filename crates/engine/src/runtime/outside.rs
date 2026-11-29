@@ -129,6 +129,7 @@ impl Engine {
                 Phase::Reloading { target, .. } => ViewPhase::Reloading { short: target.chars().take(7).collect() },
             },
             usage: super::usage::shares(&self.state, now, &c.claude_accounts),
+            pools: super::usage::pools(&self.state, now, &c.claude_accounts, self.ctx.config.picks.as_ref()),
             base_ahead: c.base_ahead.clone(),
             lookback_counts: c.lookback_counts.clone(),
             resources: c.resources.clone(),

@@ -40,6 +40,43 @@ pub fn pool_name(cli: crate::config::Cli, bucket: &str) -> String {
     }
 }
 
+/// The key a pool's stance is held under: its name, and for Claude the account's id, so a switch never inherits one.
+pub fn pool_key(cli: crate::config::Cli, bucket: &str, account: Option<&str>) -> String {
+    match (cli, account) {
+        (crate::config::Cli::Claude, Some(id)) => format!("claude {id}"),
+        _ => pool_name(cli, bucket),
+    }
+}
+
+/// How routing and auto passes weigh one quota pool by the operator's word, whatever its readings say (fac-794).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stance {
+    /// Count the pool's spare as full, and a pool with no weekly reading as open.
+    Burn,
+    /// Count the pool's spare as none.
+    Save,
+    /// Close the pool.
+    Skip,
+}
+
+/// A stance held on one pool, by [`pool_key`]. Absence is the normal stance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub pool: String,
+    pub stance: Stance,
+    /// The weekly reset it was set until, after which the pool is normal again; none holds until changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<i64>,
+}
+
+impl Held {
+    /// Whether the stance still counts at `now_ms`.
+    pub fn in_force(&self, now_ms: i64) -> bool {
+        self.until_ms.is_none_or(|until| until > now_ms)
+    }
+}
+
 /// One usage-limit window of a CLI's account (1.4.8, Claude 10; Codex 7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limit {
@@ -79,6 +116,11 @@ impl Limit {
     /// The display name of this limit's pool: `agy gemini` or `agy 3p` for agy, else its CLI (fac-661).
     pub fn pool_name(&self) -> String {
         pool_name(self.cli, &self.bucket)
+    }
+
+    /// The key its pool's stance is held under (fac-794).
+    pub fn pool_key(&self) -> String {
+        pool_key(self.cli, &self.bucket, self.account.as_ref().map(|a| a.id.as_str()))
     }
 
     /// The same read, apart from when it was seen: a change worth a journal line (1.4.7.2).
@@ -153,6 +195,8 @@ pub struct UsageAnswer {
 #[derive(Debug, Serialize)]
 pub struct UsageView {
     pub by_pool: Vec<String>,
+    /// Every pool with its stance, those with no reading included (fac-794).
+    pub pools: Vec<crate::view::PoolView>,
     pub limits: Vec<LimitView>,
     pub contexts: Vec<ContextView>,
     pub recent_burn: RecentBurn,
