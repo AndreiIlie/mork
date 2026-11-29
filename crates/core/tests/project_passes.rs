@@ -11,8 +11,9 @@ use mork_core::lifecycle::lookback::live;
 use mork_types::card::Stage;
 use mork_types::config::{Cli, Effort, OPUS, SOL};
 use mork_types::lookback::{Cursor, PassConfig, Read, Trigger};
+use mork_types::protocol::ErrorCode;
 use mork_types::state::{Owed, Retiring, Sender};
-use mork_types::usage::{Account, Limit};
+use mork_types::usage::{Account, Held, Limit, Stance};
 use mork_types::work::Purpose;
 use serde_json::{Value, json};
 
@@ -288,6 +289,7 @@ fn offers(s: &Sim) -> Vec<Offer> {
         &s.state.limits,
         s.now,
         s.claude_account,
+        &s.state.stances,
         &s.config.seat("researcher").unwrap(),
         &s.config.picks.as_ref().unwrap().pass,
         &Default::default(),
@@ -516,4 +518,213 @@ fn manual_run_loaded_without_start_counts_uses_current_counts_on_done() {
     s.operator(json!({"done":{"card":CARD}})).unwrap();
     let counts = s.state.baselines[&(PROJECT.into(), Read::Pulse)].counts;
     assert_eq!((counts.landings, counts.memory_edits, counts.note), (6, 1, lesson.parse().unwrap()));
+}
+
+fn stance(s: &mut Sim, pool: &str, word: &str) {
+    s.operator(json!({"stance":{"pool":pool,"stance":word}})).unwrap();
+}
+
+fn quote_of(s: &Sim) -> pools::Quote {
+    offers(s).remove(0).quote
+}
+
+#[test]
+fn a_stance_reshapes_its_pools_quote_and_leaves_an_ahead_of_pace_price() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    let normal = quote_of(&s);
+    assert_eq!((normal.open, normal.spare, normal.stance), (true, 30, None));
+    for (word, spare, open) in [("save", 0, true), ("burn", 100, true), ("skip", 30, false)] {
+        stance(&mut s, "codex", word);
+        let q = quote_of(&s);
+        assert_eq!((q.open, q.spare), (open, spare), "{word}");
+        assert_eq!(serde_json::to_value(q.stance).unwrap(), json!(word));
+        match word {
+            "save" => assert!((q.price - pools::weekly_price(0)).abs() < 1e-9),
+            "burn" => assert!((q.price - pools::weekly_price(100)).abs() < 1e-9),
+            _ => assert_eq!(q.price, normal.price, "skip leaves the price"),
+        }
+    }
+    stance(&mut s, "codex", "normal");
+    assert_eq!(quote_of(&s).spare, 30);
+    limit(&mut s, Cli::Codex, "account", "week", Some(80), false, None);
+    let ahead = quote_of(&s);
+    assert!(ahead.price > 0.2, "usage far ahead of pace prices its week above PRICE");
+    for word in ["save", "burn"] {
+        stance(&mut s, "codex", word);
+        // Each command moves the simulated clock a second, so the pace price drifts a hair.
+        assert!((quote_of(&s).price - ahead.price).abs() < 1e-3, "{word} lowered an ahead-of-pace price");
+    }
+}
+
+#[test]
+fn ordinary_routing_reads_a_stance_as_a_pass_does() {
+    use mork_core::routing::choose::{Inputs, Request};
+    use mork_types::config::{RoutingMode, SeatPhase};
+
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    let req = Request {
+        agent: "web-1/researcher-1",
+        run: 1,
+        phase: SeatPhase::Work,
+        mode: RoutingMode::Auto,
+        role: "researcher",
+        leaf: None,
+        partner: None,
+        hardness: 0.5,
+        size: None,
+    };
+    let seat = s.config.seat("researcher").unwrap();
+    let list = s.config.picks.as_ref().unwrap().pass.clone();
+    let routed = |s: &Sim| {
+        let rec = Inputs::new(&s.state, s.ctx()).choose(&req, &seat, &list, false);
+        (rec.candidates[0].offer.quote.spare, rec.best().is_some())
+    };
+    assert_eq!(routed(&s), (30, true));
+    for (word, spare, wins) in [("save", 0, true), ("burn", 100, true), ("skip", 30, false)] {
+        stance(&mut s, "codex", word);
+        assert_eq!(routed(&s), (spare, wins), "{word}");
+    }
+}
+
+#[test]
+fn burn_opens_a_pool_with_no_reading_and_save_does_not() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Agy, OPUS);
+    assert!(!quote_of(&s).open);
+    stance(&mut s, "agy 3p", "save");
+    assert!(!quote_of(&s).open, "save is no reading");
+    stance(&mut s, "agy 3p", "burn");
+    let q = quote_of(&s);
+    assert_eq!((q.open, q.spare), (true, 100));
+    assert!((q.price - pools::weekly_price(100)).abs() < 1e-9);
+}
+
+#[test]
+fn burn_keeps_reached_windows_the_five_hour_ceiling_and_a_missing_claude_account_closed() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    stance(&mut s, "codex", "burn");
+    for (short, reached, open) in [(Some(88), false, true), (Some(89), false, false), (Some(10), true, false)] {
+        limit(&mut s, Cli::Codex, "account", "5h", short, reached, None);
+        assert_eq!(quote_of(&s).open, open, "5h {short:?} reached {reached}");
+    }
+    limit(&mut s, Cli::Codex, "account", "5h", Some(10), false, None);
+    assert!(quote_of(&s).open);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), true, None);
+    assert!(!quote_of(&s).open, "a reached week stays closed");
+
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Claude, OPUS);
+    s.claude_account = None;
+    stance(&mut s, "claude", "burn");
+    assert!(!quote_of(&s).open, "no signed-in account, no pool");
+}
+
+#[test]
+fn an_expired_stance_counts_as_normal_and_a_claude_stance_stays_with_its_account() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    let held = Held { pool: "codex".into(), stance: Stance::Burn, until_ms: Some(s.now + 1000) };
+    s.state.stances.insert("codex".into(), held);
+    assert_eq!(quote_of(&s).spare, 100);
+    s.now += 1000;
+    let q = quote_of(&s);
+    assert_eq!((q.stance, q.spare), (None, 30));
+
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Claude, OPUS);
+    limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
+    limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("other"));
+    stance(&mut s, "claude live", "skip");
+    assert!(!quote_of(&s).open);
+    s.claude_account = Some("other");
+    let q = quote_of(&s);
+    assert!(q.open && q.stance.is_none(), "another account inherited the stance");
+}
+
+#[test]
+fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    land(&mut s, PROJECT, 1);
+    limit(&mut s, Cli::Codex, "account", "week", Some(49), false, None);
+    tick(&mut s);
+    assert!(!running(&s), "activity below the bar");
+    stance(&mut s, "codex", "burn");
+    tick(&mut s);
+    assert!(running(&s), "a burned pool's spare is full, so its bar is 0");
+    let start = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
+    assert_eq!((start["bar"].as_i64(), start["spare"].as_i64()), (Some(0), Some(100)));
+
+    for word in ["save", "skip"] {
+        let mut s = Sim::new();
+        auto(&mut s, Cli::Codex, SOL);
+        land(&mut s, PROJECT, 100);
+        limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+        stance(&mut s, "codex", word);
+        tick(&mut s);
+        assert!(!running(&s), "{word} left a pass on its pool");
+        stance(&mut s, "codex", "normal");
+        tick(&mut s);
+        assert!(running(&s));
+    }
+}
+
+#[test]
+fn a_seat_is_buzzed_off_the_stance_command_and_the_buzz_is_journaled() {
+    let mut s = Sim::new();
+    let set = json!({"stance":{"pool":"codex","stance":"burn"}});
+    let refused = s.cmd(Sender::Agent(FOREMAN.into()), set).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Buzz);
+    assert!(s.state.stances.is_empty());
+    let buzz = s.journal.iter().find(|(_, kind, _, _)| kind == "buzz").unwrap();
+    assert_eq!(buzz.3["command"], "stance");
+}
+
+#[test]
+fn the_stance_command_is_the_operators_or_an_orchestrators_and_ends_at_the_weekly_reset() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    // The five-hour window resets sooner, so ending at it instead of the week shows.
+    limit(&mut s, Cli::Codex, "account", "5h", Some(10), false, None);
+    assert!(s.operator(json!({"stance":{"pool":"codex","stance":"faster"}})).is_err());
+
+    let reset = s.state.limits.values().find(|l| l.window == "week").and_then(Limit::reset_ms).unwrap();
+    let until = json!({"stance":{"pool":"codex","stance":"save","until-reset":true}});
+    let answer = s.cmd(Sender::Orchestrator(PROJECT.into()), until).unwrap();
+    assert_eq!(answer["stance"]["until_ms"], reset);
+    assert_eq!(s.state.stances["codex"], Held { pool: "codex".into(), stance: Stance::Save, until_ms: Some(reset) });
+    let row = s.journal.iter().rev().find(|(_, kind, _, _)| kind == "stance").unwrap();
+    assert_eq!((row.3["pool"].as_str(), row.3["stance"].as_str()), (Some("codex"), Some("save")));
+    assert_eq!(row.3["from"], json!({"orchestrator": PROJECT}));
+
+    let none = s.operator(json!({"stance":{"pool":"agy 3p","stance":"burn","until-reset":true}}));
+    assert!(none.unwrap_err().message.contains("no weekly reset"));
+    assert!(!s.state.stances.contains_key("agy 3p"));
+    stance(&mut s, "codex", "burn");
+    assert_eq!(s.state.stances["codex"].until_ms, None, "without the flag a stance holds until changed");
+    stance(&mut s, "codex", "normal");
+    assert!(s.state.stances.is_empty(), "normal clears the held stance");
+}
+
+#[test]
+fn normal_clears_a_stance_with_or_without_a_weekly_reset_to_end_at() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    stance(&mut s, "codex", "burn");
+    for pool in ["codex", "agy 3p"] {
+        let clear = json!({"stance":{"pool":pool,"stance":"normal","until-reset":true}});
+        assert_eq!(s.operator(clear).unwrap()["stance"]["until_ms"], Value::Null, "{pool}");
+    }
+    assert!(s.state.stances.is_empty());
+    let row = s.journal.iter().rev().find(|(_, kind, _, _)| kind == "stance").unwrap();
+    assert_eq!(row.3["until_ms"], Value::Null);
 }

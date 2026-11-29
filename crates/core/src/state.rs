@@ -33,6 +33,8 @@ pub struct State {
     pub asks: BTreeMap<mork_types::AskId, Ask>,
     /// The latest read of each usage-limit window, by [`Limit::key`].
     pub limits: BTreeMap<String, Limit>,
+    /// The stance held on each pool, by [`mork_types::usage::pool_key`] (fac-794): absent is normal.
+    pub stances: BTreeMap<String, mork_types::usage::Held>,
     /// Outward actions, by id (2.5).
     pub actions: BTreeMap<mork_types::ActionId, Action>,
     /// Test leases, by id (4.9), and the suite passes remembered (4.9.6).
@@ -99,6 +101,12 @@ pub enum Change {
     PutCard(Box<Card>),
     PutAsk(Ask),
     PutLimit(Limit),
+    /// A pool's stance, set (fac-794).
+    PutStance(mork_types::usage::Held),
+    /// A pool's stance, cleared.
+    RemoveStance {
+        pool: String,
+    },
     PutAction(Box<Action>),
     PutLease(Lease),
     RemoveLease {
@@ -186,6 +194,8 @@ impl State {
             Change::PutLimit(l) => {
                 self.limits.insert(l.key(), l.clone());
             }
+            Change::PutStance(h) => self.stances.extend([(h.pool.clone(), h.clone())]),
+            Change::RemoveStance { pool } => self.stances.retain(|key, _| key != pool),
             Change::PutAction(a) => {
                 self.actions.insert(a.id.clone(), (**a).clone());
             }

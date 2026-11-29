@@ -77,7 +77,8 @@ fn profile(
     } else {
         list
     };
-    let offers = pools::offers(inputs.limits, inputs.now, inputs.account, &seat, list, &inputs.reserved);
+    let offers =
+        pools::offers(inputs.limits, inputs.now, inputs.account, inputs.stances, &seat, list, &inputs.reserved);
     let role = role(name, at.phase);
     let pop = Population { stats, role, mean_index: mean_index(&offers) };
     let mut arms = BTreeSet::new();

@@ -154,6 +154,7 @@ impl Engine {
             Command::Quality {} => return self.quality(conn, id),
             Command::Usage {} => Ok(self.usage()),
             Command::ClaudeAccount { name } => self.claude_account(&name),
+            Command::Stance { pool, stance, until_reset } => self.stance(pool, stance, until_reset, from, job.as_ref()),
             Command::DebugSleep { ms } => return self.debug_sleep(conn, id, ms),
             Command::Build { commit } => self.start_build(&commit, None),
             Command::Pin { commit } => self.pin_cmd(&commit, &from),
@@ -204,6 +205,24 @@ impl Engine {
         self.publish_screen();
         result.map_err(refused)?;
         Ok(json!({"claude.account": {"account": switch.account, "replaced": switch.replaced}}))
+    }
+
+    // `core` holds a stance under the pool's key, which names a Claude account by its id: the engine alone maps the
+    // name Usage shows to it, and answers with that name.
+    fn stance(
+        &mut self,
+        name: String,
+        stance: String,
+        until_reset: Option<bool>,
+        from: Sender,
+        job: Option<&JobId>,
+    ) -> Result<Value, ErrorBody> {
+        let accounts = &self.views_cache.claude_accounts;
+        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, &self.ctx.config, &name)
+            .map_err(|why| ErrorBody::new(ErrorCode::Refused, why))?;
+        let mut answer = self.decided(Command::Stance { pool: key, stance, until_reset }, from, job)?;
+        answer["stance"]["pool"] = json!(name);
+        Ok(answer)
     }
 
     fn review_reply_words(&self, cmd: &Command) -> Result<(), ErrorBody> {

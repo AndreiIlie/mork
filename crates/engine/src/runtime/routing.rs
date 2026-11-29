@@ -76,10 +76,19 @@ impl Engine {
         let market = Inputs::new(&self.state, ctx);
         let (reviewer, reserved) = (market.reviewer, market.reserved);
         let limits = self.state.limits.clone();
+        let stances = self.state.stances.clone();
         let path = self.store.path.clone();
         let conn = conn.clone();
         std::thread::spawn(move || {
-            let inputs = Inputs { limits: &limits, now, account: account.as_deref(), stats: None, reviewer, reserved };
+            let inputs = Inputs {
+                limits: &limits,
+                now,
+                account: account.as_deref(),
+                stances: &stances,
+                stats: None,
+                reviewer,
+                reserved,
+            };
             let answer = read(&path, now)
                 .map(|s| report::answer(&config, &inputs, &s))
                 .map_err(|e| ErrorBody::new(ErrorCode::Refused, e));

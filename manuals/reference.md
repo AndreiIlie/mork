@@ -439,6 +439,8 @@ The operator can override a routed seat with `pick` or the window's model picker
 Other explicit selections take precedence.
 If every candidate pool is closed, the configured seat runs.
 A reported Claude weekly or Fable reset reopens that window for routing with zero spare until a fresh reading arrives.
+A stance on a pool (`stance`) replaces its weekly spare for every choice: Burn counts it as 100 and opens a pool with no usable weekly reading, Save as 0, and Skip closes the pool.
+A route row's candidate quote carries the stance in force.
 Auto reviewers use the builder's model family when known, and auto builders use the planner's.
 If any eligible candidate is from a different family than that partner, auto ranks only those candidates.
 GPT, Claude and Gemini families follow model names across CLIs.
@@ -519,8 +521,11 @@ Missing measurements are excluded.
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"name", "stance", "until_ms", "reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool", "cards"}}}}`.
 `unknown` says why a window has no share.
+`pools` lists every pool Usage shows, then the live and saved Claude accounts and each pool the configured picks name that gave no reading, flagged `unread`.
+`stance` is present while a stance is in force on the pool, and `until_ms` when it ends at the weekly reset.
+`reset_ms` is the pool's weekly reset ahead, where `--until-reset` would end a stance, when it has one.
 A Claude `account` holds its `id` and plan (`team` or `max`).
 It is null for Codex and agy.
 `contexts` lists every Claude and agy seat in the state that has a reported context size, taking its live stream context first and falling back to its stored context and effective `context_cap` window after a reload.
@@ -544,6 +549,9 @@ A passed reset shows as `stale`.
 A signed-out saved Claude account keeps its figures with `(read 2d ago)`, until a new turn reads that account again.
 The live account is the one in `login-home/.claude.json`, whether or not it is a saved account.
 In Settings under Usage, Account Quotas shows each pool’s used share, projected use at reset and time left.
+A pool with no reading shows `no reading`.
+Under each pool's windows a stance row offers Burn, Normal, Save and Skip, and Until reset, which ends a stance at the pool's weekly reset; it sends `stance` and is disabled while no weekly reset is known.
+The pool's header shows the stance in force and when it ends.
 A signed-out account shows the age of its reading.
 Switch sends `claude.account` for a saved account.
 A refusal appears beside the account.
@@ -572,6 +580,33 @@ Turns started after the switch use the new account.
 A turn already running may move to it; from a switch on, the engine ignores usage readings from turns that started before it, including after a switch back.
 
 Example: `mork ctl claude.account account-team`
+
+### stance
+
+Sets or clears the operator's stance on one quota pool: `mork ctl stance <pool> <burn|normal|save|skip> [--until-reset]`.
+The operator and the orchestrators may send it; every seat is refused.
+`pool` is a pool's name as Settings Usage shows it (`claude max`, `codex`, `agy gemini`, `agy 3p`), in quotes when it has a space.
+A Claude pool is its account's, so a switch of accounts never carries a stance across, and a signed-out saved account can hold one for when it is live.
+
+Normal clears the stance.
+Burn counts the pool's weekly spare as full, so its price falls to the floor and an auto pass on it clears its bar at once.
+It also stands in for a weekly reading that is missing, so a pool with no usable reading opens.
+Save counts the spare as none: no auto pass starts on the pool, though routing may still use it.
+Skip closes the pool to routing and auto passes.
+No stance lifts a reached window, a five-hour share above 88%, an ahead-of-pace weekly price or a Claude pool with no signed-in account.
+It applies from the next routing choice or auto pass: turns already running and seats on a fixed model keep their pair, and a scheduled or manual pass launches on its report configuration, which reads a stance only when that routes auto.
+
+`--until-reset` ends the stance at the pool's weekly reset, stored when the stance is set: afterward the pool counts as normal again.
+Without it the stance holds until changed.
+Refused when the pool has no weekly reset ahead; `normal` ignores it, as it clears the stance and has no end to set.
+Stances are kept across restarts, one per pool.
+
+Answers `{"stance": {"pool", "stance", "until_ms"}}`, `stance` being `null` once cleared and `until_ms` the end time when one was set.
+Refused when `pool` names no pool Usage shows, or more than one, when `stance` is none of the four words, or for a seat.
+Each set or clear writes one `stance` journal row with its sender.
+The `usage` answer and Settings Usage show every pool with its stance.
+
+Example: `mork ctl stance codex save --until-reset`
 
 ### projects
 
@@ -626,6 +661,7 @@ A reached current window or a five-hour share above 88% closes the pair.
 A missing five-hour share permits a run unless the limit is reached.
 A required weekly reading must be usable and, on Codex and agy, at most ten minutes old.
 A fresh reading on those CLIs showing zero use with no future reset counts as 50 spare.
+A `burn` stance counts a pool's spare as 100 and a `save` stance as 0, whatever the readings say.
 An expired Claude weekly window supplies zero spare until a fresh reading arrives.
 One draw for the project's next pass picks among open pairs with positive spare.
 Its weekly price is 0.10 times the fraction without expiring spare, with a floor of 0.02.

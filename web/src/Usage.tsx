@@ -2,13 +2,14 @@ import { useState } from "react";
 import { countdown, dollars, plural } from "./format";
 import { RefusalLine, useHandOffers } from "./offers";
 import { quotaReading } from "./quota";
-import type { DayBurn, RecentBurn, Screen, Share } from "./types";
+import type { DayBurn, PoolView, RecentBurn, Screen, Share, Stance } from "./types";
 import { Button } from "./ui/Button";
 import { ChartLayout } from "./ui/ChartLayout";
 import { type Kpi, KpiStrip } from "./ui/Kpi";
 import { List, Row } from "./ui/List";
 import { ProgressBar } from "./ui/ProgressBar";
 import { SectionHead } from "./ui/Section";
+import { Segmented } from "./ui/Segmented";
 
 const MONO = "font-mono text-label-12 tabular-nums";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -127,7 +128,7 @@ interface PoolGroup {
   windows: Share[];
 }
 
-function groupPools(shares: Share[]): PoolGroup[] {
+function groupPools(shares: Share[], unread: PoolView[]): PoolGroup[] {
   const groups: PoolGroup[] = [];
   for (const share of shares) {
     const key = `${share.cli}\0${share.signed_out === true ? "1" : "0"}\0${share.switch_account ?? ""}`;
@@ -143,7 +144,31 @@ function groupPools(shares: Share[]): PoolGroup[] {
     g.switchAccount = g.windows.find((w) => w.switch_account !== undefined)?.switch_account ?? null;
     g.signedOut = g.windows.every((w) => w.signed_out === true);
   }
+  for (const pool of unread) {
+    if (!groups.some((g) => g.name === pool.name)) {
+      groups.push({ key: pool.name, name: pool.name, readAgo: null, switchAccount: null, signedOut: false, windows: [] });
+    }
+  }
   return groups;
+}
+
+const STANCE_WORDS = ["Burn", "Normal", "Save", "Skip"] as const;
+type StanceWord = (typeof STANCE_WORDS)[number];
+
+interface Held {
+  stance: Stance;
+  untilMs: number | null;
+}
+
+function wordOf(stance: Stance | null): StanceWord {
+  return stance === null ? "Normal" : stance === "burn" ? "Burn" : stance === "save" ? "Save" : "Skip";
+}
+
+// A stance past its expiry is normal again, though the screen that carried it may be older than the clock.
+function heldOn(pool: PoolView | undefined, nowMs: number): Held | null {
+  if (pool?.stance === undefined) return null;
+  const untilMs = pool.until_ms ?? null;
+  return untilMs !== null && untilMs <= nowMs ? null : { stance: pool.stance, untilMs };
 }
 
 function WindowRow({ w, signedOut, nowMs }: { w: Share; signedOut: boolean; nowMs: number }) {
@@ -167,10 +192,56 @@ function WindowRow({ w, signedOut, nowMs }: { w: Share; signedOut: boolean; nowM
   );
 }
 
-function AccountQuotas({ shares, nowMs, live }: { shares: Share[]; nowMs: number; live: boolean }) {
+function StanceStatus({ held, nowMs }: { held: Held; nowMs: number }) {
+  return (
+    <span className="text-label-12 text-gray-700">
+      <span className="font-mono text-gray-1000">{held.stance}</span>
+      {" · "}
+      {held.untilMs !== null ? `until reset in ${countdown(held.untilMs - nowMs)}` : "until changed"}
+    </span>
+  );
+}
+
+function StanceRow({ held, resetKnown, untilOn, off, onPick, onUntil }: {
+  held: Held | null;
+  resetKnown: boolean;
+  untilOn: boolean;
+  off: boolean;
+  onPick: (word: StanceWord) => void;
+  onUntil: () => void;
+}) {
+  return (
+    <Row indent={1}>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <span className={`w-12 shrink-0 ${MONO} text-gray-700`}>stance</span>
+        <Segmented compact options={STANCE_WORDS} value={wordOf(held?.stance ?? null)} onChange={onPick} disabled={() => off} />
+        <Button
+          tier="secondary"
+          size="sm"
+          pressed={untilOn}
+          disabled={off || !resetKnown}
+          title={resetKnown ? "End the stance at the pool's weekly reset" : "No weekly reset is known for this pool"}
+          onClick={onUntil}
+        >
+          Until reset
+        </Button>
+      </div>
+    </Row>
+  );
+}
+
+function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; pools: PoolView[]; nowMs: number; live: boolean }) {
   const { pending, refusals, press } = useHandOffers();
-  const pools = groupPools(shares);
+  const [untilPref, setUntilPref] = useState<Record<string, boolean>>({});
+  const pools = groupPools(shares, held.filter((p) => p.unread));
   const busy = Object.keys(pending).length > 0;
+
+  // Until reset is a choice made before a stance is held: it rides on the next pick, and is the held stance's own once set.
+  const send = (g: PoolGroup, word: StanceWord, until: boolean) => {
+    const stance = word.toLowerCase();
+    const command = { stance: { pool: g.name, stance, "until-reset": until && stance !== "normal" } };
+    press(`${g.key}\0stance`, { label: word, command });
+  };
 
   return (
     <div className="min-w-0">
@@ -181,6 +252,12 @@ function AccountQuotas({ shares, nowMs, live }: { shares: Share[]; nowMs: number
         <List>
           {pools.map((p) => {
             const account = p.switchAccount;
+            const view = held.find((v) => v.name === p.name);
+            const stance = heldOn(view, nowMs);
+            // The engine's own weekly reset, so the button is offered for the pools the command accepts it for.
+            const resetKnown = view?.reset_ms != null && view.reset_ms > nowMs;
+            // Until reset counts only while a reset is ahead, so no pick sends one the engine would refuse.
+            const untilOn = resetKnown && (stance !== null ? stance.untilMs !== null : untilPref[p.name] === true);
             return (
               <div key={p.key} className="divide-y divide-gray-400">
                 <Row
@@ -202,17 +279,41 @@ function AccountQuotas({ shares, nowMs, live }: { shares: Share[]; nowMs: number
                       <span className={`text-label-14 ${p.signedOut ? "text-gray-900" : "text-gray-1000"}`}>{p.name}</span>
                       {p.signedOut && <span className="text-label-12 text-gray-700">signed out</span>}
                       {p.readAgo !== null && <span className="text-label-12 text-gray-700">read {p.readAgo} ago</span>}
+                      {stance !== null && <StanceStatus held={stance} nowMs={nowMs} />}
                     </div>
                     <RefusalLine refusal={refusals[p.key] ?? null} className="mt-1" />
+                    <RefusalLine refusal={refusals[`${p.key}\0stance`] ?? null} className="mt-1" />
                   </div>
                 </Row>
-                {p.windows.map((w) => (
-                  <WindowRow key={w.window} w={w} signedOut={p.signedOut} nowMs={nowMs} />
-                ))}
+                {p.windows.length === 0 ? (
+                  <Row indent={1}>
+                    <span className="text-label-13 text-gray-700">no reading</span>
+                  </Row>
+                ) : (
+                  p.windows.map((w) => <WindowRow key={w.window} w={w} signedOut={p.signedOut} nowMs={nowMs} />)
+                )}
+                <StanceRow
+                  held={stance}
+                  resetKnown={resetKnown}
+                  untilOn={untilOn}
+                  off={!live || busy}
+                  onPick={(word) => send(p, word, untilOn)}
+                  onUntil={() =>
+                    stance === null
+                      ? setUntilPref((all) => ({ ...all, [p.name]: !untilOn }))
+                      : send(p, wordOf(stance.stance), stance.untilMs === null)
+                  }
+                />
               </div>
             );
           })}
         </List>
+      )}
+      {pools.length > 0 && (
+        <p className="mt-3 text-label-12 text-gray-700">
+          A stance applies from the next routing choice and the next auto pass. Burn counts a pool's spare as full, Save as none, Skip closes
+          it; a reached window stays closed whatever the stance.
+        </p>
       )}
     </div>
   );
@@ -271,7 +372,7 @@ export function Usage({
       <div className="flex flex-col gap-8">
         <KpiStrip items={kpis(burn, screen.top.usage, nowMs)} />
         <div className="grid grid-cols-1 gap-gutter xl:grid-cols-2">
-          <AccountQuotas shares={screen.top.usage} nowMs={nowMs} live={live} />
+          <AccountQuotas shares={screen.top.usage} pools={screen.top.pools ?? []} nowMs={nowMs} live={live} />
           <BurnByRole burn={burn} />
         </div>
         {days.length > 0 && <SpendChart days={days} tzOffsetMin={screen.tz_offset_min} />}

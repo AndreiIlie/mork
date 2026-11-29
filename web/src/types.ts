@@ -230,6 +230,11 @@ export type Command =
   | { "claude.account": {
       name: string;
     } }
+  | { stance: {
+      pool: string;
+      stance: string;
+      "until-reset"?: boolean;
+    } }
   | { projects: Record<string, never> }
   | { lookback: {
       project: ProjectId;
@@ -1102,6 +1107,14 @@ export type Plan = {
   current: number;
 };
 
+export type PoolView = {
+  name: string;
+  stance?: Stance;
+  until_ms?: number;
+  reset_ms?: number;
+  unread: boolean;
+};
+
 export type Precision = {
   findings: number;
   fixed: number;
@@ -1339,6 +1352,11 @@ export type StageMark = {
   sub?: string;
 };
 
+export type Stance =
+  | "burn"
+  | "save"
+  | "skip";
+
 export type StartDefaults = {
   level: number;
   from: string;
@@ -1425,6 +1443,7 @@ export type ToolRow = {
 export type TopLine = {
   pin: PinLine;
   usage: Array<Share>;
+  pools?: Array<PoolView>;
   phase: Phase;
   resources?: Resources;
 };
@@ -1488,6 +1507,7 @@ export type UsageAnswer = {
 
 export type UsageView = {
   by_pool: Array<string>;
+  pools: Array<PoolView>;
   limits: Array<LimitView>;
   contexts: Array<ContextView>;
   recent_burn: RecentBurn;

@@ -24,6 +24,7 @@ pub fn screen(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Screen {
         top: TopLine {
             pin: outside.pin.clone(),
             usage: outside.usage.clone(),
+            pools: outside.pools.clone(),
             phase: outside.phase.clone(),
             resources: outside.resources.clone(),
         },

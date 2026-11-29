@@ -18,6 +18,8 @@ The row includes hardness, the one-line explanation in `why`, the priced review 
 Its quota fields record reserved weekly percentage points in `reserved`, the reservation factor in `reserved_part` and the five-hour factor in `short`.
 A null pick means no eligible candidate.
 Each candidate records its quality mean and draw, synergy, estimated and relative cost, quota pool, spare, price, eligibility and final score.
+A candidate's quota fields carry the `stance` in force on its pool, when one is: `spare`, `open` and `price` already reflect it.
+A `stance` row records each set or clear: the pool's key in `pool`, the new `stance` (null once cleared), `until_ms` when it ends at the weekly reset, and the sender in `from`.
 
 A board run's `card.start` records its axes and optional `fixes` with the earlier card and run number.
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.

@@ -18,6 +18,7 @@ pub struct Outside {
     pub pin: PinLine,
     pub phase: Phase,
     pub usage: Vec<Share>,
+    pub pools: Vec<mork_types::view::PoolView>,
     pub resources: Option<Resources>,
     /// Each live card run's timeline marks, from its journal (4.19).
     pub timelines: BTreeMap<CardId, Vec<Point>>,

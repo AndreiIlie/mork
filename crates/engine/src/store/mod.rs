@@ -306,6 +306,10 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             let l: Limit = serde_json::from_str(data)?;
             s.limits.insert(l.key(), l);
         }
+        "stance" => {
+            let h: mork_types::usage::Held = serde_json::from_str(data)?;
+            s.stances.insert(h.pool.clone(), h);
+        }
         "lease" => {
             let l: Lease = serde_json::from_str(data)?;
             s.leases.insert(l.id.clone(), l);
@@ -363,6 +367,10 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         }
         Change::PutAsk(a) => put_entity(tx, "ask", &a.id, &serde_json::to_string(a)?)?,
         Change::PutLimit(l) => put_entity(tx, "limit", &l.key(), &serde_json::to_string(l)?)?,
+        Change::PutStance(h) => put_entity(tx, "stance", &h.pool, &serde_json::to_string(h)?)?,
+        Change::RemoveStance { pool } => {
+            tx.execute("DELETE FROM entities WHERE kind = 'stance' AND id = ?1", params![pool])?;
+        }
         Change::PutAction(a) => {
             let status = serde_json::to_value(a.status)?.as_str().unwrap_or("").to_owned();
             tx.execute(

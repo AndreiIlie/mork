@@ -121,6 +121,13 @@ pub enum Command {
     Routing {},
     #[serde(rename = "claude.account")]
     ClaudeAccount { name: String },
+    #[serde(rename = "stance")]
+    Stance {
+        pool: String,
+        stance: String,
+        #[serde(rename = "until-reset", default, skip_serializing_if = "Option::is_none")]
+        until_reset: Option<bool>,
+    },
     #[serde(rename = "projects")]
     Projects {},
     #[serde(rename = "lookback")]
@@ -149,8 +156,7 @@ pub enum Command {
         /// The message's kind (fac-18): an agent's must carry one, the operator's needs none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<crate::reply::Intent>,
-        /// `now` cuts the recipient's running turn and continues its session with the message
-        /// (fac-78); none, queued.
+        /// `now` cuts the recipient's running turn and continues its session with the message (fac-78); none, queued.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delivery: Option<Delivery>,
         /// The option of the addressed seat's open ask this answer chooses, by its number from 1 (fac-696).
@@ -475,8 +481,7 @@ impl Command {
             .unwrap_or_default()
     }
 
-    /// Parses a command, strictly: the catalog's check first, so every refusal names its
-    /// field, then the type.
+    /// Parses a command, strictly: the catalog's check first, so every refusal names its field, then the type.
     pub fn parse(v: &serde_json::Value, faults: bool) -> Result<Self, crate::catalog::Invalid> {
         crate::catalog::validate(v, faults)?;
         serde_json::from_value(v.clone())
