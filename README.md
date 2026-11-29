@@ -7,29 +7,50 @@
 [![CI](https://github.com/AndreiIlie/mork/actions/workflows/ci.yml/badge.svg)](https://github.com/AndreiIlie/mork/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**Local Rust orchestrator for parallel Claude, Codex, and Gemini CLI workflows.**
+**The multi-agent coding system I use every day, shared to show how I engineer with agents.**
 
-Website: [https://mork.sh](https://mork.sh) · [Architecture](ARCHITECTURE.md) · [Security Model](SECURITY.md)
+Website: [https://mork.sh](https://mork.sh) · [Architecture](ARCHITECTURE.md) · [Security Model](SECURITY.md) · [What review caught](docs/review-evidence.md) · [One card from spec to merge](docs/walkthrough-fac-806.md)
 
-Mork drives the coding CLIs you already pay for (Claude Code, OpenAI Codex, Gemini) through a deterministic Rust state machine (~90k lines of Rust across 7 crates, ~7k lines of React/TypeScript). Each work card runs in its own git clone inside a Linux Bubblewrap + Landlock + seccomp-bpf sandbox with an isolated per-seat home directory, gets audited by fresh read-only reviewers from a different model family with zero builder chat history, and lands through a serialized merge queue after checks and tests pass.
+Mork drives the coding CLIs I already pay for (Claude Code, OpenAI Codex, Gemini) through a deterministic Rust state machine (~90k lines of Rust across 7 crates, ~7k lines of React/TypeScript). Each work card runs in its own git clone inside a Linux sandbox, is audited by fresh read-only reviewers from a different model family, and lands through a serialized merge queue after checks and tests pass. Mork is built this way: the cards behind every number below are its own development.
+
+I am sharing it for the engineering decisions in the code and the evidence behind them, more than for the feature list. Four of them carry the design.
 
 ![Mork Board](docs/screenshots/board.png)
 
-## What the engine enforces
+## Four ideas worth reading the code for
 
-Over 39 days of daily use (1,049 shipped work cards across four repositories: Mork itself, a large legacy Node/Angular production web app, a Rust game rewrite, and a web service), **45.8% of AI-written branches (330 of 720) failed independent review after local tests were green**, averaging 3.24 findings per failed branch (98.7% verified fixed before merge).
+### 1. Quota is a shadow price, not a dollar bill
 
-A single CLI session reviewing its own diff stays anchored on its own assumptions. Mork enforces the boundaries in code:
+The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window, and the same work is dearer in a nearly spent pool. The router (`crates/core/src/routing/choose.rs`, `crates/core/src/agents/pools.rs`) prices each pool from its measured spare weekly quota, its five-hour pace and reset horizon, and the expected burn of seats already running. That burn is reserved at launch, so concurrent starts spread out and do not stampede one pool.
 
-- **Sandboxed clones ("walls"):** Each card runs in its own git clone inside Linux Bubblewrap + Landlock + seccomp-bpf (`crates/engine/src/jobs/wall.rs`, `wall_exec.rs`, `crates/sys/src/{landlock,seccomp}.rs`). Every seat gets its own private writable home directory (`crates/engine/src/seat_homes.rs`), and reviewers inspect a clean read-only clone with no builder history.
-- **Cross-family pairing:** Different model families plan, build, challenge plans, and review code, configured in `mork.toml`.
-- **Proof-required findings & deliberation:** Every review finding carries a `file:line`, failure path, and proof. Disputed findings run one bounded deliberation turn before being dropped, and failed rounds route to structured triage (`Fix`, `Decline`, `Foreman decides`).
-- **Raised Hands:** Seats stay quiet while working and interrupt you only when a product decision, visual direction/mock approval, plan approval, or failed-round triage is needed.
-- **Serialized merge queue & early checks:** Candidate diffs are scanned for secrets and modified/deleted test assertions before verification, then approved branches run checks, review rounds, and full test suites side by side before landing serially onto base.
-- **Local web dashboard & CLI search:** React + TypeScript UI served over a keyed localhost bridge (`crates/engine/src/web/`, `web/`), with Board, Card Room, live test-suite progress, per-`(cli, model)` prompt-cache tracking, and instant command discovery via `mork ctl search <query>`.
+For planner and builder seats it then scores each model and effort as `(1 + 2R/usual) * ln(clean) + synergy - 2 * own/usual`: the chance of a clean finish, weighted by the quota price of one more review round (`R`, against the role's usual cost), plus partner synergy, minus the pair's own priced cost. A safety gate keeps untried cheap arms off hard cards until they earn their way up. In `auto` mode each launch states its reason in one line (`mork ctl routing`, the card room), and `shadow` mode scores silently and records the pick it would have made.
+
+### 2. The reviewer is another model family, and it is blind
+
+A builder's own session stays anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat or the room's discussion. Seats are configured per role in `mork.toml`, and in `auto` routing the router prefers a model from a different family than its partner's whenever an eligible one exists (`prefer_other_family` in `choose.rs`).
+
+Every finding carries a file, a line, a failure path and a proof, often a test that still passes after a line of the code is changed. A disputed finding gets one bounded deliberation turn before it is dropped, and a failed round goes to triage: Fix, Decline or Foreman decides. The results and their caveats are under [Evidence](#evidence-from-morks-own-cards).
+
+### 3. Containment is the operating system's job, and actions are held at a door
+
+Seats run with permission prompts off so they never stall, so the boundary cannot live in the model. Each turn runs under Bubblewrap with Landlock and a seccomp-bpf filter (`crates/engine/src/jobs/wall.rs`, `wall_exec.rs`, `crates/sys/src/{landlock,seccomp}.rs`): a read-only host, network only through a host proxy that checks an allowlist before DNS, and the card's clone and scratch folders as the only writable places.
+
+Every seat gets its own writable home (`crates/engine/src/seat_homes.rs`), so a builder cannot plant instructions, hooks or history that a blind reviewer later reads. The engine never runs git inside an agent's clone and writes there only through `openat`-rooted helpers, because a seat can plant a symlink anywhere in its tree. What a seat needs from outside goes through the door (`crates/engine/src/door/`), a per-turn authenticated Unix socket: reads that match a target's allowlist run directly, credentials never enter the wall, and anything else is held until I approve it. See the [Security Model](SECURITY.md) for the limits.
+
+### 4. Decisions are asynchronous, and delegation has levels
+
+Seats stay quiet while they work and raise a hand only when a decision needs a person: a specification choice, plan approval, mock approval or failed-round triage. Each card has a delegation level. At **off** every ask is mine. At **delegated** the engine hands each answer and plan-approval ask to the orchestrator session I run outside Mork, which answers what my own words already cover and leaves for me anything that departs from them. At **self-sustained** it answers all of them, departures included. Visual plan and mock approvals stay mine at every level.
+
+A settled decision goes on the card as a marked note, so a session that compacts or restarts rereads the specification, and a reviewer sees what was decided. [fac-806](docs/walkthrough-fac-806.md) ran this way: no question reached me, and it landed in 96 minutes.
 
 ![Mork Card Room](docs/screenshots/card-room.png)
 ![Mork Usage and Quotas](docs/screenshots/usage.png)
+
+## Evidence from Mork's own cards
+
+Over 41 days (2026-10-19 to 2026-11-29), 494 branches of this repository went through blind review after the builder's own tests were green. **221 of them (44.7%) failed the first round.** Reviewers raised 788 findings, 3.55 per branch that failed in any round, and 773 (98.1%) were fixed before merge. 15 were declined.
+
+These figures come from my local journal, so read them as a report and not a benchmark. [What review caught](docs/review-evidence.md) gives the counting rules, the selection-bias and tightening-standards caveats, a split by builder family, and the bugs behind the numbers. [One card from spec to merge](docs/walkthrough-fac-806.md) follows a router card through five rounds of plan objections, ten review findings and its landing.
 
 ## Architecture
 
