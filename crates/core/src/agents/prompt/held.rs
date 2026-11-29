@@ -1,4 +1,4 @@
-// What a planner's or foreman's session already holds of its prompt (fac-618, fac-620, fac-623): a resumed turn
+// What a builder's or foreman's session already holds of its prompt (fac-618, fac-620, fac-623): a resumed turn
 // sends a fixed section, or the plan, only when its text differs from what the session was last sent.
 
 use std::collections::BTreeMap;
@@ -19,7 +19,7 @@ pub(crate) struct Sections<'a> {
 impl<'a> Sections<'a> {
     /// A turn of `a`: a resumed planner's or foreman's skips what its session holds; a new session sends everything.
     pub(crate) fn of(a: &'a Agent, resumed: bool) -> Self {
-        let on = matches!(a.role, Role::Planner | Role::Foreman);
+        let on = matches!(a.role, Role::Builder | Role::Foreman);
         Self { held: (on && resumed).then_some(&a.held), on, staged: BTreeMap::new() }
     }
 
@@ -28,9 +28,9 @@ impl<'a> Sections<'a> {
         Self::holding(a, None)
     }
 
-    /// A planner's or foreman's turn in a session known to hold `held` (fac-626); none, everything sent.
+    /// A builder's or foreman's turn in a session known to hold `held` (fac-626); none, everything sent.
     pub(crate) fn holding(a: &Agent, held: Option<&'a BTreeMap<String, String>>) -> Self {
-        let on = matches!(a.role, Role::Planner | Role::Foreman);
+        let on = matches!(a.role, Role::Builder | Role::Foreman);
         Self { held: held.filter(|_| on), on, staged: BTreeMap::new() }
     }
 
@@ -100,7 +100,7 @@ pub(crate) fn wrote(a: &mut Agent, job: &Job, name: &str, text: &str) {
 /// Whether a rerun needs the fixed sections again. A retry of an exec prompt can replay its full sections,
 /// while a correction starts with only the refusal.
 pub(super) fn lost(a: &Agent, asked: Option<&Job>, codex_exec: bool, correction: bool) -> bool {
-    matches!(a.role, Role::Planner | Role::Foreman)
+    matches!(a.role, Role::Builder | Role::Foreman)
         && a.session_started
         && (a.held.is_empty() || codex_exec)
         && asked.is_some_and(|job| correction || tracks(job))

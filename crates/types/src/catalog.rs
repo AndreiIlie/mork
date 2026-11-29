@@ -130,12 +130,13 @@ pub const CATALOG: &[CommandSpec] = &[
         &[
             req("card", Str),
             req("role", Str),
-            req("task", Str),
+            opt("task", Str),
             opt("model", Str),
             opt("effort", Str),
             opt("cli", Str),
             opt("topic", Str),
             opt("axes", Str),
+            opt("deliverable", Str),
         ],
     ),
     cmd("ack", Messages, &[req("ask", Str)]),
@@ -150,7 +151,6 @@ pub const CATALOG: &[CommandSpec] = &[
             opt("effort", Str),
             opt("delegated", Bool),
             opt("self-sustained", Bool),
-            opt("no-planner", Bool),
             opt("carries", StrList),
             opt("axes", Str),
             opt("fixes", Str),
@@ -346,6 +346,9 @@ pub fn validate(cmd: &Value, faults: bool) -> Result<&'static CommandSpec, Inval
     let Some((name, body)) = obj.iter().next() else { return Err(invalid("cmd", "no command".into())) };
     let spec = find(name, faults).ok_or_else(|| invalid("cmd", format!("unknown command `{name}`")))?;
     let fields = body.as_object().ok_or_else(|| invalid(name, format!("`{name}` takes an object of fields")))?;
+    if name == "close" && fields.get("fault").and_then(Value::as_str) == Some("planner") {
+        return Err(invalid("fault", "use foreman, builder, review or none".into()));
+    }
     for key in fields.keys() {
         if !spec.fields.iter().any(|f| f.name == key) {
             return Err(invalid(key, format!("`{name}` has no field `{key}`")));

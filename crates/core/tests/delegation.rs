@@ -39,8 +39,8 @@ fn start_brief(s: &mut Sim, card: &str, extra: serde_json::Value) {
 fn offer_plan(s: &mut Sim, card: &str) -> Decision {
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
-    s.turn(&format!("{card}/planner"), recap);
-    s.turn(&format!("{card}/foreman"), reply("working", "No objection"))
+    s.recap(card, recap);
+    s.challenge_clear(card)
 }
 
 fn given_events(d: &Decision) -> Vec<&OrchestratorEvent> {
@@ -75,7 +75,7 @@ fn answer_asks_are_auto_given_without_notice_when_delegated_and_notified_when_of
         let mut r = reply("working", "Question");
         r["hand"]["message"] = json!("Should we keep the existing route?");
         r["hand"]["ask"] = json!(true);
-        let d = s.turn(&format!("{CARD}/planner"), r);
+        let d = s.turn(&format!("{CARD}/foreman"), r);
         let ask = open_ask(&s, AskKind::Answer);
         let givens = given_events(&d);
         let light = mork_core::views::status::card_light(&s.state, &s.card(CARD));
@@ -141,30 +141,26 @@ fn own_project_orchestrator_words_withdraw_a_given_plan_and_leave_ungiven_waitin
     let ask_id = open_ask(&s, AskKind::ApproveBrief).id.clone();
 
     let other = Sender::Orchestrator("ex".into());
-    s.cmd(other, json!({"say": {"place": format!("{CARD}/spec"), "text": "Other project note"}})).unwrap();
+    s.cmd(other, json!({"say": {"place": CARD, "text": "Other project note"}})).unwrap();
     assert!(s.card(CARD).recap, "another project's orchestrator leaves a waiting plan waiting");
     assert!(s.state.asks[&ask_id].open);
 
     let own = Sender::Orchestrator("web".into());
-    s.cmd(own, json!({"say": {"place": format!("{CARD}/spec"), "text": "Split step 2 before approving"}})).unwrap();
+    s.cmd(own, json!({"say": {"place": CARD, "text": "Split step 2 before approving"}})).unwrap();
     assert!(!s.card(CARD).recap, "own-project orchestrator holding the given plan ask withdraws it");
     assert!(s.card(CARD).draft.is_none());
     assert!(!s.state.asks[&ask_id].open);
-    let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
+    let last = s.messages(CARD).pop().unwrap();
     assert_eq!(last.delegated.as_ref(), Some(&ask_id));
 
     let mut off = Sim::new();
     start_brief(&mut off, CARD, json!({}));
     offer_plan(&mut off, CARD);
     let ungiven_id = open_ask(&off, AskKind::ApproveBrief).id.clone();
-    off.cmd(
-        Sender::Orchestrator("web".into()),
-        json!({"say": {"place": format!("{CARD}/spec"), "text": "Note while ungiven"}}),
-    )
-    .unwrap();
+    off.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Note while ungiven"}})).unwrap();
     assert!(off.card(CARD).recap, "ungiven plan ask stays waiting through orchestrator words");
     assert!(off.state.asks[&ungiven_id].open);
-    let msg = off.messages(&format!("{CARD}/spec")).pop().unwrap();
+    let msg = off.messages(CARD).pop().unwrap();
     assert!(msg.delegated.is_none());
 }
 
@@ -235,7 +231,7 @@ fn blocked_and_engine_asks_are_not_auto_given() {
     let mut blocked = reply("blocked", "Need credentials");
     blocked["hand"]["message"] = json!("Please add the staging key");
     blocked["hand"]["ask"] = json!(true);
-    let d = s.turn(&format!("{CARD}/planner"), blocked);
+    let d = s.turn(&format!("{CARD}/foreman"), blocked);
     let ask = open_ask(&s, AskKind::Blocked);
     assert!(!ask.given, "blocked asks must never be auto-given");
     assert!(notifies(&d, ask.id.as_str()));
@@ -243,7 +239,7 @@ fn blocked_and_engine_asks_are_not_auto_given() {
 
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({"delegated": true}));
-    let id = s.turn_started(&format!("{CARD}/planner"));
+    let id = s.turn_started(&format!("{CARD}/foreman"));
     let d = s.apply(Event::JobEnded { id, end: JobEnd::Failed { words: "boom".into() } });
     let err = open_ask(&s, AskKind::Error);
     assert!(!err.given, "engine asks must never be auto-given");
@@ -462,13 +458,13 @@ fn orchestrator_plan_correction_marks_approve_brief_over_other_given_asks() {
     let mut question = reply("working", "Question");
     question["hand"]["message"] = json!("Keep the existing route?");
     question["hand"]["ask"] = json!(true);
-    s.turn(&format!("{CARD}/planner"), question);
+    s.turn(&format!("{CARD}/foreman"), question);
     let answer_id = open_ask(&s, AskKind::Answer).id.clone();
     assert!(s.state.asks[&answer_id].given);
 
     s.cmd(
         Sender::Agent(format!("{CARD}/foreman").into()),
-        json!({"say": {"place": format!("{CARD}/spec"), "kind": "request", "text": "Wake without closing"}}),
+        json!({"say": {"place": CARD, "kind": "request", "text": "Wake without closing"}}),
     )
     .unwrap();
     offer_plan(&mut s, CARD);
@@ -477,27 +473,23 @@ fn orchestrator_plan_correction_marks_approve_brief_over_other_given_asks() {
 
     s.cmd(
         Sender::Agent(format!("{CARD}/foreman").into()),
-        json!({"say": {"place": format!("{CARD}/spec"), "kind": "request", "text": "Wake without withdrawing"}}),
+        json!({"say": {"place": CARD, "kind": "request", "text": "Wake without withdrawing"}}),
     )
     .unwrap();
     let mut blocked = reply("blocked", "Need access");
     blocked["hand"]["message"] = json!("Grant access");
     blocked["hand"]["ask"] = json!(true);
-    s.turn(&format!("{CARD}/planner"), blocked);
+    s.turn(&format!("{CARD}/foreman"), blocked);
     let blocked_id = open_ask(&s, AskKind::Blocked).id.clone();
     s.operator(json!({"give": {"ask": blocked_id.as_str()}})).unwrap();
     assert!(s.card(CARD).recap);
 
-    s.cmd(
-        Sender::Orchestrator("web".into()),
-        json!({"say": {"place": format!("{CARD}/spec"), "text": "Adjust step 1"}}),
-    )
-    .unwrap();
+    s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Adjust step 1"}})).unwrap();
     assert!(!s.card(CARD).recap);
     assert!(!s.state.asks[&plan_id].open);
     assert!(!s.state.asks[&answer_id].open);
     assert!(!s.state.asks[&blocked_id].open);
-    let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
+    let last = s.messages(CARD).pop().unwrap();
     assert_eq!(last.delegated.as_ref(), Some(&plan_id));
 }
 
@@ -511,40 +503,30 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
     question["hand"]["options"] = json!(["Keep it", "Remove it"]);
     question["hand"]["pick"] = json!(1);
     question["hand"]["reason"] = json!("Simpler.");
-    s.turn(&format!("{CARD}/planner"), question);
+    s.turn(&format!("{CARD}/foreman"), question);
     let answer_id = open_ask(&s, AskKind::Answer).id.clone();
     assert!(s.state.asks[&answer_id].given);
 
     for foreign in ["ex", "mork"] {
         let sender = Sender::Orchestrator(foreign.into());
-        let err = s
-            .cmd(sender.clone(), json!({"say": {"place": format!("{CARD}/spec"), "text": "Pick 1", "choice": 1}}))
-            .unwrap_err();
+        let err = s.cmd(sender.clone(), json!({"say": {"place": CARD, "text": "Pick 1", "choice": 1}})).unwrap_err();
         assert_eq!(err.code, ErrorCode::Refused, "{foreign}: --choice must be refused on another project's card");
 
-        s.cmd(sender, json!({"say": {"place": format!("{CARD}/spec"), "text": "Foreign note"}})).unwrap();
+        s.cmd(sender, json!({"say": {"place": CARD, "text": "Foreign note"}})).unwrap();
         assert!(s.state.asks[&answer_id].open, "{foreign}: must not close another project's auto-given answer ask");
-        let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
+        let last = s.messages(CARD).pop().unwrap();
         assert!(last.delegated.is_none(), "{foreign}: must not mark message delegated");
     }
 
     // Also holds during live delivery (when the target seat has a running job).
-    let _job = s.turn_started(&format!("{CARD}/planner"));
-    s.cmd(
-        Sender::Orchestrator("ex".into()),
-        json!({"say": {"place": format!("{CARD}/spec"), "text": "Foreign live note"}}),
-    )
-    .unwrap();
+    let _job = s.turn_started(&format!("{CARD}/foreman"));
+    s.cmd(Sender::Orchestrator("ex".into()), json!({"say": {"place": CARD, "text": "Foreign live note"}})).unwrap();
     assert!(s.state.asks[&answer_id].open, "live delivery from another project's orchestrator must not close ask");
-    let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
+    let last = s.messages(CARD).pop().unwrap();
     assert!(last.delegated.is_none());
 
-    s.cmd(
-        Sender::Orchestrator("web".into()),
-        json!({"say": {"place": format!("{CARD}/spec"), "text": "Keep it", "choice": 1}}),
-    )
-    .unwrap();
+    s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Keep it", "choice": 1}})).unwrap();
     assert!(!s.state.asks[&answer_id].open, "own project's orchestrator closes the given answer ask");
-    let last = s.messages(&format!("{CARD}/spec")).pop().unwrap();
+    let last = s.messages(CARD).pop().unwrap();
     assert_eq!(last.delegated.as_ref(), Some(&answer_id));
 }

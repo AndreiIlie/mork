@@ -31,7 +31,6 @@ pub(super) fn boards_read(
 pub(super) fn started(state: &State, ctx: Ctx<'_>) -> Decision {
     let mut d = crate::queue::leases::started(state, ctx);
     let mut p = Poster::for_ctx(state, ctx);
-    crate::lifecycle::brief::recover_flow(&mut p, ctx.config);
     crate::queue::recovery::recover(&mut p);
     crate::lifecycle::branches::recover(&mut p, ctx);
     crate::reviews::verdict::recover(&mut p);
@@ -41,6 +40,7 @@ pub(super) fn started(state: &State, ctx: Ctx<'_>) -> Decision {
 
 pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
     let mut p = Poster::for_ctx(state, ctx);
+    crate::agents::checkout::reports(&mut p);
     crate::queue::holds::advance(&mut p, ctx);
     retry_fetches(&mut p, ctx);
     crate::queue::leases::expire(&mut p, ctx);

@@ -16,19 +16,9 @@ use crate::state::State;
 /// A seat's session ends: owed its closing turn if its session earned one and is warm, it goes (`remove`) or
 /// stays once that settles; else it goes or stays now.
 pub fn retire(p: &mut Poster<'_>, key: &AgentKey, remove: bool, config: &Config) {
-    retire_at(p, key, remove, false, config);
-}
-
-/// Retires a seat for a closing turn that runs while its card stays live, as at brief approval (fac-670).
-pub fn retire_live(p: &mut Poster<'_>, key: &AgentKey, config: &Config) {
-    retire_at(p, key, false, true, config);
-}
-
-fn retire_at(p: &mut Poster<'_>, key: &AgentKey, remove: bool, live: bool, config: &Config) {
     let Some(mut a) = p.agent(key) else { return };
     if let Some(r) = a.retiring.as_mut() {
         r.remove |= remove;
-        r.live |= live;
         // Its card ended again: the closing turn under way is answered, not discarded.
         r.resumed = false;
         return p.put_agent(a);
@@ -40,7 +30,7 @@ fn retire_at(p: &mut Poster<'_>, key: &AgentKey, remove: bool, live: bool, confi
         }
         return;
     }
-    a.retiring = Some(Retiring { remove, asked: false, resumed: false, live });
+    a.retiring = Some(Retiring { remove, asked: false, resumed: false });
     a.owed = Some(Owed::Lesson);
     a.paused = false;
     a.wake_after = false;
@@ -87,7 +77,7 @@ pub(super) fn may_run(state: &State, a: &Agent) -> bool {
     match &a.retiring {
         None => !crate::messages::places::ended(state, &a.place),
         // A seat kept by its card is asked once the card has ended, unless exempt (fac-670).
-        Some(r) if !r.remove && !r.live && live(state, &a.place) => false,
+        Some(r) if !r.remove && live(state, &a.place) => false,
         Some(_) => !clone_going(state, a.key.as_str().split('/').next().unwrap_or_default()),
     }
 }
@@ -126,7 +116,7 @@ pub fn ending_turn(a: &Agent) -> bool {
 }
 
 fn resumable(r: &Retiring) -> bool {
-    !r.remove && !r.live
+    !r.remove
 }
 
 /// Whether a seat stays for a next round: not retiring, or in a closing turn `resume` keeps.

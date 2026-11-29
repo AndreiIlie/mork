@@ -2,6 +2,7 @@
 //! model and prompts, a foreman's children, its closing turn, and its DM, stop and resume (4.13.7).
 
 pub mod cache;
+pub mod checkout;
 pub mod children;
 pub mod closing;
 pub mod costs;
@@ -40,7 +41,7 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     } else if matches!(cmd, Command::Stance { .. }) {
         stance::command(state, from, cmd, ctx)
     } else if let Command::Pick { agent, .. } = cmd {
-        match planner_of(state, from, agent) {
+        match builder_of(state, from, agent) {
             Some(e) => Decision::refused(e),
             None => models::pick(state, from, cmd, ctx),
         }
@@ -49,8 +50,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     }
 }
 
-// A planner's model is the router's, the operator's or an orchestrator's choice: every seat is refused (fac-633).
-fn planner_of(state: &State, from: &Sender, agent: &str) -> Option<String> {
+// A builder's model is the router's, the operator's or an orchestrator's choice: every seat is refused (fac-633).
+fn builder_of(state: &State, from: &Sender, agent: &str) -> Option<String> {
     let Sender::Agent(_) = from else { return None };
     let name = agent.trim();
     let key = if name.contains('/') {
@@ -59,7 +60,7 @@ fn planner_of(state: &State, from: &Sender, agent: &str) -> Option<String> {
         mork_types::AgentKey::new(format!("{}/{name}", crate::messages::places::MAIN))
     };
     let target = state.agents.get(&key)?;
-    (target.role == Role::Planner).then(|| {
-        format!("{} is a card's planner, whose model the router, the operator or an orchestrator picks", target.key)
+    (target.role == Role::Builder).then(|| {
+        format!("{} is a card's builder, whose model the router, the operator or an orchestrator picks", target.key)
     })
 }

@@ -33,23 +33,16 @@ fn resumed_requests(s: &Sim, place: &str, to: &str) -> usize {
 }
 
 #[test]
-fn resume_wakes_foreman_blocked_during_plan_challenge() {
+fn resume_wakes_foreman_at_brief_and_build() {
     let mut s = Sim::new();
     start_brief(&mut s);
-    let planner = format!("{CARD}/planner");
     let foreman = format!("{CARD}/foreman");
 
-    let mut recap = reply("brief-ready", "The plan");
-    recap["hand"]["message"] = json!("- module: src\n---\nThe plan.");
-    s.turn(&planner, recap);
-    assert!(s.owed(&foreman), "foreman should be asked to challenge the plan");
-
-    let mut blk = reply("blocked", "Need access");
-    blk["hand"]["message"] = json!("Need credentials");
+    let mut blk = reply("blocked", "Need spec");
+    blk["hand"]["message"] = json!("Clarify requirement");
     blk["hand"]["ask"] = json!(true);
     s.turn(&foreman, blk);
     assert_eq!(open_blocked(&s, CARD), 1);
-    assert!(s.card(CARD).challenge.is_some());
     assert!(!s.owed(&foreman));
 
     s.operator(json!({"resume": {"card": CARD}})).unwrap();
@@ -57,38 +50,10 @@ fn resume_wakes_foreman_blocked_during_plan_challenge() {
     assert!(s.owed(&foreman), "resumed blocked foreman must be owed a turn");
     assert_eq!(resumed_requests(&s, CARD, "foreman"), 1);
 
-    s.turn(&foreman, reply("working", "No objection"));
-    assert!(s.card(CARD).challenge.is_none());
-    assert!(
-        s.state.asks.values().any(|a| a.open && a.kind == AskKind::ApproveBrief && a.card.as_deref() == Some(CARD)),
-        "plan should be offered once resumed foreman finishes the challenge"
-    );
-}
-
-#[test]
-fn resume_wakes_planner_at_brief_and_foreman_at_build() {
-    let mut s = Sim::new();
-    start_brief(&mut s);
-    let planner = format!("{CARD}/planner");
-    let foreman = format!("{CARD}/foreman");
-    let spec = format!("{CARD}/spec");
-
-    let mut blk = reply("blocked", "Need spec");
-    blk["hand"]["message"] = json!("Clarify requirement");
-    blk["hand"]["ask"] = json!(true);
-    s.turn(&planner, blk);
-    assert_eq!(open_blocked(&s, CARD), 1);
-    assert!(!s.owed(&planner));
-
-    s.operator(json!({"resume": {"card": CARD}})).unwrap();
-    assert_eq!(open_blocked(&s, CARD), 0);
-    assert!(s.owed(&planner), "resumed blocked planner must be owed a turn");
-    assert_eq!(resumed_requests(&s, &spec, "planner"), 1);
-
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- module: src\n---\nThe plan.");
-    s.turn(&planner, recap);
-    s.turn(&foreman, reply("working", "No objection"));
+    s.recap(CARD, recap);
+    s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
     assert_eq!(s.stage(CARD), Stage::Build);
@@ -103,58 +68,56 @@ fn resume_wakes_planner_at_brief_and_foreman_at_build() {
     s.operator(json!({"resume": {"card": CARD}})).unwrap();
     assert_eq!(open_blocked(&s, CARD), 0);
     assert!(s.owed(&foreman), "resumed blocked foreman at build must be owed a turn");
-    assert_eq!(resumed_requests(&s, CARD, "foreman"), 1);
+    assert_eq!(resumed_requests(&s, CARD, "foreman"), 2);
 }
 
 #[test]
 fn resume_does_not_double_wake_blocked_seat_already_owed_a_turn() {
     let mut s = Sim::new();
     start_brief(&mut s);
-    let planner = format!("{CARD}/planner");
-    let spec = format!("{CARD}/spec");
+    let foreman = format!("{CARD}/foreman");
 
     let mut blk = reply("blocked", "Blocked");
     blk["hand"]["message"] = json!("Need help");
     blk["hand"]["ask"] = json!(true);
-    s.turn(&planner, blk);
+    s.turn(&foreman, blk);
     assert_eq!(open_blocked(&s, CARD), 1);
 
     // An errored seat with a saved prompt is owed a fresh turn by `seats::resumed` (fac-509).
-    let a = s.state.agents.get_mut(planner.as_str()).unwrap();
+    let a = s.state.agents.get_mut(foreman.as_str()).unwrap();
     a.status = AgentStatus::Error { words: "boom".into() };
     a.last_prompt = Some("previous prompt".into());
 
     s.operator(json!({"resume": {"card": CARD}})).unwrap();
     assert_eq!(open_blocked(&s, CARD), 0);
-    let a = &s.state.agents[planner.as_str()];
+    let a = &s.state.agents[foreman.as_str()];
     assert!(matches!(a.owed, Some(Owed::Wake)), "error seat should get a fresh turn");
     assert!(!a.wake_after, "already-owed seat must not get an extra wake_after");
-    assert_eq!(resumed_requests(&s, &spec, "planner"), 0, "no extra Resumed message when retry is already owed");
+    assert_eq!(resumed_requests(&s, CARD, "foreman"), 0, "no extra Resumed message when retry is already owed");
 }
 
 #[test]
 fn resume_wakes_blocked_seat_with_stale_wake_after() {
     let mut s = Sim::new();
     start_brief(&mut s);
-    let planner = format!("{CARD}/planner");
-    let spec = format!("{CARD}/spec");
+    let foreman = format!("{CARD}/foreman");
 
     let mut blk = reply("blocked", "Blocked");
     blk["hand"]["message"] = json!("Need help");
     blk["hand"]["ask"] = json!(true);
-    s.turn(&planner, blk);
+    s.turn(&foreman, blk);
     assert_eq!(open_blocked(&s, CARD), 1);
 
     // `stop --agent` clears `owed` without clearing `wake_after`, which cannot launch a turn on its own.
-    let a = s.state.agents.get_mut(planner.as_str()).unwrap();
+    let a = s.state.agents.get_mut(foreman.as_str()).unwrap();
     a.wake_after = true;
 
     s.operator(json!({"resume": {"card": CARD}})).unwrap();
     assert_eq!(open_blocked(&s, CARD), 0);
-    assert!(s.owed(&planner), "stale wake_after must not suppress waking a resumed blocked seat");
-    assert!(!s.state.agents[planner.as_str()].wake_after, "stale wake_after must be cleared when waking");
-    assert_eq!(resumed_requests(&s, &spec, "planner"), 1);
+    assert!(s.owed(&foreman), "stale wake_after must not suppress waking a resumed blocked seat");
+    assert!(!s.state.agents[foreman.as_str()].wake_after, "stale wake_after must be cleared when waking");
+    assert_eq!(resumed_requests(&s, CARD, "foreman"), 1);
 
-    s.turn(&planner, reply("working", "Continuing"));
-    assert!(!s.owed(&planner), "settling the resumed turn must not queue a second turn");
+    s.turn(&foreman, reply("working", "Continuing"));
+    assert!(!s.owed(&foreman), "settling the resumed turn must not queue a second turn");
 }

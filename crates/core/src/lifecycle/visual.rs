@@ -22,7 +22,7 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> De
     let mut p = Poster::for_ctx(state, ctx);
     p.journal("visual", Some(id.as_str()), json!({"visual": on}));
     if c.visual != on {
-        let (level, rule) = toggle_rule(c, on);
+        let (level, rule) = toggle_rule(on);
         let text = format!("The operator turned {id}'s visual mode {level}.\n{rule}");
         crate::messages::requests::tell_agent(&mut p, &id, super::facts::holder(c), "Visual mode changed", &text);
     }
@@ -47,7 +47,7 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> De
     d
 }
 
-fn toggle_rule(c: &Card, on: bool) -> (&'static str, String) {
+fn toggle_rule(on: bool) -> (&'static str, String) {
     if !on {
         return (
             "off",
@@ -56,14 +56,12 @@ fn toggle_rule(c: &Card, on: bool) -> (&'static str, String) {
                 .to_owned(),
         );
     }
-    let (seat, next) = if c.no_planner { ("your", "you draft") } else { ("the foreman's", "the planner drafts") };
     (
         "on",
-        format!(
-            "Before the plan's approve, {seat} baseline seat reproduces today's pages in the mock's folder, with any waiting \
-             recap withdrawn. Then {next} the specified design, settling any open design tradeoffs or departures first. The operator approves the \
+        "Before the plan's approve, your baseline seat reproduces today's pages in the mock's folder, with any waiting \
+             recap withdrawn. Then draft the specified design, settling any open design tradeoffs or departures first. The operator approves the \
              plan and mock together. Nothing moves on a plan already approved."
-        ),
+            .to_owned(),
     )
 }
 

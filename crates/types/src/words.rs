@@ -106,7 +106,10 @@ fn carried(spec: &CommandSpec, positional: &mut Vec<String>, body: &mut Map<Stri
 
 fn positional_option(command: &str, field: &Field) -> bool {
     match (command, field.name) {
-        ("notes.add", "title") | ("start", "axes" | "fixes") | ("spawn", "axes") | ("close", "fault") => false,
+        ("notes.add", "title")
+        | ("start", "axes" | "fixes")
+        | ("spawn", "axes" | "deliverable" | "model" | "effort" | "cli" | "topic")
+        | ("close", "fault") => false,
         ("notes.add", "file") => true,
         _ => matches!(field.ty, FieldType::Str | FieldType::U64),
     }

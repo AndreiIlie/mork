@@ -12,7 +12,7 @@ use mork_types::state::{Retiring, Sender};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
-const PLANNER: &str = "web-1/planner";
+const BUILDER: &str = "web-1/builder-1";
 
 fn seat(key: &str) -> Sender {
     Sender::Agent(key.into())
@@ -27,8 +27,7 @@ fn delete(name: &str) -> Value {
 }
 
 fn closing(s: &mut Sim, key: &str) {
-    s.state.agents.get_mut(key).unwrap().retiring =
-        Some(Retiring { asked: true, live: true, remove: false, resumed: false });
+    s.state.agents.get_mut(key).unwrap().retiring = Some(Retiring { asked: true, remove: true, resumed: false });
 }
 
 fn close(s: &mut Sim, id: &str) {
@@ -63,10 +62,10 @@ fn bm25_uses_whole_words_field_weights_and_rarity_within_scope() {
         s.operator(write("web", name, desc, body)).unwrap();
     }
     s.operator(write("ex", "hidden", "door", "rare")).unwrap();
-    assert_eq!(names(&mut s, seat(PLANNER), "DOOR-door"), ["door", "desc", "body"]);
+    assert_eq!(names(&mut s, seat(BUILDER), "DOOR-door"), ["door", "desc", "body"]);
     s.operator(write("web", "rarely", "plain", "scarce")).unwrap();
     s.operator(write("web", "often", "plain", "common")).unwrap();
-    assert_eq!(names(&mut s, seat(PLANNER), "scarce common")[0], "rarely");
+    assert_eq!(names(&mut s, seat(BUILDER), "scarce common")[0], "rarely");
     assert!(names(&mut s, Sender::Operator, "door").contains(&"hidden".to_owned()));
     s.config.projects.insert("ex-a".into(), s.config.projects["ex"].clone());
     for (memory, name) in [("ex-a", "alpha"), ("ex", "omega"), ("ex", "beta")] {
@@ -80,20 +79,20 @@ fn closing_permissions_and_journaled_changes_after_card_end() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     let initial = write("web", "lesson", "First", "One");
-    assert!(s.cmd(seat(PLANNER), initial.clone()).is_err());
-    closing(&mut s, PLANNER);
+    assert!(s.cmd(seat(BUILDER), initial.clone()).is_err());
+    closing(&mut s, BUILDER);
     for memory in ["general", "ex"] {
         for cmd in [write(memory, "lesson", "First", "One"), json!({"memory.delete":{"memory":memory,"name":"lesson"}})]
         {
-            let refusal = s.cmd(seat(PLANNER), cmd).unwrap_err();
+            let refusal = s.cmd(seat(BUILDER), cmd).unwrap_err();
             assert!(refusal.message.contains("only the `web` project memory"), "{}", refusal.message);
         }
     }
-    s.state.agents.get_mut(PLANNER).unwrap().retiring.as_mut().unwrap().resumed = true;
-    assert!(s.cmd(seat(PLANNER), initial.clone()).is_err());
-    closing(&mut s, PLANNER);
+    s.state.agents.get_mut(BUILDER).unwrap().retiring.as_mut().unwrap().resumed = true;
+    assert!(s.cmd(seat(BUILDER), initial.clone()).is_err());
+    closing(&mut s, BUILDER);
     close(&mut s, CARD);
-    let answer = s.cmd(seat(PLANNER), initial).unwrap();
+    let answer = s.cmd(seat(BUILDER), initial).unwrap();
     assert_eq!(answer["memory.write"], json!({"memory":"web","name":"lesson","rewrote":false}));
     let rewrite = write("web", "lesson", "Second", "Two");
     s.cmd(Sender::Orchestrator("web".into()), rewrite).unwrap();
@@ -101,7 +100,7 @@ fn closing_permissions_and_journaled_changes_after_card_end() {
     let first = json!({"description":"First","text":"One"});
     let second = json!({"description":"Second","text":"Two"});
     let create = &rows(&s, "memory.write", Some(CARD))[0];
-    assert_eq!(create, &json!({"memory":"web","name":"lesson","by":PLANNER,"before":null,"after":first}));
+    assert_eq!(create, &json!({"memory":"web","name":"lesson","by":BUILDER,"before":null,"after":first}));
     let change = &rows(&s, "memory.write", None)[0];
     assert_eq!((&change["before"], &change["after"], &change["by"]), (&first, &second, &json!("orchestrator:web")));
     let remove = &rows(&s, "memory.delete", None)[0];
@@ -121,7 +120,7 @@ fn assert_held_history(s: &Sim) {
         }
     }
     assert_eq!(search.answer()["history.search"]["hits"], json!([]));
-    assert_eq!(rows(s, "memory.staged", Some(CARD)), [json!({"by":PLANNER,"op":"write"})]);
+    assert_eq!(rows(s, "memory.staged", Some(CARD)), [json!({"by":BUILDER,"op":"write"})]);
 }
 
 #[test]
@@ -131,9 +130,9 @@ fn committed_index_and_blind_reviewer_reads_exclude_held_lessons_until_landing()
     for (memory, name) in [("general", "shared"), ("web", "zulu"), ("web", "alpha"), ("ex", "elsewhere")] {
         s.operator(write(memory, name, "Visible description", "Body")).unwrap();
     }
-    closing(&mut s, PLANNER);
+    closing(&mut s, BUILDER);
     let edit = write("web", "withheld", "Withheld detail", "Withheld body");
-    assert_eq!(s.cmd(seat(PLANNER), edit).unwrap()["memory.write"]["staged"], true);
+    assert_eq!(s.cmd(seat(BUILDER), edit).unwrap()["memory.write"]["staged"], true);
     s.built(CARD, "head", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
@@ -198,12 +197,12 @@ fn linked_reviewer_stages_on_subject_even_after_review_card_closes() {
 fn held_create_rewrite_delete_share_validation_diffs_and_counts() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    closing(&mut s, PLANNER);
+    closing(&mut s, BUILDER);
     let name = "pending";
-    s.cmd(seat(PLANNER), write("web", name, "First", "One")).unwrap();
-    assert_eq!(s.cmd(seat(PLANNER), write("web", name, "Next", "Two")).unwrap()["memory.write"]["rewrote"], true);
-    assert_eq!(s.cmd(seat(PLANNER), delete(name)).unwrap()["memory.delete"]["staged"], true);
-    assert!(s.cmd(seat(PLANNER), delete(name)).is_err());
+    s.cmd(seat(BUILDER), write("web", name, "First", "One")).unwrap();
+    assert_eq!(s.cmd(seat(BUILDER), write("web", name, "Next", "Two")).unwrap()["memory.write"]["rewrote"], true);
+    assert_eq!(s.cmd(seat(BUILDER), delete(name)).unwrap()["memory.delete"]["staged"], true);
+    assert!(s.cmd(seat(BUILDER), delete(name)).is_err());
     close(&mut s, CARD);
     assert!(!s.state.memory_files.contains_key("web/pending"));
     let writes = rows(&s, "memory.write", Some(CARD));
@@ -222,12 +221,12 @@ fn held_create_rewrite_delete_share_validation_diffs_and_counts() {
 fn conflicts_survive_deletion_and_ignore_stale_edits_in_validation() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    closing(&mut s, PLANNER);
+    closing(&mut s, BUILDER);
     s.operator(write("web", "old", "First", "One")).unwrap();
-    s.cmd(seat(PLANNER), delete("old")).unwrap();
+    s.cmd(seat(BUILDER), delete("old")).unwrap();
     s.operator(write("web", "old", "New", "Two")).unwrap();
-    s.cmd(seat(PLANNER), delete("old")).unwrap();
-    s.cmd(seat(PLANNER), write("web", "absent", "Held", "Later")).unwrap();
+    s.cmd(seat(BUILDER), delete("old")).unwrap();
+    s.cmd(seat(BUILDER), write("web", "absent", "Held", "Later")).unwrap();
     s.operator(write("web", "absent", "External", "Interim")).unwrap();
     s.operator(delete("absent")).unwrap();
     close(&mut s, CARD);
@@ -244,7 +243,7 @@ fn first_cards_commit_marks_the_other_cards_pending_edit() {
     let mut s = Sim::new();
     for card in [CARD, "web-2"] {
         s.through_brief(card, "web");
-        let key = format!("{card}/planner");
+        let key = format!("{card}/builder-1");
         closing(&mut s, &key);
         s.cmd(seat(&key), write("web", "shared", "From card", card)).unwrap();
     }

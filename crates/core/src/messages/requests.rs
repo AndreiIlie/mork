@@ -33,14 +33,6 @@ pub(crate) fn ask_fix_or_join(p: &mut Poster<'_>, card: &CardId, headline: &str,
     }
 }
 
-/// The engine's request to a full card's foreman in its challenge place, which no window shows (fac-633), waking it.
-pub(crate) fn ask_challenge(p: &mut Poster<'_>, card: &CardId, headline: &str, text: &str) -> u64 {
-    let place = super::places::challenge_place(card);
-    let seq = p.post(&place, Sender::Engine, Some(Role::Foreman.as_str()), MessageKind::Request, headline, text);
-    p.wake(&agent_of(card, Role::Foreman), &Sender::Engine);
-    seq
-}
-
 /// `ask_agent` for the "Build it" request (fac-328): its wake is dropped once the card leaves build or the agent's
 /// `built` is accepted.
 pub(crate) fn ask_build(p: &mut Poster<'_>, card: &CardId, text: &str) -> u64 {

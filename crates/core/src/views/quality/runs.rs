@@ -40,6 +40,10 @@ pub(crate) fn runs(history: &History) -> Vec<Run<'_>> {
         .collect()
 }
 
+pub(crate) fn builder_spawn(e: &Event) -> bool {
+    e.kind == "child.spawned" && e.text("role") == Some("builder") && e.text("deliverable").is_some()
+}
+
 pub(crate) fn builder<'a>(rows: &'a [Event], asked: Option<&Event>) -> Option<&'a Event> {
     let asked = asked?;
     submitted(rows, asked.text("submitted"), asked.seq)
@@ -80,6 +84,25 @@ pub(crate) fn verified<'a>(run: &Run<'a>, reviews: &[&Event]) -> Option<(&'a Eve
     Some((event, rounds_before(reviews, event.seq) == 1))
 }
 
+fn builder_groups(project: &str, rows: &[Event], observed: Option<&Event>) -> BTreeSet<QualityGroup> {
+    let before = observed.map_or(i64::MAX, |e| e.seq);
+    let mut builders = BTreeSet::new();
+    let mut groups = BTreeSet::new();
+    for e in rows.iter().take_while(|e| e.seq < before) {
+        let Some(agent) = e.text("agent") else { continue };
+        if builder_spawn(e) {
+            builders.insert(agent);
+        } else if e.kind == "cost"
+            && e.data["checkout_writer"] == true
+            && e.data["ran"] == true
+            && builders.remove(agent)
+        {
+            groups.insert(group(project, "builder", Some(e)));
+        }
+    }
+    groups
+}
+
 #[derive(Default)]
 struct Totals {
     builders: BTreeMap<QualityGroup, (FirstPass, Vec<usize>)>,
@@ -94,19 +117,22 @@ impl Totals {
             return;
         }
         let first = reviews.iter().copied().find(|e| e.kind == "review.asked");
-        let key = group(&card.project, "foreman", builder(run.rows, first));
-        if let Some((_, first_pass)) = verified {
-            let (row, _) = self.builders.entry(key.clone()).or_default();
-            row.verified += 1;
-            row.first_pass += usize::from(first_pass);
+        let mut groups = builder_groups(&card.project, run.rows, verified.map(|(e, _)| e).or(landed));
+        if groups.is_empty() {
+            groups.insert(group(&card.project, "builder", builder(run.rows, first)));
         }
-        if let Some(e) = landed {
-            let n = rounds_before(reviews, e.seq);
-            if n > 0 {
-                let (row, samples) = self.builders.entry(key).or_default();
+        for key in groups {
+            let (row, samples) = self.builders.entry(key).or_default();
+            if let Some((_, first_pass)) = verified {
+                row.verified += 1;
+                row.first_pass += usize::from(first_pass);
+            }
+            if let Some(n) = landed.map(|e| rounds_before(reviews, e.seq)).filter(|n| *n > 0) {
                 row.landed += 1;
                 samples.push(n);
             }
+        }
+        if landed.is_some() {
             self.spend(card, run, reviews);
         }
     }

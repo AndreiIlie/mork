@@ -34,8 +34,8 @@ fn agy_opus_picks_at_high_refuses_xhigh_and_unnamed_cli_stays_claude() {
     let mut s = Sim::new();
     s.board(CARD, "web");
     s.operator(json!({"start": {"card": CARD, "model": "opus", "effort": "high"}})).unwrap();
-    let planner = &s.state.agents["web-1/planner"];
-    let pending = planner.pending.as_ref().expect("start selection pending");
+    let foreman = &s.state.agents[FOREMAN];
+    let pending = foreman.pending.as_ref().expect("start selection pending");
     assert_eq!(pending.cli, Cli::Claude);
     assert_eq!(pending.model, OPUS);
 
@@ -56,11 +56,11 @@ fn agy_opus_picks_at_high_refuses_xhigh_and_unnamed_cli_stays_claude() {
 fn agy_opus_config_default_effort_and_child_pick_options_exclude_xhigh() {
     let mut s = Sim::new();
     s.config.seats.insert(
-        "planner".into(),
+        "foreman".into(),
         SeatOverride { cli: Some(Cli::Agy), model: Some(OPUS.into()), ..SeatOverride::default() },
     );
     s.config.seats.insert(
-        "foreman".into(),
+        "builder".into(),
         SeatOverride {
             cli: Some(Cli::Agy),
             model: Some(OPUS.into()),
@@ -76,15 +76,13 @@ fn agy_opus_config_default_effort_and_child_pick_options_exclude_xhigh() {
         efforts: vec![Effort::High, Effort::Xhigh],
     });
     s.config.picks = Some(picks);
-    assert_eq!(s.config.seat("planner").unwrap().effort, Effort::High);
-    assert_eq!(s.config.seat("foreman").unwrap().effort, Effort::Xhigh);
+    assert_eq!(s.config.seat("foreman").unwrap().effort, Effort::High);
+    assert_eq!(s.config.seat("builder").unwrap().effort, Effort::Xhigh);
 
     s.board(CARD, "web");
     s.operator(json!({"start": {"card": CARD}})).unwrap();
-    let planner = &s.state.agents["web-1/planner"];
     let foreman = &s.state.agents[FOREMAN];
-    assert_eq!(mork_core::agents::models::launching(&s.state, &s.config, planner).unwrap().effort, Effort::High);
-    assert!(mork_core::agents::models::launching(&s.state, &s.config, foreman).is_none());
+    assert_eq!(mork_core::agents::models::launching(&s.state, &s.config, foreman).unwrap().effort, Effort::High);
 
     s.operator(json!({"say": {"place": CARD, "text": "Check."}})).unwrap();
     let plan = mork_core::agents::turns::plan(&s.state, &AgentKey::new(FOREMAN), s.ctx(), false).unwrap();

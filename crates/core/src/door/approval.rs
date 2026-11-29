@@ -16,11 +16,8 @@ use crate::post::Poster;
 use crate::state::State;
 
 /// The place for an approval or held ask, keeping the requester in its own place for the result.
-pub(crate) fn ask_place<'a>(state: &State, call: &'a DoorCall) -> &'a str {
-    call.card
-        .as_ref()
-        .filter(|id| state.cards.get(*id).is_some_and(crate::messages::places::two_rooms))
-        .map_or(call.place.as_str(), |id| id.as_str())
+pub(crate) fn ask_place<'a>(_state: &State, call: &'a DoorCall) -> &'a str {
+    call.place.as_str()
 }
 
 pub(super) fn raise(p: &mut Poster<'_>, a: &Action, call: &DoorCall, validator: &Verdict, reason: &str) -> AskId {

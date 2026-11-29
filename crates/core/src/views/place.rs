@@ -172,7 +172,7 @@ fn sessions(state: &State, card: &Card, outside: &Outside, ctx: Ctx<'_>) -> Vec<
     seats(state, &card.id).into_iter().map(|a| row(state, a, outside, ctx)).collect()
 }
 
-/// The card's recorded seats in room order: its spec room's, its build room's, its DMs', then its children (fac-105).
+/// The card's recorded seats in room order: its room, its DMs, then its children (fac-105).
 pub(super) fn seats<'a>(state: &'a State, card: &CardId) -> Vec<&'a Agent> {
     let mut own: Vec<&Agent> = state
         .agents
@@ -182,8 +182,7 @@ pub(super) fn seats<'a>(state: &'a State, card: &CardId) -> Vec<&'a Agent> {
                 && crate::messages::places::card_of(state, a.place.as_str()).as_ref() == Some(card)
         })
         .collect();
-    let spec = crate::messages::places::spec_room(card);
-    own.sort_by_key(|a| (a.place.as_str() != spec, a.place.as_str() != card.as_str()));
+    own.sort_by_key(|a| a.place.as_str() != card.as_str());
     let children = crate::agents::children::of_card(state, card);
     own.extend(children.iter().filter_map(|w| state.agents.get(&w.key)));
     own
@@ -227,7 +226,7 @@ fn input_to(state: &State, place: &str, kind: &PlaceKind) -> String {
         // Plain words in main reach nobody (fac-119).
         PlaceKind::Main => String::new(),
         PlaceKind::Card { .. } => Role::Foreman.as_str().into(),
-        PlaceKind::Spec { .. } => Role::Planner.as_str().into(),
+        PlaceKind::Spec { .. } => "planner".into(),
         // Nobody says anything in a challenge place (fac-633).
         PlaceKind::Challenge { .. } => String::new(),
         PlaceKind::Dm { role, .. } => role.as_str().into(),

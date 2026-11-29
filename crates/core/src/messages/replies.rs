@@ -29,7 +29,7 @@ pub fn apply(
     let state = p.state;
     let from = Sender::Agent(who.key.clone());
     let h = &reply.hand;
-    // Every numbered child's question remains its foreman's (fac-499); the planner's hand is the operator's (fac-633).
+    // Every numbered child's question goes to its foreman (fac-499).
     let parent =
         state.agents.get(&who.key).filter(|a| crate::agents::children::is_child(a)).and_then(|a| a.parent.as_ref());
     let to = parent.and_then(|k| k.as_str().rsplit('/').next()).unwrap_or("operator");
@@ -72,7 +72,10 @@ fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMess
         Route::Agent { place, to, who: target } => {
             let seq =
                 super::posted(p, (place, from.clone(), Some(to)), MessageKind::Request, &m.text, (&m.images, m.kind));
-            if !companion(p, who, reply, m, target) && !p.deliver(target, &from, seq) {
+            if !crate::agents::required::posted(p, &from, target, seq, m.kind)
+                && !companion(p, who, reply, m, target)
+                && !p.deliver(target, &from, seq)
+            {
                 p.wake(target, &from);
             }
         }

@@ -36,9 +36,6 @@ pub(crate) fn post(p: &mut Poster<'_>, place: &str, role: Option<&str>, headline
 // children's included (fac-94).
 fn card_places(p: &Poster<'_>, card: &CardId) -> Vec<String> {
     let mut out = vec![card.as_str().to_owned()];
-    if p.card(card).is_some_and(|c| places::two_rooms(&c)) {
-        out.push(places::spec_room(card));
-    }
     for r in places::CARD_ROLES {
         let dm = format!("{card}/{}/dm", r.as_str());
         if p.agent(&mork_types::AgentKey::new(dm.clone())).is_some() {

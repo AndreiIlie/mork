@@ -9,7 +9,9 @@ use super::Config;
 #[serde(deny_unknown_fields)]
 pub struct Picks {
     #[serde(default)]
-    pub planner: Vec<PickModel>,
+    pub builder: Vec<PickModel>,
+    #[serde(default, rename = "planner", skip_serializing)]
+    retired_planner: Vec<serde_json::Value>,
     #[serde(default)]
     pub foreman: ForemanPicks,
     #[serde(default, rename = "review-foreman")]
@@ -28,6 +30,7 @@ impl Picks {
     /// The role's explicit permissions for its review kind, independent of its defaults.
     pub fn for_role(&self, role: &str, review: Option<ReviewKind>) -> &[PickModel] {
         match (role, review) {
+            ("builder", _) => &self.builder,
             ("researcher", _) => &self.researcher,
             ("reviewer", Some(ReviewKind::Inside)) => &self.reviewer.inside,
             ("reviewer", Some(ReviewKind::Outside)) => &self.reviewer.outside,
@@ -113,7 +116,6 @@ impl SeatOverride {
             Some(ReviewKind::Inside) => self.inside.as_ref(),
             Some(ReviewKind::Outside) => self.outside.as_ref(),
             None => match at.phase {
-                SeatPhase::Spec => None,
                 SeatPhase::Work => self.work.as_ref(),
                 SeatPhase::Report => self.report.as_ref(),
             },
@@ -244,7 +246,7 @@ pub const CLAUDE_BLOCKED: &[&str] = &[
 
 /// The roster's defaults, the foreman's the unwalled report fallback; `echo` is the tests' seat (fac-558, 1.10.4).
 pub const SEAT_DEFAULTS: &[(&str, Cli, &str, &str, Effort)] = &[
-    ("planner", Cli::Claude, OPUS, "opus 5.5", Effort::Xhigh),
+    ("builder", Cli::Codex, SOL, "sol", Effort::Xhigh),
     ("foreman", Cli::Claude, OPUS, "opus 5.5", Effort::Xhigh),
     ("review-foreman", Cli::Codex, SOL, "sol", Effort::Xhigh),
     ("reviewer", Cli::Codex, SOL, "sol", Effort::Xhigh),
@@ -257,7 +259,7 @@ type Row = (&'static str, SeatPhase, Option<ReviewKind>, Cli, &'static str, &'st
 
 /// Fallback phase defaults, independent of foreman permissions and implementation authorship.
 pub const ROSTER: &[Row] = &[
-    ("foreman", SeatPhase::Work, None, Cli::Codex, SOL, "sol", Effort::Xhigh),
+    ("foreman", SeatPhase::Work, None, Cli::Claude, OPUS, "opus 5.5", Effort::Xhigh),
     ("foreman", SeatPhase::Report, None, Cli::Codex, SOL, "sol", Effort::Xhigh),
 ];
 
@@ -305,12 +307,12 @@ pub const AGY_PRICES: &[(&str, [u64; 4])] = &[
     (SONNET, [2000, 100, 0, 10000]),
 ];
 
-/// A seat's roster phase, including the retired `spec` phase of a saved choice.
+/// A seat's roster phase.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SeatPhase {
-    Spec,
     Report,
+    #[serde(alias = "spec")]
     Work,
 }
 
@@ -345,13 +347,12 @@ impl Standing {
             (Some(ReviewKind::Outside), _) => "outside",
             (None, SeatPhase::Report) => "report",
             (None, SeatPhase::Work) => "work",
-            (None, SeatPhase::Spec) => "spec",
         }
     }
 }
 
 pub const SEAT_ROWS: &[(&str, Standing)] = &[
-    ("planner", Standing::WORK),
+    ("builder", Standing::WORK),
     ("foreman", Standing::WORK),
     ("foreman", Standing::REPORT),
     ("review-foreman", Standing::INSIDE),

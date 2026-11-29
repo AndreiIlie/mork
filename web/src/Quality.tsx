@@ -67,7 +67,7 @@ function summary(builders: Figures["builders"], findings: Figures["findings"], t
   const calls = sum(tools.map(r => r.counts.calls));
   const failed = sum(tools.map(r => r.counts.failed));
   return [
-    { label: "First Pass", value: percent(first, verified), sub: `${first} of ${verified} verified runs` },
+    { label: "First Pass", value: percent(first, verified), sub: `${first} of ${verified} verified builder model runs` },
     { label: "Findings Fixed", value: percent(fixed, fixed + declined), sub: `${fixed} of ${fixed + declined} decided findings` },
     { label: "Tool Failures", value: percent(failed, calls), sub: `${whole.format(failed)} of ${whole.format(calls)} tool calls` },
   ];
@@ -103,7 +103,7 @@ function ProjectOutcomes({ data, status }: { data?: Figures; status: string }) {
   return (
     <>
       {data && <div className="mb-8"><KpiStrip items={summary(builders, findings, tools)} /></div>}
-      <Table title="First-Pass Land Rate" note="verified and landed runs" empty={empty}
+      <Table title="First-Pass Land Rate" note="verified and landed runs by builder model" empty={empty}
         columns={[{ label: "Builder", kind: "identity" }, { label: "First pass" }, ...numericColumns("Verified", "Landed", "Median rounds")]}
         rows={builders.map(({ group: g, counts: c }) => [
           <SeatIdentity model={g.model} effort={g.effort} />,

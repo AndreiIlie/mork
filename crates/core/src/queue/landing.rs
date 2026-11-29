@@ -305,7 +305,7 @@ pub fn landed_at(
     }
     if keep {
         p.intent(Intent::StartJob {
-            purpose: Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None },
+            purpose: Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None, writer: None },
         });
     } else {
         p.act(ActionWhat::RemoveClone { card: id.clone(), run, keep_proofs: false });

@@ -26,8 +26,8 @@ web_assets = "/path/to/mork/web/dist"
 [git]
 author = "Your Name <you@example.com>"
 
-# The planner and reviewers use Codex. The work foreman uses Claude.
-[seats.planner]
+# Builders and reviewers use Codex. The work foreman uses Claude.
+[seats.builder]
 cli = "codex"
 model = "gpt-6.2-sol"
 effort = "high"

@@ -12,7 +12,7 @@ A researcher's or baseline seat's run takes a project slot and a machine test ru
   Run it from the clone's root: it waits for a slot, then runs in your wall where you started it.
   Queued, it prints `mork test: waiting for a slot (…)` and says nothing more until it runs: that is a queue, not a hang, and it keeps waiting across a reload of Mork, `--run`, `--file` and `--checks` alike.
 - **One file's tests:** `mork test --file <path>…`, where the project has a one-file command.
-- **One wall-test file of a full card on `[mork] project`:** when `[mork] project` is configured, its full card's foreman may use `mork test --walls [--no-default-features] <file> [<filter>]`.
+- **One wall-test file of a full card on `[mork] project`:** when `[mork] project` is configured, its full card's foreman or a builder in an approved writable turn may use `mork test --walls [--no-default-features] <file> [<filter>]`.
   If a disconnect, turn end, reload or restart stops the run, request it again.
 - **A JavaScript proof kept under `.git/`** runs with plain `node`, written with `node:test` or `assert`, never as a Jest test, which never looks inside `.git/`: `mork test --run node .git/mork/review-proofs/round-<n>/<proof>.js`, from the clone's root.
 - **The checks gate, before you hand on:** `mork test --checks`, the project's checks command on your clone as it stands, uncommitted changes and new files included, so you can run it before you commit.

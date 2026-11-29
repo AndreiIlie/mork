@@ -1,9 +1,7 @@
-//! The route a reply's message, or a seat's `say` to a name, takes from its sender's place (3.4.2): a full card's
-//! foreman and planner reach each other only in its challenge place (fac-633).
+//! The route a message takes from its sender's place.
 
 use mork_types::CardId;
 use mork_types::reply::Role;
-use mork_types::state::Sender;
 
 use super::places::{self, MAIN, PlaceKind, Who, card_agent, card_of, kind};
 use crate::decide::Ctx;
@@ -22,15 +20,7 @@ pub enum Route {
 
 /// The route of a reply's message from an agent: every recipient has one.
 pub fn route(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Route {
-    let routed = placed(state, from, to, ctx).and_then(|route| {
-        if let Route::Agent { who, .. } = &route
-            && !places::planner_sender(state, &Sender::Agent(from.key.clone()), who)
-        {
-            return Err("the planner reopens for its foreman, the operator or an orchestrator".into());
-        }
-        Ok(route)
-    });
-    routed.unwrap_or_else(|why| Route::Unplaced { to: to.to_owned(), why })
+    placed(state, from, to, ctx).unwrap_or_else(|why| Route::Unplaced { to: to.to_owned(), why })
 }
 
 // Why a name isn't placed is kept for the journal's `message.unplaced`.
@@ -46,22 +36,21 @@ fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, St
     }
     let post = |place: &str, to: &str| Ok(Route::Post { place: place.to_owned(), to: to.to_owned() });
     match kind(state, &from.place) {
-        PlaceKind::Dm(card, role) => match name {
+        PlaceKind::Dm(..) => match name {
             "orchestrator" => post(&from.place, name),
-            "planner" if role == Role::Foreman => challenge(state, &card, Role::Planner),
             n => Err(format!("a DM's messages go to `orchestrator`, not `{n}`")),
         },
         // A child reaches its parent in the parent's room (fac-94).
         PlaceKind::Child(_, _) => match name {
             "orchestrator" => post(&from.place, name),
-            "foreman" | "planner" => child_parent(state, from, name).map(room_route),
+            "foreman" => child_parent(state, from),
             n => Err(format!("a child's messages go to its parent or `orchestrator`, not `{n}`")),
         },
-        PlaceKind::Room(card) | PlaceKind::Spec(card) => match name {
+        PlaceKind::Room(card) => match name {
             "orchestrator" => post(&from.place, name),
-            n => in_card(state, &card, n, matches!(kind(state, &from.place), PlaceKind::Spec(_))),
+            n => in_card(state, &card, n),
         },
-        PlaceKind::Challenge(card) => Err(format!("no seat sits in {card}/challenge: `{to}` is reached from a room")),
+        PlaceKind::Spec(_) | PlaceKind::Challenge(_) => Err("historical places are read-only".into()),
         PlaceKind::Main => match name {
             "orchestrator" => post(MAIN, name),
             n => match foreman_of_card(state, n) {
@@ -78,52 +67,33 @@ fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, St
     }
 }
 
-// From a card's build or spec room: its own seat there, the other room's seat in the challenge place, a child of
-// that room in its DM, or another card's foreman in that card's build room.
-fn in_card(state: &State, card: &CardId, n: &str, spec: bool) -> Result<Route, String> {
-    if spec && n == FOREMAN_DM {
-        return dm_challenge(state, card);
+fn in_card(state: &State, card: &CardId, n: &str) -> Result<Route, String> {
+    if let Some(role) = places::CARD_ROLES.into_iter().find(|r| r.as_str() == n) {
+        return card_agent(state, card, role).map(room_route);
     }
-    let other = if spec { Role::Foreman } else { Role::Planner };
-    let own = if spec { Role::Planner } else { Role::Foreman };
-    match (places::room_role(n), foreman_of_card(state, n), places::child_in(state, card, n, spec)) {
-        (Some(r), _, _) if r == other => challenge(state, card, r),
-        (Some(r), _, _) if spec && r != own => {
-            Err(format!("`{n}` isn't a recipient in a spec room: the planner reaches the build through `foreman`"))
-        }
-        (Some(r), _, _) => card_agent(state, card, r).map(room_route),
-        (None, Some(other), _) => other_foreman(state, &other, n),
-        // A foreman's or planner's child hears it in its DM (fac-94).
-        (None, None, Some(who)) => Ok(Route::Agent { place: who.place.to_string(), to: n.into(), who }),
-        (None, None, None) => Err(format!("`{n}` isn't a recipient in a card room")),
+    if let Some(other) = foreman_of_card(state, n) {
+        return other_foreman(state, &other, n);
     }
-}
-
-// The foreman's and planner's words to each other, posted where neither room shows them (fac-633).
-fn challenge(state: &State, card: &CardId, role: Role) -> Result<Route, String> {
-    let who = card_agent(state, card, role)?;
-    Ok(Route::Agent { place: places::challenge_place(card), to: role.as_str().into(), who })
-}
-
-/// The planner's name for its foreman's DM, the way back to the DM that asked it (fac-633).
-pub const FOREMAN_DM: &str = "foreman/dm";
-
-// The planner's words to its foreman's DM, addressed to that seat alone: the room foreman never reads them.
-fn dm_challenge(state: &State, card: &CardId) -> Result<Route, String> {
-    let who = places::dm_agent(state, card, Role::Foreman)?;
-    Ok(Route::Agent { place: places::challenge_place(card), to: who.key.as_str().into(), who })
+    let who = crate::agents::children::named(state, card, n)
+        .ok_or_else(|| format!("`{n}` isn't a recipient in a card room"))?;
+    Ok(Route::Agent { place: who.place.to_string(), to: n.into(), who })
 }
 
 fn room_route(who: Who) -> Route {
     Route::Agent { place: who.place.to_string(), to: who.role.as_str().into(), who }
 }
 
-fn child_parent(state: &State, from: &Who, name: &str) -> Result<Who, String> {
-    let parent = state.agents.get(&from.key).and_then(|a| a.parent.as_ref()).and_then(|k| places::who_of(state, k));
-    match parent {
-        Some(who) if name == "foreman" || who.role == Role::Planner => Ok(who),
-        _ => Err(format!("{} has no parent you can reach as `{name}`", from.key)),
+fn child_parent(state: &State, from: &Who) -> Result<Route, String> {
+    let parent = state
+        .agents
+        .get(&from.key)
+        .and_then(|a| a.parent.as_ref())
+        .and_then(|k| places::who_of(state, k))
+        .ok_or_else(|| format!("{} has no foreman to reach", from.key))?;
+    if from.role == Role::Builder {
+        return Ok(Route::Agent { place: from.place.to_string(), to: parent.key.to_string(), who: parent });
     }
+    Ok(room_route(parent))
 }
 
 // Only the router's own names: `recipients` keeps those `placed` takes from where the sender is.
@@ -131,8 +101,6 @@ fn names(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
     let own = card_of(state, &from.place);
     let mut out: Vec<String> = vec!["orchestrator".to_owned()];
     out.extend(places::CARD_ROLES.iter().map(|r| r.as_str().to_owned()));
-    out.push("planner".to_owned());
-    out.push(FOREMAN_DM.to_owned());
     if ctx.faults {
         out.push("echo".to_owned());
     }

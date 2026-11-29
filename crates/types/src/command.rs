@@ -137,6 +137,7 @@ pub enum Command {
     Spawn {
         card: CardId,
         role: Role,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         task: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         model: Option<String>,
@@ -149,6 +150,8 @@ pub enum Command {
         topic: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         axes: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deliverable: Option<String>,
     },
     #[serde(rename = "ack")]
     Ack { ask: crate::AskId },
@@ -171,8 +174,6 @@ pub enum Command {
         #[serde(rename = "self-sustained", default, skip_serializing_if = "Option::is_none")]
         self_sustained: Option<bool>,
         /// A full run with no planner, its foreman holding the specification (fac-616): the operator's or an orchestrator's.
-        #[serde(rename = "no-planner", default, skip_serializing_if = "Option::is_none")]
-        no_planner: Option<bool>,
         /// The cards the run carries with it (fac-563), sharing its room, clone, branch and merge.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         carries: Vec<CardId>,

@@ -27,11 +27,10 @@ function ownRoomLabel(card: CardHeader): string {
   if (card.mode === "review") return "Review";
   if (card.mode === "report") return "Report";
   const atBrief = card.stage === "starting" || card.stage === "brief";
-  return card.mode === "full" && card.spec === undefined && atBrief ? "Spec" : "Build";
+  return card.mode === "full" && atBrief ? "Spec" : "Build";
 }
 
 function seatRoomLabel(seat: string, place: string, card: CardHeader, reviewCard: string | undefined): string {
-  if (place === card.spec) return "Spec";
   if (place === card.id) return ownRoomLabel(card);
   if (reviewCard !== undefined && (place === reviewCard || seat.startsWith(`${reviewCard}/`))) return "Review";
   return "";
@@ -48,10 +47,9 @@ interface LoadedProps {
 }
 
 function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }: LoadedProps) {
-  const twoRooms = card.spec !== undefined;
   const review = buildView.review;
   const placeOf = (agent: string) =>
-    review !== undefined && agent === `${review.card}/foreman` ? review.card : seatPlace(agent, card.id, twoRooms);
+    review !== undefined && agent === `${review.card}/foreman` ? review.card : seatPlace(agent, card.id);
   const reviewForemanRow = review?.foreman ?? null;
   const seats = [
     ...(buildView.sessions ?? []),
@@ -79,7 +77,6 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
     const recorded = seats.find((s) => placeOf(s.agent) === place);
     if (recorded !== undefined) return recorded.agent;
     if (place.endsWith("/dm")) return place;
-    if (place === card.spec) return `${card.id}/planner`;
     return `${place}/foreman`;
   };
   const handSeat = waiting && seatAt(waiting.message_place);
@@ -100,14 +97,12 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
   const stageSeat =
     card.mode === "review" || card.mode === "report"
       ? `${card.id}/foreman`
-      : twoRooms && step === "spec"
-        ? `${card.id}/planner`
-        : step === "verify" && review !== undefined && reviewForemanRow !== null
+      : step === "verify" && review !== undefined && reviewForemanRow !== null
           ? `${review.card}/foreman`
           : `${card.id}/foreman`;
   const openSeat = (linked ? handSeat : pickedSeat) ?? handSeat ?? stageSeat;
   const openPlace = linked?.message_place ?? placeOf(openSeat);
-  const extraPlace = openPlace !== card.id && openPlace !== card.spec ? openPlace : null;
+  const extraPlace = openPlace !== card.id ? openPlace : null;
 
   useEffect(() => {
     watchPlace(extraPlace);

@@ -8,10 +8,10 @@ import { List, Row } from "../ui/List";
 import { TextLink } from "../ui/TextLink";
 import { Section, Withheld } from "./Fields";
 
-const seatNames: Record<string, string> = { planner: "Planner", foreman: "Foreman", "review-foreman": "Review foreman", reviewer: "Reviewer", researcher: "Researcher", baseline: "Baseline" };
+const seatNames: Record<string, string> = { builder: "Builder", foreman: "Foreman", "review-foreman": "Review foreman", reviewer: "Reviewer", researcher: "Researcher", baseline: "Baseline" };
 const standings: Record<string, string> = { work: "build", report: "report", inside: "our work", outside: "outside work" };
 const listNames: Record<string, [string, string]> = {
-  researcher: ["Researchers", "What a planner or foreman may give a researcher."],
+  researcher: ["Researchers", "What a foreman may give a researcher."],
   "reviewer.inside": ["Reviewers, our work", "What a review foreman may give a reviewer of our own cards."],
   "reviewer.outside": ["Reviewers, outside work", "The same, for colleagues' pull requests and branches."],
   pass: ["Auto passes", "The model and effort pairs an auto look back chooses from."],

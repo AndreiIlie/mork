@@ -28,8 +28,9 @@ fn offer(label: &str, command: Command) -> Offer {
 pub fn actions(state: &State, place: &str, ctx: Ctx<'_>) -> Vec<Offer> {
     let mut out = Vec::new();
     if let Some(card) = places::card_of(state, place).filter(|_| place != MAIN) {
-        let kept = by_room(state, place, &card);
-        out.extend(card_actions(state, &card, ctx).into_iter().filter(|o| kept(o.label.as_str())));
+        if !matches!(places::kind(state, place), places::PlaceKind::Spec(_) | places::PlaceKind::Challenge(_)) {
+            out.extend(card_actions(state, &card, ctx));
+        }
         return out;
     }
     if place == MAIN {
@@ -46,25 +47,6 @@ pub fn actions(state: &State, place: &str, ctx: Ctx<'_>) -> Vec<Offer> {
         }
     }
     out
-}
-
-// A planner card's spec room offers the plan's and the mock's `approve` and `mock`, its build room the rest, its
-// challenge place and DMs nothing (fac-633); a card with one room offers every one in each place.
-fn by_room(state: &State, place: &str, card: &CardId) -> impl Fn(&str) -> bool {
-    let spec = |label: &str| matches!(label, "approve" | "mock");
-    let two = state.cards.get(card).is_some_and(places::two_rooms);
-    let kind = places::kind(state, place);
-    move |label| match &kind {
-        places::PlaceKind::Spec(_) => spec(label),
-        places::PlaceKind::Room(_) if two => !spec(label),
-        places::PlaceKind::Challenge(_) => false,
-        places::PlaceKind::Dm(..) | places::PlaceKind::Child(..) if two => false,
-        places::PlaceKind::Main
-        | places::PlaceKind::Room(_)
-        | places::PlaceKind::Dm(..)
-        | places::PlaceKind::Child(..)
-        | places::PlaceKind::Other(_) => true,
-    }
 }
 
 fn card_actions(state: &State, card: &CardId, ctx: Ctx<'_>) -> Vec<Offer> {
@@ -209,7 +191,6 @@ fn start_command(card: &CardId, mode: Option<Mode>, carries: Vec<CardId>) -> Com
         effort: None,
         delegated: None,
         self_sustained: None,
-        no_planner: None,
         carries,
         axes: None,
         fixes: None,

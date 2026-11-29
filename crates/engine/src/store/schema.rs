@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 60 stores deferred PR verdicts in review rounds (fac-817).
-pub const NEWEST: u32 = 60;
+/// Version 61 stores full cards with the foreman and their deliverable builders.
+pub const NEWEST: u32 = 61;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

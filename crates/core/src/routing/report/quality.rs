@@ -52,7 +52,7 @@ pub fn scope(cards: &mut BTreeMap<String, History>, project: Option<&str>, now: 
 pub fn leaderboard(stats: &Statistics, project: Option<&str>) -> QualityLeaderboard {
     QualityLeaderboard {
         foremen: ranked_fit(stats, project, "foreman.work"),
-        planners: ranked_fit(stats, project, "planner"),
+        builders: ranked_fit(stats, project, "builder"),
         reviewers: [None]
             .into_iter()
             .chain(LENSES.iter().map(|&(name, _)| Some(name)))
@@ -68,7 +68,7 @@ fn ranked_fit(stats: &Statistics, project: Option<&str>, role: &str) -> Vec<Rank
     let mut rows = fit::arms(fit)
         .filter_map(|arm| {
             let (index, _) = benchmark(&arm.model, arm.effort)?;
-            let suite = if role == "foreman.work" { suite(stats, &arm, |counts| counts.given_clean) } else { 1.0 };
+            let suite = if role == "builder" { suite(stats, &arm, |counts| counts.given_clean) } else { 1.0 };
             let prediction = fit::predict(Some(fit), &arm, index, project, NEUTRAL_HARDNESS, suite);
             let (low, high) = prediction.bounds(suite, INTERVAL_Z);
             let weight = fit::fitted_weight(fit, &arm);

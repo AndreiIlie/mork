@@ -62,14 +62,16 @@ pub fn due(state: &State, config: &Config, now: i64) -> Vec<AgentKey> {
         .values()
         .filter(|a| ready_for_turn(a, now))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
-        .filter(|a| !awaiting_clone(state, a))
+        .filter(|a| {
+            !awaiting_clone(state, a) && super::required::may_run(state, a) && super::checkout::launchable(state, a)
+        })
         .filter(|a| super::closing::may_run(state, a))
         .filter(|a| !super::closing::ending_turn(a) || super::cache::warm(config, a, false, now))
         // Nobody edits a clone the merge queue is incorporating or testing (fac-10, decision 5).
         .filter(|a| a.retiring.is_some() || !crate::queue::holds::held(state, a))
         // The build waits for a reopened mock's approve; running turns finish (fac-591, decision 1).
         .filter(|a| a.retiring.is_some() || !crate::lifecycle::mock::holds(state, a))
-        // A visual card's mock folder has one writer: the baseline seat first, then the planner (fac-636).
+        // A visual card's mock folder has one writer: the baseline seat first, then the foreman (fac-636).
         .filter(|a| !crate::lifecycle::baseline::waits(state, a))
         .filter(|a| {
             let auto = crate::memory::seat_card(state, &a.key)
@@ -104,14 +106,13 @@ pub(super) fn ready_for_turn(a: &Agent, now: i64) -> bool {
         && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
 }
 
-// Messages at Starting wait for the same clone preparation as the first brief request: a full card's planner's and
-// room foreman's alike (fac-616, fac-633).
+// Messages at Starting wait for the same clone preparation as the first brief request (fac-616, fac-633).
 fn awaiting_clone(state: &State, a: &Agent) -> bool {
-    let holds = a.role == Role::Planner || (a.role == Role::Foreman && a.parent.is_none());
+    let holds = a.role == Role::Foreman && a.parent.is_none();
     holds
         && crate::messages::places::card_of(state, &a.place)
             .and_then(|id| state.cards.get(&id))
-            .is_some_and(|c| c.stage == Stage::Starting && (c.mode == Mode::Full || c.no_planner))
+            .is_some_and(|c| c.stage == Stage::Starting && c.mode == Mode::Full)
 }
 
 /// What a due agent's next turn is: its prompt, and whether it resumes its session.
@@ -152,6 +153,9 @@ fn launch_session(state: &State, a: &mut Agent, ctx: Ctx<'_>) -> Option<super::m
 /// The plan of a due agent's turn. A `codex_exec` launch, an unwalled `codex exec`, cannot track compaction.
 pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Option<TurnPlan> {
     let mut a = state.agents.get(key)?.clone();
+    if !super::checkout::launchable(state, &a) {
+        return None;
+    }
     launch_session(state, &mut a, ctx);
     let a = &a;
     // An opening request's retry is read against its own reply contract, whatever ran since (fac-626).
@@ -166,9 +170,10 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     let resume = resume && a.session_started;
     let mut short = request.filter(|_| resume).map(|r| short(state, a, ctx, (r, codex_exec)));
     let specification = super::prompt::after_compaction(state, a);
-    prompt.insert_str(0, &specification);
+    let standing = format!("{specification}{}", super::checkout::notice(state, a));
+    prompt.insert_str(0, &standing);
     if let Some((text, _)) = &mut short {
-        text.insert_str(0, &specification);
+        text.insert_str(0, &standing);
     }
     Some(TurnPlan {
         agent: key.clone(),
@@ -254,20 +259,18 @@ fn retried(state: &State, key: &AgentKey, prompt: &str) -> Option<JobId> {
 
 /// The job of an owed turn is recorded, `launching` (1.4.3.1).
 pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -> Decision {
-    let Some(stored) = state.agents.get(&job.owner).filter(|a| a.owed.is_some()) else { return Decision::default() };
+    let Some(stored) =
+        state.agents.get(&job.owner).filter(|a| a.owed.is_some() && super::checkout::launchable(state, a))
+    else {
+        return Decision::default();
+    };
     // As its plan had it: the pick launches, a switch's fresh session in place (fac-96).
     let mut switched = stored.clone();
     let switch = launch_session(state, &mut switched, ctx);
     let agent = &switched;
     let mut a = agent.clone();
     if matches!(a.owed, Some(Owed::Wake)) {
-        a.seen_before = a.seen;
-        a.seen = state.next_seq;
-        // No news it reads from here on is older (fac-389).
-        a.taken.retain(|s| *s >= a.seen_before);
-        a.missed.retain(|s| *s >= a.seen_before);
-        // Its news reaches past any reports held for it: they wake it no more (fac-528).
-        a.held_reports = None;
+        consume_news(&mut a, state.next_seq);
     }
     super::closing::launched(&mut a);
     super::prompt::held::launched(&mut a, job);
@@ -291,7 +294,8 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     let mut job = job.clone();
     job.chosen_by = a.choice.as_ref().map(|c| c.by.clone());
     job.head = asked_head(state, agent, &a);
-    job.seen = news_reached(state, agent, &a);
+    job.checkout_writer = super::checkout::writes(state, agent);
+    record_read(state, agent, &a, &mut job);
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
     d.changes.push(Change::PutJob(Box::new(job)));
@@ -317,6 +321,28 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     crate::lifecycle::mock::starting(&mut p, agent);
     p.finish(&mut d);
     d
+}
+
+fn record_read(state: &State, owed: &Agent, a: &Agent, job: &mut Job) {
+    job.seen = news_reached(state, owed, a);
+    job.challenge_request = match owed.owed.as_ref() {
+        Some(Owed::Wake) => {
+            crate::memory::seat_card(state, &a.key).and_then(|c| super::required::bound(c, &a.key, job))
+        }
+        Some(Owed::Retry { .. }) => super::seats::last_job(state, &a.key).and_then(|j| j.challenge_request),
+        Some(Owed::Correction { of, .. }) => state.jobs.get(of).and_then(|j| j.challenge_request),
+        Some(Owed::Survey | Owed::Lesson) | None => None,
+    };
+}
+
+fn consume_news(a: &mut Agent, next_seq: u64) {
+    a.seen_before = a.seen;
+    a.seen = next_seq;
+    // Seen messages and reports can no longer wake the seat.
+    a.taken.retain(|s| *s >= a.seen_before);
+    a.missed.retain(|s| *s >= a.seen_before);
+    a.held_reports = None;
+    a.builder_news.clear();
 }
 
 // A correction or a retry is asked about its turn's head, never a newer one (M4.2).
@@ -346,7 +372,7 @@ fn review_head(state: &State, a: &Agent) -> Option<mork_types::Sha> {
         Role::Foreman | Role::Reviewer if card.mode == Mode::Review => {
             card.review.as_deref()?.open().filter(|o| o.asked.is_some()).map(|o| o.commit.clone())
         }
-        Role::Planner | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => None,
+        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => None,
     }
 }
 

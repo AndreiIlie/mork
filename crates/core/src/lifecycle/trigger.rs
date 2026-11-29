@@ -53,7 +53,7 @@ fn evaluate_offer(
         role: crate::routing::seats::role(name, at.phase),
         audit: audit.is_some(),
         leaf: Some(project.as_str()),
-        partner: None,
+        partners: &[],
         hardness: audit.unwrap_or_else(|| axes.map_or(NEUTRAL_HARDNESS, |axes| hardness(axes.values()))),
         size: None,
     };

@@ -45,7 +45,7 @@ let watchingMain = false;
 
 function watchedPlaces(): string[] {
   const cardId = watchedCardId;
-  const places = cardId === null ? ["screen"] : ["screen", cardId, `${cardId}/spec`];
+  const places = cardId === null ? ["screen"] : ["screen", cardId];
   if (watchedExtraPlace !== null && !places.includes(watchedExtraPlace)) places.push(watchedExtraPlace);
   if (watchingMain) places.push("main");
   return places;

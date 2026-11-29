@@ -21,7 +21,7 @@ mod specification;
 
 use held::Sections;
 pub(super) use rerun::{Asked, continuation, rerun};
-use specification::{FOREMAN_SPECIFICATION, planner_foreman, specification};
+use specification::specification;
 
 pub use crate::maintenance::manuals::{CONTRACT, role_file};
 
@@ -93,7 +93,7 @@ fn follow_up(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> St
     out
 }
 
-// A resumed turn's reminder of the reply, sent to a planner or foreman when it changed (fac-620).
+// A resumed turn's reminder of the reply, sent when it changes (fac-620).
 fn reply_reminder(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
     let reminder = reminder(state, a);
     if s.sends("reply", &reminder) {
@@ -105,7 +105,7 @@ fn reply_reminder(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut Stri
 fn reminder(state: &State, a: &Agent) -> String {
     let outcomes: Vec<&str> = super::reply::outcomes(state, a).iter().map(|o| o.as_str()).collect();
     let mut out = crate::maintenance::manuals::REMINDER.to_owned();
-    if matches!(a.role, Role::Planner | Role::Foreman) {
+    if a.role == Role::Foreman {
         out.push(' ');
         out.push_str(crate::maintenance::manuals::FOREMAN_REMINDER);
     }
@@ -127,12 +127,8 @@ fn live(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>, out: &mut 
     out.push_str(&news);
 }
 
-// The sections a planner or foreman is sent when they changed, each with its standing; `plan`: a waiting challenge's
-// plan is given with it.
+// The sections a seat receives when they change. A builder's turn may include the draft it challenges.
 fn fixed(state: &State, a: &Agent, config: &Config, (s, plan): (&mut Sections<'_>, bool), out: &mut String) {
-    if planner_foreman(state, a) && s.sends("foreman-specification", FOREMAN_SPECIFICATION) {
-        let _ = writeln!(out, "\n{FOREMAN_SPECIFICATION}");
-    }
     delegation(state, a, s, out);
     specification(state, a, s, out);
     picks(state, a, config, s, out);
@@ -140,7 +136,7 @@ fn fixed(state: &State, a: &Agent, config: &Config, (s, plan): (&mut Sections<'_
 }
 
 fn delegation(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
-    if !matches!(a.role, Role::Planner | Role::Foreman) || planner_foreman(state, a) {
+    if a.role != Role::Foreman {
         return;
     }
     let Some(c) = card_of(state, a) else { return };
@@ -163,7 +159,7 @@ pub(crate) fn delegation_rule(c: &Card) -> &'static str {
 }
 
 fn picks(state: &State, a: &Agent, config: &Config, s: &mut Sections<'_>, out: &mut String) {
-    let Some(card) = card_of(state, a).filter(|_| matches!(a.role, Role::Planner | Role::Foreman)) else { return };
+    let Some(card) = card_of(state, a).filter(|_| a.role == Role::Foreman) else { return };
     let roles: &[Role] = match card.mode {
         Mode::Full if a.role == Role::Foreman && crate::lifecycle::mock::baseline(card) => {
             &[Role::Researcher, Role::Baseline]
@@ -246,9 +242,6 @@ fn recipient_line(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
 fn place_words(state: &State, place: &str) -> String {
     match places::kind(state, place) {
         places::PlaceKind::Main => "main".into(),
-        places::PlaceKind::Room(c) if state.cards.get(&c).is_some_and(places::two_rooms) => {
-            format!("{c}'s build room, with the operator")
-        }
         places::PlaceKind::Room(c) => format!("{c}'s room"),
         places::PlaceKind::Spec(c) => format!("{c}'s spec room, with the operator"),
         places::PlaceKind::Challenge(c) => format!("{c}'s challenge place"),
@@ -352,23 +345,18 @@ fn eligible(a: &Agent, m: &Message, addressed_only: bool) -> bool {
     let announced = announce::is(m);
     match a.role {
         Role::Echo => true,
-        Role::Planner | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline => {
+        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline => {
             !announced || (resumes(a) && manual.is_none_or(|role| role == a.role))
         }
     }
 }
 
-// The messages a turn reads: its place's, and a full card's planner, room foreman or foreman's DM also those addressed
-// to it in the card's challenge place (fac-633), in their order.
-fn read<'a>(state: &'a State, a: &'a Agent) -> Vec<&'a Message> {
-    let mut out: Vec<&Message> = state.messages_in(&a.place).filter(|m| eligible(a, m, false)).collect();
-    let Some(c) = card_of(state, a).filter(|c| places::two_rooms(c)) else { return out };
-    let dm = a.role == Role::Foreman && a.place.as_str() == format!("{}/{}/dm", c.id, Role::Foreman.as_str());
-    if !matches!(a.role, Role::Planner | Role::Foreman) || !(dm || a.place.as_str() == places::room_of(&c.id, a.role)) {
-        return out;
-    }
-    let challenge = places::challenge_place(&c.id);
-    out.extend(state.messages_in(&challenge).filter(|m| eligible(a, m, true)));
+fn read<'a>(state: &'a State, a: &Agent) -> Vec<&'a Message> {
+    let mut out: Vec<_> = state.messages_in(&a.place).filter(|m| eligible(a, m, false)).collect();
+    out.extend(a.builder_news.iter().filter_map(|seq| {
+        let index = state.messages.binary_search_by_key(seq, |m| m.seq).ok()?;
+        state.messages.get(index)
+    }));
     out.sort_by_key(|m| m.seq);
     out
 }

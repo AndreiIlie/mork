@@ -78,18 +78,18 @@ fn picks_keep_their_label_and_validate_new_offers() {
 fn seat_reset_handles_common_and_work_overrides() {
     use mork_types::config::{Cli, Effort, Standing};
     let text =
-        format!("{BASE}[seats.foreman]\ncli='claude'\nmodel='claude-opus-5-5'\n[seats.planner.work]\neffort='low'\n");
+        format!("{BASE}[seats.foreman]\ncli='claude'\nmodel='claude-opus-5-5'\n[seats.builder.work]\neffort='low'\n");
     let mut cfg = config::parse(&text).unwrap();
     let before = cfg.seat_in("foreman", Standing::REPORT).unwrap();
     let mut text = text;
-    for key in ["foreman.work", "planner.work"] {
+    for key in ["foreman.work", "builder.work"] {
         let view = read(&cfg, &Secrets::default(), false);
         let field = view.sections.iter().flat_map(|s| &s.fields).find(|f| f.key == key).unwrap();
         let reset = change("seats", key, json!(field.value), json!(field.default));
         (text, cfg) = candidate(&text, &cfg, &reset, &Secrets::default()).unwrap();
     }
-    assert_eq!(cfg.seat("foreman").unwrap().cli, Cli::Codex);
-    assert_eq!(cfg.seat("planner").unwrap().effort, Effort::Xhigh);
+    assert_eq!(cfg.seat("foreman").unwrap().cli, Cli::Claude);
+    assert_eq!(cfg.seat("builder").unwrap().effort, Effort::Xhigh);
     assert_eq!(cfg.seat_in("foreman", Standing::REPORT).unwrap(), before);
 }
 
@@ -126,7 +126,7 @@ fn file_changes_keep_links_permissions_and_refuse_stale_or_invalid_updates() {
 #[test]
 fn view_and_refusal_withhold_configured_secrets() {
     let text = format!(
-        "{BASE}copy=['hidden-copy']\nchecks={{command='check synthetic-token',folder='/checks'}}\n[seats.planner]\ncredentials='/private-creds'\nenv={{SECRET='hidden-env'}}\n[projects.web.forge]\nkind='github'\nowner='example'\nrepo='web'\ntoken='/private-token-file'\n"
+        "{BASE}copy=['hidden-copy']\nchecks={{command='check synthetic-token',folder='/checks'}}\n[seats.builder]\ncredentials='/private-creds'\nenv={{SECRET='hidden-env'}}\n[projects.web.forge]\nkind='github'\nowner='example'\nrepo='web'\ntoken='/private-token-file'\n"
     );
     let cfg = config::parse(&text).unwrap();
     let mut secrets = Secrets::default();

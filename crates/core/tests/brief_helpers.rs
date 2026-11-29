@@ -53,7 +53,7 @@ fn specification_prompt_distinguishes_open_answered_and_withdrawn_asks() {
     use mork_core::decide::{Event, JobEnd, SessionSeen};
 
     let mut s = Sim::new();
-    start_brief(&mut s, json!({"no-planner": true}));
+    start_brief(&mut s, json!({}));
     let foreman = "web-1/foreman";
     let mut question = reply("working", "Question");
     question["hand"]["ask"] = json!(true);
@@ -80,8 +80,8 @@ fn specification_prompt_distinguishes_open_answered_and_withdrawn_asks() {
 fn brief_redraft_preserves_unstaged_caller_changes() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
-    s.turn(&format!("{CARD}/planner"), recap_reply());
-    s.turn(&format!("{CARD}/foreman"), reply("working", "No objection"));
+    s.recap(CARD, recap_reply());
+    s.challenge_clear(CARD);
     assert!(s.card(CARD).recap);
     assert_eq!(open_approve_asks(&s).len(), 1);
 
@@ -90,7 +90,7 @@ fn brief_redraft_preserves_unstaged_caller_changes() {
     let mut p = Poster::for_ctx(&s.state, s.ctx());
     assert!(brief::redraft(&mut p, &mut c));
     assert!(c.visual, "redraft must keep unstaged caller changes on the card");
-    assert!(c.draft.is_none() && !c.recap && c.challenge.is_none());
+    assert!(c.draft.is_none() && !c.recap && c.builder_challenge.is_none());
     assert!(!p.card(&c.id).unwrap().visual, "redraft must not stage a reloaded stale card");
     p.put_card(c);
 
@@ -107,22 +107,28 @@ fn required_challenge_and_replied_preserve_unstaged_caller_changes() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
 
+    s.cut_builder(CARD);
     let mut c = s.card(CARD);
     c.visual = true;
     c.draft = Some("The plan.".into());
     let mut p = Poster::for_ctx(&s.state, s.ctx());
-    assert!(required::challenge(&mut p, &mut c, &s.config));
-    assert!(c.visual && c.challenge.is_some());
+    required::challenge(&mut p, &mut c, &s.config);
+    assert!(c.visual && c.builder_challenge.is_some());
     assert!(!p.card(&c.id).unwrap().visual, "challenge must not stage a reloaded stale card");
     p.put_card(c);
     let mut d = Decision::default();
     p.finish(&mut d);
     s.state.commit(&d.changes);
 
-    let foreman = format!("{CARD}/foreman");
-    let job_id = s.turn_started(&foreman);
+    let builder = format!("{CARD}/builder-1");
+    let job_id = s.turn_started(&builder);
     let job = s.state.jobs[&job_id].clone();
-    let who = Who { key: foreman.into(), seat: "foreman".into(), role: Role::Foreman, place: CARD.into() };
+    let who = Who {
+        key: builder.clone().into(),
+        seat: "builder".into(),
+        role: Role::Builder,
+        place: format!("{builder}/dm").into(),
+    };
     let r: Reply = serde_json::from_value(reply("working", "No objection")).unwrap();
 
     let mut c = s.card(CARD);
@@ -130,7 +136,7 @@ fn required_challenge_and_replied_preserve_unstaged_caller_changes() {
     let mut p = Poster::for_ctx(&s.state, s.ctx());
     assert!(required::replied(&mut p, &mut c, &who, &r, &job, s.ctx()));
     assert!(!c.visual, "replied and brief::offer must keep unstaged caller changes");
-    assert!(c.challenge.is_none() && c.recap);
+    assert!(c.builder_challenge.is_none() && c.recap);
     assert!(p.card(&c.id).unwrap().visual, "replied and offer must not stage a reloaded stale card");
     p.put_card(c);
     let mut d = Decision::default();
@@ -146,25 +152,25 @@ fn required_challenge_and_replied_preserve_unstaged_caller_changes() {
 fn visual_toggle_at_brief_keeps_switch_on_waiting_recap_and_challenge() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
-    s.turn(&format!("{CARD}/planner"), recap_reply());
-    s.turn(&format!("{CARD}/foreman"), reply("working", "No objection"));
+    s.recap(CARD, recap_reply());
+    s.challenge_clear(CARD);
     assert!(s.card(CARD).recap);
 
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
     let c = s.card(CARD);
     assert!(c.visual, "turning visual on at brief must keep the switch");
-    assert!(c.draft.is_none() && !c.recap && c.challenge.is_none());
+    assert!(c.draft.is_none() && !c.recap && c.builder_challenge.is_none());
     assert_eq!(c.mock.unwrap().step, MockStep::Baseline);
     assert!(open_approve_asks(&s).is_empty());
 
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
-    s.turn(&format!("{CARD}/planner"), recap_reply());
-    assert!(s.card(CARD).challenge.is_some());
+    s.recap(CARD, recap_reply());
+    assert!(s.card(CARD).builder_challenge.is_some());
 
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
     let c = s.card(CARD);
     assert!(c.visual);
-    assert!(c.draft.is_none() && !c.recap && c.challenge.is_none());
+    assert!(c.draft.is_none() && !c.recap && c.builder_challenge.is_none());
     assert_eq!(c.mock.unwrap().step, MockStep::Baseline);
 }
 
@@ -173,16 +179,16 @@ fn visual_toggle_at_brief_reoffers_given_plan_and_keeps_switch() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({"visual": true, "delegated": true}));
     s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline ready"));
-    s.turn(&format!("{CARD}/planner"), recap_reply());
-    s.turn(&format!("{CARD}/foreman"), reply("working", "No objection"));
+    s.recap(CARD, recap_reply());
+    s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Approved);
 
     // Send back to brief with visual off so a delegated recap is auto-given while mock stays Approved.
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
     s.operator(json!({"brief": {"card": CARD, "words": "Revisit the plan"}})).unwrap();
-    s.turn(&format!("{CARD}/planner"), recap_reply());
-    s.turn(&format!("{CARD}/foreman"), reply("working", "No objection"));
+    s.recap(CARD, recap_reply());
+    s.challenge_clear(CARD);
     let given = open_approve_asks(&s);
     assert_eq!(given.len(), 1);
     assert!(given[0].given);

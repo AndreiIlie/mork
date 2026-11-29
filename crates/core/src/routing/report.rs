@@ -118,7 +118,7 @@ fn arm_report(pop: &Population<'_>, a: &Arm) -> Value {
         outcomes.push(json!({"metric":metric,"global":pop.levels(metric,a,None)[0],"leaves":leaves}));
     }
     let mut result = json!({"arm":a,"posteriors":outcomes});
-    if pop.role == "foreman.work" {
+    if pop.role == "builder" {
         result["suite"] = json!({
             "pass": suite(pop.stats, a, |counts| counts.pass),
             "given_clean": suite(pop.stats, a, |counts| counts.given_clean),

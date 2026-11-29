@@ -10,7 +10,6 @@ mod command;
 pub mod history;
 pub mod limits;
 pub mod live;
-pub mod said;
 pub mod turn;
 mod usage;
 

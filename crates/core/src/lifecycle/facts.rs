@@ -9,15 +9,12 @@ pub fn agreeing(card: &Card) -> bool {
     matches!(card.stage, Stage::Starting | Stage::Brief) && card.mode == Mode::Full
 }
 
-/// The room's seat for the card's current step: the foreman throughout a no-planner card (fac-616).
-pub fn holder(card: &Card) -> Role {
-    if agreeing(card) && !card.no_planner { Role::Planner } else { Role::Foreman }
+/// The foreman owns the specification and build.
+pub fn holder(_card: &Card) -> Role {
+    Role::Foreman
 }
 
-/// The seat that settles the specification, including after approval.
-pub fn specifier(card: &Card) -> Role {
-    if card.mode == Mode::Full && !card.no_planner { Role::Planner } else { Role::Foreman }
-}
+pub use holder as specifier;
 
 /// Whether a card's agents may write its clone: not a report card's (section 4).
 pub fn clone_writable(card: &Card) -> bool {

@@ -3,7 +3,7 @@
 use mork_types::Command;
 use mork_types::ask::AskKind;
 use mork_types::command::Delivery;
-use mork_types::reply::{Intent, Role};
+use mork_types::reply::Intent;
 use mork_types::state::{MessageKind, Sender};
 use serde_json::json;
 
@@ -43,11 +43,6 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
             Err(e) => return Decision::refused(e),
         },
     };
-    if !places::planner_sender(state, from, &who) {
-        return Decision::refused("the planner reopens for its foreman, the operator or an orchestrator");
-    }
-    // Said unnamed into the other seat's room or DM, it is still their exchange (fac-633).
-    let place = exchange(state, from, &who).unwrap_or(place);
     if delivery == Some(Delivery::Now)
         && let Some(e) = crate::decide::buzz::stopping(state, from, Some(&who.key), true)
     {
@@ -56,31 +51,24 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
     if let Err(e) = super::images::allowed(state, from, images).and_then(|()| chosen(state, from, &who, choice, ctx)) {
         return Decision::refused(e);
     }
-    let label = label(state, &place, &who);
+    let label = who.key.as_str().rsplit('/').find(|p| *p != "dm").unwrap_or("");
     let mut p = Poster::for_ctx(state, ctx);
-    let seq = super::posted(&mut p, (&place, from.clone(), Some(&label)), MessageKind::Request, text, (images, kind));
+    let seq = super::posted(&mut p, (&place, from.clone(), Some(label)), MessageKind::Request, text, (images, kind));
     if let Some(m) = p.last_message().filter(|_| choice.is_some()) {
         m.choice = choice;
     }
     // His words are only ever a message: no engine question is answered by reading them (fac-335).
-    if delivery.is_some() || !p.deliver(&who, from, seq) {
+    let held = crate::agents::required::posted(&mut p, from, &who, seq, kind);
+    if !held && (delivery.is_some() || !p.deliver(&who, from, seq)) {
         p.wake(&who, from);
     }
-    if delivery == Some(Delivery::Now) {
+    if !held && delivery == Some(Delivery::Now) {
         super::interrupts::cut(&mut p, &who.key);
     }
     heard(&mut p, from, &who, kind);
     let mut d = Decision::ok(json!({"say": {"seq": seq, "to": who.key.as_str()}}));
     p.finish(&mut d);
     d
-}
-
-// In the challenge place a DM's seat is named whole, so the room's foreman never reads its words (fac-633).
-fn label(state: &State, place: &str, who: &places::Who) -> String {
-    let to_dm = places::card_of(state, place).is_some_and(|c| place == places::challenge_place(&c))
-        && matches!(places::kind(state, &who.place), places::PlaceKind::Dm(..));
-    let label = if to_dm { who.key.as_str() } else { who.key.as_str().rsplit('/').find(|p| *p != "dm").unwrap_or("") };
-    label.to_owned()
 }
 
 // An answer's chosen option names one the addressed seat's open ask offers (fac-696): an orchestrator's, one the
@@ -130,8 +118,6 @@ fn to_orchestrator(state: &State, from: &Sender, to: Option<&str>, ctx: Ctx<'_>)
     }
 }
 
-// A seat's word to its parent, or to its card's other seat, is placed as its reply's message is: a child's in its
-// parent's room, which its parent reads (fac-255); the foreman's and planner's in the challenge place (fac-633).
 fn seat_routed(
     state: &State,
     from: &Sender,
@@ -141,38 +127,14 @@ fn seat_routed(
 ) -> Option<Result<(String, places::Who), String>> {
     let Sender::Agent(key) = from else { return None };
     let me = places::who_of(state, key)?;
-    let to = to?;
-    let card = places::card_of(state, &me.place)?;
-    let child = matches!(places::kind(state, place), places::PlaceKind::Child(_, k) if k == *key)
-        && matches!(to, "foreman" | "planner");
-    let routed = places::route(state, &me, to, ctx);
-    match routed {
-        places::Route::Agent { place: at, who, .. }
-            if child || (at == places::challenge_place(&card) && places::card_of(state, place) == Some(card)) =>
-        {
-            Some(Ok((at, who)))
-        }
-        places::Route::Post { to, .. } if child => Some(Err(format!("`{to}` isn't the card's foreman"))),
-        places::Route::Unplaced { why, .. } if child => Some(Err(why)),
-        places::Route::Agent { .. } | places::Route::Post { .. } | places::Route::Unplaced { .. } => None,
+    if !matches!(places::kind(state, place), places::PlaceKind::Child(_, k) if k == *key) || to != Some("foreman") {
+        return None;
     }
-}
-
-// The challenge place, when a full card's foreman (its room's or DM's) and its planner are the sender and recipient.
-fn exchange(state: &State, from: &Sender, who: &places::Who) -> Option<String> {
-    let Sender::Agent(key) = from else { return None };
-    let me = places::who_of(state, key)?;
-    let card = places::card_of(state, &me.place)?;
-    let pair = matches!((me.role, who.role), (Role::Foreman, Role::Planner) | (Role::Planner, Role::Foreman));
-    let seat = |w: &places::Who| {
-        matches!(
-            places::kind(state, &w.place),
-            places::PlaceKind::Room(_) | places::PlaceKind::Spec(_) | places::PlaceKind::Dm(..)
-        )
-    };
-    let theirs = places::card_of(state, &who.place).as_ref() == Some(&card);
-    let two = state.cards.get(&card).is_some_and(places::two_rooms);
-    (pair && theirs && two && seat(&me) && seat(who)).then(|| places::challenge_place(&card))
+    Some(match places::route(state, &me, "foreman", ctx) {
+        places::Route::Agent { place, who, .. } => Ok((place, who)),
+        places::Route::Unplaced { why, .. } => Err(why),
+        places::Route::Post { .. } => Err("the message has no foreman to reach".into()),
+    })
 }
 
 // Posted, waking nobody: plain words in main (fac-119), or a seat's to its orchestrator.

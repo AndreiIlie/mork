@@ -9,7 +9,7 @@ use crate::post::Poster;
 
 /// Holds a completion report for its parent `to` while any of its numbered children is at work.
 pub(super) fn hold(p: &mut Poster<'_>, to: &Who, round: Option<u32>) -> bool {
-    let Some(mut f) = p.agent(&to.key).filter(|_| matches!(to.role, Role::Foreman | Role::Planner)) else {
+    let Some(mut f) = p.agent(&to.key).filter(|_| to.role == Role::Foreman) else {
         return false;
     };
     // A turn its live delivery missed takes the report at its end, and a wake already owed carries it (fac-389).
@@ -77,7 +77,6 @@ fn at_work(p: &Poster<'_>, a: &Agent) -> bool {
     }
 }
 
-// The planner's relationship to the foreman must never hold a report back.
 fn children(p: &Poster<'_>, parent: &AgentKey) -> Vec<Agent> {
     p.agents_where(|a| a.parent.as_ref() == Some(parent) && super::children::is_child(a))
 }

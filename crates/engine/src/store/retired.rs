@@ -8,13 +8,13 @@ use mork_types::state::Sender;
 use rusqlite::{Transaction, params};
 use serde_json::Value;
 
-// A new run must not make its archived builder seats eligible for live loading.
-pub(super) fn drop_archived_builders(tx: &Transaction<'_>, card: &Card) -> super::Result<()> {
+// A new run must not make archived seats eligible for live loading.
+pub(super) fn drop_archived_seats(tx: &Transaction<'_>, card: &Card) -> super::Result<()> {
     if card.stage == Stage::Starting && card.run > 1 {
         tx.execute(
             "DELETE FROM entities
              WHERE kind = 'agent' AND id > ?1 || '/' AND id < ?1 || '0'
-             AND json_extract(data, '$.role') = 'builder'
+             AND json_extract(data, '$.role') IN ('builder', 'planner')
              AND EXISTS (SELECT 1 FROM entities AS prior WHERE prior.kind = 'card' AND prior.id = ?1
                  AND json_extract(prior.data, '$.stage') IN ('done', 'closed')
                  AND json_extract(prior.data, '$.run') < ?2)",
@@ -77,4 +77,18 @@ pub(super) fn drop_research(s: &mut State) {
 fn research_door(s: &State, a: &Action) -> bool {
     let ActionWhat::Door(call) = &a.what else { return false };
     research_place(s, call.place.as_str()) || matches!(&call.from, Sender::Agent(k) if research_place(s, k.as_str()))
+}
+
+/// Archive seats keep their message places even when their old seat records are retired.
+pub(super) fn old_seat(s: &State, agent: &Value) -> bool {
+    match agent.get("role").and_then(Value::as_str) {
+        Some("builder") => agent.get("deliverable").is_none(),
+        Some("planner") => agent
+            .get("key")
+            .and_then(Value::as_str)
+            .and_then(|k| k.split_once('/'))
+            .and_then(|(card, _)| s.cards.get(card))
+            .is_some_and(|c| !c.stage.is_live()),
+        _ => false,
+    }
 }

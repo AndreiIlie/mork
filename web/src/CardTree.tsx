@@ -75,8 +75,7 @@ interface TreeProps {
 
 function stageSeats(nodes: StageNode[], seats: AgentRow[], card: CardHeader, review?: string) {
   const groups: Record<string, SeatNode[]> = {};
-  const spec = lastKey(nodes, "spec");
-  const build = lastKey(nodes, "build", !card.spec) ?? spec;
+  const build = lastKey(nodes, "build", true) ?? lastKey(nodes, "spec");
   const own = card.mode === "report" ? lastKey(nodes, "report") : card.mode === "review" ? lastKey(nodes, "review") : build;
   const verify = lastKey(nodes, "verify", true) ?? lastKey(nodes, "verify");
   const byId = new Map(seats.map((s) => [s.agent, s]));
@@ -85,7 +84,7 @@ function stageSeats(nodes: StageNode[], seats: AgentRow[], card: CardHeader, rev
   for (const row of seats) {
     const dmOf = row.agent.endsWith("/dm") ? row.agent.slice(0, -3) : undefined;
     const parent = dmOf ?? row.parent;
-    if (parent && byId.has(parent) && row.agent !== card.id + "/planner") {
+    if (parent && byId.has(parent)) {
       const list = children.get(parent) ?? [];
       list.push(row);
       children.set(parent, list);
@@ -97,7 +96,7 @@ function stageSeats(nodes: StageNode[], seats: AgentRow[], card: CardHeader, rev
   };
   for (const row of roots) {
     const folded = review && row.agent.startsWith(review + "/");
-    const stage = folded ? verify : row.role === "planner" ? spec : own;
+    const stage = folded ? verify : own;
     if (stage) append(stage, row, 1);
   }
   return groups;

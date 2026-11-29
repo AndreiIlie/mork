@@ -9,13 +9,13 @@ use common::{Sim, reply};
 use mork_core::agents::turns;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::config::{Cli, Effort, SeatOverride};
-use mork_types::state::{AgentStatus, Sender};
+use mork_types::state::AgentStatus;
 use mork_types::{AgentKey, SessionId};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
 const FOREMAN: &str = "web-1/foreman";
-const PLANNER: &str = "web-1/planner";
+const BUILDER: &str = "web-1/builder-1";
 const AGY_ARGV: &[&str] = &["agy", "--model", "gemini-4-neon-high"];
 const PLAN_TEXT: &str = "- where: src\n---\nThe full brief plan text.";
 
@@ -28,16 +28,12 @@ fn agy_seat() -> SeatOverride {
     }
 }
 
-fn start_agy_card(no_planner: bool) -> Sim {
+fn start_agy_card() -> Sim {
     let mut s = Sim::new();
     s.config.seats.insert("foreman".into(), agy_seat());
-    s.config.seats.insert("planner".into(), agy_seat());
+    s.config.seats.insert("builder".into(), agy_seat());
     s.board(CARD, "web");
-    let start = if no_planner {
-        json!({"start": {"card": CARD, "no-planner": true}})
-    } else {
-        json!({"start": {"card": CARD}})
-    };
+    let start = json!({"start": {"card": CARD}});
     s.operator(start).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
@@ -68,17 +64,11 @@ fn recap_reply() -> Value {
     r
 }
 
-fn wake_planner_from_foreman(s: &mut Sim, text: &str) {
-    s.cmd(
-        Sender::Agent(AgentKey::new(FOREMAN)),
-        json!({"say": {"place": format!("{CARD}/challenge"), "to": "planner", "kind": "request", "text": text}}),
-    )
-    .unwrap();
-}
-
 fn approved_agy_card() -> Sim {
-    let mut s = start_agy_card(true);
+    let mut s = start_agy_card();
+    s.cut_builder(CARD);
     run_agy_turn(&mut s, FOREMAN, recap_reply(), agy_session("conv-1"));
+    s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
     s
@@ -126,6 +116,11 @@ fn compaction_survives_intervening_turns_until_the_join_request_is_taken() {
         reply("working", "Building"),
         SessionSeen { compacted: true, ..agy_session("conv-1") },
     );
+    s.answer_job(
+        "checkout capture",
+        |p| matches!(p, mork_types::work::Purpose::Bundle { .. }),
+        json!({"branch": CARD, "head": null, "clean": true, "dirty": [], "bundle":false}),
+    );
     s.operator(json!({"say": {"place": CARD, "text": "Continue."}})).unwrap();
     s.tip = "base2";
     let turn = run_agy_turn(&mut s, FOREMAN, reply("built", "Built"), agy_session("conv-1"));
@@ -149,7 +144,7 @@ fn compaction_survives_intervening_turns_until_the_join_request_is_taken() {
 
 #[test]
 fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
-    let mut s = start_agy_card(true);
+    let mut s = start_agy_card();
 
     let first = run_agy_turn(
         &mut s,
@@ -245,73 +240,48 @@ fn context_line_uses_effective_cap_for_agy_and_claude_and_keeps_codex_unknown() 
 }
 
 #[test]
-fn foreman_cut_resends_challenge_plan_and_sections_through_retry_and_second_cut() {
-    let mut s = start_agy_card(false);
-    run_agy_turn(&mut s, PLANNER, recap_reply(), agy_session("conv-p1"));
+fn builder_cut_resends_challenge_plan_and_sections_through_retry_and_second_cut() {
+    let mut s = start_agy_card();
+    s.recap(CARD, recap_reply());
 
     // Foreman reads the waiting challenge and raises an ask, keeping the challenge open and the plan held.
     let mut ask_reply = reply("working", "Question");
     ask_reply["hand"]["message"] = json!("Clarify one detail?");
     ask_reply["hand"]["ask"] = json!(true);
-    let f1 = run_agy_turn(&mut s, FOREMAN, ask_reply, agy_session("conv-f1"));
+    let f1 = run_agy_turn(&mut s, BUILDER, ask_reply, agy_session("conv-f1"));
     assert!(f1.contains(PLAN_TEXT), "initial challenge missing plan:\n{f1}");
-    assert_eq!(s.state.agents[FOREMAN].held.get("plan").map(String::as_str), Some(PLAN_TEXT));
+    assert_eq!(s.state.agents[BUILDER].held.get("plan").map(String::as_str), Some(PLAN_TEXT));
 
     // Resumed foreman turn omits held standing sections and plan; cutting it clears held while keeping session facts.
-    s.operator(json!({"say": {"place": CARD, "text": "Proceed with the challenge."}})).unwrap();
-    let (f2_id, f2_prompt) = s.turn_started_with_argv(FOREMAN, AGY_ARGV);
+    s.operator(json!({"say": {"place": "web-1/builder-1/dm", "text": "Proceed with the challenge."}})).unwrap();
+    let (f2_id, f2_prompt) = s.turn_started_with_argv(BUILDER, AGY_ARGV);
     assert!(!f2_prompt.contains("## Allowed models") && !f2_prompt.contains(PLAN_TEXT), "{f2_prompt}");
 
     s.apply(Event::JobEnded {
         id: f2_id,
         end: JobEnd::Cut { session: SessionSeen { tools: true, ..agy_session("conv-f2") } },
     });
-    let f = &s.state.agents[FOREMAN];
+    let f = &s.state.agents[BUILDER];
     assert!(f.held.is_empty() && f.session_started && f.ran.tools);
     assert_eq!(f.session, Some(SessionId::new("conv-f2")));
 
-    let expected = [
-        "On a full card the planner settles specification questions.",
-        "## Allowed models",
-        "## The challenge",
-        "## The reply",
-        PLAN_TEXT,
-    ];
-    let (retry_id, retry_prompt) = s.turn_started_with_argv(FOREMAN, AGY_ARGV);
+    let expected = ["## The challenge", "## The reply", PLAN_TEXT];
+    let (retry_id, retry_prompt) = s.turn_started_with_argv(BUILDER, AGY_ARGV);
     assert_has_all(&retry_prompt, &["# Your standing sections, again"]);
     assert_has_all(&retry_prompt, &expected);
 
     // A second cut in a row leaves the seat Cut with held cleared; resuming it resends sections and full plan again.
     s.apply(Event::JobEnded { id: retry_id, end: JobEnd::Cut { session: SessionSeen::default() } });
-    assert!(s.state.agents[FOREMAN].status == AgentStatus::Cut && s.state.agents[FOREMAN].held.is_empty());
-    s.operator(json!({"resume": {"agent": FOREMAN}})).unwrap();
-    let after_second_cut = turns::plan(&s.state, &AgentKey::new(FOREMAN), s.ctx(), false).unwrap();
+    assert!(s.state.agents[BUILDER].status == AgentStatus::Cut && s.state.agents[BUILDER].held.is_empty());
+    s.operator(json!({"resume": {"agent": BUILDER}})).unwrap();
+    let after_second_cut = turns::plan(&s.state, &AgentKey::new(BUILDER), s.ctx(), false).unwrap();
     assert!(after_second_cut.resume);
     assert_has_all(&after_second_cut.prompt, &expected);
 }
 
 #[test]
-fn planner_cut_resends_brief_draft_and_sections_on_retry() {
-    let mut s = start_agy_card(false);
-    run_agy_turn(&mut s, PLANNER, recap_reply(), agy_session("conv-p1"));
-    assert_eq!(s.state.agents[PLANNER].held.get("plan").map(String::as_str), Some(PLAN_TEXT));
-
-    wake_planner_from_foreman(&mut s, "Check this assumption.");
-    let (p2_id, p2_prompt) = s.turn_started_with_argv(PLANNER, AGY_ARGV);
-    assert!(!p2_prompt.contains("## Delegation") && !p2_prompt.contains(PLAN_TEXT), "{p2_prompt}");
-
-    s.apply(Event::JobEnded { id: p2_id, end: JobEnd::Cut { session: SessionSeen::default() } });
-    assert!(s.state.agents[PLANNER].held.is_empty());
-    let p_retry = turns::plan(&s.state, &AgentKey::new(PLANNER), s.ctx(), false).unwrap();
-    assert_has_all(
-        &p_retry.prompt,
-        &["# Your standing sections, again", "## Delegation", "## Allowed models", "## The reply", PLAN_TEXT],
-    );
-}
-
-#[test]
 fn session_seen_clears_held_only_when_compacted() {
-    let mut s = start_agy_card(true);
+    let mut s = start_agy_card();
     run_agy_turn(&mut s, FOREMAN, reply("working", "Ok"), agy_session("conv-1"));
     assert!(!s.state.agents[FOREMAN].held.is_empty());
 
@@ -335,37 +305,4 @@ fn session_seen_clears_held_only_when_compacted() {
     assert!(next.prompt.contains("## Delegation"), "{}", next.prompt);
     assert!(next.prompt.contains("## Allowed models"), "{}", next.prompt);
     assert!(next.prompt.contains("## The reply"), "{}", next.prompt);
-}
-
-fn detached_planner_turn() -> (Sim, mork_types::JobId) {
-    let mut s = start_agy_card(false);
-    run_agy_turn(&mut s, PLANNER, recap_reply(), agy_session("conv-p1"));
-    run_agy_turn(&mut s, FOREMAN, reply("working", "No objection"), agy_session("conv-f1"));
-    wake_planner_from_foreman(&mut s, "One quick note while awaiting approval.");
-    let (detached, _) = s.turn_started_with_argv(PLANNER, AGY_ARGV);
-    s.operator(json!({"approve": {"card": CARD}})).unwrap();
-    assert!(s.state.jobs[&detached].detached);
-    assert!(!s.state.agents[PLANNER].held.is_empty());
-    (s, detached)
-}
-
-#[test]
-fn detached_planner_brief_turn_clears_held_on_compaction_or_cut() {
-    // 1. Detached brief turn settling with compacted SessionSeen + Stopped clears the live planner's held sections.
-    let (mut s, detached) = detached_planner_turn();
-    s.apply(Event::SessionSeen {
-        id: detached.clone(),
-        session: SessionSeen { compacted: true, ..SessionSeen::default() },
-    });
-    s.apply(Event::JobEnded { id: detached, end: JobEnd::Stopped });
-    assert!(s.state.agents[PLANNER].held.is_empty(), "compacted detached turn must clear held sections");
-
-    s.operator(json!({"say": {"place": format!("{CARD}/spec"), "text": "Spec question."}})).unwrap();
-    let next = turns::plan(&s.state, &AgentKey::new(PLANNER), s.ctx(), false).unwrap();
-    assert_has_all(&next.prompt, &["## Delegation", "## Allowed models", "## The reply"]);
-
-    // 2. Detached brief turn settling as Cut clears the live planner's held sections.
-    let (mut s, detached) = detached_planner_turn();
-    s.apply(Event::JobEnded { id: detached, end: JobEnd::Cut { session: SessionSeen::default() } });
-    assert!(s.state.agents[PLANNER].held.is_empty(), "cut detached turn must clear held sections");
 }

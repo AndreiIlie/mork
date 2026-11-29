@@ -5,14 +5,10 @@ use std::path::Path;
 
 use mork_types::seen::CommandView;
 
-use super::{said, turn};
+use super::turn;
 
-pub(super) fn display(seat: Option<&str>, raw: &str, description: Option<&str>) -> (String, Option<CommandView>) {
+pub(super) fn display(_seat: Option<&str>, raw: &str, description: Option<&str>) -> (String, Option<CommandView>) {
     let line = unwrap_shell(raw.trim());
-    let masked = said::words(seat, raw).or_else(|| (line != raw).then(|| said::words(seat, &line)).flatten());
-    if let Some(words) = masked {
-        return (words, None);
-    }
     let words = description
         .map(str::trim)
         .filter(|d| !d.is_empty())

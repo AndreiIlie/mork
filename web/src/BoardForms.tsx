@@ -54,7 +54,6 @@ const LEVELS = ["Off", "Delegated", "Self-sustained"] as const;
 function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults: StartDefaults; live: boolean; onDone: () => void }) {
   const [mode, setMode] = useState<"Full" | "Report">(defaults.modes.full ? "Full" : "Report");
   const [visual, setVisual] = useState(defaults.visual);
-  const [noPlanner, setNoPlanner] = useState(false);
   const [level, setLevel] = useState<number>(defaults.level);
   const full = mode === "Full";
   const { pending, refusals, press } = useHandOffers();
@@ -63,7 +62,6 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
       card: card.id,
       mode: full ? "full" : "report",
       visual: full && visual && !defaults.visual || undefined,
-      "no-planner": full && noPlanner || undefined,
       carries: full ? defaults.carries : undefined,
       delegated: level !== defaults.level && level === 1 || undefined,
       "self-sustained": level !== defaults.level && level === 2 || undefined,
@@ -94,9 +92,6 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
       <span className="flex items-center gap-2">
         <Button tier="secondary" pressed={full && visual} disabled={!full || defaults.visual} onClick={() => setVisual((v) => !v)} title={full && defaults.visual ? "Its last run was visual: this one is too" : undefined}>
           Visual
-        </Button>
-        <Button tier="secondary" pressed={full && noPlanner} disabled={!full} onClick={() => setNoPlanner((v) => !v)}>
-          No planner
         </Button>
       </span>
       <span className="flex items-center gap-2">

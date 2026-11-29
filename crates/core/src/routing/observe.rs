@@ -1,3 +1,4 @@
+mod builders;
 mod outcomes;
 mod reviewers;
 mod seats;
@@ -71,12 +72,13 @@ pub fn aggregate(now: i64, cards: &BTreeMap<String, History>) -> Statistics {
         let asked = reviews.iter().copied().filter(|r| r.kind == "review.asked");
         let verdict = reviews.iter().copied().find(|e| e.kind == "review.verdict");
         let judged = verdict.and_then(|v| asked.clone().rfind(|a| a.seq < v.seq && a.round() == v.round()));
-        let builder = runs::builder(run.rows, judged).and_then(arm);
+        let legacy = !builders::has_seats(run.rows);
+        let builder = legacy.then(|| runs::builder(run.rows, judged).and_then(arm)).flatten();
         let project = cards[id].project.as_str();
         seats::costs(&mut obs, run, project, builder.as_ref());
         outcomes::penalties(&mut obs, (id, project), run, reviews, &fixes);
         outcomes::spend(&mut obs, reviews);
-        verified(&mut obs, project, run, reviews, verdict, judged.zip(builder.as_ref()));
+        verified(&mut obs, project, run, reviews, verdict, (judged, builder.as_ref()));
     });
     let mut rounds = Vec::new();
     for card in cards.values() {
@@ -104,7 +106,7 @@ fn verified(
     run: &runs::Run<'_>,
     reviews: &[&Event],
     verdict: Option<&Event>,
-    submission: Option<(&Event, &Arm)>,
+    submission: (Option<&Event>, Option<&Arm>),
 ) {
     let Some((event, first_pass)) = runs::verified(run, reviews) else { return };
     let weight = decay(obs.now, event.time);
@@ -113,19 +115,22 @@ fn verified(
     let first = f64::from(clean);
     let ctx = (project, outcomes::hardness(run));
     let rows = &run.rows[..run.rows.partition_point(|e| e.seq < event.seq)];
-    if let (Some(v), Some((ask, builder))) = (verdict, submission) {
+    if builders::has_seats(rows) {
+        builders::verified(obs, project, rows, reviews, event.seq, submission.0, weight);
+    } else if let (Some(v), (Some(ask), Some(builder))) = (verdict, submission) {
         let judges = outcomes::reports(reviews, ask.round(), v.seq, false).into_values().collect::<Vec<_>>();
-        obs.learn("foreman.work", builder, ctx, &judges, first, weight);
+        obs.learn("builder", builder, ctx, &judges, first, weight);
         outcomes::suite(obs, run, builder, ask, clean, weight * legacy(ctx.1));
     }
     if let Some(planner) = approved(rows) {
-        obs.learn("planner", &planner, ctx, &[], first, weight);
+        obs.learn("foreman.work", &planner, ctx, &[], first, weight);
     }
 }
 
 fn approved(rows: &[Event]) -> Option<Arm> {
     let approval = rows.iter().rposition(|r| r.kind == "brief.approved")?;
-    let planner = |e: &Event| e.text("agent").is_some_and(|a| a.ends_with("/planner"));
+    let suffix = if builders::has_seats(rows) { "/foreman" } else { "/planner" };
+    let planner = |e: &Event| e.text("agent").is_some_and(|a| a.ends_with(suffix));
     let recap = rows[..approval]
         .iter()
         .rposition(|e| e.kind == "reply" && e.text("outcome") == Some("brief-ready") && planner(e))?;

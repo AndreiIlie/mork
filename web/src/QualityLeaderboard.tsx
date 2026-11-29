@@ -5,7 +5,7 @@ import { List, Row, type TableColumn } from "./ui/List";
 import { SectionHead } from "./ui/Section";
 import { Segmented } from "./ui/Segmented";
 
-const seats = ["Foreman", "Planner", "Reviewer"] as const;
+const seats = ["Foreman", "Builder", "Reviewer"] as const;
 const modelColumn = { label: "Model / effort", kind: "identity" } as const;
 const pickColumns: TableColumn[] = [
   { label: "Card / seat", kind: "identity" }, { label: "When" }, { label: "Mode" },
@@ -63,8 +63,8 @@ function Interval({ estimate }: { estimate: QualityInterval }) {
 }
 
 const metricNote: Record<Seat, string> = {
-  Foreman: "Estimates assume average difficulty and include the first candidate’s test suite.",
-  Planner: "Estimates assume average difficulty. The planner gets credit for the card’s clean review.",
+  Foreman: "Estimates assume average difficulty. The foreman gets credit for the card’s clean review.",
+  Builder: "Estimates assume average difficulty and include the first judged candidate’s test suite.",
   Reviewer: "Ranked by catch rate × precision. Catch rate compares reviewers on shared rounds. Precision estimates the share of decided findings fixed.",
 };
 
@@ -77,10 +77,10 @@ export function Leaderboard({ data, status }: { data?: QualityLeaderboard; statu
     modelColumn, { label: "Catch rate" }, { label: "Catch weight", kind: "number" },
     { label: "Precision" }, { label: "Precision weight", kind: "number" },
   ] : [
-    modelColumn, { label: seat === "Foreman" ? "Clean completion" : "Clean review" },
+    modelColumn, { label: seat === "Builder" ? "Clean completion" : "Clean review" },
     { label: "Weight", kind: "number" },
   ];
-  const fits = seat === "Foreman" ? data?.foremen : data?.planners;
+  const fits = seat === "Foreman" ? data?.foremen : data?.builders;
   const rows = reviewing
     ? data?.reviewers.find(slice => (slice.lens ?? "") === lens)?.rows.map(row => ({
       arm: row.arm, metrics: [row.catch_rate, row.precision],

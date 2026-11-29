@@ -39,7 +39,7 @@ Evidence:
 EOF
 )
 mork ctl --as orchestrator:<project> card.create <project> "<title>" "$desc"
-mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|report] [--no-planner] [--visual] [--axes <topic>=<0..1>,...] [--fixes <card>] [--model <model>] [--effort <effort>] [--delegated|--self-sustained]
+mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|report] [--visual] [--axes <topic>=<0..1>,...] [--fixes <card>] [--model <model>] [--effort <effort>] [--delegated|--self-sustained]
 ```
 
 - Use a single-quoted heredoc (`<<'EOF'`) for every text, so backticks in it never run in the shell.
@@ -50,12 +50,12 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|re
 - **Create or start:** create a card when asked to write one down; start it only on the operator's word.
   Name a delegation level at `start` only when he gives one: `delegate` and `auto` are his alone.
 - **Modes:** a research or planning question runs as `--mode report`, closed with `done <card>` once its report lands.
-  For a full card, when the operator names no form, ask him which, with your pick: `--no-planner` for bounded work, a planner for ambiguous or risky architecture, `--visual` when it changes a web page he sees.
+  Use `--visual` when it changes a web page he sees.
 - **Model and effort:** for a seat in `auto` mode, omit `--model` and `--effort`: the router picks the pair.
   Pass `--axes rust=0.7,sql=0.8` to record the run's topics, up to 12, each from 0 to 1: the largest value sets routing hardness, and omitting the flag gives hardness 0.5.
   Pick by hand only for a seat in `fixed` or `shadow` mode, or on the operator's explicit override.
   Before passing `--model` or `--effort` then, read the live `mork.toml` and `mork ctl usage`, the weekly pace and reset as well as the share used.
-  When you pick by hand, keep the planner and the foreman, and the foreman and its reviewers, on different model families; the router weighs that itself for `auto` seats.
+  When you pick by hand, keep the foreman and its builders, and builders and reviewers, on different model families; the router weighs that itself for `auto` seats.
   `start` refuses Fable, Astra and `max` to every sender.
 - **Hardness, 0..1:** the risk that a review-failing bug survives green local tests, ignoring LOC and file count. Pick 1 to 4 active tags from: docs, ui, cli, api, db, billing, integration, gameplay, systems, concurrency, security, build.
   Score each tag alone: its Base + min(0.15, 0.05 * YES count), never copying another tag's peak. Its Base is the highest tier any part of its change fits.
@@ -72,12 +72,12 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|re
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.
   A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.
-- **Scope changes after start** go to the holder of the specification as a request: `say <card>/spec --kind request` to a planner, `say <card> --kind request` on a `--no-planner` card.
+- **Scope changes after start** go to the foreman in `say <card> --kind request`.
   Never as a note or a decision on the card.
   A large requirement after approval gets its own card.
 - **Where a card stands:** `mork status` lists the live cards; `history <card> 999999 10` reads its latest messages, and one `to: "orchestrator"` left unanswered is waiting on you; `card.show <card>` lists its asks.
   A reading of the code you haven't proved goes to the operator labelled unproven.
-- **Finishing by hand:** `close <card> "<why>" [--fault none|planner|builder|review]` ends a live run, `card.close <card> done "<note>"` closes it on its board, and `done <review card>` ends a review card.
+- **Finishing by hand:** `close <card> "<why>" [--fault none|foreman|builder|review]` ends a live run, `card.close <card> done "<note>"` closes it on its board, and `done <review card>` ends a review card.
   `--fault` attributes the close to that role for routing; the default `none` leaves seat outcomes unchanged.
   A card's preview is the operator's call.
 
@@ -86,7 +86,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|re
 - A given ask is the operator's delegation of that one question.
   Answer it from his rules and the card's words, adding no scope or condition.
   On a delegated card, leave open and bring to him any ask that departs from the card's words, reverses an earlier decision of his, or needs his own judgement; on a self-sustained card, answer every given ask.
-- Reply in the seat's own room: `say <card>/spec --kind response "<answer>"` to a planner, `say <card> --kind response "<answer>"` to a foreman, adding `--to <child>` for a child seat.
+- Reply in the seat's own room: `say <card> --kind response "<answer>"` to a foreman, adding `--to <child>` for a child seat.
   `--choice <n>` picks option `n` of the ask you answer.
   Close an ask that needs no reply with `ack <ask>`.
   Send no "not yet": answer once what it needs is done.

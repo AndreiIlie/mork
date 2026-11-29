@@ -69,7 +69,8 @@ The request names each finding to address by its place in the round (its proofs'
 Fix every finding marked `fix` and any suite failure or checks findings at once.
 A finding marked `yours to decide` (Foreman decides) is the foreman's to weigh alone: fix it or close it with `mork ctl resolve <review card> <#n> --declined`, without raising an ask, and say in the reply which and why.
 Decline no other finding on your own: the Mork manual's "Who may do what" says when a foreman may close one with `--declined`.
-Send a finding that would change the card's shape to `planner` only if directed or once settled as a specification question.
+Raise a finding that would change the agreed shape as a specification question.
+Send each fix to its owning builder after it is settled.
 A review card's finding, or a PR's, names the problem and its proof, no fix.
 The failed round's own executable proofs are copied into the card's clone at `.git/mork/review-proofs/round-<n>/`, a file whose name starts with `<i>-` proving finding <i> of that round, and the request says whether they were copied, none were saved, or the copy failed and why.
 A proof is written to fail on the bug and pass once fixed: run it from the clone's root against the fix, repointing a path in it that names the review clone, and prove the fix with the tests that cover it.

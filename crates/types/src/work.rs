@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{AgentKey, CardId, LeaseId, Sha};
+use crate::ids::{AgentKey, CardId, JobId, LeaseId, Sha};
 
 /// Why a job of no agent's turn runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +29,8 @@ pub enum Purpose {
         recover: Option<Sha>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refresh: Option<Sha>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        writer: Option<JobId>,
     },
     /// The checks gate on a head (4.7).
     Check { card: CardId, head: Sha, fork: Sha },
@@ -140,6 +142,8 @@ pub struct Taken {
     pub lines: u64,
     /// It doesn't descend from the commit pushed last (4.2.3).
     pub rewrites_pushed: bool,
+    #[serde(default)]
+    pub builder_ancestors: Option<Vec<Sha>>,
     /// The base's tip in the mirror now.
     pub base_tip: Sha,
     /// The forbidden wording in a commit message added by this head, when any.

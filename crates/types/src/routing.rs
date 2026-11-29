@@ -19,7 +19,8 @@ pub type Axes = BTreeMap<String, serde_json::Number>;
 pub enum Fault {
     #[default]
     None,
-    Planner,
+    #[serde(alias = "planner")]
+    Foreman,
     Builder,
     Review,
 }

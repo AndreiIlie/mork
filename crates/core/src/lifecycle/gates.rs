@@ -94,7 +94,10 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         let why = crate::queue::joins::BEFORE_CHECKS;
         return crate::queue::joins::through_foreman(p, card, why, tip.clone(), ctx);
     }
-    card.gates.builder = card.head.clone().zip(card.gates.submitting_model.take());
+    card.gates.builder_models = card.head.clone().map(|head| {
+        let models = card.builder_heads.values().cloned().collect();
+        (head, models)
+    });
     p.journal("build.submitted", Some(id.as_str()), serde_json::json!({"head": card.head}));
     start_checks(p, card, ctx);
 }
@@ -137,7 +140,7 @@ pub fn take_returned(p: &mut Poster<'_>, card: Card, head: &Sha, job: &JobId, t:
     }
     let fresh = !bundle_owed(p, &card.id) && card.bundled.as_ref().is_some_and(|b| last_bundle(b, job, head));
     if fresh {
-        taken(p, card, t, ctx);
+        taken(p, card, job, t, ctx);
     } else {
         p.journal("take.superseded", Some(card.id.as_str()), serde_json::json!({"head": head, "job": job}));
     }
@@ -172,7 +175,7 @@ pub fn ended(c: &Card) -> bool {
 }
 
 // A head taken (the `take` action's result).
-fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
+fn taken(p: &mut Poster<'_>, mut card: Card, job: &JobId, t: Taken, ctx: Ctx<'_>) {
     let id = card.id.clone();
     if ended(&card) {
         card.head = Some(t.head);
@@ -195,18 +198,21 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     let same_round = card.stage == Stage::Merging
         && crate::queue::order::candidate(&card).and_then(|k| k.commit.as_ref()) == Some(&t.head)
         && crate::reviews::end::keep_open_submitted(p, &card, &t.head);
+    if let Some(ancestors) = &t.builder_ancestors {
+        card.builder_heads.retain(|sha, _| ancestors.contains(sha));
+    }
     let moved = card.head.as_ref() != Some(&t.head) && !same_round;
     // Its code changed while merging: it leaves for its gates (fac-10, decision 10).
     if moved && card.stage == Stage::Merging && card.landing.is_some() {
         card = crate::queue::members::left_for_head(p, card, &t.head, ctx);
     }
     if moved {
+        crate::agents::checkout::observed(p, &mut card, job, &t.head);
         // The round under way reviews what it no longer lands (fac-95); any open triage is stale.
         crate::reviews::triage::withdraw(p, &mut card);
         crate::reviews::end::moved(p, &card, &t.head);
         card.gates = mork_types::card::Gates {
             built_pending: card.gates.built_pending,
-            submitting_model: card.gates.submitting_model,
             clean: card.gates.clean,
             ..Default::default()
         };
@@ -237,7 +243,6 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
 fn refused_internals(p: &mut Poster<'_>, mut card: Card, hit: &str) {
     card.gates.checking = None;
     card.gates.slot_wait = None;
-    card.gates.submitting_model = None;
     let words = format!(
         "Build submission refused {hit} in a commit message. Remove the wording from the commit messages, then answer `built`."
     );

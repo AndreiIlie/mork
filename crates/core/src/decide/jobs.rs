@@ -307,13 +307,14 @@ const BAD_OBJECT: &str = "bad object";
 // A bundle that failed on an object its clone lacks runs again once, the card's fork point
 // brought in first; the run again carries it, so its own failure is the red ask (fac-12).
 fn recovery(c: &Card, purpose: &Purpose, words: &str) -> Option<Purpose> {
-    let Purpose::Bundle { card, base_in, recover: None, refresh } = purpose else { return None };
+    let Purpose::Bundle { card, base_in, recover: None, refresh, writer } = purpose else { return None };
     let fork = c.fork.clone().or_else(|| c.base_tip.clone()).filter(|_| words.contains(BAD_OBJECT))?;
     Some(Purpose::Bundle {
         card: card.clone(),
         base_in: base_in.clone(),
         recover: Some(fork),
         refresh: refresh.clone(),
+        writer: writer.clone(),
     })
 }
 
@@ -325,8 +326,10 @@ fn bundled(p: &mut Poster<'_>, mut card: Card, base_in: Option<&mork_types::Sha>
         p.put_card(card.clone());
     }
     let id = card.id.clone();
-    let prefix =
-        format!("{} failed:", what(&Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None }));
+    let prefix = format!(
+        "{} failed:",
+        what(&Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None, writer: None })
+    );
     let open: Vec<Ask> = p
         .all_asks()
         .filter(|a| a.open && a.kind == AskKind::Error && a.agent.is_none() && a.place == id.as_str())

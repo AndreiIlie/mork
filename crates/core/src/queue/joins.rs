@@ -69,7 +69,7 @@ pub fn start(p: &mut Poster<'_>, id: &CardId, again: bool, recover: Option<Sha>)
         p.journal("join.import.waits", Some(id.as_str()), json!({"tip": tip}));
         return;
     }
-    let purpose = Purpose::Bundle { card: id.clone(), base_in: Some(tip), recover, refresh: None };
+    let purpose = Purpose::Bundle { card: id.clone(), base_in: Some(tip), recover, refresh: None, writer: None };
     // Owed again if this decision dropped it, as the engine's start drops an older run's imports.
     if dropped(p, &purpose.key()) {
         p.other.push(Change::PutOwedWork(purpose.clone()));

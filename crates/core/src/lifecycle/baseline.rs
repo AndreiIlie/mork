@@ -11,7 +11,7 @@ use serde_json::json;
 use super::mock::{self, FOLDER};
 use crate::decide::Ctx;
 use crate::messages::places::{self, Who};
-use crate::messages::requests::{agent_of, ask_agent, tell_agent};
+use crate::messages::requests::{ask_agent, tell_agent};
 use crate::post::Poster;
 use crate::state::State;
 
@@ -37,37 +37,18 @@ pub(super) fn open(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
 
 fn request(c: &Card, config: &Config) -> String {
     let id = &c.id;
-    let (wait, after) = if c.no_planner {
-        ("before agreeing the specification", "lets you begin the visual brief")
-    } else {
-        ("the planner's turns wait for it", "lets the planner on")
-    };
     format!(
         "{id} is a visual card: its mock is made in the spec conversation, before the plan's approve, on a baseline of \
-         the pages it changes as they stand today. Build that baseline now: {wait}. Read the \
+         the pages it changes as they stand today. Build that baseline before agreeing the specification. Read the \
          card and the code and name those pages. Then spawn the card's baseline seat, `mork ctl spawn {id} baseline \
          '<task>'`, without a model or effort so its routing mode applies, and task it to reproduce each page as it \
          stands today in the clone's `{FOLDER}/`, {}, as the `visual-mocks` skill's \"Visual mode\" says. \
          It keeps any mock already in the folder, an earlier run's restored one included, and fills only the surfaces \
          it lacks. Write nothing yourself: the baseline seat alone writes the folder. Once its report says the \
-         baseline is done, end `built`: that ends the baseline step, releases the seat and {after}, and \
+         baseline is done, end `built`: that ends the baseline step, releases the seat and lets you begin the visual brief, and \
          submits nothing. When the card has no existing page to reproduce, spawn nothing and end `built` at once, \
          saying so.",
         mock::served(c, config)
-    )
-}
-
-/// A visual card planner's first request's mock paragraph: its turns wait for the baseline, then the mock is its own.
-pub(super) fn first_note(c: &Card, config: &Config) -> String {
-    if !wanted(c) || c.no_planner {
-        return String::new();
-    }
-    format!(
-        "\n\n{} is a visual card: before your first turn the foreman's baseline seat reproduces the pages it changes, \
-         as they stand today, in your clone's `{FOLDER}/`, {}. {}",
-        c.id,
-        mock::served(c, config),
-        mock::at_brief_rule(c)
     )
 }
 
@@ -104,22 +85,13 @@ fn notify_ready(p: &mut Poster<'_>, c: &Card, config: &Config) {
          request isn't offered. Go on agreeing the specification.",
         c.id,
         mock::served(c, config),
-        mock::at_brief_rule(c)
+        mock::at_brief_rule()
     );
-    if c.no_planner {
-        if asked_agree(p, c) {
-            ask_agent(p, &c.id, Role::Foreman, READY, &ready_text);
-        } else {
-            let text = format!("{}{}\n\n{ready_text}", super::start::first(c), super::start::carrying(c));
-            ask_agent(p, &c.id, Role::Foreman, super::start::AGREE_HEADLINE, &text);
-        }
-        return;
-    }
-    // A planner yet to run takes its first request now; one already at brief is told the mock is now its own.
-    let planner = agent_of(&c.id, Role::Planner).key;
-    let ran = p.state.jobs.values().any(|j| j.owner == planner && j.seen.is_some_and(|s| s > c.first_seq));
-    if ran || p.agent(&planner).is_some_and(|a| a.session.is_some() || a.session_started) {
-        ask_agent(p, &c.id, Role::Planner, READY, &ready_text);
+    if asked_agree(p, c) {
+        ask_agent(p, &c.id, Role::Foreman, READY, &ready_text);
+    } else {
+        let text = format!("{}{}\n\n{ready_text}", super::start::first(c), super::start::carrying(c));
+        ask_agent(p, &c.id, Role::Foreman, super::start::AGREE_HEADLINE, &text);
     }
 }
 
@@ -140,17 +112,13 @@ pub(super) fn recap_withheld(p: &mut Poster<'_>, c: &Card, who: &Who, job: &Job)
     let ready = |m: &&mork_types::state::Message| {
         m.seq >= c.first_seq
             && m.from == Sender::Engine
-            && (m.headline == READY || (c.no_planner && m.headline == super::start::AGREE_HEADLINE))
+            && (m.headline == READY || m.headline == super::start::AGREE_HEADLINE)
     };
     let room = places::room_of(&c.id, holder);
     let last = p.state.messages_in(&room).filter(ready).last().map(|m| m.seq);
     let early = last.is_some_and(|seq| job.seen.is_none_or(|seen| seen <= seq));
     let text = if mock::baseline(c) {
-        if c.no_planner {
-            "End the baseline step with `built`, then follow the visual brief to draft the mock and recap."
-        } else {
-            "Once the foreman ends the baseline step, follow the visual brief to draft the mock and recap."
-        }
+        "End the baseline step with `built`, then follow the visual brief to draft the mock and recap."
     } else if early {
         "This turn began before the baseline was ready, so follow the visual brief in your next turn to draft the mock and recap."
     } else {
@@ -162,24 +130,17 @@ pub(super) fn recap_withheld(p: &mut Poster<'_>, c: &Card, who: &Who, job: &Job)
 }
 
 /// Whether a seat's turn waits for the mock's folder: one writer at a time between the baseline seat and the card's
-/// mock holder (its planner, or its room foreman on a no-planner card once the mock is open).
+/// foreman once the mock is open.
 pub fn waits(state: &State, a: &Agent) -> bool {
-    if a.retiring.is_some() || !matches!(a.role, Role::Planner | Role::Foreman | Role::Baseline) {
+    if a.retiring.is_some() || !matches!(a.role, Role::Foreman | Role::Baseline) {
         return false;
     }
     let Some(c) = places::card_of(state, &a.place).and_then(|id| state.cards.get(&id)) else { return false };
-    if a.role == Role::Foreman && (!c.no_planner || a.place.as_str() != c.id.as_str() || !mock::writes(c)) {
+    if a.role == Role::Foreman && (a.place.as_str() != c.id.as_str() || !mock::writes(c)) {
         return false;
     }
-    if a.role == Role::Planner && mock::baseline(c) {
-        return true;
-    }
-    // By key, as `mocker::ending` does: a released seat's turn may still run, a replaced baseline seat's included.
     let baseline = |name: &str| crate::agents::children::role_of(name) == Some(Role::Baseline);
-    let mocker = |name: &str| {
-        a.role == Role::Baseline
-            && ((!c.no_planner && name == "planner") || (c.no_planner && mock::writes(c) && name == "foreman"))
-    };
+    let mocker = |name: &str| a.role == Role::Baseline && mock::writes(c) && name == "foreman";
     let writes = |owner: &AgentKey| {
         owner != &a.key
             && owner
@@ -205,7 +166,7 @@ pub(super) fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let ended = mock.map(|m| m.step = MockStep::Skipped).is_some();
     let waiting = c.delegated && c.recap;
     let holder = super::facts::holder(&c);
-    let first_agree = under_way && c.no_planner && !asked_agree(p, &c);
+    let first_agree = under_way && !asked_agree(p, &c);
     let agree_body = first_agree.then(|| format!("{}{}", super::start::first(&c), super::start::carrying(&c)));
     p.put_card(c.clone());
     crate::agents::children::release_baselines(p, &id, true, ctx.config);

@@ -621,7 +621,7 @@ fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
     s.through_brief("ex-1", "ex");
     assert!(!pass_due(&s));
     let pass = s.state.agents.get_mut(FOREMAN).unwrap();
-    pass.retiring = Some(Retiring { remove: true, asked: false, resumed: false, live: true });
+    pass.retiring = Some(Retiring { remove: true, asked: false, resumed: false });
     pass.owed = Some(Owed::Lesson);
     pass.last_turn_ms = Some(s.now);
     assert!(!pass_due(&s));
@@ -782,7 +782,7 @@ fn ordinary_routing_reads_a_stance_as_a_pass_does() {
         role: "researcher",
         audit: false,
         leaf: None,
-        partner: None,
+        partners: &[],
         hardness: 0.5,
         size: None,
     };

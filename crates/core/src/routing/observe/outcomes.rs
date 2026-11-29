@@ -159,14 +159,18 @@ pub(super) fn penalties(
                 .and_then(arm)
         };
         match close.text("fault") {
-            Some("planner") => {
-                if let Some(a) = approved(rows).or_else(|| last("/planner")) {
-                    obs.learn("planner", &a, ctx, &[], 0.0, w);
+            Some("planner" | "foreman") => {
+                if let Some(a) = approved(rows)
+                    .or_else(|| last(if close.text("fault") == Some("planner") { "/planner" } else { "/foreman" }))
+                {
+                    obs.learn("foreman.work", &a, ctx, &[], 0.0, w);
                 }
             }
             Some("builder") => {
-                if let Some(a) = last("/foreman") {
-                    obs.learn("foreman.work", &a, ctx, &[], 0.0, w);
+                if super::builders::has_seats(rows) {
+                    super::builders::penalty(obs, project, rows, w);
+                } else if let Some(a) = last("/foreman") {
+                    obs.learn("builder", &a, ctx, &[], 0.0, w);
                 }
             }
             Some("review") => penalise_review(obs, reviews, None, close.seq, false, w),
@@ -177,8 +181,10 @@ pub(super) fn penalties(
     let Some(&w) = fixes.get(&(id.into(), n)).filter(|w| **w > 0.0) else { return };
     let Some(land) = run.rows.iter().find(|e| e.kind == "card.landed") else { return };
     let (head, round) = evidence(land, run, reviews);
-    if let Some(a) = head.and_then(|h| runs::submitted(run.rows, Some(h), land.seq)).and_then(arm) {
-        obs.learn("foreman.work", &a, ctx, &[], 0.0, w);
+    if head.is_some() && super::builders::has_seats(run.rows) {
+        super::builders::penalty(obs, project, &run.rows[..run.rows.partition_point(|e| e.seq < land.seq)], w);
+    } else if let Some(a) = head.and_then(|h| runs::submitted(run.rows, Some(h), land.seq)).and_then(arm) {
+        obs.learn("builder", &a, ctx, &[], 0.0, w);
     }
     if round.is_some() {
         penalise_review(obs, reviews, round, land.seq, true, w);

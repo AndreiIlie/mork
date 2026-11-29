@@ -17,7 +17,7 @@ pub struct Request<'a> {
     pub role: &'a str,
     pub audit: bool,
     pub leaf: Option<&'a str>,
-    pub partner: Option<&'a str>,
+    pub partners: &'a [String],
     pub hardness: f64,
     pub size: Option<DiffSize>,
 }
@@ -86,7 +86,7 @@ impl Recommendation {
         self.candidates.get(self.winner?)
     }
     pub fn row(&self, req: &Request<'_>, axes: Option<&Axes>, topic: Option<&str>) -> Value {
-        let mut row = json!({"agent":req.agent,"run":req.run,"role":req.role,"leaf":req.leaf,"partner":req.partner,"mode":req.mode,
+        let mut row = json!({"agent":req.agent,"run":req.run,"role":req.role,"leaf":req.leaf,"partners":req.partners,"mode":req.mode,
         "hardness":req.hardness,"why":self.why,"R":self.rework,"usual":self.usual,"candidates":self.candidates,"pick":self.best().map(Candidate::arm)});
         if let Some(axes) = axes {
             row["axes"] = json!(axes);
@@ -150,8 +150,7 @@ impl<'a> Inputs<'a> {
         for c in &mut candidates {
             c.eligible = eligible(c) && c.upper.zip(best).is_none_or(|(u, b)| u >= b - margin);
         }
-        let family = req.partner.and_then(model_family).filter(|_| req.mode == RoutingMode::Auto);
-        let narrowed = family.is_some_and(|family| prefer_other_family(&mut candidates, family));
+        let narrowed = req.mode == RoutingMode::Auto && prefer_other_family(&mut candidates, req.partners);
         let mut ranked = candidates.iter().enumerate().filter(|(_, c)| c.eligible).collect::<Vec<_>>();
         ranked.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
         let winner = ranked.first().map(|(i, _)| *i);
@@ -166,8 +165,12 @@ fn model_family(model: &str) -> Option<&str> {
 }
 
 // True when it set aside eligible candidates of the partner's family.
-fn prefer_other_family(candidates: &mut [Candidate], partner_family: &str) -> bool {
-    let other = |c: &Candidate| model_family(&c.offer.model).is_some_and(|family| family != partner_family);
+fn prefer_other_family(candidates: &mut [Candidate], partners: &[String]) -> bool {
+    let families: std::collections::BTreeSet<_> = partners.iter().filter_map(|m| model_family(m)).collect();
+    if families.is_empty() {
+        return false;
+    }
+    let other = |c: &Candidate| model_family(&c.offer.model).is_some_and(|family| !families.contains(family));
     if !candidates.iter().any(|c| c.eligible && other(c)) {
         return false;
     }
@@ -191,10 +194,8 @@ fn index_floor(req: &Request<'_>) -> f64 {
 
 fn explanation(req: &Request<'_>, ranked: &[(usize, &Candidate)], narrowed: bool) -> String {
     let prefix = format!("{} at hardness {:.2}", req.agent, req.hardness);
-    let family = match req.partner.filter(|_| narrowed) {
-        Some(partner) => format!(", outside {partner}'s model family"),
-        None => String::new(),
-    };
+    let family =
+        if narrowed { format!(", outside the model families of {}", req.partners.join(", ")) } else { String::new() };
     let Some((_, winner)) = ranked.first() else { return format!("{prefix}: no eligible choice") };
     let Some((_, next)) = ranked.get(1) else {
         return format!("{prefix}: {} is the only eligible choice{family}", winner.label());
@@ -291,7 +292,7 @@ fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, usual: f64, 
 }
 
 fn fitted(c: &mut Candidate, arm: &Arm, req: &Request<'_>, pop: &Population<'_>, round: f64) {
-    if req.role == "foreman.work" {
+    if req.role == "builder" {
         c.suite = suite(pop.stats, arm, |counts| counts.given_clean);
     }
     let p = fit::predict(pop.stats.fits.get(req.role), arm, c.offer.index, req.leaf, req.hardness, c.suite);

@@ -26,9 +26,9 @@ The news says each message with its kind's verb: `ex-550/foreman asks researcher
 A parent seat's message to its child lands in the child's DM.
 A child's message to its parent lands in its parent's room.
 A researcher's parent is the seat that spawned it.
-The foreman and the planner write to each other by name, `planner` and `foreman`, at every stage: their messages, and their unnamed words said in the other's room, land in the card's challenge place, `<card>/challenge`, which the window shows nowhere, and their steps sending them show without the text, as does a `say` whose place or recipient its command line doesn't show.
-Opening the planner's ask opens the spec room for the reply.
-A card started with no planner has one room: an unaddressed message there reaches its foreman at every stage, `planner` is refused, and the foreman holds the specification itself, raising open questions in its flagged hand message.
+A builder and its foreman exchange messages in the builder's DM.
+Challenge objections reach the foreman together after the last builder answers.
+The foreman holds the specification and raises open questions in its flagged hand.
 
 Your session's start says exactly whom you reach from where you are; a change comes as a Mork announcement.
 Nothing counts an exchange's turns or stops it: loops are discouraged by what the kinds mean.

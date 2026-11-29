@@ -114,6 +114,7 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
     }
     let mut config: Config = toml::from_str(text).map_err(|e| located(text, &e))?;
     config.project_order = check_projects(text)?;
+    config.seats.remove("planner");
     for name in config.seats.keys() {
         if !SEAT_DEFAULTS.iter().any(|s| s.0 == name) {
             let line = text.find(&format!("[seats.{name}]")).map_or(1, |o| line_of(text, o));
@@ -330,12 +331,11 @@ mod tests {
 
     #[test]
     fn example_seat_models_belong_to_their_cli_catalog() -> Result<(), ConfigError> {
-        use mork_types::config::{MODEL_CATALOG, OPERATOR_MODELS, SeatPhase, Standing};
+        use mork_types::config::{MODEL_CATALOG, OPERATOR_MODELS, Standing};
 
         let config = parse(include_str!("../../../mork.example.toml"))?;
-        let common = Standing { phase: SeatPhase::Spec, review: None };
         for (name, row) in &config.seats {
-            for at in std::iter::once(common).chain(Standing::ALL) {
+            for at in Standing::ALL {
                 let Some(model) = row.at(at).and_then(|r| r.model.as_ref()).or(row.model.as_ref()) else { continue };
                 assert!(
                     config.seat_in(name, at).is_some_and(|seat| {
@@ -442,12 +442,11 @@ mod tests {
     #[test]
     fn retired_config_keys_are_refused() {
         let base = "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n";
-        for seat in ["assistant", "opus", "astra", "fable", "mocker", "builder"] {
+        for seat in ["assistant", "opus", "astra", "fable", "mocker"] {
             let text = format!("{base}[seats.{seat}]\ncli = \"claude\"\n");
             assert!(matches!(parse(&text), Err(ConfigError::UnknownSeat { name, .. }) if name == seat));
         }
         let unknown = [
-            format!("{base}[[picks.builder]]\ncli = \"claude\"\nmodel = \"m\"\nlabel = \"L\"\nefforts = [\"high\"]\n"),
             format!("{base}[seats.foreman.spec]\ncli = \"claude\"\n"),
             format!("{base}[seats.foreman.challenge]\ncli = \"claude\"\n"),
             format!("{base}[survey]\nper_day = 2\n"),

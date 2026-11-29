@@ -1,9 +1,8 @@
-//! Places and who is in them (3.3, 3.4): main, a card's build room, its spec room and challenge place, a DM; the agent a
+//! Places and who is in them (3.3, 3.4): main, card rooms, DMs and archived places. The agent a
 //! name reaches from a place. The route a reply's message takes is `routes`'.
 
 use mork_types::card::{Card, Mode};
 use mork_types::reply::Role;
-use mork_types::state::Sender;
 use mork_types::{AgentKey, CardId, PlaceId, SeatName};
 
 use crate::decide::Ctx;
@@ -19,9 +18,9 @@ pub enum PlaceKind {
     Main,
     /// `<card>`: its build room, the operator's and its foreman's.
     Room(CardId),
-    /// `<card>/spec`: a full card's spec room, the operator's and its planner's (fac-633).
+    /// `<card>/spec`: a retired spec room, kept for history.
     Spec(CardId),
-    /// `<card>/challenge`: its foreman's and planner's exchange, which no window shows (fac-633).
+    /// `<card>/challenge`: a retired challenge place, kept for history.
     Challenge(CardId),
     /// `<card>/<role>/dm`.
     Dm(CardId, Role),
@@ -38,10 +37,6 @@ fn card_role(name: &str) -> Option<Role> {
     CARD_ROLES.iter().copied().find(|r| r.as_str() == name)
 }
 
-pub(super) fn room_role(name: &str) -> Option<Role> {
-    if name == "planner" { Some(Role::Planner) } else { card_role(name) }
-}
-
 /// What a place id names, in this state.
 pub fn kind(state: &State, place: &str) -> PlaceKind {
     if place == MAIN {
@@ -55,8 +50,10 @@ pub fn kind(state: &State, place: &str) -> PlaceKind {
     };
     match parts.as_slice() {
         [card] if known(card) => PlaceKind::Room(CardId::new(*card)),
-        [card, "spec"] if known(card) => PlaceKind::Spec(CardId::new(*card)),
-        [card, "challenge"] if known(card) => PlaceKind::Challenge(CardId::new(*card)),
+        [card, "spec"] if known(card) && state.places.contains_key(place) => PlaceKind::Spec(CardId::new(*card)),
+        [card, "challenge"] if known(card) && state.places.contains_key(place) => {
+            PlaceKind::Challenge(CardId::new(*card))
+        }
         [card, role, "dm"] if known(card) => match card_role(role) {
             Some(r) => PlaceKind::Dm(CardId::new(*card), r),
             None if crate::agents::children::child_name(role) || builder_history(state, place, role) => {
@@ -98,11 +95,6 @@ pub fn card_of(state: &State, place: &str) -> Option<CardId> {
     }
 }
 
-/// Whether a card has a spec room beside its build room: a full card's with a planner (fac-633).
-pub fn two_rooms(card: &Card) -> bool {
-    card.mode == Mode::Full && !card.no_planner
-}
-
 /// A card's spec room, `<card>/spec`.
 pub fn spec_room(card: &CardId) -> String {
     format!("{card}/spec")
@@ -113,12 +105,12 @@ pub fn challenge_place(card: &CardId) -> String {
     format!("{card}/challenge")
 }
 
-/// The room a card's seat in a role sits in: the planner's spec room, every other seat's the build room.
-pub fn room_of(card: &CardId, role: Role) -> String {
-    if role == Role::Planner { spec_room(card) } else { card.as_str().to_owned() }
+/// The card's room for a role.
+pub fn room_of(card: &CardId, _role: Role) -> String {
+    card.to_string()
 }
 
-/// The room a seat's asks are raised in, by its role: its card's spec room for the planner, else its build room.
+/// The room where the seat's asks are raised.
 pub fn asks_room(state: &State, who: &Who) -> String {
     card_of(state, &who.place).map_or_else(|| who.place.to_string(), |card| room_of(&card, who.role))
 }
@@ -131,9 +123,8 @@ pub fn ended(state: &State, place: &str) -> bool {
 
 fn card_has(card: &Card, role: Role) -> Result<(), String> {
     match role {
-        Role::Planner if card.mode != Mode::Full || card.no_planner => Err(format!("{} has no planner", card.id)),
-        Role::Planner | Role::Foreman => Ok(()),
-        Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => {
+        Role::Foreman => Ok(()),
+        Role::Builder | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => {
             Err(format!("{} has no {}", card.id, role.as_str()))
         }
     }
@@ -186,11 +177,8 @@ pub(super) fn addressed(state: &State, place: &str, to: Option<&str>, text: &str
             Some(n) => main_agent(n, ctx),
             None => Err("The operator's words in main reach nobody: name an agent".into()),
         },
-        PlaceKind::Room(card) => in_room(state, &card, named, false),
-        PlaceKind::Spec(card) => in_room(state, &card, named, true),
-        PlaceKind::Challenge(card) => Err(format!(
-            "{card}/challenge is its foreman's and planner's exchange, where nobody says anything: say it in `{card}` or `{card}/spec`"
-        )),
+        PlaceKind::Room(card) => in_room(state, &card, named),
+        PlaceKind::Spec(_) | PlaceKind::Challenge(_) => Err(format!("`{place}` is read-only history")),
         PlaceKind::Child(card, key) => {
             let own = key.as_str().rsplit('/').next().unwrap_or_default();
             match (named, crate::agents::children::named(state, &card, own)) {
@@ -205,57 +193,18 @@ pub(super) fn addressed(state: &State, place: &str, to: Option<&str>, text: &str
             Some(n) => Err(format!("a DM holds only its agent, not `{n}`")),
         },
         PlaceKind::Other(p) => Err(format!(
-            "no place `{p}`: use `main`, a card's room `<card>` or `<card>/spec` (one of its agents with `--to <name>`), or a DM `<card>/<name>/dm`"
+            "no place `{p}`: use `main`, a card's room `<card>` (one of its agents with `--to <name>`), or a DM `<card>/<name>/dm`"
         )),
     }
 }
 
-// The seat a name reaches in a card's build or spec room, its own seat unnamed: each seat is reached in its own room
-// alone (fac-633), a child in the room of its parent.
-fn in_room(state: &State, card: &CardId, named: Option<&str>, spec: bool) -> Result<Who, String> {
-    let c = state.cards.get(card).ok_or_else(|| format!("no card `{card}`"))?;
-    if spec && !two_rooms(c) {
-        return Err(format!("{card} has no spec room: only a full card with a planner has one"));
-    }
-    let n = named.unwrap_or(if spec { "planner" } else { "foreman" });
+fn in_room(state: &State, card: &CardId, named: Option<&str>) -> Result<Who, String> {
+    let n = named.unwrap_or("foreman");
     let n = n.strip_prefix(card.as_str()).and_then(|s| s.strip_prefix('/')).unwrap_or(n);
-    match room_role(n) {
-        Some(Role::Planner) if !spec && two_rooms(c) => {
-            Err(format!("the planner is in {card}'s spec room: say it in `{card}/spec`"))
-        }
-        Some(r) if spec && r != Role::Planner => Err(format!("`{n}` is in {card}'s build room: say it in `{card}`")),
-        Some(r) => card_agent(state, card, r),
-        None => child_in(state, card, n, spec).ok_or_else(|| {
-            let room = if spec { spec_room(card) } else { card.to_string() };
-            format!("no agent `{n}` in {room}")
-        }),
+    match card_role(n) {
+        Some(role) => card_agent(state, card, role),
+        None => crate::agents::children::named(state, card, n).ok_or_else(|| format!("no agent `{n}` in {card}")),
     }
-}
-
-/// A card's child by its name in one of its rooms: the planner's researchers in the spec room, every other child in
-/// the build room.
-pub(super) fn child_in(state: &State, card: &CardId, name: &str, spec: bool) -> Option<Who> {
-    let who = crate::agents::children::named(state, card, name)?;
-    let planner = format!("{card}/planner");
-    let of_planner = state.agents.get(&who.key).and_then(|a| a.parent.as_ref()).is_some_and(|p| p.as_str() == planner);
-    (of_planner == spec).then_some(who)
-}
-
-// After approval only a named request or a current researcher's report wakes a planner.
-pub(super) fn planner_sender(state: &State, from: &Sender, to: &Who) -> bool {
-    if to.role != Role::Planner {
-        return true;
-    }
-    let Some(card) = card_of(state, &to.place).and_then(|c| state.cards.get(&c)) else { return false };
-    if crate::lifecycle::facts::agreeing(card) || *from == Sender::Operator || from.is_orchestrator() {
-        return true;
-    }
-    let Sender::Agent(key) = from else { return false };
-    state.agents.get(key).is_some_and(|a| {
-        a.retiring.is_none()
-            && (a.parent.as_ref() == Some(&to.key)
-                || (a.role == Role::Foreman && card_of(state, &a.place).as_ref() == Some(&card.id)))
-    })
 }
 
 // The names that once posted for the operator or a room, and its aliases: he is reached only by a raised hand (fac-390).

@@ -2,20 +2,18 @@
 
 use mork_types::ask::Color;
 use mork_types::card::{Card, Mode, Stage};
-use mork_types::command::Command;
-use mork_types::config::RoutingMode;
 use mork_types::reply::{Intent, Outcome, Reply, Role};
-use mork_types::routing::Axes;
-use mork_types::state::{Agent, Choice, Job, MessageKind, Owed, Sender};
+use mork_types::state::{Agent, Job, MessageKind, Owed, Sender};
 use mork_types::{AgentKey, CardId, PlaceId, SeatName};
-use serde_json::{Value, json};
 
-use crate::decide::{Ctx, Decision};
 use crate::messages::places::{self, Who};
 use crate::post::Poster;
 use crate::state::State;
 
-const ROLES: [Role; 3] = [Role::Researcher, Role::Reviewer, Role::Baseline];
+mod spawn;
+pub(crate) use spawn::spawn;
+
+const ROLES: [Role; 4] = [Role::Researcher, Role::Reviewer, Role::Baseline, Role::Builder];
 
 /// The role a child's name says (`reviewer-2`, `researcher-1`), if it is one.
 pub fn role_of(name: &str) -> Option<Role> {
@@ -56,8 +54,7 @@ pub fn of_card(state: &State, card: &CardId) -> Vec<Who> {
     kids.into_iter().map(|(_, _, w)| w).collect()
 }
 
-/// Whether an agent is a numbered child, a researcher, reviewer or baseline seat: the planner, its foreman's
-/// unnumbered child (fac-633), is none.
+/// Whether an agent is a numbered child of its foreman.
 pub fn is_child(a: &Agent) -> bool {
     a.parent.is_some() && ROLES.contains(&a.role)
 }
@@ -75,9 +72,9 @@ fn next_name(state: &State, card: &Card, role: Role) -> String {
     let raised = state.cards.get(id).and_then(|c| c.review.as_ref()).map(|r| r.raised.as_slice()).unwrap_or_default();
     let raisers = raised.iter().filter_map(|x| x.by.strip_prefix(&prefix)?.parse().ok());
     let running = state.jobs.values().filter(|j| j.settled.is_none() && j.owner.as_str().starts_with(&owners));
-    // A released researcher's or baseline seat's first task still reserves its DM for this run; a reviewer's, whose
+    // A child’s first task still reserves its DM for this run; a reviewer's, whose
     // topic is its DM's first task and whose history spans a review card's runs, for good.
-    let run = matches!(role, Role::Researcher | Role::Baseline);
+    let run = matches!(role, Role::Researcher | Role::Baseline | Role::Builder);
     let research = state
         .messages
         .iter()
@@ -115,8 +112,10 @@ pub(super) fn spawnable(card: &Card, role: Role) -> Result<(), String> {
             "{id} isn't at its baseline step: a foreman spawns a baseline seat only on its visual card, while the \
              engine's request to build the baseline stands"
         )),
-        Role::Planner | Role::Foreman | Role::Echo => {
-            Err(format!("a foreman spawns a researcher, a reviewer or a baseline seat, not a {}", role.as_str()))
+        Role::Builder if card.mode == Mode::Full && card.stage == Stage::Brief => Ok(()),
+        Role::Builder => Err(format!("{id}: only a full card at brief can spawn builders")),
+        Role::Foreman | Role::Echo => {
+            Err(format!("a foreman spawns a researcher, reviewer, baseline seat or builder, not a {}", role.as_str()))
         }
     }
 }
@@ -128,7 +127,7 @@ fn one_seat(state: &State, card: &Card, role: Role) -> Result<(), String> {
         Role::Baseline => seated(state, &card.id, Role::Baseline).map_or(Ok(()), |b| {
             Err(format!("{} already has its baseline seat `{}`: send it on by name", card.id, name(b)))
         }),
-        Role::Planner | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo => Ok(()),
+        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo => Ok(()),
     }
 }
 
@@ -161,113 +160,13 @@ pub(crate) fn task(p: &mut Poster<'_>, who: &Who, from: &Sender, text: &str) {
     p.wake(who, from);
 }
 
-/// Creates a child before posting its task. Explicit selections must keep the seat's wall and the sender's permissions.
-pub(super) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    let Command::Spawn { card, role, task: task_text, model, effort, cli, topic, axes } = cmd else {
-        return Decision::refused("not a spawn command");
-    };
-    let id = CardId::new(card.as_str().to_lowercase());
-    let Some(c) = state.cards.get(&id) else { return Decision::refused(format!("no card `{id}`")) };
-    if let Err(e) = spawnable(c, *role).and_then(|()| one_seat(state, c, *role)) {
-        return Decision::refused(e);
-    }
-    if task_text.trim().is_empty() {
-        return Decision::invalid("`task` is empty: a child starts on its task");
-    }
-    let topic = match spawn_topic(*role, topic.as_deref()) {
-        Ok(topic) => topic,
-        Err(e) => return Decision::refused(e),
-    };
-    let axes = match axes.as_deref().map(crate::lifecycle::routing_input::axes).transpose() {
-        Ok(axes) => axes,
-        Err(e) => return Decision::refused(e),
-    };
-    let (who, mut agent) = child(state, c, *role);
-    let Sender::Agent(parent) = from else { return Decision::refused("a child needs a seat to report to") };
-    agent.parent = Some(parent.clone());
-    agent.topic.clone_from(&topic);
-    let mut p = Poster::for_ctx(state, ctx);
-    let selection = (model.as_deref(), effort.as_deref(), cli.as_deref());
-    let route = match select_for_spawn(&mut p, from, &mut agent, c, selection, axes.as_ref(), ctx) {
-        Ok(row) => row,
-        Err(e) => return Decision::refused(e),
-    };
-    p.put_agent(agent);
-    task(&mut p, &who, from, task_text.trim());
-    let mut event = json!({"agent": who.key.as_str(), "role": role.as_str()});
-    if let Some(topic) = topic {
-        event["topic"] = json!(topic);
-    }
-    p.journal("child.spawned", Some(id.as_str()), event);
-    let mut d = Decision::ok(json!({"spawn": {"agent": who.key.as_str(), "place": who.place.as_str()}}));
-    p.finish(&mut d);
-    if let Some(row) = route {
-        d.journal("route", Some(id.as_str()), row);
-    }
-    d
-}
-
-fn spawn_topic(role: Role, topic: Option<&str>) -> Result<Option<String>, &'static str> {
-    // The room list needs the topic on one line beside the reviewer's name.
-    let topic = topic.map(mork_types::chat::line);
-    match (role, topic.as_deref()) {
-        (Role::Reviewer, None | Some("")) => {
-            Err("a reviewer needs its topic: `spawn --topic '<topic>'`, in your own words")
-        }
-        (Role::Reviewer, Some(_)) | (_, None) => Ok(topic),
-        (_, Some(_)) => Err("only a reviewer has a topic: drop `--topic`"),
-    }
-}
-
-fn select_for_spawn(
-    p: &mut Poster<'_>,
-    from: &Sender,
-    agent: &mut Agent,
-    card: &Card,
-    (model, effort, cli): (Option<&str>, Option<&str>, Option<&str>),
-    axes: Option<&Axes>,
-    ctx: Ctx<'_>,
-) -> Result<Option<Value>, String> {
-    let state = p.state;
-    let at = super::models::standing_on(state, card, agent);
-    let mode = ctx.config.routing_mode(agent.seat.as_str(), at);
-    let selected = model.is_some() || effort.is_some() || cli.is_some();
-    if agent.role == Role::Researcher && crate::lifecycle::lookback::automatic(card) {
-        if mode != RoutingMode::Auto && selected {
-            return Err(
-                "the engine chooses this auto pass's researchers: drop `--model`, `--effort` and `--cli`".into()
-            );
-        }
-        let axes = Some(axes.unwrap_or(&card.axes));
-        let offer =
-            crate::lifecycle::trigger::offer(state, card, agent.key.as_str(), agent.role, at, axes, ctx)
-                .ok_or("no pair is eligible for a researcher now: none is open and meets the benchmark and tool reliability floors")?;
-        agent.choice = Some(offer.pair.offer.choice(at.phase, offer.row["why"].as_str().unwrap_or_default()));
-        p.journal("route", Some(card.id.as_str()), offer.row);
-        return Ok(None);
-    }
-    if agent.role == Role::Baseline && selected {
-        return Err(
-            "a baseline seat uses the routing mode in `[seats.baseline]`: drop `--model`, `--effort` and `--cli`"
-                .into(),
-        );
-    }
-    if mode != RoutingMode::Auto && (selected || agent.role == Role::Researcher) {
-        if model.is_none() || effort.is_none() {
-            return Err("choose this child's model and effort: `spawn --model <model> --effort <effort>`".into());
-        }
-        let s =
-            super::models::selection(ctx.config, agent, at, model, effort, cli, super::models::By::of(state, from))?;
-        agent.choice = Some(Choice {
-            why: None,
-            cli: s.model.cli,
-            model: s.model.model,
-            effort: s.effort,
-            by: from.label(),
-            phase: Some(at.phase),
-        });
-    }
-    Ok(crate::routing::seats::spawned(state, card, agent, at, axes, ctx))
+/// The numbered builders of this run, including ones whose deliverable left the cut.
+pub(crate) fn builders<'a>(state: &'a State, card: &'a Card) -> impl Iterator<Item = &'a Agent> {
+    let parent = crate::messages::requests::agent_of(&card.id, Role::Foreman).key;
+    state
+        .agents
+        .values()
+        .filter(move |a| a.role == Role::Builder && a.parent.as_ref() == Some(&parent) && a.retiring.is_none())
 }
 
 pub(super) const EMPTY_REVIEW: &str = "your review-fail has empty findings. Put each blocking finding in `findings`, or repeat `review-fail` with empty `findings` to confirm the failure";
@@ -306,8 +205,20 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         crate::reviews::history::record(p, &card.id, n, &name, r);
     }
     let text = report_text(&name, done, r);
+    if job.checkout_writer && who.role == Role::Builder {
+        if let Some(mut staged) = p.card(&card.id) {
+            let intent = if asks || r.outcome == Outcome::Blocked { Intent::Request } else { Intent::Response };
+            staged.builder_reports.push(mork_types::card::BuilderReport {
+                by: who.key.clone(),
+                text,
+                images: r.hand.images.clone(),
+                intent,
+            });
+            p.put_card(staged);
+        }
+        return true;
+    }
     let from = Sender::Agent(who.key.clone());
-    // In its parent's room: the planner's researchers' in the spec room, others' in the build room (fac-633).
     let seq =
         p.post(recipient.place.as_str(), from.clone(), Some(recipient.role.as_str()), MessageKind::Request, "", &text);
     // A question, or what a blocked child needs, wants the foreman's answer; a plain report, none.
@@ -353,8 +264,7 @@ fn report_text(name: &str, done: &str, r: &Reply) -> String {
     text
 }
 
-/// Ends the specification holder's brief researchers when its plan is approved: its planner's, or a no-planner card's
-/// foreman's (fac-616).
+/// Releases the foreman's brief researchers on approval.
 pub(crate) fn release_researchers(p: &mut Poster<'_>, holder: &AgentKey, config: &mork_types::config::Config) {
     for a in p.state.agents.values().filter(|a| a.role == Role::Researcher && a.parent.as_ref() == Some(holder)) {
         super::closing::retire(p, &a.key, true, config);
@@ -462,7 +372,7 @@ fn drop_wake(a: &mut Agent) {
 pub(super) fn line(a: &Agent) -> Option<String> {
     let parent = a.parent.as_ref().filter(|_| is_child(a))?;
     let card = parent.as_str().split('/').next().unwrap_or_default();
-    let room = if parent.as_str().ends_with("/planner") { format!("{card}'s spec") } else { format!("{card}'s") };
+    let room = if a.role == Role::Builder { "this DM".to_owned() } else { format!("{card}'s room") };
     let (ends, folder) = match a.role {
         Role::Researcher => (
             "`reported` or `blocked`",
@@ -483,9 +393,16 @@ pub(super) fn line(a: &Agent) -> Option<String> {
                 crate::lifecycle::mock::FOLDER
             ),
         ),
-        Role::Planner | Role::Foreman | Role::Echo => return None,
+        Role::Builder => (
+            "`working`, `built` or `blocked`",
+            format!(
+                "You are the builder for {}. Challenge its plan at brief. After approval, build and fix that deliverable in this session. End `built` when its task is complete.",
+                a.deliverable.as_deref().unwrap_or_default()
+            ),
+        ),
+        Role::Foreman | Role::Echo => return None,
     };
     Some(format!(
-        "You work for `{parent}` alone: your {ends} reports to it, in {room} room, and submits nothing. It gives you later tasks here, by your name. {folder}"
+        "You work for `{parent}` alone: your {ends} reports to it, in {room}, and submits nothing. It gives you later tasks here, by your name. {folder}"
     ))
 }

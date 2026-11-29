@@ -166,7 +166,6 @@ export type CardHeader = {
   cost_cents: number | null;
   clone: string | null;
   about: CardAbout;
-  spec?: PlaceId;
   parent?: CardId;
 };
 
@@ -285,12 +284,13 @@ export type Command =
   | { spawn: {
       card: CardId;
       role: Role;
-      task: string;
+      task?: string;
       model?: string;
       effort?: string;
       cli?: string;
       topic?: string;
       axes?: string;
+      deliverable?: string;
     } }
   | { ack: {
       ask: AskId;
@@ -303,7 +303,6 @@ export type Command =
       effort?: string;
       delegated?: boolean;
       "self-sustained"?: boolean;
-      "no-planner"?: boolean;
       carries?: Array<CardId>;
       axes?: string;
       fixes?: CardId;
@@ -703,7 +702,7 @@ export type FailureRate = {
 
 export type Fault =
   | "none"
-  | "planner"
+  | "foreman"
   | "builder"
   | "review";
 
@@ -1192,7 +1191,7 @@ export type QualityInterval = {
 
 export type QualityLeaderboard = {
   foremen: Array<RankedQuality>;
-  planners: Array<RankedQuality>;
+  builders: Array<RankedQuality>;
   reviewers: Array<ReviewerRanking>;
   picks: Array<QualityPick>;
 };
@@ -1294,7 +1293,7 @@ export type ReviewerRanking = {
 };
 
 export type Role =
-  | "planner"
+  | "builder"
   | "foreman"
   | "reviewer"
   | "researcher"

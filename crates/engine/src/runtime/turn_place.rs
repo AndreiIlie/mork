@@ -9,7 +9,7 @@ impl Engine {
         place.project = record.map(|c| c.project.clone());
         let key = match card.as_ref() {
             None => a.key.as_str(),
-            Some(id) if matches!(a.role, Role::Foreman | Role::Planner | Role::Researcher) => id.as_str(),
+            Some(id) if matches!(a.role, Role::Foreman | Role::Builder | Role::Researcher) => id.as_str(),
             Some(_) => return Ok(place),
         };
         let root = self.opts.home.work();
@@ -39,15 +39,21 @@ impl Engine {
         let (mut read_only, read_write) = if researches {
             crate::seat_homes::mkdir(&self.opts.home.work(), Path::new(a.key.as_str())).map_err(|e| e.to_string())?;
             (vec![clone_s.clone()], Vec::new())
-        } else if a.role == mork_types::reply::Role::Planner && mork_core::lifecycle::mock::writes(card) {
+        } else if a.role == mork_types::reply::Role::Foreman
+            && a.place.as_str() == card.id.as_str()
+            && mork_core::lifecycle::mock::writes(card)
+        {
             (vec![clone_s.clone()], vec![handoff_dir(&clone)?, mock_dir(&clone)?])
         } else if a.role == mork_types::reply::Role::Baseline {
             // The baseline seat writes the mock's folder alone, never the handoff (fac-636).
             (vec![clone_s.clone()], vec![mock_dir(&clone)?])
-        } else if a.role == mork_types::reply::Role::Planner
-            || (card.mode == mork_types::card::Mode::Report && a.role == mork_types::reply::Role::Foreman)
-        {
+        } else if card.mode == mork_types::card::Mode::Report && a.role == mork_types::reply::Role::Foreman {
             (vec![clone_s.clone()], vec![handoff_dir(&clone)?])
+        } else if card.mode == mork_types::card::Mode::Full
+            && matches!(a.role, mork_types::reply::Role::Foreman | mork_types::reply::Role::Builder)
+            && !mork_core::agents::checkout::writes(&self.state, a)
+        {
+            (vec![clone_s.clone()], Vec::new())
         } else if mork_core::lifecycle::facts::clone_writable(card) {
             (Vec::new(), vec![clone_s.clone()])
         } else {

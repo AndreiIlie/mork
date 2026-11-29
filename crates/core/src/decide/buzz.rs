@@ -5,7 +5,6 @@ use mork_types::Command;
 use mork_types::action::ActionWhat;
 use mork_types::memory::GENERAL;
 use mork_types::protocol::{ErrorBody, ErrorCode};
-use mork_types::reply::Role;
 use mork_types::state::Sender;
 use mork_types::{AgentKey, CardId};
 
@@ -233,18 +232,17 @@ fn alarm_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> 
     ))
 }
 
-fn spawn_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
+fn spawn_buzz(_state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     use mork_types::reply::Role;
-    let Command::Spawn { card, role, .. } = cmd else { return None };
+    let Command::Spawn { card, .. } = cmd else { return None };
     let id = CardId::new(card.as_str().to_lowercase());
     let owns = |r| matches!(from, Sender::Agent(k) if *k == crate::messages::requests::agent_of(&id, r).key);
-    let full = state.cards.get(&id).is_some_and(|c| c.mode == mork_types::card::Mode::Full);
-    if owns(Role::Foreman) || (full && *role == Role::Researcher && owns(Role::Planner)) {
+    if owns(Role::Foreman) {
         return None;
     }
     let words = format!(
         "{card}'s foreman spawns its researchers and reviewers where allowed, and its baseline seat at a visual \
-         card's baseline step. Its planner spawns researchers."
+         card's baseline step. It spawns builders at brief."
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
@@ -279,16 +277,6 @@ fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     } else if let (Command::Start { card, visual: Some(true), .. }, Sender::Agent(_)) = (cmd, from) {
         format!(
             "Starting {card} in visual mode is the operator's, or an orchestrator's: start it without `--visual` and suggest it by raising a hand."
-        )
-    } else if let (Command::Start { card, no_planner: Some(true), .. }, Sender::Agent(_)) = (cmd, from) {
-        format!(
-            "Starting {card} with no planner is the operator's, or an orchestrator's: start it without `--no-planner` and suggest it by raising a hand."
-        )
-    } else if let (Command::Start { card, delegated, self_sustained, .. }, Sender::Agent(_)) = (cmd, from)
-        && (delegated.unwrap_or(false) || self_sustained.unwrap_or(false))
-    {
-        format!(
-            "Starting {card} at a named delegation level is the operator's, or an orchestrator's: start it without `--delegated` or `--self-sustained` and suggest a level by raising a hand."
         )
     } else {
         return None;
@@ -374,12 +362,7 @@ fn stopping_as(
         ),
         // An unknown key is the command's own refusal to name: no foreman is wrong about an agent that isn't there.
         (Some(_), None) => return None,
-        (Some(t), Some(agent)) if agent.parent.as_ref() == Some(me) => {
-            if command != "resume" || agent.role != Role::Planner {
-                return None;
-            }
-            format!("Resuming {t}'s turn is the operator's. Its foreman may stop or interrupt it.")
-        }
+        (Some(_), Some(agent)) if agent.parent.as_ref() == Some(me) => return None,
         (Some(t), Some(_)) => format!(
             "{verb} {t}'s turn, or interrupting it, is the operator's, or the foreman's that spawned it (an orchestrator's too, to interrupt): {me} isn't its foreman."
         ),

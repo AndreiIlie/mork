@@ -73,12 +73,12 @@ fn reports_from(sim: &Sim, place: &str, sender: &str) -> Vec<Message> {
     sim.messages(place).into_iter().filter(|m| m.from == from).collect()
 }
 
-fn planner_scouts(sim: &mut Sim, planner_reply: Value) -> (mork_types::JobId, mork_types::JobId) {
+fn foreman_scouts(sim: &mut Sim, foreman_reply: Value) -> (mork_types::JobId, mork_types::JobId) {
     use mork_types::work::Purpose;
 
     allow_researcher(sim);
     let card = "web-12";
-    let planner = "web-12/planner";
+    let foreman = "web-12/foreman";
     sim.board(card, "web");
     sim.operator(json!({"start": {"card": card}})).unwrap();
     sim.settle_actions();
@@ -86,7 +86,8 @@ fn planner_scouts(sim: &mut Sim, planner_reply: Value) -> (mork_types::JobId, mo
     sim.end_job(&clone, json!({}));
     sim.settle_actions();
     let tasks = [spawn_researcher("Part A", card), spawn_researcher("Part B", card)];
-    sim.turn_sending(planner, &tasks, planner_reply);
+    sim.cut_builder(card);
+    sim.turn_sending(foreman, &tasks, foreman_reply);
 
     let first = sim.turn_started("web-12/researcher-1");
     let second = sim.turn_started("web-12/researcher-2");
@@ -94,14 +95,14 @@ fn planner_scouts(sim: &mut Sim, planner_reply: Value) -> (mork_types::JobId, mo
 }
 
 #[test]
-fn planner_scout_reports_wake_once_after_the_others_stop() {
+fn foreman_scout_reports_wake_once_after_the_others_stop() {
     let mut sim = Sim::new();
-    let planner = "web-12/planner";
-    let (first, second) = planner_scouts(&mut sim, reply("working", "Scouting"));
+    let foreman = "web-12/foreman";
+    let (first, second) = foreman_scouts(&mut sim, reply("working", "Scouting"));
     finish_turn(&mut sim, first, reply("reported", "Part A checked"));
-    assert!(!sim.owed(planner));
+    assert!(!sim.owed(foreman));
     finish_turn(&mut sim, second, reply("reported", "Part B checked"));
-    let (_, prompt) = sim.turn_started_with_argv(planner, &["x"]);
+    let (_, prompt) = sim.turn_started_with_argv(foreman, &["x"]);
     assert!(prompt.contains("Part A checked") && prompt.contains("Part B checked"));
 }
 
@@ -110,17 +111,17 @@ fn planning_approval_discards_held_scout_reports() {
     let mut sim = Sim::new();
     let mut recap = reply("brief-ready", "Plan ready");
     recap["hand"]["message"] = json!("The plan.");
-    let (first, _) = planner_scouts(&mut sim, recap);
+    let (first, _) = foreman_scouts(&mut sim, recap);
     finish_turn(&mut sim, first, reply("reported", "Part A checked"));
-    let planner = "web-12/planner";
-    assert!(sim.state.agents[planner].held_reports.is_some());
-    sim.turn("web-12/foreman", reply("working", "No objection"));
+    let foreman = "web-12/foreman";
+    assert!(sim.state.agents[foreman].held_reports.is_some());
+    sim.challenge_clear("web-12");
     sim.operator(json!({"approve": {"card": "web-12"}})).unwrap();
 
     assert_eq!(sim.stage("web-12"), mork_types::card::Stage::Build);
-    let planner = &sim.state.agents[planner];
-    assert!(planner.held_reports.is_none());
-    assert!(!planner.wake_after && !matches!(planner.owed, Some(mork_types::state::Owed::Wake)));
+    let foreman = &sim.state.agents[foreman];
+    assert!(foreman.held_reports.is_none());
+    assert!(foreman.build_wake);
 }
 
 #[test]
@@ -275,6 +276,8 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
         head: None,
         checks_at: None,
         seen: None,
+        challenge_request: None,
+        checkout_writer: false,
         delivered: Vec::new(),
         read: None,
         staged: BTreeMap::new(),

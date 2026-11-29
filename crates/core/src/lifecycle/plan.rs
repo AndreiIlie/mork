@@ -93,7 +93,7 @@ pub(super) fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>)
     } else if let Command::Plan { card, deliverable, tasks } = cmd {
         publish(state, from, card, deliverable, tasks, ctx)
     } else if let Command::PlanTask { card, deliverable, task } = cmd {
-        self::task(state, card, deliverable, task)
+        self::task(state, from, card, deliverable, task)
     } else {
         Decision::refused(format!("`{}` isn't a plan's command", cmd.name()))
     }
@@ -108,7 +108,14 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, ctx: Ctx<'_
     if let Err(e) = names_checked(&names).and_then(|()| read(state, &c).map(|_| ())) {
         return Decision::refused(e);
     }
+    if let Err(e) = owns(state, from, &c.id, None) {
+        return Decision::refused(e);
+    }
     let was = c.plan.take().unwrap_or_default();
+    let same_names = was.deliverables.len() == names.len() && was.deliverables.iter().all(|d| names.contains(&d.name));
+    if c.mode == mork_types::card::Mode::Full && c.stage != mork_types::card::Stage::Brief && !same_names {
+        return Decision::refused("change the deliverables at brief");
+    }
     let deliverables = names
         .iter()
         .map(|n| {
@@ -128,6 +135,9 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, ctx: Ctx<'_
     let listed: Vec<String> = names.iter().map(|n| format!("- {n}")).collect();
     let words = format!("deliverables: {}\n{}", names.len(), listed.join("\n"));
     let mut p = Poster::for_ctx(state, ctx);
+    if !same_names {
+        super::brief::redraft(&mut p, &mut c);
+    }
     let seq = p.post(c.id.as_str(), from.clone(), None, MessageKind::Update, "", &words);
     if let (Some(m), Sender::Agent(_)) = (p.last_message(), from) {
         m.intent = Some(Intent::Update);
@@ -219,6 +229,9 @@ fn publish(state: &State, from: &Sender, card: &CardId, n: &Pick, text: &TextLis
     let Some(plan) = c.plan.as_mut() else { return Decision::refused(format!("{} has no plan", c.id)) };
     plan.current = i;
     let it = &mut plan.deliverables[i];
+    if let Err(e) = owns(state, from, &c.id, Some(&it.name)) {
+        return Decision::refused(e);
+    }
     it.tasks = tasks;
     it.current = 0;
     let (name, steps) = (it.name.clone(), it.tasks.clone());
@@ -250,7 +263,7 @@ fn publish(state: &State, from: &Sender, card: &CardId, n: &Pick, text: &TextLis
 
 // `plan.task <card> <deliverable> <task>`: that deliverable's task, by number from 1 or by its text,
 // is the one worked on now, and the deliverable the current one. It posts nothing.
-fn task(state: &State, card: &CardId, deliverable: &Pick, pick: &Pick) -> Decision {
+fn task(state: &State, from: &Sender, card: &CardId, deliverable: &Pick, pick: &Pick) -> Decision {
     let mut c = match live(state, card) {
         Ok(c) => c,
         Err(e) => return Decision::refused(e),
@@ -263,6 +276,9 @@ fn task(state: &State, card: &CardId, deliverable: &Pick, pick: &Pick) -> Decisi
         Err(e) => return Decision::refused(e),
     };
     let it = &mut plan.deliverables[at];
+    if let Err(e) = owns(state, from, &c.id, Some(&it.name)) {
+        return Decision::refused(e);
+    }
     let of = it.tasks.len();
     if of == 0 {
         return Decision::refused(format!("\"{}\" has no tasks: publish them with `plan`", it.name));
@@ -279,4 +295,20 @@ fn task(state: &State, card: &CardId, deliverable: &Pick, pick: &Pick) -> Decisi
     d.journal("plan.task", Some(c.id.as_str()), json!({"deliverable": name, "task": i + 1, "of": of, "text": text}));
     d.changes.push(Change::PutCard(Box::new(c)));
     d
+}
+
+fn owns(state: &State, from: &Sender, card: &CardId, deliverable: Option<&str>) -> Result<(), String> {
+    let Sender::Agent(key) = from else { return Ok(()) };
+    let foreman = crate::messages::requests::agent_of(card, mork_types::reply::Role::Foreman).key;
+    if *key == foreman
+        || state.agents.get(key).is_some_and(|a| {
+            a.role == mork_types::reply::Role::Builder
+                && a.parent.as_ref() == Some(&foreman)
+                && deliverable.is_some()
+                && a.deliverable.as_deref() == deliverable
+        })
+    {
+        return Ok(());
+    }
+    Err("the card's foreman or the deliverable's own builder sets its tasks".into())
 }

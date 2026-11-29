@@ -26,7 +26,7 @@ pub fn prepare(spec: &'static CommandSpec, args: &[String]) -> Result<Option<Pen
     let Some((path, rest)) = split(spec, args, flag, &named, &both).map_err(|e| refused(spec, e))? else {
         return Ok(None);
     };
-    if mork_types::words::command(spec, &rest).is_ok() {
+    if mork_types::words::command(spec, &rest).is_ok_and(|cmd| cmd[spec.name].get(field).is_some()) {
         return Err(refused(spec, both));
     }
     // A leading placeholder cannot fill a dangling option at the end.

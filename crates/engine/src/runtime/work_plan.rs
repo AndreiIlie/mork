@@ -39,7 +39,7 @@ impl Worktree {
     pub(super) fn prepare(&self, purpose: &Purpose, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
         match purpose {
             Purpose::Clone { card, at, branch } => self.plan_clone(card, at.as_str(), branch, exports),
-            Purpose::Bundle { card, base_in, recover, refresh } => {
+            Purpose::Bundle { card, base_in, recover, refresh, .. } => {
                 self.plan_bundle(purpose, card, base_in.as_ref().or(refresh.as_ref()), recover.as_ref(), exports)
             }
             Purpose::Candidate { .. } => self.plan_candidate(purpose, exports),

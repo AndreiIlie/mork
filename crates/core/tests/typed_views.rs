@@ -16,10 +16,10 @@ const FOREMAN: &str = "web-1/foreman";
 
 // why: test helper: a refused start or missing clone job is a test failure.
 #[allow(clippy::unwrap_used)]
-fn start_no_planner() -> Sim {
+fn start_at_brief() -> Sim {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "no-planner": true}})).unwrap();
+    s.operator(json!({"start": {"card": CARD}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));
@@ -46,7 +46,7 @@ fn asking(pick: u32) -> Value {
 
 #[test]
 fn an_asks_options_and_pick_are_kept_typed_and_composed_for_readers_of_words() {
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     s.turn(FOREMAN, asking(1));
     let ask = open_ask(&s, AskKind::Answer);
     let choices = Choices {
@@ -73,7 +73,7 @@ fn an_asks_options_and_pick_are_kept_typed_and_composed_for_readers_of_words() {
 
 #[test]
 fn a_pick_naming_no_option_is_dropped() {
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     s.turn(FOREMAN, asking(3));
     let choices = open_ask(&s, AskKind::Answer).choices.expect("its choices");
     assert_eq!((choices.pick, choices.reason.as_str()), (None, ""));
@@ -81,12 +81,13 @@ fn a_pick_naming_no_option_is_dropped() {
 
 #[test]
 fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("The long plan.");
     recap["hand"]["changes"] = json!(["where: the bills list", "removed: the total above"]);
     recap["hand"]["code_shape"] = json!(["views: drop the upper total"]);
-    s.turn(FOREMAN, recap);
+    s.recap(CARD, recap);
+    s.challenge_clear(CARD);
     let ask = open_ask(&s, AskKind::ApproveBrief);
     let sketch = "What changes\n- where: the bills list\n- removed: the total above\n\nCode shape\n- views: drop the upper total";
     assert_eq!(ask.text, format!("approve the plan\n\n{sketch}"));
@@ -103,7 +104,7 @@ fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
 
 #[test]
 fn an_answers_choice_is_kept_and_one_the_ask_lacks_is_refused() {
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     s.turn(FOREMAN, asking(1));
     let refused = s.operator(json!({"say": {"place": CARD, "text": "3", "choice": 3}}));
     assert!(refused.is_err(), "option 3 isn't offered: {refused:?}");
@@ -116,7 +117,7 @@ fn an_answers_choice_is_kept_and_one_the_ask_lacks_is_refused() {
 
 #[test]
 fn an_orchestrators_choice_needs_the_ask_given_to_it() {
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     s.turn(FOREMAN, asking(1));
     let said = json!({"say": {"place": CARD, "text": "1", "choice": 1}});
     let refused = s.cmd(Sender::Orchestrator("web".into()), said);
@@ -130,7 +131,7 @@ fn room(s: &Sim, id: &str) -> mork_types::view::PlaceView {
 
 #[test]
 fn only_the_room_summary_normalizes_the_description() {
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     let mut board = s.state.board[CARD].clone();
     s.state.cards.get_mut(CARD).unwrap().description = "First line.\n  Second line.".into();
     let body = "\r\n  First line.\r\n  Second line.  \r\n";
@@ -144,7 +145,7 @@ fn only_the_room_summary_normalizes_the_description() {
 fn room_model_labels_follow_the_model_across_defaults_picks_and_picker_options() {
     use mork_types::config::{OPUS, SeatOverride};
 
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     s.config.seats.insert("foreman".into(), SeatOverride { model: Some(OPUS.into()), ..Default::default() });
     s.config.picks = serde_json::from_value(json!({"researcher": [
         {"cli":"claude", "model":OPUS, "label":"Opus", "efforts":["high"]},
@@ -169,7 +170,7 @@ fn room_model_labels_follow_the_model_across_defaults_picks_and_picker_options()
 
 #[test]
 fn room_controls_parent_and_standing_decisions_follow_the_card() {
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     s.config.projects.get_mut("web").unwrap().preview = Some("serve".into());
     let card = s.state.cards.get_mut(CARD).unwrap();
     card.preview = true;
@@ -304,7 +305,7 @@ fn unread_post_interrupts_once_and_continues_with_the_original_messages() {
     use mork_core::decide::{Event, JobEnd};
     use mork_types::protocol::ErrorCode;
 
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     let before = post_for_foreman(&mut s, "Before turn start.");
     assert_eq!(pending(&s, before), Some(false));
     let job = s.turn_started(FOREMAN);
@@ -330,7 +331,7 @@ fn unread_post_interrupts_once_and_continues_with_the_original_messages() {
 fn a_delivered_message_stays_unread_until_the_recipient_acknowledges_it() {
     use mork_core::decide::{Event, JobEnd, SessionSeen};
 
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     let job = s.turn_started(FOREMAN);
     let seq = post_for_foreman(&mut s, "Delivered during the turn.");
     s.state.jobs.get_mut(&job).expect("running turn").delivered.push(seq);
@@ -348,7 +349,7 @@ fn a_delivered_message_stays_unread_until_the_recipient_acknowledges_it() {
 fn an_image_only_say_exposes_pasted_images_in_the_stream_and_history() {
     use std::path::Path;
 
-    let mut s = start_no_planner();
+    let mut s = start_at_brief();
     let images = [
         "/mork/home/pasted/abcd.png",
         "/home/operator/pasted/abcd.png",

@@ -157,11 +157,11 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
     ];
     let mut cards = BTreeMap::from([("a".into(), history("full", rows)), ("r".into(), history("review", reviews))]);
     let stats = observe::aggregate(0, &cards);
-    assert_eq!(stats.outcomes[&("foreman.work".into(), Metric::Cost)][&arm(SOL)].global.sum, 2.5);
+    assert_eq!(stats.outcomes[&("builder".into(), Metric::Cost)][&arm(SOL)].global.sum, 2.5);
     // The start logged no axes: both rows weigh 0.35 and teach the hardness slope nothing.
     // The planner's label is the builder's, whatever its objections and the return to brief.
     let learned = |stats: &Statistics, h: Option<f64>, weight: f64, clean: f64| {
-        for (role, model) in [("foreman.work", SOL), ("planner", OPUS)] {
+        for (role, model) in [("builder", SOL), ("foreman.work", OPUS)] {
             let arm = arm(model);
             let expected = fit::learn(&[fit::Row::new(&arm, "web", h, &[], clean, weight)]);
             let key = format!("arm:{}", fit::arm_key(&arm));
@@ -187,8 +187,8 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
         history.rows.retain(|e| e.kind != "build.requested");
     }
     let unmatched = observe::aggregate(0, &cards);
-    assert_eq!(json!(unmatched.fits["planner"]), json!(stats.fits["planner"]));
-    assert!(!unmatched.fits.contains_key("foreman.work"));
+    assert_eq!(json!(unmatched.fits["foreman.work"]), json!(stats.fits["foreman.work"]));
+    assert!(!unmatched.fits.contains_key("builder"));
 }
 
 fn start_axes(cards: &mut BTreeMap<String, History>, axes: Value) {
@@ -243,14 +243,14 @@ fn regression_links_use_the_landed_submission_and_the_one_accepted_panel() {
             0,
             &BTreeMap::from([("a".into(), orig), ("r".into(), history("review", review)), ("fix".into(), fixing)]),
         );
-        assert_fit_penalty(&stats, "foreman.work", SOL, builder);
+        assert_fit_penalty(&stats, "builder", SOL, builder);
         assert_review_penalty(&stats, reviewer);
     }
 }
 
 #[test]
 fn a_close_charges_only_the_explicitly_named_seats() {
-    for fault in ["none", "builder", "planner", "review"] {
+    for fault in ["none", "builder", "foreman", "planner", "review"] {
         let c = history(
             "full",
             vec![
@@ -272,8 +272,8 @@ fn a_close_charges_only_the_explicitly_named_seats() {
             ],
         );
         let stats = observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]));
-        assert_fit_penalty(&stats, "foreman.work", OPUS, fault == "builder");
-        assert_fit_penalty(&stats, "planner", SOL, fault == "planner");
+        assert_fit_penalty(&stats, "builder", OPUS, fault == "builder");
+        assert_fit_penalty(&stats, "foreman.work", SOL, matches!(fault, "foreman" | "planner"));
         assert_review_penalty(&stats, fault == "review");
     }
 }
@@ -336,7 +336,7 @@ fn superseded_rounds_and_suites_on_other_candidates_supply_no_outcomes() {
         observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]))
     };
     let stats = run(json!({"mode":"full","axes":{}}));
-    let terms = &stats.fits["foreman.work"].terms;
+    let terms = &stats.fits["builder"].terms;
     let earned = terms[&format!("arm:{}", super::fit::arm_key(&arm(SOL)))];
     assert_eq!(earned.rows, 1.0);
     assert!(earned.mean > 0.0);
@@ -436,13 +436,13 @@ fn quality_refits_on_the_selected_project_and_keeps_its_linked_picks() {
     let all = super::report::leaderboard(&observe::aggregate(0, &cards), None);
     assert_eq!(all.picks.len(), 20);
     assert_eq!(all.picks[0].seq, 29);
-    assert_eq!(all.foremen[0].rate.weight, 1.35);
+    assert_eq!(all.builders[0].rate.weight, 1.35);
 
     let projects = super::report::scope(&mut cards, Some("web"), 0);
     assert_eq!(projects.into_iter().collect::<Vec<_>>(), ["other", "web"]);
     let web = super::report::leaderboard(&observe::aggregate(0, &cards), Some("web"));
-    assert_eq!(web.foremen[0].rate.weight, 0.35);
-    let rate = web.foremen[0].rate;
+    assert_eq!(web.builders[0].rate.weight, 0.35);
+    let rate = web.builders[0].rate;
     assert!(rate.low < rate.mean && rate.mean < rate.high);
     assert_eq!(web.picks.len(), 1);
     let pick = &web.picks[0];

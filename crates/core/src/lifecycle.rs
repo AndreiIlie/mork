@@ -32,20 +32,7 @@ use crate::state::State;
 
 /// One of a card's run's commands, past the buzz.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::Start {
-        card,
-        mode,
-        visual,
-        model,
-        effort,
-        delegated,
-        self_sustained,
-        no_planner,
-        carries,
-        axes,
-        fixes,
-    } = cmd
-    {
+    if let Command::Start { card, mode, visual, model, effort, delegated, self_sustained, carries, axes, fixes } = cmd {
         let foreman = (model.as_deref(), effort.as_deref());
         let options = start::Options {
             axes: axes.clone(),
@@ -53,7 +40,6 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
             visual: visual.unwrap_or(false),
             delegated: delegated.unwrap_or(false),
             self_sustained: self_sustained.unwrap_or(false),
-            no_planner: no_planner.unwrap_or(false),
             carries: carries.iter().map(|k| CardId::new(k.as_str().to_lowercase())).collect(),
         };
         let card = card.as_str().to_lowercase();

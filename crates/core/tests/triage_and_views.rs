@@ -285,8 +285,6 @@ fn views_expose_four_step_pipeline_rounds_and_triage() {
     assert_eq!((triage.round, triage.findings[0].proof.as_str()), (1, "proof text"));
 
     // Spec room must not serialize the build room's triage payload (#17).
-    let spec_pv = place(&s.state, &format!("{CARD}/spec"), None, &Outside::default(), s.ctx());
-    assert!(spec_pv.triage.is_none());
 }
 
 #[test]
@@ -557,13 +555,12 @@ fn board_live_row_progress_tracks_steps_plan_suite_and_triage() {
     assert_eq!(progress_of(&s, &Outside::default()), 25, "Build without plan starts at 25%");
 
     let foreman = Sender::Agent(format!("{CARD}/foreman").into());
-    s.cmd(foreman.clone(), json!({"deliverables": {"card": CARD, "names": "ui"}})).unwrap();
     s.cmd(
         foreman.clone(),
-        json!({"plan": {"card": CARD, "deliverable": "ui", "tasks": "t1\nt2\nt3\nt4\nt5\nt6\nt7\nt8"}}),
+        json!({"plan": {"card": CARD, "deliverable": "Implementation", "tasks": "t1\nt2\nt3\nt4\nt5\nt6\nt7\nt8"}}),
     )
     .unwrap();
-    s.cmd(foreman, json!({"plan.task": {"card": CARD, "deliverable": "ui", "task": "4"}})).unwrap();
+    s.cmd(foreman, json!({"plan.task": {"card": CARD, "deliverable": "Implementation", "task": "4"}})).unwrap();
     assert_eq!(progress_of(&s, &Outside::default()), 34, "Build 3/8 done = floor(100 * 1.375 / 4)");
 
     s.built(CARD, "h1", "base1");
@@ -685,8 +682,8 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
 
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
-    s.turn(&format!("{CARD}/planner"), recap);
-    s.turn(&format!("{CARD}/foreman"), reply("working", "No objection"));
+    s.recap(CARD, recap);
+    s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
     s.built(CARD, "h2", "base1");
@@ -700,7 +697,7 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
 fn start_visual_approved(sv: &mut Sim, delegated: bool) {
     sv.config.mork.vite = Some("vite".into());
     sv.board(CARD, "web");
-    sv.operator(json!({"start": {"card": CARD, "visual": true, "no-planner": true, "delegated": delegated}})).unwrap();
+    sv.operator(json!({"start": {"card": CARD, "visual": true, "delegated": delegated}})).unwrap();
     sv.settle_actions();
     let clone = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     sv.end_job(&clone, json!({}));
@@ -708,7 +705,8 @@ fn start_visual_approved(sv: &mut Sim, delegated: bool) {
     sv.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
     let mut offer = reply("brief-ready", "Plan and mock");
     offer["hand"]["message"] = json!("- where: src\n---\nVisual plan.");
-    sv.turn(&format!("{CARD}/foreman"), offer);
+    sv.recap(CARD, offer);
+    sv.challenge_clear(CARD);
     sv.operator(json!({"approve": {"card": CARD}})).unwrap();
     sv.settle_actions();
 }

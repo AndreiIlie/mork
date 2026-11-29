@@ -15,7 +15,7 @@ pub const SCHEMA_VERSION: u32 = 7;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
-    Planner,
+    Builder,
     Foreman,
     Reviewer,
     Researcher,
@@ -26,11 +26,11 @@ pub enum Role {
 
 impl Role {
     pub const ALL: [Self; 6] =
-        [Self::Planner, Self::Foreman, Self::Reviewer, Self::Researcher, Self::Baseline, Self::Echo];
+        [Self::Builder, Self::Foreman, Self::Reviewer, Self::Researcher, Self::Baseline, Self::Echo];
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Planner => "planner",
+            Self::Builder => "builder",
             Self::Foreman => "foreman",
             Self::Reviewer => "reviewer",
             Self::Researcher => "researcher",
@@ -42,7 +42,6 @@ impl Role {
     /// The role's outcomes (3.5.1).
     pub fn outcomes(self) -> &'static [Outcome] {
         match self {
-            Self::Planner => &[Outcome::Working, Outcome::BriefReady, Outcome::Blocked],
             // Its `built` submits the card it runs (fac-94).
             Self::Foreman => &[
                 Outcome::Working,
@@ -52,7 +51,7 @@ impl Role {
                 Outcome::ReportReady,
                 Outcome::Blocked,
             ],
-            Self::Baseline => &[Outcome::Working, Outcome::Built, Outcome::Blocked],
+            Self::Builder | Self::Baseline => &[Outcome::Working, Outcome::Built, Outcome::Blocked],
             Self::Reviewer => &[Outcome::ReviewPass, Outcome::ReviewFail, Outcome::Blocked],
             Self::Researcher => &[Outcome::Reported, Outcome::Blocked],
             Self::Echo => &[Outcome::None],
@@ -311,7 +310,7 @@ pub fn schema_offering(role: Role, child: bool, cli: Cli, outcomes: &[Outcome]) 
         "reason": string(),
     });
     // A child's hand reaches its parent (fac-233); only a spec holder recaps (fac-696).
-    if matches!(role, Role::Planner | Role::Foreman) && !child {
+    if role == Role::Foreman && !child {
         hand["design"] = json!({"type": "boolean"});
         hand["changes"] = array_of(string());
         hand["code_shape"] = array_of(string());

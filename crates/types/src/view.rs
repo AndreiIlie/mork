@@ -378,9 +378,6 @@ pub struct CardHeader {
     /// Where it works and what its run has cost so far (fac-105).
     #[serde(default)]
     pub about: crate::about::CardAbout,
-    /// The run's spec room, if it has one, live or ended (fac-633).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spec: Option<PlaceId>,
     /// Parent card id when this card is a folded internal review card (fac-680).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<CardId>,

@@ -5,17 +5,16 @@ description: "Use when you hold a card's specification and must settle it before
 
 # Agreeing a specification
 
-The planner settles a full card's specification at brief and on named requests after approval.
-On a full card started with no planner (`start --no-planner`), its foreman holds the specification at brief and after approval.
-Before approval that foreman writes, edits and commits nothing, except for edits in `.git/mork-mock/` after a visual card's baseline step under step 8.
+The foreman settles a full card's specification at brief and after approval.
+Before approval, edits are confined to a visual card's mock after its baseline step.
 
 1. **Read the card first** (`mork ctl card.show <card>`) and what it names.
    **Scout the rest.**
    Give researcher seats the other questions the plan depends on: the code and data's facts, what to reuse and the house style, outside documentation, best practices, and whether several paths do the same business thing.
    How many and which questions are yours, with no fixed roster, and you may skip scouting when the card names the place already.
    The `delegating` skill has how to spawn and task them.
-   On a no-planner card, or a delegated or self-sustained one, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach, and skip the draft-zero questioning and the moonshot that follow.
-   On a card with a planner and delegation off, treat the proposed solution as draft zero.
+   On a delegated or self-sustained card, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach, and skip the draft-zero questioning and the moonshot that follow.
+   With delegation off, treat the proposed solution as draft zero.
    Identify the underlying problem and use your judgment and the scouts' evidence to question the premise.
    Could a stronger design handle a case the proposed solution misses, even if it costs more to build?
    Could a simpler design remove the need for the proposed mechanism?
@@ -83,13 +82,13 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    When a decision is withdrawn, say in your reply which.
 5. **Recap the plan when nothing is left to clarify.**
    Your hand's `changes` and `code_shape` hold the sketch of the shape, written after you read the code, and its `message` the foreman's long plan.
-   Give the change, its code shape by file, its proof, tagged risks and the named deliverables the foreman will cut at “Build it.”
+   Give the change, its code shape by file, its proof, tagged risks and the named deliverables.
+   Cut them and spawn one builder per deliverable with its axes before recapping.
    State convention-following defaults in the sketch for `approve` to settle.
    They need no separate ask or decision note.
    The recap adds nothing outside the card's scope.
    Ask nothing and end `brief-ready`.
-   On a card with a planner, its foreman challenges each recap before the engine offers the plan.
-   On a no-planner card the engine offers the recap at once and proceeds to step 7.
+   Its builders challenge the recap before the engine offers it.
    Nothing is built before approval.
    **The sketch is the part the operator reads and corrects.**
    Settle any tradeoff about the approach first, at step 3.
@@ -111,13 +110,13 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    With both empty the ask shows no sketch.
    When the operator corrects a sketch line, the plan is withdrawn as step 7 says, and the next recap changes the long plan to match.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
-6. **The foreman's challenge of each recap on a card with a planner.**
-   The card's `foreman`, seated at start beside you, sends you all its objections as one request in the card's challenge place, strongest first, or none.
-   With none, the engine offers the standing plan at once, with no further turn of yours.
-   Otherwise settle them with it by messages to `foreman`, which land there too, as many as it takes: an objection you take changes the plan with no ask.
-   An objection you refuse that the foreman still holds opens in your flagged hand message with both positions, one at a time, at every delegation level (never decide it alone); on a delegated or self-sustained card the engine gives that ask to the project's orchestrator automatically.
-   Once settled, recap the plan as it stands, ending `brief-ready`: that recap is challenged again, as is one changed on the operator's or the orchestrator's comments before approval.
-   A point the operator or a decision settled is not raised again without new evidence.
+6. **The builders challenge each recap.**
+   Each builder reads its deliverable's plan and the checkout.
+   The foreman receives their objections after every builder answers.
+   Settle them by messages in the builders' DMs.
+   If you refuse an objection its builder still holds, raise both positions in your flagged hand, one at a time.
+   Recap once settled.
+   Each builder in the cut challenges the updated recap.
 7. **Every offered plan waits for `approve`: a delegated plan never approves itself.**
    A question still open goes in your flagged hand message, ending `working`.
    The operator's message in your room withdraws a waiting draft; answer him, record any decision and recap the plan as it stands.
@@ -128,9 +127,8 @@ Before approval that foreman writes, edits and commits nothing, except for edits
    A reply raising none, a child's report or a `blocked` one included, leaves it waiting.
    A recap made without reading the operator's latest message or an orchestrator's delegated answer is offered to nobody.
    At approval the engine releases your brief researchers.
-   On a card with a planner, the foreman that challenged the plan takes the build in its same session with the approved plan and card decisions.
-   The planner's session stays for specification questions.
-   On a no-planner card you take the build in your current session and continue to hold the specification.
+   After approval each builder builds its deliverable in the same session it challenged it in.
+   The foreman coordinates the build and holds the specification.
    When a specification question reaches you after approval, read the card, raise any open question in your flagged hand message (never deciding alone), record each settled decision and answer whoever asked.
    Leave the stage and approval as they stand.
    When the card's foreman or the operator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks you to agree it again: go through these steps from the approved plan, the decisions on the card and what its build and review found, and recap the new plan whole.

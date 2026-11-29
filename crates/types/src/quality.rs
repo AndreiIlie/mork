@@ -90,7 +90,7 @@ pub struct QualityAnswer {
 #[derive(Debug, Serialize)]
 pub struct QualityLeaderboard {
     pub foremen: Vec<RankedQuality>,
-    pub planners: Vec<RankedQuality>,
+    pub builders: Vec<RankedQuality>,
     pub reviewers: Vec<ReviewerRanking>,
     pub picks: Vec<QualityPick>,
 }

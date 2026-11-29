@@ -45,10 +45,6 @@ fn rooms(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Vec<RoomRow> {
     let mut out = vec![row(crate::messages::places::MAIN, None, None)];
     for (under, c) in grouped(state, ctx) {
         let under = Some(&under);
-        // A planner card's spec room comes before its build room (fac-633).
-        if crate::messages::places::two_rooms(c) {
-            out.push(row(&crate::messages::places::spec_room(&c.id), Some(c), under));
-        }
         out.push(row(c.id.as_str(), Some(c), under));
         for p in state.places.keys().filter(|p| matches!(kind(state, p), PlaceKind::Dm { card, .. } if card == c.id)) {
             out.push(row(p, None, under));

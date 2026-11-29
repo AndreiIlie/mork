@@ -2,6 +2,7 @@ use mork_core::decide::{Decision, Event, Intent};
 use mork_types::CardId;
 use mork_types::action::ActionWhat;
 use mork_types::card::Stage;
+use mork_types::state::Sender;
 use mork_types::work::{PrSeen, PrState, Purpose};
 use serde_json::{Value, json};
 
@@ -20,11 +21,35 @@ impl Sim {
         assert_eq!(self.stage(card), Stage::Brief);
         let mut recap = reply("brief-ready", "The plan");
         recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
-        self.turn(&format!("{card}/planner"), recap);
-        self.turn(&format!("{card}/foreman"), reply("working", "No objection"));
+        self.recap(card, recap);
+        self.challenge_clear(card);
         self.operator(json!({"approve": {"card": card}})).unwrap();
         self.settle_actions();
         assert_eq!(self.stage(card), Stage::Build);
+    }
+
+    /// Seats a starter builder for fixtures that exercise behavior beyond the approval.
+    pub fn cut_builder(&mut self, card: &str) {
+        if self.card(card).plan.is_some() {
+            return;
+        }
+        let from = Sender::Agent(format!("{card}/foreman").into());
+        self.cmd(from.clone(), json!({"deliverables": {"card": card, "names": ["Implementation"]}})).unwrap();
+        self.cmd(
+            from,
+            json!({"spawn": {"card": card, "role": "builder", "deliverable": "Implementation", "axes": "build=0.5"}}),
+        )
+        .unwrap();
+    }
+
+    pub fn recap(&mut self, card: &str, recap: Value) -> Decision {
+        self.cut_builder(card);
+        self.turn(&format!("{card}/foreman"), recap)
+    }
+
+    pub fn challenge_clear(&mut self, card: &str) -> Decision {
+        let keys = self.card(card).builder_challenge.expect("recap is in challenge").pending;
+        keys.keys().map(|k| self.turn(k.as_str(), reply("working", "No objection"))).last().unwrap()
     }
 
     /// The card's foreman ends `built` on head `head`, forked from `fork`.

@@ -34,7 +34,7 @@ fn lens(topic: &str) -> &str {
 
 fn metric(role: &str) -> Metric {
     match role {
-        "foreman.work" | "planner" => Metric::Quality,
+        "foreman.work" | "builder" => Metric::Quality,
         "reviewer" => Metric::Catch,
         _ => Metric::Reliability,
     }

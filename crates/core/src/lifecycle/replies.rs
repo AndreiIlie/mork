@@ -24,16 +24,6 @@ pub fn check_outcome(
         return Ok(());
     }
     let card = places::card_of(p.state, &who.place).and_then(|c| p.card(&c));
-    // The challenge this turn read waits for an answer: an outcome that can't give one strands it unless a turn is
-    // already owed, as for a queued message, or the reply brings one.
-    if r.outcome != Outcome::None
-        && card.as_ref().and_then(|c| crate::agents::required::bound(c, &who.key, job)).is_some()
-        && !owed_turn(a, job)
-        && !brings_turn(p, who, r, routes)
-    {
-        let (outcome, id) = (r.outcome.as_str(), &who.place);
-        return Err(format!("the outcome `{outcome}` has no effect at brief; {id}'s challenge waits for `working`"));
-    }
     let Some(card) = card.filter(|c| {
         who.place.as_str() == places::room_of(&c.id, who.role)
             && who.role == super::facts::holder(c)
@@ -41,6 +31,18 @@ pub fn check_outcome(
     }) else {
         return Ok(());
     };
+    if r.outcome == Outcome::Built
+        && matches!(card.stage, Stage::Build | Stage::Checks | Stage::Ready | Stage::Merging)
+        && !super::mock::open(&card)
+        && card.mode == Mode::Full
+        && !job.checkout_writer
+    {
+        return Err("this turn began with a read-only checkout; submit in a writable turn".into());
+    }
+    if super::brief::recaps(who, r, &card) && !super::mock::baseline(&card) && super::rebrief::read_request(&card, job)
+    {
+        crate::agents::required::staffed(p.state, &card)?;
+    }
     let Some((at, expected)) = waiting_for(&card) else { return Ok(()) };
     if late(&card, who, r, job)
         || effective(p, &card, who, r, job)
@@ -52,20 +54,15 @@ pub fn check_outcome(
     Err(format!("the outcome `{}` has no effect at {at}; {} waits for {expected}", r.outcome.as_str(), card.id))
 }
 
-// Its next turn runs whatever this reply says: a message queued for it, or one delivered that the turn didn't take.
-fn owed_turn(a: &Agent, job: &Job) -> bool {
-    a.owed.is_some() || a.wake_after || job.delivered.iter().any(|s| !a.taken.contains(s))
-}
-
 fn waiting_for(card: &Card) -> Option<(&'static str, &'static str)> {
     match card.stage {
-        Stage::Brief if card.no_planner && super::mock::baseline(card) => {
+        Stage::Brief if super::mock::baseline(card) => {
             Some(("brief", "`built` to end the baseline step, or a question in a flagged hand message"))
         }
         Stage::Brief => Some(("brief", "`brief-ready` with a recap, or a question in a flagged hand message")),
-        Stage::Build if super::mock::open(card) => card
-            .no_planner
-            .then_some(("build", "`brief-ready` with a mock offer, or a question in a flagged hand message")),
+        Stage::Build if super::mock::open(card) => {
+            Some(("build", "`brief-ready` with a mock offer, or a question in a flagged hand message"))
+        }
         Stage::Build => Some(("build", "`built`")),
         Stage::Report if card.mode == Mode::Report => Some(("report", "`report-ready`")),
         Stage::Starting
@@ -158,14 +155,15 @@ pub fn carried_on(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, ctx: Ctx<'_>) {
     let Some(mut card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
     let dm = who.key.as_str().ends_with("/dm");
+    if crate::agents::required::replied(p, &mut card, who, r, job, ctx) {
+        p.put_card(card);
+        return;
+    }
     if super::mock::replied(p, &card, who, r, job)
         || crate::agents::children::replied(p, &card, who, r, job)
         || super::baseline::built(p, &card, (who, r, job), ctx)
     {
         return;
-    }
-    if crate::agents::required::replied(p, &mut card, who, r, job, ctx) {
-        p.put_card(card.clone());
     }
 
     match (who.role, r.outcome) {
@@ -189,7 +187,7 @@ pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, ctx: Ctx<'_>
         // a review out of turn, or a full card's reply that takes no head (fac-652).
         _ => {}
     }
-    if makes(who, &card, r) {
+    if makes(who, &card, r) && (job.checkout_writer || r.outcome == Outcome::Built) {
         foreman_replied(p, &card, who, r, job);
     }
 }
@@ -259,19 +257,10 @@ fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &
     let mut c = p.card(&card.id).unwrap_or(card.clone());
     if submits {
         p.journal("build.requested", Some(card.id.as_str()), serde_json::json!({"job": job.id}));
-        c.gates.submitting_model = mork_types::cost::Selection::from_argv(&job.spec.argv).map(|s| s.model);
         c.gates.built_pending = true;
         crate::reviews::triage::withdraw(p, &mut c);
     }
     p.put_card(c);
-    p.intent(crate::decide::Intent::StartJob {
-        purpose: mork_types::work::Purpose::Bundle {
-            card: card.id.clone(),
-            base_in: None,
-            recover: None,
-            refresh: None,
-        },
-    });
 }
 
 const BEFORE: &str = "This turn began before the engine's request to continue the build, after the reopened mock or the new plan: its `built` submits nothing. Your next turn reads that request.";

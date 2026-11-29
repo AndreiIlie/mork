@@ -33,32 +33,28 @@ Because `core` has no I/O, the full state-machine suite in `crates/core/tests/` 
 ## 3. Card Lifecycle & Cross-Vendor Separation
 
 ```text
-Card (Plan / Visual flags)
-  ├──► Planner (spec room, read-only clone + optional .git/mork-mock/)
-  │      ▲   ▲
-  │      │   └── Plan recap challenge ──┐
-  │      ▼                              ▼
-  │     You ◄── Raised Hands ───► Foreman (build room, writable isolated clone)
-  │                                 ├── Baseline (visual cards: today's UI snapshot)
-  │                                 └── Researcher (read-only bounded scout)
-  │                                         │
-  │                          secret scan, checks & narrow tests ok
-  │                                         ▼
-  │                               Review Foreman (separate review card)
-  │                                 └── parallel blind reviewers (different vendor,
-  │                                     read-only clone, private seat home, zero builder history)
-  │                                         │
-  │                     findings ───────────┴────────── pass
-  │                        │                             │
-  │                        ▼                             ▼
-  │              Fix loop back to Foreman        Serialized Merge Queue
-  │                                            (two-phase walled + unwalled suite)
-  │                                                      │
-  │                                                      ▼
-  └──────────────────────────────────────────────────► main
+Card
+  └──► Foreman (card room: specification, raised hands, submission)
+        ├── Baseline (visual cards: today's UI snapshot)
+        ├── Researcher (bounded scout, read-only clone)
+        └── Builders (one DM per deliverable)
+             ├── Challenge the plan before approval
+             └── Build and fix in the same session, one writer at a time
+                              │
+                   Secret scan and checks
+                              │
+                   Review Foreman (separate review card)
+                     └── Parallel blind reviewers
+                              │
+          Fixes to Foreman ◄──┴──► Verified candidate
+                                          │
+                                 Serialized merge queue
+                                          │
+                                         main
 ```
 
 Key properties:
+- **Full-card seats:** The foreman owns the specification and submission. Each deliverable has a builder that challenges its recap before approval, then builds and fixes it in the same session. Writable turns hold the checkout through head capture.
 - **Card as memory:** Agreed specification decisions are recorded directly on the card (`card.change --decision`). When any CLI compacts context, the prompt builder automatically prepends the verbatim specification and standing decisions on the next turn.
 - **Modular providers (`crates/engine/src/{board,forge,tickets}.rs`):** Read and write traits (`BoardRead`/`BoardWrite`, `ForgeRead`/`ForgeWrite`, `TicketsRead`) isolate markdown boards, local/hosted forges, and external issue trackers from `core`.
 - **Raised Hands:** Agents stay silent during normal execution and surface a structured ask (`answer`, `approve-brief`, `triage`, `blocked`) only when human judgment is needed.

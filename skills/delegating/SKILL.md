@@ -1,6 +1,6 @@
 ---
 name: delegating
-description: "Use when a foreman tasks a reviewer or baseline seat, or a planner or foreman tasks a researcher."
+description: "Use when a foreman tasks a builder, reviewer, researcher or baseline seat."
 ---
 
 # Delegating
@@ -13,8 +13,9 @@ Use the least work that answers the task.
   Use `mork ctl spawn <card> researcher '<task>'` for a researcher, or `spawn` with `reviewer` on a review card.
   For a task with quotes or parentheses, its `--task-file <path>` option reads the task from a file in place of `'<task>'`, `-` reading stdin.
   A visual card's `baseline` seat is the foreman's at its baseline step alone, one at a time, spawned and tasked as the `visual-mocks` skill's "Visual mode" says; it uses its configured routing mode, and only the operator picks it later.
-  A planner can spawn researchers at brief or during a specification dispute.
-  The planner is no child: a foreman does not spawn it, and every seat's `pick` of it is refused (only the router, the operator or an orchestrator picks it).
+  At brief spawn one builder per cut deliverable with `--deliverable` and `--axes`.
+  The router chooses its model and effort.
+  The operator or an orchestrator may pick them.
   On an auto-started pass, omit model, effort and CLI for a researcher.
   The engine chooses from `picks.pass` at each spawn and refuses when no pair is open and meets the benchmark and tool reliability floors.
   On other cards, omit model, effort and CLI flags when Allowed models shows auto routing.
@@ -59,7 +60,7 @@ Use the least work that answers the task.
 - **One writer at a time.**
   The foreman writes the card's working tree.
   Researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
-  A baseline seat writes the clone's `.git/mork-mock/` alone, and it and the card's mock holder (the planner, or the foreman on a no-planner card once the mock is open) take turns there.
+  A baseline seat writes the clone's `.git/mork-mock/` alone, and it and the card's mock holder (the foreman once the mock is open) take turns there.
 - **End your turn when only the child's work remains.**
   As foreman, after you send a task in your reply, with `say` or `spawn`, end `working` as soon as your independent work is done and the child's report is still outstanding.
   Never wait or poll for it in that turn.
@@ -71,4 +72,4 @@ Use the least work that answers the task.
   Read its report against the task before acting on it.
   Ask it to check again if the task needs more.
 - **A child's question** comes to you as a request.
-  Answer it from the card's specification; an open specification question goes to `planner` on a full card that has one, else in your flagged hand message under the card's delegation level, then tell the child.
+  Answer it from the card's specification; an open specification question goes in your flagged hand message under the card's delegation level, then tell the child.

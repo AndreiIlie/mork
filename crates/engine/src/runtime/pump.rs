@@ -91,6 +91,8 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         head: None,
         checks_at: None,
         seen: None,
+        challenge_request: None,
+        checkout_writer: false,
         delivered: Vec::new(),
         read: None,
         staged: BTreeMap::new(),
@@ -293,7 +295,7 @@ impl Engine {
 
     // A planner's or foreman's output style, read at each launch (fac-596); one that can't be read is logged and left out.
     fn style(&self, a: &mork_types::state::Agent) -> Option<String> {
-        let asks = matches!(a.role, mork_types::reply::Role::Planner | mork_types::reply::Role::Foreman);
+        let asks = a.role == mork_types::reply::Role::Foreman;
         let home = std::env::var_os("HOME").filter(|h| asks && !h.is_empty())?;
         let style = crate::settings::read_style(Path::new(&home));
         style.map_err(|e| self.log(&format!("{}: launched without the operator's output style: {e}", a.key))).ok()

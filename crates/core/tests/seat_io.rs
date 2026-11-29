@@ -52,7 +52,7 @@ fn with_images(images: &[String]) -> Value {
 }
 
 fn say(image: String) -> Value {
-    json!({"say": {"place": CARD, "to": "planner", "kind": "update", "text": "Look.", "images": [image]}})
+    json!({"say": {"place": CARD, "to": "foreman", "kind": "update", "text": "Look.", "images": [image]}})
 }
 
 fn correction_owed(s: &Sim, key: &str) -> Option<String> {
@@ -130,7 +130,7 @@ fn a_reply_names_its_own_jobs_published_copies_alone() {
     wake(&mut s);
     let id = s.turn_started(FOREMAN);
     let mut r = with_images(&[own(&id, "1-shot.png")]);
-    r["messages"] = json!([{"to": "planner", "kind": "update", "text": "Look.", "images": [own(&id, "2-two.png")]}]);
+    r["messages"] = json!([{"to": "foreman", "kind": "update", "text": "Look.", "images": [own(&id, "2-two.png")]}]);
     ends(&mut s, &id, r);
     assert_eq!(correction_owed(&s, FOREMAN), None, "its own published copies are taken");
     let sent = s.state.messages.iter().find(|m| m.images == [own(&id, "2-two.png")]);

@@ -1,4 +1,4 @@
-// fac-702: authority checks on held landing actions and planner picks.
+// fac-702: authority checks on held landing actions and builder picks.
 // why: test code: a failed unwrap is the test failing, which 1.12.4 leaves to tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -147,13 +147,14 @@ fn held_action_failure_from_landing_stays_operator_only() {
 }
 
 #[test]
-fn all_seats_are_refused_picking_a_planner_while_operator_and_orchestrators_succeed() {
+fn all_seats_are_refused_picking_a_builder_while_operator_and_orchestrators_succeed() {
     let mut sim = Sim::new();
     sim.through_brief("web-1", "web");
     sim.through_brief("web-2", "web");
 
     sim.config.picks = serde_json::from_value(json!({
-        "researcher": [{"cli": "claude", "model": "claude-opus-5-5", "label": "opus 5.5", "efforts": ["high"]}]
+        "researcher": [{"cli": "claude", "model": "claude-opus-5-5", "label": "opus 5.5", "efforts": ["high"]}],
+        "builder": [{"cli": "claude", "model": "claude-sonnet-5-5", "label": "Sonnet", "efforts": ["high", "xhigh"]}]
     }))
     .unwrap();
     // Spawn a researcher on web-1 so we cover child seats too.
@@ -171,23 +172,23 @@ fn all_seats_are_refused_picking_a_planner_while_operator_and_orchestrators_succ
     )
     .unwrap();
 
-    let pick_planner = json!({"pick": {"agent": "web-1/planner", "model": "claude-opus-5-5", "effort": "high"}});
+    let pick_builder = json!({"pick": {"agent": "web-1/builder-1", "model": "claude-opus-5-5", "effort": "high"}});
 
-    for seat in ["web-1/foreman", "web-1/planner", "web-1/researcher-1", "web-2/foreman", "web-2/planner"] {
-        let err = sim.cmd(Sender::Agent(seat.into()), pick_planner.clone()).unwrap_err();
-        assert_eq!(err.code, ErrorCode::Refused, "{seat} must be refused picking web-1/planner");
+    for seat in ["web-1/foreman", "web-1/builder-1", "web-1/researcher-1", "web-2/foreman", "web-2/builder-1"] {
+        let err = sim.cmd(Sender::Agent(seat.into()), pick_builder.clone()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Refused, "{seat} must be refused picking web-1/builder-1");
     }
 
     // Same-project orchestrator, another project's orchestrator, and operator are allowed.
-    let pick_sonnet = json!({"pick": {"agent": "web-1/planner", "model": "claude-sonnet-5-5", "effort": "high"}});
+    let pick_sonnet = json!({"pick": {"agent": "web-1/builder-1", "model": "claude-sonnet-5-5", "effort": "high"}});
     sim.cmd(Sender::Orchestrator("web".into()), pick_sonnet).unwrap();
-    assert_eq!(sim.state.agents["web-1/planner"].pending.as_ref().unwrap().model, "claude-sonnet-5-5");
+    assert_eq!(sim.state.agents["web-1/builder-1"].pending.as_ref().unwrap().model, "claude-sonnet-5-5");
 
-    let pick_low = json!({"pick": {"agent": "web-1/planner", "model": "claude-sonnet-5-5", "effort": "low"}});
-    sim.cmd(Sender::Orchestrator("ex".into()), pick_low).unwrap();
-    assert_eq!(sim.state.agents["web-1/planner"].pending.as_ref().unwrap().by, "orchestrator:ex");
+    let pick_xhigh = json!({"pick": {"agent": "web-1/builder-1", "model": "claude-sonnet-5-5", "effort": "xhigh"}});
+    sim.cmd(Sender::Orchestrator("ex".into()), pick_xhigh).unwrap();
+    assert_eq!(sim.state.agents["web-1/builder-1"].pending.as_ref().unwrap().by, "orchestrator:ex");
 
-    let pick_operator = json!({"pick": {"agent": "web-1/planner", "model": "claude-opus-5-5", "effort": "high"}});
+    let pick_operator = json!({"pick": {"agent": "web-1/builder-1", "model": "claude-opus-5-5", "effort": "high"}});
     sim.cmd(Sender::Operator, pick_operator).unwrap();
-    assert_eq!(sim.state.agents["web-1/planner"].pending.as_ref().unwrap().by, "operator");
+    assert_eq!(sim.state.agents["web-1/builder-1"].pending.as_ref().unwrap().by, "operator");
 }

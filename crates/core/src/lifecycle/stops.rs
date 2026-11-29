@@ -158,12 +158,8 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
         p.intent(Intent::RunAction { id: aid });
     }
     let checks_waiting = waited.is_some();
-    // A planner's recovery asks are in the spec room (fac-633).
-    let rooms = [id.to_owned(), crate::messages::places::spec_room(&cid)];
-    let blocked = blocked_seats(&p, &rooms);
-    for room in &rooms {
-        asks::close(&mut p, room, &[AskKind::Error, AskKind::Cut, AskKind::Checks, AskKind::Stuck, AskKind::Blocked]);
-    }
+    let blocked = blocked_seats(&p, id);
+    asks::close(&mut p, id, &[AskKind::Error, AskKind::Cut, AskKind::Checks, AskKind::Stuck, AskKind::Blocked]);
     wake_blocked(&mut p, &blocked);
     // The merge train's run that held it runs again as its failed job, on the same candidate
     // (fac-10, fac-68); a head's untrusted checks, as the gate's (4.4.5, M5.4).
@@ -188,12 +184,12 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
 }
 
 // A seat that ended `blocked` stays `Idle`: closing its ask without waking it leaves it waiting silently (fac-590).
-fn blocked_seats(p: &Poster<'_>, rooms: &[String]) -> Vec<AgentKey> {
+fn blocked_seats(p: &Poster<'_>, room: &str) -> Vec<AgentKey> {
     let mut out = Vec::new();
     for a in p.all_asks() {
         if a.open
             && a.kind == AskKind::Blocked
-            && rooms.iter().any(|r| r == a.place.as_str())
+            && room == a.place.as_str()
             && let Some(key) = &a.agent
             && !out.contains(key)
         {
@@ -255,7 +251,13 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
     crate::agents::closing::card_ended(&mut p, &cid, true, ctx.config);
     // The head is taken into the mirror first; the clone goes once it is (4.13.6, R8).
     p.intent(Intent::StartJob {
-        purpose: mork_types::work::Purpose::Bundle { card: cid.clone(), base_in: None, recover: None, refresh: None },
+        purpose: mork_types::work::Purpose::Bundle {
+            card: cid.clone(),
+            base_in: None,
+            recover: None,
+            refresh: None,
+            writer: None,
+        },
     });
     if let Some(n) = pr {
         p.post(

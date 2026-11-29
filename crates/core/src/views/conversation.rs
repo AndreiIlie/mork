@@ -196,7 +196,7 @@ fn place_of(state: &State, key: &mork_types::AgentKey) -> Option<String> {
     let (parent, name) = key.as_str().rsplit_once('/')?;
     if name == "dm" {
         Some(key.to_string())
-    } else if name == Role::Planner.as_str() {
+    } else if name == "planner" {
         Some(crate::messages::places::spec_room(&mork_types::CardId::new(parent)))
     } else if crate::agents::children::role_of(name).is_some() || crate::agents::children::builder_dm_name(name) {
         Some(format!("{key}/dm"))

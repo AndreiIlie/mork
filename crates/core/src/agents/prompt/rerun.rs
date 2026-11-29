@@ -9,7 +9,6 @@ use mork_types::config::Config;
 use mork_types::state::{Agent, Job};
 
 use super::held::{self, Sections};
-use super::specification::{FOREMAN_SPECIFICATION, planner_foreman};
 use super::{card_of, fixed, reply_reminder};
 use crate::maintenance::manuals::CONTRACT;
 use crate::state::State;
@@ -49,9 +48,6 @@ pub(in crate::agents) fn rerun(
         text.push_str(AGAIN);
         fixed(state, a, config, (&mut s, plan), &mut text);
         reply_reminder(state, a, &mut s, &mut text);
-    }
-    if planner_foreman(state, a) && !text.contains(FOREMAN_SPECIFICATION) {
-        let _ = write!(text, "\n\n{FOREMAN_SPECIFICATION}");
     }
     // A retry's session holds what its earlier prompt sent, unless it lost it: then only what is given again counts.
     let mut staged = if restore || correction { BTreeMap::new() } else { held::retried(state, a, asked_prompt) };

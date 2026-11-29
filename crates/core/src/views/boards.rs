@@ -140,7 +140,7 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
                 .agents
                 .values()
                 .filter(|a| {
-                    let own = a.place == c.id.as_str() || a.place == crate::messages::places::spec_room(&c.id).as_str();
+                    let own = a.place == c.id.as_str();
                     let rev = folded.as_ref().is_some_and(|rc| {
                         crate::messages::places::card_of(state, a.place.as_str()).as_ref() == Some(rc)
                     });

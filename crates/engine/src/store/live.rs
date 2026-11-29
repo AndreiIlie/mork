@@ -325,7 +325,7 @@ impl Store {
         let mut r = Records::default();
         let id = card.as_str();
         let range = "SELECT data FROM entities WHERE kind = ?1 AND (id = ?2 OR (id > ?2 || '/' AND id < ?2 || '0'))
-                     AND (kind <> 'agent' OR json_extract(data, '$.role') IS NOT 'builder')";
+                     AND (kind <> 'agent' OR json_extract(data, '$.role') IS NOT 'planner')";
         let mut stmt = self.conn.prepare_cached(range)?;
         let mut of = |kind: &str| -> Result<Vec<String>> {
             Ok(stmt.query_map(params![kind, id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?)

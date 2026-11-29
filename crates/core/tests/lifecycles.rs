@@ -304,34 +304,6 @@ fn a_moved_base_is_joined_before_the_checks() {
 }
 
 #[test]
-fn builder_spawn_and_launch_are_gone() {
-    use mork_types::Command;
-
-    let spawn = json!({"spawn": {"card": LOCAL, "role": "builder", "task": "Implement"}});
-    let launch =
-        json!({"launch": {"card": LOCAL, "deliverable": 1, "task": "Implement", "model": "sol", "effort": "high"}});
-    assert!(Command::parse(&spawn, false).unwrap_err().message.contains("builder"));
-    assert!(Command::parse(&launch, false).unwrap_err().message.contains("unknown command"));
-}
-
-#[test]
-fn a_reopened_mock_holds_the_foreman() {
-    let mut s = Sim::new();
-    s.through_brief(LOCAL, "web");
-    let foreman = format!("{LOCAL}/foreman");
-    assert!(s.owed(&foreman));
-    use mork_types::card::{Mock, MockStep};
-
-    let card = s.state.cards.get_mut(LOCAL).unwrap();
-    card.visual = true;
-    card.mock = Some(Mock { step: MockStep::Approved, ..Mock::default() });
-    s.operator(json!({"mock": {"card": LOCAL}})).unwrap();
-    s.operator(json!({"say": {"place": LOCAL, "text": "Please carry on."}})).unwrap();
-    assert!(!s.owed(&foreman));
-    assert!(s.owed(&format!("{LOCAL}/planner")));
-}
-
-#[test]
 fn rebrief_drops_old_build_retries_and_wakes_the_foreman_for_its_specification() {
     use common::reply;
     use mork_core::decide::{Event, JobEnd, SessionSeen};
@@ -341,14 +313,15 @@ fn rebrief_drops_old_build_retries_and_wakes_the_foreman_for_its_specification()
     for cut_before_brief in [true, false] {
         let mut s = Sim::new();
         s.board(LOCAL, "web");
-        s.operator(json!({"start": {"card": LOCAL, "no-planner": true}})).unwrap();
+        s.operator(json!({"start": {"card": LOCAL}})).unwrap();
         s.settle_actions();
         let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
         s.end_job(&clone, json!({}));
         s.settle_actions();
         let mut recap = reply("brief-ready", "The plan");
         recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
-        s.turn(&foreman, recap);
+        s.recap(LOCAL, recap);
+        s.challenge_clear(LOCAL);
         s.operator(json!({"approve": {"card": LOCAL}})).unwrap();
 
         let id = s.turn_started(&foreman);

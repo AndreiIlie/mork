@@ -77,6 +77,7 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     super::closing::still_owed(p.state, &mut a);
     super::fresh::turn_ended(&p, &mut a);
     crate::lifecycle::rebrief::ended_stale(p.state, &mut a, &job);
+    super::checkout::settled(&mut p, &job);
     p.journal("job.settled", None, json!({"job": id.as_str(), "how": how}));
     p.put_agent(a.clone());
     if gone {
@@ -122,7 +123,7 @@ fn touched_model(a: &Agent, end: &JobEnd) -> bool {
 }
 
 fn covered_wake(p: &Poster<'_>, a: &mut Agent) -> bool {
-    super::children::covered_by_verdict(p, a) || crate::lifecycle::brief::planner_just_approved(p, a)
+    super::children::covered_by_verdict(p, a)
 }
 
 // A refused reply's receipts stay provisional until its correction applies: cancelling that correction must

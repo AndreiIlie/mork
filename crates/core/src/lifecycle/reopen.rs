@@ -139,7 +139,7 @@ fn marked(c: &mut Card, back: Back, notes: usize) {
         Back::Brief => {
             c.stage = Stage::Brief;
             c.recap = false;
-            c.challenge = None;
+            c.builder_challenge = None;
             c.fix_import = None;
             c.rebrief = Some(Rebrief { notes, asked: None, continued: None });
         }

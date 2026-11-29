@@ -1,4 +1,4 @@
-// fac-688: visual mode on `--no-planner` cards: baseline step, brief mock, reopen, toggles, and prior-run inheritance.
+// fac-688: visual mode on full cards: baseline step, brief mock, reopen, toggles, and prior-run inheritance.
 
 mod common;
 
@@ -109,7 +109,7 @@ fn assert_visual_plan_stays_operators(s: &mut Sim, foreman: &str) {
     let ask = open_ask(s, AskKind::ApproveBrief);
     assert_eq!(ask.place.as_str(), CARD);
     assert!(ask.text.contains("mock:"), "approve-brief ask must include mock link: {}", ask.text);
-    assert!(!ask.given, "visual no-planner plan ask must never be auto-given");
+    assert!(!ask.given, "visual plan ask must never be auto-given");
     let refused = s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}}));
     assert!(matches!(refused, Err(e) if e.code == ErrorCode::Buzz));
     assert!(s.operator(json!({"approve": {"card": CARD}})).is_ok());
@@ -119,10 +119,10 @@ fn assert_visual_plan_stays_operators(s: &mut Sim, foreman: &str) {
 }
 
 #[test]
-fn visual_no_planner_runs_baseline_then_brief_and_operators_approve() {
+fn visual_runs_baseline_then_brief_and_operators_approve() {
     let mut s = Sim::new();
     let foreman = format!("{CARD}/foreman");
-    start_brief(&mut s, json!({"visual": true, "no-planner": true, "delegated": true}));
+    start_brief(&mut s, json!({"visual": true, "delegated": true}));
 
     assert!(!s.state.agents.contains_key(format!("{CARD}/planner").as_str()));
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Baseline);
@@ -136,19 +136,22 @@ fn visual_no_planner_runs_baseline_then_brief_and_operators_approve() {
     assert_eq!(request_headlines(&s), vec![baseline::HEADLINE, "Agree the specification"]);
     assert!(outcomes(&s.state, &s.state.agents[foreman.as_str()]).contains(&Outcome::BriefReady));
 
+    s.cut_builder(CARD);
     let brief_turn = s.turn_started(&foreman);
     let brief_prompt = &s.state.jobs[&brief_turn].stdin;
     assert!(brief_prompt.contains("## The mock"));
     assert!(brief_prompt.contains("Edit no tracked repository files before approval"));
     assert!(!brief_prompt.contains("Write, edit and commit nothing before approval"));
     finish_turn(&mut s, &brief_turn, recap_reply());
+    s.challenge_clear(CARD);
     assert_visual_plan_stays_operators(&mut s, &foreman);
 }
 
-fn approve_visual_no_planner(s: &mut Sim, foreman: &str) {
-    start_brief(s, json!({"visual": true, "no-planner": true}));
+fn approve_visual(s: &mut Sim, foreman: &str) {
+    start_brief(s, json!({"visual": true}));
     s.turn(foreman, reply("built", "No existing page"));
-    s.turn(foreman, recap_reply());
+    s.recap(CARD, recap_reply());
+    s.challenge_clear(CARD);
     assert!(s.operator(json!({"approve": {"card": CARD}})).is_ok());
 }
 
@@ -171,10 +174,10 @@ fn assert_offer_retracted_and_approved(s: &mut Sim, foreman: &str) {
 }
 
 #[test]
-fn reopened_mock_on_no_planner_card_uses_foreman_in_card_room() {
+fn reopened_mock_on_card_uses_foreman_in_card_room() {
     let mut s = Sim::new();
     let foreman = format!("{CARD}/foreman");
-    approve_visual_no_planner(&mut s, &foreman);
+    approve_visual(&mut s, &foreman);
 
     let pre_reopen = s.turn_started(&foreman);
     s.operator(json!({"mock": {"card": CARD}})).unwrap();
@@ -183,7 +186,7 @@ fn reopened_mock_on_no_planner_card_uses_foreman_in_card_room() {
     assert!(!s.card(CARD).gates.built_pending);
     assert!(s.engine_to(CARD, "foreman").iter().any(|m| m.text.contains("The mock is still open")));
 
-    assert!(s.owed(&foreman), "no-planner foreman must not be held by mock::holds");
+    assert!(s.owed(&foreman), "foreman must not be held by mock::holds");
     assert!(outcomes(&s.state, &s.state.agents[foreman.as_str()]).contains(&Outcome::BriefReady));
     let first = s.turn_started(&foreman);
     assert!(s.state.jobs[&first].stdin.contains("Edit no tracked repository files"));
@@ -198,7 +201,7 @@ fn reopened_mock_on_no_planner_card_uses_foreman_in_card_room() {
 fn reopened_mock_refuses_empty_offer_and_holds_foreman_dm() {
     let mut s = Sim::new();
     let foreman = format!("{CARD}/foreman");
-    approve_visual_no_planner(&mut s, &foreman);
+    approve_visual(&mut s, &foreman);
 
     let dm = format!("{CARD}/foreman/dm");
     s.operator(json!({"say": {"place": dm, "text": "Check the DM"}})).unwrap();
@@ -223,10 +226,10 @@ fn reopened_mock_refuses_empty_offer_and_holds_foreman_dm() {
 }
 
 #[test]
-fn visual_toggles_and_prior_inheritance_work_on_no_planner_cards() {
+fn visual_toggles_and_prior_inheritance_work_on_cards() {
     let mut s = Sim::new();
     let foreman = format!("{CARD}/foreman");
-    start_brief(&mut s, json!({"no-planner": true}));
+    start_brief(&mut s, json!({}));
     let in_flight = s.turn_started(&foreman);
 
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
@@ -245,12 +248,12 @@ fn visual_toggles_and_prior_inheritance_work_on_no_planner_cards() {
     }
     s.settle_actions();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "no-planner": true}})).unwrap();
+    s.operator(json!({"start": {"card": CARD}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));
     s.settle_actions();
-    assert!(s.card(CARD).visual, "a later no-planner run inherits prior visual mode");
+    assert!(s.card(CARD).visual, "a later run inherits prior visual mode");
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Baseline);
 
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
@@ -258,14 +261,14 @@ fn visual_toggles_and_prior_inheritance_work_on_no_planner_cards() {
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Skipped);
     let last = s.engine_to(CARD, "foreman").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
     assert_eq!(last.headline, "Agree the specification");
-    assert!(last.text.contains("has no planner: you hold its specification"));
+    assert!(last.text.contains("specification at brief and after approval"));
 }
 
 #[test]
-fn no_planner_foreman_waits_for_unsettled_baseline_job_once_mock_opens() {
+fn foreman_waits_for_unsettled_baseline_job_once_mock_opens() {
     let mut s = Sim::new();
     let foreman = format!("{CARD}/foreman");
-    start_brief(&mut s, json!({"visual": true, "no-planner": true}));
+    start_brief(&mut s, json!({"visual": true}));
     let turn = s.turn_started(&foreman);
     s.cmd(
         Sender::Agent(foreman.clone().into()),

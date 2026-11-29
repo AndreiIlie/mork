@@ -5,8 +5,10 @@ use mork_types::routing::{Arm, Metric, RecentRoute};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-fn role<'a>(mode: &str, agent: &'a str) -> &'a str {
-    match (role_of(agent), mode) {
+fn role<'a>(run: &Run<'_>, agent: &'a str) -> &'a str {
+    match (role_of(agent), run.mode) {
+        ("planner", _) => "foreman.work",
+        ("foreman", "full") if !super::builders::has_seats(run.rows) => "builder",
         ("foreman", "full") => "foreman.work",
         ("foreman", "report") => "foreman.report",
         ("foreman", "review") => "review-foreman",
@@ -28,7 +30,7 @@ pub(super) fn turns(obs: &mut Observer, run: &Run<'_>, project: &str) {
     for e in run.rows {
         let Some(id) = e.text("agent") else { continue };
         let seat = seats.entry(id).or_default();
-        let role = role(run.mode, id);
+        let role = role(run, id);
         match e.kind.as_str() {
             "child.spawned" => seat.topic = e.text("topic"),
             "route" if decay(obs.now, e.time) > 0.0 => {
@@ -45,7 +47,7 @@ pub(super) fn turns(obs: &mut Observer, run: &Run<'_>, project: &str) {
         if let Some(route) = seat.route {
             finish_route(obs, route, None);
         }
-        let role = role(run.mode, id);
+        let role = role(run, id);
         for (arm, (calls, failed, time)) in seat.tools {
             if calls == 0 || metric(role) != Metric::Reliability {
                 continue;
@@ -129,8 +131,8 @@ pub(super) fn costs(obs: &mut Observer, run: &Run<'_>, project: &str, builder: O
         total.2 |= e.data["unknown"] == true;
     }
     for (agent, (first, micros, unknown)) in costs {
-        let role = role(run.mode, agent);
-        let arm = if role == "foreman.work" { builder } else { first.as_ref() };
+        let role = role(run, agent);
+        let arm = if role == "builder" && !super::builders::has_seats(run.rows) { builder } else { first.as_ref() };
         let leaf = if role == "reviewer" { topics.get(agent).copied().flatten() } else { Some(project) };
         if let Some(a) = arm.filter(|_| !unknown) {
             let sum = weight * micros as f64 / 1_000_000.0;

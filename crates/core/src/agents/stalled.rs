@@ -68,11 +68,11 @@ pub fn wake(p: &mut Poster<'_>) {
         if !stalled(p, &card, Aside::Nothing) {
             continue;
         }
-        let who = agent_of(&id, waited_on(p, &card));
+        let who = waited_on(p, &card);
         let text = text(p, &card, &who.key);
-        let to = Some(who.role.as_str());
+        let to = who.key.as_str().rsplit('/').next();
         let seq = p.post(who.place.as_str(), Sender::Engine, to, MessageKind::Request, "Stalled card", &text);
-        // Never held as a request to a recap's planner is: nothing else would bring this seat a turn.
+        // Nothing else would bring this seat a turn.
         p.wake(&who, &Sender::Engine);
         card.stalled = Some(seq);
         p.put_card(card);
@@ -109,103 +109,31 @@ fn nudged(p: &Poster<'_>, c: &Card, seq: u64) -> Option<AgentKey> {
     let messages = &p.state.messages;
     let index = messages.binary_search_by_key(&seq, |m| m.seq).ok()?;
     let m = &messages[index];
-    let role = [Role::Planner, Role::Foreman].into_iter().find(|r| m.to.as_deref() == Some(r.as_str()))?;
-    Some(agent_of(&c.id, role).key)
+    let name = m.to.as_deref()?;
+    Some(AgentKey::new(format!("{}/{name}", c.id)))
 }
 
-// The seat a stalled card waits on: its foreman while its challenge of the plan waits or its baseline is built (fac-636),
-// the seat owing a challenge-place reply (fac-666), else its holder.
-fn waited_on(p: &Poster<'_>, c: &Card) -> Role {
-    if challenged(c) || crate::lifecycle::mock::baseline(c) {
-        Role::Foreman
-    } else if let Some(role) = challenge_owed(p, c) {
-        role
-    } else {
-        crate::lifecycle::facts::holder(c)
-    }
-}
-
-// Unanswered challenge-place requests between planner and foreman count as owed work in the current phase (fac-666).
-fn challenge_owed(p: &Poster<'_>, c: &Card) -> Option<Role> {
-    if !crate::messages::places::two_rooms(c) {
-        return None;
-    }
-    let since = challenge_floor(p, c);
-    let planner = Sender::Agent(agent_of(&c.id, Role::Planner).key);
-    let foreman = Sender::Agent(agent_of(&c.id, Role::Foreman).key);
-    let place = crate::messages::places::challenge_place(&c.id);
-    let mut pending = None;
-    for m in p.state.messages_in(&place).filter(|m| m.seq >= since) {
-        let req = m.intent.map_or(m.kind == MessageKind::Request, |i| i == Kind::Request);
-        if m.from == Sender::Engine {
-            pending = None;
-        } else if m.from == planner && m.to.as_deref() == Some("foreman") {
-            pending = next_pending(pending, Role::Foreman, req);
-        } else if m.from == foreman && m.to.as_deref() == Some("planner") {
-            pending = next_pending(pending, Role::Planner, req);
-        }
-    }
-    pending
-}
-
-fn next_pending(pending: Option<Role>, target: Role, request: bool) -> Option<Role> {
-    if request {
-        Some(target)
-    } else if pending.is_some_and(|r| r != target) {
-        None
-    } else {
-        pending
-    }
-}
-
-// Bounds challenge-place scans to the current brief or build phase so prior-phase requests cannot leak across approval.
-fn challenge_floor(p: &Poster<'_>, c: &Card) -> u64 {
-    if crate::lifecycle::facts::agreeing(c) {
-        return c.rebrief.and_then(|r| r.asked).unwrap_or(c.first_seq);
-    }
-    p.state
-        .messages_in(c.id.as_str())
-        .filter(|m| m.seq >= c.first_seq && m.from == Sender::Engine)
-        .filter(|m| matches!(m.headline.as_str(), "Build it" | "Continue the build"))
-        .map(|m| m.seq)
-        .max()
-        .unwrap_or(c.first_seq)
-}
-
-fn challenged(c: &Card) -> bool {
-    super::required::waiting(c, &agent_of(&c.id, Role::Foreman).key).is_some()
+fn waited_on(p: &Poster<'_>, c: &Card) -> crate::messages::places::Who {
+    c.builder_challenge
+        .as_ref()
+        .and_then(|challenge| challenge.pending.keys().find_map(|key| crate::messages::places::who_of(p.state, key)))
+        .unwrap_or_else(|| agent_of(&c.id, Role::Foreman))
 }
 
 /// Whether the card would wait on this reply alone, excluding its ending turn and the foreman's last outcome.
 pub(crate) fn waits_after(p: &Poster<'_>, c: &Card, a: &Agent, job: &Job) -> bool {
-    waited_on(p, c) == a.role && job.delivered.iter().all(|s| a.taken.contains(s)) && stalled(p, c, Aside::Ending(job))
+    waited_on(p, c).key == a.key
+        && job.delivered.iter().all(|s| a.taken.contains(s))
+        && stalled(p, c, Aside::Ending(job))
 }
 
-// The foreman sits out agreement until a challenge or challenge-place request waits (fac-633, fac-666).
-// Baseline holds its planner's owed turn (fac-636), as an open mock holds its foreman (fac-688).
 fn seats(p: &Poster<'_>, c: &Card) -> Vec<Agent> {
-    let agreeing = crate::lifecycle::facts::agreeing(c);
-    let baseline = crate::lifecycle::mock::baseline(c);
-    let waits = !crate::messages::places::two_rooms(c) || challenged(c) || baseline;
-    let owed = challenge_owed(p, c);
-    let kept = |a: &Agent| {
-        let working = matches!(a.status, AgentStatus::Working { .. });
-        match a.role {
-            Role::Planner if baseline => working,
-            Role::Planner => agreeing || a.owed.is_some() || a.wake_after || working || owed == Some(Role::Planner),
-            Role::Foreman if crate::lifecycle::mock::holds(p.state, a) => false,
-            Role::Foreman if agreeing && !waits && a.place.as_str() == c.id.as_str() => {
-                working || owed == Some(Role::Foreman)
-            }
-            Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => true,
-        }
-    };
     p.state
         .agents
         .keys()
         .filter_map(|k| p.agent(k))
         .filter(|a| crate::messages::places::card_of(p.state, &a.place).as_ref() == Some(&c.id))
-        .filter(kept)
+        .filter(|a| !crate::lifecycle::mock::holds(p.state, a) && super::required::may_run(p.state, a))
         .collect()
 }
 
@@ -214,7 +142,7 @@ fn stalled(p: &Poster<'_>, c: &Card, aside: Aside<'_>) -> bool {
         return false;
     }
     let seats = seats(p, c);
-    let waited = agent_of(&c.id, waited_on(p, c)).key;
+    let waited = waited_on(p, c).key;
     if !seats.iter().any(|a| a.key == waited) {
         return false;
     }
@@ -232,8 +160,7 @@ fn replied(c: &Card, a: &Agent) -> bool {
         Some(Outcome::ReportReady) => {
             a.role == Role::Foreman && c.stage == Stage::Report && crate::lifecycle::lookback::self_finishes(c)
         }
-        // The recap under challenge waits on its foreman, not on its planner (fac-587).
-        Some(Outcome::BriefReady) => a.role == Role::Planner && challenged(c),
+        Some(Outcome::BriefReady) => a.role == Role::Foreman && c.stage == Stage::Brief && !c.recap,
         Some(Outcome::Built | Outcome::Reported | Outcome::ReviewPass | Outcome::ReviewFail | Outcome::Blocked) => {
             super::children::is_child(a)
         }

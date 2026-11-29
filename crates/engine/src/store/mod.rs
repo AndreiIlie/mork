@@ -282,7 +282,7 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
     match kind {
         "agent" => {
             let v: serde_json::Value = serde_json::from_str(data)?;
-            if !retired::mocker(&v) {
+            if !retired::mocker(&v) && !retired::old_seat(s, &v) {
                 let a: Agent = serde_json::from_value(v)?;
                 s.agents.insert(a.key.clone(), a);
             }
@@ -362,7 +362,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
             )?;
         }
         Change::PutCard(c) => {
-            retired::drop_archived_builders(tx, c)?;
+            retired::drop_archived_seats(tx, c)?;
             put_entity(tx, "card", c.id.as_str(), &serde_json::to_string(c)?)?;
         }
         Change::PutAsk(a) => put_entity(tx, "ask", &a.id, &serde_json::to_string(a)?)?,

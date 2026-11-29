@@ -80,7 +80,6 @@ fn start_in(
     let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
     c.axes = options.axes.as_deref().map(super::routing_input::axes).transpose()?.unwrap_or_default();
     c.fixes = options.fixes.map(|id| super::routing_input::fixed(p, &id, &bc.project)).transpose()?;
-    c.no_planner = options.no_planner;
     c.description = bc.description.clone();
     c.carries = carries;
     if let Some(rid) = reviewed(p, id, prior.as_ref(), mode, &c, ctx) {
@@ -110,9 +109,6 @@ fn start_in(
     if c.pr_unconfirmed {
         p.intent(Intent::ReadPr { card: id.clone() });
     }
-    if crate::messages::places::two_rooms(&c) {
-        p.touch_place(&crate::messages::places::spec_room(id));
-    }
     let data = json!({"run":run,"mode":mode,"axes":c.axes,"fixes":c.fixes});
     p.put_card(c);
     p.touch_place(id.as_str());
@@ -121,35 +117,17 @@ fn start_in(
     Ok(())
 }
 
-// The first seats may already have a selection, but their conversations start at this run: a full card's foreman and
-// its planner, the foreman's unnumbered child (fac-633), or a no-planner card's foreman alone (fac-616).
-fn start_seats(p: &mut Poster<'_>, c: &Card, agent: Option<Agent>) {
-    let mut seats: Vec<Agent> = Vec::new();
-    let seat = |role: Role| {
-        let made = || crate::post::new_agent(&crate::messages::requests::agent_of(&c.id, role));
-        agent.clone().filter(|a| a.role == role).unwrap_or_else(made)
-    };
-    if c.mode == Mode::Full {
-        let foreman = seat(Role::Foreman);
-        if !c.no_planner {
-            let mut planner = seat(Role::Planner);
-            planner.parent = Some(foreman.key.clone());
-            seats.push(planner);
-        }
-        seats.push(foreman);
-    } else {
-        seats.extend(agent.clone());
+// A new run keeps no live seats from its previous run.
+fn start_seats(p: &mut Poster<'_>, c: &Card, picked: Option<Agent>) {
+    let who = crate::messages::requests::agent_of(&c.id, Role::Foreman);
+    let mut foreman = picked.unwrap_or_else(|| crate::post::new_agent(&who));
+    let prefix = format!("{}/", c.id);
+    for key in p.state.agents.keys().filter(|k| k.as_str().starts_with(&prefix) && **k != foreman.key) {
+        p.remove_agent(key);
     }
-    for key in p.state.agents.keys().filter(|k| k.as_str().split('/').next() == Some(c.id.as_str())) {
-        if !seats.iter().any(|a| a.key == *key) {
-            p.remove_agent(key);
-        }
-    }
-    for mut a in seats {
-        a.seen = p.next_seq;
-        a.seen_before = a.seen;
-        p.put_agent(a);
-    }
+    foreman.seen = p.next_seq;
+    foreman.seen_before = foreman.seen;
+    p.put_agent(foreman);
 }
 
 // The live review of the branch a full card would take, which its gate never replaces.
@@ -180,13 +158,11 @@ fn continued(c: &mut Card, prior: &Card) {
 /// The first seat's model and effort a `start` names, either or both.
 pub type Selection<'a> = (Option<&'a str>, Option<&'a str>);
 
-/// A named delegation level overrides the prior run and project auto; `no_planner` is this run's alone, its foreman
-/// holding the specification; `carries` are the cards the run takes with it.
+/// A named delegation level overrides the prior run and project auto.
 pub struct Options {
     pub visual: bool,
     pub delegated: bool,
     pub self_sustained: bool,
-    pub no_planner: bool,
     pub carries: Vec<CardId>,
     pub axes: Option<String>,
     pub fixes: Option<CardId>,
@@ -209,12 +185,8 @@ pub fn start(
         Ok(m) => m,
         Err(e) => return Decision::refused(e),
     };
-    if options.no_planner && m != Mode::Full {
-        let word = super::facts::mode_word(m);
-        return Decision::refused(format!("`--no-planner` is a full card's: a {word} card has no planner"));
-    }
     let id = CardId::new(card);
-    let made = match picked(from, &id, (m, options.no_planner), selection, ctx) {
+    let made = match picked(from, &id, m, selection, ctx) {
         Ok(a) => a,
         Err(e) => return Decision::refused(e),
     };
@@ -231,7 +203,7 @@ pub fn start(
 fn picked(
     from: &Sender,
     id: &CardId,
-    (m, no_planner): (Mode, bool),
+    m: Mode,
     selection: Selection<'_>,
     ctx: Ctx<'_>,
 ) -> Result<Option<Agent>, String> {
@@ -239,9 +211,8 @@ fn picked(
     if model.is_none() && effort.is_none() {
         return Ok(None);
     }
-    let role = if m == Mode::Full && !no_planner { Role::Planner } else { Role::Foreman };
     let phase = if m == Mode::Full { SeatPhase::Work } else { SeatPhase::Report };
-    let mut a = crate::post::new_agent(&crate::messages::requests::agent_of(id, role));
+    let mut a = crate::post::new_agent(&crate::messages::requests::agent_of(id, Role::Foreman));
     // The first turn uses its mode's phase, so a start-time pick isn't discarded at launch (fac-399, fac-402).
     let at = Standing { phase, review: None };
     let s =
@@ -359,21 +330,16 @@ fn first_turn(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     card.stage = if card.mode == Mode::Report { Stage::Report } else { Stage::Brief };
     card.awaits = Some(Vec::new());
     p.put_card(card.clone());
-    // A visual card opens at its baseline step first (fac-636); on a no-planner card the foreman receives the
-    // specification request once its baseline ends or visual mode turns off (fac-688).
+    // A visual brief starts once the baseline is available.
     if super::baseline::wanted(&card) {
-        super::baseline::open(p, card.clone(), ctx);
-        card = p.card(&id).unwrap_or(card);
-        if card.no_planner {
-            return;
-        }
+        super::baseline::open(p, card, ctx);
+        return;
     }
     let (role, headline, text) = match card.mode {
         Mode::Report => (Role::Foreman, "Write the report", report_request(&id)),
-        // Each plan is challenged at brief by the card's foreman before its approve starts the build.
         Mode::Full => {
-            let text = first(&card) + &carrying(&card) + &super::baseline::first_note(&card, ctx.config);
-            (super::facts::holder(&card), AGREE_HEADLINE, text)
+            let text = first(&card) + &carrying(&card);
+            (Role::Foreman, AGREE_HEADLINE, text)
         }
         Mode::Light | Mode::Review => return,
     };
@@ -404,38 +370,8 @@ fn report_request(id: &CardId) -> String {
 /// The scope of a specification ask before plan approval, shared by both brief holders.
 pub(crate) const BRIEF_ASKS: &str = "Put in-scope defaults that follow established practice in the recap for `approve`. Raise a specification ask only for two defensible options with a material tradeoff or a proposed departure from the card or a standing decision.";
 
-/// The first request of a full card: scout, agree the specification, then recap the plan for its foreman's challenge,
-/// or, with no planner, for approval.
+/// The first specification request to the foreman.
 pub(super) fn first(card: &Card) -> String {
-    let id = &card.id;
-    if card.no_planner {
-        return alone(card);
-    }
-    format!(
-        "Agree {id}'s specification, as the `agreeing-a-specification` skill says. Scout first: read the card \
-         and what it names, and give researcher seats the other questions the plan depends on. {BRIEF_ASKS} Raise these asks in your flagged hand (on a delegated or \
-         self-sustained card the engine gives it to the project's orchestrator automatically; never send a \
-         specification question as a message to the orchestrator). Direct request messages to the orchestrator are \
-         for mechanical needs only. Answer a question of his in your flagged hand message, never as a decision nor in a \
-         recap. Once nothing needs clarifying, recap it asking nothing, with the sketch of its shape in \
-         the hand's `changes` and `code_shape`, in the skill's plain line forms, the long plan in its `message`, and \
-         end `brief-ready`. \
-         The card's foreman, seated with you at start, challenges it before any approve ask opens; \
-         every later recap is challenged again. With no objections the engine offers the plan at once. \
-         Otherwise settle them with the foreman by messages, as long as it takes, changing the plan for the \
-         objections you take, then recap it: your messages to `foreman` and its to you pass in the card's \
-         challenge place, which no window shows. The operator's words reach you in this spec room, the foreman his in \
-         the build room. One it still holds after your refusal goes in your flagged hand message with both \
-         positions, one at a time, at every delegation level (never decide it alone). An offered plan never \
-         approves itself: it raises an `approve-brief` ask (given to the project's orchestrator automatically on \
-         a delegated non-visual card) and waits for `approve` from the operator, or from the project's orchestrator \
-         while that ask is given to it; a visual card's waits for the operator's own. At approval your work at brief \
-         ends and the foreman takes the build."
-    )
-}
-
-// A no-planner card's first request, to its foreman (fac-616, fac-688): no seat challenges its recap.
-fn alone(card: &Card) -> String {
     let id = &card.id;
     let writes = if card.visual {
         "Edit no tracked repository files before approval. Follow the visual brief for edits to `.git/mork-mock/` after the baseline step."
@@ -443,7 +379,7 @@ fn alone(card: &Card) -> String {
         "Write, edit and commit nothing before approval."
     };
     format!(
-        "{id} has no planner: you hold its specification, at brief and after approval. Agree it as the \
+        "You hold {id}'s specification at brief and after approval. Agree it as the \
          `agreeing-a-specification` skill says. Scout first: read the card and what it names, and give researcher \
          seats the other questions the plan depends on. {writes} {BRIEF_ASKS} Raise these asks in your flagged hand \
          (on a delegated or self-sustained card the engine gives it to the project's orchestrator automatically; \
@@ -451,7 +387,8 @@ fn alone(card: &Card) -> String {
          orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \
          decision nor in a recap. Once nothing needs clarifying, recap it asking nothing, with the sketch of its \
          shape in the hand's `changes` and `code_shape`, in the skill's plain line forms, the long plan in its \
-         `message`, and end `brief-ready`. No seat challenges it: an offered plan never approves itself; it raises an `approve-brief` \
+         `message`, and end `brief-ready`. Cut the deliverables and spawn one builder per deliverable with its axes before recapping. \
+         Every builder challenges its deliverable. Settle objections before recapping again. An offered plan raises an `approve-brief` \
          ask (given to the project's orchestrator automatically on a delegated non-visual card) and waits for \
          `approve` from the operator, or from the project's orchestrator while that ask is given to it; a visual card's \
          waits for the operator's own. At approval your brief researchers are released, and the build request comes to you \

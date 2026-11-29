@@ -180,19 +180,18 @@ pub struct Card {
     /// The operator's switch or an orchestrator's start; kept across restarts and later runs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub visual: bool,
-    /// This run has no planner (fac-616): its foreman holds the specification, at brief and after it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub no_planner: bool,
     /// A visual card's mock (fac-413, fac-636): its baseline, made at brief, or reopened at build; this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mock: Option<Mock>,
     /// Its foreman or the operator sent it back to brief after its plan's approval (fac-638): this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebrief: Option<Rebrief>,
-    /// The seq of the engine's request for the foreman's challenge of the current recap (fac-558): only a reply
-    /// whose turn read it counts. None once answered, withdrawn or approved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub challenge: Option<u64>,
+    pub builder_challenge: Option<BuilderChallenge>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub builder_reports: Vec<BuilderReport>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub builder_heads: std::collections::BTreeMap<crate::Sha, String>,
     /// The seqs of the hands kept as recaps of the plan in brief, the latest last (fac-618): a foreman's news shortens
     /// only these. Emptied at approval.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -329,9 +328,7 @@ pub enum ApprovedVia {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gates {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub submitting_model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub builder: Option<(crate::Sha, String)>,
+    pub builder_models: Option<(crate::Sha, std::collections::BTreeSet<String>)>,
     /// The checks running, on this head.
     pub checking: Option<crate::ids::Sha>,
     /// This head's untrusted checks wait for `resume` (fac-484); absent until they fail or carry over.
@@ -461,4 +458,20 @@ impl Card {
             ..Self::default()
         }
     }
+}
+
+/// The requests and withheld objections of one recap.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuilderChallenge {
+    pub pending: std::collections::BTreeMap<crate::AgentKey, u64>,
+    pub objections: Vec<u64>,
+}
+
+/// A builder's completion reaches its foreman after the writer's bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuilderReport {
+    pub by: crate::AgentKey,
+    pub intent: crate::reply::Intent,
+    pub text: String,
+    pub images: Vec<String>,
 }

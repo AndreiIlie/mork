@@ -8,7 +8,7 @@ impl Config {
     pub fn router_list(&self, seat: &str, at: Standing) -> (&'static str, &[PickModel]) {
         let picks = self.picks.as_ref();
         let (name, list) = match (seat, at.phase, at.review) {
-            ("planner", ..) => ("picks.planner", picks.map(|p| &p.planner)),
+            ("builder", ..) => ("picks.builder", picks.map(|p| &p.builder)),
             ("foreman", SeatPhase::Report, _) => ("picks.foreman.report", picks.map(|p| &p.foreman.report)),
             ("foreman", ..) => ("picks.foreman.work", picks.map(|p| &p.foreman.work)),
             ("review-foreman", ..) => ("picks.review-foreman", picks.map(|p| &p.review_foreman)),

@@ -40,8 +40,8 @@ fn start_delegated_build(s: &mut Sim, extra: Value) {
     s.settle_actions();
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
-    s.turn(&format!("{CARD}/planner"), recap);
-    s.turn(&format!("{CARD}/foreman"), reply("working", "No objection"));
+    s.recap(CARD, recap);
+    s.challenge_clear(CARD);
     s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
 }
@@ -106,7 +106,8 @@ fn delegated_and_self_sustained_escalate_on_repeated_unresolved_findings() {
         assert!(s.card(CARD).triage.is_none(), "{extra}: round 1 must dispatch directly");
         s.imported(CARD);
 
-        let reqs_before = s.engine_to(CARD, "foreman").len();
+        let reqs_before =
+            s.engine_to(CARD, "foreman").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count();
         let d = run_failed_round(&mut s, "h2", &[f("src/a.rs", 5, "#1 Missing null guard", "proof 1b")], 0);
         let pending = s.card(CARD).triage.expect("round 2 repeat must open stalemate triage");
         assert!(pending.stalemate && pending.round == 2);
@@ -117,7 +118,10 @@ fn delegated_and_self_sustained_escalate_on_repeated_unresolved_findings() {
         assert!(given_events(&d).is_empty());
         assert!(ask.text.contains("stalled") && ask.text.contains("round 1"), "{}", ask.text);
         assert!(!s.owed(&format!("{CARD}/foreman")));
-        assert_eq!(s.engine_to(CARD, "foreman").len(), reqs_before);
+        assert_eq!(
+            s.engine_to(CARD, "foreman").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count(),
+            reqs_before
+        );
 
         assert_stalemate_views(&s, &ask);
 
@@ -131,7 +135,10 @@ fn delegated_and_self_sustained_escalate_on_repeated_unresolved_findings() {
         // The operator declines the finding -> verification restarts without waking foreman.
         s.operator(json!({"triage": {"card": CARD, "decline": ["1"]}})).unwrap();
         assert!(s.card(CARD).triage.is_none());
-        assert_eq!(s.engine_to(CARD, "foreman").len(), reqs_before);
+        assert_eq!(
+            s.engine_to(CARD, "foreman").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count(),
+            reqs_before
+        );
         assert_eq!(s.stage(CARD), Stage::Merging);
     }
 }
@@ -201,8 +208,8 @@ fn superseded_rounds_keep_stalemate_and_brief_resets_it() {
     assert!(s.card(CARD).triage.is_none());
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nUpdated plan.");
-    s.turn(&format!("{CARD}/planner"), recap);
-    s.turn(&format!("{CARD}/foreman"), reply("working", "No objection"));
+    s.recap(CARD, recap);
+    s.challenge_clear(CARD);
     s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
 

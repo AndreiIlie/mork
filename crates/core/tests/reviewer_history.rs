@@ -336,8 +336,8 @@ fn seed_all_statuses_and_superseded(sim: &mut Sim, rc: &str) {
 fn replan_and_ask_next_round(sim: &mut Sim, card: &str, head: &str) {
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
-    sim.turn(&format!("{card}/planner"), recap);
-    sim.turn(&format!("{card}/foreman"), reply("working", "No objection"));
+    sim.recap(card, recap);
+    sim.challenge_clear(card);
     sim.operator(json!({"approve": {"card": card}})).unwrap();
     sim.settle_actions();
     sim.built(card, head, "base1");
@@ -385,7 +385,7 @@ fn finding_statuses_withdrawn_dropped_answered_superseded_afresh_and_resumed_clo
         end: JobEnd::Finished { reply: Ok(reply("review-pass", "Done")), session: SessionSeen::default() },
     });
     let mut a = sim.state.agents.get(&AgentKey::new(&r1)).unwrap().clone();
-    a.retiring = Some(Retiring { remove: false, asked: true, resumed: false, live: false });
+    a.retiring = Some(Retiring { remove: false, asked: true, resumed: false });
     sim.state.agents.insert(a.key.clone(), a);
 
     replan_and_ask_next_round(&mut sim, "web-2", "h2");
@@ -405,7 +405,7 @@ fn released_reviewer_marked_for_removal_is_omitted_from_kept_reviewers() {
     let rc = setup_withdrawn_round(&mut sim, "web-3");
     let key = AgentKey::new(format!("{rc}/reviewer-1"));
     let removed = sim.state.agents.get_mut(&key).unwrap();
-    removed.retiring = Some(Retiring { remove: true, asked: false, resumed: false, live: false });
+    removed.retiring = Some(Retiring { remove: true, asked: false, resumed: false });
 
     replan_and_ask_next_round(&mut sim, "web-3", "h2");
     let next_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;

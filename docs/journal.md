@@ -12,7 +12,7 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 
 ## Routing
 
-A `route` records the seat, run, role, mode, project or reviewer lens, partner model, candidate scores and recommended pair at selection time.
+A `route` records the seat, run, role, mode, project or reviewer lens, partner models, candidate scores and recommended pair at selection time.
 For a child seat, it also records the effective `axes` used for its hardness and a reviewer's `topic` before classification into a lens.
 The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its estimate in `mean`, the same moved by its uncertainty `sd` for the card's hardness in `adjusted`, its suite rate, optimistic bound in `upper`, neutral estimate in `neutral` and priced own cost in `own`.
 Its signed score parts are `quality`, `exploration`, `rework` and `spend`, which sum to `score`; `why` prints their winner-minus-runner-up differences in the shortest form that reads back exactly.
@@ -25,7 +25,7 @@ A `stance` row records each set or clear: the pool's key in `pool`, the new `sta
 
 A board run's `card.start` records its axes and optional `fixes` with the earlier card and run number.
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
-`card.closed.fault` identifies explicit planner, builder or review fault, defaulting to `none`.
+`card.closed.fault` identifies explicit foreman, builder or review fault, defaulting to `none`.
 `suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite.
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
 
@@ -137,7 +137,7 @@ visual mode turns on at brief: `mock.opened` with `baseline: true` and its `port
 foreman's `built` that ends the step emits `mock.baseline-ended`, the baseline
 seat retiring through the existing `closing.owed` and `closing.ended` rows when owed
 a closing turn ([lifecycle/baseline.rs: `built`](../crates/core/src/lifecycle/baseline.rs)).
-A visual recap from a planner turn launched before the step ended, or made during
+A visual recap from a foreman turn launched before the step ended, or made during
 it, is not offered: `brief.withheld` with `baseline: true`
 ([lifecycle/baseline.rs: `recap_withheld`](../crates/core/src/lifecycle/baseline.rs)).
 The plan's approval ends the mock in the same transaction, `mock.ended` with step
@@ -158,7 +158,11 @@ one challenge, until `brief.approved`. Older waiting plans start at their
 Checks' stage time counts under review, without changing the engine's checks order
 ([views/timeline.rs: `points`, `totals`](../crates/core/src/views/timeline.rs)).
 
-`challenge.asked` records the request sequence for the foreman's challenge. `challenge.answered` records that sequence and whether it raised objections.
+`challenge.asked` records each builder's challenge request sequence.
+`challenge.answered` records the sequence answered.
+Older rows recorded a single foreman challenge.
+A builder’s `child.spawned` records its deliverable and axes in every routing mode.
+A `cost` row marks whether its turn held the checkout for writing.
 Older journals retain their `required` rows
 ([agents/required.rs](../crates/core/src/agents/required.rs)).
 The retired journal writer recovery no longer selects review vendors; reviews

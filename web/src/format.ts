@@ -53,10 +53,9 @@ export function took(ms: number): string {
   return `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
 }
 
-/** The place a seat row opens: Spec for planner on a two-room card, Build for foreman, its own DM otherwise. */
-export function seatPlace(agent: string, cardId: string, twoRooms: boolean): string {
+/** The place a seat row opens: The foreman opens the card room. Each child opens its own DM. */
+export function seatPlace(agent: string, cardId: string): string {
   if (agent.endsWith("/dm")) return agent;
-  if (agent === `${cardId}/planner` && twoRooms) return `${cardId}/spec`;
   if (agent === `${cardId}/foreman`) return cardId;
   return `${agent}/dm`;
 }

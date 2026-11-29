@@ -18,7 +18,7 @@ fn configured(role: &str, mode: &str, open: bool) -> Sim {
     sim.config.seats.insert(role.into(), serde_json::from_value(json!({"routing":mode,"wall":"full"})).unwrap());
     sim.config.picks = Some(
         serde_json::from_value(json!({
-            "planner":[entry],"reviewer":{"inside":[entry]},"researcher":[entry]
+            "foreman":{"work":[entry]},"builder":[entry],"reviewer":{"inside":[entry]},"researcher":[entry]
         }))
         .unwrap(),
     );
@@ -59,7 +59,7 @@ fn routes<'a>(sim: &'a Sim, key: &str) -> Vec<&'a Value> {
 
 #[test]
 fn start_routes_once_and_explicit_selections_win() {
-    let key = "web-1/planner";
+    let key = "web-1/foreman";
     for (mode, open, explicit, expected) in [
         ("fixed", true, false, OPUS),
         ("shadow", true, false, OPUS),
@@ -68,7 +68,7 @@ fn start_routes_once_and_explicit_selections_win() {
         ("auto", true, true, OPUS),
         ("shadow", true, true, OPUS),
     ] {
-        let mut sim = configured("planner", mode, open);
+        let mut sim = configured("foreman", mode, open);
         sim.board("web-1", "web");
         let mut start = json!({"start":{"card":"web-1"}});
         if explicit {
@@ -97,18 +97,45 @@ fn start_routes_once_and_explicit_selections_win() {
     }
 }
 
+fn submit_after_builder_repick(sim: &mut Sim) {
+    sim.board("web-1", "web");
+    sim.operator(json!({"start":{"card":"web-1"}})).unwrap();
+    sim.settle_actions();
+    let clone = sim.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
+    sim.end_job(&clone, json!({}));
+    sim.settle_actions();
+    let mut plan_reply = reply("brief-ready", "Build the deliverable");
+    plan_reply["hand"]["message"] = json!("Implement the deliverable.");
+    sim.recap("web-1", plan_reply);
+    let (challenge_job, _) =
+        sim.turn_started_with_argv("web-1/builder-1", &["claude", "--model", OPUS, "--effort", "high"]);
+    sim.apply(Event::JobEnded {
+        id: challenge_job,
+        end: JobEnd::Finished { reply: Ok(reply("working", "No objections")), session: SessionSeen::default() },
+    });
+    sim.operator(json!({"pick":{"agent":"web-1/builder-1","model":SOL,"effort":"high"}})).unwrap();
+    sim.operator(json!({"approve":{"card":"web-1"}})).unwrap();
+    sim.state.cards.get_mut("web-1").unwrap().axes = serde_json::from_value(json!({"rust":0.8})).unwrap();
+    sim.operator(json!({"say": {"place":"web-1", "to":"builder-1", "text":"Build your deliverable."}})).unwrap();
+    let (id, _) = sim.turn_started_with_argv("web-1/builder-1", &["codex", "-m", SOL, "--effort", "high"]);
+    let session = SessionSeen { started: true, ..Default::default() };
+    sim.apply(Event::JobEnded {
+        id,
+        end: JobEnd::Finished { reply: Ok(reply("built", "Deliverable built")), session },
+    });
+    sim.take("web-1", "h1", "base1", &["src/a.rs"]);
+    sim.apply(Event::Tick);
+    sim.turn("web-1/foreman", reply("built", "Submitted"));
+    sim.take("web-1", "h1", "base1", &["src/a.rs"]);
+}
+
 #[test]
 fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
     let mut sim = configured("reviewer", "auto", true);
     sim.config
         .seats
         .insert("reviewer".into(), serde_json::from_value(json!({"inside":{"routing":"auto"},"wall":"full"})).unwrap());
-    sim.through_brief("web-1", "web");
-    sim.state.cards.get_mut("web-1").unwrap().axes = serde_json::from_value(json!({"rust":0.8})).unwrap();
-    let (id, _) = sim.turn_started_with_argv("web-1/foreman", &["codex", "-m", SOL, "--effort", "high"]);
-    let session = SessionSeen { started: true, ..Default::default() };
-    sim.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Ok(reply("built", "Built")), session } });
-    sim.take("web-1", "h1", "base1", &["src/a.rs"]);
+    submit_after_builder_repick(&mut sim);
     sim.checks("web-1", 0, &[]);
     sim.candidate("web-1");
     sim.round_asked("web-1");
@@ -132,7 +159,7 @@ fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
     assert_eq!(base["base"], json!(common::sha("base1")));
     assert_eq!(base["at"], json!(common::sha("h1")));
     let [row]: [&Value; 1] = routes(&sim, &key).try_into().unwrap();
-    assert_eq!(row["partner"], SOL);
+    assert_eq!(row["partners"], json!([SOL]));
     assert_eq!(row["leaf"], "performance");
     assert_eq!(row["topic"], "Runtime performance");
     assert_eq!(row["axes"], json!({"rust":0.8}));
@@ -222,7 +249,7 @@ fn auto_reviewers_avoid_the_builders_family_across_clis() {
             role: "reviewer",
             audit: false,
             leaf: Some("correctness"),
-            partner: Some(OPUS),
+            partners: &[OPUS.into()],
             hardness: 0.5,
             size: None,
         };
@@ -243,7 +270,7 @@ fn auto_reviewers_avoid_the_builders_family_across_clis() {
 #[test]
 fn start_validates_axes_and_the_fixed_run_before_seating_agents() {
     use mork_types::card::Stage;
-    let mut s = configured("planner", "auto", true);
+    let mut s = configured("foreman", "auto", true);
     s.board("web-1", "web");
     for bad in ["", "rust=NaN", "rust=1.1", "rust=-1", "SQL=0.2", "rust=0.2,rust=0.3", "x", "x=0,"] {
         assert!(s.operator(json!({"start":{"card":"web-1","axes":bad}})).is_err(), "{bad}");
@@ -252,7 +279,7 @@ fn start_validates_axes_and_the_fixed_run_before_seating_agents() {
     s.operator(json!({"start":{"card":"web-1","axes":"rust=0.2,sql=0.8"}})).unwrap();
     let start = s.journal.iter().find(|(_, k, _, _)| k == "card.start").unwrap();
     assert_eq!(start.3["axes"], json!({"rust":0.2,"sql":0.8}));
-    assert_eq!(routes(&s, "web-1/planner")[0]["hardness"], 0.8);
+    assert_eq!(routes(&s, "web-1/foreman")[0]["hardness"], 0.8);
     s.board("web-2", "web");
     let fixes = json!({"start":{"card":"web-2","fixes":"web-1"}});
     assert!(s.operator(fixes.clone()).is_err());
@@ -263,15 +290,15 @@ fn start_validates_axes_and_the_fixed_run_before_seating_agents() {
     s.state.cards.get_mut("web-1").unwrap().project = "web".into();
     s.operator(fixes).unwrap();
     assert_eq!(s.card("web-2").fixes.unwrap().run, 1);
-    assert_eq!(routes(&s, "web-2/planner")[0]["hardness"], 0.5);
-    s.operator(json!({"close":{"card":"web-2","why":"scope","fault":"planner"}})).unwrap();
-    assert_eq!(s.journal.iter().find(|(_, k, _, _)| k == "card.closed").unwrap().3["fault"], "planner");
+    assert_eq!(routes(&s, "web-2/foreman")[0]["hardness"], 0.5);
+    s.operator(json!({"close":{"card":"web-2","why":"scope","fault":"foreman"}})).unwrap();
+    assert_eq!(s.journal.iter().find(|(_, k, _, _)| k == "card.closed").unwrap().3["fault"], "foreman");
 }
 
 #[test]
 fn starts_reserve_immediately_at_zero_spare_and_at_the_floor() {
     for used in [0, 100] {
-        let mut s = configured("planner", "auto", true);
+        let mut s = configured("foreman", "auto", true);
         let limit = s.state.limits.values_mut().next().unwrap();
         limit.percent = Some(used);
         limit.resets_at = Some((s.now + 120_000) / 1000);
@@ -285,10 +312,10 @@ fn starts_reserve_immediately_at_zero_spare_and_at_the_floor() {
             }
         }
         let price = |key| routes(&s, key)[0]["candidates"][0]["price"].as_f64().unwrap();
-        let first = price("web-1/planner");
+        let first = price("web-1/foreman");
         assert_eq!(first, if used == 0 { 0.02 } else { 0.1 });
-        assert!(price("web-2/planner") > first);
-        assert_eq!(price("web-3/planner"), first);
+        assert!(price("web-2/foreman") > first);
+        assert_eq!(price("web-3/foreman"), first);
     }
 }
 
@@ -296,8 +323,8 @@ fn starts_reserve_immediately_at_zero_spare_and_at_the_floor() {
 fn the_card_room_gets_the_selected_arms_reason_on_first_launch() {
     use mork_types::work::Purpose;
     for (mode, replaced) in [("auto", false), ("shadow", false), ("auto", true)] {
-        let mut s = configured("planner", mode, true);
-        s.config.picks.as_mut().unwrap().planner[0].efforts = vec![Effort::High, Effort::Xhigh];
+        let mut s = configured("foreman", mode, true);
+        s.config.picks.as_mut().unwrap().foreman.work[0].efforts = vec![Effort::High, Effort::Xhigh];
         s.board("web-1", "web");
         s.operator(json!({"start":{"card":"web-1"}})).unwrap();
         s.settle_actions();
@@ -307,7 +334,7 @@ fn the_card_room_gets_the_selected_arms_reason_on_first_launch() {
         let id = s.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
         s.end_job(&id, json!({}));
         s.settle_actions();
-        let row = routes(&s, "web-1/planner")[0];
+        let row = routes(&s, "web-1/foreman")[0];
         let why = row["why"].as_str().unwrap().to_owned();
         assert!(why.contains(SOL));
         // The journaled terms sum to each score, and the line's deltas to the gap between the two.
@@ -319,15 +346,15 @@ fn the_card_room_gets_the_selected_arms_reason_on_first_launch() {
         let scores = scores.collect::<Vec<_>>();
         assert!((why_sum(&why).abs() - (scores[0] - scores[1]).abs()).abs() < 1e-12, "{why}");
         if replaced {
-            s.operator(json!({"pick":{"agent":"web-1/planner","cli":"claude","model":OPUS,"effort":"high"}})).unwrap();
+            s.operator(json!({"pick":{"agent":"web-1/foreman","cli":"claude","model":OPUS,"effort":"high"}})).unwrap();
         }
         assert!(!s.messages("web-1").iter().any(|m| m.text == why));
-        s.turn_started("web-1/planner");
+        s.turn_started("web-1/foreman");
         assert_eq!(
             s.messages("web-1").iter().filter(|m| m.text == why).count(),
             usize::from(mode == "auto" && !replaced)
         );
-        assert!(s.state.agents["web-1/planner"].choice.as_ref().unwrap().why.is_none());
+        assert!(s.state.agents["web-1/foreman"].choice.as_ref().unwrap().why.is_none());
     }
 }
 
@@ -385,6 +412,76 @@ fn observed(history: &mut Histories, o: Observation<'_>) {
     history.insert(rid, History { project: o.project.into(), rows: review, ..History::default() });
 }
 
+#[test]
+fn builder_credit_follows_the_first_verifications_fix_turns() {
+    for (review_passed, suite_passed) in [(false, true), (true, false), (false, false)] {
+        let a = codex(SOL, Effort::High);
+        let b = codex("gpt-6.2-astra", Effort::High);
+        let mut rows = Histories::new();
+        observed(
+            &mut rows,
+            Observation {
+                project: "web",
+                builder: &b,
+                judge: &b,
+                h: 0.5,
+                clean: review_passed,
+                suite: Some(suite_passed),
+                review_cost: 0,
+            },
+        );
+        let run = rows.get_mut("b-0").unwrap();
+        for e in &mut run.rows {
+            e.seq *= 10;
+        }
+        for e in &mut rows.get_mut("r-0").unwrap().rows {
+            e.seq *= 10;
+        }
+        let run = rows.get_mut("b-0").unwrap();
+        for (seat, arm, seq, h) in [("builder-1", &a, 11, 0.2), ("builder-2", &b, 13, 0.8)] {
+            let agent = format!("b-0/{seat}");
+            run.rows.push(routing_event(
+                seq,
+                "child.spawned",
+                json!({
+                    "agent": agent, "role": "builder", "deliverable": seat, "axes": {"rust": h}
+                }),
+            ));
+            run.rows.push(builder_cost(seq + 1, &agent, arm));
+        }
+        run.rows.extend([
+            builder_cost(104, "b-0/builder-1", &a),
+            routing_event(105, "build.submitted", json!({"head":"fixed"})),
+            routing_event(121, "suite.result", json!({"head":"fixed","commit":"queue","passed":false})),
+            builder_cost(122, "b-0/builder-2", &b),
+            routing_event(123, "build.submitted", json!({"head":"queue-fixed"})),
+        ]);
+        run.rows.sort_by_key(|r| r.seq);
+        let stats = mork_core::routing::observe::aggregate(0, &rows);
+        for (arm, expected) in [(&a, 0.0), (&b, 0.5)] {
+            assert_eq!(stats.suites[arm].pass.weight, 0.5);
+            assert_eq!(stats.suites[arm].pass.sum, expected);
+        }
+        let pick = configured("builder", "auto", true);
+        let rec = recommend(&pick, &stats, "builder", 0.5, None, 1, &[a, b]);
+        assert!(rec.candidates[0].mean < rec.candidates[1].mean);
+    }
+}
+
+fn routing_event(seq: i64, kind: &str, data: Value) -> mork_core::views::quality::Event {
+    mork_core::views::quality::Event { seq, time: 0, kind: kind.into(), data }
+}
+
+fn builder_cost(seq: i64, agent: &str, a: &Arm) -> mork_core::views::quality::Event {
+    routing_event(
+        seq,
+        "cost",
+        json!({
+            "agent":agent, "model":a.model, "effort":a.effort, "cli":a.cli, "ran":true, "checkout_writer":true
+        }),
+    )
+}
+
 fn recommend(
     s: &Sim,
     stats: &mork_types::routing::Statistics,
@@ -403,7 +500,7 @@ fn recommend(
         role,
         audit: false,
         leaf: Some("web"),
-        partner: None,
+        partners: &[],
         hardness: h,
         size,
     };
@@ -440,7 +537,7 @@ fn clean_review_failures_and_suite_failures_on_the_same_candidate_count_once() {
         );
     }
     let stats = aggregate(0, &rows);
-    let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, std::slice::from_ref(&a));
+    let r = recommend(&s, &stats, "builder", 0.5, None, 1, std::slice::from_ref(&a));
     assert!((r.best().unwrap().mean - 0.8).abs() < 0.03);
     assert_eq!(r.usual, 15.0);
     let mut failed = Histories::new();
@@ -460,7 +557,7 @@ fn clean_review_failures_and_suite_failures_on_the_same_candidate_count_once() {
         );
     }
     let stats = aggregate(0, &failed);
-    let r = recommend(&s, &stats, "foreman.work", 0.9, None, 1, &[a, codex("gpt-6.2-astra", Effort::High)]);
+    let r = recommend(&s, &stats, "builder", 0.9, None, 1, &[a, codex("gpt-6.2-astra", Effort::High)]);
     assert!(r.candidates.iter().all(|c| c.score.is_finite()));
     assert!(r.candidates[1].suite < r.candidates[0].suite);
     assert!(!r.candidates[1].eligible && r.candidates[0].eligible);
@@ -484,7 +581,7 @@ fn a_builder_with_a_lower_suite_rate_stays_gated_as_hardness_rises() {
         }
     }
     let stats = mork_core::routing::observe::aggregate(0, &rows);
-    let route = |h| recommend(&s, &stats, "foreman.work", h, None, 1, &arms);
+    let route = |h| recommend(&s, &stats, "builder", h, None, 1, &arms);
     let neutral = route(0.5);
     assert!((neutral.candidates[0].suite - 0.97).abs() < 0.003);
     assert!((neutral.candidates[1].suite - 0.85).abs() < 0.003);
@@ -534,14 +631,14 @@ fn the_fit_separates_judges_projects_and_effort_and_keeps_hardness_decreasing() 
         }
     }
     let stats = mork_core::routing::observe::aggregate(0, &rows);
-    let terms = &stats.fits["foreman.work"].terms;
+    let terms = &stats.fits["builder"].terms;
     let t = |key: &str| terms[key].mean;
     assert!(t("hardness") <= -1.0);
     assert!(t("project:web") > t("project:ex"));
     assert!(t(&format!("arm:codex:{SOL}:high")) > t(&format!("arm:codex:{SOL}:low")));
     assert!(t(&format!("judge:codex:{SOL}:high")) > t("judge:codex:gpt-6.2-astra:high"));
     let s = configured("foreman", "auto", true);
-    let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &[a, b]);
+    let r = recommend(&s, &stats, "builder", 0.5, None, 1, &[a, b]);
     assert!(r.candidates[0].mean > r.candidates[1].mean);
     assert_eq!(r.candidates[0].suite, 0.95);
 }
@@ -570,7 +667,7 @@ fn hardness_narrows_exploration_and_prices_rework_on_the_reviewers_pool() {
     }
     let stats = mork_core::routing::observe::aggregate(0, &rows);
     let arms = [codex(SOL, Effort::Low), codex(SOL, Effort::Max), codex("gpt-6.2-astra", Effort::Low)];
-    let route = |h, run| recommend(&s, &stats, "foreman.work", h, None, run, &arms);
+    let route = |h, run| recommend(&s, &stats, "builder", h, None, run, &arms);
     let easy = route(0.1, 1);
     assert!(easy.rework > easy.usual, "rework at the unread payer's price exceeds usual builder cost");
     assert_eq!(easy.candidates[0].offer.quote.price, 0.02);
@@ -593,7 +690,7 @@ fn hardness_narrows_exploration_and_prices_rework_on_the_reviewers_pool() {
 }
 
 fn assert_score_progression(s: &Sim, stats: &mork_types::routing::Statistics, arms: &[Arm]) {
-    for role in ["planner", "foreman.work"] {
+    for role in ["foreman.work", "builder"] {
         let test = |h, list: &[Arm]| recommend(s, stats, role, h, None, 1, list);
         let gap = |r: &mork_core::routing::choose::Recommendation| r.candidates[1].score - r.candidates[0].score;
         let routes = [0.1, 0.5, 0.75, 0.9, 1.0].map(|h| test(h, &arms[..2]));
@@ -610,7 +707,7 @@ fn assert_score_progression(s: &Sim, stats: &mork_types::routing::Statistics, ar
 // The fixture's one tried pair is Sol high; every other pair has only its benchmark prior.
 fn assert_deterministic_exploration(s: &Sim, stats: &mork_types::routing::Statistics, tried: &Arm) {
     let arms = [codex(SOL, Effort::Low), codex("gpt-6.2-astra", Effort::Low), codex(SOL, Effort::Max), tried.clone()];
-    let route = |h, list: &[Arm]| recommend(s, stats, "foreman.work", h, None, 1, list);
+    let route = |h, list: &[Arm]| recommend(s, stats, "builder", h, None, 1, list);
     let neutral = route(0.5, &arms);
     assert!(neutral.candidates.iter().all(|c| c.terms.exploration == 0.0 && c.adjusted == c.mean));
     for (h, sign) in [(0.1, 1.0), (0.9, -1.0)] {
@@ -631,7 +728,7 @@ fn assert_deterministic_exploration(s: &Sim, stats: &mork_types::routing::Statis
     assert_eq!((route(0.5, strong).winner, hard.winner), (Some(0), Some(1)));
     assert!(hard.candidates[0].mean > hard.candidates[1].mean && hard.candidates[0].sd > hard.candidates[1].sd);
     // Nothing is drawn: another run of the same seat scores the same.
-    let again = recommend(s, stats, "foreman.work", 0.3, None, 7, cheap);
+    let again = recommend(s, stats, "builder", 0.3, None, 7, cheap);
     assert_eq!(
         again.candidates.iter().map(|c| c.score).collect::<Vec<_>>(),
         [easy.candidates[0].score, easy.candidates[1].score]
@@ -682,7 +779,7 @@ fn a_sweep_over_hardness_and_spare_keeps_exploration_signed_and_the_explanation_
         week.resets_at = Some((s.now + 3 * 86_400_000) / 1000);
         for (stats, role) in [&cold, &learned]
             .into_iter()
-            .flat_map(|stats| ["planner", "foreman.work", "reviewer", "researcher"].map(|r| (stats, r)))
+            .flat_map(|stats| ["foreman.work", "builder", "reviewer", "researcher"].map(|r| (stats, r)))
         {
             for h in (0..=10).map(|h| f64::from(h) / 10.0) {
                 let r = recommend(&s, stats, role, h, None, 1, &arms);
@@ -726,7 +823,7 @@ fn equal_direct_spend_and_avoided_rework_cancel_at_the_payers_price() {
                 );
             }
             let stats = mork_core::routing::observe::aggregate(0, &rows);
-            let r = recommend(&s, &stats, "foreman.work", 0.3, None, 1, &arms);
+            let r = recommend(&s, &stats, "builder", 0.3, None, 1, &arms);
             let amount = stats.rework[&(payer.cli, payer.model.clone())];
             assert!((r.rework - amount * price).abs() < 1e-10);
             r
@@ -763,7 +860,7 @@ fn weekly_prices_follow_time_left_and_quota_left() {
         let limit = s.state.limits.values_mut().next().unwrap();
         limit.percent = Some(used);
         limit.resets_at = Some((s.now + WEEK - elapsed) / 1000);
-        let route = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &arms);
+        let route = recommend(&s, &stats, "builder", 0.5, None, 1, &arms);
         let price = route.best().unwrap().offer.quote.price;
         assert!((price - expected).abs() < 0.000_001, "{used}% used at {elapsed}ms: {price}, expected {expected}");
     }
@@ -786,7 +883,7 @@ fn claude_resets_reopen_fable_with_zero_spare() {
 
     let stats = Default::default();
     let arms = [Arm { cli: Cli::Claude, model: "claude-fable-5-2".into(), effort: Effort::High }];
-    let route = |s: &Sim| recommend(s, &stats, "foreman.work", 0.5, None, 1, &arms);
+    let route = |s: &Sim| recommend(s, &stats, "builder", 0.5, None, 1, &arms);
     assert!(route(&s).best().is_none());
     s.now += 60_000;
     let reopened = route(&s).best().unwrap().offer.quote;
@@ -844,7 +941,7 @@ fn five_hour_prices_include_the_reset_horizon_and_survive_the_ceiling() {
     set(&mut s, "week", 0, 60_000);
     set(&mut s, "fable", 95, 60_000);
     let quote = |s: &Sim| {
-        let r = recommend(s, &stats, "foreman.work", 0.5, None, 1, &[payer.clone(), a.clone()]);
+        let r = recommend(s, &stats, "builder", 0.5, None, 1, &[payer.clone(), a.clone()]);
         assert!((r.rework / amount - r.candidates[0].offer.quote.price).abs() < 1e-10);
         r.candidates[0].offer.quote
     };
@@ -869,7 +966,7 @@ fn five_hour_prices_include_the_reset_horizon_and_survive_the_ceiling() {
 
 fn assert_closed_candidate_keeps_winner(s: &Sim, stats: &mork_types::routing::Statistics, closed: Arm) {
     let arms = [codex(SOL, Effort::Low), codex("gpt-6.2-astra", Effort::Low), closed];
-    let route = |list: &[Arm]| recommend(s, stats, "planner", 0.5, None, 1, list);
+    let route = |list: &[Arm]| recommend(s, stats, "foreman.work", 0.5, None, 1, list);
     let open = route(&arms[..2]);
     let all = route(&arms);
     assert!(all.candidates[2].neutral > all.candidates[1].neutral);
@@ -879,36 +976,38 @@ fn assert_closed_candidate_keeps_winner(s: &Sim, stats: &mork_types::routing::St
 }
 
 #[test]
-fn the_builder_sees_the_planners_pick_in_the_same_start() {
-    let mut s = configured("planner", "auto", true);
-    s.config
-        .seats
-        .insert("foreman".into(), serde_json::from_value(json!({"work":{"routing":"auto"},"wall":"full"})).unwrap());
-    let picks = s.config.picks.as_mut().unwrap();
-    picks.foreman.work = picks.planner.clone();
+fn the_builder_sees_the_foremans_pick_at_spawn() {
+    let mut s = configured("builder", "auto", true);
+    s.config.seats.insert(
+        "foreman".into(),
+        serde_json::from_value(json!({
+            "cli":"codex","model":SOL,"effort":"high"
+        }))
+        .unwrap(),
+    );
     s.board("web-1", "web");
     s.operator(json!({"start":{"card":"web-1"}})).unwrap();
-    let candidate = |key| &routes(&s, key)[0]["candidates"][0];
-    let planner = candidate("web-1/planner");
-    let builder = candidate("web-1/foreman");
-    assert_eq!(planner["reserved"], 0.0);
-    assert!(builder["reserved"].as_f64().unwrap() > 0.0);
-    assert!(builder["price"].as_f64().unwrap() > planner["price"].as_f64().unwrap());
+    s.settle_actions();
+    let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
+    s.end_job(&clone, json!({}));
+    s.settle_actions();
+    s.cut_builder("web-1");
+    assert_eq!(routes(&s, "web-1/builder-1")[0]["partners"], json!([SOL]));
 }
 
 #[test]
-fn auto_builders_avoid_the_planners_family_after_the_quality_gate() {
+fn auto_builders_avoid_the_foremans_family_after_the_quality_gate() {
     // The hardest card narrows the margin enough to gate the untried lowest index.
     for (model, effort, other_family_eligible) in [(OPUS, "high", true), ("claude-haiku-5-5", "low", false)] {
-        let mut s = configured("planner", "auto", true);
+        let mut s = configured("builder", "auto", true);
         s.claude_account = Some("paid");
         let week = claude_week(&s, 0);
         s.state.limits.insert(week.key(), week);
         s.config.seats.insert(
             "foreman".into(),
-            serde_json::from_value(json!({"work":{"routing":"auto"},"wall":"full"})).unwrap(),
+            serde_json::from_value(json!({"cli":"codex","model":SOL,"effort":"high"})).unwrap(),
         );
-        s.config.picks.as_mut().unwrap().foreman.work = serde_json::from_value(json!([
+        s.config.picks.as_mut().unwrap().builder = serde_json::from_value(json!([
             {"cli":"codex","model":SOL,"label":"Sol","efforts":["high"]},
             {"cli":"codex","model":"gpt-6.2-astra","label":"Astra","efforts":["high"]},
             {"cli":"claude","model":model,"label":"Other","efforts":[effort]},
@@ -917,8 +1016,18 @@ fn auto_builders_avoid_the_planners_family_after_the_quality_gate() {
         s.board("web-1", "web");
         s.operator(json!({"start":{"card":"web-1","axes":"rust=1"}})).unwrap();
 
-        let row = routes(&s, "web-1/foreman")[0];
-        assert_eq!(row["partner"], SOL);
+        s.settle_actions();
+        let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
+        s.end_job(&clone, json!({}));
+        s.settle_actions();
+        s.operator(json!({"deliverables":{"card":"web-1","names":["Work"]}})).unwrap();
+        s.cmd(
+            Sender::Agent("web-1/foreman".into()),
+            json!({"spawn":{"card":"web-1","role":"builder","deliverable":"Work","axes":"rust=1"}}),
+        )
+        .unwrap();
+        let row = routes(&s, "web-1/builder-1")[0];
+        assert_eq!(row["partners"], json!([SOL]));
         let candidates = row["candidates"].as_array().unwrap();
         assert!(candidates.iter().all(|c| c["open"] == true));
         assert_eq!(candidates[2]["eligible"], other_family_eligible);
@@ -1025,7 +1134,7 @@ fn spawn_axes_validate_and_replace_the_card_axes_for_one_child() {
     s.settle_actions();
     s.answer_job("card clone", |p| matches!(p, mork_types::work::Purpose::Clone { .. }), json!({}));
     s.settle_actions();
-    let sender = Sender::Agent("web-1/planner".into());
+    let sender = Sender::Agent("web-1/foreman".into());
     let spawn = |s: &mut Sim, words: &[&str]| {
         let spec = mork_types::catalog::find("spawn", false).unwrap();
         let words = ["web-1", "researcher", "Trace the caller"].into_iter().chain(words.iter().copied());
@@ -1061,7 +1170,7 @@ fn an_untried_pair_passes_the_gate_a_proven_weak_one_fails() {
     }
     let stats = mork_core::routing::observe::aggregate(0, &rows);
     let untried = codex("gpt-6.1-terra", Effort::Max);
-    let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &[best, weak, untried]);
+    let r = recommend(&s, &stats, "builder", 0.5, None, 1, &[best, weak, untried]);
     assert!(r.candidates[1].offer.index > r.candidates[2].offer.index);
     assert!(r.candidates[2].neutral < r.candidates[0].neutral);
     assert!(r.candidates[0].eligible && r.candidates[2].eligible);
@@ -1080,7 +1189,7 @@ fn fable_costs_its_sub_cap_rate_on_claude() {
     ];
     let arms = pools.map(|(cli, model, _)| Arm { cli, model: model.into(), effort: Effort::High });
     let stats = mork_types::routing::Statistics::default();
-    let r = recommend(&s, &stats, "foreman.work", 0.5, None, 1, &arms);
+    let r = recommend(&s, &stats, "builder", 0.5, None, 1, &arms);
     let scales = r.candidates.iter().map(|c| c.offer.scale).collect::<Vec<_>>();
     assert_eq!(scales, pools.map(|(_, _, scale)| scale));
 }
@@ -1098,7 +1207,7 @@ fn design_and_performance_reviewers_explore_where_other_lenses_use_the_point_est
             role: "reviewer",
             audit: false,
             leaf: Some(leaf),
-            partner: None,
+            partners: &[],
             hardness,
             size: None,
         };

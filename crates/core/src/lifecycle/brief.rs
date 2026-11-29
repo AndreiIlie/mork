@@ -1,10 +1,11 @@
-//! Each recap is challenged by the card's foreman before it is offered; its approve starts the build, and ends a
+//! Each recap is challenged by its builders before it is offered; its approve starts the build and ends a
 //! visual card's mock with it (fac-420, fac-558, fac-636).
 
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Approval, ApprovedVia, Card, MockStep, Mode, Stage};
+use mork_types::config::Config;
 use mork_types::reply::{Intent as MessageIntent, Outcome, Reply, Role};
-use mork_types::state::{Agent, AgentStatus, Job, Message, Sender};
+use mork_types::state::{Job, Message, Sender};
 use mork_types::{AgentKey, CardId};
 use serde_json::json;
 
@@ -35,7 +36,7 @@ pub(super) fn approve(state: &State, from: &Sender, id: &str, ctx: Ctx<'_>) -> D
     d
 }
 
-// The approval and new foreman's news boundary commit together.
+// The approval and foreman's build request commit together.
 fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     let Some(draft) = c.draft.take() else { return };
     let cid = c.id.clone();
@@ -43,7 +44,7 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     c.brief = Some(draft.clone());
     c.approval = Some(approval);
     c.recap = false;
-    c.challenge = None;
+    c.builder_challenge = None;
     c.recaps.clear();
     c.stage = Stage::Build;
     let mocked = end_mock(&mut c);
@@ -76,44 +77,15 @@ fn end_mock(c: &mut Card) -> bool {
     true
 }
 
-// The foreman seated at start, which challenged or, with no planner, made the plan, keeps its session and owed work
-// (fac-633). Only a planner's brief turns stop, and a warm planner takes its closing turn now (fac-670).
-fn hand_over(p: &mut Poster<'_>, c: &Card, config: &mork_types::config::Config) {
-    if c.mode != Mode::Full {
-        return;
-    }
-    let key = crate::messages::requests::agent_of(&c.id, super::facts::specifier(c)).key;
-    if let Some(mut planner) = p.agent(&key).filter(|a| a.role == Role::Planner) {
-        if matches!(planner.status, AgentStatus::Working { .. }) {
-            if stop_brief_turns(p, &key) && planner.session_started {
-                planner.last_turn_ms = Some(p.now);
-            }
-            planner.status = AgentStatus::Idle;
-        }
-        planner.owed = None;
-        planner.wake_after = false;
-        planner.completion_wake = false;
-        planner.held_reports = None;
-        p.put_agent(planner);
-        crate::agents::closing::retire_live(p, &key, config);
-        // A detached brief turn never runs `fresh::turn_ended` on settle (fac-670).
-        if let Some(mut planner) =
-            p.agent(&key).filter(|a| a.retiring.is_none() && a.fresh.as_ref().is_some_and(|f| f.pending))
-        {
-            crate::agents::fresh::turn_ended(p, &mut planner);
-            p.put_agent(planner);
+fn hand_over(p: &mut Poster<'_>, c: &Card, config: &Config) {
+    if c.mode == Mode::Full {
+        let key = crate::messages::requests::agent_of(&c.id, Role::Foreman).key;
+        crate::agents::children::release_researchers(p, &key, config);
+        if let Some(mut a) = p.agent(&key) {
+            a.held_reports = None;
+            p.put_agent(a);
         }
     }
-    crate::agents::children::release_researchers(p, &key, config);
-}
-
-/// A planner's queued brief messages cease to be work once its plan is approved.
-pub(crate) fn planner_just_approved(p: &Poster<'_>, a: &Agent) -> bool {
-    a.role == Role::Planner
-        && places::card_of(p.state, &a.place).and_then(|id| p.state.cards.get(&id)).is_some_and(|c| {
-            super::facts::agreeing(c)
-                && p.card(&c.id).is_some_and(|next| next.stage == Stage::Build && next.approval.is_some())
-        })
 }
 
 // Asks for the approved plan's build after its approval, without another recap or hand-on.
@@ -121,7 +93,7 @@ fn build(p: &mut Poster<'_>, c: Card) {
     let cid = c.id.clone();
     p.put_card(c);
     let text = format!(
-        "Build {cid} to its approved plan and the decisions recorded on its card. Cut the deliverables with `deliverables` and build them yourself.\n\n\
+        "Build {cid} to its approved plan and the decisions recorded on its card. Task the builders to build their approved deliverables, one at a time.\n\n\
          Submit the finished build with `built`. In the turn \
          you reply `built`, merge the base's tip, already in the clone as `origin/<base>` and kept current by the \
          engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests \
@@ -166,8 +138,7 @@ pub fn hand_raised(p: &mut Poster<'_>, who: &Who) {
     }
 }
 
-/// Keeps a clear plan for its foreman's challenge, or offers it on a card the challenge doesn't reach. An unread
-/// correction prevents either until the planner answers it.
+/// Keeps a clear plan for its builders' challenge once the foreman has read corrections.
 pub(super) fn recapped(p: &mut Poster<'_>, mut card: Card, (who, job): (&Who, &Job), r: &Reply, ctx: Ctx<'_>) {
     if outdated(p, who, &card) {
         let id = card.id.clone();
@@ -195,17 +166,14 @@ pub(super) fn recapped(p: &mut Poster<'_>, mut card: Card, (who, job): (&Who, &J
         p.put_agent(a);
     }
     p.journal("brief.planned", Some(id.as_str()), json!({}));
-    if !crate::agents::required::challenge(p, &mut card, ctx.config) {
-        let seq = p.posted_hand(&Sender::Agent(who.key.clone()));
-        offer(p, &mut card, ctx, seq);
-    }
+    crate::agents::required::challenge(p, &mut card, ctx.config);
     p.put_card(card);
 }
 
 /// Offers the standing plan once no challenge of it waits; mutates `c` in place for its caller to stage.
 pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<u64>) {
     // A visual card's plan, its mock included, is the operator's alone to approve: an offered one stays as it is (fac-636).
-    if c.stage != Stage::Brief || c.draft.is_none() || c.challenge.is_some() || (c.visual && c.recap) {
+    if c.stage != Stage::Brief || c.draft.is_none() || c.builder_challenge.is_some() || (c.visual && c.recap) {
         return;
     }
     let holder = super::facts::holder(c);
@@ -311,10 +279,10 @@ pub fn redraft(p: &mut Poster<'_>, c: &mut Card) -> bool {
         return false;
     }
     asks::close(p, &places::room_of(&c.id, super::facts::specifier(c)), &[AskKind::ApproveBrief]);
-    if c.draft.is_some() || c.recap || c.challenge.is_some() {
+    if c.draft.is_some() || c.recap || c.builder_challenge.is_some() {
         c.draft = None;
         c.recap = false;
-        c.challenge = None;
+        c.builder_challenge = None;
         return true;
     }
     false
@@ -338,21 +306,4 @@ pub(crate) fn stop_brief_turns(p: &mut Poster<'_>, key: &AgentKey) -> bool {
         stopped = true;
     }
     stopped
-}
-
-/// Recovers a missing foreman's challenge of an unoffered plan.
-pub fn recover_flow(p: &mut Poster<'_>, config: &mork_types::config::Config) {
-    let ids: Vec<CardId> = p.state.cards.keys().cloned().collect();
-    for id in ids {
-        let Some(mut c) = p.card(&id).filter(|c| c.mode == Mode::Full) else { continue };
-        let foreman = crate::messages::requests::agent_of(&id, Role::Foreman).key;
-        if c.stage == Stage::Brief
-            && c.draft.is_some()
-            && !c.recap
-            && p.agent(&foreman).is_none()
-            && crate::agents::required::challenge(p, &mut c, config)
-        {
-            p.put_card(c);
-        }
-    }
 }

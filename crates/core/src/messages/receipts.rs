@@ -1,4 +1,4 @@
-//! Read receipts belong to the addressed seat, including when two seats share a challenge place.
+//! Read receipts belong to the addressed seat, in the place where they run.
 
 use mork_types::JobId;
 use mork_types::state::{Agent, AgentStatus, Job, Message, MessageKind, Sender};
@@ -15,23 +15,16 @@ pub(crate) struct Recipient<'a> {
 
 /// The seats whose addressed messages can reach them from this place.
 pub(crate) fn recipients<'a>(state: &'a State, place: &str) -> Vec<Recipient<'a>> {
-    let challenge = place.strip_suffix("/challenge");
     let first = super::places::card_of(state, place).and_then(|k| state.cards.get(&k)).map_or(0, |c| c.first_seq);
     state
         .agents
         .values()
         .filter_map(|agent| {
             let key = agent.key.as_str();
-            let local = agent.place == place;
-            let name = challenge.and_then(|c| key.strip_prefix(c)?.strip_prefix('/'));
-            if !local && !matches!(name, Some("foreman" | "planner" | "foreman/dm")) {
+            if agent.place != place {
                 return None;
             }
-            let short = if !local && name == Some("foreman/dm") {
-                key
-            } else {
-                key.trim_end_matches("/dm").rsplit('/').next()?
-            };
+            let short = key.trim_end_matches("/dm").rsplit('/').next()?;
             let job = current_job(state, agent);
             let mut taken = agent.taken.clone();
             if let Some(job) = job

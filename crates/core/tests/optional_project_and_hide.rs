@@ -116,33 +116,31 @@ fn unset_project_closing_turn_uses_feedback_alone() {
     let mut s = Sim::new();
     s.config.mork.project = None;
     s.board("web-1", "web");
-    s.operator(json!({"start": {"card": "web-1"}})).unwrap();
+    s.operator(json!({"start": {"card": "web-1", "mode": "report"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == "web-1"))[0].clone();
     s.end_job(&clone, json!({}));
     s.settle_actions();
 
     for label in ["Scout 1", "Scout 2"] {
-        let id = s.turn_started("web-1/planner");
+        let id = s.turn_started("web-1/foreman");
         finish_with_tools(&mut s, &id, reply("working", label));
-        s.operator(json!({"say": {"place": "web-1/spec", "text": "Continue."}})).unwrap();
+        s.operator(json!({"say": {"place": "web-1", "text": "Continue."}})).unwrap();
     }
-    let id = s.turn_started("web-1/planner");
-    let mut recap = reply("brief-ready", "The plan");
-    recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
-    finish_with_tools(&mut s, &id, recap);
-    s.turn("web-1/foreman", reply("working", "No objection"));
-    s.operator(json!({"approve": {"card": "web-1"}})).unwrap();
+    let id = s.turn_started("web-1/foreman");
+    finish_with_tools(&mut s, &id, reply("report-ready", "Report"));
+    s.operator(json!({"done": {"card": "web-1"}})).unwrap();
+    s.settle_actions();
 
     // Closing prompt mentions `feedback` alone and schema has only `feedback`.
-    let (closing_id, prompt) = s.turn_started_with_argv("web-1/planner", &["x"]);
+    let (closing_id, prompt) = s.turn_started_with_argv("web-1/foreman", &["x"]);
     assert!(prompt.contains("`feedback`") && !prompt.contains("mork_feedback"), "{prompt}");
     let saved_schema: Value = serde_json::from_str(&s.state.jobs[&closing_id].io_files["schema.json"]).unwrap();
     assert!(saved_schema["properties"].get("mork_feedback").is_none());
 
     // Passing `mork_feedback` is refused; passing `feedback` alone succeeds and files one project note.
     finish_with_tools(&mut s, &closing_id, json!({"feedback": "Project issue", "mork_feedback": "Mork issue"}));
-    let (retry_id, retry_prompt) = s.turn_started_with_argv("web-1/planner", &["x"]);
+    let (retry_id, retry_prompt) = s.turn_started_with_argv("web-1/foreman", &["x"]);
     assert!(
         retry_prompt.contains("`mork_feedback` isn't one of the closing turn's answers")
             && retry_prompt.contains("Reply again with your answer, `feedback`"),

@@ -8,7 +8,6 @@ use super::outside::Outside;
 use super::pipeline::{build_pipeline, stage_times};
 use super::timeline;
 use crate::decide::Ctx;
-use crate::messages::places;
 use crate::state::State;
 
 pub(super) fn header(state: &State, card: &Card, outside: &Outside, ctx: Ctx<'_>) -> CardHeader {
@@ -16,8 +15,6 @@ pub(super) fn header(state: &State, card: &Card, outside: &Outside, ctx: Ctx<'_>
     let t = timeline::totals(points, ctx.now);
     let times = Times { stages: stage_times(card.mode, &t), waiting_on_you: t.you, paused: t.paused };
     let ended = !card.stage.is_live();
-    let spec = places::spec_room(&card.id);
-    let spec = (places::two_rooms(card) && state.places.contains_key(spec.as_str())).then(|| spec.into());
     CardHeader {
         id: card.id.clone(),
         title: card.title.clone(),
@@ -30,7 +27,6 @@ pub(super) fn header(state: &State, card: &Card, outside: &Outside, ctx: Ctx<'_>
         cost_cents: outside.card_costs.get(&card.id).copied().filter(|_| ended),
         clone: outside.clones.get(&card.id).cloned(),
         about: about(state, card, outside, ctx),
-        spec,
         parent: folded_parent(state, card),
     }
 }

@@ -59,6 +59,8 @@ impl Sim {
             head: None,
             checks_at: None,
             seen: None,
+            challenge_request: None,
+            checkout_writer: false,
             delivered: Vec::new(),
             read: None,
             staged: BTreeMap::new(),
