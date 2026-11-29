@@ -88,16 +88,14 @@ fn label(state: &State, place: &str, who: &places::Who) -> String {
 fn chosen(state: &State, from: &Sender, who: &places::Who, choice: Option<u32>, ctx: Ctx<'_>) -> Result<(), String> {
     let Some(n) = choice else { return Ok(()) };
     let offers = |c: &mork_types::ask::Choices| usize::try_from(n).is_ok_and(|n| (1..=c.options.len()).contains(&n));
-    let given_to = |a: &mork_types::ask::Ask| match from {
-        Sender::Orchestrator(p) => {
-            let project = if let Some(id) = a.card.clone().or_else(|| places::card_of(state, &a.place)) {
-                state.cards.get(&id).map(|c| &c.project)
-            } else {
-                ctx.config.mork.project.as_ref()
-            };
-            a.given && project == Some(p)
-        }
-        Sender::Operator | Sender::Agent(_) | Sender::Engine | Sender::Pa => true,
+    let given_to = |a: &mork_types::ask::Ask| {
+        super::asks::owns_ask(
+            state,
+            |id| state.cards.get(id).map(|c| c.project.clone()),
+            ctx.config.mork.project.as_ref(),
+            a,
+            Some(from),
+        )
     };
     let open = state
         .asks

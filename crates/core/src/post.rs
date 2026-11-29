@@ -323,20 +323,15 @@ impl<'a> Poster<'a> {
         }
     }
 
-    fn ask_project(&self, a: &Ask) -> Option<ProjectId> {
-        if let Some(id) = a.card.clone().or_else(|| crate::messages::places::card_of(self.state, &a.place)) {
-            return self.card(&id).map(|c| c.project);
-        }
-        self.mork_project.clone()
-    }
-
     // An orchestrator's message closes only asks given to its own project's orchestrator.
     fn closes_ask(&self, a: &Ask, from: Option<&Sender>) -> bool {
-        match from {
-            Some(Sender::Orchestrator(p)) => a.given && self.ask_project(a).as_ref() == Some(p),
-            Some(Sender::Operator) | None => true,
-            Some(_) => false,
-        }
+        crate::messages::asks::owns_ask(
+            self.state,
+            |id| self.card(id).map(|c| c.project),
+            self.mork_project.as_ref(),
+            a,
+            from,
+        )
     }
 
     // A card that ended in this decision drops the turns still owed to its seats (fac-146), one that left build
