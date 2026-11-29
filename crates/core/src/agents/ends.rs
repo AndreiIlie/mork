@@ -257,6 +257,10 @@ fn wake_after(a: &mut Agent, woken: bool) {
             a.owed = Some(Owed::Wake);
             a.wake_after = false;
         }
+        (None, AgentStatus::Working { .. }) if woken => {
+            a.owed = Some(Owed::Wake);
+            a.wake_after = false;
+        }
         (None, _) => a.wake_after = false,
     }
 }
@@ -332,7 +336,9 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
         }
         Ok(accepted) => {
             a.confirm_empty_review = None;
-            a.status = AgentStatus::Idle;
+            if !super::closing::running(p, &a.key) {
+                a.status = AgentStatus::Idle;
+            }
             a.cuts = 0;
             let mut dropped = false;
             match accepted {
@@ -344,12 +350,7 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
                     let gate = crate::lifecycle::replies::raises_gate(p, &who, &r);
                     let round = super::children::job_round(p, &who, job);
                     crate::messages::replies::apply(p, &who, &r, &routes, (gate, round), ctx);
-                    // Its request to itself woke the poster's copy, which `a` replaces (M2.7), as did its cause (fac-277).
-                    let woken = p.agent(&a.key);
-                    a.wake_after |= woken.as_ref().is_some_and(|x| matches!(x.owed, Some(Owed::Wake)));
-                    a.report_round = woken.as_ref().and_then(|x| x.report_round);
-                    a.completion_wake = woken.as_ref().is_some_and(|x| x.completion_wake);
-                    a.build_wake = woken.is_some_and(|x| x.build_wake);
+                    sync_reply_wakes(p, a, job);
                     p.put_agent(a.clone());
                     crate::lifecycle::replies::carried_on(p, &who, &r);
                     crate::lifecycle::replies::outcome(p, &who, &r, job, ctx);
@@ -363,6 +364,20 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
             }
             Ok(dropped)
         }
+    }
+}
+
+// Syncs self-wakes posted by this reply and promotes pending child wakes before `held::hold` runs (M2.7, fac-277).
+fn sync_reply_wakes(p: &Poster<'_>, a: &mut Agent, job: &Job) {
+    let woken = p.agent(&a.key);
+    a.wake_after |= woken.as_ref().is_some_and(|x| matches!(x.owed, Some(Owed::Wake)));
+    a.report_round = woken.as_ref().and_then(|x| x.report_round);
+    a.completion_wake = woken.as_ref().is_some_and(|x| x.completion_wake);
+    a.build_wake = woken.is_some_and(|x| x.build_wake);
+    let missed = job.delivered.iter().any(|s| !a.taken.contains(s));
+    if super::children::is_child(a) && a.retiring.is_none() && a.owed.is_none() && (a.wake_after || missed) {
+        a.owed = Some(Owed::Wake);
+        a.wake_after = false;
     }
 }
 

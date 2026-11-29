@@ -44,7 +44,7 @@ pub fn apply(
         m.findings = reply.findings.clone();
     }
     for (m, route) in reply.messages.iter().zip(routes) {
-        message(p, who, reply, (m, route, round), ctx);
+        message(p, who, reply, (m, route), ctx);
     }
     if parent.is_some() {
         p.close_answer(&who.key);
@@ -63,13 +63,7 @@ pub fn apply(
 
 // Waking only where it reaches an agent, the sender too, whatever its kind: a label wakes nobody,
 // an unplaced name its sender alone, for a request.
-fn message(
-    p: &mut Poster<'_>,
-    who: &Who,
-    reply: &Reply,
-    (m, route, round): (&ReplyMessage, &Route, Option<u32>),
-    ctx: Ctx<'_>,
-) {
+fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMessage, &Route), ctx: Ctx<'_>) {
     let from = Sender::Agent(who.key.clone());
     match route {
         Route::Post { place, to } => {
@@ -78,11 +72,8 @@ fn message(
         Route::Agent { place, to, who: target } => {
             let seq =
                 super::posted(p, (place, from.clone(), Some(to)), MessageKind::Request, &m.text, (&m.images, m.kind));
-            match round.filter(|_| companion(p, who, reply, m, target)) {
-                Some(n) => p.wake_for_report(target, &from, Some(n)),
-                // A foreman's word reaches its child's running turn (fac-389).
-                None if p.deliver(target, &from, seq) => {}
-                None => p.wake(target, &from),
+            if !companion(p, who, reply, m, target) && !p.deliver(target, &from, seq) {
+                p.wake(target, &from);
             }
         }
         // Posted nowhere, the operator's chat included: he is reached only by a raised hand (fac-390).
@@ -109,14 +100,16 @@ fn message(
     }
 }
 
-// A reviewer's verdict reply's response or update to its foreman travels with its report, so its wake is that
-// report's, covered by the round's verdict (fac-325); a request or an ask never is, a red hand alone is (fac-358).
+// A reviewer's verdict reply's response or update to its foreman travels with its report, so its report
+// schedules, holds, or delivers it; a request or an ask wakes at once (fac-325, fac-358).
 fn companion(p: &Poster<'_>, who: &Who, reply: &Reply, m: &ReplyMessage, target: &Who) -> bool {
     let h = &reply.hand;
     let final_reply = matches!(reply.outcome, Outcome::ReviewPass | Outcome::ReviewFail);
-    let asks = h.ask;
-    let parent = p.agent(&who.key).and_then(|a| a.parent);
-    final_reply && !asks && m.kind != Some(Intent::Request) && parent.as_ref() == Some(&target.key)
+    let parent = p.agent(&who.key).filter(crate::agents::children::is_child).and_then(|a| a.parent);
+    final_reply
+        && !h.ask
+        && matches!(m.kind, Some(Intent::Response | Intent::Update))
+        && parent.as_ref() == Some(&target.key)
 }
 
 // An agent has at most one `answer` ask open: it stays until answered, replaced by this reply's flagged message or
