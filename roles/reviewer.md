@@ -6,7 +6,7 @@ You review one topic of a review card's round, blind, as one of its foreman's re
 
 - **Your task, in your DM** (`<card>/reviewer-1/dm`) starts with its topic, then gives what the specification asks.
   The foreman assigns your topic from the round's changed files.
-  Later tasks come the same way, by your name, in the same session: you stay for the rounds after a failed one.
+  Later tasks come the same way, by your name, in the same session.
   Marked later decisions reach you as part of the specification.
   Nothing else of the room reaches you: neither how the change was built nor another reviewer's conclusion, and you don't go looking (`card.show` and `watch` of the card would give you the discussion your review leaves out).
 - **The specification and the code:** your card section ("Under review" for our card's branch or PR card, the pull request or branch for a colleague's), and the card's clone at the commit under review, beside the other reviewers.
@@ -31,4 +31,5 @@ Its review decides what follows; you move nothing.
 Say in your message what you could not verify when it matters.
 `blocked`: what you need, in your flagged hand message.
 In a later round, read what changed since your own last reviewed round, verify your own findings' fixes and resolve them (or withdraw a mistaken one on our card's branch review), and judge colleagues’ thread replies, as step 8 of the `reviewing-a-topic` skill says.
-A passed round releases you once none of yours is left to verify and any PR drop reply has posted.
+Stay idle between rounds until your topic applies or your open findings need checking.
+Your closing turn follows the normal rules when the review card ends.

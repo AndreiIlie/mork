@@ -260,7 +260,7 @@ fn entry_instructions(out: &mut String, rc: &Card, ours: Option<&Card>, forge: &
 fn own_pr(rc: &Card, ours: &Card, forge: &str, landing: &str) -> String {
     let dest = rc.review.as_ref().and_then(|r| r.dest.as_deref()).unwrap_or("its base");
     let posting = format!(
-        "Every run reports once its round and its suite both ended: your proven findings go back to its foreman to fix on its branch, never to {forge}, and a clean run posts only a comment saying No findings. on the PR. Unresolved findings and their reviewers stay for the next head."
+        "Every run reports once its round and its suite both ended: your proven findings go back to its foreman to fix on its branch, never to {forge}, and a clean run posts only a comment saying No findings. on the PR. The review keeps its reviewers and open findings for the next head."
     );
     let mut out = format!(
         "\n\nThis is our card's PR {}, into {dest}, reviewed against {}'s specification and the repository's AGENTS.md like our branch card. {posting} {landing}",
@@ -358,12 +358,13 @@ fn carried(round: &Round) -> String {
     )
 }
 
-// A failed round's reviewers stay until a round passes (fac-111), each verifying its own findings and reviewing, for
-// its topic, what changed since its own last reviewed round, a skipped round included (fac-558, fac-651).
+// A returning reviewer needs a comparison from its own last round because it may have skipped later rounds.
 fn returned(rc: &Card, n: u32, projected: bool) -> String {
     let Some(review) = rc.review.as_deref() else { return String::new() };
-    let after =
-        review.rounds.iter().any(|r| r.n < n && matches!(r.verdict, Some(Verdict::Failed | Verdict::Superseded)));
+    let after = review
+        .rounds
+        .iter()
+        .any(|r| r.n < n && matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed | Verdict::Superseded)));
     let mut out = String::new();
     if afresh(rc, n) {
         out.push_str("\n\nReturning reviewers on current topics read the whole change again against the new plan and verify their own open findings. Earlier findings keep their dispositions.");
@@ -379,7 +380,7 @@ fn returned(rc: &Card, n: u32, projected: bool) -> String {
         );
     }
     if !out.is_empty() {
-        out.push_str(" Fill a topic nobody holds with a new reviewer, whose first pass reads the whole change against the base and the candidate comparison when available. Reviewers with unresolved findings stay available across automatic closure.");
+        out.push_str(" Fill a topic nobody holds with a new reviewer, whose first pass reads the whole change against the base and the candidate comparison when available.");
     }
     let mut open = review.open_findings().peekable();
     if open.peek().is_none() {
@@ -464,7 +465,7 @@ fn colleague(card: &Card, forge: &str, landing: &str, bar: ColleagueReview) -> S
     let dest = card.review.as_ref().and_then(|r| r.dest.as_deref()).unwrap_or("its base");
     let what = match card.pr {
         Some(pr) => format!(
-            "This is PR {pr}, into {dest}: once your round and its suite have both ended, your proven findings are posted as line comments, each the issue and its proof, or a comment saying No findings, and a failed suite's one comment beside them. The review closes after posting; its history, unresolved findings and their reviewers remain for the next eligible head. {landing}"
+            "This is PR {pr}, into {dest}: once your round and its suite have both ended, your proven findings are posted as line comments, each the issue and its proof, or a comment saying No findings, and a failed suite's one comment beside them. The review closes after posting; its history, open findings and reviewer seats remain for the next eligible head. {landing}"
         ),
         None => format!(
             "This is a colleague's branch {}: your verdict and findings are reported to the operator; it has no PR.",

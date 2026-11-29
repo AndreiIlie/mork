@@ -624,6 +624,8 @@ fn overlapping_base_move_reverifies_with_the_same_reviewer() {
     sim.round_asked(card);
     let (job, prompt) = sim.turn_started_with_argv(&foreman, &["x"]);
     assert!(prompt.contains("reviewer-1 (Correctness): last reviewed round 1"));
+    assert!(prompt.contains("any skipped rounds' listed files since its own last reviewed round"));
+    assert!(prompt.contains("git diff <its last round's base> <this round's base>"));
     assert!(!sim.owed(&reviewer));
     let task =
         json!({"say":{"place":review,"to":"reviewer-1","kind":"request","text":"Review src/a.rs after the base move"}});
