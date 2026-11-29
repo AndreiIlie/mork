@@ -414,7 +414,8 @@ fn observed(history: &mut Histories, o: Observation<'_>) {
 
 #[test]
 fn builder_credit_follows_the_first_verifications_fix_turns() {
-    for (review_passed, suite_passed) in [(false, true), (true, false), (false, false)] {
+    let mut review_terms = Vec::new();
+    for (review_passed, suite_passed) in [(false, true), (true, false), (false, false), (true, true)] {
         let a = codex(SOL, Effort::High);
         let b = codex("gpt-6.2-astra", Effort::High);
         let mut rows = Histories::new();
@@ -440,13 +441,7 @@ fn builder_credit_follows_the_first_verifications_fix_turns() {
         let run = rows.get_mut("b-0").unwrap();
         for (seat, arm, seq, h) in [("builder-1", &a, 11, 0.2), ("builder-2", &b, 13, 0.8)] {
             let agent = format!("b-0/{seat}");
-            run.rows.push(routing_event(
-                seq,
-                "child.spawned",
-                json!({
-                    "agent": agent, "role": "builder", "deliverable": seat, "axes": {"rust": h}
-                }),
-            ));
+            run.rows.push(builder_spawn(seq, &agent, seat, h));
             run.rows.push(builder_cost(seq + 1, &agent, arm));
         }
         run.rows.extend([
@@ -458,14 +453,31 @@ fn builder_credit_follows_the_first_verifications_fix_turns() {
         ]);
         run.rows.sort_by_key(|r| r.seq);
         let stats = mork_core::routing::observe::aggregate(0, &rows);
-        for (arm, expected) in [(&a, 0.0), (&b, 0.5)] {
+        let clean = f64::from(review_passed && suite_passed) * 0.5;
+        for (arm, expected) in [(&a, clean), (&b, 0.5)] {
             assert_eq!(stats.suites[arm].pass.weight, 0.5);
             assert_eq!(stats.suites[arm].pass.sum, expected);
         }
+        let conditional = stats.suites[&a].given_clean;
+        assert_eq!(conditional.weight, f64::from(review_passed) * 0.5);
+        assert_eq!(conditional.sum, clean);
+        review_terms.push(serde_json::to_value(&stats.fits["builder"]).unwrap());
         let pick = configured("builder", "auto", true);
         let rec = recommend(&pick, &stats, "builder", 0.5, None, 1, &[a, b]);
-        assert!(rec.candidates[0].mean < rec.candidates[1].mean);
+        if clean == 0.0 {
+            assert!(rec.candidates[0].mean < rec.candidates[1].mean);
+        }
     }
+    assert_eq!(review_terms[0], review_terms[2]);
+    assert_eq!(review_terms[1], review_terms[3]);
+}
+
+fn builder_spawn(seq: i64, agent: &str, deliverable: &str, hardness: f64) -> mork_core::views::quality::Event {
+    routing_event(
+        seq,
+        "child.spawned",
+        json!({"agent": agent, "role": "builder", "deliverable": deliverable, "axes": {"rust": hardness}}),
+    )
 }
 
 fn routing_event(seq: i64, kind: &str, data: Value) -> mork_core::views::quality::Event {

@@ -10,6 +10,7 @@ use mork_types::routing::{Arm, Metric, Statistics};
 
 use super::{HALF_LIFE, LEGACY, WINDOW};
 use crate::views::quality::{Event, History, runs};
+use runs::ran;
 
 pub(super) fn decay(now: i64, time: i64) -> f64 {
     let age = now.saturating_sub(time).max(0);
@@ -21,13 +22,6 @@ fn arm(row: &Event) -> Option<Arm> {
         cli: Cli::parse(row.text("cli")?)?,
         model: row.text("model")?.to_owned(),
         effort: Effort::parse(row.text("effort")?)?,
-    })
-}
-
-fn ran(row: &Event) -> bool {
-    row.data["ran"].as_bool().unwrap_or_else(|| {
-        row.data["delta"].as_u64().unwrap_or(0) > 0
-            || row.data["tokens"].as_object().is_some_and(|t| t.values().any(|v| v.as_u64().unwrap_or(0) > 0))
     })
 }
 

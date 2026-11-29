@@ -1,42 +1,17 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use mork_types::routing::{Arm, hardness};
+use mork_types::routing::hardness;
 
 use super::{Event, Observer, arm, outcomes, ran};
 
-use crate::views::quality::runs::builder_spawn;
+use crate::views::quality::runs::{builder_seats, builder_spawn};
 
 pub(super) fn has_seats(rows: &[Event]) -> bool {
     rows.iter().any(builder_spawn)
 }
 
-struct Builder {
-    difficulty: Option<f64>,
-    built: Option<Arm>,
-    ran: Option<Arm>,
-}
-
-fn seats(rows: &[Event]) -> BTreeMap<&str, Builder> {
-    let mut out = BTreeMap::new();
-    for e in rows {
-        let Some(id) = e.text("agent") else { continue };
-        if builder_spawn(e) {
-            let difficulty =
-                e.data["axes"].as_object().map(|axes| hardness(axes.values().filter_map(|v| v.as_number())));
-            out.insert(id, Builder { difficulty, built: None, ran: None });
-        } else if e.kind == "cost"
-            && ran(e)
-            && let Some(b) = out.get_mut(id)
-        {
-            if b.built.is_none() && e.data["checkout_writer"] == true {
-                b.built = arm(e);
-            }
-            if b.ran.is_none() {
-                b.ran = arm(e);
-            }
-        }
-    }
-    out
+fn difficulty(spawn: &Event) -> Option<f64> {
+    spawn.data["axes"].as_object().map(|axes| hardness(axes.values().filter_map(|v| v.as_number())))
 }
 
 fn suite<'a>(first: Option<&Event>, rows: &'a [Event]) -> Option<&'a Event> {
@@ -69,7 +44,7 @@ pub(super) fn verified(
     first: Option<&Event>,
     weight: f64,
 ) {
-    let suite = suite(first, rows);
+    let suite = suite(first, rows).filter(|e| e.data["passed"].is_boolean());
     let failed_suite = suite.filter(|e| e.data["passed"] == false);
     let failed_reviews =
         reviews.iter().filter(|e| e.seq < before && e.kind == "review.verdict" && e.data["passed"] == false);
@@ -79,17 +54,19 @@ pub(super) fn verified(
         let verdict = reviews.iter().find(|e| e.seq < before && e.kind == "review.verdict" && e.round() == ask.round());
         verdict.map_or_else(Vec::new, |e| outcomes::reports(reviews, ask.round(), e.seq, false).into_values().collect())
     });
-    let builders = seats(rows);
+    let builders = builder_seats(rows);
     let w = weight / builders.len().max(1) as f64;
     for (id, b) in builders {
-        let Some(a) = b.built.or(b.ran) else { continue };
+        let Some(a) = b.credited().and_then(arm) else { continue };
+        let h = difficulty(b.spawn);
         let clean_review = !review_fixes.contains(id);
         let clean_suite = !suite_fixes.contains(id);
-        let clean = f64::from(clean_review && clean_suite);
-        obs.learn("builder", &a, (project, b.difficulty), &judges, clean, w);
+        // The fitted score multiplies review quality by suite success given clean review.
+        obs.learn("builder", &a, (project, h), &judges, f64::from(clean_review), w);
         if suite.is_some() {
+            let w = w * super::legacy(h);
             let counts = obs.stats.suites.entry(a).or_default();
-            counts.pass.add(w * clean, w);
+            counts.pass.add(w * f64::from(clean_review && clean_suite), w);
             if clean_review {
                 counts.given_clean.add(w * f64::from(clean_suite), w);
             }
@@ -98,11 +75,11 @@ pub(super) fn verified(
 }
 
 pub(super) fn penalty(obs: &mut Observer, project: &str, rows: &[Event], weight: f64) {
-    let builders = seats(rows);
+    let builders = builder_seats(rows);
     let w = weight / builders.len().max(1) as f64;
     for b in builders.into_values() {
-        if let Some(a) = b.built.or(b.ran) {
-            obs.learn("builder", &a, (project, b.difficulty), &[], 0.0, w);
+        if let Some(a) = b.credited().and_then(arm) {
+            obs.learn("builder", &a, (project, difficulty(b.spawn)), &[], 0.0, w);
         }
     }
 }

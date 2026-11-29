@@ -44,6 +44,44 @@ pub(crate) fn builder_spawn(e: &Event) -> bool {
     e.kind == "child.spawned" && e.text("role") == Some("builder") && e.text("deliverable").is_some()
 }
 
+pub(crate) fn ran(row: &Event) -> bool {
+    row.data["ran"].as_bool().unwrap_or_else(|| {
+        row.data["delta"].as_u64().unwrap_or(0) > 0
+            || row.data["tokens"].as_object().is_some_and(|t| t.values().any(|v| v.as_u64().unwrap_or(0) > 0))
+    })
+}
+
+pub(crate) struct BuilderSeat<'a> {
+    pub(crate) spawn: &'a Event,
+    pub(crate) build: Option<&'a Event>,
+    pub(crate) turn: Option<&'a Event>,
+}
+
+impl<'a> BuilderSeat<'a> {
+    pub(crate) fn credited(&self) -> Option<&'a Event> {
+        self.build.or(self.turn)
+    }
+}
+
+pub(crate) fn builder_seats(rows: &[Event]) -> BTreeMap<&str, BuilderSeat<'_>> {
+    let mut seats = BTreeMap::new();
+    for e in rows {
+        let Some(agent) = e.text("agent") else { continue };
+        if builder_spawn(e) {
+            seats.insert(agent, BuilderSeat { spawn: e, build: None, turn: None });
+        } else if e.kind == "cost"
+            && ran(e)
+            && let Some(seat) = seats.get_mut(agent)
+        {
+            seat.turn.get_or_insert(e);
+            if e.data["checkout_writer"] == true {
+                seat.build.get_or_insert(e);
+            }
+        }
+    }
+    seats
+}
+
 pub(crate) fn builder<'a>(rows: &'a [Event], asked: Option<&Event>) -> Option<&'a Event> {
     let asked = asked?;
     submitted(rows, asked.text("submitted"), asked.seq)
@@ -86,21 +124,11 @@ pub(crate) fn verified<'a>(run: &Run<'a>, reviews: &[&Event]) -> Option<(&'a Eve
 
 fn builder_groups(project: &str, rows: &[Event], observed: Option<&Event>) -> BTreeSet<QualityGroup> {
     let before = observed.map_or(i64::MAX, |e| e.seq);
-    let mut builders = BTreeSet::new();
-    let mut groups = BTreeSet::new();
-    for e in rows.iter().take_while(|e| e.seq < before) {
-        let Some(agent) = e.text("agent") else { continue };
-        if builder_spawn(e) {
-            builders.insert(agent);
-        } else if e.kind == "cost"
-            && e.data["checkout_writer"] == true
-            && e.data["ran"] == true
-            && builders.remove(agent)
-        {
-            groups.insert(group(project, "builder", Some(e)));
-        }
-    }
-    groups
+    builder_seats(&rows[..rows.partition_point(|e| e.seq < before)])
+        .into_values()
+        .filter_map(|seat| seat.credited())
+        .map(|e| group(project, "builder", Some(e)))
+        .collect()
 }
 
 #[derive(Default)]
@@ -118,7 +146,7 @@ impl Totals {
         }
         let first = reviews.iter().copied().find(|e| e.kind == "review.asked");
         let mut groups = builder_groups(&card.project, run.rows, verified.map(|(e, _)| e).or(landed));
-        if groups.is_empty() {
+        if groups.is_empty() && !run.rows.iter().any(builder_spawn) {
             groups.insert(group(&card.project, "builder", builder(run.rows, first)));
         }
         for key in groups {
