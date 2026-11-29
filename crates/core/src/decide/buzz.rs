@@ -177,10 +177,11 @@ fn memory_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opt
             if memory != GENERAL && own.is_some_and(|c| c.project.as_str() == memory) {
                 return None;
             }
-            format!(
-                "On your closing turn you may edit only your card's project memory. {}",
-                crate::memory::lesson_note_help(ctx.config.mork.project.as_ref())
-            )
+            let scope = match own {
+                Some(c) => format!("On your closing turn you may edit only the `{}` project memory.", c.project),
+                None => "Your seat has no project memory to edit on its closing turn.".to_owned(),
+            };
+            format!("{scope} {}", crate::memory::lesson_note_help(ctx.config.mork.project.as_ref()))
         }
         Sender::Agent(_) => format!(
             "Writing or deleting your project's memory requires your closing turn. {}",
