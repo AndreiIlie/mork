@@ -83,8 +83,11 @@ fn closing_permissions_and_journaled_changes_after_card_end() {
     assert!(s.cmd(seat(PLANNER), initial.clone()).is_err());
     closing(&mut s, PLANNER);
     for memory in ["general", "ex"] {
-        assert!(s.cmd(seat(PLANNER), write(memory, "lesson", "First", "One")).is_err());
-        assert!(s.cmd(seat(PLANNER), json!({"memory.delete":{"memory":memory,"name":"lesson"}})).is_err());
+        for cmd in [write(memory, "lesson", "First", "One"), json!({"memory.delete":{"memory":memory,"name":"lesson"}})]
+        {
+            let refusal = s.cmd(seat(PLANNER), cmd).unwrap_err();
+            assert!(refusal.message.contains("only the `web` project memory"), "{}", refusal.message);
+        }
     }
     s.state.agents.get_mut(PLANNER).unwrap().retiring.as_mut().unwrap().resumed = true;
     assert!(s.cmd(seat(PLANNER), initial.clone()).is_err());

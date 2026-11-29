@@ -136,6 +136,17 @@ pub struct ReadView {
     pub read: Read,
     pub last: Option<LastView>,
     pub running: Option<CardId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoView>,
+}
+
+/// Live progress and waiting reason for an automatic look-back row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoView {
+    pub score: u32,
+    pub target: Option<u32>,
+    pub active: bool,
+    pub waiting: Option<String>,
 }
 
 /// A completed run's local date and time, with its instant for the window's elapsed duration.

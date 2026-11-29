@@ -3,11 +3,12 @@ import { NewCard, StartStrip } from "./BoardForms";
 import { cardTarget, duration, plural, shortAge } from "./format";
 import { ChevronIcon } from "./icons";
 import { RefusalLine, useHandOffers } from "./offers";
-import { PageLink, cardPath } from "./route";
-import type { BoardGroup, BoardRow, BoardView, LookbackRead, MergeQueue, PlaceView, ProjectView, ReadView } from "./types";
+import { PageLink, cardPath, settingsProjectPath } from "./route";
+import type { AutoView, BoardGroup, BoardRow, BoardView, LookbackRead, MergeQueue, PlaceView, ProjectView, ReadView } from "./types";
 import { Button } from "./ui/Button";
 import { List, Row } from "./ui/List";
 import { PageHeader, PageScroll } from "./ui/Page";
+import { ProgressBar } from "./ui/ProgressBar";
 import { SectionHead } from "./ui/Section";
 import { Segmented } from "./ui/Segmented";
 const ID = "min-w-[76px] max-w-[220px] shrink-0 truncate font-mono text-label-13 font-medium text-gray-1000";
@@ -57,6 +58,12 @@ function lastRunText(row: ReadView, nowMs: number): string {
   return `${age}, ${row.last.commits} ${plural(row.last.commits, "commit", "commits")} since`;
 }
 
+function autoPercent(auto: AutoView): number {
+  if (auto.target === null) return 0;
+  if (auto.target === 0) return auto.score > 0 ? 100 : 0;
+  return Math.min(100, (auto.score * 100) / auto.target);
+}
+
 function LookBack({ project, rows, nowMs, live }: { project: string; rows: ReadView[]; nowMs: number; live: boolean }) {
   const { pending, refusals, press } = useHandOffers();
   const running = rows.some((r) => r.running !== null);
@@ -67,6 +74,7 @@ function LookBack({ project, rows, nowMs, live }: { project: string; rows: ReadV
       <List>
         {rows.map((r) => {
           const label = READ_LABEL[r.read];
+          const auto = r.mode === "auto" && r.running === null ? r.auto ?? null : null;
           return (
             <Row
               key={r.read}
@@ -82,8 +90,36 @@ function LookBack({ project, rows, nowMs, live }: { project: string; rows: ReadV
               }
             >
               <span className="w-[112px] shrink-0 text-label-14 text-gray-1000">{label}</span>
-              <span className={`w-[88px] shrink-0 ${MONO} text-gray-700`}>{r.mode === "manual" ? "" : r.mode}</span>
-              <span className="min-w-0 flex-1 truncate text-label-12 text-gray-700">{r.running !== null ? "running" : `last run ${lastRunText(r, nowMs)}`}</span>
+              <PageLink
+                to={settingsProjectPath(project)}
+                className={`w-[88px] shrink-0 ${MONO} text-gray-700 underline-offset-[3px] hover:text-gray-1000 hover:underline`}
+              >
+                {r.mode}
+              </PageLink>
+              {r.running !== null ? (
+                <span className="min-w-0 flex-1 truncate text-label-12 text-gray-700">running</span>
+              ) : auto !== null ? (
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <span className="truncate text-label-12 text-gray-700">last run {lastRunText(r, nowMs)}</span>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {auto.target !== null && (
+                      <span className="w-[104px] shrink-0">
+                        <ProgressBar
+                          percent={autoPercent(auto)}
+                          tone={auto.active && auto.score >= auto.target ? "strong" : "neutral"}
+                          height={4}
+                        />
+                      </span>
+                    )}
+                    <span className={`min-w-0 truncate ${MONO} text-gray-900`}>
+                      {auto.target !== null ? `${auto.score} / ${auto.target}` : `score ${auto.score}`}
+                      {auto.waiting !== null && <span className="text-gray-700"> · {auto.waiting}</span>}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-label-12 text-gray-700">last run {lastRunText(r, nowMs)}</span>
+              )}
             </Row>
           );
         })}

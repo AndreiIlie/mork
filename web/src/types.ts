@@ -83,6 +83,13 @@ export type Author =
       role: Role;
     };
 
+export type AutoView = {
+  score: number;
+  target: number | null;
+  active: boolean;
+  waiting: string | null;
+};
+
 export type BoardGroup = {
   name: string;
   count: number;
@@ -1184,6 +1191,7 @@ export type ReadView = {
   read: LookbackRead;
   last: LastView | null;
   running: CardId | null;
+  auto?: AutoView;
 };
 
 export type RecentBurn = {

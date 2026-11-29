@@ -165,7 +165,7 @@ fn shell_words(line: &str) -> Result<Vec<String>, String> {
 }
 
 fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Vec<String> {
-    let (mut named, mut positional) = split(args);
+    let (mut named, mut positional) = split(spec, args);
     // `/fresh foreman` or `/pick foreman` in a room is its card's foreman; in main, main's own
     // (fac-25, fac-96).
     if (spec.name == "fresh" || spec.name == "pick")
@@ -173,7 +173,7 @@ fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Vec<String> {
     {
         *w = format!("{}/{w}", ctx.card.as_deref().unwrap_or(&ctx.place));
     }
-    let given = |named: &[(String, String)], f: &str| named.iter().any(|(n, _)| n == f);
+    let given = |named: &[Named], f: &str| named.iter().any(|(n, _)| n == f);
     let required: Vec<_> = spec.fields.iter().filter(|f| !f.optional).collect();
     if let Some(first) = required.first().filter(|_| !NAMES_ITS_CARD.contains(&spec.name)) {
         let from_here = match first.name {
@@ -190,30 +190,33 @@ fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Vec<String> {
         // A word for a required field, or the place the room filled in, is never taken again as
         // the card: only a command with no required field gives it its first word (`/stop w-30`).
         if required.is_empty() && positional.first().is_some_and(|w| names_a_place(w)) {
-            named.push(("card".into(), positional.remove(0)));
+            named.push(("card".into(), Some(positional.remove(0))));
         } else if let Some(card) = ctx.card.clone().filter(|_| !given(&named, "agent")) {
-            named.push(("card".into(), card));
+            named.push(("card".into(), Some(card)));
         }
     }
     let mut out = positional;
     for (n, v) in named {
-        out.extend([format!("--{n}"), v]);
+        out.push(format!("--{n}"));
+        out.extend(v);
     }
     out
 }
 
-fn split(args: &[String]) -> (Vec<(String, String)>, Vec<String>) {
+type Named = (String, Option<String>);
+
+fn split(spec: &CommandSpec, args: &[String]) -> (Vec<Named>, Vec<String>) {
     let mut named = Vec::new();
     let mut positional = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        match (a.strip_prefix("--"), it.clone().next()) {
-            (Some(n), Some(v)) => {
-                named.push((n.to_owned(), v.clone()));
-                it.next();
-            }
-            _ => positional.push(a.clone()),
-        }
+        let Some(name) = a.strip_prefix("--") else {
+            positional.push(a.clone());
+            continue;
+        };
+        let boolean = spec.fields.iter().any(|field| field.name == name && field.ty == catalog::FieldType::Bool);
+        let value = if boolean { None } else { it.next().cloned() };
+        named.push((name.to_owned(), value));
     }
     (named, positional)
 }
