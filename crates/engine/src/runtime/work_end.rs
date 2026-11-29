@@ -152,7 +152,14 @@ impl Engine {
         by_operator.filter_map(|e| e.3["n"].as_u64()).collect()
     }
 
-    fn check_result(&self, card: &CardId, head: &Sha, io: &Path, (code, words): (i32, &str), started: Option<&str>) -> JobEnd {
+    fn check_result(
+        &self,
+        card: &CardId,
+        head: &Sha,
+        io: &Path,
+        (code, words): (i32, &str),
+        started: Option<&str>,
+    ) -> JobEnd {
         let report = read_json(&io.join("checks.json"));
         let mut run = self.final_checks(card, head, &self.clone_dir(card.as_str()), code, report, started);
         self.keep_checks_failure(&mut run, words);

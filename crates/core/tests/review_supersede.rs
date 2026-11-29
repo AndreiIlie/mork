@@ -182,10 +182,9 @@ fn pr_entry_round_not_superseded_by_own_commit_and_resolve_succeeds() {
 }
 
 fn fetched_pr_head(sim: &mut Sim, card: &str, change: &mork_types::review::HeadChange, same: bool, base: &str) {
-    let action = sim.action_of(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex"));
     let base = sha(base);
     sim.returned(
-        &action.id,
+        &change.fetch,
         Ok(json!({"base_tip": base, "tips": {"master": base}, "review_heads": {card: [change, same]}})),
     );
 }
@@ -199,6 +198,7 @@ fn identical_pr_diff_keeps_the_verdict_and_reports_on_the_latest_head() {
     settle_fetch(&mut sim, "ex", "feat-5603", &h1, "base1");
     drive_entry_to_round(&mut sim, card, &candidate, &["src/a.rs"]);
     let foreman = sim.turn_started("pr-ex-5603/foreman");
+    sim.suite(card, 0);
 
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &h2)] });
     let stale = sim.card(card).review.unwrap().head_change.unwrap();
@@ -208,7 +208,6 @@ fn identical_pr_diff_keeps_the_verdict_and_reports_on_the_latest_head() {
     assert_eq!(sim.card(card).head, Some(h1));
 
     finish_turn(&mut sim, foreman, reply("review-pass", "Clean"));
-    sim.suite(card, 0);
     assert!(sim.card(card).review.unwrap().finished.is_none(), "publication must wait for the head comparison");
     fetched_pr_head(&mut sim, card, &current, true, "base1");
     let review = sim.card(card).review.unwrap();
@@ -486,13 +485,20 @@ fn full_colleague_branch_and_default_colleague_pr_receive_their_projects_review_
 
 #[test]
 fn standard_review_explains_an_exit_one_with_only_omitted_lint_findings() {
-    let saved = json!({"status": 1, "findings": [
-        {"tool": "lint", "summary": "jscpd/copied-block: repeated code"}
-    ]});
-    let output = mork_core::reviews::checks::output(
-        &saved.to_string(),
-        mork_types::config::ColleagueReview::Standard,
+    let mut sim = Sim::new();
+    let (card, head) = ("pr-ex-7", sha("h1"));
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(7, &head)] });
+    settle_fetch(&mut sim, "ex", "feat-7", &head, "base1");
+    sim.candidate(card);
+    train_checks(
+        &mut sim,
+        card,
+        &head,
+        &format!("tree-{head}"),
+        &[json!({"tool": "lint", "file": "src/a.js", "line": 1, "summary": "jscpd/copied-block: repeated code"})],
     );
+    sim.answer_job("review clone", |p| matches!(p, Purpose::Clone { .. }), json!({"at": head}));
+    let output = &sim.engine_to(card, "foreman").into_iter().find(|m| m.headline == "Review round 1").unwrap().text;
     assert!(output.contains("exited 1 on lint findings omitted by the Standard colleague review bar"));
     assert!(output.contains("Dropped copies findings: 1."));
     assert!(!output.contains("repeated code"));

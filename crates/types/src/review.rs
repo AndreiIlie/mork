@@ -73,6 +73,7 @@ pub struct Review {
 /// The source heads and destination commit a fetch compares for a running PR review.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeadChange {
+    pub fetch: ActionId,
     pub head: Sha,
     pub old_head: Sha,
     pub dest: String,

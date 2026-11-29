@@ -53,31 +53,25 @@ fn specification_prompt_distinguishes_open_answered_and_withdrawn_asks() {
     use mork_core::decide::{Event, JobEnd, SessionSeen};
 
     let mut s = Sim::new();
-    start_brief(&mut s, json!({"no_planner": true}));
+    start_brief(&mut s, json!({"no-planner": true}));
     let foreman = "web-1/foreman";
     let mut question = reply("working", "Question");
     question["hand"]["ask"] = json!(true);
     question["hand"]["message"] = json!("Ship the change?");
     s.turn(foreman, question.clone());
 
-    let plan = |s: &Sim| {
-        mork_core::agents::turns::plan(&s.state, &foreman.into(), s.ctx(), false).unwrap().prompt
-    };
+    let plan = |s: &Sim| mork_core::agents::turns::plan(&s.state, &foreman.into(), s.ctx(), false).unwrap().prompt;
     let wake = json!({"say": {"place": "web-1", "text": "Check again"}});
-    s.operator(json!({"say": {"place": "web-1/foreman/dm", "to": "foreman", "text": "Yes"}})).unwrap();
+    s.operator(json!({"say": {"place": "web-1", "text": "Yes"}})).unwrap();
     assert!(plan(&s).contains("Your latest ask is answered: Ship the change?"));
     s.turn(foreman, question);
 
-    let foreman_key = foreman.into();
-    s.state.agents.get_mut(&foreman_key).unwrap().owed = Some(mork_types::state::Owed::Wake);
+    s.state.agents.get_mut(foreman).unwrap().owed = Some(mork_types::state::Owed::Wake);
     let (id, prompt) = s.turn_started_with_argv(foreman, &["x"]);
     assert!(prompt.contains("Your latest ask is open: Ship the change?"));
     let mut withdrawal = reply("working", "Withdrawn");
     withdrawal["hand"]["withdraw_ask"] = json!(true);
-    s.apply(Event::JobEnded {
-        id,
-        end: JobEnd::Finished { reply: Ok(withdrawal), session: SessionSeen::default() },
-    });
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Ok(withdrawal), session: SessionSeen::default() } });
     s.operator(wake).unwrap();
     assert!(plan(&s).contains("Your latest ask is closed: Ship the change?"));
 }
