@@ -3,7 +3,7 @@
 
 mod task_file;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -51,12 +51,10 @@ fn hand_over(home: &Home, link: &Link, args: &[String]) -> i32 {
     let engine_home = link.home.clone().map_or_else(|| home.clone(), Home::new);
     let bin = mork_engine::builds::binary(&engine_home, build);
     if !bin.exists() {
-        eprintln!("Mork runs build {build}, whose binary is missing: {}", bin.display());
-        return 2;
+        return usage(&format!("Mork runs build {build}, whose binary is missing: {}", bin.display()));
     }
     let err = launch::exec(&bin, args, &[]);
-    eprintln!("couldn't run build {build}: {err}");
-    2
+    usage(&format!("couldn't run build {build}: {err}"))
 }
 
 /// `mork ctl …`; `args` are everything after `mork`.
@@ -76,7 +74,7 @@ pub fn run(home: &Home, own: &str, args: &[String]) -> i32 {
         },
         None | Some("--help" | "help") => return commands(),
         Some("search") => {
-            return search(&rest[1..], std::io::stdout().lock()).map_or_else(|e| usage(&e.to_string()), |()| 0);
+            return output_status(search(&rest[1..], io::stdout().lock()), 0);
         }
         Some(name @ ("watch" | "hook")) if !rest.iter().any(|a| a == "--help") => {
             let spec = CATALOG.iter().find(|c| c.name == name);
@@ -88,7 +86,7 @@ pub fn run(home: &Home, own: &str, args: &[String]) -> i32 {
         }
         Some("door") if rest.iter().any(|a| a == "--help") => match door_help(&rest[1..]) {
             Some(v) => v,
-            None => return 0,
+            None => return output_status(write!(io::stdout().lock(), "{}", mork_types::door::help()), 0),
         },
         Some(name) => match CATALOG.iter().find(|c| c.name == name && (!c.faults_only || name == "debug.sleep")) {
             Some(spec) if rest.iter().any(|a| a == "--help") => return help(spec),
@@ -122,11 +120,8 @@ pub fn run(home: &Home, own: &str, args: &[String]) -> i32 {
     send(&mut link, &line)
 }
 
-// A command's words; a `spawn --task-file`'s task is read only once the build is known to be ours.
-fn words(spec: &CommandSpec, args: &[String]) -> Result<(Value, Option<task_file::Pending>), String> {
-    if spec.name == "spawn"
-        && let Some(p) = task_file::prepare(spec, args)?
-    {
+fn words(spec: &'static CommandSpec, args: &[String]) -> Result<(Value, Option<task_file::Pending>), String> {
+    if let Some(p) = task_file::prepare(spec, args)? {
         return Ok((Value::Null, Some(p)));
     }
     mork_types::words::command(spec, args).map(|v| (v, None))
@@ -151,7 +146,7 @@ fn exchange(link: &mut Link, line: &str) -> Option<Value> {
         let Ok(v) = serde_json::from_str::<Value>(&l) else { continue };
         if v.pointer("/waiting/id") == Some(&json!(1)) {
             if let Some(why) = v.pointer("/waiting/why").and_then(Value::as_str) {
-                eprintln!("mork ctl: {why}");
+                let _ = writeln!(io::stderr().lock(), "mork ctl: {why}");
             }
             continue;
         }
@@ -164,29 +159,36 @@ fn exchange(link: &mut Link, line: &str) -> Option<Value> {
 
 fn send(link: &mut Link, line: &str) -> i32 {
     let Some(v) = exchange(link, line) else {
-        eprintln!("{NO_ANSWER}");
+        let _ = writeln!(io::stderr().lock(), "{NO_ANSWER}");
         return 3;
     };
     if let Some(ok) = v.get("ok") {
-        println!("{ok}");
-        return 0;
+        return output_status(writeln!(io::stdout().lock(), "{ok}"), 0);
     }
-    println!("{}", json!({"err": v["err"]}));
-    1
+    output_status(writeln!(io::stdout().lock(), "{}", json!({"err": v["err"]})), 1)
 }
 
 fn usage(text: &str) -> i32 {
-    eprintln!("{text}");
+    let _ = writeln!(io::stderr().lock(), "{text}");
     2
+}
+
+fn output_status(written: io::Result<()>, status: i32) -> i32 {
+    match written {
+        Ok(()) => status,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
+        Err(e) => usage(&e.to_string()),
+    }
 }
 
 // Its signature from the catalog, then its section of the reference (fac-14).
 fn help(spec: &CommandSpec) -> i32 {
-    match manuals::command_help(spec.name) {
-        Some(text) => print!("{text}"),
-        None => println!("{}", signature(spec)),
-    }
-    0
+    let mut out = io::stdout().lock();
+    let written = match manuals::command_help(spec.name) {
+        Some(text) => write!(out, "{text}"),
+        None => writeln!(out, "{}", signature(spec)),
+    };
+    output_status(written, 0)
 }
 
 fn search(args: &[String], mut out: impl Write) -> std::io::Result<()> {
@@ -211,26 +213,24 @@ fn search(args: &[String], mut out: impl Write) -> std::io::Result<()> {
 
 // A build without `faults` lists none of the faults-only commands.
 fn commands() -> i32 {
-    println!(
+    output_status(write_commands(io::stdout().lock()), 0)
+}
+
+fn write_commands(mut out: impl Write) -> io::Result<()> {
+    writeln!(
+        out,
         "Every command: its required fields in order, then its optional ones as --<field>; boolean flags take no value; list fields accept comma-separated items or a JSON array of strings in one quoted argument, preserving commas inside items. `mork ctl --json '<command>'` sends one exactly as written; `mork ctl <command> --help` gives its reference."
-    );
+    )?;
     for spec in CATALOG.iter().filter(|c| mork_engine::faults::TEST_SETTINGS || !c.faults_only) {
-        println!("{}", signature(spec));
+        writeln!(out, "{}", signature(spec))?;
     }
-    println!("{}", manuals::SEARCH_SIGNATURE);
-    0
+    writeln!(out, "{}", manuals::SEARCH_SIGNATURE)
 }
 
 // A target's description is the engine's: `targets.toml` is in no wall.
 fn door_help(args: &[String]) -> Option<Value> {
     let target = args.iter().position(|a| a == "--target").and_then(|i| args.get(i + 1));
-    match target {
-        Some(t) => Some(json!({"door.help": {"target": t}})),
-        None => {
-            print!("{}", mork_types::door::help());
-            None
-        }
-    }
+    target.map(|t| json!({"door.help": {"target": t}}))
 }
 
 // `watch`, and an orchestrator's `hook`: printed as it comes, again after a restart. A hook replaced
@@ -243,8 +243,7 @@ fn watch(home: &Home, own: &str, args: &[String], line: &str, hook: bool) -> i32
             Err(e) => {
                 misses += 1;
                 if misses > 600 {
-                    eprintln!("{e}");
-                    return 2;
+                    return usage(&e);
                 }
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
@@ -257,29 +256,32 @@ fn watch(home: &Home, own: &str, args: &[String], line: &str, hook: bool) -> i32
         if link.stream.write_all(format!("{line}\n").as_bytes()).is_err() {
             continue;
         }
-        let mut out = std::io::stdout();
-        loop {
-            let mut l = String::new();
-            match link.reader.read_line(&mut l) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {
-                    // Mork is still starting; ask again.
-                    if l.contains("\"recovering\"") && l.contains("\"err\"") {
-                        std::thread::sleep(Duration::from_millis(200));
-                        break;
-                    }
-                    let _ = out.write_all(l.as_bytes());
-                    let _ = out.flush();
-                    let v: Value = serde_json::from_str(&l).unwrap_or_default();
-                    // A refused watch gets nothing more on its connection: waiting would hang.
-                    let replaced = hook && v.pointer("/event/orchestrator") == Some(&json!("replaced"));
-                    if v.get("err").is_some() || replaced {
-                        return i32::from(v.get("err").is_some());
-                    }
-                }
-            }
+        if let Some(status) = stream_answers(&mut link.reader, io::stdout().lock(), hook) {
+            return status;
         }
     }
+}
+
+fn stream_answers(mut reader: impl BufRead, mut out: impl Write, hook: bool) -> Option<i32> {
+    let mut line = String::new();
+    while reader.read_line(&mut line).is_ok_and(|n| n != 0) {
+        let frame: Value = serde_json::from_str(&line).unwrap_or_default();
+        // A recovering engine has no subscription to resume on this connection.
+        if frame.pointer("/err/code").and_then(Value::as_str) == Some("recovering") {
+            std::thread::sleep(Duration::from_millis(200));
+            break;
+        }
+        if let Err(e) = out.write_all(line.as_bytes()).and_then(|()| out.flush()) {
+            return Some(output_status(Err(e), 0));
+        }
+        // A refused watch gets nothing more on its connection: waiting would hang.
+        let replaced = hook && frame.pointer("/event/orchestrator").and_then(Value::as_str) == Some("replaced");
+        if frame.get("err").is_some() || replaced {
+            return Some(i32::from(frame.get("err").is_some()));
+        }
+        line.clear();
+    }
+    None
 }
 
 fn wakes(home: &Home, own: &str, args: &[String], line: &str) -> i32 {
@@ -292,9 +294,10 @@ fn wakes(home: &Home, own: &str, args: &[String], line: &str) -> i32 {
                 Some(v) if v.get("ok").is_some() => return print_wakes(&v["ok"]),
                 Some(v) if v.pointer("/err/code").is_some_and(|code| code != "recovering") => {
                     if v["err"]["code"] == "replaced" {
-                        eprintln!("{}", v["err"]["message"].as_str().unwrap_or("the `wakes` request was replaced"));
+                        let message = v["err"]["message"].as_str().unwrap_or("the `wakes` request was replaced");
+                        let _ = writeln!(io::stderr().lock(), "{message}");
                     } else {
-                        println!("{}", json!({"err": v["err"]}));
+                        return output_status(writeln!(io::stdout().lock(), "{}", json!({"err": v["err"]})), 1);
                     }
                     return 1;
                 }
@@ -312,10 +315,7 @@ fn print_wakes(ok: &Value) -> i32 {
     };
     let mut out = std::io::stdout().lock();
     let written = entries.into_iter().try_for_each(|entry| writeln!(out, "{entry}")).and_then(|()| out.flush());
-    match written {
-        Ok(()) => 0,
-        Err(e) => usage(&format!("couldn't print the wake entries: {e}")),
-    }
+    output_status(written, 0)
 }
 
 /// One command to a running mork, as the other subcommands send it: `Ok(None)` when no
@@ -362,7 +362,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Link, exchange, search};
+    use super::{Link, exchange, search, stream_answers, words};
 
     fn search_text(args: &[&str]) -> String {
         let mut output = Vec::new();
@@ -388,6 +388,42 @@ mod tests {
     fn spawn_help_shows_the_two_task_forms_on_its_first_line() {
         let help = mork_core::maintenance::manuals::command_help("spawn").unwrap();
         assert!(help.lines().next().unwrap().contains("(<task: a string> | --task-file <path, or - for stdin>)"));
+    }
+
+    #[test]
+    fn say_uses_file_text_and_shows_the_agent_kind_requirement() {
+        let help = mork_core::maintenance::manuals::command_help("say").unwrap();
+        let syntax = help.lines().next().unwrap();
+        assert!(syntax.contains("--text-file"));
+        assert!(syntax.contains("required for agents"));
+        let spec = super::CATALOG.iter().find(|c| c.name == "say").unwrap();
+        let args = |tail: &[&str]| {
+            ["fac-1", "--to", "foreman", "--kind", "request", "--text-file", "-"]
+                .into_iter()
+                .chain(tail.iter().copied())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let file = words(spec, &args(&[])).unwrap().1.unwrap();
+        let request: Value =
+            serde_json::from_str(&file.line("Look at \"this\".\nNext line.\r\n", None).unwrap()).unwrap();
+        assert_eq!(
+            request["cmd"]["say"],
+            json!({"place": "fac-1", "to": "foreman", "kind": "request", "text": "Look at \"this\".\nNext line."})
+        );
+        assert!(words(spec, &args(&["inline"])).is_err());
+        assert!(words(spec, &args(&["--text", "inline"])).is_err());
+    }
+
+    #[test]
+    fn watch_outputs_id_zero_refusals_and_stops_on_a_closed_pipe() {
+        let frame = b"{\"id\":0,\"err\":{\"code\":\"too_large\"}}\n";
+        let mut output = Vec::new();
+        assert_eq!(stream_answers(&frame[..], &mut output, false), Some(1));
+        assert_eq!(output, frame);
+        let (output, reader) = UnixStream::pair().unwrap();
+        drop(reader);
+        assert_eq!(stream_answers(&b"{\"event\":{}}\n"[..], output, false), Some(0));
     }
 
     #[test]

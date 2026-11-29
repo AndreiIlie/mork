@@ -14,6 +14,9 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
   `start`'s words after its card are the cards its run carries (`start ex-550 ex-551 ex-552`), one card each and never split at commas, unless the first of them is a mode word: then mode, model and effort as before; with carried cards, name those three with their flags.
   `--<field> <value>` fills any field, anywhere, with the one word after it (quote a value with spaces); boolean flags (`--delegated`, `--no-planner`) take no word after them.
   `spawn`'s `--task-file <path>` option, `-` for stdin, reads its task from a file and sends the text as written, for a task with quotes or parentheses.
+  `say`'s `--text-file <path>` reads its message the same way.
+  Both trim trailing newlines.
+  `history <place>` reads the latest 100 messages by default.
   Give optional fields that way to be sure.
   Only list fields split items at commas; they also take one quoted JSON array of strings.
   `deliverables`' names and `plan`'s tasks never split at commas.

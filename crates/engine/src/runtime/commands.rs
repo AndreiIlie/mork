@@ -20,6 +20,10 @@ fn err(code: ErrorCode, m: impl Into<String>) -> Result<Value, ErrorBody> {
     Err(ErrorBody::new(code, m))
 }
 
+fn history_bounds(before: Option<u64>, count: Option<u64>) -> (u64, u64) {
+    (before.unwrap_or(u64::MAX), count.unwrap_or(100))
+}
+
 // Work jobs need purpose attribution; agent turns carry their card only in their owner key (fac-280).
 fn job_card(j: &mork_types::state::Job) -> Option<&str> {
     j.purpose.as_ref().and_then(|p| p.card()).map(|c| c.as_str()).or_else(|| j.owner.as_str().split('/').next())
@@ -137,9 +141,10 @@ impl Engine {
                 Sender::Orchestrator(project) => return self.wait_wakes(conn, id, project),
                 _ => err(ErrorCode::Refused, "`wakes` is a project's orchestrator's"),
             },
-            Command::History { place, before, count, turns } => {
-                self.reach(&from, [place.as_str()]).map(|()| self.history(&place, before, count, turns))
-            }
+            Command::History { place, before, count, turns } => self.reach(&from, [place.as_str()]).map(|()| {
+                let (before, count) = history_bounds(before, count);
+                self.history(&place, before, count, turns)
+            }),
             Command::HistorySearch { words } => return self.history_search(conn, id, &from, words),
             cmd @ Command::HistoryJournal { .. } => return self.history_journal(conn, id, &from, cmd),
             Command::Status { jobs, all, card } => Ok(self.status(jobs, all, card.as_deref(), conn.origin)),
@@ -440,6 +445,24 @@ mod tests {
     use mork_types::review::Review;
 
     use super::*;
+
+    #[test]
+    fn history_parses_omitted_fields_and_defaults_each_bound() -> Result<(), mork_types::catalog::Invalid> {
+        for (fields, expected) in [
+            (json!({"place": "main"}), (u64::MAX, 100)),
+            (json!({"place": "main", "count": 25}), (u64::MAX, 25)),
+            (json!({"place": "main", "before": 0}), (0, 100)),
+            (json!({"place": "main", "before": 42, "count": 0}), (42, 0)),
+        ] {
+            let cmd = Command::parse(&json!({"history": fields}), false)?;
+            let bounds = match cmd {
+                Command::History { before, count, .. } => Some(history_bounds(before, count)),
+                _ => None,
+            };
+            assert_eq!(bounds, Some(expected));
+        }
+        Ok(())
+    }
 
     #[test]
     fn review_reply_words_skips_hide_checks_without_pr_and_enforces_on_pr_cards() {

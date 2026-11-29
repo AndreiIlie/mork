@@ -172,3 +172,21 @@ pub fn command(spec: &CommandSpec, args: &[String]) -> Result<Value, String> {
     }
     Ok(json!({ spec.name: body }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_keeps_positional_paging_with_optional_defaults() -> Result<(), String> {
+        let spec = crate::catalog::find("history", false).ok_or("missing history")?;
+        let parse = |args: &[&str]| command(spec, &args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>());
+        assert_eq!(parse(&["main"])?, json!({"history": {"place": "main"}}));
+        assert_eq!(
+            parse(&["main", "0", "25", "--turns"])?,
+            json!({"history": {"place": "main", "before": 0, "count": 25, "turns": true}})
+        );
+        assert_eq!(parse(&["main", "--count", "25"])?, json!({"history": {"place": "main", "count": 25}}));
+        Ok(())
+    }
+}

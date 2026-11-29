@@ -82,7 +82,7 @@ pub const CATALOG: &[CommandSpec] = &[
     read("watch", Engine, &[req("places", StrList), opt("tail", U64), opt("full", Bool)]),
     read("hook", Engine, &[]),
     read("wakes", Engine, &[]),
-    read("history", Engine, &[req("place", Str), req("before", U64), req("count", U64), opt("turns", Bool)]),
+    read("history", Engine, &[req("place", Str), opt("before", U64), opt("count", U64), opt("turns", Bool)]),
     read("history.search", Engine, &[req("words", Str)]),
     read(
         "history.journal",
@@ -303,14 +303,27 @@ pub fn slash_fields(spec: &CommandSpec) -> String {
         .join(" ")
 }
 
+/// The text field that `mork ctl` can fill from a file, and its flag.
+pub fn file_input(spec: &CommandSpec) -> Option<(&'static str, &'static str)> {
+    match spec.name {
+        "spawn" => Some(("task", "--task-file")),
+        "say" => Some(("text", "--text-file")),
+        _ => None,
+    }
+}
+
 /// A command's signature as `mork ctl` takes it: its name, its required fields in order, then
 /// its optional ones. Help, the API index and the reference all show this one line (fac-14).
 pub fn signature(spec: &CommandSpec) -> String {
     let mut line = format!("mork ctl {}", spec.name);
     for f in spec.fields {
         let t = type_name(f.ty);
-        line.push_str(&if spec.name == "spawn" && f.name == "task" {
-            format!(" (<task: {t}> | --task-file <path, or - for stdin>)")
+        line.push_str(&if let Some((field, flag)) = file_input(spec)
+            && field == f.name
+        {
+            format!(" (<{field}: {t}> | {flag} <path, or - for stdin>)")
+        } else if spec.name == "say" && f.name == "kind" {
+            " [--kind <request|response|update> (required for agents)]".to_owned()
         } else if f.optional && f.ty == FieldType::Bool {
             format!(" [--{}]", f.name)
         } else if f.optional {
