@@ -16,7 +16,7 @@ Use the least work that answers the task.
   A planner can spawn researchers at brief or during a specification dispute.
   The planner is no child: a foreman does not spawn it, and every seat's `pick` of it is refused (only the router, the operator or an orchestrator picks it).
   On an auto-started pass, omit model, effort and CLI for a researcher.
-  The engine chooses from `picks.pass` at each spawn and refuses when no quota pool is open.
+  The engine chooses from `picks.pass` at each spawn and refuses when no pair is open and meets the benchmark and tool reliability floors.
   On other cards, omit model, effort and CLI flags when Allowed models shows auto routing.
   The router chooses the pair and `spawn` ignores those flags.
   Use `--axes rust=0.7,sql=0.8` when the task needs its own axes, with the same syntax as `start --axes`.

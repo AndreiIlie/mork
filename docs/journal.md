@@ -14,10 +14,12 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 
 A `route` records the seat, run, role, mode, project or reviewer lens, partner model, candidate scores and recommended pair at selection time.
 For a child seat, it also records the effective `axes` used for its hardness and a reviewer's `topic` before classification into a lens.
-The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its clean chance, suite rate, optimistic bound in `upper`, neutral estimate in `neutral` and priced own cost.
+The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its estimate in `mean`, the same moved by its uncertainty `sd` for the card's hardness in `adjusted`, its suite rate, optimistic bound in `upper`, neutral estimate in `neutral` and priced own cost in `own`.
+Its signed score parts are `quality`, `exploration`, `rework` and `spend`, which sum to `score`; `why` prints their winner-minus-runner-up differences in the shortest form that reads back exactly.
+A supporting seat's candidate carries its tool `reliability`.
 Its quota fields record reserved weekly percentage points in `reserved`, the reservation factor in `reserved_part` and the five-hour factor in `short`.
 A null pick means no eligible candidate.
-Each candidate records its quality mean and draw, synergy, estimated and relative cost, quota pool, spare, price, eligibility and final score.
+Each candidate records its estimated and relative cost, quota pool, spare, price, eligibility and final score.
 A candidate's quota fields carry the `stance` in force on its pool, when one is: `spare`, `open` and `price` already reflect it.
 A `stance` row records each set or clear: the pool's key in `pool`, the new `stance` (null once cleared), `until_ms` when it ends at the weekly reset, and the sender in `from`.
 

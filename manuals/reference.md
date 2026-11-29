@@ -427,7 +427,7 @@ Example: `mork ctl status`; with job records, `mork ctl status --jobs`; one card
 
 ### routing
 
-Any seat can run `mork ctl routing` to see the router’s quality and cost estimates by role and project or review topic, quota prices, learned partner effects and the last 20 recommendations.
+Any seat can run `mork ctl routing` to see the router’s quality and cost estimates by role and project or review topic, quota prices and the last 20 recommendations.
 Shadow agreement compares the recommendation with the first pair that reached the model.
 
 Set `routing = "fixed"`, `"shadow"` or `"auto"` on a seat or its applicable work, report, inside or outside row.
@@ -437,7 +437,7 @@ Auto selects a model and effort when the seat is made.
 Auto researcher and reviewer spawns ignore selection flags.
 The operator can override a routed seat with `pick` or the window's model picker.
 Other explicit selections take precedence.
-If every candidate pool is closed, the configured seat runs.
+If no candidate is eligible, the configured seat runs.
 A reported Claude weekly or Fable reset reopens that window for routing with zero spare until a fresh reading arrives.
 A stance on a pool (`stance`) replaces its weekly spare for every choice: Burn counts it as 100 and opens a pool with no usable weekly reading, Save as 0, and Skip closes the pool.
 A route row's candidate quote carries the stance in force.
@@ -454,14 +454,25 @@ The router starts from the benchmark index and dollars per task.
 It learns from up to 90 days of journal evidence with a 30-day half-life.
 For planners and builders, the router estimates clean completion from the card's hardness, model family, effort and project.
 Builder estimates account for reviewer strictness and the first candidate suite result.
-An uncertain arm can compete on easier work.
-Harder cards require stronger evidence.
-The score weighs clean completion by the cost of another review round at its payers' quota prices and compares the arm's own priced cost with the usual cost for its role.
-Reviewers use subtask hardness and the first round's changed lines and files.
-Harder research tasks give model quality more weight.
+A run started before hardness was logged counts 0.35 of its weight in these estimates and teaches the hardness slope nothing.
+A planner's result is its card's: clean when the first judged review passed or the run verified with one judged round.
+On one CLI and model, estimated quality never falls as effort rises: efforts fitted out of order share their precision-weighted estimate.
+No choice is drawn at random: the same evidence and quota give the same pick.
+The router moves each pair's estimate by its uncertainty times one minus twice the hardness: up on easy work, where an untried pair can win, not at all at average hardness, and down on hard work, which requires stronger evidence.
+Reviewers are scored on their catch rate times precision, moved the same way and weighed by subtask hardness and the first round's changed lines and files.
+Design and performance reviewers get half a deviation more, so they still explore at average hardness.
+The score has four signed parts: quality, exploration, rework and direct spend.
+Direct spend is the pair's estimated dollars times its pool's cost scale and quota price.
+Rework is a review round's scaled spend at each payer's own quota price, weighing the logarithm of the clean chance.
+Both are divided by the usual cost for the role.
+Researchers, review foremen, baseline seats and report foremen take the cheapest quota-priced pair that qualifies.
+A pair qualifies with a benchmark index of at least 40 and at least 90% of its measured tool calls completed; an untried pair qualifies on reliability.
+A researcher's benchmark floor rises in a straight line from 40 at average hardness to 50 at the hardest.
+An operator's change of a supporting seat's model says nothing about its tool reliability.
 Children can supply subtask axes with `spawn --axes`.
 An outside review has average hardness by default.
-Each recommendation explains the winning pair and its closest eligible alternative.
+Each recommendation names the winning pair and its closest eligible alternative, with the exact signed difference of each score part between them.
+It says in words when the partner's family was set aside or only one pair was eligible.
 Auto posts this line in the card room when the seat first launches on that choice.
 The report includes fitted effects, suite pass rates, observed review costs by payer and the quota reserved for active seats.
 Auto passes use this router over `picks.pass`.
@@ -828,7 +839,7 @@ Spawns a researcher, reviewer or baseline seat for a card's foreman: a child, na
 Auto researcher and reviewer spawns ignore `model`, `effort` and `cli`.
 The operator can override the choice with `pick` or the window's model picker.
 On an auto-started pass, omit `model`, `effort` and `cli`.
-The engine chooses a pair from `picks.pass` at spawn and refuses the spawn if no quota pool is open.
+The engine chooses a pair from `picks.pass` at spawn and refuses the spawn if no pair is eligible: none is open and meets the benchmark and tool reliability floors.
 It refuses selection flags when the pass researcher's configured mode is fixed or shadow.
 An open pool with measured zero spare can serve a researcher.
 On other cards, researchers in fixed and shadow mode require `model` and `effort`.
