@@ -471,6 +471,11 @@ mod tests {
             })
             .unwrap();
         assert_eq!(seq, 7);
+        store.conn.pragma_update(None, "user_version", 59).unwrap();
+        drop(store);
+        let store = Store::open(&db, "test").unwrap();
+        assert_eq!(super::peek_version(&db).unwrap(), Some(schema::NEWEST));
+        assert!(store.version > 59);
         let future = schema::NEWEST + 1;
         store.conn.pragma_update(None, "user_version", future).unwrap();
         assert!(matches!(Store::open_read_only(&db), Err(StoreError::Version { found, .. }) if found == future));
