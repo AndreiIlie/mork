@@ -75,7 +75,7 @@ fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: V
             return suite(p, c, k, ctx);
         }
         k.queue = false;
-        p.journal("merge.reverify", Some(c.id.as_str()), serde_json::json!({}));
+        p.journal("merge.reverify", Some(c.id.as_str()), serde_json::json!({"base_moved": true}));
         let gates = verification_gates(&c, ctx);
         let text = format!(
             "Merging the base in changed files its review rounds approved. Its {gates} must pass again outside the merge queue. It then enters the queue at its back, or its approved PR merges while your approval stands."

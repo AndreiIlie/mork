@@ -1026,6 +1026,7 @@ export type OverviewStage = {
 export type OverviewStageAt =
   | "passed"
   | "failed"
+  | "base-moved"
   | "current";
 
 export type OverviewStageKind =

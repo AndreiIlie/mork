@@ -25,7 +25,9 @@ pub enum Mark {
     /// Verification passed and the card moved into Land (merge queue or PR publication) (fac-680).
     Verified,
     /// Verification restarted outside the merge queue while still in Merging (fac-680).
-    Reverify,
+    Reverify {
+        base_moved: bool,
+    },
     /// The run ended (done or closed).
     End,
 }
@@ -68,7 +70,7 @@ pub fn totals(points: &[Point], now: i64) -> Totals {
                 stage = Some(*s);
             }
             Mark::Verified => landing = true,
-            Mark::Reverify => landing = false,
+            Mark::Reverify { .. } => landing = false,
             Mark::Waiting => waiting = true,
             Mark::Answered => waiting = false,
             Mark::Paused => paused = true,
@@ -101,7 +103,7 @@ fn still_planning(planning: bool, mark: &Mark) -> bool {
         | Mark::Mocking
         | Mark::Mocked
         | Mark::Verified
-        | Mark::Reverify
+        | Mark::Reverify { .. }
         | Mark::End => planning,
     }
 }
@@ -118,7 +120,7 @@ fn still_mocking(mocking: bool, mark: &Mark) -> bool {
         | Mark::Planning
         | Mark::Planned
         | Mark::Verified
-        | Mark::Reverify
+        | Mark::Reverify { .. }
         | Mark::End => mocking,
     }
 }
@@ -193,7 +195,9 @@ pub fn points(rows: &[(i64, &str, &serde_json::Value)]) -> (Vec<Point>, u64) {
             "mock.opened" | "mock.reopened" => Some(Mark::Mocking),
             "mock.ended" | "mock.deferred" => Some(Mark::Mocked),
             "merge.tested" => Some(Mark::Verified),
-            "merge.reverify" => Some(Mark::Reverify),
+            "merge.reverify" => Some(Mark::Reverify {
+                base_moved: data.get("base_moved").and_then(serde_json::Value::as_bool) == Some(true),
+            }),
             "card.landed" | "card.closed" => Some(Mark::End),
             "cost" => {
                 cost += data.get("delta").and_then(serde_json::Value::as_u64).unwrap_or(0);

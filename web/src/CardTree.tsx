@@ -10,7 +10,7 @@ export interface StageNode {
   key: string;
   kind: string;
   label: string;
-  at: "passed" | "failed" | "current" | "to-come";
+  at: OverviewStage["at"] | "to-come";
   note: string;
   stage?: OverviewStage;
 }
@@ -55,6 +55,7 @@ function StageMarkCell({ at, status }: { at: StageNode["at"]; status: Color }) {
 const STAGE_TONE: Record<StageNode["at"], string> = {
   passed: "text-gray-950",
   failed: "text-gray-950",
+  "base-moved": "text-gray-950",
   current: "font-medium text-gray-1000",
   "to-come": "text-gray-600",
 };

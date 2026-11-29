@@ -20,6 +20,7 @@ pub enum OverviewStageKind {
 pub enum OverviewStageAt {
     Passed,
     Failed,
+    BaseMoved,
     Current,
 }
 

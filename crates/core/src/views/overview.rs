@@ -18,6 +18,7 @@ enum RawKind {
     Build,
     Verify(Option<u32>),
     Land,
+    LandBaseMoved,
     Report,
     Review(Option<u32>),
 }
@@ -116,7 +117,7 @@ fn review_entries(points: &[Point]) -> Vec<i64> {
                     out.push(pt.at);
                 }
             }
-            Mark::Reverify => out.push(pt.at),
+            Mark::Reverify { .. } => out.push(pt.at),
             Mark::Waiting
             | Mark::Answered
             | Mark::Paused
@@ -159,7 +160,12 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, pt: &Point) {
                 push_phase(out, RawKind::Build, pt.at);
             }
         }
-        Mark::Stage(Stage::Merging | Stage::Review | Stage::Second) | Mark::Reverify => {
+        Mark::Stage(Stage::Merging | Stage::Review | Stage::Second) | Mark::Reverify { .. } => {
+            if let Mark::Reverify { base_moved: true } = pt.mark
+                && let Some(land) = out.last_mut().filter(|s| s.kind == RawKind::Land)
+            {
+                land.kind = RawKind::LandBaseMoved;
+            }
             if let Some(last) = out.last_mut().filter(|s| matches!(s.kind, RawKind::Verify(_))) {
                 last.entries.push(pt.at);
             } else {
@@ -303,7 +309,7 @@ fn stage_kind(kind: RawKind) -> OverviewStageKind {
         RawKind::Spec => OverviewStageKind::Spec,
         RawKind::Build => OverviewStageKind::Build,
         RawKind::Verify(_) => OverviewStageKind::Verify,
-        RawKind::Land => OverviewStageKind::Land,
+        RawKind::Land | RawKind::LandBaseMoved => OverviewStageKind::Land,
         RawKind::Report => OverviewStageKind::Report,
         RawKind::Review(_) => OverviewStageKind::Review,
     }
@@ -321,7 +327,7 @@ fn stage_label(kind: RawKind) -> String {
         RawKind::Build => "Build".to_owned(),
         RawKind::Verify(None) => "Verify".to_owned(),
         RawKind::Verify(Some(n)) => format!("Verify · Round {n}"),
-        RawKind::Land => "Land".to_owned(),
+        RawKind::Land | RawKind::LandBaseMoved => "Land".to_owned(),
         RawKind::Report => "Report".to_owned(),
         RawKind::Review(None) => "Review".to_owned(),
         RawKind::Review(Some(n)) => format!("Review · Round {n}"),
@@ -331,6 +337,9 @@ fn stage_label(kind: RawKind) -> String {
 fn stage_at(kind: RawKind, last_stage: Option<Stage>, review: Option<&Review>) -> OverviewStageAt {
     if last_stage.is_some_and(Stage::is_live) {
         return OverviewStageAt::Current;
+    }
+    if kind == RawKind::LandBaseMoved {
+        return OverviewStageAt::BaseMoved;
     }
     if kind == RawKind::Land && last_stage != Some(Stage::Done) {
         return OverviewStageAt::Failed;
@@ -365,6 +374,7 @@ fn stage_summary(
         RawKind::Verify(Some(n)) | RawKind::Review(Some(n)) => round_summary(review, n),
         RawKind::Land if current => land_sub(state, card, config).unwrap_or_default(),
         RawKind::Land => ended_word(card, is_last, "landed"),
+        RawKind::LandBaseMoved => "base moved".to_owned(),
         RawKind::Report if current => String::new(),
         RawKind::Report | RawKind::Review(None) | RawKind::Verify(None) => ended_word(card, is_last, "done"),
     }

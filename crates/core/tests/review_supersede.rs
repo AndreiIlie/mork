@@ -525,13 +525,13 @@ fn check_colleague_rounds(full_project: &str) {
             json!({"at": head}),
         );
         let request = sim.engine_to(card, "foreman").into_iter().find(|m| m.headline == "Review round 1").unwrap().text;
+        assert!(request.contains("select topics from the current round's changed files"));
         assert!(request.contains("no-undef: unknown variable"));
         for summary in summaries {
             assert_eq!(request.contains(summary), project == full_project, "{card}: {summary}");
         }
         if project == full_project {
             assert!(request.contains("The checks found 4:"));
-            assert!(request.contains("Use our own PR topics for the tier, including Design and simplicity"));
             assert!(request.contains("Enforce the repository's AGENTS.md, architecture and test style"));
             assert!(request.contains("Product and business decisions belong to the author and stakeholders"));
         } else {
@@ -575,4 +575,69 @@ fn standard_review_explains_an_exit_one_with_only_omitted_lint_findings() {
     assert!(output.contains("exited 1 on lint findings omitted by the Standard colleague review bar"));
     assert!(output.contains("Dropped copies findings: 1."));
     assert!(!output.contains("repeated code"));
+}
+
+#[test]
+fn overlapping_base_move_reverifies_with_the_same_reviewer() {
+    let mut sim = Sim::new();
+    let card = "web-1";
+    sim.through_brief(card, "web");
+    sim.built(card, "h1", "base1");
+    sim.checks(card, 0, &[]);
+    sim.candidate(card);
+    sim.round_asked(card);
+    let review = sim.review_card(card);
+    let foreman = format!("{review}/foreman");
+    let reviewer = format!("{review}/reviewer-1");
+    let spawn = json!({"spawn":{"card":review,"role":"reviewer","topic":"Correctness","task":"Review the change"}});
+    sim.turn_sending(&foreman, &[spawn], reply("working", ""));
+    let reviewer_job = sim.turn_started(&reviewer);
+    finish_turn(&mut sim, reviewer_job, reply("review-pass", "Clean"));
+    sim.round_ends(card, &[], &[]);
+    sim.suite(card, 0);
+    assert!(sim.state.agents[reviewer.as_str()].retiring.is_none());
+    assert!(!sim.owed(&reviewer));
+
+    let move_base = |sim: &Sim| {
+        sim.action_of(|what| matches!(what, ActionWhat::MoveBase { card: id, .. } if id.as_str() == card)).id
+    };
+    sim.returned(&move_base(&sim), Ok(json!({"base_moved":true,"base_tip":sha("base2")})));
+    let merged = sha("merged");
+    let made = Made {
+        diff_size: None,
+        conflicts: Vec::new(),
+        into_pushed: false,
+        tree: Some("merged-tree".into()),
+        commit: Some(merged.clone()),
+        contents: contents("merged", &["src/a.rs"]),
+        review_changes: None,
+    };
+    sim.answer_job(
+        "candidate on moved base",
+        |p| matches!(p, Purpose::Candidate { on, .. } if *on == sha("base2")),
+        json!(made),
+    );
+    train_checks(&mut sim, card, &merged, "merged-tree", &[]);
+    assert!(sim.journal.iter().any(|(_, k, id, data)| {
+        k == "merge.reverify" && id.as_deref() == Some(card) && data["base_moved"] == true
+    }));
+    sim.round_asked(card);
+    let (job, prompt) = sim.turn_started_with_argv(&foreman, &["x"]);
+    assert!(prompt.contains("reviewer-1 (Correctness): last reviewed round 1"));
+    assert!(!sim.owed(&reviewer));
+    let task =
+        json!({"say":{"place":review,"to":"reviewer-1","kind":"request","text":"Review src/a.rs after the base move"}});
+    sim.cmd(Sender::Agent(foreman.as_str().into()), task).unwrap();
+    finish_turn(&mut sim, job, reply("working", ""));
+    let (job, prompt) = sim.turn_started_with_argv(&reviewer, &["x"]);
+    assert!(prompt.contains("## Your earlier rounds"));
+    finish_turn(&mut sim, job, reply("review-pass", "Clean"));
+    sim.round_ends(card, &[], &[]);
+    sim.suite(card, 0);
+    assert!(sim.state.agents[reviewer.as_str()].retiring.is_none());
+
+    sim.returned(&move_base(&sim), Ok(json!({})));
+    assert_eq!(sim.stage(card), Stage::Done);
+    assert_eq!(sim.stage(&review), Stage::Done);
+    assert!(sim.state.agents.get(reviewer.as_str()).is_none_or(|a| a.retiring.is_some()));
 }

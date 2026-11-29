@@ -328,7 +328,7 @@ fn overview_labels(o: &mork_types::view::OverviewView) -> Vec<&str> {
 #[test]
 fn overview_marks_interrupted_land_visits_and_the_eventual_landing() {
     use mork_core::views::timeline::{Mark, Point};
-    use mork_types::view::OverviewStageAt::{Current, Failed, Passed};
+    use mork_types::view::OverviewStageAt::{BaseMoved, Current, Failed, Passed};
 
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
@@ -342,16 +342,21 @@ fn overview_marks_interrupted_land_visits_and_the_eventual_landing() {
         place(&s.state, CARD, None, &outside, s.ctx()).overview.unwrap().stages
     };
 
-    for (exit, stage, label) in
-        [(Mark::Stage(Stage::Build), Stage::Build, "Build"), (Mark::Reverify, Stage::Merging, "Verify")]
-    {
+    for (exit, stage, label, status, summary) in [
+        (Mark::Stage(Stage::Build), Stage::Build, "Build", Failed, ""),
+        (Mark::Reverify { base_moved: false }, Stage::Merging, "Verify", Failed, ""),
+        (Mark::Reverify { base_moved: true }, Stage::Merging, "Verify", BaseMoved, "base moved"),
+    ] {
         advance(Mark::Stage(Stage::Merging), Stage::Merging);
         advance(Mark::Verified, Stage::Merging);
         let rows = advance(exit, stage);
         let current = rows.last().unwrap();
         let interrupted = &rows[rows.len() - 2];
         assert_eq!((current.label.as_str(), current.at), (label, Current));
-        assert_eq!((interrupted.label.as_str(), interrupted.at), ("Land", Failed));
+        assert_eq!(
+            (interrupted.label.as_str(), interrupted.at, interrupted.summary.as_str()),
+            ("Land", status, summary)
+        );
         assert_eq!(interrupted.end_ms, Some(current.start_ms));
     }
 
@@ -359,7 +364,7 @@ fn overview_marks_interrupted_land_visits_and_the_eventual_landing() {
     assert_eq!(queued.last().unwrap().at, Current);
     let done = advance(Mark::End, Stage::Done);
     let visits: Vec<_> = done.iter().filter(|row| row.label == "Land").map(|row| row.at).collect();
-    assert_eq!(visits, [Failed, Failed, Passed]);
+    assert_eq!(visits, [Failed, Failed, BaseMoved, Passed]);
 }
 
 #[test]

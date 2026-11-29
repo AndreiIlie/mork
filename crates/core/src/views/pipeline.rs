@@ -414,9 +414,9 @@ fn step_sequence(mode: Mode, points: &[Point]) -> Vec<Step> {
                 stage_step(mode, *s)
             }
             Mark::Verified if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Land),
-            Mark::Reverify if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Verify),
+            Mark::Reverify { .. } if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Verify),
             Mark::Verified
-            | Mark::Reverify
+            | Mark::Reverify { .. }
             | Mark::Waiting
             | Mark::Answered
             | Mark::Paused
