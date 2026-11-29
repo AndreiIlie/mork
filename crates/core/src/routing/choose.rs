@@ -77,6 +77,7 @@ pub struct Recommendation {
     pub why: String,
     pub rework: f64,
     pub usual: f64,
+    pub any_supported: bool,
 }
 
 impl Recommendation {
@@ -140,6 +141,7 @@ impl<'a> Inputs<'a> {
         let rework = self.round_price(stats);
         let mut candidates = offers.into_iter().map(|o| candidate(o, req, &pop, usual, rework)).collect::<Vec<_>>();
         let floor = index_floor(req);
+        let any_supported = candidates.iter().any(|c| supports(c, floor));
         let eligible =
             |c: &Candidate| c.offer.quote.open && (!need_spare || c.offer.quote.spare > 0) && supports(c, floor);
         let best = candidates.iter().filter(|c| eligible(c)).filter_map(|c| c.neutral).reduce(f64::max);
@@ -153,7 +155,7 @@ impl<'a> Inputs<'a> {
         ranked.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
         let winner = ranked.first().map(|(i, _)| *i);
         let why = explanation(req, &ranked, narrowed);
-        Recommendation { candidates, winner, why, rework, usual }
+        Recommendation { candidates, winner, why, rework, usual, any_supported }
     }
 }
 
