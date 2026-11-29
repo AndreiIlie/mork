@@ -474,7 +474,8 @@ An untried pair qualifies on reliability, whatever the other pairs measured.
 A researcher's benchmark floor rises in a straight line from 40 at average hardness to 50 at the hardest.
 An operator's change of a supporting seat's model says nothing about its tool reliability.
 Children can supply subtask axes with `spawn --axes`.
-An outside review has average hardness by default.
+An outside review starts at average hardness without subtask axes.
+Auto routing raises its reviewers' hardness to at least 0.55 when the current round has at least 300 changed lines.
 Each recommendation names the winning pair and its closest eligible alternative, with the exact signed difference of each score part between them.
 It says in words when the partner's family was set aside or only one pair was eligible.
 Auto posts this line in the card room when the seat first launches on that choice.
