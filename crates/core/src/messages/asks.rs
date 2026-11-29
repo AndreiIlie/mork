@@ -1,8 +1,9 @@
 //! Asks (3.5.5, 3.9, 4.4.5, 2.6): raised with their colour and words, joined when one decision
 //! raises two, claimed for one desktop notice, closed by what answers them.
 
-use mork_types::AgentKey;
 use mork_types::ask::{Ask, AskKind, Color};
+use mork_types::state::Sender;
+use mork_types::{AgentKey, CardId, ProjectId};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision, Intent};
@@ -182,4 +183,26 @@ pub(super) fn ack(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let mut d = Decision::ok(json!({"ack": {"ask": id}}));
     p.finish(&mut d);
     d
+}
+
+/// Whether `from` (`None` for internal replacement) may act on `a`, resolving card asks without falling back to `mork`.
+pub(crate) fn owns_ask(
+    state: &State,
+    card_project: impl FnOnce(&CardId) -> Option<ProjectId>,
+    mork: Option<&ProjectId>,
+    a: &Ask,
+    from: Option<&Sender>,
+) -> bool {
+    match from {
+        Some(Sender::Orchestrator(p)) => {
+            let project = if let Some(id) = a.card.clone().or_else(|| super::places::card_of(state, &a.place)) {
+                card_project(&id)
+            } else {
+                mork.cloned()
+            };
+            a.given && project.as_ref() == Some(p)
+        }
+        Some(Sender::Operator) | None => true,
+        Some(_) => false,
+    }
 }
