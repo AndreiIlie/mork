@@ -173,7 +173,15 @@ pub(crate) fn integrated_tree(home: &Home, mirror: &Path, head: &str, base: &str
     if is_ancestor(home, mirror, head, base) {
         return tree(home, mirror, head);
     }
-    git(home, mirror, &["merge-tree", "--write-tree", "--no-messages", "--", head, base], FETCH).ok()
+    // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
+    git_env(
+        home,
+        mirror,
+        &["merge-tree", "--write-tree", "--no-messages", "--", head, base],
+        FETCH,
+        &[("GIT_CONFIG_NOSYSTEM".into(), "1".into()), ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into())],
+    )
+    .ok()
 }
 
 pub fn parents(home: &Home, mirror: &Path, commit: &str) -> Vec<String> {
