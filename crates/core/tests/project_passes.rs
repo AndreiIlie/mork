@@ -785,3 +785,97 @@ fn normal_clears_a_stance_with_or_without_a_weekly_reset_to_end_at() {
     let row = s.journal.iter().rev().find(|(_, kind, _, _)| kind == "stance").unwrap();
     assert_eq!(row.3["until_ms"], Value::Null);
 }
+
+fn pass_row(s: &Sim, project: &str, read: Read) -> mork_types::lookback::ReadView {
+    let sc = mork_core::views::screen::screen(&s.state, &mork_core::views::outside::Outside::default(), s.ctx());
+    sc.projects
+        .into_iter()
+        .find(|p| p.project.as_str() == project)
+        .unwrap()
+        .rows
+        .into_iter()
+        .find(|r| r.read == read)
+        .unwrap()
+}
+
+#[test]
+fn screen_projects_reports_auto_progress_and_waiting_reasons() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"scheduled","days":30}));
+    assert!(pass_row(&s, PROJECT, Read::DeepSweep).auto.is_none());
+    assert!(pass_row(&s, PROJECT, Read::Dream).auto.is_none());
+
+    // No reading yet gives no spare quota.
+    let no_quota = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert_eq!((no_quota.target, no_quota.waiting.as_deref()), (None, Some("no spare quota")));
+
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    let below = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert_eq!((below.score, below.target, below.active), (0, Some(70), false));
+    assert_eq!(below.waiting.as_deref(), Some("below target"));
+
+    s.now += 30 * DAY;
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    let activity = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert!(activity.score > 70 && !activity.active);
+    assert_eq!(activity.waiting.as_deref(), Some("waiting for activity"));
+
+    land(&mut s, PROJECT, 100);
+    s.through_brief("web-1", "web");
+    let idle = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert!(idle.score > 70 && idle.active);
+    assert_eq!(idle.waiting.as_deref(), Some("waiting for idle"));
+}
+
+#[test]
+fn screen_projects_reports_cross_pass_and_running_states() {
+    let mut s = Sim::new();
+    picks(&mut s, &[(Cli::Codex, SOL, &["high"])]);
+    s.claude_account = Some("live");
+    set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"auto"}));
+    set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
+    set_pass(&mut s, "ex", Read::Pulse, json!({"mode":"auto"}));
+    tick(&mut s);
+    s.now += 14 * DAY;
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    land(&mut s, PROJECT, 10);
+    land(&mut s, "ex", 10);
+    // Equal positive margins on both Pulse passes leave neither behind a strictly higher-scoring pass.
+    assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().waiting.as_deref(), Some("ready"));
+    assert_eq!(pass_row(&s, "ex", Read::Pulse).auto.unwrap().waiting.as_deref(), Some("ready"));
+
+    for n in 0..5 {
+        note(&mut s, PROJECT, "lesson");
+        s.operator(write(&format!("n-{n}"), PROJECT)).unwrap();
+    }
+    // Both Pulse and Dream on `web` exceed 70; Dream has higher margin so both Pulse rows sit behind it.
+    assert_eq!(pass_row(&s, PROJECT, Read::Dream).auto.unwrap().waiting.as_deref(), Some("ready"));
+    assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().waiting.as_deref(), Some("behind higher-scoring pass"));
+    assert_eq!(pass_row(&s, "ex", Read::Pulse).auto.unwrap().waiting.as_deref(), Some("behind higher-scoring pass"));
+
+    // Once Dream starts, Dream omits `auto`, Pulse waits for Dream, and `ex` sees another auto pass running.
+    tick(&mut s);
+    let dream = pass_row(&s, PROJECT, Read::Dream);
+    assert!(dream.running.is_some() && dream.auto.is_none());
+    assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().waiting.as_deref(), Some("waiting for Dream"));
+    assert_eq!(pass_row(&s, "ex", Read::Pulse).auto.unwrap().waiting.as_deref(), Some("another auto pass running"));
+}
+
+#[test]
+fn stalled_wake_in_same_tick_blocks_auto_pass() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    land(&mut s, PROJECT, 100);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    s.through_brief("web-1", "web");
+    s.turn("web-1/foreman", reply("working", "Working"));
+    let clean = json!({"branch": "web-1", "head": null, "clean": true, "dirty": [], "bundle": false});
+    for id in s.open_jobs(|p| matches!(p, Purpose::Bundle { card: c, .. } if c.as_str() == "web-1")) {
+        s.end_job(&id, clean.clone());
+    }
+    assert!(s.state.agents["web-1/foreman"].owed.is_none());
+    tick(&mut s);
+    assert!(s.state.agents["web-1/foreman"].owed.is_some());
+    assert!(!running(&s), "stalled wake in the same tick must keep auto pass idle");
+}
