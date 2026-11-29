@@ -332,10 +332,11 @@ Your reply ends the turn and any background work inside its job.
 Wait for any results you need from work inside that job before replying.
 A child seat has a job of its own and can keep working after your reply.
 Its report reaches your running turn or wakes you for a new one.
+A builder's build report reaches the foreman's next turn after checkout capture.
 Between a foreman's turns, a plain completion waits while another numbered child is at work.
 A reviewer's verdict with `ask` false counts as a completion even with a red hand.
 Between rounds, reviewers stay idle until asked to review an applicable topic or verify their open findings, and they close with the review card.
-A question, `blocked`, or any other red hand wakes the parent at once.
+A question, `blocked`, or any other red hand wakes the parent when its report reaches it.
 Held reports wake the parent once when the last active numbered child stops, unless an earlier turn reads them in its news.
 
 Your session keeps its context from turn to turn until it ends; a restart or a reload of Mork doesn't end it, `fresh` does.

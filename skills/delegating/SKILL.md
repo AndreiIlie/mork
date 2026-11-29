@@ -5,11 +5,12 @@ description: "Use when a foreman tasks a builder, reviewer, researcher or baseli
 
 # Delegating
 
-The foreman builds every deliverable.
+The foreman coordinates the build.
+Each builder challenges and implements its deliverable.
 Researchers and reviewers take questions and review topics.
 Use the least work that answers the task.
 
-- **Spawn a researcher, reviewer or baseline seat.**
+- **Spawn a builder, researcher, reviewer or baseline seat.**
   Use `mork ctl spawn <card> researcher '<task>'` for a researcher, or `spawn` with `reviewer` on a review card.
   For a task with quotes or parentheses, its `--task-file <path>` option reads the task from a file in place of `'<task>'`, `-` reading stdin.
   A visual card's `baseline` seat is the foreman's at its baseline step alone, one at a time, spawned and tasked as the `visual-mocks` skill's "Visual mode" says; it uses its configured routing mode, and only the operator picks it later.
@@ -28,7 +29,9 @@ Use the least work that answers the task.
   Selections also preserve the seat's wall: an unwalled Claude seat runs Claude models only.
   `--model` takes the full id or its label's first word; name `--cli` to pick another CLI than the model's own, or when the model has no default CLI.
   A refused spawn makes no child.
-  It answers its name (`researcher-2`, `reviewer-1`) and its DM (`<card>/<child>/dm`), where your task is its first request.
+  It answers its name (`builder-1`, `researcher-2`, `reviewer-1`) and its DM (`<card>/<child>/dm`).
+  A builder's first request is the recap challenge.
+  Other children receive your task as their first request.
   It is walled, has a session of its own, and shows nested under you in the window.
 - **Scout with researcher seats.**
   Read the card and what it names yourself.
@@ -58,7 +61,8 @@ Use the least work that answers the task.
   Send now, `mork ctl say <card>/researcher-1/dm --kind request --delivery now '<text>'`, cuts its turn and drops its reply and continues its session with your words, after it checks what already happened: for a child heading the wrong way.
   Only the command can; a reply's `messages` can't.
 - **One writer at a time.**
-  The foreman writes the card's working tree.
+  Each builder writes the working tree during its own build turn.
+  The foreman merges the base before submission and on joins.
   Researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
   A baseline seat writes the clone's `.git/mork-mock/` alone, and it and the card's mock holder (the foreman once the mock is open) take turns there.
 - **End your turn when only the child's work remains.**
@@ -66,7 +70,8 @@ Use the least work that answers the task.
   Never wait or poll for it in that turn.
 - **Its report is no submission.**
   Between turns, plain completions wake their parent once the last active child stops.
-  If you read a report during independent work, act on it in that turn.
+  A builder's report reaches the foreman's next turn after checkout capture.
+  If you read another child's report during independent work, act on it in that turn.
   A report your turn ends without reading wakes you then; messages the child writes itself to you stay queued for your next turn.
   The report moves nothing.
   Read its report against the task before acting on it.

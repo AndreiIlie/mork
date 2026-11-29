@@ -14,7 +14,7 @@ No credential, host or alias is ever shown to you, and its database operations a
 2. **Ask for what the target allows.**
    A request is resolved against the target's allowlist.
    An allowed call runs directly.
-   A `misc.run` becomes the operator's ask in the build room on a two-room card and in your place otherwise.
+   A `misc.run` becomes the operator's ask in your place.
    The news in your place tells you how it went.
    Other calls outside the allowlist are `not allowed`.
    If the `failed` text says the query may still be running on its target, its server didn't take the kill: the same query is `not allowed` until it has ended there (each ask tries the kill again; the `why` says when it clears).

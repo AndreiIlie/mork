@@ -53,7 +53,7 @@ Once the baseline ends, the foreman holds the visual brief in two steps.
    Record decisions settled by answers as the mock is refined.
 
 Before each recap, render the mock once from the link exactly as the request gives it, with nothing added.
-Leave the served mock untouched while a recap is under challenge or waits for approve; edit it only once his comment withdrew the recap or the foreman's objection came, then recap again.
+Leave the served mock untouched while a recap is under challenge or waits for approve; edit it only once his comment withdrew the recap or its builders' objections arrived, then recap again.
 The link keeps showing what he was shown.
 After the first draft, apply each agreed refinement in place in the turn it is recorded.
 Put any new or alternative draft at a sub-path linked from it.

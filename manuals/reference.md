@@ -928,8 +928,11 @@ Configure every role and review kind the foreman needs to select explicitly; an 
 
 The child is `<card>/<role>-<n>` (`ex-550/researcher-2`), numbered after the last of its role, its parent the seat that spawned it.
 Its parent posts `task` to the child’s DM, `<card>/<role>-<n>/dm`, as a request that wakes it.
+A builder's optional task provides context for its first challenge.
 It has a session of its own, which its later tasks resume: the foreman's message to it by name (`researcher-1`), or the operator's in its DM.
-The engine reports its `built`, `reported` or `blocked` to its parent in its parent's room, reaching its running turn between tool calls or waking it for its next turn: it submits nothing, the foreman alone submits the card with its own `built`, after merging `origin/<base>` in that turn.
+The engine reports its `built`, `reported` or `blocked` to its parent in its parent's room, reaching its running turn between tool calls or waking it for its next turn.
+A builder's report is in the builder's DM and reaches the foreman's next turn after checkout capture.
+The foreman alone submits the card with its own `built`, after merging `origin/<base>` in that turn.
 Between a foreman's turns, a question, `blocked`, or a red hand outside a reviewer's verdict wakes it at once.
 A plain completion or a reviewer's verdict with `ask` false, reaching its parent between turns with no wake owed, while another numbered child is at work (its turn running, or one owed it that may start now: unpaused, any usage limit reset) is held: the held reports wake their parent once, carrying their round, when its last numbered child at work stops, and stay held until a turn reads them in its news.
 A retry or correction keeps them.
@@ -948,8 +951,9 @@ Answers `{"spawn": {"agent", "place"}}`.
 The card's foreman may spawn children.
 At brief the foreman can spawn one builder per cut deliverable.
 A builder requires `--deliverable` and `--axes`, and accepts optional task context.
+A builder spawn is refused outside a full card's brief, for an unknown or already staffed deliverable, or when it names a model, effort or CLI.
 The router chooses its model, effort and CLI.
-Refused for a card that isn't live, a role other than `researcher`, `reviewer` or `baseline`, a baseline seat outside its visual card's baseline step, while the card has one that isn't retiring, or naming `model`, `effort` or `cli`, a reviewer on a card that isn't a review card, an empty task, a reviewer without a topic, or a researcher with one.
+Refused for a card that isn't live, a role other than `builder`, `researcher`, `reviewer` or `baseline`, a baseline seat outside its visual card's baseline step, while the card has one that isn't retiring, or naming `model`, `effort` or `cli`, a reviewer on a card that isn't a review card, an empty task for a role other than builder, a reviewer without a topic, or a researcher with one.
 
 For example, in fixed or shadow mode, `mork ctl spawn ex-550 researcher "Find where the cart's totals are computed" --model gpt-6.2-sol --effort xhigh`.
 For a reviewer, `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic correctness --axes sql=0.8`.
@@ -1010,11 +1014,14 @@ The operator's unnamed words in the card room reach it at every stage.
 
 ### approve
 
-Approves the offered plan: its recap becomes the approved specification, the card moves from brief to build, the card's foreman, the one that challenged it, takes the build in its same session with the approved plan and recorded decisions.
+Approves the offered plan.
+Its recap becomes the approved specification, and the card moves from brief to build.
+The foreman receives the approved plan and recorded decisions in its existing session.
 Approval settles in-scope defaults stated in the recap that follow established practice.
 A proposed departure from the card or a standing decision requires a separate ask before the recap.
 On a visual card it also ends the mock, approved with the plan.
-The foreman cuts the deliverables, publishes their tasks and builds them.
+The foreman tasks the builders of the approved cut.
+Each publishes its tasks and builds its deliverable in the session that challenged it.
 Each recap is challenged by the builders of its cut before it is offered.
 A changed cut withdraws an outstanding recap.
 Each builder answers any new recap.
@@ -1067,15 +1074,16 @@ The card's whole submission is withdrawn, as `mock` withdraws it: a `built` wait
 The review round is superseded; a failed round's findings not yet sent go with it, and earlier rounds' findings stay open.
 The clone and its commits stay as they are.
 The card returns to brief, its approved plan standing until replaced; one in the merge queue leaves it, saying so in its room.
-Running turns finish.
-The foreman's old-plan retries and corrections are dropped, including any owed when a running turn ends.
+Running foreman turns finish.
+Running builder turns are stopped.
+Old-plan retries and corrections for the foreman and builders are dropped, including any owed when a running turn ends.
 Pending requests and unread news stay available.
 `built` is refused until the new plan is approved.
 The foreman's open asks stay open, answered or withdrawn as at any time.
 The foreman agrees a replacement plan in the card room.
 Every builder in the new cut challenges it.
 Only a recap from a turn that read that request counts.
-The foreman challenges it, and it is offered and approved as any plan under the card's delegation level.
+Once the builders finish the challenge without objections, the recap is offered under the card's delegation level.
 Its approval asks the foreman to continue the build from the new plan and the decisions recorded since, and only a `built` from a turn that read that request submits.
 The card's review card reads the whole change again against the new plan, its next round's request giving that plan whole for the reviewers kept from before: the rounds before approve nothing more and count for no all-declined pass, and their findings and dispositions stay.
 The strip shows `brief` again.
@@ -1486,7 +1494,7 @@ A name is its deliverable's only label, never a number.
 Sent again, it re-cuts the card, with no approval: a deliverable whose name is in the new list keeps its tasks and its current task, and the current deliverable stays current while its name survives, else the first is; a deliverable left out is dropped with its tasks.
 A new one has no tasks until `plan` gives it some.
 The cut is posted in the card's room as a list, an update that wakes nobody.
-At build the foreman cuts deliverables before publishing their tasks.
+On a full card the foreman cuts deliverables at brief before staffing them and recapping.
 Answers `{"deliverables": {"card", "deliverables", "seq"}}`, `deliverables` counted, `seq` the message's.
 Refused for a card that isn't live, one with no foreman, or a list with no name, two of one name, more than 30 names, or a name over 200 characters.
 
@@ -1504,10 +1512,11 @@ The plan is posted in the card's room to its foreman, numbered and naming its de
 An agent's plan is an update that wakes nobody.
 The foreman reads other agents' task lists in its next turn's news.
 The operator's or an orchestrator's plan is a request that wakes the foreman.
-The foreman publishes each deliverable's tasks.
+The builder publishes and marks tasks for its own deliverable.
+The foreman may also publish and mark them.
 Earlier task lists stay in the conversation.
 Answers `{"plan": {"card", "deliverable", "tasks", "seq"}}`, `tasks` counted, `seq` the message's.
-Refused for a card that isn't live, a deliverable it doesn't have by that name or number, or a plan with no task, more than 100 tasks, or a task over 400 characters.
+Refused for a card that isn't live, a deliverable it doesn't have by that name or number, a builder naming another deliverable, or a plan with no task, more than 100 tasks, or a task over 400 characters.
 
 Example: `mork ctl plan ex-550 2 $'Read the reader\nWrite the failing test\nSkip the repeated header'`
 
@@ -1518,7 +1527,7 @@ Marks the task of one of a card's deliverables being worked on now.
 `deliverable` is named as `plan` names it, and `task` is the task's number in its plan, from 1, or its text exactly (digits alone are a number); a text that two of its tasks share is refused, naming their numbers: the tasks before it show as done, those after it to come, and the deliverable becomes the current one.
 It posts nothing and wakes nobody.
 Answers `{"plan.task": {"card", "deliverable", "task", "of"}}`.
-Refused for a card that isn't live, one with no plan, a deliverable it doesn't have or with no tasks, or a number outside its tasks, or a text it has none or several of.
+Refused for a card that isn't live, one with no plan, a deliverable it doesn't have or with no tasks, a builder naming another deliverable, a number outside its tasks, or a text it has none or several of.
 
 Example: `mork ctl plan.task ex-550 2 3`
 
@@ -1671,7 +1680,7 @@ The engine reaches it over the operator's own access (his ssh alias, his account
 `op` is one of `sql.select {query}`, `mongo.find {collection, filter?, projection?, sort?, limit?}`, `http.get {endpoint, params?}`, `file.tail {log, lines?}`, `file.cat {root, path}`, `file.get {root, path}`, `sh.run {command, args?}`, `misc.run {argv}`; `mork ctl door --help` lists them, `mork ctl door --target <t> --help` describes a target.
 A request is resolved against the target's allowlist; an allowed call runs when its target is free.
 A `misc.run` becomes the operator's ask, answered with `door.once` or `door.no`.
-It opens in the build room on a two-room card and in your place otherwise.
+It opens in your place.
 A held call's ask opens in the same place.
 News of an asked or held call's outcome reaches you in your place and wakes you; direct calls never post news when their caller disconnects, and a same-turn retry still gets a finished call's answer.
 Any other call outside the allowlist is `not allowed`.
@@ -1837,7 +1846,7 @@ The holder renders and inspects the baseline, then drafts the design the card sp
 An open tradeoff about the direction, hierarchy or concrete changes, or a proposed departure, needs an answer before editing.
 The operator answers that design ask, or the orchestrator on a self-sustained card.
 The holder records answered decisions and renders the mock from its link before each recap.
-It leaves the mock untouched while a recap is under challenge or waits for approve, editing it only once the operator's comment withdrew the recap or the foreman's objection came.
+It leaves the mock untouched while a recap is under challenge or waits for approve, editing it only once the operator's comment withdrew the recap or its builders' objections arrived.
 The visual recap includes the plan and mock.
 Each builder receives the mock link when it is served.
 The operator approves them together.
