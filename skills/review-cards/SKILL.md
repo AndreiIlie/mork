@@ -28,7 +28,8 @@ Nothing reviews a review card in turn.
    Add **Design and simplicity** when the changes affect structure or design.
    Add **Money, permissions or data integrity** when the changes touch money, permissions, SQL, schema, stored data or security.
    Add **Performance** when the changes can affect it.
-   Use these topics for our changes and colleagues' changes. Apply the colleague bar when judging evidence.
+   Use these topics for our changes and colleagues' changes.
+   Apply the colleague bar when judging evidence.
 3. **Task one blind reviewer per topic** with `mork ctl spawn <card> reviewer '<task>' --topic '<topic>'`.
    Use `--task-file <path>` in place of `'<task>'` for a task with quotes or parentheses.
    When Allowed models shows auto routing for reviewers, omit the selection flags.

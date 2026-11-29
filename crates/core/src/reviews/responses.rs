@@ -104,12 +104,11 @@ fn remember(c: &mut Card, n: u64, action: &ActionId, dropped: bool) {
 pub(super) fn replied(p: &mut Poster<'_>, id: &CardId, action: &ActionId, ctx: Ctx<'_>) {
     let Some(c) = p.card(id) else { return };
     let dropped = c.review.as_ref().and_then(|r| r.raised.iter().find(|f| f.dropped.as_ref() == Some(action)));
-    if let Some(f) = dropped {
-        if f.thread.as_ref().is_none_or(|t| t.resolved.is_none())
-            && let Some(comment) = f.comment
-        {
-            super::findings::thread(p, &c, comment, ctx);
-        }
+    if let Some(f) = dropped
+        && f.thread.as_ref().is_none_or(|t| t.resolved.is_none())
+        && let Some(comment) = f.comment
+    {
+        super::findings::thread(p, &c, comment, ctx);
     }
 }
 

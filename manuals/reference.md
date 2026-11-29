@@ -404,7 +404,8 @@ These kinds locate the recorded facts; their data records changes, not a reconst
   Subscription quota is reported separately.
   Older lines retain their dollars and contribute no tokens; a running session first seen by this accounting contributes its whole token total on that next line.
 - `action`, `action.started`, `action.done` and `action.dropped`: outward work requested, started, completed or dropped; `card.stage`: stage and pause changes, checks included.
-- `entry.entered`, `entry.moved`, `entry.finished`, `entry.conflict`, `merge.queued`, `merge.slot`, `merge.tested`, `merge.reverify`, `merge.left` and `merge.held`: candidate and queue work. A `merge.reverify` row carries `base_moved: true` when the new base changed approved contents and sent Land back to Verify.
+- `entry.entered`, `entry.moved`, `entry.finished`, `entry.conflict`, `merge.queued`, `merge.slot`, `merge.tested`, `merge.reverify`, `merge.left` and `merge.held`: candidate and queue work.
+  A `merge.reverify` row carries `base_moved: true` when the new base changed approved contents and sent Land back to Verify.
   Check and suite job lifecycle marks appear among the job rows.
 
 A seat reads cards of its own card's project; when `[mork] project` is set, a seat of a card of that project reads any project's cards.
@@ -1426,7 +1427,8 @@ The reviewer that raised a finding verifies its fix and resolves it; the review 
 Anyone else is buzzed.
 An agent's resolve counts in a turn of the round under way, one begun after the round was asked, on its commit: between rounds, or from a turn begun before the round was asked, it is refused, and the finding stays open; the operator's, an orchestrator's, and the reviewed card's foreman's `--declined` on a linked review card count at any time.
 A finding posted on its PR has its comment's thread resolved by the review bot, at once or as soon as its comment is posted; a finding resolved `--declined` first gets the review bot's reply "This finding was declined.", and `--dropped` posts its reviewer’s own words before resolving the thread if needed.
-Reviewers stay idle between rounds until their topic applies or they have open findings to verify. They follow the normal closing-turn rules when the review card ends.
+Reviewers stay idle between rounds until their topic applies or they have open findings to verify.
+They follow the normal closing-turn rules when the review card ends.
 Answers `{"resolve": {"card", "n", "comment"}}`, `comment` whether a thread is resolved now; one already resolved answers `already`.
 A finding raised again once resolved is a finding of its own, under a new number, its comment and thread new.
 Each round's request lists the findings the operator resolved, those declined on a linked review card and those reviewers dropped, with their summaries, and tells its foreman not to raise them again.
