@@ -104,7 +104,7 @@ pub fn sync_open_head(c: &mut Card, head: &Sha) -> bool {
         return false;
     }
     c.head = Some(head.clone());
-    if let Some(open) = c.review.as_deref_mut().and_then(mork_types::review::Review::open_mut) {
+    if let Some(open) = c.review.as_deref_mut().and_then(mork_types::review::Review::pending_mut) {
         open.head = Some(head.clone());
     }
     true
@@ -117,7 +117,7 @@ pub fn has(c: &Card, head: &Sha) -> bool {
 fn reviews_open(c: &Card, head: &Sha) -> bool {
     c.review
         .as_deref()
-        .and_then(mork_types::review::Review::open)
+        .and_then(mork_types::review::Review::pending)
         .is_some_and(|o| crate::reviews::end::reviews_head(o, head))
 }
 
@@ -169,7 +169,7 @@ pub fn finish(p: &mut Poster<'_>, mut c: Card, k: Candidate, failure: Option<Str
         super::suite_news::send(p, &c.id, Told::Operator { card: c.id.clone(), text: f.clone() });
     }
     // A finding's raiser still verifies its fix, a revert's too; approval alone isn't verification.
-    let failed = c.review.as_ref().and_then(|r| r.rounds.last()?.verdict) == Some(Verdict::Failed);
+    let failed = c.review.as_ref().and_then(|r| r.rounds.last()).is_some_and(|r| r.verdict == Some(Verdict::Failed));
     if covered && !waiting.is_empty() && failure.is_none() && !failed {
         let text = format!(
             "Its rounds approve all it has, but finding(s) {} wait for their raisers to verify their fixes: it isn't clean until they do, or you resolve them.",
@@ -218,7 +218,7 @@ fn fix_request(p: &mut Poster<'_>, c: &Card, at: &str, failure: Option<&str>, ct
         return;
     }
     // Its last round with a verdict failed: its own proofs went to our clone, or the copy's result says why not (fac-377).
-    let round = c.review.as_ref().and_then(|r| r.rounds.iter().rev().find(|x| x.verdict.is_some()));
+    let round = c.review.as_ref().and_then(|r| r.rounds.iter().rev().find(|x| !x.is_pending()));
     let failed = round.filter(|r| r.verdict == Some(Verdict::Failed));
     let proofs = failed.map(crate::reviews::verdict::proofs).unwrap_or_default();
     let moved = read(c, &ours, ctx);

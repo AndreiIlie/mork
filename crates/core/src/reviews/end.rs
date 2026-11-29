@@ -91,7 +91,7 @@ pub(crate) fn keep_open_submitted(p: &mut Poster<'_>, subject: &Card, head: &Sha
 /// The round under way reviews a head no longer current, or one the operator asked again at its branch's
 /// tip (none): superseded, its foreman told. The new head's round is asked once its candidate is made.
 pub fn supersede(p: &mut Poster<'_>, rc: Card, head: Option<&Sha>) {
-    if head.is_some_and(|h| rc.review.as_deref().and_then(Review::open).is_some_and(|o| reviews_head(o, h))) {
+    if head.is_some_and(|h| rc.review.as_deref().and_then(Review::pending).is_some_and(|o| reviews_head(o, h))) {
         return;
     }
     let of = super::gate::subject_of(&rc).cloned().unwrap_or_else(|| rc.id.clone());
@@ -112,11 +112,9 @@ fn superseded(p: &mut Poster<'_>, mut rc: Card, head: Option<&Sha>, why: &str) {
     let Some(review) = rc.review.as_deref_mut() else { return };
     review.next = None;
     review.head_change = None;
-    review.deferred_verdict = None;
-    let Some(open) = review.open_mut() else { return p.put_card(rc) };
+    let Some(open) = review.pending_mut() else { return p.put_card(rc) };
     open.verdict = Some(Verdict::Superseded);
     let (n, asked) = (open.n, open.asked.is_some());
-    rc.gates.review_asked = None;
     let id = rc.id.clone();
     p.put_card(rc);
     p.journal("review.superseded", Some(id.as_str()), json!({"n": n, "head": head}));

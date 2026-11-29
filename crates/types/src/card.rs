@@ -339,8 +339,6 @@ pub struct Gates {
     pub checks_waiting: Option<crate::ids::Sha>,
     /// The checks passed on this head, with the checks folder at this commit.
     pub checked: Option<(crate::ids::Sha, String)>,
-    /// A review card's review was asked about this head.
-    pub review_asked: Option<crate::ids::Sha>,
     /// This head passed its gates, its checks or none configured: what verification and the merge queue admit.
     pub passed: Option<crate::ids::Sha>,
     /// The operator's approval stands on this head (Bitbucket, 4.11.1), approved at this time.

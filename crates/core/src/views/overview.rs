@@ -220,7 +220,7 @@ fn fallback_phases(card: &Card, review: Option<(&Card, &Review)>) -> Vec<RawStag
 
 // Excludes superseded rounds and rounds carried over from earlier runs of a reopened review card.
 fn is_run_round(r: &Round, min_seq: u64) -> bool {
-    r.verdict != Some(Verdict::Superseded) && r.asked.map_or(r.verdict.is_none(), |seq| seq >= min_seq)
+    r.verdict != Some(Verdict::Superseded) && r.asked.map_or(r.is_pending(), |seq| seq >= min_seq)
 }
 
 fn round_slots(state: &State, rc: &Card, review: &Review, min_seq: u64) -> Vec<RoundSlot> {
@@ -417,7 +417,7 @@ fn round_summary(review: Option<&Review>, n: u32) -> String {
     match round.verdict {
         Some(Verdict::Passed) => "passed".to_owned(),
         Some(Verdict::Failed) => failed_summary(review, round),
-        Some(Verdict::Superseded) | None => String::new(),
+        Some(Verdict::Superseded | Verdict::Deferred(_)) | None => String::new(),
     }
 }
 

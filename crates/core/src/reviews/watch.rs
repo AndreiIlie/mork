@@ -118,7 +118,7 @@ fn update_live(
     if moved {
         let dest = r.dest.as_deref().unwrap_or(base);
         if dest == pr.dest
-            && let Some(round) = r.open()
+            && let Some(round) = r.pending()
             && let Some(old_head) = &c.head
         {
             if r.head_change.as_ref().is_none_or(|change| needs_fetch(p, pr, change)) {
@@ -181,7 +181,7 @@ pub(crate) fn fetched(p: &mut Poster<'_>, project: &str, result: &Value, ctx: Ct
 
 fn bind_head(c: &mut Card, change: &HeadChange) -> bool {
     let Some(r) = c.review.as_deref_mut() else { return false };
-    let Some(round) = r.open_mut().filter(|round| {
+    let Some(round) = r.pending_mut().filter(|round| {
         round.n == change.round
             && round.commit == change.candidate
             && round.base == change.base

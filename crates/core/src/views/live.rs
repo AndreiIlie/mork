@@ -193,9 +193,10 @@ fn round_row(
             None => "failed".to_owned(),
         },
         Some(Verdict::Superseded) => "superseded".to_owned(),
+        Some(Verdict::Deferred(_)) => "verdict awaiting PR head comparison".to_owned(),
     };
     let start = super::overview::round_start(state, rc, round);
-    let end = round.verdict.and_then(|_| verdict_ms(state, rc, round, start));
+    let end = (!round.is_pending()).then(|| verdict_ms(state, rc, round, start)).flatten();
     LiveRow { seat: true, ..step(REVIEW_FOREMAN, &words, own.is_some(), start, end) }
 }
 

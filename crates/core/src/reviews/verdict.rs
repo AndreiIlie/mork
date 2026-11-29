@@ -49,8 +49,8 @@ pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<
     let Some(open) = open.filter(|o| given(o) && job.head.as_ref() == Some(&o.commit)) else {
         return stale(p, &rc, job);
     };
-    if let Some(review) = rc.review.as_mut().filter(|r| r.head_change.is_some()) {
-        review.deferred_verdict.get_or_insert_with(|| Box::new(r.clone()));
+    if let Some(round) = rc.review.as_mut().filter(|r| r.head_change.is_some()).and_then(|r| r.open_mut()) {
+        round.verdict = Some(Verdict::Deferred(Box::new(r.clone())));
         return p.put_card(rc);
     }
     apply_verdict(p, rc, r, &open, ctx);
@@ -58,12 +58,14 @@ pub fn verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, job: &Job, ctx: Ctx<
 
 /// Applies a verdict held for the comparison of this round's source head, if one arrived.
 pub(super) fn head_ready(p: &mut Poster<'_>, mut rc: Card, ctx: Ctx<'_>) {
-    let deferred = rc.review.as_mut().and_then(|r| r.deferred_verdict.take());
-    let open = rc.review.as_deref().and_then(|r| r.open()).cloned();
-    p.put_card(rc.clone());
-    if let (Some(r), Some(open)) = (deferred, open) {
-        apply_verdict(p, rc, &r, &open, ctx);
+    if let Some(round) = rc.review.as_mut().and_then(|r| r.pending_mut())
+        && let Some(Verdict::Deferred(reply)) = round.verdict.take()
+    {
+        let open = round.clone();
+        p.put_card(rc.clone());
+        return apply_verdict(p, rc, &reply, &open, ctx);
     }
+    p.put_card(rc);
 }
 
 fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx: Ctx<'_>) {
@@ -90,7 +92,6 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
     }
     let next = if fixer.is_some() { None } else { review.next.take() };
     rc.findings = raised.findings.clone();
-    rc.gates.review_asked = None;
     let id = rc.id.clone();
     p.put_card(rc.clone());
     let data =
@@ -314,8 +315,7 @@ pub fn proofs(round: &Round) -> String {
     format!("\n\n{how}")
 }
 
-// A verdict of a turn that wasn't given the round's request, or about another commit: said to its
-// foreman, it counts for nothing.
+// A verdict counts only for an asked round still waiting for its reply.
 fn stale(p: &mut Poster<'_>, rc: &Card, job: &Job) {
     let open = rc.review.as_ref().and_then(|x| x.open());
     p.journal("review.stale", Some(rc.id.as_str()), json!({"head": job.head, "open": open.map(|o| o.n)}));
@@ -323,9 +323,14 @@ fn stale(p: &mut Poster<'_>, rc: &Card, job: &Job) {
         Some(o) => format!("Round {} waits for your verdict on commit {}.", o.n, o.commit.short()),
         None => "No round waits for a verdict now.".to_owned(),
     };
-    let text = format!(
-        "That verdict counts for nothing: it isn't about the round under way, or came before its request. {waits}"
-    );
+    let pending = rc.review.as_ref().and_then(|r| r.pending()).filter(|r| r.has_verdict());
+    let text = if let Some(r) = pending {
+        format!("That verdict counts for nothing: round {} already has a verdict awaiting the PR head comparison.", r.n)
+    } else {
+        format!(
+            "That verdict counts for nothing: it isn't about the round under way, or came before its request. {waits}"
+        )
+    };
     crate::messages::requests::tell_agent(p, &rc.id, Role::Foreman, "verdict not counted", &text);
 }
 

@@ -119,7 +119,7 @@ pub fn reviewed(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
 /// Whether a card's review round is under way, or a failed one's proofs are still being copied: its verification
 /// waits for it (fac-377).
 pub fn round_open(p: &Poster<'_>, c: &Card) -> bool {
-    gate::card_for(p, c).and_then(|rc| rc.review).is_some_and(|r| r.open().is_some() || r.proofs_pending())
+    gate::card_for(p, c).and_then(|rc| rc.review).is_some_and(|r| r.pending().is_some() || r.proofs_pending())
 }
 
 /// A failed round of our card under verification: held until its suite ends too, never cutting it short (fac-375, fac-680).

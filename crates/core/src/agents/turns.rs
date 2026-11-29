@@ -343,7 +343,9 @@ fn news_reached(state: &State, owed: &Agent, a: &Agent) -> Option<u64> {
 fn review_head(state: &State, a: &Agent) -> Option<mork_types::Sha> {
     let card = crate::messages::places::card_of(state, &a.place).and_then(|c| state.cards.get(&c))?;
     match a.role {
-        Role::Foreman | Role::Reviewer if card.mode == Mode::Review => card.gates.review_asked.clone(),
+        Role::Foreman | Role::Reviewer if card.mode == Mode::Review => {
+            card.review.as_deref()?.open().filter(|o| o.asked.is_some()).map(|o| o.commit.clone())
+        }
         Role::Planner | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => None,
     }
 }

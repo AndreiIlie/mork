@@ -209,7 +209,8 @@ fn identical_pr_diff_keeps_the_verdict_and_reports_on_the_latest_head() {
 
     finish_turn(&mut sim, foreman, reply("review-pass", "Clean"));
     let review = sim.card(card).review.unwrap();
-    assert!(review.finished.is_none() && review.open().is_some(), "the verdict must wait for the head comparison");
+    assert!(review.finished.is_none() && review.open().is_none(), "the submitted verdict must block publication");
+    assert!(matches!(review.pending().unwrap().verdict, Some(Verdict::Deferred(_))));
     assert!(review.approved.is_empty());
     fetched_pr_head(&mut sim, card, &current, true, "base1");
     let review = sim.card(card).review.unwrap();
@@ -233,7 +234,7 @@ fn an_unproven_pr_diff_supersedes_the_running_round_after_fetch() {
         verdict_reply("review-fail", "Bug", vec![finding("src/a.rs", 1, "bug on the previous head")]),
     );
     let review = sim.card(card).review.unwrap();
-    assert!(review.open().is_some());
+    assert!(matches!(review.pending().unwrap().verdict, Some(Verdict::Deferred(_))));
     assert!(review.raised.is_empty());
     fetched_pr_head(&mut sim, card, &review.head_change.unwrap(), false, "base2");
 
@@ -242,7 +243,47 @@ fn an_unproven_pr_diff_supersedes_the_running_round_after_fetch() {
     assert_eq!(c.base_tip, Some(sha("base2")));
     let review = c.review.unwrap();
     assert_eq!(review.rounds[0].verdict, Some(Verdict::Superseded));
-    assert!(review.raised.is_empty() && review.deferred_verdict.is_none());
+    assert!(review.raised.is_empty() && review.pending().is_none());
+}
+
+#[test]
+fn deferred_pr_verdict_covers_reviewer_wakes_and_refuses_a_second_verdict() {
+    let mut sim = Sim::new();
+    let (h1, h2) = (sha("h1"), sha("h2"));
+    let card = "pr-ex-5603";
+    let foreman = "pr-ex-5603/foreman";
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &h1)] });
+    settle_fetch(&mut sim, "ex", "feat-5603", &h1, "base1");
+    drive_entry_to_round(&mut sim, card, &sha("candidate"), &["src/a.rs"]);
+    let spawn = |topic| json!({"spawn": {"card": card, "role": "reviewer", "topic": topic, "task": "Review"}});
+    sim.turn_sending(foreman, &[spawn("Correctness"), spawn("Performance")], reply("working", "Tasked"));
+    let first = sim.turn_started("pr-ex-5603/reviewer-1");
+    let late = sim.turn_started("pr-ex-5603/reviewer-2");
+    let wake = json!({"say": {"place": card, "text": "Check the review status"}});
+    sim.operator(wake.clone()).unwrap();
+    let job = sim.turn_started(foreman);
+    sim.state.jobs.get_mut(&job).unwrap().spec.live = None;
+    finish_turn(&mut sim, first, reply("review-pass", "Correctness clear"));
+    assert_eq!(sim.state.agents[foreman].report_round, Some(1));
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &h2)] });
+    finish_turn(&mut sim, job, reply("review-pass", "Clean"));
+    assert!(!sim.owed(foreman));
+    finish_turn(&mut sim, late, reply("review-pass", "Performance clear"));
+    assert!(!sim.owed(foreman));
+
+    sim.operator(wake).unwrap();
+    let (job, prompt) = sim.turn_started_with_argv(foreman, &["x"]);
+    assert!(sim.state.jobs[&job].head.is_none());
+    assert!(prompt.contains("Round 1 has a verdict awaiting the PR head comparison."));
+    finish_turn(
+        &mut sim,
+        job,
+        verdict_reply("review-fail", "Changed verdict", vec![finding("src/a.rs", 1, "a later finding")]),
+    );
+    assert!(sim.journal.iter().any(|(_, k, _, _)| k == "review.stale"));
+    assert!(sim.engine_to(card, "foreman").iter().any(|m| m.headline == "verdict not counted"));
+    let review = sim.card(card).review.unwrap();
+    assert!(matches!(&review.pending().unwrap().verdict, Some(Verdict::Deferred(r)) if r.findings.is_empty()));
 }
 
 #[test]

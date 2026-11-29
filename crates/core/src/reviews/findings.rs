@@ -86,7 +86,7 @@ pub(super) fn run_round(card: &Card) -> u32 {
     let review = card.review.as_deref();
     // The round this run's verdict came from: a later one may already be asked for a new head. A head
     // no round read kept the last failed round, whose open findings are then all earlier (fac-350).
-    let last = review.and_then(|r| r.rounds.iter().rev().find(|r| r.verdict.is_some()));
+    let last = review.and_then(|r| r.rounds.iter().rev().find(|r| !r.is_pending()));
     let read = |r: &Round| r.head.as_ref().zip(card.head.as_ref()).is_none_or(|(a, b)| a == b);
     last.map_or(0, |r| if read(r) { r.n } else { r.n + 1 })
 }

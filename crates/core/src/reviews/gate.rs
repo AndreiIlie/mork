@@ -247,7 +247,7 @@ pub fn ask(
     let wanted = wanted(subject, &review, commit, base, contents, test_changes);
     let reviews =
         |r: &Round| r.head == wanted.head && wanted.contents().iter().all(|(f, c)| r.contents().get(f) == Some(c));
-    let clone = match review.open().cloned() {
+    let clone = match review.pending().cloned() {
         _ if !new_pr_head(subject, &review) && review.settled(contents) || kept(subject, &review, changes(subject)) => {
             review.next = None;
             None
@@ -310,7 +310,6 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<
     rc.delegated = subject.delegated;
     rc.self_sustained = subject.delegated && subject.self_sustained;
     rc.stage = Stage::Review;
-    rc.gates.review_asked = None;
     if let Some(r) = rc.review.as_deref_mut() {
         r.of = Some(subject.id.clone());
         r.finished = None;
@@ -432,7 +431,6 @@ pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, installed: bool, ctx:
         rc.stage = Stage::Review;
     }
     rc.fork = Some(open.base.clone());
-    rc.gates.review_asked = Some(open.commit.clone());
     rc.findings.clear();
     super::threads::keep(&mut rc, &c.threads);
     let ours = reviewed_card_id(p.state, &rc).and_then(|id| p.card(id));
