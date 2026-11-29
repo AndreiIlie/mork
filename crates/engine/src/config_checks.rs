@@ -349,9 +349,9 @@ mod domain_tests {
     #[test]
     fn validates_configured_domains() {
         let valid = ["registry.example", "registry.example:8443", "[::1]:443"].map(str::to_owned);
-        assert!(check_domains("", "mork", &valid).is_ok());
+        assert!(check_domains("", &["mork"], &valid).is_ok());
         for bad in ["", "bad host", "*.example", "name:0", "name:65536", "a/b", "https://name", "[bad]"] {
-            assert!(check_domains("", "mork", &[bad.to_owned()]).is_err(), "{bad}");
+            assert!(check_domains("", &["mork"], &[bad.to_owned()]).is_err(), "{bad}");
         }
     }
 }
