@@ -157,7 +157,7 @@ pub(super) fn dismissed(p: &mut Poster<'_>, card: &Card) {
     }
 }
 
-pub(super) fn self_finishes(card: &Card) -> bool {
+pub(crate) fn self_finishes(card: &Card) -> bool {
     card.lookback.as_ref().is_some_and(|run| run.trigger != Trigger::Manual)
 }
 
