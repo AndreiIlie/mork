@@ -207,21 +207,20 @@ impl Engine {
         Ok(json!({"claude.account": {"account": switch.account, "replaced": switch.replaced}}))
     }
 
-    // `core` holds a stance under the pool's key, which names a Claude account by its id: the engine alone maps the
-    // name Usage shows to it, and answers with that name.
+    // Core uses the same pool ID as routing. The reply echoes the selector the caller sent.
     fn stance(
         &mut self,
-        name: String,
+        selector: String,
         stance: String,
         until_reset: Option<bool>,
         from: Sender,
         job: Option<&JobId>,
     ) -> Result<Value, ErrorBody> {
         let accounts = &self.views_cache.claude_accounts;
-        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, &self.ctx.config, &name)
+        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, &self.ctx.config, &selector)
             .map_err(|why| ErrorBody::new(ErrorCode::Refused, why))?;
         let mut answer = self.decided(Command::Stance { pool: key, stance, until_reset }, from, job)?;
-        answer["stance"]["pool"] = json!(name);
+        answer["stance"]["pool"] = json!(selector);
         Ok(answer)
     }
 
@@ -295,7 +294,7 @@ impl Engine {
             .filter_map(|id| self.state.cards.get(&id))
             .filter(|c| c.stage == mork_types::card::Stage::Closed)
             .flat_map(|c| c.carries.iter().map(|k| &k.id))
-            .filter(|id| self.state.unloaded.cards.contains(*id))
+            .filter(|id| self.state.unloaded.cards.contains_key(*id))
             .cloned()
             .collect();
         self.load(&mork_core::state::unloaded::Wanted { cards, ..Default::default() });

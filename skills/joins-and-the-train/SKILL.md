@@ -18,7 +18,7 @@ Our card's new head takes it out, and passing its checks puts it back.
 The round starts from the files no passed round approved as it has them.
 A pull request or branch starts from changes since its last reviewed source head, including failed rounds, rebases and reverts, with the whole change as context.
 Reviewers trace fixes and merged base changes into affected callers and dependents.
-The suite is skipped when the same tree already passed it under the same command.
+The suite is skipped when the project has no suite configured or the same tree already passed it under the same command.
 Both results come back together once both ended: a failed round never stops the suite, nor returns the card before it ends.
 
 **A candidate** is made and run in a disposable clone from the mirror's commits: the card's branch never sees it, and its agents may work on (a new head takes the card out).

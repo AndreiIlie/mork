@@ -42,7 +42,7 @@ export function spendKpis(burn: RecentBurn | null): Kpi[] {
 
 function kpis(burn: RecentBurn | null, shares: Share[], nowMs: number): Kpi[] {
   const left = burn?.cards_left;
-  const pool = left === undefined ? undefined : shares.find((s) => s.cli === left.pool && s.window === "week");
+  const pool = left === undefined ? undefined : shares.find((s) => s.pool_id === left.pool_id && s.window === "week");
   const resets = pool?.reset_ms != null && pool.reset_ms > nowMs ? ` · resets in ${countdown(pool.reset_ms - nowMs)}` : "";
   return [
     ...spendKpis(burn),
@@ -120,7 +120,7 @@ function PromptCacheHit({ burn }: { burn: RecentBurn | null }) {
 }
 
 interface PoolGroup {
-  key: string;
+  id: string;
   name: string;
   readAgo: string | null;
   switchAccount: string | null;
@@ -129,27 +129,28 @@ interface PoolGroup {
 }
 
 function groupPools(shares: Share[], unread: PoolView[]): PoolGroup[] {
-  const groups: PoolGroup[] = [];
+  const groups = new Map<string, PoolGroup>();
   for (const share of shares) {
-    const key = `${share.cli}\0${share.signed_out === true ? "1" : "0"}\0${share.switch_account ?? ""}`;
-    const last = groups[groups.length - 1];
-    if (last !== undefined && last.key === key) {
-      last.windows.push(share);
+    const pool = groups.get(share.pool_id);
+    if (pool !== undefined) {
+      pool.windows.push(share);
     } else {
-      groups.push({ key, name: share.cli, readAgo: null, switchAccount: null, signedOut: true, windows: [share] });
+      groups.set(share.pool_id, {
+        id: share.pool_id, name: share.cli, readAgo: null, switchAccount: null, signedOut: true, windows: [share],
+      });
     }
   }
-  for (const g of groups) {
+  for (const g of groups.values()) {
     g.readAgo = g.windows.find((w) => w.read_ago != null)?.read_ago ?? null;
     g.switchAccount = g.windows.find((w) => w.switch_account !== undefined)?.switch_account ?? null;
     g.signedOut = g.windows.every((w) => w.signed_out === true);
   }
   for (const pool of unread) {
-    if (!groups.some((g) => g.name === pool.name)) {
-      groups.push({ key: pool.name, name: pool.name, readAgo: null, switchAccount: null, signedOut: false, windows: [] });
+    if (!groups.has(pool.id)) {
+      groups.set(pool.id, { id: pool.id, name: pool.name, readAgo: null, switchAccount: null, signedOut: false, windows: [] });
     }
   }
-  return groups;
+  return [...groups.values()];
 }
 
 const STANCE_WORDS = ["Burn", "Normal", "Save", "Skip"] as const;
@@ -239,8 +240,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
   // Until reset is a choice made before a stance is held: it rides on the next pick, and is the held stance's own once set.
   const send = (g: PoolGroup, word: StanceWord, until: boolean) => {
     const stance = word.toLowerCase();
-    const command = { stance: { pool: g.name, stance, "until-reset": until && stance !== "normal" } };
-    press(`${g.key}\0stance`, { label: word, command });
+    const command = { stance: { pool: g.id, stance, "until-reset": until && stance !== "normal" } };
+    press(`${g.id}\0stance`, { label: word, command });
   };
 
   return (
@@ -252,14 +253,14 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
         <List>
           {pools.map((p) => {
             const account = p.switchAccount;
-            const view = held.find((v) => v.name === p.name);
+            const view = held.find((v) => v.id === p.id);
             const stance = heldOn(view, nowMs);
             // The engine's own weekly reset, so the button is offered for the pools the command accepts it for.
             const resetKnown = view?.reset_ms != null && view.reset_ms > nowMs;
             // Until reset counts only while a reset is ahead, so no pick sends one the engine would refuse.
-            const untilOn = resetKnown && (stance !== null ? stance.untilMs !== null : untilPref[p.name] === true);
+            const untilOn = resetKnown && (stance !== null ? stance.untilMs !== null : untilPref[p.id] === true);
             return (
-              <div key={p.key} className="divide-y divide-gray-400">
+              <div key={p.id} className="divide-y divide-gray-400">
                 <Row
                   actions={
                     account !== null ? (
@@ -267,9 +268,9 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                         tier="secondary"
                         size="sm"
                         disabled={!live || busy}
-                        onClick={() => press(p.key, { label: "Switch", command: { "claude.account": { name: account } } })}
+                        onClick={() => press(p.id, { label: "Switch", command: { "claude.account": { name: account } } })}
                       >
-                        {pending[p.key] !== undefined ? "Switching…" : "Switch"}
+                        {pending[p.id] !== undefined ? "Switching…" : "Switch"}
                       </Button>
                     ) : undefined
                   }
@@ -281,8 +282,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                       {p.readAgo !== null && <span className="text-label-12 text-gray-700">read {p.readAgo} ago</span>}
                       {stance !== null && <StanceStatus held={stance} nowMs={nowMs} />}
                     </div>
-                    <RefusalLine refusal={refusals[p.key] ?? null} className="mt-1" />
-                    <RefusalLine refusal={refusals[`${p.key}\0stance`] ?? null} className="mt-1" />
+                    <RefusalLine refusal={refusals[p.id] ?? null} className="mt-1" />
+                    <RefusalLine refusal={refusals[`${p.id}\0stance`] ?? null} className="mt-1" />
                   </div>
                 </Row>
                 {p.windows.length === 0 ? (
@@ -300,7 +301,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                   onPick={(word) => send(p, word, untilOn)}
                   onUntil={() =>
                     stance === null
-                      ? setUntilPref((all) => ({ ...all, [p.name]: !untilOn }))
+                      ? setUntilPref((all) => ({ ...all, [p.id]: !untilOn }))
                       : send(p, wordOf(stance.stance), stance.untilMs === null)
                   }
                 />

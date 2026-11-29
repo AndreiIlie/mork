@@ -63,10 +63,26 @@ fn readings<'a>(state: &'a State, now: i64, accounts: &Accounts) -> Vec<Reading<
     out
 }
 
-// A saved account shows under its configured header, any other under its plan.
 fn claude_name(accounts: &Accounts, account: &Account) -> String {
     let saved = accounts.saved.iter().find(|(_, saved)| saved.id == account.id);
-    saved.and_then(|(name, _)| accounts.header(name)).map_or_else(|| format!("claude {}", account.plan), str::to_owned)
+    if let Some(header) = saved.and_then(|(name, _)| accounts.header(name)) {
+        return header.to_owned();
+    }
+    let plan = &accounts.live.as_ref().filter(|live| live.id == account.id).unwrap_or(account).plan;
+    let base = format!("claude {plan}");
+    let taken = |name: &str| accounts.saved.keys().any(|saved| accounts.header(saved) == Some(name));
+    if saved.is_some() || !taken(&base) {
+        return base;
+    }
+    // A collision keeps the saved account's name so its stance command still selects that account.
+    let mut name = format!("{base} (live)");
+    for number in 2..=accounts.saved.len() + 1 {
+        if !taken(&name) {
+            break;
+        }
+        name = format!("{base} (live) {number}");
+    }
+    name
 }
 
 fn pool(r: &Reading<'_>) -> bool {
@@ -96,6 +112,7 @@ pub(super) fn shares(state: &State, now: i64, accounts: &Accounts) -> Vec<Share>
         .map(|r| {
             let seen = state.limits.values().filter(|l| l.account == r.limit.account).map(|l| l.seen_ms).max();
             Share {
+                pool_id: r.limit.pool_key(),
                 cli: r.name,
                 window: r.window,
                 percent: r.limit.percent,
@@ -150,33 +167,38 @@ pub(super) fn pools(state: &State, now: i64, accounts: &Accounts, config: &Confi
         .into_iter()
         .map(|p| {
             let held = held(&p.key);
+            let reset_ms = mork_core::agents::stance::weekly_reset(state, &p.key, now);
             PoolView {
+                id: p.key,
                 name: p.name,
                 stance: held.map(|h| h.stance),
                 until_ms: held.and_then(|h| h.until_ms),
-                reset_ms: mork_core::agents::stance::weekly_reset(state, &p.key, now),
+                reset_ms,
                 unread: p.unread,
             }
         })
         .collect()
 }
 
-/// The key of the pool Usage shows as `name`, which the `stance` command holds its stance under.
+/// Resolves a `stance` selector against the pools Usage lists, with an exact pool ID taking precedence.
 pub(super) fn pool_key(
     state: &State,
     now: i64,
     accounts: &Accounts,
     config: &Config,
-    name: &str,
+    selector: &str,
 ) -> Result<String, String> {
     let all = pool_refs(state, now, accounts, config);
-    let mut named = all.iter().filter(|p| p.name == name);
+    if let Some(pool) = all.iter().find(|p| p.key == selector) {
+        return Ok(pool.key.clone());
+    }
+    let mut named = all.iter().filter(|p| p.name == selector);
     match (named.next(), named.next()) {
         (Some(p), None) => Ok(p.key.clone()),
-        (Some(_), Some(_)) => Err(format!("more than one pool shows as `{name}`")),
+        (Some(_), Some(_)) => Err(format!("more than one pool shows as `{selector}`")),
         (None, _) => {
             let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
-            Err(format!("no pool named `{name}`; Usage shows: {}", names.join(", ")))
+            Err(format!("no pool named `{selector}`; Usage shows: {}", names.join(", ")))
         }
     }
 }
@@ -186,6 +208,7 @@ pub(super) fn week_pools(state: &State, now: i64, accounts: &Accounts) -> Vec<mo
         .into_iter()
         .filter(|r| pool(r) && r.window == "week")
         .map(|r| mork_core::views::burn::WeekPool {
+            id: r.limit.pool_key(),
             name: r.name,
             cli: r.limit.cli,
             bucket: r.limit.bucket.clone(),
@@ -294,5 +317,63 @@ mod tests {
         assert!(key(&state, &accounts, &config(&[("gemini-4-neon", "")]), "agy gemini").is_err());
         accounts.saved.insert("old".into(), Account { id: "a3".into(), plan: "max".into() });
         assert!(key(&state, &accounts, &none, "claude max").unwrap_err().contains("more than one pool"));
+    }
+
+    #[test]
+    fn a_colliding_live_claude_name_keeps_its_own_pool_id_and_stance() {
+        use mork_types::usage::{Held, Stance};
+        use serde_json::json;
+
+        let home = std::env::temp_dir().join(crate::random::uuid().unwrap());
+        let saved = home.join(".claude/accounts");
+        std::fs::create_dir_all(&saved).unwrap();
+        let login = |id: &str| {
+            json!({"oauthAccount": {"accountUuid": id, "organizationUuid": "org", "organizationType": "claude_max"}})
+                .to_string()
+        };
+        std::fs::write(home.join(".claude.json"), login("live")).unwrap();
+        let configured = [("work", "claude max"), ("other", "claude max (live)"), ("alias", "claude org/live")];
+        for (saved_name, _) in configured {
+            std::fs::write(saved.join(format!("{saved_name}.claude.json")), login(saved_name)).unwrap();
+        }
+        let accounts = Accounts::read(&home, configured.map(|(n, h)| (n.into(), h.into())).into());
+        std::fs::remove_dir_all(home).unwrap();
+
+        let mut state = State::default();
+        let week = Limit {
+            cli: Cli::Claude,
+            account: accounts.live.clone(),
+            bucket: ACCOUNT.into(),
+            window: "week".into(),
+            percent: Some(5),
+            resets_at: Some(2_000_000_000),
+            reached: false,
+            seen_ms: 1,
+        };
+        let live = week.pool_key();
+        state.limits.insert(week.key(), week);
+        let work = "claude org/work";
+        for (pool, stance) in [(live.as_str(), Stance::Save), (work, Stance::Burn)] {
+            state.stances.insert(pool.into(), Held { pool: pool.into(), stance, until_ms: None });
+        }
+
+        let config = config(&[]);
+        let all = pools(&state, 1, &accounts, &config);
+        let live_view = all.iter().find(|p| p.id == live).unwrap();
+        assert_eq!(live_view.name, "claude max (live) 2");
+        assert_eq!((live_view.stance, live_view.unread), (Some(Stance::Save), false));
+        let work_view = all.iter().find(|p| p.id == work).unwrap();
+        assert_eq!(work_view.name, "claude max");
+        assert_eq!((work_view.stance, work_view.unread, work_view.reset_ms), (Some(Stance::Burn), true, None));
+
+        let shares = shares(&state, 1, &accounts);
+        assert_eq!(
+            (&shares[0].pool_id, &shares[0].cli, shares[0].reset_ms),
+            (&live, &live_view.name, live_view.reset_ms)
+        );
+        for (name, expected) in [(&live_view.name[..], live.as_str()), (&work_view.name, work), (&live, live.as_str())]
+        {
+            assert_eq!(key(&state, &accounts, &config, name).unwrap(), expected);
+        }
     }
 }

@@ -89,14 +89,14 @@ pub(crate) fn verified(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'
         return super::landing::publish(p, c, k, ctx);
     }
     let (id, project, again) = (c.id.clone(), c.project.clone(), k.queue);
+    let gates = super::runs::verification_gates(&c, ctx);
     let at = if again { k.at } else { p.now };
     // Its clone stays until its card's own clone goes, as it lands (`RemoveClone`).
     c.landing = Some(Landing::Passed(Candidate { at, queue: false, ..k }));
     p.put_card(c);
     if !again {
         let n = p.card(&id).map_or(0, |c| super::order::ahead(p, &c));
-        let text =
-            format!("{id}'s review round and suite passed: it entered the merge queue of {project}, {n} ahead of it.");
+        let text = format!("{id}'s {gates} passed: it entered the merge queue of {project}, {n} ahead of it.");
         super::members::say(p, &id, "verified: entered the merge queue", &text);
     }
 }

@@ -66,7 +66,7 @@ pub(super) fn overview(state: &State, card: &Card, outside: &Outside, config: &C
         card.triage.is_some() || matches!(card.stage, Stage::Merging | Stage::Ready | Stage::Review | Stage::Second);
     let live = match raw.last().map(|s| s.kind) {
         _ if !card.stage.is_live() => Vec::new(),
-        Some(RawKind::Verify(n)) if verifying => super::live::verify(state, card, review, n, outside),
+        Some(RawKind::Verify(n)) if verifying => super::live::verify(state, card, review, n, outside, config),
         _ => super::live::working(state, card, outside),
     };
     OverviewView { stages, live }
@@ -359,8 +359,8 @@ fn stage_summary(
             plan_progress(card).map(|(d, t)| format!("{d}/{t} tasks")).unwrap_or_default()
         }
         RawKind::Spec | RawKind::Build => String::new(),
-        RawKind::Verify(None) if current => verify_sub(state, card, outside).unwrap_or_default(),
-        RawKind::Verify(Some(n)) if current => current_round_summary(state, card, outside, n),
+        RawKind::Verify(None) if current => verify_sub(state, card, outside, config).unwrap_or_default(),
+        RawKind::Verify(Some(n)) if current => current_round_summary(state, card, outside, n, config),
         RawKind::Review(_) if current => review_sub(state, card, outside).unwrap_or_default(),
         RawKind::Verify(Some(n)) | RawKind::Review(Some(n)) => round_summary(review, n),
         RawKind::Land if current => land_sub(state, card, config).unwrap_or_default(),
@@ -384,12 +384,12 @@ pub(super) fn standing(state: &State, card: &Card) -> Vec<String> {
     standing.into_iter().rev().filter_map(|n| decisions::decision_words(n)).map(str::to_owned).collect()
 }
 
-fn current_round_summary(state: &State, card: &Card, outside: &Outside, round: u32) -> String {
+fn current_round_summary(state: &State, card: &Card, outside: &Outside, round: u32, config: &Config) -> String {
     if let Some(t) = card.triage.as_ref().filter(|t| t.round == round) {
         let label = if t.stalemate { "stalemate · " } else { "" };
         return format!("{label}{} to triage", t.items.len());
     }
-    verify_sub(state, card, outside).unwrap_or_default()
+    verify_sub(state, card, outside, config).unwrap_or_default()
 }
 
 fn ended_word(card: &Card, is_last: bool, done_word: &str) -> String {

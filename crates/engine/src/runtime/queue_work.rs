@@ -2,6 +2,7 @@
 // commits, its checks credited to the checks folder's commit as the gate's are. The card's clone is never read.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use mork_core::decide::JobEnd;
@@ -13,6 +14,7 @@ use serde_json::Value;
 
 use super::Engine;
 use super::work::{Plan, finished, json_of, plan};
+use super::work_end::read_report;
 use crate::jobs::runner::FinalChecks;
 use crate::jobs::work::Order;
 
@@ -50,8 +52,10 @@ fn train_plan(
     Ok(pl)
 }
 
-pub(super) fn read_json(p: &Path) -> Option<Value> {
-    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+fn suite_log(io: &Path) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    crate::files::regular_file_beneath(io, Path::new("suite.out")).ok()?.read_to_end(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<FinalRun, String> {
@@ -122,10 +126,10 @@ impl Engine {
         started: Option<&str>,
     ) -> Result<JobEnd, String> {
         let Purpose::TrainRun { card, commit, clone, .. } = purpose else { return Err("not a train's run".into()) };
-        let j = read_json(&io.join("final.json")).ok_or("it wrote no final.json")?;
+        let j = read_report(io, "final.json").ok_or("it wrote no final.json")?;
         let dir = self.train_dir(card, *clone);
         let checks = j["checks_exit"].as_i64().and_then(|c| i32::try_from(c).ok()).map(|code| {
-            let report = read_json(&io.join("final-checks.json"));
+            let report = read_report(io, "final-checks.json");
             let mut run = self.final_checks(card, commit, &dir, code, report, started);
             self.keep_checks_failure(&mut run, j["checks_output"].as_str().unwrap_or_default());
             run
@@ -134,13 +138,15 @@ impl Engine {
         // Its failures lead, read from the whole output the tail cut them from (fac-144).
         if run.ran && run.exit != Some(0) {
             let log = io.join("suite.out");
-            let whole = std::fs::read_to_string(&log).unwrap_or_default();
-            run.failing = mork_core::queue::failing::read(&whole, &packages(&dir));
+            let bytes = suite_log(io);
+            let whole = bytes.as_deref().and_then(|b| std::str::from_utf8(b).ok()).unwrap_or_default();
+            run.failing = mork_core::queue::failing::read(whole, &packages(&dir));
             let failing = run.failing.as_deref();
-            run.output = mork_core::queue::suite_log::told(&whole, &run.output, &log.display().to_string(), failing);
+            run.output = mork_core::queue::suite_log::told(whole, &run.output, &log.display().to_string(), failing);
             // Its log's copies (fac-164).
-            let c = self.card(card)?;
-            run.logs = self.suite_logs(&c, &log, job);
+            if let Some(bytes) = bytes {
+                run.logs = self.suite_logs(&self.card(card)?, &bytes, job);
+            }
         }
         Ok(finished(serde_json::to_value(run).map_err(|e| e.to_string())?))
     }

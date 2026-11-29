@@ -2,6 +2,7 @@
 // with each working reviewer; at any other stage, each working seat of the card.
 
 use mork_types::card::{Card, Landing, Mode};
+use mork_types::config::Config;
 use mork_types::reply::Role;
 use mork_types::review::{Review, Round, Verdict};
 use mork_types::state::{Agent, AgentStatus, Job};
@@ -10,6 +11,7 @@ use mork_types::work::Purpose;
 
 use super::outside::Outside;
 use crate::messages::places;
+use crate::queue::runs::{NO_SUITE, configured_suite};
 use crate::state::State;
 
 const REVIEW_FOREMAN: &str = "review foreman";
@@ -21,8 +23,9 @@ pub(super) fn verify(
     review: Option<(&Card, &Review)>,
     round: Option<u32>,
     outside: &Outside,
+    config: &Config,
 ) -> Vec<LiveRow> {
-    let mut out = run_rows(state, card, outside);
+    let mut out = run_rows(state, card, outside, config);
     let Some((rc, r)) = review else { return out };
     let Some(x) = round.and_then(|n| r.rounds.iter().find(|x| x.n == n)) else { return out };
     let reviewers = seats(state, rc, outside, |a| a.role == Role::Reviewer);
@@ -85,14 +88,10 @@ fn candidate_run<'a>(state: &'a State, card: &Card) -> Option<(Run, Vec<&'a Job>
     Some((Run { checked: true, failed: t.suite_failure.is_some(), suite_ended: true, held: false }, jobs))
 }
 
-fn run_rows(state: &State, card: &Card, outside: &Outside) -> Vec<LiveRow> {
+fn run_rows(state: &State, card: &Card, outside: &Outside, config: &Config) -> Vec<LiveRow> {
     let Some((run, jobs)) = candidate_run(state, card) else { return Vec::new() };
-    rows(card, &run, &jobs, outside)
-}
-
-fn rows(card: &Card, run: &Run, jobs: &[&Job], outside: &Outside) -> Vec<LiveRow> {
-    let mut out = vec![checks(card, run, jobs)];
-    out.extend(suite(card, run, jobs, outside));
+    let mut out = vec![checks(card, &run, &jobs)];
+    out.extend(suite(card, &run, &jobs, outside, configured_suite(card, config).is_some()));
     out
 }
 
@@ -129,13 +128,14 @@ fn checks(card: &Card, run: &Run, jobs: &[&Job]) -> LiveRow {
 }
 
 // Its walled and unwalled phases are one suite: from the first one's start to the last one's end.
-fn suite(card: &Card, run: &Run, jobs: &[&Job], outside: &Outside) -> Option<LiveRow> {
+fn suite(card: &Card, run: &Run, jobs: &[&Job], outside: &Outside, configured: bool) -> Option<LiveRow> {
     if !run.checked {
         return None;
     }
     let phases: Vec<&&Job> = jobs.iter().filter(|j| is_suite(j)).collect();
     let words = match (run.suite_ended, run.failed) {
         (true, true) => "failed",
+        (true, false) if !configured && phases.is_empty() => NO_SUITE,
         (true, false) => "passed",
         (false, _) if run.held => "held",
         (false, _) if slot_wait(card, true) => "waiting for a slot",

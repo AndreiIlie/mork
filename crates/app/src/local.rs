@@ -155,8 +155,7 @@ fn state_for_checks(home: &Home) -> Result<(u32, mork_core::maintenance::reload:
     Ok((store.version, builds::unsettled(&state)))
 }
 
-/// `mork status`: one line per live card; through the socket when an app runs, else from
-/// the state opened read-only.
+/// `mork status`: one line per live card. Reads the state file when the socket has no listener.
 pub fn status(home: &Home) -> i32 {
     match ctl::request(home, &json!({"status": {}})) {
         Ok(Some(ok)) => {

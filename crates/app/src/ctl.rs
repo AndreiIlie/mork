@@ -5,13 +5,14 @@ mod task_file;
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mork_core::maintenance::manuals;
 use mork_engine::jobs::launch;
 use mork_engine::paths::Home;
 use mork_types::catalog::{CATALOG, CommandSpec, signature};
+use mork_types::protocol::HelloLine;
 use serde_json::{Value, json};
 
 const NO_ANSWER: &str = "no answer: the command may or may not have happened; look before sending it again.";
@@ -29,19 +30,32 @@ struct Link {
 }
 
 fn connect(home: &Home) -> Result<Link, String> {
-    let stream =
-        UnixStream::connect(socket(home)).map_err(|_| format!("no Mork running on {}", home.root().display()))?;
-    hello(stream)
+    online(&socket(home))?.ok_or_else(|| format!("no Mork running on {}", home.root().display()))
+}
+
+fn online(path: &Path) -> Result<Option<Link>, String> {
+    use io::ErrorKind::{ConnectionRefused, NotFound};
+    match UnixStream::connect(path) {
+        Ok(stream) => hello(stream).map(Some),
+        Err(e) if matches!(e.kind(), NotFound | ConnectionRefused) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn hello(stream: UnixStream) -> Result<Link, String> {
     let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
     let mut line = String::new();
-    reader.read_line(&mut line).map_err(|e| e.to_string())?;
-    let hello: Value = serde_json::from_str(&line).map_err(|_| "Mork sent no hello".to_owned())?;
-    let build = hello["hello"]["build"].as_str().unwrap_or_default().to_owned();
-    let home = hello["hello"]["home"].as_str().filter(|h| !h.is_empty()).map(PathBuf::from);
-    Ok(Link { stream, reader, build, home })
+    reader.read_line(&mut line).map_err(|e| format!("couldn't read Mork's hello: {e}"))?;
+    if line.is_empty() {
+        return Err("Mork sent no hello".to_owned());
+    }
+    let invalid = || "Mork sent an invalid hello".to_owned();
+    let HelloLine { hello } = serde_json::from_str(&line).map_err(|_| invalid())?;
+    if hello.build.is_empty() || !line.ends_with('\n') {
+        return Err(invalid());
+    }
+    let home = (!hello.home.is_empty()).then(|| PathBuf::from(hello.home));
+    Ok(Link { stream, reader, build: hello.build, home })
 }
 
 // The running build lives under the engine home advertised in `hello`. A walled caller has its own HOME (1.6.4).
@@ -318,22 +332,15 @@ fn print_wakes(ok: &Value) -> i32 {
     output_status(written, 0)
 }
 
-/// One command to a running mork, as the other subcommands send it: `Ok(None)` when no
-/// mork runs; `Err` with the refusal's words.
+/// One command to the engine. `Ok(None)` means the socket had no listener.
 pub fn request(home: &Home, cmd: &Value) -> Result<Option<Value>, String> {
-    let Ok(link) = connect(home) else { return Ok(None) };
-    request_link(link, cmd).map(Some)
+    online(&socket(home))?.map(|link| request_link(link, cmd)).transpose()
 }
 
 /// The bound dashboard port, or `None` when the operator socket has no listener.
 pub(super) fn dashboard_port(home: &Home) -> Result<Option<u16>, String> {
-    use std::io::ErrorKind::{ConnectionRefused, NotFound};
-    let stream = match UnixStream::connect(home.mork_sock()) {
-        Ok(stream) => stream,
-        Err(e) if matches!(e.kind(), NotFound | ConnectionRefused) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
-    };
-    let answer = request_link(hello(stream)?, &json!({"status": {}}))?;
+    let Some(link) = online(&home.mork_sock())? else { return Ok(None) };
+    let answer = request_link(link, &json!({"status": {}}))?;
     let web = &answer["status"]["web"];
     if let Some(why) = web["unavailable"].as_str() {
         return Err(why.to_owned());

@@ -27,6 +27,7 @@ fn cost_row(agent: &str, cli: &str, model: &str, delta: u64, unknown: bool, toke
 
 fn pool(name: &str, cli: Cli, bucket: &str, percent: Option<u32>, reset_ms: Option<i64>) -> WeekPool {
     WeekPool {
+        id: mork_types::usage::pool_key(cli, bucket, None),
         name: name.into(),
         cli,
         bucket: bucket.into(),
@@ -243,13 +244,13 @@ fn cards_left_skips_zero_card_pools_splits_agy_buckets_and_handles_reached_stale
         signed_out,
     ];
     let out = burn::recent(since, &costs, &[], &BTreeMap::new(), &parents, &pools);
-    assert_eq!(out.cards_left, Some(CardsLeft { pool: "agy gemini".into(), cards: 1 }));
+    assert_eq!(out.cards_left, Some(CardsLeft { pool_id: "agy gemini".into(), pool: "agy gemini".into(), cards: 1 }));
 
     // A reached pool with unknown percent reports 0 cards left.
     let mut reached = pool("codex", Cli::Codex, "account", None, Some(reset));
     reached.reached = true;
     let out_reached = burn::recent(since, &costs, &[], &BTreeMap::new(), &parents, &[reached]);
-    assert_eq!(out_reached.cards_left, Some(CardsLeft { pool: "codex".into(), cards: 0 }));
+    assert_eq!(out_reached.cards_left, Some(CardsLeft { pool_id: "codex".into(), pool: "codex".into(), cards: 0 }));
 }
 
 #[test]

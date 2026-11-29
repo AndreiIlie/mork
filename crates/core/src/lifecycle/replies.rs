@@ -129,7 +129,8 @@ fn brings_turn(p: &Poster<'_>, who: &Who, r: &Reply, routes: &[Route]) -> bool {
 pub fn raises_gate(p: &Poster<'_>, who: &Who, r: &Reply) -> bool {
     let Some(card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return false };
     super::brief::recaps(who, r, &card)
-        || matches!((who.role, r.outcome, card.stage), (Role::Foreman, Outcome::ReportReady, Stage::Report))
+        || (matches!((who.role, r.outcome, card.stage), (Role::Foreman, Outcome::ReportReady, Stage::Report))
+            && !super::lookback::self_finishes(&card))
         || r.outcome == Outcome::Blocked
 }
 
@@ -177,20 +178,8 @@ pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, ctx: Ctx<'_>
             }
         }
         (Role::Foreman, Outcome::ReportReady) if card.stage == Stage::Report => {
-            if card.lookback.as_ref().is_some_and(|r| r.trigger != mork_types::lookback::Trigger::Manual) {
-                super::lookback::completed(p, &card);
-                super::stops::ended(p, card, ctx);
-                return;
-            }
-            let mut raise = Raise::new(
-                card.id.as_str(),
-                AskKind::Done,
-                Color::Yellow,
-                joined("the report is ready; /done ends the card", who, r),
-            );
-            raise.seq = p.posted_hand(&mork_types::state::Sender::Agent(who.key.clone()));
-            raise.design = asks::marked(p.state, who, r);
-            asks::raise(p, raise);
+            report_ready(p, card, who, r, ctx);
+            return;
         }
         // A gate round's verdict counts for its round only, as `reviews::verdict` guards (fac-95).
         (Role::Foreman, Outcome::ReviewPass | Outcome::ReviewFail) if !dm && card.mode == Mode::Review => {
@@ -203,6 +192,27 @@ pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, ctx: Ctx<'_>
     if makes(who, &card, r) {
         foreman_replied(p, &card, who, r, job);
     }
+}
+
+fn report_ready(p: &mut Poster<'_>, card: Card, who: &Who, r: &Reply, ctx: Ctx<'_>) {
+    if super::lookback::self_finishes(&card) {
+        // The reply already applied its hand, so check asks with this reply's changes included.
+        let waiting = p.all_asks().any(|a| a.open && a.kind == AskKind::Answer && a.card.as_ref() == Some(&card.id));
+        if !waiting {
+            super::lookback::completed(p, &card);
+            super::stops::ended(p, card, ctx);
+        }
+        return;
+    }
+    let mut raise = Raise::new(
+        card.id.as_str(),
+        AskKind::Done,
+        Color::Yellow,
+        joined("the report is ready; /done ends the card", who, r),
+    );
+    raise.seq = p.posted_hand(&mork_types::state::Sender::Agent(who.key.clone()));
+    raise.design = asks::marked(p.state, who, r);
+    asks::raise(p, raise);
 }
 
 fn blocked(p: &mut Poster<'_>, who: &Who, r: &Reply) {

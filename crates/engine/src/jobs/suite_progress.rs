@@ -1,6 +1,7 @@
 //! A running suite's progress, read from its output one line at a time (fac-697): xtask's results
 //! as they land and its passes' test counts, or the test files Jest's default reporter names.
 
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -15,17 +16,16 @@ pub struct Output {
     offset: u64,
     // Held open with its inode: the install's file the runner unlinks keeps its number while held,
     // so the suite's file made after it has another.
-    file: Option<(std::fs::File, u64)>,
+    file: Option<(File, (u64, u64))>,
 }
 
 impl Output {
-    /// Reads the complete lines `file` gained since the last read, from its start when it was made anew.
-    pub fn more(&mut self, file: &Path) {
-        let Ok(now) = std::fs::metadata(file).map(|m| m.ino()) else { return };
+    /// Reads complete lines gained by `suite.out` under `io`, from its start when made anew.
+    pub fn more(&mut self, io: &Path) {
+        let Ok(file) = crate::files::regular_file_beneath(io, Path::new("suite.out")) else { return };
+        let Ok(now) = file.metadata().map(|m| (m.dev(), m.ino())) else { return };
         if self.file.as_ref().is_none_or(|(_, held)| *held != now) {
-            let Ok(f) = std::fs::File::open(file) else { return };
-            let Ok(ino) = f.metadata().map(|m| m.ino()) else { return };
-            *self = Self { file: Some((f, ino)), ..Self::default() };
+            *self = Self { file: Some((file, now)), ..Self::default() };
         }
         let Some((f, _)) = self.file.as_mut() else { return };
         let mut buf = Vec::new();

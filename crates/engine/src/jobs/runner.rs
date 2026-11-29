@@ -140,7 +140,7 @@ fn suite(dir: &Path, io: &Path, test: &str, phase: Option<&str>) -> Result<(Opti
         .stderr(err)
         .status()
         .map_err(io_err("the suite"))?;
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let text = crate::files::read_to_string_beneath(io, Path::new("suite.out")).unwrap_or_default();
     let tail: Vec<&str> = text.lines().rev().take(60).collect();
     Ok((status.code(), tail.into_iter().rev().collect::<Vec<_>>().join("\n")))
 }

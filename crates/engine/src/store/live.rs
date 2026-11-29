@@ -1,5 +1,4 @@
-// What a start loads (fac-336): live work whole; of ended cards, only the numbers and keys new
-// records need, read from ids and status columns, so no history row is parsed.
+// Startup keeps the indexes needed to authorize reads and allocate IDs without parsing ended cards' histories.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,7 +7,7 @@ use mork_core::state::unloaded::{Records, companions};
 use mork_types::action::{Action, ActionStatus};
 use mork_types::card::Card;
 use mork_types::state::{Job, Owed};
-use mork_types::{ActionId, CardId, JobId};
+use mork_types::{ActionId, CardId, JobId, ProjectId};
 use rusqlite::{OptionalExtension, params};
 
 use super::{Result, Store, load_entity, retired};
@@ -56,7 +55,7 @@ impl Store {
         {
             load_entity(&mut s, &kind, &data)?;
         }
-        let mut chosen = self.cards_chosen()?;
+        let mut chosen = self.cards_chosen(&mut s.unloaded.cards)?;
         let unsettled = self.unsettled_jobs()?;
         let (unfinished, settled) = self.actions_by_status()?;
         for j in &unsettled {
@@ -75,9 +74,9 @@ impl Store {
         self.load_jobs(&mut s, &chosen, unsettled)?;
         self.load_actions(&mut s, &chosen, unfinished, settled)?;
         self.load_messages(&mut s, &chosen)?;
-        s.unloaded.cards = chosen.all.difference(&chosen.load).map(CardId::new).collect();
+        s.unloaded.cards.retain(|id, _| !chosen.load.contains(id.as_str()));
         let more: BTreeSet<CardId> =
-            s.cards.values().flat_map(companions).filter(|c| s.unloaded.cards.contains(c)).collect();
+            s.cards.values().flat_map(companions).filter(|c| s.unloaded.cards.contains_key(c)).collect();
         for (id, r) in self.cards_records(&more)? {
             s.absorb(&id, r);
         }
@@ -88,12 +87,20 @@ impl Store {
         Ok(s)
     }
 
-    // Live cards, and ended ones with a seat in its closing turn or an open ask.
-    fn cards_chosen(&self) -> Result<Chosen> {
+    // Even with unknown ownership, an ended card's ID stays indexed for on-demand reads.
+    fn cards_chosen(&self, ended: &mut BTreeMap<CardId, Option<ProjectId>>) -> Result<Chosen> {
         let mut chosen = Chosen { all: BTreeSet::new(), load: BTreeSet::new() };
-        let sql = "SELECT id, json_extract(data, '$.stage') FROM entities WHERE kind = 'card'";
-        for (id, stage) in self.pairs(sql)? {
-            if stage != "done" && stage != "closed" {
+        let sql = "SELECT id, json_extract(data, '$.stage'), \
+                   CASE WHEN json_type(data, '$.project') = 'text' THEN json_extract(data, '$.project') END \
+                   FROM entities WHERE kind = 'card'";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))?;
+        for row in rows {
+            let (id, stage, project) = row?;
+            if matches!(stage.as_str(), "done" | "closed") {
+                ended.insert(CardId::new(id.as_str()), project.map(ProjectId::new));
+            } else {
                 chosen.load.insert(id.clone());
             }
             chosen.all.insert(id);

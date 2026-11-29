@@ -153,6 +153,7 @@ pub struct ModelCache {
 /// Tightest weekly pool's estimated cards remaining.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardsLeft {
+    pub pool_id: String,
     pub pool: String,
     pub cards: u64,
 }

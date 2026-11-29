@@ -1,9 +1,8 @@
-//! A stalled non-review card nudges the seat it waits on, once per stall: its seats last said `working`, its children
-//! `working`, finished or blocked, and nothing is running, owed or awaited (fac-379, fac-380, fac-415, fac-587).
+//! A stalled non-review card nudges the seat it waits on once per stall, when nothing is running, owed or awaited.
 
 use mork_types::AgentKey;
 use mork_types::action::ActionStatus;
-use mork_types::card::{Card, Landing, Mode};
+use mork_types::card::{Card, Landing, Mode, Stage};
 use mork_types::reply::{Intent as Kind, Outcome, Role};
 use mork_types::state::{Agent, AgentStatus, Job, JobStatus, Message, MessageKind, ORCHESTRATOR, Sender};
 use serde_json::json;
@@ -70,7 +69,7 @@ pub fn wake(p: &mut Poster<'_>) {
             continue;
         }
         let who = agent_of(&id, waited_on(p, &card));
-        let text = text(p, &card);
+        let text = text(p, &card, &who.key);
         let to = Some(who.role.as_str());
         let seq = p.post(who.place.as_str(), Sender::Engine, to, MessageKind::Request, "Stalled card", &text);
         // Never held as a request to a recap's planner is: nothing else would bring this seat a turn.
@@ -81,7 +80,10 @@ pub fn wake(p: &mut Poster<'_>) {
     }
 }
 
-fn text(p: &Poster<'_>, card: &Card) -> String {
+fn text(p: &Poster<'_>, card: &Card, seat: &AgentKey) -> String {
+    if p.agent(seat).is_some_and(|a| a.replied == Some(Outcome::ReportReady)) {
+        return "Your last reply left the pass open. Its raised hands are closed. Finish with `report-ready` when the report is ready.".into();
+    }
     let expired: Vec<_> = seats(p, card)
         .into_iter()
         .filter(|a| matches!(awaited(p, card, a), Awaited::Expired))
@@ -223,11 +225,13 @@ fn stalled(p: &Poster<'_>, c: &Card, aside: Aside<'_>) -> bool {
         && !seats.iter().any(|a| matches!(awaited(p, c, a), Awaited::Waiting))
 }
 
-// A child's finished or blocked reply already woke its foreman (fac-380); any other seat must have last said `working`,
-// and one that never replied keeps the wake off unless a child has yet to run.
+// A child's finished or blocked reply already woke its foreman (fac-380). An open pass can still need its final report.
 fn replied(c: &Card, a: &Agent) -> bool {
     match a.replied {
         Some(Outcome::Working) => true,
+        Some(Outcome::ReportReady) => {
+            a.role == Role::Foreman && c.stage == Stage::Report && crate::lifecycle::lookback::self_finishes(c)
+        }
         // The recap under challenge waits on its foreman, not on its planner (fac-587).
         Some(Outcome::BriefReady) => a.role == Role::Planner && challenged(c),
         Some(Outcome::Built | Outcome::Reported | Outcome::ReviewPass | Outcome::ReviewFail | Outcome::Blocked) => {

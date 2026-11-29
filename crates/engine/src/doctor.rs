@@ -32,7 +32,7 @@ pub fn read_state(home: &Home, store: &Store, findings: &mut Vec<String>) -> Opt
 fn with_clones(home: &Home, store: &Store, mut state: State, findings: &mut Vec<String>) -> Option<State> {
     let names = std::fs::read_dir(home.clones()).into_iter().flatten().flatten();
     let ids = names.map(|e| mork_types::CardId::new(e.file_name().to_string_lossy()));
-    let ended = ids.filter(|c| state.unloaded.cards.contains(c)).collect();
+    let ended = ids.filter(|c| state.unloaded.cards.contains_key(c)).collect();
     let records =
         store.cards_records(&ended).inspect_err(|e| findings.push(format!("cannot read ended cards: {e}"))).ok()?;
     for (id, r) in records {

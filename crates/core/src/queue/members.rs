@@ -79,8 +79,13 @@ pub fn enter(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     p.put_card(c.clone());
     p.journal("merge.queued", Some(id.as_str()), json!({}));
     maintain(p, project.as_str(), ctx);
+    let next = if super::runs::configured_suite(&c, ctx.config).is_some() {
+        "its review round and its whole suite side by side"
+    } else {
+        "its review round"
+    };
     let text = format!(
-        "{id}'s verification started on {project}'s base: its candidate's checks, then its review round and its whole suite side by side. Once both pass, it enters the merge queue at its back, or its PR opens."
+        "{id}'s verification started on {project}'s base with its candidate's checks, then {next}. Once verification passes, it enters the merge queue at its back, or its PR opens."
     );
     say(p, &id, VERIFICATION_STARTED, &text);
     // Asked now, the wording is there before the PR opens, so the opening isn't held (fac-296).

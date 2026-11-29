@@ -51,7 +51,7 @@ fn research_place(s: &State, key: &str) -> bool {
     !n.is_empty()
         && n.bytes().all(|b| b.is_ascii_digit())
         && !s.cards.contains_key(&card)
-        && !s.unloaded.cards.contains(&card)
+        && !s.unloaded.cards.contains_key(&card)
 }
 
 // Nothing of a research may wake, hold a slot or wait on an answer: no researcher would take it.
