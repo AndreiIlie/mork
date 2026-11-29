@@ -478,7 +478,7 @@ A researcher's benchmark floor rises in a straight line from 40 at average hardn
 An operator's change of a supporting seat's model says nothing about its tool reliability.
 Children can supply subtask axes with `spawn --axes`.
 An outside review starts at average hardness without subtask axes.
-Auto routing raises its reviewers' hardness to at least 0.55 when the current round has at least 300 changed lines.
+Auto routing raises reviewer hardness to at least 0.55 for the integrity topic or risk tags on a linked card.
 Each recommendation names the winning pair and its closest eligible alternative, with the exact signed difference of each score part between them.
 It says in words when the partner's family was set aside or only one pair was eligible.
 Auto posts this line in the card room when the seat first launches on that choice.
@@ -864,7 +864,7 @@ On other cards, researchers in fixed and shadow mode require `model` and `effort
 `--axes rust=0.7,sql=0.8` replaces the inherited axes for this task, using the same format as `start --axes`.
 The default is the card's axes, or the reviewed card's axes on a linked review.
 The largest axis sets hardness, with 0.5 when there are no axes.
-Auto reviewer routing raises hardness to at least 0.55 when the reviewed card has risk tags or the current round has at least 300 changed lines.
+Auto reviewer routing raises hardness to at least 0.55 for the integrity topic or risk tags on the reviewed card.
 The child's `route` row holds its effective axes and, for a reviewer, its topic.
 A reviewer requires `topic`, what it reviews in the foreman's own words.
 Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).

@@ -161,7 +161,7 @@ fn spawned_reviewer_verdict_identifies_its_round_job_and_router_choice() {
 }
 
 #[test]
-fn auto_reviewer_hardness_uses_risk_tags_and_the_current_round_size() {
+fn auto_reviewer_hardness_uses_risk_tags_and_integrity_topic() {
     use mork_types::review::Verdict;
 
     let mut sim = configured("reviewer", "auto", true);
@@ -180,11 +180,12 @@ fn auto_reviewer_hardness_uses_risk_tags_and_the_current_round_size() {
     second.n = 2;
     review.rounds.push(second);
 
-    for (i, (lines, risks, axes, expected)) in [
-        (299, vec![], "rust=0.4", 0.4),
-        (299, vec![mork_types::reply::Risk::Schema], "rust=0.4", 0.55),
-        (300, vec![], "rust=0.4", 0.55),
-        (300, vec![], "rust=0.8", 0.8),
+    for (i, (lines, risks, topic, axes, expected)) in [
+        (299, vec![], "Correctness", "rust=0.4", 0.4),
+        (299, vec![mork_types::reply::Risk::Schema], "Correctness", "rust=0.4", 0.55),
+        (300, vec![], "Correctness", "rust=0.4", 0.4),
+        (20, vec![], "Money, permissions or data integrity", "rust=0.4", 0.55),
+        (20, vec![], "Money, permissions or data integrity", "rust=0.8", 0.8),
     ]
     .into_iter()
     .enumerate()
@@ -192,8 +193,7 @@ fn auto_reviewer_hardness_uses_risk_tags_and_the_current_round_size() {
         sim.state.cards.get_mut("web-1").unwrap().risks = risks;
         sim.state.cards.get_mut(card.as_str()).unwrap().review.as_mut().unwrap().rounds[1].size =
             Some(DiffSize { lines, files: 1 });
-        let cmd =
-            json!({"spawn":{"card":card,"role":"reviewer","topic":"Correctness","task":"Read the diff","axes":axes}});
+        let cmd = json!({"spawn":{"card":card,"role":"reviewer","topic":topic,"task":"Read the diff","axes":axes}});
         let key = format!("{card}/reviewer-{}", i + 1);
         sim.cmd(Sender::Agent(format!("{card}/foreman").into()), cmd).unwrap();
         assert_eq!(routes(&sim, &key)[0]["hardness"], expected);
