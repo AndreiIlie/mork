@@ -130,7 +130,7 @@ impl Engine {
     fn wakes_settle(&mut self) {
         // One kept across a reload may not have loaded (fac-336): read before it is judged.
         let unloaded = &self.state.unloaded.cards;
-        let cards = self.wakes.ending.iter().filter(|c| unloaded.contains(*c)).cloned().collect();
+        let cards = self.wakes.ending.iter().filter(|c| unloaded.contains_key(*c)).cloned().collect();
         self.load(&mork_core::state::unloaded::Wanted { cards, ..Default::default() });
         let ending = std::mem::take(&mut self.wakes.ending);
         let before = ending.clone();

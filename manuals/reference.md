@@ -76,6 +76,8 @@ Manual mode permits the operator's own token.
 GitHub also accepts `review_tag`.
 GitHub PRs from forks appear in `prs` and are excluded from review and merge.
 
+Set a project's `test` command to `""` when it has no verification suite. Its review still runs and the Suite row says `no suite configured`.
+
 ### git_author
 
 Set `git_author = "Alex Smith <alex@example.org>"` in `[projects.<name>]` to choose that project's Git identity.
@@ -692,7 +694,7 @@ The pass furthest above its bar starts, with ties in project then pass order.
 One auto pass can be live across all projects.
 While a real card has work running or owed, including a closing turn waiting for clone removal, auto starts no new turn.
 Running turns finish.
-A scheduled or auto run records its cursor and ends at `report-ready`.
+A scheduled or auto run records its cursor and ends at `report-ready` once its questions are answered or withdrawn.
 
 For a manually started pass, `done <card>` records the last run for its read once the report is ready, advancing its cursor to its fixed commit.
 An earlier `done` or `close` ends the card without recording a run.

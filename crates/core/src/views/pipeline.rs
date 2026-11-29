@@ -11,6 +11,7 @@ use super::findings::{current_round, folded_review};
 use super::outside::Outside;
 use super::status::agent_light;
 use super::timeline::{Mark, Point, Totals};
+use crate::queue::runs::{NO_SUITE, configured_suite};
 use crate::state::State;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,14 +221,14 @@ fn step_count(state: &State, card: &Card, step: Step) -> Option<String> {
 fn step_sub(state: &State, card: &Card, step: Step, outside: &Outside, config: &Config) -> Option<String> {
     match step {
         Step::Spec => mock_active(card).then(|| "Mock".to_owned()),
-        Step::Verify => verify_sub(state, card, outside),
+        Step::Verify => verify_sub(state, card, outside, config),
         Step::Land => land_sub(state, card, config),
         Step::Review => review_sub(state, card, outside),
         Step::Build | Step::Report | Step::Done => None,
     }
 }
 
-pub(super) fn verify_sub(state: &State, card: &Card, outside: &Outside) -> Option<String> {
+pub(super) fn verify_sub(state: &State, card: &Card, outside: &Outside, config: &Config) -> Option<String> {
     if let Some(t) = &card.triage {
         let k = t.items.len();
         let word = if k == 1 { "finding waits" } else { "findings wait" };
@@ -257,7 +258,13 @@ pub(super) fn verify_sub(state: &State, card: &Card, outside: &Outside) -> Optio
             Some(join_parts(rev, Some(suite.to_owned())))
         }
         Some(Landing::Review(k)) => {
-            let suite = if k.failure.is_some() { "suite failed" } else { "suite passed" };
+            let suite = if k.failure.is_some() {
+                "suite failed"
+            } else if configured_suite(card, config).is_none() {
+                NO_SUITE
+            } else {
+                "suite passed"
+            };
             Some(join_parts(rev, Some(suite.to_owned())))
         }
         Some(Landing::Queued { .. } | Landing::Fetch { .. } | Landing::Prepare(_)) => Some("checks".to_owned()),

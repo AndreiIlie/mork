@@ -18,7 +18,7 @@ pub(crate) fn automatic(card: &Card) -> bool {
 /// A project's next look-back card, numbered from 1 over its cards loaded or not: each has a room of its own.
 pub fn next_id(state: &State, project: &str) -> CardId {
     let prefix = format!("lookback-{project}-");
-    let taken = state.cards.keys().chain(state.unloaded.cards.iter());
+    let taken = state.cards.keys().chain(state.unloaded.cards.keys());
     let top = taken.filter_map(|id| id.as_str().strip_prefix(&prefix)?.parse::<u64>().ok()).max().unwrap_or(0);
     CardId::new(format!("{prefix}{}", top + 1))
 }
@@ -157,6 +157,10 @@ pub(super) fn dismissed(p: &mut Poster<'_>, card: &Card) {
     }
 }
 
+pub(super) fn self_finishes(card: &Card) -> bool {
+    card.lookback.as_ref().is_some_and(|run| run.trigger != Trigger::Manual)
+}
+
 fn rearm(p: &mut Poster<'_>, card: &Card, run: &Run) {
     let mut counts = run.at_start.unwrap_or_else(|| counts(p.state, &card.project));
     counts.memory_edits += run.own_edits;
@@ -209,7 +213,7 @@ fn description(run: &Run, started_ms: i64, prepared: bool) -> String {
     let end = if run.trigger == Trigger::Manual {
         "The operator's `done` records the run once the report is ready."
     } else {
-        "The engine records and ends this run when the report is ready."
+        "The engine records and ends this run at `report-ready` once its questions are answered or withdrawn."
     };
     format!("{scope}{inputs}\n\nThe commit is fixed for this run. {recipe} End with `report-ready`. {end}")
 }

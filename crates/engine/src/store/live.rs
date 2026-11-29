@@ -1,5 +1,4 @@
-// What a start loads (fac-336): live work whole; of ended cards, only the numbers and keys new
-// records need, read from ids and status columns, so no history row is parsed.
+// Startup keeps the indexes needed to authorize reads and allocate IDs without parsing ended cards' histories.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,7 +7,7 @@ use mork_core::state::unloaded::{Records, companions};
 use mork_types::action::{Action, ActionStatus};
 use mork_types::card::Card;
 use mork_types::state::{Job, Owed};
-use mork_types::{ActionId, CardId, JobId};
+use mork_types::{ActionId, CardId, JobId, ProjectId};
 use rusqlite::{OptionalExtension, params};
 
 use super::{Result, Store, load_entity, retired};
@@ -24,14 +23,14 @@ const BUILDS_KEPT: usize = 20;
 
 // Every card id, and those to load.
 struct Chosen {
-    all: BTreeSet<String>,
+    all: BTreeMap<String, ProjectId>,
     load: BTreeSet<String>,
 }
 
 impl Chosen {
     // The card a record's id names first (`<card>/...`), if it is a card's.
     fn card_of<'a>(&self, id: &'a str) -> Option<&'a str> {
-        id.split('/').next().filter(|c| self.all.contains(*c))
+        id.split('/').next().filter(|c| self.all.contains_key(*c))
     }
 
     // A record of a card loaded, or of no card.
@@ -40,7 +39,7 @@ impl Chosen {
     }
 
     fn add(&mut self, card: Option<&CardId>) {
-        if let Some(c) = card.filter(|c| self.all.contains(c.as_str())) {
+        if let Some(c) = card.filter(|c| self.all.contains_key(c.as_str())) {
             self.load.insert(c.as_str().to_owned());
         }
     }
@@ -75,9 +74,14 @@ impl Store {
         self.load_jobs(&mut s, &chosen, unsettled)?;
         self.load_actions(&mut s, &chosen, unfinished, settled)?;
         self.load_messages(&mut s, &chosen)?;
-        s.unloaded.cards = chosen.all.difference(&chosen.load).map(CardId::new).collect();
+        s.unloaded.cards = chosen
+            .all
+            .into_iter()
+            .filter(|(id, _)| !chosen.load.contains(id))
+            .map(|(id, project)| (CardId::new(id), project))
+            .collect();
         let more: BTreeSet<CardId> =
-            s.cards.values().flat_map(companions).filter(|c| s.unloaded.cards.contains(c)).collect();
+            s.cards.values().flat_map(companions).filter(|c| s.unloaded.cards.contains_key(c)).collect();
         for (id, r) in self.cards_records(&more)? {
             s.absorb(&id, r);
         }
@@ -90,13 +94,18 @@ impl Store {
 
     // Live cards, and ended ones with a seat in its closing turn or an open ask.
     fn cards_chosen(&self) -> Result<Chosen> {
-        let mut chosen = Chosen { all: BTreeSet::new(), load: BTreeSet::new() };
-        let sql = "SELECT id, json_extract(data, '$.stage') FROM entities WHERE kind = 'card'";
-        for (id, stage) in self.pairs(sql)? {
+        let mut chosen = Chosen { all: BTreeMap::new(), load: BTreeSet::new() };
+        let sql = "SELECT id, json_extract(data, '$.stage'), json_extract(data, '$.project') \
+                   FROM entities WHERE kind = 'card'";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows =
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+        for row in rows {
+            let (id, stage, project) = row?;
             if stage != "done" && stage != "closed" {
                 chosen.load.insert(id.clone());
             }
-            chosen.all.insert(id);
+            chosen.all.insert(id, ProjectId::new(project));
         }
         let held = "SELECT id, '' FROM entities WHERE (kind = 'agent' AND json_extract(data, '$.retiring') IS NOT NULL) \
                     OR (kind = 'ask' AND json_extract(data, '$.open'))";
@@ -423,7 +432,7 @@ fn job_card(chosen: &Chosen, j: &Job) -> Option<CardId> {
 // longest card id it begins with, followed by a `-`.
 fn job_id_card<'a>(chosen: &Chosen, id: &'a str) -> Option<&'a str> {
     let rest = id.get(16..)?;
-    rest.match_indices('-').map(|(i, _)| &rest[..i]).rfind(|c| chosen.all.contains(*c))
+    rest.match_indices('-').map(|(i, _)| &rest[..i]).rfind(|c| chosen.all.contains_key(*c))
 }
 
 // The owner a job's id names, its `/` made `-`.

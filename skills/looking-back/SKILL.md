@@ -86,5 +86,5 @@ Do not file smell or feedback notes during a look-back.
 Give a short report listing the proposal titles and any gaps, or say that the read found nothing.
 Mention weaker finds beyond the seven in one line of the report.
 End with `report-ready`.
-A scheduled or auto run ends at `report-ready`.
+A scheduled or auto run ends at `report-ready` once its questions are answered or withdrawn.
 The operator's `done` records a manually started run.

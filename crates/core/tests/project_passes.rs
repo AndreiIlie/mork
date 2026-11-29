@@ -8,6 +8,7 @@ use mork_core::agents::pools::{self, Offer};
 use mork_core::agents::turns::due;
 use mork_core::decide::Event;
 use mork_core::lifecycle::lookback::live;
+use mork_types::ask::AskKind;
 use mork_types::card::Stage;
 use mork_types::config::{Cli, Effort, OPUS, SOL};
 use mork_types::lookback::{Cursor, PassConfig, Read, Trigger};
@@ -185,6 +186,42 @@ fn limit(
         account: account.map(|id| Account { id: id.into(), plan: "max".into() }),
     };
     s.state.limits.insert(l.key(), l);
+}
+
+#[test]
+fn a_scheduled_or_auto_report_waits_for_the_answer_raised_with_it() {
+    for trigger in [Trigger::Scheduled, Trigger::Auto] {
+        let mut s = Sim::new();
+        if trigger == Trigger::Scheduled {
+            set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"scheduled", "landings":1}));
+            tick(&mut s);
+        } else {
+            auto(&mut s, Cli::Codex, SOL);
+            limit(&mut s, Cli::Codex, "account", "week", Some(0), false, None);
+        }
+        land(&mut s, PROJECT, 100);
+        tick(&mut s);
+        cloned(&mut s, CARD);
+        assert_eq!(s.card(CARD).lookback.unwrap().trigger, trigger);
+
+        let mut question = reply("report-ready", "One decision remains");
+        question["hand"]["ask"] = json!(true);
+        question["hand"]["options"] = json!(["Keep", "Remove"]);
+        question["hand"]["pick"] = json!(1);
+        s.turn(FOREMAN, question);
+        let asks: Vec<_> = s.state.asks.values().filter(|a| a.open).collect();
+        assert_eq!(asks.len(), 1);
+        assert_eq!(asks[0].kind, AskKind::Answer);
+        assert_eq!(asks[0].choices.as_ref().unwrap().options, ["Keep", "Remove"]);
+        assert_eq!(s.stage(CARD), Stage::Report);
+        assert!(s.state.lookbacks.is_empty());
+
+        s.operator(json!({"say": {"place": CARD, "text": "1", "choice": 1}})).unwrap();
+        s.turn(FOREMAN, reply("report-ready", "Ready"));
+        assert_eq!(s.stage(CARD), Stage::Done);
+        assert!(s.state.lookbacks[PROJECT].contains_key(&Read::Pulse));
+        assert!(s.state.asks.values().all(|a| !a.open && a.kind != AskKind::Done));
+    }
 }
 
 fn check_start(s: &mut Sim) {

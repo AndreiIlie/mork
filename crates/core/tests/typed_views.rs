@@ -234,7 +234,7 @@ fn first_run_and_restart_offer_only_the_modes_and_defaults_the_engine_applies() 
     prior.delegated = true;
     prior.self_sustained = true;
     prior.visual = true;
-    s.state.unloaded.cards.insert(id.clone());
+    s.state.unloaded.cards.insert(id.clone(), prior.project.clone());
     let cmd = serde_json::from_value(json!({"watch":{"places":["screen",CARD],"full":true}})).unwrap();
     assert!(wanted(&s.state, &Event::Command { from: Sender::Operator, cmd }).cards.contains(&id));
     s.state.absorb(&id, Records { card: Some(prior), ..Default::default() });

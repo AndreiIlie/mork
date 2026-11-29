@@ -294,7 +294,7 @@ impl Engine {
             .filter_map(|id| self.state.cards.get(&id))
             .filter(|c| c.stage == mork_types::card::Stage::Closed)
             .flat_map(|c| c.carries.iter().map(|k| &k.id))
-            .filter(|id| self.state.unloaded.cards.contains(*id))
+            .filter(|id| self.state.unloaded.cards.contains_key(*id))
             .cloned()
             .collect();
         self.load(&mork_core::state::unloaded::Wanted { cards, ..Default::default() });

@@ -30,8 +30,9 @@ pub fn reach<'a>(
 ) -> Result<(), String> {
     let Some(project) = scope(state, from, mork)? else { return Ok(()) };
     let theirs = |place: &str| {
-        let card = crate::messages::places::card_of(state, place);
-        card.and_then(|c| state.cards.get(&c)).is_some_and(|c| c.project == project)
+        let owner = crate::messages::places::card_of(state, place)
+            .and_then(|c| state.cards.get(&c).map(|c| &c.project).or_else(|| state.unloaded.cards.get(&c)));
+        owner == Some(&project)
     };
     match places.into_iter().find(|p| !theirs(p)) {
         Some(place) => Err(format!("`{place}` is no place of {project}'s cards, all a seat of that project reads")),
@@ -263,6 +264,8 @@ mod tests {
             let a = crate::post::new_agent(&who);
             state.agents.insert(a.key.clone(), a);
         }
+        state.unloaded.cards.insert("lookback-web-1".into(), "web".into());
+        state.unloaded.cards.insert("lookback-example-1".into(), "example".into());
         state
     }
 
@@ -273,9 +276,18 @@ mod tests {
 
     #[test]
     fn a_seat_reads_only_its_own_projects_places() {
-        let own = ["web-1", "web-2", "web-2/spec", "web-2/challenge", "web-2/foreman/dm", "web-2/researcher-1/dm"];
+        let own = [
+            "web-1",
+            "web-2",
+            "web-2/spec",
+            "web-2/challenge",
+            "web-2/foreman/dm",
+            "web-2/researcher-1/dm",
+            "lookback-web-1",
+            "lookback-web-1/foreman/dm",
+        ];
         assert!(reads("web-1/foreman", &own));
-        for out in ["ex-1", "ex-1/foreman/dm", "fac-1", "main", "screen", "nowhere"] {
+        for out in ["ex-1", "ex-1/foreman/dm", "lookback-example-1", "fac-1", "main", "screen", "nowhere"] {
             assert!(!reads("web-1/foreman", &[out]), "{out}");
             assert!(!reads("web-1/foreman", &["web-1", out]), "{out} beside a place of its own");
         }

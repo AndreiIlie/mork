@@ -8,7 +8,7 @@ use mork_types::ask::Ask;
 use mork_types::card::{BoardCard, Card};
 use mork_types::hash::short;
 use mork_types::state::{Agent, Job, Message, Place};
-use mork_types::{ActionId, CardId, Command};
+use mork_types::{ActionId, CardId, Command, ProjectId};
 use serde_json::Value;
 
 use super::State;
@@ -17,8 +17,8 @@ use crate::decide::Event;
 /// The stored records the state doesn't hold, as far as new ids and dedup need them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Unloaded {
-    /// The ended cards whose records the state doesn't hold.
-    pub cards: BTreeSet<CardId>,
+    /// The ended cards whose records the state doesn't hold, with their projects for read scope.
+    pub cards: BTreeMap<CardId, ProjectId>,
     /// Each action the state doesn't hold, by its natural key: its id and status, done or dropped.
     pub actions: BTreeMap<String, (ActionId, ActionStatus)>,
     /// The highest action number stored.
@@ -64,7 +64,7 @@ pub struct Wanted {
 
 impl Wanted {
     fn card(&mut self, state: &State, id: CardId) {
-        if state.unloaded.cards.contains(&id) {
+        if state.unloaded.cards.contains_key(&id) {
             self.cards.insert(id);
         }
     }
@@ -141,7 +141,7 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
         // A carried card's notes are told apart too: its run announces them (fac-563).
         let carried = |id: &CardId| crate::lifecycle::carried::carrying(state, id, |c| c.stage.is_live()).is_some();
         // A closed run a start loaded only to hold its cards has its history read once something names it.
-        let held_only = |id: &CardId| state.unloaded.cards.contains(id);
+        let held_only = |id: &CardId| state.unloaded.cards.contains_key(id);
         let read = |id: &CardId| (state.cards.contains_key(id) && !held_only(id)) || carried(id);
         for b in cards.iter().filter(|b| read(&b.id)) {
             w.notes(state, b);
@@ -189,7 +189,7 @@ impl State {
     /// Takes an ended card's records in, so what decides on it sees them whole. A record the state
     /// holds already is its newer copy, and stays.
     pub fn absorb(&mut self, id: &CardId, r: Records) {
-        if !self.unloaded.cards.remove(id) {
+        if self.unloaded.cards.remove(id).is_none() {
             return;
         }
         if let Some(c) = r.card {
