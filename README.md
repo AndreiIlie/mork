@@ -7,41 +7,39 @@
 [![CI](https://github.com/AndreiIlie/mork/actions/workflows/ci.yml/badge.svg)](https://github.com/AndreiIlie/mork/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**The multi-agent coding system I use every day, shared to show how I engineer with agents.**
-
 Website: [https://mork.sh](https://mork.sh) · [Architecture](ARCHITECTURE.md) · [Security Model](SECURITY.md) · [What review caught](docs/review-evidence.md) · [One card from spec to merge](docs/walkthrough-fac-806.md)
 
-Mork drives the coding CLIs I already pay for (Claude Code, OpenAI Codex, Gemini) through a deterministic Rust state machine (~90k lines of Rust across 7 crates, ~7k lines of React/TypeScript). Each work card runs in its own git clone inside a Linux sandbox, is audited by fresh read-only reviewers from a different model family, and lands through a serialized merge queue after checks and tests pass. Mork is built this way: the cards behind every number below are its own development.
-
-I am sharing it for the engineering decisions in the code and the evidence behind them, more than for the feature list. Four of them carry the design.
+Mork drives the coding CLIs (Claude Code, OpenAI Codex, Gemini) through a deterministic Rust state machine: about 85k lines of non-test Rust across 7 crates, and about 7k lines of React/TypeScript. Each work card runs in its own git clone inside a Linux sandbox. Fresh read-only reviewers audit it, from a different model family when one is eligible. It lands through a serialized merge queue after checks and tests pass. The cards behind the numbers below are Mork's own development.
 
 ![Mork Board](docs/screenshots/board.png)
 
-## Four ideas worth reading the code for
+## How it works
 
-### 1. Quota is a shadow price, not a dollar bill
+### Routing and quotas
 
-The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window, and the same work is dearer in a nearly spent pool. The router (`crates/core/src/routing/choose.rs`, `crates/core/src/agents/pools.rs`) prices each pool from its measured spare weekly quota, its five-hour pace and reset horizon, and the expected burn of seats already running. That burn is reserved at launch, so concurrent starts spread out and do not stampede one pool.
+The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window, and the same work costs more in a nearly spent pool. The router (`crates/core/src/routing/choose.rs`, `crates/core/src/agents/pools.rs`) prices each pool from its measured spare weekly quota, its five-hour pace and reset horizon, and the expected burn of seats already running. That burn is reserved at launch, so concurrent starts spread out and do not stampede one pool.
 
-For planner and builder seats it then scores each model and effort as `(1 + 2R/usual) * ln(clean) - 2 * own/usual`: the chance of a clean finish, weighted by the quota price of one more review round (`R`, against the role's usual cost), minus the pair's own priced cost. A safety gate keeps untried cheap arms off hard cards until they earn their way up. In `auto` mode each launch states its reason in one line (`mork ctl routing`, the card room), and `shadow` mode scores silently and records the pick it would have made.
+For planner and builder seats, the router scores each model and effort as `(1 + 2R/usual) * ln(clean) - 2 * own/usual`. `clean` is the chance of a clean finish. `R` is the quota price of one more review round, and `usual` is the role's usual cost. `own` is the pair's own priced cost. A candidate stays eligible only while its upper estimate reaches within a fitted margin of the best eligible candidate's neutral estimate (`fit::margin` in `fit.rs`). That margin narrows as a card's hardness rises. In `auto` mode each launch states its reason in one line (`mork ctl routing`, the card room). In `shadow` mode the router scores silently and records the pick it would have made.
 
-### 2. The reviewer is another model family, and it is blind
+Researchers and other seats scored on tool reliability must also clear a benchmark-index floor and a tool reliability of 0.90. The index floor is 40, rising with hardness for researchers (`index_floor` in `choose.rs`, constants in `crates/types/src/config/bench.rs`).
 
-A builder's own session stays anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat or the room's discussion. Seats are configured per role in `mork.toml`, and in `auto` routing the router prefers a model from a different family than its partner's whenever an eligible one exists (`prefer_other_family` in `choose.rs`).
+### Blind code review
 
-Every finding carries a file, a line, a failure path and a proof, often a test that still passes after a line of the code is changed. A disputed finding gets one bounded deliberation turn before it is dropped, and a failed round goes to triage: Fix, Decline or Foreman decides. The results and their caveats are under [Evidence](#evidence-from-morks-own-cards).
+A builder's own session stays anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat or the room's discussion. Seats are configured per role in `mork.toml`. In `auto` routing, the router prefers a model from a different family than its partner's whenever an eligible one exists (`prefer_other_family` in `choose.rs`).
 
-### 3. Containment is the operating system's job, and actions are held at a door
+Every finding carries a file, a line, a failure path and a proof. A proof is often a test that still passes after one line of the code is changed. A foreman that disputes a finding gets one reply from its reviewer before it decides whether to drop it. A failed round's findings are marked Fix, Decline or Foreman decides. With delegation off, the operator makes that triage. On a delegated card they go to the foreman marked Foreman decides, unless two failed rounds in a row stall and the operator is asked. The results and their caveats are under [Evidence](#evidence-from-morks-own-cards).
 
-Seats run with permission prompts off so they never stall, so the boundary cannot live in the model. A walled turn runs under Bubblewrap with Landlock and a seccomp-bpf filter (`crates/engine/src/jobs/wall.rs`, `wall_exec.rs`, `crates/sys/src/{landlock,seccomp}.rs`): a read-only host, and network only through a host proxy that checks an allowlist before DNS, plus the local ports a project, a card's preview or a mock is given. The writable places are the card's clone, the seat's own home, scratch folders, and the shared CLI logins and caches I list. Reviewers and researchers get the clone read-only. A seat can also be configured to run without a wall.
+### Sandboxing and the door
 
-Every seat gets its own writable home (`crates/engine/src/seat_homes.rs`), so a builder cannot plant instructions, hooks or history that a blind reviewer later reads. On the host side, the engine never runs git with an agent's clone as its repository and writes into a clone only through `openat`-rooted helpers, because a seat can plant a symlink anywhere in its tree. What a seat needs from outside goes through the door (`crates/engine/src/door/`), a Unix socket that knows which turn is calling: requests inside a target's allowlist run directly, anything outside it is refused, and `misc.run`, where a target permits it, waits for my approval. The door's own credentials stay on the host. See the [Security Model](SECURITY.md) for the limits.
+Seats run with permission prompts off so they never stall, so the boundary is enforced outside the model. A walled turn runs under Bubblewrap with Landlock and a seccomp-bpf filter (`crates/engine/src/jobs/wall.rs`, `wall_exec.rs`, `crates/sys/src/{landlock,seccomp}.rs`). The host is read-only. Network goes only through a host proxy that checks an allowlist before DNS, plus the local ports a project, a card's preview or a mock is given. The writable places are the card's clone, the seat's own home, scratch folders, and the shared CLI logins and caches listed in `mork.toml`. Reviewers and researchers get the clone read-only. A seat can also be configured to run without a wall.
 
-### 4. Decisions are asynchronous, and delegation has levels
+Every seat gets its own writable home (`crates/engine/src/seat_homes.rs`), so a builder cannot plant instructions, hooks or history that a blind reviewer later reads. On the host side, the engine never runs git with an agent's clone as its repository. It writes into a clone only through `openat`-rooted helpers, because a seat can plant a symlink anywhere in its tree. What a seat needs from outside goes through the door (`crates/engine/src/door/`), a Unix socket that knows which turn is calling. Requests inside a target's allowlist run directly, and anything outside it is refused. `misc.run`, where a target permits it, waits for the operator's approval. The door's own credentials stay on the host. See the [Security Model](SECURITY.md) for the limits.
 
-Seats stay quiet while they work and raise a hand only when a decision needs a person: a specification choice, plan approval, mock approval or failed-round triage. Each card has a delegation level. At **off** every ask is mine. At **delegated** the engine hands each answer and plan-approval ask to the orchestrator session I run outside Mork, which answers what my own words already cover and leaves for me anything that departs from them. At **self-sustained** it answers all of them, departures included. Visual plan and mock approvals stay mine at every level.
+### Async asks and delegation
 
-A settled decision goes on the card as a marked note, so a session that compacts or restarts rereads the specification, and a reviewer sees what was decided. [fac-806](docs/walkthrough-fac-806.md) ran this way: no question reached me, and it landed in 96 minutes.
+Seats stay quiet while they work and raise a hand only when a decision needs a person: a specification choice, plan approval, mock approval or failed-round triage. Each card has a delegation level. At **off**, every ask goes to the operator. At **delegated**, the engine hands each seat's answer ask and each non-visual plan-approval ask to the project's orchestrator session, which runs outside Mork. That orchestrator answers what the operator's own words already cover and leaves for him anything that departs from them. At **self-sustained**, it answers all of them, departures included. Visual plan and mock approvals stay with the operator at every level.
+
+A settled decision goes on the card as a marked note, so a session that compacts or restarts rereads the specification, and a reviewer sees what was decided. [fac-806](docs/walkthrough-fac-806.md) ran this way: no specification question reached the operator, and the card landed in 96 minutes.
 
 ![Mork Card Room](docs/screenshots/card-room.png)
 ![Mork Usage and Quotas](docs/screenshots/usage.png)
