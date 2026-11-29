@@ -2,9 +2,10 @@
 
 use std::fs::File;
 use std::io::{self, Cursor, Read, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use image::{ImageDecoder, ImageFormat, ImageReader};
 use percent_encoding::percent_decode_str;
@@ -13,8 +14,11 @@ use super::http;
 use crate::paths::Home;
 
 pub(super) const PASTE: &str = "/images/pasted";
-const MAX_BYTES: u64 = 64 << 20;
+const MAX_UPLOAD_BYTES: u64 = 64 << 20;
+const MAX_DECODED_BYTES: u64 = 128 << 20;
+const REJECTION_DRAIN: Duration = Duration::from_secs(1);
 type Status = (u16, &'static str);
+const TOO_LARGE: Status = (413, "Image too large");
 
 fn plain(raw: &str) -> Option<String> {
     let s = percent_decode_str(raw).decode_utf8().ok()?;
@@ -51,19 +55,11 @@ pub fn open_image(home: &Home, url_path: &str) -> Option<(File, &'static str)> {
 }
 
 pub(super) fn upload(stream: &mut TcpStream, head: &http::Head, leftover: Vec<u8>, home: &Home) -> io::Result<()> {
-    let result = body_length(head).and_then(|length| {
-        let mut bytes = leftover;
-        if bytes.len() as u64 > length {
-            return Err((400, "Invalid image length"));
-        }
-        let remaining = length - bytes.len() as u64;
-        (&mut *stream).take(remaining).read_to_end(&mut bytes).map_err(|_| (400, "Incomplete image upload"))?;
-        if bytes.len() as u64 != length {
-            return Err((400, "Incomplete image upload"));
-        }
-        store(home, &bytes)
-    });
-    match result {
+    let bytes = match read_body(head, stream, leftover) {
+        Ok(bytes) => bytes,
+        Err(status) => return reject_upload(stream, status),
+    };
+    match store(home, &bytes) {
         Ok(path) => {
             let body = path.to_str().ok_or_else(|| io::Error::other("paste path is not UTF-8"))?;
             write!(
@@ -77,6 +73,31 @@ pub(super) fn upload(stream: &mut TcpStream, head: &http::Head, leftover: Vec<u8
     }
 }
 
+fn read_body(head: &http::Head, stream: &mut TcpStream, mut bytes: Vec<u8>) -> Result<Vec<u8>, Status> {
+    let length = body_length(head)?;
+    let remaining = length.checked_sub(bytes.len() as u64).ok_or((400, "Invalid image length"))?;
+    stream.take(remaining).read_to_end(&mut bytes).map_err(|_| (400, "Incomplete image upload"))?;
+    if bytes.len() as u64 != length {
+        return Err((400, "Incomplete image upload"));
+    }
+    Ok(bytes)
+}
+
+fn reject_upload(stream: &mut TcpStream, (code, why): Status) -> io::Result<()> {
+    http::write_status(stream, code, why)?;
+    // Closing with unread upload bytes can reset the connection before the client sees the refusal.
+    stream.shutdown(Shutdown::Write)?;
+    let start = crate::clock::instant();
+    let mut discard = [0; 8192];
+    while let Some(left) = REJECTION_DRAIN.checked_sub(crate::clock::elapsed(start)).filter(|t| !t.is_zero()) {
+        stream.set_read_timeout(Some(left))?;
+        if !matches!(stream.read(&mut discard), Ok(n) if n > 0) {
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn body_length(head: &http::Head) -> Result<u64, Status> {
     let mut lengths = head.headers.iter().filter(|(name, _)| name.eq_ignore_ascii_case("content-length"));
     let (_, value) = lengths.next().ok_or((411, "Length Required"))?;
@@ -87,7 +108,7 @@ fn body_length(head: &http::Head) -> Result<u64, Status> {
         return Err((400, "Invalid image length"));
     }
     let length = value.parse::<u64>().map_err(|_| (400, "Invalid image length"))?;
-    if length > MAX_BYTES { Err((413, "Image too large")) } else { Ok(length) }
+    if length > MAX_UPLOAD_BYTES { Err(TOO_LARGE) } else { Ok(length) }
 }
 
 fn store(home: &Home, bytes: &[u8]) -> Result<PathBuf, Status> {
@@ -97,19 +118,30 @@ fn store(home: &Home, bytes: &[u8]) -> Result<PathBuf, Status> {
     };
     let mut reader = ImageReader::with_format(Cursor::new(bytes), kind);
     let mut limits = image::Limits::default();
-    limits.max_alloc = Some(MAX_BYTES);
+    limits.max_alloc = Some(MAX_DECODED_BYTES);
     reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(|_| (422, "Invalid image"))?;
+    let mut decoder = reader.into_decoder().map_err(decode_error)?;
     let (width, height) = decoder.dimensions();
-    if decoder.total_bytes() > MAX_BYTES || u64::from(width) * u64::from(height) > MAX_BYTES / 4 {
-        return Err((413, "Image too large"));
-    }
-    let orientation = decoder.orientation().map_err(|_| (422, "Invalid image"))?;
-    let mut image = image::DynamicImage::from_decoder(decoder).map_err(|_| (422, "Invalid image"))?;
+    check_decoded_size(width, height, decoder.total_bytes())?;
+    let orientation = decoder.orientation().map_err(decode_error)?;
+    let mut image = image::DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     image.apply_orientation(orientation);
     let rgba = image.into_rgba8();
     crate::clipboard::save(home, rgba.width() as usize, rgba.height() as usize, &rgba)
         .map_err(|_| (500, "Could not save pasted image"))
+}
+
+fn check_decoded_size(width: u32, height: u32, decoded: u64) -> Result<(), Status> {
+    // The PNG store converts every supported input to RGBA8.
+    if decoded > MAX_DECODED_BYTES || u64::from(width) * u64::from(height) > MAX_DECODED_BYTES / 4 {
+        Err(TOO_LARGE)
+    } else {
+        Ok(())
+    }
+}
+
+fn decode_error(error: image::ImageError) -> Status {
+    if matches!(error, image::ImageError::Limits(_)) { TOO_LARGE } else { (422, "Invalid image") }
 }
 
 #[cfg(test)]
@@ -123,14 +155,21 @@ mod tests {
             body_length(&http::parse_head(raw.as_bytes()).unwrap())
         };
         assert_eq!(length("Content-Length: 123\r\n"), Ok(123));
-        for bad in [
-            "",
-            "Content-Length: 67108865\r\n",
-            "Content-Length: 5\r\nContent-Length: 6\r\n",
-            "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n",
-        ] {
+        assert_eq!(length("Content-Length: 67108864\r\n"), Ok(64 << 20));
+        assert_eq!(length("Content-Length: 67108865\r\n"), Err(TOO_LARGE));
+        for bad in
+            ["", "Content-Length: 5\r\nContent-Length: 6\r\n", "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n"]
+        {
             assert!(length(bad).is_err());
         }
+    }
+
+    #[test]
+    fn an_8k_screenshot_fits_the_decoded_limit() {
+        assert_eq!(check_decoded_size(7680, 4320, 7680 * 4320 * 4), Ok(()));
+        assert_eq!(check_decoded_size(8192, 4096, 128 << 20), Ok(()));
+        assert_eq!(check_decoded_size(8192, 4097, 8192 * 4097), Err(TOO_LARGE));
+        assert_eq!(check_decoded_size(8192, 4096, (128 << 20) + 1), Err(TOO_LARGE));
     }
 
     #[test]

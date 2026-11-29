@@ -41,7 +41,7 @@ pub fn place(state: &State, place: &str, tail: Option<u64>, outside: &Outside, c
         })
         .collect();
     let seats = crate::messages::receipts::recipients(state, place);
-    let (messages, earlier, pinned) = conversation(state, place, tail, &seats);
+    let (messages, earlier, pinned) = conversation(state, place, tail, &seats, outside.pasted.as_deref());
     PlaceView {
         unread: state
             .messages_in(place)

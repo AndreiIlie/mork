@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use mork_core::views::outside::Outside;
 use mork_types::chat::{HistoryAnswer, MessagesView};
 use mork_types::protocol::{Frame, WatchEvent, WatchedPlace};
 use mork_types::seen::{CommandView, TurnView};
@@ -339,12 +340,13 @@ impl Engine {
 
     // Conversation watches omit full place state so a message-only client stays within the line budget.
     fn view(&self, place: &str, tail: Option<u64>, full: bool) -> WatchedPlace {
+        let pasted = self.opts.home.pasted();
         if !full {
-            let v = mork_core::views::conversation::messages(&self.state, place, tail);
+            let v = mork_core::views::conversation::messages(&self.state, place, tail, Some(&pasted));
             return WatchedPlace::Messages(bounded_messages(v));
         }
         let card = mork_core::messages::places::card_of(&self.state, place);
-        let outside = self.outside(card.as_ref());
+        let outside = Outside { pasted: Some(pasted), ..self.outside(card.as_ref()) };
         let v = mork_core::views::place::place(&self.state, place, tail, &outside, self.ctx_now());
         let mut v = bounded(v);
         v.turns = self.chat_turns(place, &v.messages, None);
@@ -355,7 +357,8 @@ impl Engine {
     /// `history`: a page of a place's messages before one, within its line (fac-42); the turns
     /// between them only with `turns` (fac-280).
     pub(super) fn history(&self, place: &mork_types::PlaceId, before: u64, count: u64, turns: Option<bool>) -> Value {
-        let page = mork_core::views::conversation::history(&self.state, place.as_str(), before, count);
+        let pasted = self.opts.home.pasted();
+        let page = mork_core::views::conversation::history(&self.state, place.as_str(), before, count, Some(&pasted));
         let mut page = bounded_page(page);
         if turns.unwrap_or(false) {
             page.turns = self.chat_turns(place.as_str(), &page.messages, Some(before));

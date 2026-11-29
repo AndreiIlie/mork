@@ -64,7 +64,7 @@ fn an_asks_options_and_pick_are_kept_typed_and_composed_for_readers_of_words() {
     let hand = sc.hands.iter().find(|h| h.ask == ask.id).expect("the ask's hand");
     assert_eq!(hand.choices.as_ref(), Some(&choices));
     assert_eq!(hand.words, ask.text);
-    let view = mork_core::views::conversation::messages(&s.state, CARD, Some(0));
+    let view = mork_core::views::conversation::messages(&s.state, CARD, Some(0), None);
     let pinned = view.pinned.iter().find(|m| m.open_ask.as_ref() == Some(&ask.id)).expect("pinned question");
     assert_eq!(pinned.seq, hand.seq);
     assert_eq!(hand.message_place.as_str(), CARD);
@@ -292,7 +292,7 @@ fn post_for_foreman(s: &mut Sim, text: &str) -> u64 {
 // why: a missing posted message would make the receipt assertion meaningless.
 #[allow(clippy::expect_used)]
 fn pending(s: &Sim, seq: u64) -> Option<bool> {
-    let page = mork_core::views::conversation::history(&s.state, CARD, u64::MAX, 100);
+    let page = mork_core::views::conversation::history(&s.state, CARD, u64::MAX, 100, None);
     let pending = page.messages.iter().find(|m| m.seq == seq).expect("posted message").pending;
     let retained = room(s, CARD).unread.into_iter().find(|(n, _)| *n == seq);
     assert_eq!(retained.map(|(_, interruptible)| interruptible), pending, "a row outside the live tail");
@@ -346,14 +346,25 @@ fn a_delivered_message_stays_unread_until_the_recipient_acknowledges_it() {
 
 #[test]
 fn an_image_only_say_exposes_pasted_images_in_the_stream_and_history() {
+    use std::path::Path;
+
     let mut s = start_no_planner();
-    let images = ["/home/operator/pasted/abcd.png", "/home/operator/other.png"];
+    let images = [
+        "/mork/home/pasted/abcd.png",
+        "/home/operator/pasted/abcd.png",
+        "/mork/home/pasted/sub/abcd.png",
+        "/mork/home/pasted/../abcd.png",
+        "pasted/abcd.png",
+    ];
     s.operator(json!({"say": {"place": CARD, "text": "", "images": images}})).expect("image-only say");
-    let current = mork_core::views::conversation::messages(&s.state, CARD, None);
-    let history = mork_core::views::conversation::history(&s.state, CARD, u64::MAX, 20);
-    for messages in [&current.messages, &history.messages] {
+    let root = Path::new("/mork/home/pasted");
+    let current = mork_core::views::conversation::messages(&s.state, CARD, None, Some(root));
+    let history = mork_core::views::conversation::history(&s.state, CARD, u64::MAX, 20, Some(root));
+    let outside = Outside { pasted: Some(root.to_path_buf()), ..Outside::default() };
+    let room = mork_core::views::place::place(&s.state, CARD, None, &outside, s.ctx());
+    for messages in [&current.messages, &history.messages, &room.messages] {
         let row = messages.iter().find(|m| !m.images.is_empty()).expect("operator image message");
         assert_eq!(row.images[0].url.as_deref(), Some("/images/pasted/abcd.png"));
-        assert_eq!(row.images[1].url, None);
+        assert!(row.images[1..].iter().all(|image| image.url.is_none()));
     }
 }
