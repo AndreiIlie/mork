@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { requestCommand } from "./bridge";
-import type { Quality, QualityAnswer } from "./types";
+import type { QualityAnswer } from "./types";
 
 export function useQuality(live: boolean) {
-  const [data, setData] = useState<Quality | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string>();
+  const [snapshot, setSnapshot] = useState<{ project: string; data: QualityAnswer } | null>(null);
+  const [failure, setFailure] = useState<{ project: string; error: string } | null>(null);
+  const projects = snapshot?.data.projects ?? [];
+  const project = picked ?? projects[0] ?? "";
+
   useEffect(() => {
     if (!live) return;
     let active = true;
@@ -13,15 +17,14 @@ export function useQuality(live: boolean) {
       if (pending) return;
       pending = true;
       try {
-        const raw = await requestCommand({ quality: {} });
-        const value = (raw as QualityAnswer | null)?.quality;
-        if (!value) throw new Error("Quality returned no figures.");
+        const raw = (await requestCommand({ quality: project === "" ? {} : { project } })) as QualityAnswer | null;
+        if (!raw?.quality || !raw.leaderboard) throw new Error("Quality returned no figures.");
         if (active) {
-          setData(value);
-          setError(null);
+          setSnapshot({ project, data: raw });
+          setFailure(null);
         }
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : String(e));
+        if (active) setFailure({ project, error: e instanceof Error ? e.message : String(e) });
       } finally {
         pending = false;
       }
@@ -32,6 +35,13 @@ export function useQuality(live: boolean) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [live]);
-  return { data, error };
+  }, [live, project]);
+
+  return {
+    data: snapshot?.project === project ? snapshot.data : null,
+    error: failure?.project === project ? failure.error : null,
+    projects: project !== "" && !projects.includes(project) ? [...projects, project] : projects,
+    project,
+    setPicked,
+  };
 }

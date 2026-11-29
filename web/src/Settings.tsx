@@ -119,6 +119,6 @@ export function Settings({ tab, project, returnPath, screen, burn, burnError, bu
       </SettingsPage>
     );
   }
-  if (tab === "quality") return <Quality live={live} />;
+  if (tab === "quality") return <Quality live={live} nowMs={nowMs} />;
   return <Updates screen={screen} build={build} view={mainView} live={live} reload={reload} />;
 }

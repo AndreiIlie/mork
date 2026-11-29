@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { dollars } from "./format";
 import { useQuality } from "./quality";
 import type { Quality as Figures } from "./types";
@@ -8,6 +8,7 @@ import { SectionHead } from "./ui/Section";
 import { Segmented } from "./ui/Segmented";
 import { List, Row, type TableColumn } from "./ui/List";
 import { SettingsPage } from "./settings/Page";
+import { Leaderboard, RouterPicks } from "./QualityLeaderboard";
 
 const whole = new Intl.NumberFormat("en-US");
 
@@ -72,28 +73,35 @@ function summary(builders: Figures["builders"], findings: Figures["findings"], t
   ];
 }
 
-export function Quality({ live }: { live: boolean }) {
-  const { data, error } = useQuality(live);
-  const projects = data ? [...new Set([...data.builders, ...data.findings, ...data.spend, ...data.tools].map(row => row.group.project))] : [];
-  const [picked, setPicked] = useState<string | null>(null);
-  const project = picked !== null && projects.includes(picked) ? picked : projects[0] ?? "";
-  const empty = !live ? "Offline" : data ? "No observations in this window." : error ? "Unavailable" : "Loading…";
-  const inProject = (row: { group: { project: string } }) => row.group.project === project;
-  const builders = data?.builders.filter(inProject) ?? [];
-  const findings = data?.findings.filter(inProject) ?? [];
-  const spend = data?.spend.filter(inProject) ?? [];
-  const tools = data?.tools.filter(inProject) ?? [];
+export function Quality({ live, nowMs }: { live: boolean; nowMs: number }) {
+  const { data, error, projects, project, setPicked } = useQuality(live);
+  const status = !live ? "Offline" : error ? "Unavailable" : "Loading…";
   return (
-    <SettingsPage title="Quality" words="How builds and reviews went over the last 30 days, one project at a time."
+    <SettingsPage title="Quality" words="Router estimates and project outcomes."
       right={projects.length === 0 ? undefined : <>
         <span id="quality-project" className="text-label-12 text-gray-700">Project</span>
-        {projects.length === 1 ? <span className="text-label-13 text-gray-1000">{project}</span> : (
-          <div role="group" aria-labelledby="quality-project" className="max-w-[480px] overflow-x-auto">
-            <Segmented options={projects} value={project} onChange={setPicked} />
-          </div>
-        )}
+        <div role="group" aria-labelledby="quality-project" className="max-w-[480px] overflow-x-auto whitespace-nowrap">
+          <Segmented options={["", ...projects]} value={project} onChange={setPicked} label={name => name || "All projects"} />
+        </div>
       </>}>
-      {error && <p role="alert" className="mb-3 text-label-13 text-red-700">{error}</p>}
+      {error && <p role="alert" className="mb-3 text-label-13 text-red-900">{error}</p>}
+      <Leaderboard data={data?.leaderboard} status={status} />
+      <RouterPicks picks={data?.leaderboard.picks} status={status} nowMs={nowMs} />
+      <SectionHead title="Project Outcomes" note="Last 30 days" />
+      {project === "" ? (
+        <p className="text-label-13 text-gray-700">
+          {data ? projects.length ? "Select a project to see its outcomes." : "No observations in this window." : status}
+        </p>
+      ) : <ProjectOutcomes data={data?.quality} status={status} />}
+    </SettingsPage>
+  );
+}
+
+function ProjectOutcomes({ data, status }: { data?: Figures; status: string }) {
+  const empty = data ? "No observations in this window." : status;
+  const { builders = [], findings = [], spend = [], tools = [] } = data ?? {};
+  return (
+    <>
       {data && <div className="mb-8"><KpiStrip items={summary(builders, findings, tools)} /></div>}
       <Table title="First-Pass Land Rate" note="verified and landed runs" empty={empty}
         columns={[{ label: "Builder", kind: "identity" }, { label: "First pass" }, ...numericColumns("Verified", "Landed", "Median rounds")]}
@@ -127,6 +135,6 @@ export function Quality({ live }: { live: boolean }) {
         rows={tools.map(({ group: g, counts: c }) => [
           <SeatIdentity role={g.role} model={g.model} effort={g.effort} />, whole.format(c.turns), whole.format(c.calls), whole.format(c.failed),
           <span className="text-gray-1000">{formatPercent(c.percent)}</span>])} />
-    </SettingsPage>
+    </>
   );
 }

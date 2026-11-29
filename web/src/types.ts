@@ -50,6 +50,12 @@ export type Answer =
       err: ErrorBody;
     };
 
+export type Arm = {
+  cli: Cli;
+  model: string;
+  effort: Effort;
+};
+
 export type AskId = string;
 
 export type AskKind =
@@ -232,7 +238,9 @@ export type Command =
   | { "config.change": {
       change: ConfigChange;
     } }
-  | { quality: Record<string, never> }
+  | { quality: {
+      project?: string;
+    } }
   | { routing: Record<string, never> }
   | { "claude.account": {
       name: string;
@@ -1161,6 +1169,8 @@ export type Quality = {
 
 export type QualityAnswer = {
   quality: Quality;
+  leaderboard: QualityLeaderboard;
+  projects: Array<string>;
 };
 
 export type QualityGroup = {
@@ -1168,6 +1178,29 @@ export type QualityGroup = {
   role: string;
   model: string;
   effort: string;
+};
+
+export type QualityInterval = {
+  mean: number;
+  low: number;
+  high: number;
+  weight: number;
+};
+
+export type QualityLeaderboard = {
+  foremen: Array<RankedQuality>;
+  planners: Array<RankedQuality>;
+  reviewers: Array<ReviewerRanking>;
+  picks: Array<QualityPick>;
+};
+
+export type QualityPick = {
+  seq: number;
+  time_ms: number;
+  agent: string;
+  mode: RoutingMode;
+  pick: Arm | null;
+  launched: Arm | null;
 };
 
 export type QualitySpend = {
@@ -1179,6 +1212,17 @@ export type QualitySpend = {
 export type Ram = {
   used_mib: number;
   total_mib: number;
+};
+
+export type RankedQuality = {
+  arm: Arm;
+  rate: QualityInterval;
+};
+
+export type RankedReviewer = {
+  arm: Arm;
+  catch_rate: QualityInterval;
+  precision: QualityInterval;
 };
 
 export type ReadPoint = {
@@ -1241,6 +1285,11 @@ export type ReviewerCounts = {
   kept?: number;
 };
 
+export type ReviewerRanking = {
+  lens: string | null;
+  rows: Array<RankedReviewer>;
+};
+
 export type Role =
   | "planner"
   | "foreman"
@@ -1273,6 +1322,11 @@ export type RoundView = {
   findings: Array<FindingView>;
   reviewers?: Record<string, ReviewerCounts>;
 };
+
+export type RoutingMode =
+  | "fixed"
+  | "shadow"
+  | "auto";
 
 export type Screen = {
   revision: number;
