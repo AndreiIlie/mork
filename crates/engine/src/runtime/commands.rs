@@ -137,9 +137,9 @@ impl Engine {
                 Sender::Orchestrator(project) => return self.wait_wakes(conn, id, project),
                 _ => err(ErrorCode::Refused, "`wakes` is a project's orchestrator's"),
             },
-            Command::History { place, before, count, turns } => {
-                self.reach(&from, [place.as_str()]).map(|()| self.history(&place, before, count, turns))
-            }
+            Command::History { place, before, count, turns } => self
+                .reach(&from, [place.as_str()])
+                .map(|()| self.history(&place, before.unwrap_or(u64::MAX), count.unwrap_or(100), turns)),
             Command::HistorySearch { words } => return self.history_search(conn, id, &from, words),
             cmd @ Command::HistoryJournal { .. } => return self.history_journal(conn, id, &from, cmd),
             Command::Status { jobs, all, card } => Ok(self.status(jobs, all, card.as_deref(), conn.origin)),

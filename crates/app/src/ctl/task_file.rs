@@ -1,70 +1,72 @@
-// `spawn --task-file`: no shell quoting touches the task. The words form alone knows it: the
-// catalog, the JSON form and the window don't.
+// File options are local to ctl so the engine receives the same text fields as JSON callers.
 
 use std::io::Read;
 
-use mork_types::catalog::{CommandSpec, FieldType};
+use mork_types::catalog::{CommandSpec, FieldType, file_input, signature};
 use mork_types::protocol::MAX_LINE;
 use serde_json::{Value, json};
 
-const BOTH: &str = "spawn takes its task in words or from --task-file, not both";
-const USAGE: &str = "usage: mork ctl spawn <card> <role> --task-file <path, or - for stdin> [--model …] [--effort …]";
-
-fn refused(why: impl std::fmt::Display) -> String {
-    format!("{why}\n{USAGE}")
+fn refused(spec: &CommandSpec, why: impl std::fmt::Display) -> String {
+    format!("{why}\nusage: {}", signature(spec))
 }
 
-/// A spawn whose task is still to be read: its words checked, the task a placeholder.
+/// A command whose text is still to be read, with its other words checked.
 pub struct Pending {
+    spec: &'static CommandSpec,
+    field: &'static str,
     path: String,
     cmd: Value,
 }
 
-/// Finds `--task-file` among `spawn`'s words and checks the rest, reading nothing: the build the
-/// engine runs reads it, after the handover.
-pub fn prepare(spec: &CommandSpec, args: &[String]) -> Result<Option<Pending>, String> {
-    checked(spec, args).map_err(refused)
-}
-
-fn checked(spec: &CommandSpec, args: &[String]) -> Result<Option<Pending>, String> {
-    let Some((path, rest)) = split(spec, args)? else { return Ok(None) };
-    // Words that already make a whole spawn carry a task of their own.
+/// Checks file arguments before handover so only the running build reads the text.
+pub fn prepare(spec: &'static CommandSpec, args: &[String]) -> Result<Option<Pending>, String> {
+    let Some((field, flag)) = file_input(spec) else { return Ok(None) };
+    let named = format!("--{field}");
+    let both = format!("{} takes its {field} in words or from {flag}, not both", spec.name);
+    let Some((path, rest)) = split(spec, args, flag, &named, &both).map_err(|e| refused(spec, e))? else {
+        return Ok(None);
+    };
     if mork_types::words::command(spec, &rest).is_ok() {
-        return Err(BOTH.into());
+        return Err(refused(spec, both));
     }
-    // In front, so the placeholder never fills a dangling option at the end.
-    let named: Vec<String> = ["--task".to_owned(), String::new()].into_iter().chain(rest).collect();
-    let cmd = mork_types::words::command(spec, &named)?;
-    Ok(Some(Pending { path, cmd }))
+    // A leading placeholder cannot fill a dangling option at the end.
+    let words: Vec<String> = [named, String::new()].into_iter().chain(rest).collect();
+    let cmd = mork_types::words::command(spec, &words).map_err(|e| refused(spec, e))?;
+    Ok(Some(Pending { spec, field, path, cmd }))
 }
 
-// `--task-file`'s path and the other words, read by position as the words parser reads them, so
-// an option's value is never taken for an option.
-fn split(spec: &CommandSpec, args: &[String]) -> Result<Option<(String, Vec<String>)>, String> {
-    let (mut path, mut rest, mut i, mut task) = (None, Vec::new(), 0, false);
+// Consume option values as the words parser does so flag-shaped values stay literal.
+fn split(
+    spec: &CommandSpec,
+    args: &[String],
+    flag: &str,
+    named: &str,
+    both: &str,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    let (mut path, mut rest, mut i, mut inline) = (None, Vec::new(), 0, false);
     while let Some(a) = args.get(i) {
-        if a == "--task-file" {
+        if a == flag {
             if path.is_some() {
-                return Err("name --task-file once".into());
+                return Err(format!("name {flag} once"));
             }
-            path = Some(args.get(i + 1).ok_or("--task-file needs a path, or - for stdin")?.clone());
+            path = Some(args.get(i + 1).ok_or_else(|| format!("{flag} needs a path, or - for stdin"))?.clone());
             i += 2;
             continue;
         }
-        task |= a == "--task";
+        inline |= a == named;
         let field = a.strip_prefix("--").and_then(|n| spec.fields.iter().find(|f| f.name == n));
         let width = if field.is_some_and(|f| f.ty != FieldType::Bool) { 2 } else { 1 };
         rest.extend(args.iter().skip(i).take(width).cloned());
         i += width;
     }
-    if task && path.is_some() {
-        return Err(BOTH.into());
+    if inline && path.is_some() {
+        return Err(both.into());
     }
     Ok(path.map(|p| (p, rest)))
 }
 
 impl Pending {
-    /// The task's text, read once: the file, or stdin for `-`.
+    /// Reads text once, from the file or from stdin for `-`.
     pub fn read(&self) -> Result<String, String> {
         let mut text = String::new();
         let read = if self.path == "-" {
@@ -72,22 +74,26 @@ impl Pending {
         } else {
             std::fs::read_to_string(&self.path).map(|t| text = t)
         };
-        read.map_err(|e| refused(format!("couldn't read the task from {}: {e}", self.path)))?;
+        read.map_err(|e| refused(self.spec, format!("couldn't read the {} from {}: {e}", self.field, self.path)))?;
         Ok(text)
     }
 
-    /// The request line with `text` as its task, refused when the engine would refuse its size.
+    /// Builds the request line with the file text and checks it against the socket limit.
     pub fn line(mut self, text: &str, sent_as: Option<&str>) -> Result<String, String> {
-        let task = text.trim_end_matches(['\n', '\r']);
-        if task.trim().is_empty() {
-            return Err(refused(format!("the task in {} is empty", self.path)));
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text.trim().is_empty() {
+            return Err(refused(self.spec, format!("the {} in {} is empty", self.field, self.path)));
         }
-        self.cmd["spawn"]["task"] = json!(task);
+        self.cmd[self.spec.name][self.field] = json!(text);
         let line = super::request_line(&self.cmd, sent_as);
-        // Refuse before sending: the engine rejects lines over MAX_LINE.
-        if line.len() + 1 > MAX_LINE {
-            let size = line.len() + 1;
-            return Err(refused(format!("the spawn request is {size} bytes, over Mork's {MAX_LINE}-byte line")));
+        // The socket allows MAX_LINE bytes before the terminating newline.
+        if line.len() > MAX_LINE {
+            let size = line.len();
+            let name = self.spec.name;
+            return Err(refused(
+                self.spec,
+                format!("the {name} request is {size} bytes, over Mork's {MAX_LINE}-byte line"),
+            ));
         }
         Ok(line)
     }
@@ -99,7 +105,9 @@ mod tests {
     use mork_types::protocol::MAX_LINE;
     use serde_json::{Value, json};
 
-    use super::{BOTH, Pending, prepare};
+    use super::{Pending, prepare};
+
+    const BOTH: &str = "spawn takes its task in words or from --task-file, not both";
 
     fn words(line: &str) -> Vec<String> {
         line.split(' ').map(str::to_owned).collect()
@@ -152,7 +160,10 @@ mod tests {
         let p = pending("fac-1 researcher --task-file -").unwrap().unwrap();
         // Each quote takes two bytes once escaped: half the limit in quotes passes it.
         assert!(p.line(&"\"".repeat(MAX_LINE / 2), None).is_err());
-        let p = pending("fac-1 researcher --task-file -").unwrap().unwrap();
-        assert!(p.line(&"a".repeat(MAX_LINE / 2), None).is_ok());
+        let make = || pending("fac-1 researcher --task-file -").unwrap().unwrap();
+        let overhead = make().line("a", None).unwrap().len() - 1;
+        let at_limit = "a".repeat(MAX_LINE - overhead);
+        assert_eq!(make().line(&at_limit, None).unwrap().len(), MAX_LINE);
+        assert!(make().line(&(at_limit + "a"), None).is_err());
     }
 }

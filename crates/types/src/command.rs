@@ -74,8 +74,10 @@ pub enum Command {
     #[serde(rename = "history")]
     History {
         place: crate::PlaceId,
-        before: u64,
-        count: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<u64>,
         /// With it, the page also carries the turns between its messages (fac-280).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turns: Option<bool>,
