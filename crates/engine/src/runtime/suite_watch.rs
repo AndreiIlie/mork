@@ -32,13 +32,13 @@ impl Engine {
             .collect();
         self.suites.retain(|id, _| runs.contains_key(id));
         for (id, ended) in runs {
-            let file = self.job_dir(&id).io().join("suite.out");
+            let io = self.job_dir(&id).io();
             let read = self.suites.entry(id).or_default();
             if read.done {
                 continue;
             }
             let before = read.output.progress();
-            read.output.more(&file);
+            read.output.more(&io);
             if ended {
                 read.output.close();
                 read.done = true;

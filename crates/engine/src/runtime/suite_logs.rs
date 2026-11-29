@@ -11,7 +11,7 @@ use super::Engine;
 
 impl Engine {
     // The copies of the run's log, by card: its own card's, and our card's that holds the PR it ran.
-    pub(super) fn suite_logs(&self, c: &Card, log: &Path, job: &str) -> BTreeMap<CardId, String> {
+    pub(super) fn suite_logs(&self, c: &Card, log: &[u8], job: &str) -> BTreeMap<CardId, String> {
         let ours = c.pr.and_then(|pr| mork_core::queue::approval::owner(&self.state, c.project.as_str(), pr));
         let cards = std::iter::once(&c.id).chain(ours.map(|o| &o.id));
         cards.filter_map(|id| Some((id.clone(), copied(&self.clone_dir(id.as_str()), log, job)?))).collect()
@@ -20,12 +20,12 @@ impl Engine {
 
 // The log copied under the clone's `.git/`; none when the card has no clone or the copy fails.
 // Every step stays beneath the clone through no link an agent planted there (R9).
-fn copied(clone: &Path, log: &Path, job: &str) -> Option<String> {
+fn copied(clone: &Path, log: &[u8], job: &str) -> Option<String> {
     let dir = Path::new(".git/mork/suite-logs");
     for folder in [Path::new(".git/mork"), dir] {
         mork_sys::mkdir_beneath(clone, folder).ok()?;
     }
     let file: PathBuf = dir.join(format!("{job}.out"));
-    mork_sys::write_beneath(clone, &file, &std::fs::read(log).ok()?).ok()?;
+    mork_sys::write_beneath(clone, &file, log).ok()?;
     Some(clone.join(file).display().to_string())
 }

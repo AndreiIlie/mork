@@ -100,11 +100,17 @@ fn a_suite_output_made_anew_after_the_install_is_read_from_its_start() {
     let file = dir.join("suite.out");
     std::fs::write(&file, "added 1200 packages, and audited 1201 packages in 9s\nfound 0 vulnerabilities\n").unwrap();
     let mut out = Output::default();
-    out.more(&file);
+    out.more(&dir);
+    assert_eq!(out.progress(), None);
+    std::fs::remove_file(&file).unwrap();
+    let linked = dir.join("other.out");
+    std::fs::write(&linked, "PASS linked.test.js\n").unwrap();
+    std::os::unix::fs::symlink(&linked, &file).unwrap();
+    out.more(&dir);
     assert_eq!(out.progress(), None);
     std::fs::remove_file(&file).unwrap();
     std::fs::write(&file, "PASS a.test.js\nFAIL b.test.js\n").unwrap();
-    out.more(&file);
+    out.more(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(out.progress().map(|p| (p.passed, p.failed)), Some((1, 1)));
 }

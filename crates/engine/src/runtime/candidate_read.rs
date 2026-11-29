@@ -7,8 +7,8 @@ use mork_types::state::Job;
 use mork_types::work::{Made, Purpose};
 use mork_types::{JobId, Sha};
 
-use super::queue_work::read_json;
 use super::work::{failed, finished};
+use super::work_end::read_report;
 use super::work_plan::Worktree;
 use super::{Engine, Input};
 use crate::git::mirror;
@@ -58,7 +58,7 @@ impl Worktree {
         let Purpose::Candidate { card, clone, .. } = purpose else { return Err("not a candidate".into()) };
         let c = &self.card;
         let p = &self.project;
-        let v = read_json(&io.join("made.json")).ok_or("it wrote no made.json")?;
+        let v = read_report(io, "made.json").ok_or("it wrote no made.json")?;
         let mut m: Made = serde_json::from_value(v).map_err(|e| format!("made.json: {e}"))?;
         if !m.conflicts.is_empty() {
             return Ok(finished(serde_json::to_value(m).map_err(|e| e.to_string())?));
