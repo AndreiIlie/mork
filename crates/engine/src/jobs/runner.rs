@@ -161,6 +161,7 @@ pub fn final_run(dir: &Path, io: &Path, expect: &str, run: &RunOrder<'_>) -> Res
     let before = checkout(dir)?;
     let ready = before["head"].as_str() == Some(expect) && before["clean"].as_bool() == Some(true);
     let (mut checks_exit, mut ran, mut exit, mut output) = (None, false, None, String::new());
+    let mut checks_output = String::new();
     // The project's install first, in a clone just made: a failure is the run's, its exit read as
     // the suite's would be.
     if let Some(i) = install.filter(|_| ready) {
@@ -174,7 +175,11 @@ pub fn final_run(dir: &Path, io: &Path, expect: &str, run: &RunOrder<'_>) -> Res
     if ready {
         if let Some(k) = checks {
             let json_out = io.join("final-checks.json").display().to_string();
-            checks_exit = Some(sh(dir, &k.command, &["--base", &k.base, "--json", &json_out]).0);
+            let (code, words) = sh(dir, &k.command, &["--base", &k.base, "--json", &json_out]);
+            checks_exit = Some(code);
+            if code == 1 {
+                checks_output = words;
+            }
         }
         if let Some(t) = test {
             (exit, output) = suite(dir, io, t, phase)?;
@@ -182,7 +187,7 @@ pub fn final_run(dir: &Path, io: &Path, expect: &str, run: &RunOrder<'_>) -> Res
         }
     }
     let after = checkout(dir)?;
-    let j = json!({"before": before, "after": after, "checks_exit": checks_exit, "ran": ran, "exit": exit,
+    let j = json!({"before": before, "after": after, "checks_exit": checks_exit, "checks_output": checks_output, "ran": ran, "exit": exit,
                    "output": output, "phase": phase.filter(|_| ran)});
     write(io, "final.json", &j)
 }

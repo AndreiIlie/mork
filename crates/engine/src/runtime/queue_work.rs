@@ -126,7 +126,9 @@ impl Engine {
         let dir = self.train_dir(card, *clone);
         let checks = j["checks_exit"].as_i64().and_then(|c| i32::try_from(c).ok()).map(|code| {
             let report = read_json(&io.join("final-checks.json"));
-            self.final_checks(card, commit, &dir, code, report, started)
+            let mut run = self.final_checks(card, commit, &dir, code, report, started);
+            self.keep_checks_failure(&mut run, j["checks_output"].as_str().unwrap_or_default());
+            run
         });
         let mut run = run_result(commit, &j, checks)?;
         // Its failures lead, read from the whole output the tail cut them from (fac-144).
@@ -171,10 +173,17 @@ impl Engine {
             head: head.clone(),
             exit: Some(code),
             report,
+            failure_output: None,
             folder_moved: folder_commit != now,
             folder_commit,
             folder_dirty,
             located,
+        }
+    }
+
+    pub(super) fn keep_checks_failure(&self, run: &mut CheckRun, words: &str) {
+        if run.exit == Some(1) && run.located.is_empty() && !words.trim().is_empty() {
+            run.failure_output = Some(self.settings_secrets().mask(words.trim()));
         }
     }
 
@@ -190,6 +199,7 @@ impl Engine {
             head: head.clone(),
             exit: None,
             report: None,
+            failure_output: None,
             folder_commit,
             folder_dirty: true,
             located: Vec::new(),

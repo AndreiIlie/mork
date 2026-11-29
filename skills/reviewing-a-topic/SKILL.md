@@ -121,6 +121,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
 9. **Report blocking findings** in `findings`, with the discrepancy and why it blocks in `summary`, and the evidence in `file`, `line` and `proof`.
    For each proved discrepancy you judge nonblocking, give its file:line, code proof and reason in `hand.message`.
    On reconsideration, limit `hand.message` to the disputed points, giving the evidence and your blocking judgment for each.
+   When you withdraw a finding, include the number of findings that still block in your verdict's headline.
    Your revised verdict replaces your earlier verdict for this round, so list every finding you still consider blocking for your topic in `findings`, including undisputed ones.
    Return `review-fail` when any finding blocks, otherwise `review-pass` with empty `findings`.
    If you return `review-fail` with empty `findings`, Mork prompts you once.

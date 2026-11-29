@@ -71,6 +71,7 @@ impl Engine {
             head: head.clone(),
             exit: None,
             report: None,
+            failure_output: None,
             folder_commit,
             folder_dirty: true,
             located: Vec::new(),

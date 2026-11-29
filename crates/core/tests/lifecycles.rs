@@ -192,6 +192,26 @@ fn failed_checks_go_back_to_the_foreman() {
 }
 
 #[test]
+fn empty_lint_failure_stays_untrusted_and_reports_the_reason() {
+    let mut s = Sim::new();
+    s.through_brief(LOCAL, "web");
+    s.built(LOCAL, "h1", "base1");
+    s.answer_job(
+        "checks",
+        |p| matches!(p, mork_types::work::Purpose::Check { .. }),
+        json!({
+            "head": sha("h1"), "exit": 1, "report": {"status": 1, "findings": []},
+            "folder_commit": "c1", "folder_dirty": false, "located": [],
+            "failure_output": "lint: could not read the ruleset"
+        }),
+    );
+    assert_eq!(s.stage(LOCAL), Stage::Checks);
+    assert!(s.state.asks.values().any(|a| a.open
+        && a.text.contains("exit 1 naming nothing")
+        && a.text.contains("lint: could not read the ruleset")));
+}
+
+#[test]
 fn a_failed_round_goes_back_to_the_foreman() {
     let mut s = Sim::new();
     s.through_brief(LOCAL, "web");

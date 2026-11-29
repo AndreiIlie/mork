@@ -66,6 +66,13 @@ impl Engine {
 
     // An install's failure is in the last lines it printed, not the first of its warnings.
     fn failure_words(&self, purpose: &Purpose, dir: &crate::jobs::folder::JobDir, code: i32) -> String {
+        if matches!(purpose, Purpose::Check { .. }) && code == 1 {
+            let mut lines = std::fs::read_to_string(dir.out()).unwrap_or_default();
+            lines.push('\n');
+            lines.push_str(&std::fs::read_to_string(dir.err()).unwrap_or_default());
+            let tail: Vec<_> = lines.lines().rev().take(20).collect();
+            return tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+        }
         if !matches!(purpose, Purpose::Install { .. }) || code == 0 {
             return self.words(dir);
         }
@@ -84,7 +91,7 @@ impl Engine {
         let r = match purpose {
             Purpose::WallTests { .. } => return finished(json!({"exit": code})),
             Purpose::Check { card, head, .. } => {
-                return self.check_result(card, head, io, code, job.checks_at.as_deref());
+                return self.check_result(card, head, io, (code, words), job.checks_at.as_deref());
             }
             _ if !ok_exit => return failed(words.to_owned()),
             Purpose::Clone { card, at, .. } => self.cloned(card, at.as_str(), io),
@@ -145,9 +152,10 @@ impl Engine {
         by_operator.filter_map(|e| e.3["n"].as_u64()).collect()
     }
 
-    fn check_result(&self, card: &CardId, head: &Sha, io: &Path, code: i32, started: Option<&str>) -> JobEnd {
+    fn check_result(&self, card: &CardId, head: &Sha, io: &Path, (code, words): (i32, &str), started: Option<&str>) -> JobEnd {
         let report = read_json(&io.join("checks.json"));
-        let run = self.final_checks(card, head, &self.clone_dir(card.as_str()), code, report, started);
+        let mut run = self.final_checks(card, head, &self.clone_dir(card.as_str()), code, report, started);
+        self.keep_checks_failure(&mut run, words);
         finished(serde_json::to_value(run).unwrap_or_default())
     }
 

@@ -75,6 +75,7 @@ fn train_checks(sim: &mut Sim, card: &str, commit: &Sha, tree: &str, findings: &
             head: commit.clone(),
             exit: Some(status),
             report: Some(json!({"status": status, "findings": findings, "base": sha("base1"), "head": commit})),
+            failure_output: None,
             folder_commit: "c1".into(),
             folder_dirty: false,
             located: findings.iter().map(|f| Ok(f["file"].as_str().unwrap().to_owned())).collect(),
@@ -481,4 +482,18 @@ fn full_colleague_pr_and_default_colleague_branch_receive_their_projects_review_
 #[test]
 fn full_colleague_branch_and_default_colleague_pr_receive_their_projects_review_bars() {
     check_colleague_rounds("web");
+}
+
+#[test]
+fn standard_review_explains_an_exit_one_with_only_omitted_lint_findings() {
+    let saved = json!({"status": 1, "findings": [
+        {"tool": "lint", "summary": "jscpd/copied-block: repeated code"}
+    ]});
+    let output = mork_core::reviews::checks::output(
+        &saved.to_string(),
+        mork_types::config::ColleagueReview::Standard,
+    );
+    assert!(output.contains("exited 1 on lint findings omitted by the Standard colleague review bar"));
+    assert!(output.contains("Dropped copies findings: 1."));
+    assert!(!output.contains("repeated code"));
 }
