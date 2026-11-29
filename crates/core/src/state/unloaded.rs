@@ -17,8 +17,8 @@ use crate::decide::Event;
 /// The stored records the state doesn't hold, as far as new ids and dedup need them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Unloaded {
-    /// The ended cards whose records the state doesn't hold, with their projects for read scope.
-    pub cards: BTreeMap<CardId, ProjectId>,
+    /// The ended cards whose records the state doesn't hold, with known projects for read scope.
+    pub cards: BTreeMap<CardId, Option<ProjectId>>,
     /// Each action the state doesn't hold, by its natural key: its id and status, done or dropped.
     pub actions: BTreeMap<String, (ActionId, ActionStatus)>,
     /// The highest action number stored.

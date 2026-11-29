@@ -31,7 +31,7 @@ pub fn reach<'a>(
     let Some(project) = scope(state, from, mork)? else { return Ok(()) };
     let theirs = |place: &str| {
         let owner = crate::messages::places::card_of(state, place)
-            .and_then(|c| state.cards.get(&c).map(|c| &c.project).or_else(|| state.unloaded.cards.get(&c)));
+            .and_then(|c| state.cards.get(&c).map(|c| &c.project).or_else(|| state.unloaded.cards.get(&c)?.as_ref()));
         owner == Some(&project)
     };
     match places.into_iter().find(|p| !theirs(p)) {
@@ -264,8 +264,9 @@ mod tests {
             let a = crate::post::new_agent(&who);
             state.agents.insert(a.key.clone(), a);
         }
-        state.unloaded.cards.insert("lookback-web-1".into(), "web".into());
-        state.unloaded.cards.insert("lookback-example-1".into(), "example".into());
+        state.unloaded.cards.insert("lookback-web-1".into(), Some("web".into()));
+        state.unloaded.cards.insert("lookback-example-1".into(), Some("example".into()));
+        state.unloaded.cards.insert("lookback-web-2".into(), None);
         state
     }
 
@@ -287,7 +288,9 @@ mod tests {
             "lookback-web-1/foreman/dm",
         ];
         assert!(reads("web-1/foreman", &own));
-        for out in ["ex-1", "ex-1/foreman/dm", "lookback-example-1", "fac-1", "main", "screen", "nowhere"] {
+        for out in
+            ["ex-1", "ex-1/foreman/dm", "lookback-example-1", "lookback-web-2", "fac-1", "main", "screen", "nowhere"]
+        {
             assert!(!reads("web-1/foreman", &[out]), "{out}");
             assert!(!reads("web-1/foreman", &["web-1", out]), "{out} beside a place of its own");
         }

@@ -87,18 +87,19 @@ impl Store {
         Ok(s)
     }
 
-    // Ended cards stay indexed by project even after their histories leave memory.
-    fn cards_chosen(&self, ended: &mut BTreeMap<CardId, ProjectId>) -> Result<Chosen> {
+    // Even with unknown ownership, an ended card's ID stays indexed for on-demand reads.
+    fn cards_chosen(&self, ended: &mut BTreeMap<CardId, Option<ProjectId>>) -> Result<Chosen> {
         let mut chosen = Chosen { all: BTreeSet::new(), load: BTreeSet::new() };
-        let sql = "SELECT id, json_extract(data, '$.stage'), json_extract(data, '$.project') \
+        let sql = "SELECT id, json_extract(data, '$.stage'), \
+                   CASE WHEN json_type(data, '$.project') = 'text' THEN json_extract(data, '$.project') END \
                    FROM entities WHERE kind = 'card'";
         let mut stmt = self.conn.prepare(sql)?;
-        let rows =
-            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?)))?;
         for row in rows {
             let (id, stage, project) = row?;
             if matches!(stage.as_str(), "done" | "closed") {
-                ended.insert(CardId::new(id.as_str()), ProjectId::new(project));
+                ended.insert(CardId::new(id.as_str()), project.map(ProjectId::new));
             } else {
                 chosen.load.insert(id.clone());
             }
