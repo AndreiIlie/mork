@@ -23,7 +23,7 @@ I am sharing it for the engineering decisions in the code and the evidence behin
 
 The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window, and the same work is dearer in a nearly spent pool. The router (`crates/core/src/routing/choose.rs`, `crates/core/src/agents/pools.rs`) prices each pool from its measured spare weekly quota, its five-hour pace and reset horizon, and the expected burn of seats already running. That burn is reserved at launch, so concurrent starts spread out and do not stampede one pool.
 
-For planner and builder seats it then scores each model and effort as `(1 + 2R/usual) * ln(clean) + synergy - 2 * own/usual`: the chance of a clean finish, weighted by the quota price of one more review round (`R`, against the role's usual cost), plus partner synergy, minus the pair's own priced cost. A safety gate keeps untried cheap arms off hard cards until they earn their way up. In `auto` mode each launch states its reason in one line (`mork ctl routing`, the card room), and `shadow` mode scores silently and records the pick it would have made.
+For planner and builder seats it then scores each model and effort as `(1 + 2R/usual) * ln(clean) - 2 * own/usual`: the chance of a clean finish, weighted by the quota price of one more review round (`R`, against the role's usual cost), minus the pair's own priced cost. A safety gate keeps untried cheap arms off hard cards until they earn their way up. In `auto` mode each launch states its reason in one line (`mork ctl routing`, the card room), and `shadow` mode scores silently and records the pick it would have made.
 
 ### 2. The reviewer is another model family, and it is blind
 

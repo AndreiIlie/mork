@@ -42,6 +42,19 @@ fn an_inverted_effort_ladder_pools_by_precision_within_its_own_cli_track() {
     }
     let ladder = Effort::ALL.map(|effort| z(Cli::Claude, effort));
     assert!(ladder.windows(2).all(|w| w[0] <= w[1]));
+    // A tried effort above the untried ones over it pulls their priors into its block.
+    let mut fit = Fit::default();
+    let medium = Term { mean: 1.0, sd: 0.2, rows: 9.0 };
+    fit.terms.insert(format!("arm:{}", fit::arm_key(&opus(Cli::Claude, Effort::Medium))), medium);
+    let untried = mork_types::config::bench::ARM_PRECISION;
+    let block = [Effort::High, Effort::Xhigh, Effort::Max].map(|effort| raw(effort, 0.0));
+    let pooled = (raw(Effort::Medium, 1.0) * wh + block.iter().sum::<f64>() * untried) / (wh + 3.0 * untried);
+    assert!(pooled > block[2] && pooled > raw(Effort::Low, 0.0));
+    for effort in [Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max] {
+        let index = mork_types::config::bench::benchmark(OPUS, effort).unwrap().0;
+        let z = fit::predict(Some(&fit), &opus(Cli::Claude, effort), index, None, 0.5, 1.0).neutral;
+        assert!((z - pooled).abs() < 1e-12, "{effort:?}");
+    }
     // The same model on another CLI is a track of its own, untouched by Claude's evidence.
     let agy = Effort::ALL.into_iter().filter(|e| Cli::Agy.takes(OPUS, *e)).collect::<Vec<_>>();
     assert!(agy.contains(&Effort::High));
@@ -63,7 +76,10 @@ fn global_and_leaf_estimates_shrink_observations_and_stay_finite() {
     let [g, l] = pop.levels(Metric::Reliability, &a, Some("web"));
     assert_eq!(g.weight, 17.0);
     assert_eq!(l.weight, 9.0);
+    assert!((g.mean - (0.9 * 7.0 + 10.0) / 17.0).abs() < 1e-12);
     assert!((l.mean - 0.95 * 7.0 / 9.0).abs() < 1e-12);
+    let untried = Arm { effort: Effort::Low, ..a.clone() };
+    assert_eq!(pop.levels(Metric::Reliability, &untried, Some("web"))[1].mean, 0.9);
     assert!(g.mean < 1.0);
     let prior = pop.levels(Metric::Catch, &a, Some("new"))[1];
     assert_eq!(prior.mean, 0.5);
@@ -144,10 +160,10 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
     assert_eq!(stats.outcomes[&("foreman.work".into(), Metric::Cost)][&arm(SOL)].global.sum, 2.5);
     // The start logged no axes: both rows weigh 0.35 and teach the hardness slope nothing.
     // The planner's label is the builder's, whatever its objections and the return to brief.
-    let learned = |stats: &Statistics, h: Option<f64>, weight: f64| {
+    let learned = |stats: &Statistics, h: Option<f64>, weight: f64, clean: f64| {
         for (role, model) in [("foreman.work", SOL), ("planner", OPUS)] {
             let arm = arm(model);
-            let expected = fit::learn(&[fit::Row::new(&arm, "web", h, &[], 0.0, weight)]);
+            let expected = fit::learn(&[fit::Row::new(&arm, "web", h, &[], clean, weight)]);
             let key = format!("arm:{}", fit::arm_key(&arm));
             let terms = &stats.fits[role].terms;
             assert_eq!(terms[&key].mean, expected.terms[&key].mean);
@@ -155,17 +171,23 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
             assert_eq!(terms.contains_key("hardness"), h.is_some());
         }
     };
-    learned(&stats, None, 0.35);
+    learned(&stats, None, 0.35, 0.0);
     start_axes(&mut cards, json!({}));
-    learned(&observe::aggregate(0, &cards), Some(0.5), 1.0);
+    learned(&observe::aggregate(0, &cards), Some(0.5), 1.0, 0.0);
     start_axes(&mut cards, json!({"core":0.9}));
-    learned(&observe::aggregate(0, &cards), Some(0.9), 1.0);
+    learned(&observe::aggregate(0, &cards), Some(0.9), 1.0, 0.0);
+    // A first judged review that passed is clean for both, the objections and the return to brief still there.
+    let reviews = &mut cards.get_mut("r").unwrap().rows;
+    reviews.retain(|e| e.data["n"] != 2);
+    reviews.last_mut().unwrap().data["passed"] = json!(true);
+    let stats = observe::aggregate(0, &cards);
+    learned(&stats, Some(0.9), 1.0, 1.0);
 
     for history in cards.values_mut() {
         history.rows.retain(|e| e.kind != "build.requested");
     }
     let unmatched = observe::aggregate(0, &cards);
-    assert!(unmatched.fits.contains_key("planner"));
+    assert_eq!(json!(unmatched.fits["planner"]), json!(stats.fits["planner"]));
     assert!(!unmatched.fits.contains_key("foreman.work"));
 }
 
@@ -279,38 +301,41 @@ fn assert_review_penalty(stats: &Statistics, expected: bool) {
 
 #[test]
 fn superseded_rounds_and_suites_on_other_candidates_supply_no_outcomes() {
-    let c = history(
-        "full",
-        vec![
-            (1, "card.start", json!({"mode":"full","axes":{}})),
-            (2, "cost", cost("a/foreman", "b1", OPUS, 1)),
-            (3, "build.requested", json!({"job":"b1"})),
-            (4, "build.submitted", json!({"head":"h1"})),
-            (10, "cost", cost("a/foreman", "b2", SOL, 10)),
-            (11, "build.requested", json!({"job":"b2"})),
-            (12, "build.submitted", json!({"head":"h2"})),
-            (14, "suite.result", json!({"head":"h2","commit":"other","passed":true})),
-            (15, "suite.result", json!({"head":"h2","commit":"c2","passed":false})),
-            (25, "merge.tested", json!({})),
-            (26, "card.landed", json!({})),
-        ],
-    );
-    let r = history(
-        "review",
-        vec![
-            (5, "card.start", json!({"mode":"review","of":"a"})),
-            (6, "review.asked", json!({"n":1,"submitted":"h1","commit":"c1"})),
-            (7, "cost", cost("r/reviewer-1", "j1", OPUS, 1)),
-            (8, "reply", json!({"round":1,"agent":"r/reviewer-1","job":"j1","outcome":"review-fail"})),
-            (9, "review.superseded", json!({"n":1})),
-            (13, "review.asked", json!({"n":2,"submitted":"h2","commit":"c2"})),
-            (16, "cost", cost("r/reviewer-2", "j2", SOL, 1)),
-            (17, "reply", json!({"round":2,"agent":"r/reviewer-2","job":"j2","outcome":"review-pass"})),
-            (18, "review.verdict", json!({"n":2,"passed":true})),
-            (24, "review.verdict", json!({"n":3,"passed":true})),
-        ],
-    );
-    let stats = observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]));
+    let run = |start: Value| {
+        let c = history(
+            "full",
+            vec![
+                (1, "card.start", start),
+                (2, "cost", cost("a/foreman", "b1", OPUS, 1)),
+                (3, "build.requested", json!({"job":"b1"})),
+                (4, "build.submitted", json!({"head":"h1"})),
+                (10, "cost", cost("a/foreman", "b2", SOL, 10)),
+                (11, "build.requested", json!({"job":"b2"})),
+                (12, "build.submitted", json!({"head":"h2"})),
+                (14, "suite.result", json!({"head":"h2","commit":"other","passed":true})),
+                (15, "suite.result", json!({"head":"h2","commit":"c2","passed":false})),
+                (25, "merge.tested", json!({})),
+                (26, "card.landed", json!({})),
+            ],
+        );
+        let r = history(
+            "review",
+            vec![
+                (5, "card.start", json!({"mode":"review","of":"a"})),
+                (6, "review.asked", json!({"n":1,"submitted":"h1","commit":"c1"})),
+                (7, "cost", cost("r/reviewer-1", "j1", OPUS, 1)),
+                (8, "reply", json!({"round":1,"agent":"r/reviewer-1","job":"j1","outcome":"review-fail"})),
+                (9, "review.superseded", json!({"n":1})),
+                (13, "review.asked", json!({"n":2,"submitted":"h2","commit":"c2"})),
+                (16, "cost", cost("r/reviewer-2", "j2", SOL, 1)),
+                (17, "reply", json!({"round":2,"agent":"r/reviewer-2","job":"j2","outcome":"review-pass"})),
+                (18, "review.verdict", json!({"n":2,"passed":true})),
+                (24, "review.verdict", json!({"n":3,"passed":true})),
+            ],
+        );
+        observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]))
+    };
+    let stats = run(json!({"mode":"full","axes":{}}));
     let terms = &stats.fits["foreman.work"].terms;
     let earned = terms[&format!("arm:{}", super::fit::arm_key(&arm(SOL)))];
     assert_eq!(earned.rows, 1.0);
@@ -319,6 +344,12 @@ fn superseded_rounds_and_suites_on_other_candidates_supply_no_outcomes() {
     let counts = &stats.suites[&arm(SOL)];
     for rate in [counts.pass, counts.given_clean] {
         assert_eq!((rate.sum, rate.weight), (0.0, 1.0));
+    }
+    // The same run without logged axes is a legacy run: its suite counts weigh 0.35 too.
+    let legacy = run(json!({"mode":"full"}));
+    let counts = &legacy.suites[&arm(SOL)];
+    for rate in [counts.pass, counts.given_clean] {
+        assert_eq!((rate.sum, rate.weight), (0.0, 0.35));
     }
 }
 

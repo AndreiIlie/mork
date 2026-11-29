@@ -1155,4 +1155,11 @@ fn failed_tool_calls_disqualify_a_cheaper_pair_and_an_operator_repick_alone_does
     assert_eq!(measured, Some((1.5, 3.0)));
     assert!(reliability < 0.9);
     assert_eq!(winner, 2, "the next cheapest qualifier takes over");
+
+    // One measured pair's failures leave the untried pairs eligible, and runs at exactly 90% clear the floor.
+    let alone = |failed| {
+        let runs = (0..2).map(|i| (format!("run-{i}"), researcher_run(vec![(cheap, "mork.toml", Some((10, failed)))])));
+        route(&runs.collect::<Histories>()).0
+    };
+    assert_eq!((alone(5), alone(1)), (2, 1));
 }

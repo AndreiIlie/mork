@@ -177,7 +177,8 @@ fn prefer_other_family(candidates: &mut [Candidate], partner_family: &str) -> bo
 
 // A supporting seat's pair qualifies on its benchmark index and measured tool reliability.
 fn supports(c: &Candidate, floor: f64) -> bool {
-    c.reliability.is_none_or(|r| r >= bench::TOOL_RELIABILITY && c.offer.index >= floor)
+    // The shrunk mean of runs at exactly the floor can round a few ulps under it.
+    c.reliability.is_none_or(|r| r >= bench::TOOL_RELIABILITY - 1e-12 && c.offer.index >= floor)
 }
 
 fn index_floor(req: &Request<'_>) -> f64 {

@@ -41,7 +41,8 @@ impl Population<'_> {
         let prior = match metric {
             Metric::Cost if population.sum <= 0.0 => cost,
             Metric::Cost => population.mean(cost) * cost / benchmark.mean(cost),
-            Metric::Reliability => population.mean(RELIABLE),
+            // The floor itself, never the pool's mean: one pair's failed calls must not disqualify the untried.
+            Metric::Reliability => RELIABLE,
             Metric::Quality | Metric::Catch | Metric::Precision => {
                 population.mean(PAR) * index / benchmark.mean(self.mean_index)
             }

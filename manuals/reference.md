@@ -456,7 +456,8 @@ For planners and builders, the router estimates clean completion from the card's
 Builder estimates account for reviewer strictness and the first candidate suite result.
 A run started before hardness was logged counts 0.35 of its weight in these estimates and teaches the hardness slope nothing.
 A planner's result is its card's: clean when the first judged review passed or the run verified with one judged round.
-On one CLI and model, estimated quality never falls as effort rises: efforts fitted out of order share their precision-weighted estimate.
+On one CLI and model, the estimated chance of a clean review never falls as effort rises: efforts fitted out of order share their precision-weighted estimate.
+A builder's suite rate stays each effort's own, so its clean completion can still fall with effort.
 No choice is drawn at random: the same evidence and quota give the same pick.
 The router moves each pair's estimate by its uncertainty times one minus twice the hardness: up on easy work, where an untried pair can win, not at all at average hardness, and down on hard work, which requires stronger evidence.
 Reviewers are scored on their catch rate times precision, moved the same way and weighed by subtask hardness and the first round's changed lines and files.
@@ -466,7 +467,8 @@ Direct spend is the pair's estimated dollars times its pool's cost scale and quo
 Rework is a review round's scaled spend at each payer's own quota price, weighing the logarithm of the clean chance.
 Both are divided by the usual cost for the role.
 Researchers, review foremen, baseline seats and report foremen take the cheapest quota-priced pair that qualifies.
-A pair qualifies with a benchmark index of at least 40 and at least 90% of its measured tool calls completed; an untried pair qualifies on reliability.
+A pair qualifies with a benchmark index of at least 40 and tool reliability of at least 90%: the share of tool calls it completed in each run, averaged over its runs and shrunk toward 90%.
+An untried pair qualifies on reliability, whatever the other pairs measured.
 A researcher's benchmark floor rises in a straight line from 40 at average hardness to 50 at the hardest.
 An operator's change of a supporting seat's model says nothing about its tool reliability.
 Children can supply subtask axes with `spawn --axes`.
@@ -674,7 +676,7 @@ A required weekly reading must be usable and, on Codex and agy, at most ten minu
 A fresh reading on those CLIs showing zero use with no future reset counts as 50 spare.
 A `burn` stance counts a pool's spare as 100 and a `save` stance as 0, whatever the readings say.
 An expired Claude weekly window supplies zero spare until a fresh reading arrives.
-One draw for the project's next pass picks among open pairs with positive spare.
+The project's next pass takes the cheapest quota-priced pair among open pairs with positive spare that meet the report foreman's benchmark and tool reliability floors.
 Its weekly price is 0.10 times the fraction without expiring spare, with a floor of 0.02.
 When weekly usage is ahead of pace, divide the fraction of time left by the fraction of quota left and multiply by 0.10.
 Use a minimum of 1% quota left in this calculation.

@@ -18,7 +18,7 @@ SELECT seq,time,card,kind,CASE WHEN kind='route' THEN json_object(
 FROM events INDEXED BY events_card WHERE card IN subjects AND kind IN
 ('card.start','card.stage','card.closed','suite.result','cost','card.landed','merge.tested','reply','review.adopted','review.ended',
 'child.spawned','review.asked','review.verdict','review.resolved','review.findings.withdrawn','build.requested',
-'build.submitted','brief.approved','card.rebriefed','challenge.answered','lookback.done','route') ORDER BY seq";
+'build.submitted','brief.approved','lookback.done','route') ORDER BY seq";
 
 impl Store {
     pub fn routing(&self, now: i64) -> Result<Statistics> {
