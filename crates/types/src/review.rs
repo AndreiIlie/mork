@@ -34,6 +34,9 @@ pub struct Review {
     /// A PR's destination branch as the poller read it: its diff's base, and what it merges into.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dest: Option<String>,
+    /// A new PR source head whose comparison must settle before the current run reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_change: Option<HeadChange>,
     /// The PR author's description, as context for what the PR means to do.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
@@ -65,6 +68,17 @@ pub struct Review {
     /// nothing, and their failed verdicts pass nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub afresh: Option<u32>,
+}
+
+/// The source heads and destination commit a fetch compares for a running PR review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeadChange {
+    pub head: Sha,
+    pub old_head: Sha,
+    pub dest: String,
+    pub base: Sha,
+    pub round: u32,
+    pub candidate: Sha,
 }
 
 /// A finding a round raised (fac-111): its raiser verifies its fix before its comment is resolved.

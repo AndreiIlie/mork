@@ -100,6 +100,16 @@ impl Engine {
         }
         let stored = if stored.is_empty() { Vec::new() } else { self.store.actions_of(&stored).unwrap_or_default() };
         let same_done = alike_done(self.state.actions.values().chain(&stored), &action);
+        let review_heads = if matches!(action.what, ActionWhat::Fetch { .. }) {
+            self.state
+                .cards
+                .values()
+                .filter(|c| c.project == project && c.stage.is_live() && !c.paused)
+                .filter_map(|c| Some((c.id.clone(), c.review.as_ref()?.head_change.clone()?)))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
         Some(Call {
             home: self.opts.home.clone(),
             config: self.ctx.config.clone(),
@@ -108,6 +118,7 @@ impl Engine {
             card,
             heads,
             branches,
+            review_heads,
             same_done,
             now: clock::now_ms(),
             verdict: self.pipe.verdict.of(&project),

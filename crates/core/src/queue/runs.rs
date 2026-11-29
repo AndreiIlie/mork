@@ -108,7 +108,7 @@ fn held(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: &Sha, rid: &CardId) {
 pub fn reviewed(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
     let Some(c) = p.card(id) else { return };
     let Some(Landing::Review(k)) = c.landing.clone() else { return };
-    if round_open(p, &c) {
+    if waiting_to_finish(p, &c) {
         return;
     }
     let project = c.project.clone();
@@ -120,6 +120,10 @@ pub fn reviewed(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
 /// waits for it (fac-377).
 pub fn round_open(p: &Poster<'_>, c: &Card) -> bool {
     gate::card_for(p, c).and_then(|rc| rc.review).is_some_and(|r| r.open().is_some() || r.proofs_pending())
+}
+
+fn waiting_to_finish(p: &Poster<'_>, c: &Card) -> bool {
+    c.review.as_ref().is_some_and(|r| r.head_change.is_some()) || round_open(p, c)
 }
 
 /// A failed round of our card under verification: held until its suite ends too, never cutting it short (fac-375, fac-680).
@@ -249,7 +253,7 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
 // Its suite ended, or none was owed: its verification completes once no round is under way (fac-375).
 fn tested(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, failure: Option<String>, ctx: Ctx<'_>) {
     k.failure = failure;
-    if round_open(p, &c) {
+    if waiting_to_finish(p, &c) {
         c.landing = Some(Landing::Review(k));
         return p.put_card(c);
     }
