@@ -200,7 +200,7 @@ fn explanation(req: &Request<'_>, ranked: &[(usize, &Candidate)], narrowed: bool
     let scored = |i: usize| match role {
         Metric::Quality => true,
         Metric::Catch => i != 2,
-        _ => i == 3,
+        Metric::Precision | Metric::Reliability | Metric::Cost => i == 3,
     };
     let deltas = winner
         .terms
@@ -271,7 +271,7 @@ fn candidate(offer: Offer, req: &Request<'_>, pop: &Population<'_>, usual: f64, 
     match metric(req.role) {
         Metric::Quality => fitted(&mut c, &arm, req, pop, rework / usual),
         Metric::Catch => reviewed(&mut c, &arm, req, pop),
-        _ => {
+        Metric::Precision | Metric::Reliability | Metric::Cost => {
             let reliability = pop.levels(Metric::Reliability, &arm, req.leaf)[1].mean;
             (c.mean, c.adjusted, c.reliability) = (reliability, reliability, Some(reliability));
         }

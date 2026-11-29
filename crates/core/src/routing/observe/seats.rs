@@ -74,7 +74,7 @@ fn record_turn(obs: &mut Observer, seat: &mut SeatRun<'_>, role: &str, ctx: (&st
         match metric(role) {
             Metric::Quality => obs.learn(role, old, ctx, &[], 0.0, weight),
             Metric::Catch => obs.add(role, Metric::Catch, old, seat.topic.map(lens), 0.0, weight),
-            _ => {}
+            Metric::Precision | Metric::Reliability | Metric::Cost => {}
         }
     }
     seat.last = Some(a.clone());

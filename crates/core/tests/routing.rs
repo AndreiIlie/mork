@@ -1068,7 +1068,43 @@ fn supporting_seats_take_the_cheapest_pair_at_or_above_the_benchmark_floor() {
     }
 }
 
-fn researcher_run(rows: Vec<(&Arm, &str, Option<(u64, u64)>)>) -> mork_core::views::quality::History {
+#[test]
+fn the_sampled_supporting_replay_keeps_its_winners() {
+    use mork_types::routing::{Estimate, Levels, Metric, Statistics};
+    // Fixed inputs from the routing report sampled for the plan: one open Gemini pool and its learned costs.
+    let mut s = configured("foreman", "auto", true);
+    let codex = s.state.limits.values().next().unwrap().clone();
+    let gemini = Limit { cli: Cli::Agy, ..codex };
+    s.state.limits.insert(gemini.key(), gemini);
+    let sampled = [
+        ("gemini-4-hydrogen", Effort::Low, 0.42),
+        ("gemini-4-hydrogen", Effort::Medium, 0.91),
+        ("gemini-4-neon", Effort::Low, 1.00),
+        ("gemini-4-neon", Effort::Medium, 1.79),
+        ("gemini-4-hydrogen", Effort::High, 2.12),
+        ("gemini-4-neon", Effort::High, 2.74),
+    ];
+    let arms = sampled.map(|(model, effort, _)| Arm { cli: Cli::Agy, model: model.into(), effort });
+    let mut stats = Statistics::default();
+    for role in SUPPORTING {
+        let costs = stats.outcomes.entry((role.into(), Metric::Cost)).or_default();
+        for (arm, (_, _, cost)) in arms.iter().zip(sampled) {
+            let global = Estimate { sum: cost * 1000.0, weight: 1000.0 };
+            costs.insert(arm.clone(), Levels { global, leaves: Default::default() });
+        }
+    }
+    let pick = |role, h| recommend(&s, &stats, role, h, None, 1, &arms).best().unwrap().arm();
+    for role in SUPPORTING {
+        assert_eq!(pick(role, 0.5), arms[1], "{role} takes Hydrogen medium, index 41.13, where Neon high ran before");
+    }
+    assert_eq!(pick("researcher", 0.7), arms[2], "floor 44 leaves Neon low, index 44.08");
+    assert_eq!(pick("researcher", 1.0), arms[3], "floor 50 leaves Neon medium, cheaper than Hydrogen high");
+}
+
+// A researcher's turn: its pair, who chose it, and its tool calls with those that failed.
+type Turn<'a> = (&'a Arm, &'a str, Option<(u64, u64)>);
+
+fn researcher_run(rows: Vec<Turn<'_>>) -> mork_core::views::quality::History {
     use mork_core::views::quality::{Event, History};
     let event = |seq, kind: &str, data| Event { seq, time: 0, kind: kind.into(), data };
     let mut out = vec![event(1, "card.start", json!({"mode":"report","axes":{}}))];
