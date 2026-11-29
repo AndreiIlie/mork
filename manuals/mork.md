@@ -347,7 +347,7 @@ Your reply ends the turn and any background work inside its job.
 Wait for any results you need from work inside that job before replying.
 A child seat has a job of its own and can keep working after your reply.
 Its report reaches your running turn or wakes you for a new one.
-Between a foreman's turns, a plain completion waits while another child is at work.
+Between a foreman's or planner's turns, a plain completion waits while another numbered child is at work.
 A reviewer's verdict with `ask` false counts as a completion even with a red hand.
 A question, `blocked`, or any other red hand wakes the foreman at once.
 Held reports wake it once when the last child at work stops, and an earlier turn launched with news reads them.

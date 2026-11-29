@@ -906,11 +906,10 @@ The child is `<card>/<role>-<n>` (`ex-550/researcher-2`), numbered after the las
 Its parent posts `task` to the child’s DM, `<card>/<role>-<n>/dm`, as a request that wakes it.
 It has a session of its own, which its later tasks resume: the foreman's message to it by name (`researcher-1`), or the operator's in its DM.
 The engine reports its `built`, `reported` or `blocked` to its parent in its parent's room (the spec room for a planner's researcher), reaching its running turn between tool calls or waking it for its next turn: it submits nothing, the foreman alone submits the card with its own `built`, after merging `origin/<base>` in that turn.
-Between a foreman's turns, a question, `blocked`, or a red hand outside a reviewer's verdict wakes it at once.
-A plain completion or a reviewer's verdict with `ask` false, reaching a foreman between its turns with no wake owed it, while another of its children is at work (its turn running, or one owed it that may start now: unpaused, any usage limit reset) is held: the held reports wake the foreman once, carrying their round, when its last child at work stops by any end, and stay held until a turn it launches with its news reads them.
+Between a foreman's or planner's turns, a question, `blocked`, or a red hand outside a reviewer's verdict wakes it at once.
+A plain completion or a reviewer's verdict with `ask` false, reaching its parent between turns with no wake owed, while another numbered child is at work (its turn running, or one owed it that may start now: unpaused, any usage limit reset) is held: the held reports wake their parent once, carrying their round, when its last numbered child at work stops, and stay held until a turn reads them in its news.
 A retry or correction keeps them.
-Resuming the foreman restores a wake that a stop or second cut dropped, after the replay if one is owed.
-A planner's researchers wake it per report.
+Resuming the parent restores a wake that a stop or second cut dropped, after the replay if one is owed.
 A submitted head lacking the newest base tip the engine has seen gets a join request, the tip imported first, before the checks run in its clone.
 A researcher works in a folder of its own, the clone read-only at `$MORK_CLONE`.
 A visual card's baseline seat (`ex-550/baseline-1`) is its foreman's at the card's baseline step alone, one at a time: it works in the clone, reading it and writing only its `.git/mork-mock/`, and its `built` or `blocked` reports to the foreman, whose `built` ends the step and releases it.

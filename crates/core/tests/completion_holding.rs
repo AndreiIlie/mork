@@ -74,6 +74,32 @@ fn reports_from(sim: &Sim, place: &str, sender: &str) -> Vec<Message> {
 }
 
 #[test]
+fn planner_scout_reports_wake_once_after_the_others_stop() {
+    use mork_types::work::Purpose;
+
+    let mut sim = Sim::new();
+    allow_researcher(&mut sim);
+    let card = "web-12";
+    let planner = "web-12/planner";
+    sim.board(card, "web");
+    sim.operator(json!({"start": {"card": card}})).unwrap();
+    sim.settle_actions();
+    let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
+    sim.end_job(&clone, json!({}));
+    sim.settle_actions();
+    let tasks = [spawn_researcher("Part A", card), spawn_researcher("Part B", card)];
+    sim.turn_sending(planner, &tasks, reply("working", "Scouting"));
+
+    let first = sim.turn_started("web-12/researcher-1");
+    let second = sim.turn_started("web-12/researcher-2");
+    finish_turn(&mut sim, first, reply("reported", "Part A checked"));
+    assert!(!sim.owed(planner));
+    finish_turn(&mut sim, second, reply("reported", "Part B checked"));
+    let (_, prompt) = sim.turn_started_with_argv(planner, &["x"]);
+    assert!(prompt.contains("Part A checked") && prompt.contains("Part B checked"));
+}
+
+#[test]
 fn companion_messages_alongside_verdict_hold_with_siblings_unless_request() {
     for kind in ["response", "update"] {
         let mut sim = Sim::new();

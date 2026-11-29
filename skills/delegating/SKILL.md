@@ -64,7 +64,7 @@ Use the least work that answers the task.
   As foreman, after you send a task in your reply, with `say` or `spawn`, end `working` as soon as your independent work is done and the child's report is still outstanding.
   Never wait or poll for it in that turn.
 - **Its report is no submission.**
-  A planner's researchers wake it each time.
+  Between turns, plain completions wake their parent once the last active child stops.
   If you read a report during independent work, act on it in that turn.
   A report your turn ends without reading wakes you then; messages the child writes itself to you stay queued for your next turn.
   The report moves nothing.

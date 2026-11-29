@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode};
 use mork_types::reply::Role;
 use mork_types::state::Agent;
@@ -113,15 +114,22 @@ fn stands(state: &State, a: &Agent, c: &Card, (alone, s): (bool, &mut Sections<'
             let _ = writeln!(out, "{now}.{plan}");
         }
         (None, _) => {
-            let me = mork_types::state::Sender::Agent(a.key.clone());
             let last = state
-                .messages_in(a.place.as_str())
-                .filter(|m| m.seq >= c.first_seq && m.from == me)
-                .filter_map(|m| m.hand.as_deref().filter(|h| h.ask))
-                .last();
+                .asks
+                .values()
+                .filter(|ask| ask.kind == AskKind::Answer && ask.agent.as_ref() == Some(&a.key))
+                .filter(|ask| ask.seq.is_some_and(|seq| seq >= c.first_seq))
+                .max_by_key(|ask| ask.seq);
             match last {
-                Some(h) => {
-                    let _ = writeln!(out, "no recap waits. The last question you elevated: {}", h.ask_words());
+                Some(ask) => {
+                    let status = if ask.open {
+                        "open"
+                    } else if ask.answered_ms.is_some() {
+                        "answered"
+                    } else {
+                        "closed"
+                    };
+                    let _ = writeln!(out, "no recap waits. Your latest ask is {status}: {}", ask.text);
                 }
                 None => out.push_str("no recap waits, and you have elevated no question yet.\n"),
             }

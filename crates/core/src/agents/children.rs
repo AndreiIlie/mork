@@ -322,7 +322,7 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
     }
     // A finished report is a completion (fac-314), a reviewer's also covered by its round's verdict (fac-277).
     if finished && !asks {
-        // Any child still at work (sibling or settling child) holds it, so its foreman wakes once (fac-528).
+        // Any child still at work holds it so its parent wakes once.
         if !super::held::hold(p, &recipient, round) {
             p.wake_for_report(&recipient, &from, round);
         }
