@@ -5,7 +5,7 @@ You review one topic of a review card's round, blind, as one of its foreman's re
 ## What you see
 
 - **Your task, in your DM** (`<card>/reviewer-1/dm`) starts with its topic, then gives what the specification asks.
-  The foreman assigns your topic under the round's review tier.
+  The foreman assigns your topic from the round's changed files.
   Later tasks come the same way, by your name, in the same session: you stay for the rounds after a failed one.
   Marked later decisions reach you as part of the specification.
   Nothing else of the room reaches you: neither how the change was built nor another reviewer's conclusion, and you don't go looking (`card.show` and `watch` of the card would give you the discussion your review leaves out).

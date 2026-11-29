@@ -198,8 +198,8 @@ Projects with `tickets` parse ticket numbers from card notes and PRs, format PR 
 ### colleague_review
 
 In `[projects.<name>]`, `colleague_review = "standard"` is the default for colleagues' PRs and branches.
-It keeps the lighter topic rules and filters known ESLint style, copies and words findings from the checks report.
-Set `colleague_review = "full"` to send every check finding and use the same topics as our own PRs for the round's tier, including Design and simplicity when applicable.
+It filters known ESLint style, copies and words findings from the checks report.
+Set `colleague_review = "full"` to send every check finding.
 Full reviews enforce the repository's AGENTS.md, architecture and test style.
 The author and stakeholders decide product behavior.
 Reviewers report broken behavior and regressions.
@@ -393,7 +393,7 @@ These kinds locate the recorded facts; their data records changes, not a reconst
 - `message` and `reply`: posted words, hands and accepted reply outcomes; `reply.refused`: a rejected reply's reason, without its rejected hand.
 - `ask`: an ask's id, kind and open flag; `give` and `opinion`: delegation and consultation.
   These rows do not retain every field of the ask.
-- `child.spawned`, `review.released`, `closing.owed`, `closing.answered`, `closing.resumed` and `closing.ended`: child and seat lifecycle marks; an accepted closing reply is a `closing.answered` row carrying `agent`, `feedback` and `mork_feedback` (booleans, never a `reply` row; `mork_feedback` is false when `[mork] project` is unset), and `closing.resumed` marks a closing superseded by a reopen.
+- `child.spawned`, `closing.owed`, `closing.answered`, `closing.resumed` and `closing.ended`: child and seat lifecycle marks; an accepted closing reply is a `closing.answered` row carrying `agent`, `feedback` and `mork_feedback` (booleans, never a `reply` row; `mork_feedback` is false when `[mork] project` is unset), and `closing.resumed` marks a closing superseded by a reopen.
 - `job.intent`, `job.running` and `job.settled`: jobs prepared, started and settled; `deliver`, `interrupt` and `stop`: recorded delivery and interruption marks.
   Turns owed are not recorded.
 - `cost`: a turn's `agent`, `session`, `cli`, `model`, `effort` and `at`; its dollar `delta` and session `total` in millionths of a dollar, or `unknown: true` and zero `delta` when dollars are unknown.
@@ -1426,7 +1426,7 @@ The reviewer that raised a finding verifies its fix and resolves it; the review 
 Anyone else is buzzed.
 An agent's resolve counts in a turn of the round under way, one begun after the round was asked, on its commit: between rounds, or from a turn begun before the round was asked, it is refused, and the finding stays open; the operator's, an orchestrator's, and the reviewed card's foreman's `--declined` on a linked review card count at any time.
 A finding posted on its PR has its comment's thread resolved by the review bot, at once or as soon as its comment is posted; a finding resolved `--declined` first gets the review bot's reply "This finding was declined.", and `--dropped` posts its reviewer’s own words before resolving the thread if needed.
-Once a round passed, the card's reviewers with no finding left to verify are released; one with a finding open stays for it.
+Reviewers stay idle between rounds until their topic applies or they have open findings to verify. Their closing turns are owed when the review card ends.
 Answers `{"resolve": {"card", "n", "comment"}}`, `comment` whether a thread is resolved now; one already resolved answers `already`.
 A finding raised again once resolved is a finding of its own, under a new number, its comment and thread new.
 Each round's request lists the findings the operator resolved, those declined on a linked review card and those reviewers dropped, with their summaries, and tells its foreman not to raise them again.

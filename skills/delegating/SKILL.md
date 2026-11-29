@@ -44,7 +44,7 @@ Use the least work that answers the task.
   - For a bounded research question in fixed or shadow mode, choose a model at the highest effort on the researcher's allowed list.
     For a short "where is X" lookup in those modes, choose a model at the lowest effort on that list.
   - **A reviewer** in fixed or shadow mode uses the inside or outside seat's default if spawned without a selection.
-    Choose the starting effort for the round as the `review-cards` skill says.
+    Use the configured default effort unless the following rules call for a stronger selection.
     For any topic that touches money, permissions or migrations, use a stronger allowed model at that effort from the start when available.
     For a topic where a reviewer left a doubt unresolved, use a stronger allowed model at that effort or higher.
     If none is available, use a higher allowed effort on the default model when possible.

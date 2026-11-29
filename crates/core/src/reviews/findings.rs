@@ -6,7 +6,7 @@ use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::reply::Finding;
-use mork_types::review::{Raised, Review, Round, Verdict};
+use mork_types::review::{Raised, Review, Round};
 use mork_types::state::{AgentStatus, MessageKind, Sender};
 use mork_types::{ActionId, CardId};
 use serde_json::{Value, json};
@@ -180,7 +180,7 @@ pub(super) fn mark_resolved(
 }
 
 /// Resolves finding `n` and its PR thread after its raiser verifies it in the current round, or
-/// `declined`, its thread first told so. After a passed round, reviewers with no remaining findings are released.
+/// `declined`, its thread first told so.
 pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, declined: bool, ctx: Ctx<'_>) -> Decision {
     let id = CardId::new(card.as_str().to_lowercase());
     let Some(mut c) = state.cards.get(&id).cloned().filter(|c| c.mode == Mode::Review && c.review.is_some()) else {
@@ -207,11 +207,6 @@ pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, decli
         Some(comment) if declined => reply_declined(&mut p, &c, comment, ctx),
         Some(comment) => thread(&mut p, &c, comment, ctx),
         None => {}
-    }
-    // A round that failed keeps its reviewers for the fix round; only a pass ends their work.
-    let passed = c.review.as_ref().and_then(|r| r.rounds.last()).is_some_and(|r| r.verdict == Some(Verdict::Passed));
-    if passed {
-        super::end::release(&mut p, &id, ctx.config);
     }
     let mut d = Decision::ok(json!({"resolve": {"card": id.as_str(), "n": n, "comment": comment.is_some()}}));
     p.finish(&mut d);

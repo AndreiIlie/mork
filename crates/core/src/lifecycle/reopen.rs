@@ -106,7 +106,7 @@ pub(super) fn withdraw(p: &mut Poster<'_>, mut c: Card, back: Back, ctx: Ctx<'_>
     p.put_card(c.clone());
     super::retired::retire(p, &id, ctx);
     asks::close(p, id.as_str(), &[AskKind::ApprovePr, AskKind::Checks, AskKind::Mock]);
-    crate::reviews::end::withdrawn(p, &c, held, &back.why(&id), back == Back::Brief, ctx.config);
+    crate::reviews::end::withdrawn(p, &c, held, &back.why(&id), back == Back::Brief);
     if queued {
         let text = format!(
             "{id} left the merge queue: {}. Once its build is submitted again and its gates pass, it is verified again and enters the queue at its back.",

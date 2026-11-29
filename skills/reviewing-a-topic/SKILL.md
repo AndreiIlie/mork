@@ -6,7 +6,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
 # Reviewing a topic
 
 1. **Your topic is your first task,** in your DM, with what the specification asks.
-   The foreman selects the topics for the round's tier using the `review-cards` skill.
+   The foreman selects the topics from the round's changed files using the `review-cards` skill.
    Review your own topic.
    Each other topic has its own reviewer.
    The round's commit and base are in the request; your clone stands at the commit.

@@ -97,9 +97,6 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
     let data =
         json!({"named": kept, "n": open.n, "commit": open.commit, "passed": passed, "findings": raised.findings.len()});
     p.journal("review.verdict", Some(id.as_str()), data);
-    if passed {
-        super::end::release(p, &id, ctx.config);
-    }
     if let Some(card) = fixer {
         return p.intent(Intent::CopyProofs { review: id, card, round: open.n });
     }

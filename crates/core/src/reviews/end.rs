@@ -1,5 +1,4 @@
-//! A review card's rounds ended (fac-95, fac-111): one superseded by a new head, the reviewers whose work is over
-//! released, our card's branch card ended with it, and a colleague's PR's card with its PR (fac-161).
+//! Superseded rounds and the end of a review card when its subject ends.
 
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{Card, Mode, Stage};
@@ -9,7 +8,7 @@ use mork_types::work::{PrSeen, PrState};
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
-use super::gate::{agents_of, card_for};
+use super::gate::card_for;
 use crate::decide::Ctx;
 use crate::post::Poster;
 
@@ -28,7 +27,6 @@ pub fn withdrawn(
     held: bool,
     why: &str,
     afresh: bool,
-    config: &mork_types::config::Config,
 ) {
     let Some(mut rc) = card_for(p, subject) else { return };
     let mut gone = Vec::new();
@@ -55,7 +53,6 @@ pub fn withdrawn(
     superseded(p, rc, None, &why);
     if !gone.is_empty() {
         p.journal("review.findings.withdrawn", Some(id.as_str()), json!({"findings": gone}));
-        release(p, &id, config);
     }
 }
 
@@ -126,38 +123,6 @@ fn superseded(p: &mut Poster<'_>, mut rc: Card, head: Option<&Sha>, why: &str) {
         "Round {n} is superseded: {why}. A verdict on round {n} counts for nothing; stop its reviewers' work. The new head's round is asked once its candidate is made."
     );
     crate::messages::requests::tell_agent(p, &id, Role::Foreman, &format!("Round {n} superseded"), &text);
-}
-
-/// The reviewers of a review card with no finding of theirs left to verify, released: their work is
-/// over. One with an open finding stays, for the round that verifies its fix.
-pub(super) fn release(p: &mut Poster<'_>, id: &CardId, config: &mork_types::config::Config) {
-    let Some(rc) = p.card(id) else { return };
-    let keep: Vec<String> = rc
-        .review
-        .as_ref()
-        .map(|r| {
-            r.raised
-                .iter()
-                .filter(|f| {
-                    !f.resolved
-                        || f.dropped
-                            .as_ref()
-                            .and_then(|id| p.action(id.as_str()))
-                            .is_some_and(|a| !matches!(a.status, ActionStatus::Done | ActionStatus::Dropped))
-                })
-                .map(|f| f.by.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-    for key in agents_of(p, id) {
-        let name = key.as_str().split_once('/').map_or("", |(_, n)| n);
-        let ending = p.agent(&key).is_some_and(|a| a.retiring.is_some());
-        if crate::agents::children::role_of(name) == Some(Role::Reviewer) && !keep.iter().any(|k| k == name) && !ending
-        {
-            crate::agents::closing::retire(p, &key, true, config);
-            p.journal("review.released", Some(id.as_str()), json!({"agent": key}));
-        }
-    }
 }
 
 /// Our card landed or was closed: its branch card ends with it.

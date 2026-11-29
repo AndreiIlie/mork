@@ -350,6 +350,7 @@ A child seat has a job of its own and can keep working after your reply.
 Its report reaches your running turn or wakes you for a new one.
 Between a foreman's or planner's turns, a plain completion waits while another numbered child is at work.
 A reviewer's verdict with `ask` false counts as a completion even with a red hand.
+Between rounds, reviewers stay idle until asked to review an applicable topic or verify their open findings, and they close with the review card.
 A question, `blocked`, or any other red hand wakes the parent at once.
 Held reports wake the parent once when the last active numbered child stops, unless an earlier turn reads them in its news.
 

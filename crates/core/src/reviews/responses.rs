@@ -1,6 +1,5 @@
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{Card, Mode};
-use mork_types::review::Verdict;
 use mork_types::state::{MessageKind, Sender};
 use mork_types::{ActionId, CardId};
 use serde_json::json;
@@ -80,14 +79,10 @@ fn drop_branch(state: &State, from: &Sender, mut c: Card, n: u64, words: &str, c
     let by = f.by.clone();
     f.resolved = true;
     f.dropped_words = Some(words.to_owned());
-    let passed = c.review.as_ref().and_then(|r| r.rounds.last()).is_some_and(|r| r.verdict == Some(Verdict::Passed));
     let mut p = Poster::for_ctx(state, ctx);
     p.put_card(c);
     let data = json!({"n": n, "by": by, "from": from.label(), "dropped": true, "words": words});
     p.journal("review.resolved", Some(id.as_str()), data);
-    if passed {
-        super::end::release(&mut p, &id, ctx.config);
-    }
     let mut d = Decision::ok(json!({"resolve": {"card": id, "n": n, "dropped": true}}));
     p.finish(&mut d);
     d
@@ -114,11 +109,6 @@ pub(super) fn replied(p: &mut Poster<'_>, id: &CardId, action: &ActionId, ctx: C
             && let Some(comment) = f.comment
         {
             super::findings::thread(p, &c, comment, ctx);
-        }
-        let passed =
-            c.review.as_ref().and_then(|r| r.rounds.last()).is_some_and(|r| r.verdict == Some(Verdict::Passed));
-        if passed {
-            super::end::release(p, id, ctx.config);
         }
     }
 }
