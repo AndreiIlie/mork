@@ -1,10 +1,9 @@
-use std::cell::OnceCell;
-
 use mork_types::ProjectId;
 use mork_types::config::{RoutingMode, Standing};
 use mork_types::lookback::{AutoView, Baseline, Counts, PassConfig, Read, Trigger};
 use mork_types::note::NoteWhat;
 use mork_types::routing::{Axes, NEUTRAL_HARDNESS, hardness};
+use mork_types::state::Agent;
 use serde::Serialize;
 
 use super::lookback::{self, Start};
@@ -91,12 +90,12 @@ fn any_auto_live(state: &State) -> bool {
     state.cards.values().any(|c| c.stage.is_live() && lookback::automatic(c))
 }
 
-fn any_real_busy(state: &State) -> bool {
-    turns::real_running(state) || state.agents.values().any(|a| turns::real_owed(state, a))
+fn any_real_busy<'a>(state: &State, agents: impl IntoIterator<Item = &'a Agent>) -> bool {
+    turns::real_running(state) || agents.into_iter().any(|a| turns::real_owed(state, a))
 }
 
-fn idle(state: &State) -> bool {
-    !any_auto_live(state) && !any_real_busy(state)
+fn idle(p: &Poster<'_>) -> bool {
+    !any_auto_live(p.state) && !any_real_busy(p.state, p.all_agents())
 }
 
 struct Candidate<'a> {
@@ -107,42 +106,72 @@ struct Candidate<'a> {
     pair: Offer,
 }
 
-pub(crate) fn due(p: &mut Poster<'_>, ctx: Ctx<'_>) {
-    let mut winner = None;
-    for project in ctx.config.ordered_projects() {
-        let passes = &ctx.config.projects[project].passes;
-        if passes.is_empty() || lookback::live(p.state, project).is_some() {
-            continue;
-        }
-        let offer = OnceCell::new();
-        let mut scheduled = None;
-        let mut candidate = None;
-        for (&read, pass) in passes.iter().filter(|(_, pass)| pass.mode != Trigger::Manual) {
-            let base = baseline(p.state, project, read, ctx.now);
-            if !p.state.baselines.contains_key(&(project.clone(), read)) {
-                p.other.push(Change::PutBaseline(base.clone()));
-            }
-            if pass.mode == Trigger::Scheduled {
-                if let Some(met) = threshold(p.state, &base, pass, ctx) {
-                    scheduled.get_or_insert((read, met));
-                }
-            } else if let Some(pair) =
-                offer.get_or_init(|| idle(p.state).then(|| starting_offer(p.state, project, ctx)).flatten())
-            {
-                let score = score(p.state, &base, ctx);
-                let margin = score.total - f64::from(bar(pair));
-                if score.active() && margin > 0.0 {
-                    prefer(&mut candidate, Candidate { project, read, score, margin, pair: pair.clone() });
-                }
-            }
-        }
-        if let Some((read, met)) = scheduled {
-            lookback::begin(p, project, read, Start::Scheduled(met), ctx);
-        } else if let Some(c) = candidate {
-            prefer(&mut winner, c);
+struct Pick<'a> {
+    scheduled: Vec<(&'a ProjectId, Read, &'static str)>,
+    auto: Option<Candidate<'a>>,
+}
+
+fn first_scheduled_due(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Option<(Read, &'static str)> {
+    ctx.config.projects[project].passes.iter().filter(|(_, pass)| pass.mode == Trigger::Scheduled).find_map(
+        |(&read, pass)| threshold(state, &baseline(state, project, read, ctx.now), pass, ctx).map(|met| (read, met)),
+    )
+}
+
+fn pick_project_auto<'a>(state: &State, project: &'a ProjectId, ctx: Ctx<'a>, auto: &mut Option<Candidate<'a>>) {
+    let passes = &ctx.config.projects[project].passes;
+    if !passes.values().any(|pass| pass.mode == Trigger::Auto) {
+        return;
+    }
+    let Some(pair) = starting_offer(state, project, ctx) else { return };
+    let target = f64::from(bar(&pair));
+    for (&read, _) in passes.iter().filter(|(_, pass)| pass.mode == Trigger::Auto) {
+        let sc = score(state, &baseline(state, project, read, ctx.now), ctx);
+        let margin = sc.total - target;
+        if sc.active() && margin > 0.0 {
+            prefer(auto, Candidate { project, read, score: sc, margin, pair: pair.clone() });
         }
     }
-    if let Some(c) = winner {
+}
+
+fn pick<'a>(state: &State, include_auto: bool, ctx: Ctx<'a>) -> Pick<'a> {
+    let mut scheduled = Vec::new();
+    let mut auto = None;
+    for project in ctx.config.ordered_projects() {
+        let passes = &ctx.config.projects[project].passes;
+        if passes.is_empty() || lookback::live(state, project).is_some() {
+            continue;
+        }
+        if let Some((read, met)) = first_scheduled_due(state, project, ctx) {
+            scheduled.push((project, read, met));
+            continue;
+        }
+        if include_auto {
+            pick_project_auto(state, project, ctx, &mut auto);
+        }
+    }
+    Pick { scheduled, auto }
+}
+
+fn record_baselines(p: &mut Poster<'_>, ctx: Ctx<'_>) {
+    for project in ctx.config.ordered_projects() {
+        if lookback::live(p.state, project).is_some() {
+            continue;
+        }
+        for (&read, pass) in &ctx.config.projects[project].passes {
+            if pass.mode != Trigger::Manual && !p.state.baselines.contains_key(&(project.clone(), read)) {
+                p.other.push(Change::PutBaseline(baseline(p.state, project, read, ctx.now)));
+            }
+        }
+    }
+}
+
+pub(crate) fn due(p: &mut Poster<'_>, ctx: Ctx<'_>) {
+    record_baselines(p, ctx);
+    let picked = pick(p.state, idle(p), ctx);
+    for (project, read, met) in picked.scheduled {
+        lookback::begin(p, project, read, Start::Scheduled(met), ctx);
+    }
+    if let Some(c) = picked.auto {
         lookback::begin(p, c.project, c.read, Start::Auto(&c.pair, &c.score), ctx);
     }
 }
@@ -193,42 +222,6 @@ fn threshold(state: &State, base: &Baseline, pass: &PassConfig, ctx: Ctx<'_>) ->
     (notes(state, base, ctx).take(needed).count() == needed).then_some("notes")
 }
 
-fn scheduled_due(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> bool {
-    ctx.config.projects[project]
-        .passes
-        .iter()
-        .filter(|(_, pass)| pass.mode == Trigger::Scheduled)
-        .any(|(&read, pass)| threshold(state, &baseline(state, project, read, ctx.now), pass, ctx).is_some())
-}
-
-fn project_best_auto(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Option<(Read, f64)> {
-    if lookback::live(state, project).is_some() || scheduled_due(state, project, ctx) {
-        return None;
-    }
-    let OfferCheck::Ready(pair) = starting_check(state, project, ctx) else { return None };
-    let target = f64::from(bar(&pair));
-    ctx.config.projects[project]
-        .passes
-        .iter()
-        .filter(|(_, pass)| pass.mode == Trigger::Auto)
-        .filter_map(|(&read, _)| {
-            let sc = score(state, &baseline(state, project, read, ctx.now), ctx);
-            let margin = sc.total - target;
-            (sc.active() && margin > 0.0).then_some((read, margin))
-        })
-        .fold(None, |best, next| if best.as_ref().is_none_or(|b| next.1 > b.1) { Some(next) } else { best })
-}
-
-fn winning_auto(state: &State, ctx: Ctx<'_>) -> Option<(ProjectId, Read)> {
-    ctx.config
-        .ordered_projects()
-        .filter_map(|project| project_best_auto(state, project, ctx).map(|(read, m)| (project.clone(), read, m)))
-        .fold(None::<(ProjectId, Read, f64)>, |best, next| {
-            if best.as_ref().is_none_or(|b| next.2 > b.2) { Some(next) } else { best }
-        })
-        .map(|(p, r, _)| (p, r))
-}
-
 fn read_label(read: Read) -> &'static str {
     match read {
         Read::Pulse => "Pulse",
@@ -237,7 +230,7 @@ fn read_label(read: Read) -> &'static str {
     }
 }
 
-fn waiting_reason(state: &State, project: &ProjectId, read: Read, target: u32, sc: &Score, ctx: Ctx<'_>) -> String {
+fn waiting_reason(state: &State, project: &ProjectId, target: u32, sc: &Score, ctx: Ctx<'_>) -> String {
     if sc.total <= f64::from(target) {
         return "below target".into();
     }
@@ -247,16 +240,18 @@ fn waiting_reason(state: &State, project: &ProjectId, read: Read, target: u32, s
     if let Some((_, active)) = lookback::live(state, project) {
         return format!("waiting for {}", read_label(active));
     }
-    if any_real_busy(state) {
+    if any_real_busy(state, state.agents.values()) {
         return "waiting for idle".into();
     }
     if any_auto_live(state) {
         return "another auto pass running".into();
     }
-    if scheduled_due(state, project, ctx) {
+    let picked = pick(state, true, ctx);
+    if picked.scheduled.iter().any(|(p, _, _)| *p == project) {
         return "scheduled pass due".into();
     }
-    if winning_auto(state, ctx).is_some_and(|(p, r)| &p != project || r != read) {
+    let margin = sc.total - f64::from(target);
+    if picked.auto.is_some_and(|w| w.margin > margin) {
         return "behind higher-scoring pass".into();
     }
     "ready".into()
@@ -271,7 +266,7 @@ pub(crate) fn auto_view(state: &State, project: &ProjectId, read: Read, offer: &
     match offer {
         OfferCheck::Ready(pair) => {
             let target = bar(pair);
-            let waiting = Some(waiting_reason(state, project, read, target, &sc, ctx));
+            let waiting = Some(waiting_reason(state, project, target, &sc, ctx));
             AutoView { score: score_val, target: Some(target), active, waiting }
         }
         OfferCheck::NoSpareQuota => {

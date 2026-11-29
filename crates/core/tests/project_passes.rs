@@ -794,21 +794,28 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
 #[test]
 fn screen_projects_reports_cross_pass_and_running_states() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    picks(&mut s, &[(Cli::Codex, SOL, &["high"])]);
+    s.claude_account = Some("live");
+    set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"auto"}));
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
     set_pass(&mut s, "ex", Read::Pulse, json!({"mode":"auto"}));
     tick(&mut s);
     s.now += 14 * DAY;
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
-    land(&mut s, PROJECT, 1);
+    land(&mut s, PROJECT, 10);
     land(&mut s, "ex", 10);
+    // Equal positive margins on both Pulse passes leave neither behind a strictly higher-scoring pass.
+    assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().waiting.as_deref(), Some("ready"));
+    assert_eq!(pass_row(&s, "ex", Read::Pulse).auto.unwrap().waiting.as_deref(), Some("ready"));
+
     for n in 0..5 {
         note(&mut s, PROJECT, "lesson");
         s.operator(write(&format!("n-{n}"), PROJECT)).unwrap();
     }
-    // Both Pulse and Dream on `web` exceed 70; Dream has higher margin so Pulse is behind it.
+    // Both Pulse and Dream on `web` exceed 70; Dream has higher margin so both Pulse rows sit behind it.
     assert_eq!(pass_row(&s, PROJECT, Read::Dream).auto.unwrap().waiting.as_deref(), Some("ready"));
     assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().waiting.as_deref(), Some("behind higher-scoring pass"));
+    assert_eq!(pass_row(&s, "ex", Read::Pulse).auto.unwrap().waiting.as_deref(), Some("behind higher-scoring pass"));
 
     // Once Dream starts, Dream omits `auto`, Pulse waits for Dream, and `ex` sees another auto pass running.
     tick(&mut s);
@@ -816,4 +823,22 @@ fn screen_projects_reports_cross_pass_and_running_states() {
     assert!(dream.running.is_some() && dream.auto.is_none());
     assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().waiting.as_deref(), Some("waiting for Dream"));
     assert_eq!(pass_row(&s, "ex", Read::Pulse).auto.unwrap().waiting.as_deref(), Some("another auto pass running"));
+}
+
+#[test]
+fn stalled_wake_in_same_tick_blocks_auto_pass() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    land(&mut s, PROJECT, 100);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    s.through_brief("web-1", "web");
+    s.turn("web-1/foreman", reply("working", "Working"));
+    let clean = json!({"branch": "web-1", "head": null, "clean": true, "dirty": [], "bundle": false});
+    for id in s.open_jobs(|p| matches!(p, Purpose::Bundle { card: c, .. } if c.as_str() == "web-1")) {
+        s.end_job(&id, clean.clone());
+    }
+    assert!(s.state.agents["web-1/foreman"].owed.is_none());
+    tick(&mut s);
+    assert!(s.state.agents["web-1/foreman"].owed.is_some());
+    assert!(!running(&s), "stalled wake in the same tick must keep auto pass idle");
 }
