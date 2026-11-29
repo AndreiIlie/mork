@@ -139,7 +139,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
 // Version 5 keeps no prompt to run again: the turn is a fresh one, its news given back.
 fn fresh(a: &mut Agent) {
     a.owed = Some(Owed::Wake);
-    a.seen = a.seen.min(a.seen_before);
+    super::turns::rewind_news(a);
 }
 
 // A retry keeps the head and news its turn was asked about (M4.2), correcting nothing; its request is that

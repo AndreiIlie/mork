@@ -40,7 +40,7 @@ pub(super) fn started(state: &State, ctx: Ctx<'_>) -> Decision {
 
 pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
     let mut p = Poster::for_ctx(state, ctx);
-    crate::agents::checkout::reports(&mut p);
+    crate::agents::checkout::release_handoffs(&mut p);
     crate::queue::holds::advance(&mut p, ctx);
     retry_fetches(&mut p, ctx);
     crate::queue::leases::expire(&mut p, ctx);

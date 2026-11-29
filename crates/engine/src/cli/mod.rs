@@ -47,8 +47,6 @@ pub struct StreamState {
     /// The working folder and HOME of the job, for shortening paths.
     pub folder: String,
     pub home: String,
-    /// The job's agent: a foreman's or planner's word to the other shows as a step without its text (fac-633).
-    pub seat: Option<String>,
     /// Claude's latest main-thread call: its message id, its count and its prompt part.
     pub last_call: Option<(String, u64, u64)>,
     /// Each model's context window, from a result's `modelUsage`.

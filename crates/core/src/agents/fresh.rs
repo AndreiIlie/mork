@@ -107,7 +107,7 @@ fn replace_reading(state: &State, a: &mut Agent, f: Fresh, challenge: Option<u64
     a.ran = Default::default();
     if matches!(a.owed, Some(Owed::Retry { .. } | Owed::Correction { .. })) {
         a.owed = Some(Owed::Wake);
-        a.seen = a.seen.min(a.seen_before);
+        super::turns::rewind_news(a);
     }
     if let Some(seq) = challenge {
         a.seen = a.seen.min(seq);

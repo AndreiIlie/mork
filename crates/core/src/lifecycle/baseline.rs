@@ -96,17 +96,15 @@ fn notify_ready(p: &mut Poster<'_>, c: &Card, config: &Config) {
 }
 
 fn asked_agree(p: &Poster<'_>, c: &Card) -> bool {
-    let room = places::room_of(&c.id, super::facts::holder(c));
     p.state
-        .messages_in(&room)
+        .messages_in(&c.id)
         .any(|m| m.seq >= c.first_seq && m.from == Sender::Engine && m.headline == super::start::AGREE_HEADLINE)
 }
 
 /// Withholds a visual card's recap made while its baseline is built, or by a turn launched before it was ready,
 /// telling its specification holder why: whether it was withheld.
 pub(super) fn recap_withheld(p: &mut Poster<'_>, c: &Card, who: &Who, job: &Job) -> bool {
-    let holder = super::facts::holder(c);
-    if !c.visual || who.role != holder {
+    if !c.visual || who.role != Role::Foreman {
         return false;
     }
     let ready = |m: &&mork_types::state::Message| {
@@ -114,8 +112,7 @@ pub(super) fn recap_withheld(p: &mut Poster<'_>, c: &Card, who: &Who, job: &Job)
             && m.from == Sender::Engine
             && (m.headline == READY || m.headline == super::start::AGREE_HEADLINE)
     };
-    let room = places::room_of(&c.id, holder);
-    let last = p.state.messages_in(&room).filter(ready).last().map(|m| m.seq);
+    let last = p.state.messages_in(&c.id).filter(ready).last().map(|m| m.seq);
     let early = last.is_some_and(|seq| job.seen.is_none_or(|seen| seen <= seq));
     let text = if mock::baseline(c) {
         "End the baseline step with `built`, then follow the visual brief to draft the mock and recap."
@@ -124,7 +121,7 @@ pub(super) fn recap_withheld(p: &mut Poster<'_>, c: &Card, who: &Who, job: &Job)
     } else {
         return false;
     };
-    tell_agent(p, &c.id, holder, "recap not offered: the baseline first", text);
+    tell_agent(p, &c.id, Role::Foreman, "recap not offered: the baseline first", text);
     p.journal("brief.withheld", Some(c.id.as_str()), json!({"baseline": true}));
     true
 }
@@ -165,7 +162,6 @@ pub(super) fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let mock = c.mock.as_mut().filter(|m| matches!(m.step, MockStep::Baseline | MockStep::Open));
     let ended = mock.map(|m| m.step = MockStep::Skipped).is_some();
     let waiting = c.delegated && c.recap;
-    let holder = super::facts::holder(&c);
     let first_agree = under_way && !asked_agree(p, &c);
     let agree_body = first_agree.then(|| format!("{}{}", super::start::first(&c), super::start::carrying(&c)));
     p.put_card(c.clone());
@@ -183,7 +179,7 @@ pub(super) fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
                  the specification."
             ),
         };
-        ask_agent(p, &id, holder, super::start::AGREE_HEADLINE, &text);
+        ask_agent(p, &id, Role::Foreman, super::start::AGREE_HEADLINE, &text);
     }
     if waiting {
         super::brief::offer(p, &mut c, ctx, None);

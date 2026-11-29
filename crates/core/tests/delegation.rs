@@ -17,6 +17,18 @@ use serde_json::json;
 
 const CARD: &str = "web-1";
 
+#[test]
+fn a_seat_cannot_select_delegation_at_start() {
+    for flag in ["delegated", "self-sustained"] {
+        let mut s = Sim::new();
+        s.board(CARD, "web");
+        let mut command = json!({"start": {"card": CARD}});
+        command["start"][flag] = json!(true);
+        let err = s.cmd(Sender::Agent("web-2/foreman".into()), command).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Buzz);
+    }
+}
+
 // why: test helper: a refused start is a test failure.
 #[allow(clippy::unwrap_used)]
 fn start_brief(s: &mut Sim, card: &str, extra: serde_json::Value) {

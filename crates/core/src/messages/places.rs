@@ -56,17 +56,15 @@ pub fn kind(state: &State, place: &str) -> PlaceKind {
         }
         [card, role, "dm"] if known(card) => match card_role(role) {
             Some(r) => PlaceKind::Dm(CardId::new(*card), r),
-            None if crate::agents::children::child_name(role) || builder_history(state, place, role) => {
+            None if crate::agents::children::child_name(role)
+                || (*role == "builder" && state.places.contains_key(place)) =>
+            {
                 PlaceKind::Child(CardId::new(*card), AgentKey::new(format!("{card}/{role}")))
             }
             None => PlaceKind::Other(place.to_owned()),
         },
         _ => PlaceKind::Other(place.to_owned()),
     }
-}
-
-fn builder_history(state: &State, place: &str, name: &str) -> bool {
-    state.places.contains_key(place) && (name == "builder" || crate::agents::children::builder_dm_name(name))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,19 +98,9 @@ pub fn spec_room(card: &CardId) -> String {
     format!("{card}/spec")
 }
 
-/// A card's challenge place, `<card>/challenge`.
-pub fn challenge_place(card: &CardId) -> String {
-    format!("{card}/challenge")
-}
-
-/// The card's room for a role.
-pub fn room_of(card: &CardId, _role: Role) -> String {
-    card.to_string()
-}
-
 /// The room where the seat's asks are raised.
 pub fn asks_room(state: &State, who: &Who) -> String {
-    card_of(state, &who.place).map_or_else(|| who.place.to_string(), |card| room_of(&card, who.role))
+    card_of(state, &who.place).map_or_else(|| who.place.to_string(), |card| card.to_string())
 }
 
 /// Whether a place is a card's that is done or closed: one the state doesn't hold is (fac-336).
@@ -134,7 +122,7 @@ fn card_has(card: &Card, role: Role) -> Result<(), String> {
 pub fn card_agent(state: &State, card: &CardId, role: Role) -> Result<Who, String> {
     let c = state.cards.get(card).ok_or_else(|| format!("no card `{card}`"))?;
     card_has(c, role)?;
-    Ok(Who::new(format!("{card}/{}", role.as_str()), seat_of(Some(c), role), role, &room_of(card, role)))
+    Ok(Who::new(format!("{card}/{}", role.as_str()), seat_of(Some(c), role), role, card.as_str()))
 }
 
 pub fn dm_agent(state: &State, card: &CardId, role: Role) -> Result<Who, String> {

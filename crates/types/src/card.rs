@@ -189,7 +189,7 @@ pub struct Card {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builder_challenge: Option<BuilderChallenge>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub builder_reports: Vec<BuilderReport>,
+    pub builder_handoff: Vec<BuilderDelivery>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub builder_heads: std::collections::BTreeMap<crate::Sha, String>,
     /// The seqs of the hands kept as recaps of the plan in brief, the latest last (fac-618): a foreman's news shortens
@@ -465,13 +465,13 @@ impl Card {
 pub struct BuilderChallenge {
     pub pending: std::collections::BTreeMap<crate::AgentKey, u64>,
     pub objections: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub news: Vec<u64>,
 }
 
-/// A builder's completion reaches its foreman after the writer's bundle.
+/// A builder DM message held for its writer's head capture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BuilderReport {
-    pub by: crate::AgentKey,
-    pub intent: crate::reply::Intent,
-    pub text: String,
-    pub images: Vec<String>,
+pub struct BuilderDelivery {
+    pub seq: u64,
+    pub completion: bool,
 }

@@ -55,7 +55,7 @@ fn running(j: &Job) -> bool {
 pub fn stopped(a: &mut Agent, job: &Job) -> Settlement {
     if job.interrupted && !a.paused {
         a.status = AgentStatus::Idle;
-        a.seen = a.seen.min(a.seen_before);
+        crate::agents::turns::rewind_news(a);
         a.owed = Some(Owed::Wake);
     } else {
         a.status = AgentStatus::Stopped;

@@ -207,15 +207,14 @@ fn failed_or_waits(
 // Its news is given back so a message retries it (1.4.10.1, 4.13.3).
 fn failed(p: &mut Poster<'_>, a: &mut Agent, words: &str) -> Settlement {
     a.status = AgentStatus::Error { words: words.to_owned() };
-    a.seen = a.seen.min(a.seen_before);
+    super::turns::rewind_news(a);
     if let Some(card) = crate::messages::places::card_of(p.state, &a.place) {
         let text = if super::fresh::session_missing(words) {
             super::fresh::missing(a)
         } else {
             format!("{} is in error: {}", a.key, words.lines().next().unwrap_or(""))
         };
-        let room = crate::messages::places::room_of(&card, a.role);
-        let mut r = crate::messages::asks::Raise::new(&room, AskKind::Error, Color::Red, text);
+        let mut r = crate::messages::asks::Raise::new(card.as_str(), AskKind::Error, Color::Red, text);
         r.agent = Some(a.key.clone());
         crate::messages::asks::raise(p, r);
     }
@@ -296,8 +295,7 @@ fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job) -> Settlement {
     if a.cuts >= 2 {
         a.status = AgentStatus::Cut;
         a.owed = None;
-        let place = crate::messages::places::card_of(p.state, &a.place)
-            .map_or(a.place.to_string(), |c| crate::messages::places::room_of(&c, a.role));
+        let place = crate::messages::places::card_of(p.state, &a.place).map_or(a.place.to_string(), |c| c.to_string());
         let mut r = crate::messages::asks::Raise::new(
             &place,
             AskKind::Cut,

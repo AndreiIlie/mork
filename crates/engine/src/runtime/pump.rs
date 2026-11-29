@@ -395,7 +395,6 @@ impl Engine {
             None => (String::new(), String::new()),
         };
         let mut st = cli::StreamState::for_folder(&cwd, &home);
-        st.seat = self.state.jobs.get(id).map(|j| j.owner.as_str().to_owned());
         st.account = self
             .job_dir(id)
             .usage_account()

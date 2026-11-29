@@ -49,9 +49,8 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     c.stage = Stage::Build;
     let mocked = end_mock(&mut c);
     hand_over(p, &c, ctx.config);
-    let room = places::room_of(&cid, super::facts::specifier(&c));
     p.put_card(c);
-    asks::close(p, &room, &[AskKind::ApproveBrief]);
+    asks::close(p, cid.as_str(), &[AskKind::ApproveBrief]);
     if let Some(c) = p.card(&cid) {
         if let Some(notes) = c.rebrief.filter(|r| r.continued.is_none()).map(|r| r.notes) {
             super::reopen::continued(p, c, notes, super::reopen::Back::Brief);
@@ -122,9 +121,7 @@ pub(super) fn recaps(who: &Who, r: &Reply, card: &Card) -> bool {
 
 /// Whether this seat can recap its card's brief: its holder, in its own room.
 pub(super) fn holds_spec(who: &Who, card: &Card) -> bool {
-    card.stage == Stage::Brief
-        && who.role == super::facts::holder(card)
-        && who.place.as_str() == places::room_of(&card.id, who.role)
+    card.stage == Stage::Brief && who.role == Role::Foreman && who.place.as_str() == card.id.as_str()
 }
 
 /// An `answer` ask its holder newly raised withdraws its waiting recap, so an approve can't take
@@ -176,14 +173,13 @@ pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<
     if c.stage != Stage::Brief || c.draft.is_none() || c.builder_challenge.is_some() || (c.visual && c.recap) {
         return;
     }
-    let holder = super::facts::holder(c);
     let words = approve_words(c, ctx.config);
     c.recap = true;
-    let room = places::room_of(&c.id, holder);
-    asks::close(p, &room, &[AskKind::ApproveBrief]);
-    let mut raise = Raise::new(&room, AskKind::ApproveBrief, Color::Yellow, words);
+    let room = c.id.as_str();
+    asks::close(p, room, &[AskKind::ApproveBrief]);
+    let mut raise = Raise::new(room, AskKind::ApproveBrief, Color::Yellow, words);
     raise.seq = seq;
-    raise.agent = Some(crate::messages::requests::agent_of(&c.id, holder).key);
+    raise.agent = Some(crate::messages::requests::agent_of(&c.id, Role::Foreman).key);
     asks::raise(p, raise);
 }
 
@@ -241,8 +237,8 @@ pub(crate) fn close_given_plan(
 ) -> Vec<mork_types::AskId> {
     let Some(id) = places::card_of(p.state, &who.place) else { return Vec::new() };
     let Some(c) = p.card(&id) else { return Vec::new() };
-    if who.role != super::facts::holder(&c)
-        || who.place.as_str() != places::room_of(&id, who.role)
+    if who.role != Role::Foreman
+        || who.place.as_str() != id.as_str()
         || !given_plan_holder(p.state, from, &c)
         || answering_request(p.state, &c, who, from, intent)
     {
@@ -264,10 +260,10 @@ pub(crate) fn close_given_plan(
 // authoritative words reached it, in its own room or its DM, after its turn's news was read, and weren't taken.
 fn outdated(p: &Poster<'_>, who: &Who, card: &Card) -> bool {
     let Some(a) = p.agent(&who.key) else { return false };
-    let (room, dm) = (places::room_of(&card.id, who.role), format!("{}/{}/dm", card.id, who.role.as_str()));
+    let (room, dm) = (card.id.as_str(), format!("{}/{}/dm", card.id, who.role.as_str()));
     let unread = |m: &Message| m.seq >= a.seen && !a.taken.contains(&m.seq);
     let authoritative = |m: &Message| m.from == Sender::Operator || (m.from.is_orchestrator() && m.delegated.is_some());
-    [room.as_str(), dm.as_str()]
+    [room, dm.as_str()]
         .iter()
         .any(|place| p.state.messages_in(place).any(|m| unread(m) && authoritative(m) && to_it(who, card, m)))
 }
@@ -278,7 +274,7 @@ pub fn redraft(p: &mut Poster<'_>, c: &mut Card) -> bool {
     if c.stage != Stage::Brief {
         return false;
     }
-    asks::close(p, &places::room_of(&c.id, super::facts::specifier(c)), &[AskKind::ApproveBrief]);
+    asks::close(p, c.id.as_str(), &[AskKind::ApproveBrief]);
     if c.draft.is_some() || c.recap || c.builder_challenge.is_some() {
         c.draft = None;
         c.recap = false;

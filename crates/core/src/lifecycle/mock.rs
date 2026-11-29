@@ -59,11 +59,8 @@ fn offered(c: &Card) -> bool {
 /// Withdraws the open mock's offer when its holder starts a turn.
 pub(crate) fn starting(p: &mut Poster<'_>, a: &Agent) {
     let card = crate::messages::places::card_of(p.state, &a.place).and_then(|id| p.card(&id));
-    let Some(mut c) = card.filter(|c| {
-        offered(c)
-            && a.role == super::facts::specifier(c)
-            && a.place.as_str() == crate::messages::places::room_of(&c.id, a.role)
-    }) else {
+    let Some(mut c) = card.filter(|c| offered(c) && a.role == Role::Foreman && a.place.as_str() == c.id.as_str())
+    else {
         return;
     };
     if let Some(m) = c.mock.as_mut() {
@@ -178,9 +175,8 @@ pub(super) fn replied(p: &mut Poster<'_>, c: &Card, who: &Who, r: &Reply, job: &
 
 /// Whether `r` is a valid clear reopened-mock offer from the card's mock holder in its room.
 pub(super) fn clear_offer(p: &Poster<'_>, c: &Card, who: &Who, r: &Reply, job: &Job) -> bool {
-    let holder = super::facts::specifier(c);
-    who.role == holder
-        && who.place.as_str() == crate::messages::places::room_of(&c.id, holder)
+    who.role == Role::Foreman
+        && who.place.as_str() == c.id.as_str()
         && r.outcome == Outcome::BriefReady
         && open(c)
         && !r.hand.ask

@@ -36,6 +36,7 @@ pub fn new_agent(who: &Who) -> Agent {
         topic: None,
         deliverable: None,
         builder_news: Vec::new(),
+        builder_news_before: Vec::new(),
         confirm_empty_review: None,
         choice: None,
         pending: None,

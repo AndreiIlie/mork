@@ -2,19 +2,11 @@
 //! clone, its mode's word, and whether its build started with nothing to clarify.
 
 use mork_types::card::{ApprovedVia, Card, Mode, Stage};
-use mork_types::reply::Role;
 
 /// Whether the card is agreeing its specification: a full card started, or at its brief.
 pub fn agreeing(card: &Card) -> bool {
     matches!(card.stage, Stage::Starting | Stage::Brief) && card.mode == Mode::Full
 }
-
-/// The foreman owns the specification and build.
-pub fn holder(_card: &Card) -> Role {
-    Role::Foreman
-}
-
-pub use holder as specifier;
 
 /// Whether a card's agents may write its clone: not a report card's (section 4).
 pub fn clone_writable(card: &Card) -> bool {

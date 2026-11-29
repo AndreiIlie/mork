@@ -26,11 +26,6 @@ pub fn child_name(name: &str) -> bool {
     role_of(name).is_some() || name.strip_prefix("mocker-").is_some_and(numbered)
 }
 
-/// Whether a saved numbered builder used its own DM (fac-660).
-pub(crate) fn builder_dm_name(name: &str) -> bool {
-    name.strip_prefix("builder-").is_some_and(numbered)
-}
-
 fn numbered(n: &str) -> bool {
     !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) && !n.starts_with('0')
 }
@@ -144,8 +139,7 @@ pub(crate) fn child(state: &State, c: &Card, role: Role) -> (Who, Agent) {
     let key = AgentKey::new(format!("{}/{name}", c.id));
     let who = Who { key, seat: SeatName::new(role.as_str()), role, place };
     let mut agent = crate::post::new_agent(&who);
-    let parent = crate::lifecycle::facts::holder(c);
-    agent.parent = Some(crate::messages::requests::agent_of(&c.id, parent).key);
+    agent.parent = Some(crate::messages::requests::agent_of(&c.id, Role::Foreman).key);
     agent.seen = c.first_seq;
     (who, agent)
 }
@@ -205,44 +199,42 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         crate::reviews::history::record(p, &card.id, n, &name, r);
     }
     let text = report_text(&name, done, r);
-    if job.checkout_writer && who.role == Role::Builder {
-        if let Some(mut staged) = p.card(&card.id) {
-            let intent = if asks || r.outcome == Outcome::Blocked { Intent::Request } else { Intent::Response };
-            staged.builder_reports.push(mork_types::card::BuilderReport {
-                by: who.key.clone(),
-                text,
-                images: r.hand.images.clone(),
-                intent,
-            });
-            p.put_card(staged);
-        }
-        return true;
-    }
+    let handoff = job.checkout_writer && who.role == Role::Builder;
+    let place = if handoff { &who.place } else { &recipient.place };
     let from = Sender::Agent(who.key.clone());
-    let seq =
-        p.post(recipient.place.as_str(), from.clone(), Some(recipient.role.as_str()), MessageKind::Request, "", &text);
+    let seq = p.post(place.as_str(), from.clone(), Some(recipient.role.as_str()), MessageKind::Request, "", &text);
     // A question, or what a blocked child needs, wants the foreman's answer; a plain report, none.
     let intent = if asks || r.outcome == Outcome::Blocked { Intent::Request } else { Intent::Response };
     if let Some(m) = p.last_message() {
         m.intent = Some(intent);
         m.images = r.hand.images.clone();
     }
-    if p.deliver_report(&recipient, &who.key, seq) {
-        return true;
-    }
-    // A finished report is a completion (fac-314), a reviewer's also covered by its round's verdict (fac-277).
-    if finished && !asks {
-        if round.is_some_and(|n| round_has_verdict(card, n)) {
-            return true;
+    let completion = finished && !asks;
+    if handoff {
+        if let Some(staged) = p.card(&card.id) {
+            super::checkout::hold_delivery(p, staged, seq, completion);
         }
-        // Any child still at work holds it so its parent wakes once.
-        if !super::held::hold(p, &recipient, round) {
-            p.wake_for_report(&recipient, &from, round);
-        }
-    } else {
-        p.wake(&recipient, &from);
+    } else if !p.deliver_report(&recipient, &who.key, seq)
+        && !(completion && round.is_some_and(|n| round_has_verdict(card, n)))
+    {
+        wake_for_child(p, &recipient, &from, round, completion);
     }
     true
+}
+
+pub(super) fn builder_news(p: &mut Poster<'_>, target: &Who, seqs: impl IntoIterator<Item = u64>) -> bool {
+    let Some(mut a) = p.agent(&target.key) else { return false };
+    a.builder_news.extend(seqs);
+    p.put_agent(a);
+    true
+}
+
+pub(super) fn wake_for_child(p: &mut Poster<'_>, target: &Who, from: &Sender, round: Option<u32>, completion: bool) {
+    if !completion {
+        p.wake(target, from);
+    } else if !super::held::hold(p, target, round) {
+        p.wake_for_report(target, from, round);
+    }
 }
 
 fn report_text(name: &str, done: &str, r: &Reply) -> String {

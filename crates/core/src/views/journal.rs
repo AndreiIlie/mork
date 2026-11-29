@@ -243,7 +243,7 @@ mod tests {
 
     use mork_types::card::Card;
     use mork_types::reply::Role;
-    use mork_types::state::Sender;
+    use mork_types::state::{Place, Sender};
     use mork_types::{AgentKey, CardId, PlaceId, ProjectId, SeatName};
 
     use super::{Anchor, Read, cardless, reach};
@@ -267,6 +267,9 @@ mod tests {
         state.unloaded.cards.insert("lookback-web-1".into(), Some("web".into()));
         state.unloaded.cards.insert("lookback-example-1".into(), Some("example".into()));
         state.unloaded.cards.insert("lookback-web-2".into(), None);
+        for id in ["web-2/spec", "web-2/challenge", "ex-1/spec"] {
+            state.places.insert(id.into(), Place { id: id.into(), next_number: 1 });
+        }
         state
     }
 
@@ -284,13 +287,24 @@ mod tests {
             "web-2/challenge",
             "web-2/foreman/dm",
             "web-2/researcher-1/dm",
+            "web-2/builder-1/dm",
             "lookback-web-1",
             "lookback-web-1/foreman/dm",
         ];
         assert!(reads("web-1/foreman", &own));
-        for out in
-            ["ex-1", "ex-1/foreman/dm", "lookback-example-1", "lookback-web-2", "fac-1", "main", "screen", "nowhere"]
-        {
+        for out in [
+            "ex-1",
+            "ex-1/spec",
+            "ex-1/foreman/dm",
+            "lookback-example-1",
+            "lookback-web-2",
+            "fac-1",
+            "main",
+            "screen",
+            "nowhere",
+            "web-1/spec",
+            "web-1/challenge",
+        ] {
             assert!(!reads("web-1/foreman", &[out]), "{out}");
             assert!(!reads("web-1/foreman", &["web-1", out]), "{out} beside a place of its own");
         }

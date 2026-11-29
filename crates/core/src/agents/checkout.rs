@@ -1,10 +1,10 @@
 //! A full card keeps a writer until its checkout has been captured after the turn.
 
 use mork_types::action::{ActionStatus, ActionWhat};
-use mork_types::card::{Card, Mode, Stage};
+use mork_types::card::{BuilderDelivery, Card, Mode, Stage};
 use mork_types::cost::Selection;
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Job, MessageKind, Owed, Sender};
+use mork_types::state::{Agent, Job, Owed, Sender};
 use mork_types::work::Purpose;
 use mork_types::{AgentKey, CardId, JobId, Sha};
 
@@ -60,18 +60,24 @@ pub(crate) fn launchable(state: &State, a: &Agent) -> bool {
     }
     let Some(c) = crate::memory::seat_card(state, &a.key) else { return a.role != Role::Builder };
     match a.role {
-        Role::Builder => c.stage != Stage::Build || (writes(state, a) && !handoff_due(state, c)),
+        Role::Builder => {
+            c.stage != Stage::Build || (writes(state, a) && (retrying(state, a) || !handoff_due(state, c)))
+        }
         Role::Foreman if crate::lifecycle::mock::open(c) => !active_writer(state, &c.id, &a.key),
         Role::Foreman | Role::Researcher | Role::Baseline | Role::Reviewer | Role::Echo => true,
     }
 }
 
+fn retrying(state: &State, a: &Agent) -> bool {
+    super::seats::last_job(state, &a.key).is_some_and(|job| owed_retry(a, job))
+}
+
 fn handoff_due(state: &State, c: &Card) -> bool {
     let target = agent_of(&c.id, Role::Foreman);
-    state
-        .agents
-        .get(&target.key)
-        .is_some_and(|a| !a.paused && (!c.builder_reports.is_empty() || !a.builder_news.is_empty()))
+    state.agents.get(&target.key).is_some_and(|a| {
+        let waking = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
+        !a.paused && (!c.builder_handoff.is_empty() || (waking && !a.builder_news.is_empty()))
+    })
 }
 
 /// Whether this full-card turn receives the writable checkout mount.
@@ -109,7 +115,7 @@ pub(crate) fn settled(p: &mut Poster<'_>, job: &Job) {
         return;
     }
     let Some(c) = crate::memory::seat_card(p.state, &job.owner).and_then(|c| p.card(&c.id)) else { return };
-    if c.stage == Stage::Brief || !c.stage.is_live() || crate::lifecycle::mock::open(&c) {
+    if c.stage == Stage::Brief || !c.stage.is_live() {
         return;
     }
     p.intent(Intent::StartJob {
@@ -137,22 +143,24 @@ pub(crate) fn observed(p: &Poster<'_>, c: &mut Card, bundle: &JobId, head: &Sha)
     }
 }
 
-pub(crate) fn reports(p: &mut Poster<'_>) {
-    for c in p.state.cards.values().filter(|c| !c.builder_reports.is_empty()) {
+pub(super) fn hold_delivery(p: &mut Poster<'_>, mut c: Card, seq: u64, completion: bool) {
+    c.builder_handoff.push(BuilderDelivery { seq, completion });
+    p.put_card(c);
+}
+
+pub(crate) fn release_handoffs(p: &mut Poster<'_>) {
+    for c in p.state.cards.values().filter(|c| !c.builder_handoff.is_empty()) {
         let target = agent_of(&c.id, Role::Foreman);
         if c.stage.is_live() && (capture_pending(p.state, &c.id) || other_writer(p.state, &c.id, &target.key)) {
             continue;
         }
         let Some(mut c) = p.card(&c.id) else { continue };
-        for report in std::mem::take(&mut c.builder_reports).into_iter().filter(|_| c.stage.is_live()) {
-            let place = format!("{}/dm", report.by);
-            let from = Sender::Agent(report.by);
-            let seq = p.post(&place, from, Some("foreman"), MessageKind::Request, "", &report.text);
-            if let Some(m) = p.last_message() {
-                m.images = report.images;
-                m.intent = Some(report.intent);
+        let pending = std::mem::take(&mut c.builder_handoff);
+        if c.stage.is_live() {
+            let completion = pending.iter().all(|m| m.completion);
+            if super::children::builder_news(p, &target, pending.into_iter().map(|m| m.seq)) {
+                super::children::wake_for_child(p, &target, &Sender::Engine, None, completion);
             }
-            super::required::news(p, &target, [seq]);
         }
         p.put_card(c);
     }

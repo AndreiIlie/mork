@@ -43,16 +43,16 @@ pub fn words(w: &ActionWhat) -> String {
     }
 }
 
-fn place_of(state: &State, a: &Action) -> String {
+fn place_of(a: &Action) -> String {
     let ActionWhat::Door(c) = &a.what else { return a.what.card().map_or(MAIN.to_owned(), |c| c.as_str().to_owned()) };
-    door::approval::ask_place(state, c).to_owned()
+    c.place.to_string()
 }
 
 /// Holds an action with its words, and raises its red `held` ask (2.5.7).
 pub fn hold(p: &mut Poster<'_>, mut a: Action, why: &str) {
     a.status = ActionStatus::Held;
     a.words = Some(why.to_owned());
-    let place = place_of(p.state, &a);
+    let place = place_of(&a);
     let mut r = Raise::new(&place, AskKind::Held, Color::Red, format!("{} is held: {why}", words(&a.what)));
     r.action = Some(a.id.clone());
     p.put_action(a);

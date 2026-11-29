@@ -15,7 +15,7 @@ pub fn agent_of(card: &CardId, role: Role) -> Who {
         key: AgentKey::new(format!("{card}/{}", role.as_str())),
         seat: role.as_str().into(),
         role,
-        place: super::places::room_of(card, role).into(),
+        place: card.as_str().into(),
     }
 }
 
@@ -61,7 +61,7 @@ fn ask(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, text: &str
 // the request stays in the room for the turn the operator's answer brings.
 fn recap_waits(p: &Poster<'_>, card: &CardId, role: Role) -> bool {
     p.card(card).is_some_and(|c| {
-        crate::lifecycle::facts::holder(&c) == role
+        role == Role::Foreman
             && matches!(c.stage, Stage::Starting | Stage::Brief)
             && c.draft.is_some()
             && !crate::lifecycle::mock::open(&c)
@@ -70,6 +70,5 @@ fn recap_waits(p: &Poster<'_>, card: &CardId, role: Role) -> bool {
 
 /// The engine's update to a card's agent, in its room: posted, waking nobody. Its message's seq.
 pub fn tell_agent(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, text: &str) -> u64 {
-    let place = super::places::room_of(card, role);
-    p.post(&place, Sender::Engine, Some(role.as_str()), MessageKind::Update, headline, text)
+    p.post(card.as_str(), Sender::Engine, Some(role.as_str()), MessageKind::Update, headline, text)
 }

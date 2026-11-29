@@ -173,7 +173,6 @@ pub enum Command {
         delegated: Option<bool>,
         #[serde(rename = "self-sustained", default, skip_serializing_if = "Option::is_none")]
         self_sustained: Option<bool>,
-        /// A full run with no planner, its foreman holding the specification (fac-616): the operator's or an orchestrator's.
         /// The cards the run carries with it (fac-563), sharing its room, clone, branch and merge.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         carries: Vec<CardId>,

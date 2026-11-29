@@ -25,18 +25,18 @@ pub fn check_outcome(
     }
     let card = places::card_of(p.state, &who.place).and_then(|c| p.card(&c));
     let Some(card) = card.filter(|c| {
-        who.place.as_str() == places::room_of(&c.id, who.role)
-            && who.role == super::facts::holder(c)
-            && matches!(c.mode, Mode::Full | Mode::Report)
+        who.place.as_str() == c.id.as_str() && who.role == Role::Foreman && matches!(c.mode, Mode::Full | Mode::Report)
     }) else {
         return Ok(());
     };
     if r.outcome == Outcome::Built
         && matches!(card.stage, Stage::Build | Stage::Checks | Stage::Ready | Stage::Merging)
-        && !super::mock::open(&card)
         && card.mode == Mode::Full
         && !job.checkout_writer
     {
+        if super::mock::open(&card) {
+            return Err("the reopened mock is still open; offer it for approval with `brief-ready`".into());
+        }
         return Err("this turn began with a read-only checkout; submit in a writable turn".into());
     }
     if super::brief::recaps(who, r, &card) && !super::mock::baseline(&card) && super::rebrief::read_request(&card, job)

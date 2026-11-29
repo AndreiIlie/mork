@@ -7,10 +7,11 @@
 mod common;
 
 use common::{Sim, reply};
-use mork_core::agents::cache;
+use mork_core::agents::{cache, closing, models};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_core::views::{outside::Outside, place::place, screen::screen};
-use mork_types::state::Agent;
+use mork_types::config::{Cli, Effort};
+use mork_types::state::{Agent, Owed};
 use mork_types::view::CacheState;
 use mork_types::work::Purpose;
 use mork_types::{AgentKey, JobId};
@@ -31,6 +32,92 @@ fn finish_with_tools(s: &mut Sim, id: &JobId, reply: Value) {
 fn run_with_tools(s: &mut Sim, key: &str, reply: Value) {
     let id = s.turn_started(key);
     finish_with_tools(s, &id, reply);
+}
+
+fn warm_report() -> Sim {
+    let mut s = Sim::new();
+    s.board(CARD, "web");
+    s.operator(json!({"start": {"card": CARD, "mode": "report", "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
+    s.settle_actions();
+    let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
+    s.end_job(&clone, json!({}));
+    s.settle_actions();
+    for _ in 0..3 {
+        run_with_tools(&mut s, FOREMAN, reply("working", "Step"));
+        s.operator(json!({"say": {"place": CARD, "text": "Continue."}})).unwrap();
+    }
+    s
+}
+
+fn done(s: &mut Sim) {
+    s.operator(json!({"done": {"card": CARD}})).unwrap();
+    s.settle_actions();
+    assert!(closing::ending_turn(&agent(s, FOREMAN)));
+    assert!(s.owed(FOREMAN));
+}
+
+#[test]
+fn closing_turn_keeps_session_effort_and_ignores_pending_pick() {
+    let mut s = warm_report();
+    s.operator(json!({"pick": {"agent": FOREMAN, "effort": "low"}})).unwrap();
+    done(&mut s);
+    let f = agent(&s, FOREMAN);
+    assert!(f.pending.is_some());
+    let seat = models::seat(&s.config, &f).unwrap();
+    assert_eq!((seat.cli, seat.effort), (Cli::Codex, Effort::Xhigh));
+}
+
+#[test]
+fn owed_closing_turn_and_correction_expire_when_cold() {
+    for correction in [false, true] {
+        let mut s = warm_report();
+        done(&mut s);
+        if correction {
+            let id = s.turn_started(FOREMAN);
+            finish_with_tools(&mut s, &id, json!({"feedback": ""}));
+            assert!(matches!(agent(&s, FOREMAN).owed, Some(Owed::Correction { .. })));
+        }
+        s.now += cache::CODEX_MS + 1000;
+        assert!(!s.owed(FOREMAN));
+        s.apply(Event::Tick);
+        let f = agent(&s, FOREMAN);
+        assert!(f.retiring.is_none() && f.owed.is_none());
+    }
+}
+
+#[test]
+fn a_cold_closing_turn_expires_while_waiting_on_a_limit() {
+    let mut s = warm_report();
+    done(&mut s);
+    let id = s.turn_started(FOREMAN);
+    s.now += cache::CODEX_MS + 1000;
+    let reset = (s.now + 30 * 60_000) / 1000;
+    let session = SessionSeen { limit_reached: true, limit_reset: Some(reset), ..SessionSeen::default() };
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("rate limit".into()), session } });
+    assert_eq!(agent(&s, FOREMAN).not_before, Some(reset * 1000));
+    assert!(!s.owed(FOREMAN));
+    s.apply(Event::Tick);
+    let f = agent(&s, FOREMAN);
+    assert!(f.retiring.is_none() && f.owed.is_none() && f.not_before.is_none());
+}
+
+#[test]
+fn stopping_and_resuming_a_closing_turn_never_replays_feedback() {
+    for resume_before_settle in [false, true] {
+        let mut s = warm_report();
+        done(&mut s);
+        let id = s.turn_started(FOREMAN);
+        s.operator(json!({"stop": {"agent": FOREMAN}})).unwrap();
+        if resume_before_settle {
+            s.operator(json!({"resume": {"agent": FOREMAN}})).unwrap();
+        }
+        s.apply(Event::JobEnded { id, end: JobEnd::Stopped });
+        if !resume_before_settle {
+            s.operator(json!({"resume": {"agent": FOREMAN}})).unwrap();
+        }
+        let f = agent(&s, FOREMAN);
+        assert!(f.retiring.is_none() && f.owed.is_none() && !f.paused);
+    }
 }
 
 #[test]

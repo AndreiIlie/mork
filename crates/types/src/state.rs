@@ -260,6 +260,8 @@ pub struct Agent {
     pub deliverable: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub builder_news: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub builder_news_before: Vec<u64>,
     /// Only a correction of this turn can confirm its empty reviewer failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_empty_review: Option<JobId>,

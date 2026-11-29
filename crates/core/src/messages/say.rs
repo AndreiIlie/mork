@@ -162,10 +162,10 @@ fn heard(p: &mut Poster<'_>, from: &Sender, who: &places::Who, kind: Option<Inte
     if !(*from == Sender::Operator || from.is_orchestrator()) {
         return;
     }
-    // Only words in the holder's own room withdraw its recap: the build room's withdraw nothing (fac-633).
-    if who.place.as_str() == places::room_of(&card, who.role)
+    // Words in a separate DM leave the room’s recap standing (fac-633).
+    if who.place.as_str() == card.as_str()
         && let Some(mut c) = p.card(&card).filter(|c| {
-            who.role == crate::lifecycle::facts::holder(c)
+            who.role == mork_types::reply::Role::Foreman
                 && crate::lifecycle::brief::withdraws(p.state, c, who, from, kind)
         })
         && crate::lifecycle::brief::redraft(p, &mut c)

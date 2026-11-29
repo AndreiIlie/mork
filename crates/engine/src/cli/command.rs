@@ -7,7 +7,7 @@ use mork_types::seen::CommandView;
 
 use super::turn;
 
-pub(super) fn display(_seat: Option<&str>, raw: &str, description: Option<&str>) -> (String, Option<CommandView>) {
+pub(super) fn display(raw: &str, description: Option<&str>) -> (String, Option<CommandView>) {
     let line = unwrap_shell(raw.trim());
     let words = description
         .map(str::trim)

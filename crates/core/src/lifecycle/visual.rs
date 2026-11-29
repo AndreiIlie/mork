@@ -24,7 +24,13 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> De
     if c.visual != on {
         let (level, rule) = toggle_rule(on);
         let text = format!("The operator turned {id}'s visual mode {level}.\n{rule}");
-        crate::messages::requests::tell_agent(&mut p, &id, super::facts::holder(c), "Visual mode changed", &text);
+        crate::messages::requests::tell_agent(
+            &mut p,
+            &id,
+            mork_types::reply::Role::Foreman,
+            "Visual mode changed",
+            &text,
+        );
     }
     let was = c.visual;
     let c = Card { visual: on, ..c.clone() };

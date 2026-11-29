@@ -101,7 +101,7 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| claude_account_buzz(from, cmd))
         .or_else(|| stance_buzz(from, cmd))
         .or_else(|| alarm_buzz(state, from, cmd))
-        .or_else(|| spawn_buzz(state, from, cmd))
+        .or_else(|| spawn_buzz(from, cmd))
         .or_else(|| preview_buzz(from, cmd))
         .or_else(|| run_buzz(from, cmd))
         .or_else(|| rereview_buzz(from, cmd))
@@ -232,7 +232,7 @@ fn alarm_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> 
     ))
 }
 
-fn spawn_buzz(_state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
+fn spawn_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     use mork_types::reply::Role;
     let Command::Spawn { card, .. } = cmd else { return None };
     let id = CardId::new(card.as_str().to_lowercase());
@@ -277,6 +277,12 @@ fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     } else if let (Command::Start { card, visual: Some(true), .. }, Sender::Agent(_)) = (cmd, from) {
         format!(
             "Starting {card} in visual mode is the operator's, or an orchestrator's: start it without `--visual` and suggest it by raising a hand."
+        )
+    } else if let (Command::Start { card, delegated, self_sustained, .. }, Sender::Agent(_)) = (cmd, from)
+        && (delegated.unwrap_or(false) || self_sustained.unwrap_or(false))
+    {
+        format!(
+            "Starting {card} at a named delegation level is the operator's, or an orchestrator's: start it without `--delegated` or `--self-sustained` and suggest a level by raising a hand."
         )
     } else {
         return None;

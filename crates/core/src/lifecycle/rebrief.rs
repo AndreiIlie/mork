@@ -23,13 +23,14 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     let mut p = Poster::for_ctx(state, ctx);
     let was = c.stage;
     let mut c = super::reopen::withdraw(&mut p, c, Back::Brief, ctx);
-    c.builder_reports.clear();
+    c.builder_handoff.clear();
     p.put_card(c.clone());
     let boundary = p.next_seq;
     let foreman = crate::messages::requests::agent_of(&id, Role::Foreman);
     drop_old_work(&mut p, &foreman.key, boundary);
     if let Some(mut a) = p.agent(&foreman.key) {
         a.builder_news.clear();
+        a.builder_news_before.clear();
         p.put_agent(a);
     }
     let builders: Vec<_> = crate::agents::children::builders(state, &c).map(|a| a.key.clone()).collect();
@@ -144,5 +145,5 @@ fn ask(p: &mut Poster<'_>, c: &Card, from: &Sender, words: Option<&str>) -> u64 
     let text = format!(
         "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay. Agree its new plan as the `agreeing-a-specification` skill says, from its approved plan, the decisions on its card and what its build and review found: the plan you recap replaces the approved one whole. Only a recap from a turn that read this request counts. Cut the deliverables, seat each new builder and end `brief-ready` to challenge the new plan. Its approve continues the build from the new plan, with no mock step.{said}"
     );
-    crate::messages::requests::ask_agent(p, id, super::facts::holder(c), "Agree the new plan", &text)
+    crate::messages::requests::ask_agent(p, id, Role::Foreman, "Agree the new plan", &text)
 }

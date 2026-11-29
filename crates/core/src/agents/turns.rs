@@ -342,7 +342,13 @@ fn consume_news(a: &mut Agent, next_seq: u64) {
     a.taken.retain(|s| *s >= a.seen_before);
     a.missed.retain(|s| *s >= a.seen_before);
     a.held_reports = None;
-    a.builder_news.clear();
+    a.builder_news_before = std::mem::take(&mut a.builder_news);
+}
+
+/// Returns the last wake's news, including builder messages released after they were posted.
+pub(crate) fn rewind_news(a: &mut Agent) {
+    a.seen = a.seen.min(a.seen_before);
+    a.builder_news.append(&mut a.builder_news_before);
 }
 
 // A correction or a retry is asked about its turn's head, never a newer one (M4.2).

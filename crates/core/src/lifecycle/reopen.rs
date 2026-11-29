@@ -26,7 +26,7 @@ pub(super) fn reopen(state: &State, card: &CardId, ctx: Ctx<'_>) -> Decision {
     let c = withdraw(&mut p, c, Back::Mock, ctx);
     let notes = c.mock.and_then(|m| m.reopened);
     let text = super::mock::request(&c, ctx.config);
-    crate::messages::requests::ask_agent(&mut p, &c.id, super::facts::specifier(&c), super::mock::HEADLINE, &text);
+    crate::messages::requests::ask_agent(&mut p, &c.id, mork_types::reply::Role::Foreman, super::mock::HEADLINE, &text);
     p.journal("mock.reopened", Some(id.as_str()), json!({"from": was.as_str(), "notes": notes}));
     let mut d = Decision::ok(json!({"mock": {"card": id.as_str()}}));
     p.finish(&mut d);

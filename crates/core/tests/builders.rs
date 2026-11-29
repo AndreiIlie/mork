@@ -6,7 +6,7 @@ mod common;
 use common::{Sim, reply};
 use mork_core::agents::turns;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
-use mork_types::state::Sender;
+use mork_types::state::{Owed, Sender};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
@@ -52,6 +52,16 @@ fn ready(s: &mut Sim) {
 
 fn wake(s: &mut Sim, name: &str) {
     as_foreman(s, json!({"say": {"place": CARD, "to": name, "kind": "request", "text": "Do your part."}})).unwrap();
+}
+
+fn approved(s: &mut Sim) {
+    ready(s);
+    s.challenge_clear(CARD);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+}
+
+fn finish(s: &mut Sim, id: mork_types::JobId, reply: Value) {
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Ok(reply), session: SessionSeen::default() } });
 }
 
 #[test]
@@ -131,6 +141,38 @@ fn objections_by_say_and_by_reply_arrive_together() {
 }
 
 #[test]
+fn challenge_updates_reach_the_foreman_with_the_next_wake() {
+    let mut s = Sim::new();
+    ready(&mut s);
+    let mut r = reply("working", "Clear");
+    r["messages"] = json!([{"to": "foreman", "kind": "update", "text": "Checked the call sites."}]);
+    s.turn(FIRST, r);
+    assert!(!s.owed(FOREMAN));
+    s.turn(SECOND, reply("working", "Clear"));
+    assert!(s.card(CARD).recap);
+    assert!(!s.owed(FOREMAN));
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(prompt.contains("Checked the call sites."));
+}
+
+#[test]
+fn a_failed_foreman_turn_gets_its_builder_news_back() {
+    let mut s = Sim::new();
+    ready(&mut s);
+    let mut r = reply("working", "Objected");
+    r["messages"] = json!([{"to": "foreman", "kind": "request", "text": "Preserve the existing caller."}]);
+    s.turn(FIRST, r);
+    s.turn(SECOND, reply("working", "Clear"));
+    let (id, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(prompt.contains("Preserve the existing caller."));
+    s.apply(Event::JobEnded { id, end: JobEnd::Failed { words: "Model failed".into() } });
+    s.operator(json!({"resume": {"agent": FOREMAN}})).unwrap();
+    let planned = turns::plan(&s.state, &FOREMAN.into(), s.ctx(), false).unwrap();
+    assert!(planned.prompt.contains("Preserve the existing caller."));
+}
+
+#[test]
 fn late_answer_cannot_clear_the_replacement_recap() {
     let mut s = Sim::new();
     ready(&mut s);
@@ -187,6 +229,82 @@ fn one_writer_holds_the_checkout_through_head_capture() {
 }
 
 #[test]
+fn a_read_only_foreman_wakes_writable_with_the_complete_handoff() {
+    let mut s = Sim::new();
+    approved(&mut s);
+    wake(&mut s, "builder-1");
+    let builder = s.turn_started(FIRST);
+    let foreman = s.turn_started(FOREMAN);
+    assert!(!s.state.jobs[&foreman].checkout_writer);
+    s.cmd(
+        Sender::Agent(FIRST.into()),
+        json!({"say": {
+            "place": format!("{FIRST}/dm"), "to": "foreman", "kind": "request", "text": "Keep the recorded head."
+        }}),
+    )
+    .unwrap();
+    let mut r = reply("built", "Engine done");
+    r["messages"] = json!([{"to": "foreman", "kind": "update", "text": "Checks passed locally."}]);
+    finish(&mut s, builder, r);
+    s.apply(Event::Tick);
+    assert!(s.state.agents[FOREMAN].owed.is_none());
+    assert!(s.state.jobs[&foreman].delivered.is_empty());
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    s.apply(Event::Tick);
+    assert!(s.state.jobs[&foreman].delivered.is_empty());
+    finish(&mut s, foreman, reply("working", "Waiting for the head"));
+    assert_eq!(s.state.agents[FOREMAN].owed, Some(Owed::Wake));
+    let (id, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(s.state.jobs[&id].checkout_writer);
+    for message in ["Keep the recorded head.", "Checks passed locally.", "Engine done"] {
+        assert!(prompt.contains(message), "{message}");
+    }
+}
+
+#[test]
+fn a_builder_report_waits_for_other_active_children() {
+    let mut s = Sim::new();
+    approved(&mut s);
+    s.turn(FOREMAN, reply("working", "Coordinating"));
+    settle_empty_bundle(&mut s);
+    wake(&mut s, "builder-1");
+    wake(&mut s, "builder-2");
+    s.turn(FIRST, reply("built", "Engine done"));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    s.apply(Event::Tick);
+    assert!(!s.owed(FOREMAN));
+    s.turn(SECOND, reply("built", "Window done"));
+    s.take(CARD, "h2", "base1", &["src/window.rs"]);
+    s.apply(Event::Tick);
+    let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(prompt.contains("Engine done") && prompt.contains("Window done"));
+}
+
+#[test]
+fn reopening_the_mock_holds_new_builder_turns_and_captures_the_running_build() {
+    use mork_types::card::{Mock, MockStep};
+
+    let mut s = Sim::new();
+    approved(&mut s);
+    let c = s.state.cards.get_mut(CARD).unwrap();
+    c.visual = true;
+    c.mock = Some(Mock { step: MockStep::Approved, ..Mock::default() });
+    wake(&mut s, "builder-1");
+    wake(&mut s, "builder-2");
+    let (id, _) = s.turn_started_with_argv(FIRST, &["codex", "-m", "gpt-6.2-sol", "--effort", "high"]);
+    s.operator(json!({"mock": {"card": CARD}})).unwrap();
+    finish(&mut s, id, reply("built", "Engine done"));
+    s.apply(Event::Tick);
+    assert!(s.state.agents[FOREMAN].builder_news.is_empty());
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    assert!(!s.card(CARD).builder_heads.is_empty());
+    s.apply(Event::Tick);
+    assert!(turns::plan(&s.state, &SECOND.into(), s.ctx(), false).is_none());
+    let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(prompt.contains("Engine done"));
+}
+
+#[test]
 fn a_cut_writer_keeps_its_hold_until_the_retry_or_rebrief() {
     let mut s = Sim::new();
     ready(&mut s);
@@ -195,6 +313,11 @@ fn a_cut_writer_keeps_its_hold_until_the_retry_or_rebrief() {
     wake(&mut s, "builder-1");
     wake(&mut s, "builder-2");
     let job = s.turn_started(FIRST);
+    s.cmd(
+        Sender::Agent(FIRST.into()),
+        json!({"say": {"place": format!("{FIRST}/dm"), "to": "foreman", "kind": "update", "text": "Captured later."}}),
+    )
+    .unwrap();
     s.apply(Event::JobEnded { id: job, end: JobEnd::Cut { session: SessionSeen::default() } });
     settle_empty_bundle(&mut s);
     assert!(turns::plan(&s.state, &SECOND.into(), s.ctx(), false).is_none());

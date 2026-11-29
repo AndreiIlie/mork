@@ -24,7 +24,7 @@ fn labels_describe_the_invocation_and_keep_its_original_spelling() {
         ("/bin/bash -c 'echo one\necho two'", "echo one"),
         ("rg --files", "rg --files"),
     ] {
-        let (words, command) = display(None, raw, None);
+        let (words, command) = display(raw, None);
         assert_eq!(words, label);
         let command = command.unwrap();
         assert_eq!(command.text, raw);
@@ -59,7 +59,7 @@ fn every_stream_publishes_command_details() {
         (claude::read_line, json!({"type":"assistant","message":{"content":[tool]}}), description),
     ];
     for (read, event, label) in cli_events {
-        let mut st = StreamState { seat: Some("fac-751/foreman".into()), ..Default::default() };
+        let mut st = StreamState::default();
         read(&mut st, &event.to_string());
         let view = turn::turn_of(&st, &Default::default());
         assert_eq!(view.steps.len(), 1);

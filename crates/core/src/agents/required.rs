@@ -85,27 +85,25 @@ pub(crate) fn posted(p: &mut Poster<'_>, sender: &Sender, target: &Who, seq: u64
         return false;
     };
     let job = p.state.jobs.values().find(|j| j.owner == a.key && j.purpose.is_none() && j.settled.is_none());
+    let card = places::card_of(p.state, &a.place).and_then(|id| p.card(&id));
     if let Some(request) = job.and_then(|j| j.challenge_request) {
-        if let Some(mut c) = places::card_of(p.state, &a.place).and_then(|id| p.card(&id))
+        if let Some(mut c) = card
             && waiting(&c, &a.key) == Some(request)
-            && intent == Some(Intent::Request)
             && let Some(challenge) = c.builder_challenge.as_mut()
         {
-            challenge.objections.push(seq);
+            if intent == Some(Intent::Request) {
+                challenge.objections.push(seq);
+            } else {
+                challenge.news.push(seq);
+            }
             p.put_card(c);
         }
-    } else {
-        news(p, target, [seq]);
-    }
-    true
-}
-
-pub(super) fn news(p: &mut Poster<'_>, target: &Who, seqs: impl IntoIterator<Item = u64>) {
-    if let Some(mut a) = p.agent(&target.key) {
-        a.builder_news.extend(seqs);
-        p.put_agent(a);
+    } else if let Some(c) = card.filter(|_| job.is_some_and(|j| j.checkout_writer)) {
+        super::checkout::hold_delivery(p, c, seq, false);
+    } else if super::children::builder_news(p, target, [seq]) {
         p.wake(target, &Sender::Engine);
     }
+    true
 }
 
 /// Settles the challenge reply bound to the builder turn. A stale answer leaves the new recap alone.
@@ -123,10 +121,15 @@ pub fn replied(p: &mut Poster<'_>, c: &mut Card, who: &Who, r: &Reply, job: &Job
     if challenge.pending.is_empty()
         && let Some(challenge) = c.builder_challenge.take()
     {
-        if challenge.objections.is_empty() {
+        let objected = !challenge.objections.is_empty();
+        if let Ok(target) = places::card_agent(p.state, &c.id, Role::Foreman)
+            && super::children::builder_news(p, &target, challenge.news.into_iter().chain(challenge.objections))
+            && objected
+        {
+            p.wake(&target, &Sender::Engine);
+        }
+        if !objected {
             crate::lifecycle::brief::offer(p, c, ctx, c.recaps.last().copied());
-        } else if let Ok(target) = places::card_agent(p.state, &c.id, Role::Foreman) {
-            news(p, &target, challenge.objections);
         }
     }
     true

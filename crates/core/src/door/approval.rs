@@ -15,14 +15,9 @@ use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 use crate::state::State;
 
-/// The place for an approval or held ask, keeping the requester in its own place for the result.
-pub(crate) fn ask_place<'a>(_state: &State, call: &'a DoorCall) -> &'a str {
-    call.place.as_str()
-}
-
 pub(super) fn raise(p: &mut Poster<'_>, a: &Action, call: &DoorCall, validator: &Verdict, reason: &str) -> AskId {
     let text = format!("{} wants {} on {}: {reason}", call.from.label(), call.op, call.target);
-    let mut r = Raise::new(ask_place(p.state, call), AskKind::Door, Color::Yellow, text);
+    let mut r = Raise::new(call.place.as_str(), AskKind::Door, Color::Yellow, text);
     r.detail = format!(
         "allowlist: {} — {}\nparams: {}\nruns: {}\n/door.once {{ask}} runs it once; /door.no refuses it.",
         validator.verdict, validator.reason, call.params, call.plan
