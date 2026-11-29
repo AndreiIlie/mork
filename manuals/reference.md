@@ -78,7 +78,8 @@ Manual mode permits the operator's own token.
 GitHub also accepts `review_tag`.
 GitHub PRs from forks appear in `prs` and are excluded from review and merge.
 
-Set a project's `test` command to `""` when it has no verification suite. Its review still runs and the Suite row says `no suite configured`.
+Set a project's `test` command to `""` when it has no verification suite.
+Its review still runs and the Suite row says `no suite configured`.
 
 ### git_author
 
@@ -603,7 +604,8 @@ Example: `mork ctl claude.account account-team`
 
 Sets or clears the operator's stance on one quota pool: `mork ctl stance <pool> <burn|normal|save|skip> [--until-reset]`.
 The operator and the orchestrators may send it; every seat is refused.
-`pool` takes a pool ID from `usage.pools` or a name shown in Settings Usage (`claude max`, `codex`, `agy gemini`, `agy 3p`). Quote it when it has a space.
+`pool` takes a pool ID from `usage.pools` or a name shown in Settings Usage (`claude max`, `codex`, `agy gemini`, `agy 3p`).
+Quote it when it has a space.
 An exact ID takes precedence over a displayed name.
 A Claude pool is its account's, so a switch of accounts never carries a stance across, and a signed-out saved account can hold one for when it is live.
 
