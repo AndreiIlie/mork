@@ -521,9 +521,9 @@ Auto delegation uses the existing `auto` command.
 
 ### quality
 
-Reads the last 30 days of Quality figures, also shown in Settings under Quality.
+Reads the Settings Quality figures for all projects, or one with `--project <name>`.
 Any seat can run `mork ctl quality`.
-The answer contains `quality.builders`, `findings`, `spend` and `tools`, grouped by project, role, launch model and effort.
+The answer contains `quality.builders`, `findings`, `spend` and `tools` for the last 30 days, grouped by project, role, launch model and effort.
 First-pass rate counts runs first verified in the window.
 Median rounds and average dollars use landed runs.
 Finding Precision counts each kept finding raised in the window once per reviewer lens.
@@ -531,6 +531,12 @@ Fixed and declined percentages use decided findings.
 Stalemate uses findings with recorded coverage.
 Tool failure rate counts stream-marked failures among measured calls on cards.
 Missing measurements are excluded.
+`leaderboard` ranks model and effort pairs by their router estimates using up to 90 days of evidence.
+Foreman and planner estimates assume average hardness, with the conditional suite rate included for foremen.
+Reviewer ranks use catch rate times precision, with both estimates available overall and by routing lens.
+Each estimate has approximate 80% bounds and time-weighted evidence excluding the prior.
+The latest 20 router recommendations in the scope give the recommended pair and the first pair that reached the model.
+`projects` names the available scopes.
 
 ### usage
 

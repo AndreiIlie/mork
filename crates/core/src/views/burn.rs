@@ -183,7 +183,7 @@ pub(super) fn run_start(kind: &str, data: &Value, current: u64) -> Option<u64> {
     (kind == "card.start" || (kind == "card.stage" && run > current)).then_some(run)
 }
 
-pub(super) fn parent_of<'a>(kind: &str, data: &'a Value) -> Option<&'a str> {
+pub(crate) fn parent_of<'a>(kind: &str, data: &'a Value) -> Option<&'a str> {
     matches!(kind, "card.start" | "review.adopted" | "review.ended").then(|| data["of"].as_str()).flatten()
 }
 

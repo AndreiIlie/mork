@@ -1,5 +1,6 @@
 use super::{Result, Store};
-use mork_core::routing::{WINDOW, observe};
+use mork_core::routing::{WINDOW, observe, report};
+use mork_types::quality::QualityAnswer;
 use mork_types::routing::Statistics;
 
 const ROWS:&str = "WITH recent AS (
@@ -28,14 +29,44 @@ impl Store {
         drop(histories);
         // Only the routes shown by the command need their candidate scores.
         let mut detail = tx.prepare("SELECT data FROM events WHERE seq=?1")?;
-        for (seq, row) in &mut stats.recent {
-            let data: String = detail.query_row([*seq], |r| r.get(0))?;
-            let launched = row["launched"].take();
-            *row = serde_json::from_str(&data)?;
-            row["launched"] = launched;
+        for row in &mut stats.recent {
+            let data: String = detail.query_row([row.seq], |r| r.get(0))?;
+            let launched = row.data["launched"].take();
+            row.data = serde_json::from_str(&data)?;
+            row.data["launched"] = launched;
         }
         drop(detail);
         tx.commit()?;
         Ok(stats)
+    }
+
+    /// Reads the selected rankings and the existing outcomes for Settings Quality.
+    pub fn quality_report(&self, now: i64, project: Option<&str>) -> Result<QualityAnswer> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut quality = super::quality::outcomes(&tx, now)?;
+        let mut histories = super::quality::histories(&tx, now.saturating_sub(WINDOW), ROWS)?;
+        tx.commit()?;
+        let routing_projects = report::scope(&mut histories, project, now);
+        let stats = observe::aggregate(now, &histories);
+        let mut projects = Vec::new();
+        let historical = quality
+            .builders
+            .iter()
+            .map(|row| &row.group.project)
+            .chain(quality.findings.iter().map(|row| &row.group.project))
+            .chain(quality.spend.iter().map(|row| &row.group.project))
+            .chain(quality.tools.iter().map(|row| &row.group.project));
+        for name in historical.chain(routing_projects.iter()) {
+            if !projects.contains(name) {
+                projects.push(name.clone());
+            }
+        }
+        if let Some(project) = project {
+            quality.builders.retain(|row| row.group.project == project);
+            quality.findings.retain(|row| row.group.project == project);
+            quality.spend.retain(|row| row.group.project == project);
+            quality.tools.retain(|row| row.group.project == project);
+        }
+        Ok(QualityAnswer { quality, leaderboard: report::leaderboard(&stats, project), projects })
     }
 }

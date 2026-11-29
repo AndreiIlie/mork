@@ -11,6 +11,9 @@ use super::{
 };
 use crate::agents::pools;
 
+mod quality;
+pub use quality::{leaderboard, scope};
+
 pub fn answer(config: &Config, inputs: &Inputs<'_>, stats: &Statistics) -> Value {
     let mut roles = Vec::new();
     let mut pools = BTreeMap::new();
@@ -33,7 +36,7 @@ pub fn answer(config: &Config, inputs: &Inputs<'_>, stats: &Statistics) -> Value
             ));
         }
     }
-    let picks: Vec<_> = stats.recent.iter().map(|(_, row)| row).collect();
+    let picks: Vec<_> = stats.recent.iter().map(|row| &row.data).collect();
     let shadow: BTreeMap<_, _> =
         stats.shadow.iter().map(|(role, [matched, total])| (role, json!({"matched":matched,"total":total}))).collect();
     let spend = stats

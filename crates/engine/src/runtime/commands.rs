@@ -151,7 +151,7 @@ impl Engine {
             Command::Routing {} => return self.routing_answer(conn, id),
             Command::Config {} => self.config_answer(),
             Command::ConfigChange { change } => self.config_change(&change),
-            Command::Quality {} => return self.quality(conn, id),
+            Command::Quality { project } => return self.quality(conn, id, project),
             Command::Usage {} => Ok(self.usage()),
             Command::ClaudeAccount { name } => self.claude_account(&name),
             Command::Stance { pool, stance, until_reset } => self.stance(pool, stance, until_reset, from, job.as_ref()),
@@ -175,13 +175,13 @@ impl Engine {
         })
     }
 
-    fn quality(&self, conn: &Arc<Conn>, id: u64) -> Option<Result<Value, ErrorBody>> {
+    fn quality(&self, conn: &Arc<Conn>, id: u64, project: Option<String>) -> Option<Result<Value, ErrorBody>> {
         let path = self.store.path.clone();
         let conn = Arc::clone(conn);
         std::thread::spawn(move || {
             let answer = crate::store::Store::open_read_only(&path)
-                .and_then(|store| store.quality(clock::now_ms()))
-                .map(|quality| json!(mork_types::quality::QualityAnswer { quality }))
+                .and_then(|store| store.quality_report(clock::now_ms(), project.as_deref()))
+                .map(|report| json!(report))
                 .map_err(|e| ErrorBody::new(ErrorCode::Refused, e.to_string()));
             conn.answer(id, answer);
         });

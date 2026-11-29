@@ -40,11 +40,19 @@ pub(super) fn offset(index: f64) -> f64 {
 }
 
 pub(super) struct Prediction {
+    logit: f64,
     pub mean: f64,
     pub adjusted: f64,
     pub sd: f64,
     pub upper: f64,
     pub neutral: f64,
+}
+
+impl Prediction {
+    pub(super) fn bounds(&self, suite: f64, z: f64) -> (f64, f64) {
+        let spread = z * self.sd;
+        (sigmoid(self.logit - spread) * suite, sigmoid(self.logit + spread) * suite)
+    }
 }
 
 fn arm_term(fit: Option<&Fit>, a: &Arm) -> Term {
@@ -88,6 +96,7 @@ pub(super) fn predict(fit: Option<&Fit>, a: &Arm, index: f64, leaf: Option<&str>
         p.ln() - (-p).ln_1p()
     };
     Prediction {
+        logit: z,
         mean: sigmoid(z) * suite,
         // Easy work scores an uncertain arm at its upside, hard work at its downside.
         adjusted: sigmoid(z + (1.0 - 2.0 * h) * sd) * suite,
@@ -95,6 +104,10 @@ pub(super) fn predict(fit: Option<&Fit>, a: &Arm, index: f64, leaf: Option<&str>
         upper: logit(z0 + 1.28 * sd),
         neutral: logit(z0),
     }
+}
+
+pub(super) fn fitted_weight(fit: &Fit, arm: &Arm) -> f64 {
+    arm_term(Some(fit), arm).rows
 }
 
 pub(super) fn margin(fit: Option<&Fit>, h: f64) -> f64 {

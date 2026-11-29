@@ -393,3 +393,94 @@ fn catch_credits_the_bound_jobs_and_adjusts_for_topic_opportunity() {
         assert_eq!(super::lens("localization"), "other");
     }
 }
+
+#[test]
+fn quality_refits_on_the_selected_project_and_keeps_its_linked_picks() {
+    let web = history(
+        "full",
+        vec![
+            (1, "card.start", json!({"mode":"full"})),
+            (2, "cost", cost("a/foreman", "b", SOL, 1)),
+            (3, "card.closed", json!({"fault":"builder"})),
+        ],
+    );
+    let linked = History {
+        project: "unknown".into(),
+        ..history(
+            "review",
+            vec![
+                (4, "card.start", json!({"mode":"review","of":"a"})),
+                (5, "route", json!({"agent":"r/reviewer-1","mode":"shadow","pick":arm(OPUS)})),
+                (6, "cost", cost("r/reviewer-1", "r1", SOL, 1)),
+            ],
+        )
+    };
+    let mut other = History {
+        project: "other".into(),
+        ..history(
+            "full",
+            vec![
+                (7, "card.start", json!({"mode":"full","axes":{}})),
+                (8, "cost", cost("b/foreman", "b", SOL, 1)),
+                (9, "card.closed", json!({"fault":"builder"})),
+            ],
+        )
+    };
+    other.rows.extend((10..30).map(|seq| Event {
+        seq,
+        time: 0,
+        kind: "route".into(),
+        data: json!({"agent":"b/foreman","mode":"auto","pick":arm(SOL)}),
+    }));
+    let mut cards = BTreeMap::from([("a".into(), web), ("b".into(), other), ("r".into(), linked)]);
+    let all = super::report::leaderboard(&observe::aggregate(0, &cards), None);
+    assert_eq!(all.picks.len(), 20);
+    assert_eq!(all.picks[0].seq, 29);
+    assert_eq!(all.foremen[0].rate.weight, 1.35);
+
+    let projects = super::report::scope(&mut cards, Some("web"), 0);
+    assert_eq!(projects.into_iter().collect::<Vec<_>>(), ["other", "web"]);
+    let web = super::report::leaderboard(&observe::aggregate(0, &cards), Some("web"));
+    assert_eq!(web.foremen[0].rate.weight, 0.35);
+    let rate = web.foremen[0].rate;
+    assert!(rate.low < rate.mean && rate.mean < rate.high);
+    assert_eq!(web.picks.len(), 1);
+    let pick = &web.picks[0];
+    assert_eq!((pick.seq, pick.agent.as_str(), pick.time_ms), (5, "r/reviewer-1", 0));
+    assert_eq!(pick.pick, Some(arm(OPUS)));
+    assert_eq!(pick.launched, Some(arm(SOL)));
+}
+
+#[test]
+fn quality_reviewer_lenses_show_each_metrics_own_evidence_weight() {
+    let mut stats = Statistics::default();
+    let sol = arm(SOL);
+    let opus = arm(OPUS);
+    let correct = Estimate { sum: 2.0, weight: 3.0 };
+    let performance = Estimate { sum: 4.0, weight: 5.0 };
+    let global = Estimate { sum: 6.0, weight: 8.0 };
+    stats.outcomes.insert(
+        ("reviewer".into(), Metric::Catch),
+        BTreeMap::from([
+            (sol.clone(), Levels { global, leaves: BTreeMap::from([("correctness".into(), correct)]) }),
+            (opus, Levels { global: performance, leaves: BTreeMap::from([("performance".into(), performance)]) }),
+        ]),
+    );
+    stats.outcomes.insert(
+        ("reviewer".into(), Metric::Precision),
+        BTreeMap::from([(
+            sol.clone(),
+            Levels { global: performance, leaves: BTreeMap::from([("correctness".into(), performance)]) },
+        )]),
+    );
+    let report = super::report::leaderboard(&stats, None);
+    let correct = report.reviewers.iter().find(|slice| slice.lens.as_deref() == Some("correctness")).unwrap();
+    assert_eq!(correct.rows.len(), 1);
+    let row = &correct.rows[0];
+    assert_eq!(row.arm, sol);
+    assert_eq!((row.catch_rate.weight, row.precision.weight), (3.0, 5.0));
+    let pop = Population { stats: &stats, role: "reviewer", mean_index: 55.0 };
+    assert_eq!(row.catch_rate.mean, pop.levels(Metric::Catch, &sol, Some("correctness"))[1].mean);
+    assert_eq!(row.precision.mean, pop.levels(Metric::Precision, &sol, Some("correctness"))[1].mean);
+    assert!(row.precision.low < row.precision.mean && row.precision.mean < row.precision.high);
+}

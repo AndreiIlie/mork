@@ -4,7 +4,7 @@ use mork_core::views::quality::{self, Event, History};
 use mork_types::quality::Quality;
 use rusqlite::{Connection, params};
 
-use super::{Result, Store};
+use super::Result;
 
 // A landed run can start before the window and incur closing costs afterward.
 // Read its history by card: probing the kind index here scans years of unrelated turns on every refresh.
@@ -25,15 +25,10 @@ UNION ALL SELECT seq,time,card,kind,data FROM events WHERE kind='cost' AND time>
  AND card IS NOT NULL AND card NOT IN (SELECT card FROM histories WHERE card IS NOT NULL)
 ORDER BY seq";
 
-impl Store {
-    /// Quality metrics from the journal and only those retained reviews needed to interpret older verdicts.
-    pub fn quality(&self, now: i64) -> Result<Quality> {
-        let since = now.saturating_sub(quality::WINDOW_MS);
-        let tx = self.conn.unchecked_transaction()?;
-        let cards = histories(&tx, since, HISTORY)?;
-        tx.commit()?;
-        Ok(quality::aggregate(since, &cards))
-    }
+pub(super) fn outcomes(conn: &Connection, now: i64) -> Result<Quality> {
+    let since = now.saturating_sub(quality::WINDOW_MS);
+    let cards = histories(conn, since, HISTORY)?;
+    Ok(quality::aggregate(since, &cards))
 }
 
 pub(super) fn histories(conn: &Connection, since: i64, sql: &str) -> Result<BTreeMap<String, History>> {

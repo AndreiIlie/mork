@@ -78,7 +78,10 @@ pub enum Command {
     #[serde(rename = "config.change")]
     ConfigChange { change: crate::config::view::ConfigChange },
     #[serde(rename = "quality")]
-    Quality {},
+    Quality {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
     #[serde(rename = "routing")]
     Routing {},
     #[serde(rename = "claude.account")]

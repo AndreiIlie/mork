@@ -85,6 +85,13 @@ pub struct SuiteCounts {
     pub given_clean: Estimate,
 }
 
+#[derive(Debug)]
+pub struct RecentRoute {
+    pub seq: i64,
+    pub time_ms: i64,
+    pub data: Value,
+}
+
 #[derive(Debug, Default)]
 pub struct Statistics {
     pub fits: BTreeMap<String, Fit>,
@@ -92,7 +99,7 @@ pub struct Statistics {
     pub usual: BTreeMap<String, Estimate>,
     pub rework: BTreeMap<(Cli, String), f64>,
     pub outcomes: BTreeMap<(String, Metric), BTreeMap<Arm, Levels>>,
-    pub recent: Vec<(i64, Value)>,
+    pub recent: Vec<RecentRoute>,
     pub shadow: BTreeMap<String, [usize; 2]>,
 }
 

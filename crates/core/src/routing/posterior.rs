@@ -13,6 +13,10 @@ impl Posterior {
     pub fn variance(self) -> f64 {
         self.mean * (1.0 - self.mean) / (self.weight + 1.0)
     }
+
+    pub fn observed_weight(self) -> f64 {
+        self.weight - PRIOR
+    }
 }
 
 fn shrink(prior: f64, counts: Estimate) -> Posterior {

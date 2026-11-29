@@ -1,7 +1,7 @@
 use super::{Event, Observer, arm, decay, ran, runs::Run};
 use crate::routing::{OVERRIDE, lens, metric};
 use crate::views::burn::role_of;
-use mork_types::routing::{Arm, Metric};
+use mork_types::routing::{Arm, Metric, RecentRoute};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -95,11 +95,11 @@ fn finish_route(obs: &mut Observer, route: &Event, actual: Option<&Arm>) {
         count[1] += 1;
     }
     let recent = &mut obs.stats.recent;
-    let pos = recent.partition_point(|(seq, _)| *seq > route.seq);
+    let pos = recent.partition_point(|row| row.seq > route.seq);
     if pos < 20 {
         let mut row = route.data.clone();
         row["launched"] = launched;
-        recent.insert(pos, (route.seq, row));
+        recent.insert(pos, RecentRoute { seq: route.seq, time_ms: route.time, data: row });
         recent.truncate(20);
     }
 }
