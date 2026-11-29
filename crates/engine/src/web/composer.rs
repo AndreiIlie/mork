@@ -58,7 +58,9 @@ fn help() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
+    use mork_types::catalog::{CommandSpec, Field, FieldType};
+    use serde_json::{Map, Value};
+    use std::collections::BTreeSet;
 
     fn frame(text: &str, now: bool, images: &[&str]) -> Destination {
         route(
@@ -78,6 +80,84 @@ mod tests {
         let answer: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(answer["id"], 7);
         answer
+    }
+
+    fn field_value(field: &Field) -> Value {
+        match field.name {
+            "agent" => json!("ex-1/foreman"),
+            "card" | "place" => json!("ex-1"),
+            "role" => json!("researcher"),
+            "mode" => json!("full"),
+            "fault" => json!("builder"),
+            "section" => json!("notes"),
+            "kind" => json!("smell"),
+            "delivery" => json!("queued"),
+            "change" => json!({"section":"mork","project":null,"fields":{}}),
+            _ => match field.ty {
+                FieldType::Str | FieldType::StrOrList => json!(format!("sample {}", field.name)),
+                FieldType::U64 | FieldType::Pick => json!(3),
+                FieldType::Bool => json!(true),
+                FieldType::StrList => json!(["ex-2", "ex-3"]),
+                FieldType::Object => json!({}),
+            },
+        }
+    }
+
+    fn sample(spec: &CommandSpec, with_optional: bool) -> (Vec<String>, Value) {
+        let mut fields = Map::new();
+        let mut args = Vec::new();
+        for field in spec.fields.iter().filter(|f| with_optional || !f.optional) {
+            let value = if (spec.name, field.name) == ("say", "kind") { json!("request") } else { field_value(field) };
+            args.push(format!("--{}", field.name));
+            if field.ty != FieldType::Bool {
+                args.push(value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+            }
+            assert!(fields.insert(field.name.to_owned(), value).is_none(), "{} has a duplicate field", spec.name);
+        }
+        (args, json!({spec.name: fields}))
+    }
+
+    fn console_matches(spec: &CommandSpec, args: &[String], expected: &Value) {
+        let words = args.iter().map(|arg| format!("'{arg}'")).collect::<Vec<_>>().join(" ");
+        let text = format!("/{} {words}", spec.name);
+        let destination = route(
+            json!({"id":7,"composer":{"text":text,"now":false,"images":[],
+                "context":{"place":"main","card":null,"to":""}}})
+            .to_string(),
+        );
+        let (socket, line) = match destination {
+            Destination::Socket(line) => (true, line),
+            Destination::Browser(line) => (false, line),
+        };
+        let frame: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(frame["id"], 7, "{text}");
+        match (spec.name, socket) {
+            ("usage", false) => assert_eq!(frame["ok"]["composer"], json!({"action":"usage"})),
+            ("watch", false) => assert_eq!(frame["err"]["code"], "refused"),
+            (_, false) if spec.faults_only => assert_eq!(frame["err"]["code"], "invalid"),
+            (_, true) if !spec.faults_only && !matches!(spec.name, "watch" | "usage") => {
+                assert_eq!(&frame["cmd"], expected, "{text}");
+                assert!(Command::parse(&frame["cmd"], false).is_ok(), "{text}: {frame}");
+            }
+            _ => panic!("unexpected Console result for {text}: {frame}"),
+        }
+    }
+
+    #[test]
+    fn catalog_commands_match_flags_serde_and_console() {
+        let mut names = BTreeSet::new();
+        for spec in CATALOG {
+            assert!(names.insert(spec.name), "duplicate command {}", spec.name);
+            for with_optional in [false, true] {
+                let (args, expected) = sample(spec, with_optional);
+                let cli = mork_types::words::command(spec, &args).unwrap_or_else(|e| panic!("{}: {e}", spec.name));
+                assert_eq!(cli, expected, "CLI for {}", spec.name);
+                let cmd = Command::parse(&cli, true).unwrap_or_else(|e| panic!("{}: {e:?}", spec.name));
+                assert_eq!(cmd.name(), spec.name);
+                assert_eq!(serde_json::to_value(cmd).unwrap(), expected, "Serde for {}", spec.name);
+                console_matches(spec, &args, &expected);
+            }
+        }
     }
 
     #[test]
@@ -102,6 +182,10 @@ mod tests {
         );
         assert_eq!(sent("/say hello", false, &[])["cmd"]["say"], json!({"place":"ex-1/spec","text":"hello"}));
         assert_eq!(sent("/approve ex-2", false, &[])["cmd"]["approve"], json!({"card":"ex-2"}));
+        assert_eq!(
+            sent("/stance codex save --until-reset", false, &[])["cmd"]["stance"],
+            json!({"pool":"codex","stance":"save","until-reset":true})
+        );
     }
 
     #[test]

@@ -58,7 +58,7 @@ fn late_head(card: &Card) -> bool {
 
 // A dirty tree gets a request to commit, which costs no round; the head past its gates stays where it
 // is (fac-97).
-fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, tip: Option<Sha>, ctx: Ctx<'_>) {
+fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, ctx: Ctx<'_>) {
     card.gates.built_pending = false;
     crate::reviews::triage::withdraw(p, &mut card);
     let id = card.id.clone();
@@ -68,7 +68,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, tip: Option<Sha>, ctx:
         ask_agent(p, &id, Role::Foreman, "Commit your changes", text);
         return;
     }
-    if card.head.is_none() || (tip.is_none() && !late_head(&card)) {
+    if card.head.is_none() || (take.is_none() && !late_head(&card)) {
         p.put_card(card);
         ask_agent(
             p,
@@ -82,14 +82,17 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, tip: Option<Sha>, ctx:
     if !moved && late_head(&card) {
         return late(p, card);
     }
+    if let Some(hit) = take.and_then(|t| t.internals.as_deref()) {
+        return refused_internals(p, card, hit);
+    }
     if card.mode == Mode::Full
-        && let Some(tip) = tip
-        && card.fork.as_ref() != Some(&tip)
+        && let Some(tip) = take.map(|t| &t.base_tip)
+        && card.fork.as_ref() != Some(tip)
     {
         card.gates.checking = None;
         card.gates.slot_wait = None;
         let why = crate::queue::joins::BEFORE_CHECKS;
-        return crate::queue::joins::through_foreman(p, card, why, tip, ctx);
+        return crate::queue::joins::through_foreman(p, card, why, tip.clone(), ctx);
     }
     card.gates.builder = card.head.clone().zip(card.gates.submitting_model.take());
     p.journal("build.submitted", Some(id.as_str()), serde_json::json!({"head": card.head}));
@@ -222,10 +225,23 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     super::overlaps::compare(p, &id, ctx);
     let card = p.card(&id).unwrap_or(card);
     if card.gates.built_pending {
-        built(p, card, moved, Some(t.base_tip), ctx);
+        built(p, card, moved, Some(&t), ctx);
     } else if moved && matches!(card.stage, Stage::Checks | Stage::Ready) {
-        start_checks(p, card, ctx);
+        match t.internals.as_deref() {
+            Some(hit) => refused_internals(p, card, hit),
+            None => start_checks(p, card, ctx),
+        }
     }
+}
+
+fn refused_internals(p: &mut Poster<'_>, mut card: Card, hit: &str) {
+    card.gates.checking = None;
+    card.gates.slot_wait = None;
+    card.gates.submitting_model = None;
+    let words = format!(
+        "Build submission refused {hit} in a commit message. Remove the wording from the commit messages, then answer `built`."
+    );
+    super::fixes::send_back(p, card, &words);
 }
 
 /// The checks passed on the card's head, with their folder at the commit it is now (4.7.7, R13);

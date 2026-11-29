@@ -26,6 +26,8 @@ Unset also switches off Mork project as a destination: closing turns ask `feedba
 In `mork.toml`, `[internals] hide` (default `false`) enables the outward provenance wording check across commit messages, branch names, pull request titles and descriptions, review comments and thread replies.
 When `hide` is `true`, the engine refuses the configured `[internals] words` (with their defaults), generation markers (`Co-Authored-By:`, `Generated with`, the robot emoji), the whole word `mork` in any letter case and seat-name patterns.
 When `hide` is `false`, none of those refuse anything; secret scanning and refusal of paths inside Mork's home stay on always.
+A build submission checks the commit messages it adds against the same wording rule as a push.
+A refusal goes to the foreman before checks or verification.
 
 ### Project maintenance passes
 
@@ -1375,7 +1377,9 @@ A review card's findings, named by the review card or by the card it reviews: ev
 Each has its number `n`, as `resolve` takes it, its `round`, who raised it (`by`), its `file`, `line`, `summary` and `proof`, and its `state`: `dropped`, `declined`, `resolved` or `open`, the first that holds in that order.
 Answers `{"findings": {"card", "of", "findings": [{"n", "round", "by", "file", "line", "summary", "proof", "state"}]}}`, `card` the review card and `of` the card it reviews, `null` for a PR's or a branch's own.
 Anyone who may read `card.show` may read it.
-Refused for an unknown card or one no review card reviews.
+For a known card without a review, answers with the requested card id, `of: null` and an empty findings list.
+The CLI exits 0.
+Refused for an unknown card.
 A read.
 
 Example: `mork ctl findings ex-550`, or `mork ctl findings pr-web-42`

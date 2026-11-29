@@ -269,6 +269,11 @@ fn take(c: &Call, card: &CardId, head: &Sha, job: &str) -> Result<Value, ActionF
     let fork = mirror::merge_base(&c.home, &m, &got, &tip).map_err(failed)?;
     let (changed, lines) = mirror::changed(&c.home, &m, &fork, &got).map_err(failed)?;
     let contents = mirror::contents(&c.home, &m, &fork, &got).map_err(failed)?;
+    let internals = if k.mode == Mode::Full && k.stage.is_live() && !rewrites {
+        commit_internals(c, k, &m, &tip, &got)?
+    } else {
+        None
+    };
     let t = Taken {
         head: Sha::new(got),
         fork: Sha::new(fork),
@@ -276,7 +281,21 @@ fn take(c: &Call, card: &CardId, head: &Sha, job: &str) -> Result<Value, ActionF
         lines,
         rewrites_pushed: rewrites,
         base_tip: Sha::new(tip),
+        internals,
         contents,
     };
     serde_json::to_value(t).map_err(|e| failed(e.to_string()))
+}
+
+fn commit_internals(
+    c: &Call,
+    card: &Card,
+    mirror: &Path,
+    base: &str,
+    head: &str,
+) -> Result<Option<String>, ActionFailure> {
+    let from = card.pushed.as_ref().map_or(base, Sha::as_str);
+    let messages = mirror::messages(&c.home, mirror, from, head, base).map_err(failed)?;
+    let home = c.home.root().display().to_string();
+    Ok(crate::secrets::internals(&c.config.internals, &home, &messages))
 }

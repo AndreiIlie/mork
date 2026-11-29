@@ -1,5 +1,5 @@
 //! The reply schemas (3.5) follow Codex's stricter rule: every property is required, except
-//! Claude's message `images` (fac-451); `additionalProperties: false` holds at every level (1.4.8).
+//! Claude's hand and message `images`; `additionalProperties: false` holds at every level (1.4.8).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -320,12 +320,15 @@ pub fn schema_offering(role: Role, child: bool, cli: Cli, outcomes: &[Outcome]) 
     if !child {
         hand["withdraw_ask"] = json!({"type": "boolean"});
     }
-    let hand = object(hand);
+    let mut hand = object(hand);
     let kinds: Vec<&str> = Intent::ALL.iter().map(|k| k.as_str()).collect();
     let mut message = object(json!({
         "to": string(), "kind": {"type": "string", "enum": kinds}, "text": string(), "images": array_of(string()),
     }));
     if cli == Cli::Claude {
+        if let Some(required) = hand["required"].as_array_mut() {
+            required.retain(|name| name != "images");
+        }
         message["required"] = json!(["kind", "text", "to"]);
     }
     let finding = object(json!({
@@ -381,5 +384,23 @@ pub fn closing_schema(with_mork: bool) -> Value {
         object(json!({FEEDBACK_ANSWER: string(), MORK_FEEDBACK_ANSWER: string()}))
     } else {
         object(json!({FEEDBACK_ANSWER: string()}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_can_omit_hand_images() {
+        for cli in [Cli::Claude, Cli::Codex, Cli::Agy] {
+            let schema = schema_for(Role::Foreman, false, cli);
+            let hand = &schema["properties"]["hand"];
+            assert_eq!(hand["properties"]["images"], array_of(string()));
+            assert_eq!(hand["required"].as_array().unwrap().contains(&json!("images")), cli != Cli::Claude);
+        }
+        let hand: Hand =
+            serde_json::from_value(json!({"color":"grey","headline":"","message":"","ask":false})).unwrap();
+        assert!(hand.images.is_empty());
     }
 }

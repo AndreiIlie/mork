@@ -151,7 +151,7 @@ pub(super) fn findings(state: &State, card: &str) -> Decision {
         return Decision::refused(format!("no card `{card}` in the state"));
     };
     let Some((rc, review)) = review_card(state, asked) else {
-        return Decision::refused(format!("{id} has no review card"));
+        return Decision::ok(json!({"findings": {"card": id, "of": null, "findings": []}}));
     };
     let list: Vec<Value> = review
         .raised
@@ -295,9 +295,13 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_card_or_one_with_no_review_is_refused() {
+    fn a_known_card_with_no_review_answers_an_empty_list() {
+        assert_eq!(answer("FAC-2"), Ok(json!({"findings": {"card": "fac-2", "of": null, "findings": []}})));
+    }
+
+    #[test]
+    fn an_unknown_card_is_refused() {
         assert_eq!(answer("fac-9"), Err("no card `fac-9` in the state".into()));
-        assert_eq!(answer("fac-2"), Err("fac-2 has no review card".into()));
     }
 
     fn round_stages(
