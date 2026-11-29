@@ -25,22 +25,6 @@ pub struct Picks {
 }
 
 impl Picks {
-    /// Every model any role may be given.
-    pub fn models(&self) -> impl Iterator<Item = &PickModel> {
-        let lists = [
-            &self.planner,
-            &self.foreman.work,
-            &self.foreman.report,
-            &self.review_foreman,
-            &self.baseline,
-            &self.pass,
-            &self.researcher,
-            &self.reviewer.inside,
-            &self.reviewer.outside,
-        ];
-        lists.into_iter().flatten()
-    }
-
     /// The role's explicit permissions for its review kind, independent of its defaults.
     pub fn for_role(&self, role: &str, review: Option<ReviewKind>) -> &[PickModel] {
         match (role, review) {

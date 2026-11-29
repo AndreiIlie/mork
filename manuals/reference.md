@@ -521,10 +521,11 @@ Missing measurements are excluded.
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"name", "stance", "until_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"name", "stance", "until_ms", "reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool", "cards"}}}}`.
 `unknown` says why a window has no share.
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each pool the configured picks name that gave no reading, flagged `unread`.
-`stance` and `until_ms` are present while a stance is in force on the pool.
+`stance` is present while a stance is in force on the pool, and `until_ms` when it ends at the weekly reset.
+`reset_ms` is the pool's weekly reset ahead, where `--until-reset` would end a stance, when it has one.
 A Claude `account` holds its `id` and plan (`team` or `max`).
 It is null for Codex and agy.
 `contexts` lists every Claude and agy seat in the state that has a reported context size, taking its live stream context first and falling back to its stored context and effective `context_cap` window after a reload.
@@ -593,11 +594,11 @@ It also stands in for a weekly reading that is missing, so a pool with no usable
 Save counts the spare as none: no auto pass starts on the pool, though routing may still use it.
 Skip closes the pool to routing and auto passes.
 No stance lifts a reached window, a five-hour share above 88%, an ahead-of-pace weekly price or a Claude pool with no signed-in account.
-It applies from the next routing choice or auto pass: turns already running, seats on a fixed model, and scheduled or manual passes keep their pair.
+It applies from the next routing choice or auto pass: turns already running and seats on a fixed model keep their pair, and a scheduled or manual pass launches on its report configuration, which reads a stance only when that routes auto.
 
 `--until-reset` ends the stance at the pool's weekly reset, stored when the stance is set: afterward the pool counts as normal again.
 Without it the stance holds until changed.
-Refused when the pool has no weekly reset ahead.
+Refused when the pool has no weekly reset ahead; `normal` ignores it, as it clears the stance and has no end to set.
 Stances are kept across restarts, one per pool.
 
 Answers `{"stance": {"pool", "stance", "until_ms"}}`, `stance` being `null` once cleared and `until_ms` the end time when one was set.

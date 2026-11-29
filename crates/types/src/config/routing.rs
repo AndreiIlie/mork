@@ -23,6 +23,12 @@ impl Config {
         (name, list.map(Vec::as_slice).unwrap_or_default())
     }
 
+    /// Every model a routing table or `picks.pass` offers an effort of: the pools a seat can be routed to.
+    pub fn routed_models(&self) -> impl Iterator<Item = &PickModel> {
+        let tables = SEAT_ROWS.iter().flat_map(|&(name, at)| self.router_list(name, at).1);
+        tables.chain(self.picks.iter().flat_map(|p| &p.pass)).filter(|m| !m.efforts.is_empty())
+    }
+
     pub fn routing_enabled(&self) -> bool {
         SEAT_ROWS.iter().any(|&(name, at)| self.routing_mode(name, at) != RoutingMode::Fixed)
             || self.projects.values().flat_map(|p| p.passes.values()).any(|p| p.mode == crate::lookback::Trigger::Auto)

@@ -145,6 +145,9 @@ pub struct PoolView {
     /// When the stance ends, in epoch ms, when it was set until the weekly reset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until_ms: Option<i64>,
+    /// The weekly reset ahead, in epoch ms, where a stance set until reset would end; none when the pool has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_ms: Option<i64>,
     /// No window of the pool has a reading.
     #[serde(default)]
     pub unread: bool,

@@ -218,8 +218,7 @@ impl Engine {
         job: Option<&JobId>,
     ) -> Result<Value, ErrorBody> {
         let accounts = &self.views_cache.claude_accounts;
-        let picks = self.ctx.config.picks.as_ref();
-        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, picks, &name)
+        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, &self.ctx.config, &name)
             .map_err(|why| ErrorBody::new(ErrorCode::Refused, why))?;
         let mut answer = self.decided(Command::Stance { pool: key, stance, until_reset }, from, job)?;
         answer["stance"]["pool"] = json!(name);

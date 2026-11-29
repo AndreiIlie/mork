@@ -8,14 +8,12 @@ use serde_json::json;
 use crate::decide::{Ctx, Decision};
 use crate::state::{Change, State};
 
-/// `stance` past the buzz: the operator's or an orchestrator's alone, with `pool` already the engine's key for it.
+/// `stance` past the buzz, which keeps it to the operator and the orchestrators, with `pool` already the engine's
+/// key for it.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     let Command::Stance { pool, stance, until_reset } = cmd else {
         return Decision::refused(format!("`{}` isn't a stance command", cmd.name()));
     };
-    if !matches!(from, Sender::Operator | Sender::Orchestrator(_)) {
-        return Decision::refused("`stance` is the operator's or an orchestrator's, never a seat's");
-    }
     let stance = match stance.trim() {
         "normal" => None,
         "burn" => Some(Stance::Burn),
@@ -23,15 +21,12 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         "skip" => Some(Stance::Skip),
         other => return Decision::invalid(format!("`{other}` is no stance: burn, normal, save or skip")),
     };
-    let until_ms = if until_reset.unwrap_or(false) {
-        match weekly_reset(state, pool, ctx.now) {
-            Some(reset) => Some(reset),
-            None => {
-                return Decision::refused(format!(
-                    "no weekly reset is known for `{pool}`, so a stance can't end there"
-                ));
-            }
-        }
+    // Normal clears the stance, so there is no end to set and no reset it needs.
+    let until_ms = if stance.is_some() && until_reset.unwrap_or(false) {
+        let Some(reset) = weekly_reset(state, pool, ctx.now) else {
+            return Decision::refused(format!("no weekly reset is known for `{pool}`, so a stance can't end there"));
+        };
+        Some(reset)
     } else {
         None
     };
@@ -44,8 +39,9 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     d
 }
 
-// The pool's own weekly window, the one Usage shows: a reset already past would end the stance as it is set.
-fn weekly_reset(state: &State, pool: &str, now: i64) -> Option<i64> {
+/// The weekly reset ahead of `now` on the pool under key `pool`, where `--until-reset` ends a stance. A window counts
+/// with or without a usage reading, and Usage offers the flag from this same answer.
+pub fn weekly_reset(state: &State, pool: &str, now: i64) -> Option<i64> {
     let own = |bucket: &str| bucket == "account" || bucket == mork_types::config::AGY_3P_BUCKET;
     state
         .limits

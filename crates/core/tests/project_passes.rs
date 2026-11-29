@@ -11,6 +11,7 @@ use mork_core::lifecycle::lookback::live;
 use mork_types::card::Stage;
 use mork_types::config::{Cli, Effort, OPUS, SOL};
 use mork_types::lookback::{Cursor, PassConfig, Read, Trigger};
+use mork_types::protocol::ErrorCode;
 use mork_types::state::{Owed, Retiring, Sender};
 use mork_types::usage::{Account, Held, Limit, Stance};
 use mork_types::work::Purpose;
@@ -558,6 +559,38 @@ fn a_stance_reshapes_its_pools_quote_and_leaves_an_ahead_of_pace_price() {
 }
 
 #[test]
+fn ordinary_routing_reads_a_stance_as_a_pass_does() {
+    use mork_core::routing::choose::{Inputs, Request};
+    use mork_types::config::{RoutingMode, SeatPhase};
+
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    let req = Request {
+        agent: "web-1/researcher-1",
+        run: 1,
+        phase: SeatPhase::Work,
+        mode: RoutingMode::Auto,
+        role: "researcher",
+        leaf: None,
+        partner: None,
+        hardness: 0.5,
+        size: None,
+    };
+    let seat = s.config.seat("researcher").unwrap();
+    let list = s.config.picks.as_ref().unwrap().pass.clone();
+    let routed = |s: &Sim| {
+        let rec = Inputs::new(&s.state, s.ctx()).choose(&req, &seat, &list, false);
+        (rec.candidates[0].offer.quote.spare, rec.best().is_some())
+    };
+    assert_eq!(routed(&s), (30, true));
+    for (word, spare, wins) in [("save", 0, true), ("burn", 100, true), ("skip", 30, false)] {
+        stance(&mut s, "codex", word);
+        assert_eq!(routed(&s), (spare, wins), "{word}");
+    }
+}
+
+#[test]
 fn burn_opens_a_pool_with_no_reading_and_save_does_not() {
     let mut s = Sim::new();
     auto(&mut s, Cli::Agy, OPUS);
@@ -644,21 +677,27 @@ fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
 }
 
 #[test]
+fn a_seat_is_buzzed_off_the_stance_command_and_the_buzz_is_journaled() {
+    let mut s = Sim::new();
+    let set = json!({"stance":{"pool":"codex","stance":"burn"}});
+    let refused = s.cmd(Sender::Agent(FOREMAN.into()), set).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Buzz);
+    assert!(s.state.stances.is_empty());
+    let buzz = s.journal.iter().find(|(_, kind, _, _)| kind == "buzz").unwrap();
+    assert_eq!(buzz.3["command"], "stance");
+}
+
+#[test]
 fn the_stance_command_is_the_operators_or_an_orchestrators_and_ends_at_the_weekly_reset() {
     let mut s = Sim::new();
     auto(&mut s, Cli::Codex, SOL);
-    land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
-    tick(&mut s);
-    cloned(&mut s, CARD);
-    let set = json!({"stance":{"pool":"codex","stance":"burn"}});
-    let refused = s.cmd(Sender::Agent(FOREMAN.into()), set.clone()).unwrap_err();
-    assert!(refused.message.contains("never a seat's"), "{}", refused.message);
-    assert!(s.state.stances.is_empty());
+    // The five-hour window resets sooner, so ending at it instead of the week shows.
+    limit(&mut s, Cli::Codex, "account", "5h", Some(10), false, None);
     assert!(s.operator(json!({"stance":{"pool":"codex","stance":"faster"}})).is_err());
 
-    let reset = s.state.limits.values().find_map(Limit::reset_ms).unwrap();
-    let until = json!({"stance":{"pool":"codex","stance":"save","until_reset":true}});
+    let reset = s.state.limits.values().find(|l| l.window == "week").and_then(Limit::reset_ms).unwrap();
+    let until = json!({"stance":{"pool":"codex","stance":"save","until-reset":true}});
     let answer = s.cmd(Sender::Orchestrator(PROJECT.into()), until).unwrap();
     assert_eq!(answer["stance"]["until_ms"], reset);
     assert_eq!(s.state.stances["codex"], Held { pool: "codex".into(), stance: Stance::Save, until_ms: Some(reset) });
@@ -666,11 +705,26 @@ fn the_stance_command_is_the_operators_or_an_orchestrators_and_ends_at_the_weekl
     assert_eq!((row.3["pool"].as_str(), row.3["stance"].as_str()), (Some("codex"), Some("save")));
     assert_eq!(row.3["from"], json!({"orchestrator": PROJECT}));
 
-    let none = s.operator(json!({"stance":{"pool":"agy 3p","stance":"burn","until_reset":true}}));
+    let none = s.operator(json!({"stance":{"pool":"agy 3p","stance":"burn","until-reset":true}}));
     assert!(none.unwrap_err().message.contains("no weekly reset"));
     assert!(!s.state.stances.contains_key("agy 3p"));
     stance(&mut s, "codex", "burn");
     assert_eq!(s.state.stances["codex"].until_ms, None, "without the flag a stance holds until changed");
     stance(&mut s, "codex", "normal");
     assert!(s.state.stances.is_empty(), "normal clears the held stance");
+}
+
+#[test]
+fn normal_clears_a_stance_with_or_without_a_weekly_reset_to_end_at() {
+    let mut s = Sim::new();
+    auto(&mut s, Cli::Codex, SOL);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    stance(&mut s, "codex", "burn");
+    for pool in ["codex", "agy 3p"] {
+        let clear = json!({"stance":{"pool":pool,"stance":"normal","until-reset":true}});
+        assert_eq!(s.operator(clear).unwrap()["stance"]["until_ms"], Value::Null, "{pool}");
+    }
+    assert!(s.state.stances.is_empty());
+    let row = s.journal.iter().rev().find(|(_, kind, _, _)| kind == "stance").unwrap();
+    assert_eq!(row.3["until_ms"], Value::Null);
 }

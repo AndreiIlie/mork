@@ -233,7 +233,7 @@ export type Command =
   | { stance: {
       pool: string;
       stance: string;
-      until_reset: boolean | null;
+      "until-reset"?: boolean;
     } }
   | { projects: Record<string, never> }
   | { lookback: {
@@ -1111,6 +1111,7 @@ export type PoolView = {
   name: string;
   stance?: Stance;
   until_ms?: number;
+  reset_ms?: number;
   unread: boolean;
 };
 

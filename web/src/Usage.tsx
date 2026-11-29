@@ -165,15 +165,10 @@ function wordOf(stance: Stance | null): StanceWord {
 }
 
 // A stance past its expiry is normal again, though the screen that carried it may be older than the clock.
-function heldOn(pools: PoolView[], name: string, nowMs: number): Held | null {
-  const pool = pools.find((p) => p.name === name);
+function heldOn(pool: PoolView | undefined, nowMs: number): Held | null {
   if (pool?.stance === undefined) return null;
   const untilMs = pool.until_ms ?? null;
   return untilMs !== null && untilMs <= nowMs ? null : { stance: pool.stance, untilMs };
-}
-
-function weeklyReset(g: PoolGroup, nowMs: number): number | null {
-  return g.windows.find((w) => w.window === "week" && w.reset_ms != null && w.reset_ms > nowMs)?.reset_ms ?? null;
 }
 
 function WindowRow({ w, signedOut, nowMs }: { w: Share; signedOut: boolean; nowMs: number }) {
@@ -244,7 +239,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
   // Until reset is a choice made before a stance is held: it rides on the next pick, and is the held stance's own once set.
   const send = (g: PoolGroup, word: StanceWord, until: boolean) => {
     const stance = word.toLowerCase();
-    const command = { stance: { pool: g.name, stance, until_reset: until && stance !== "normal" } };
+    const command = { stance: { pool: g.name, stance, "until-reset": until && stance !== "normal" } };
     press(`${g.key}\0stance`, { label: word, command });
   };
 
@@ -257,8 +252,12 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
         <List>
           {pools.map((p) => {
             const account = p.switchAccount;
-            const stance = heldOn(held, p.name, nowMs);
-            const untilOn = stance !== null ? stance.untilMs !== null : untilPref[p.name] === true;
+            const view = held.find((v) => v.name === p.name);
+            const stance = heldOn(view, nowMs);
+            // The engine's own weekly reset, so the button is offered for the pools the command accepts it for.
+            const resetKnown = view?.reset_ms != null && view.reset_ms > nowMs;
+            // A pending Until reset lapses while no reset is ahead, so a pick never sends one the engine refuses.
+            const untilOn = stance !== null ? stance.untilMs !== null : resetKnown && untilPref[p.name] === true;
             return (
               <div key={p.key} className="divide-y divide-gray-400">
                 <Row
@@ -295,7 +294,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                 )}
                 <StanceRow
                   held={stance}
-                  resetKnown={weeklyReset(p, nowMs) !== null}
+                  resetKnown={resetKnown}
                   untilOn={untilOn}
                   off={!live || busy}
                   onPick={(word) => send(p, word, untilOn)}
