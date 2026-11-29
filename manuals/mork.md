@@ -350,8 +350,8 @@ A child seat has a job of its own and can keep working after your reply.
 Its report reaches your running turn or wakes you for a new one.
 Between a foreman's or planner's turns, a plain completion waits while another numbered child is at work.
 A reviewer's verdict with `ask` false counts as a completion even with a red hand.
-A question, `blocked`, or any other red hand wakes the foreman at once.
-Held reports wake it once when the last child at work stops, and an earlier turn launched with news reads them.
+A question, `blocked`, or any other red hand wakes the parent at once.
+Held reports wake the parent once when the last active numbered child stops, unless an earlier turn reads them in its news.
 
 Your session keeps its context from turn to turn until it ends; a restart or a reload of Mork doesn't end it, `fresh` does.
 A session's start gives you this manual, your role's, who you are, the reply contract, your card and your context; each later turn gives where the card stands, what is live, the news since your last turn and a reminder of the reply.
