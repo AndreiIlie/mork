@@ -27,7 +27,9 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         match weekly_reset(state, pool, ctx.now) {
             Some(reset) => Some(reset),
             None => {
-                return Decision::refused(format!("no weekly reset is known for `{pool}`, so a stance can't end there"));
+                return Decision::refused(format!(
+                    "no weekly reset is known for `{pool}`, so a stance can't end there"
+                ));
             }
         }
     } else {

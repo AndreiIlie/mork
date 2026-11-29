@@ -194,12 +194,8 @@ impl State {
             Change::PutLimit(l) => {
                 self.limits.insert(l.key(), l.clone());
             }
-            Change::PutStance(h) => {
-                self.stances.insert(h.pool.clone(), h.clone());
-            }
-            Change::RemoveStance { pool } => {
-                self.stances.remove(pool);
-            }
+            Change::PutStance(h) => self.stances.extend([(h.pool.clone(), h.clone())]),
+            Change::RemoveStance { pool } => self.stances.retain(|key, _| key != pool),
             Change::PutAction(a) => {
                 self.actions.insert(a.id.clone(), (**a).clone());
             }

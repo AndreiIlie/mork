@@ -119,7 +119,6 @@ pub enum Command {
     Routing {},
     #[serde(rename = "claude.account")]
     ClaudeAccount { name: String },
-    /// Sets or clears a pool's stance: a pool's name as Usage shows it, then the engine's key (fac-794).
     #[serde(rename = "stance")]
     Stance {
         pool: String,
