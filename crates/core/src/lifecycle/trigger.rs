@@ -26,7 +26,7 @@ pub(crate) struct Offer {
     pub row: serde_json::Value,
 }
 
-pub(crate) enum OfferCheck {
+enum OfferCheck {
     Ready(Box<Offer>),
     NoSpareQuota,
     NoEligibleModel,
@@ -81,12 +81,12 @@ pub(crate) fn offer(
     }
 }
 
-pub(crate) fn starting_check(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> OfferCheck {
+fn starting_check(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> OfferCheck {
     let key = format!("{}/foreman", lookback::next_id(state, project.as_str()));
     evaluate_offer(state, (project, read), &key, Role::Foreman, Standing::REPORT, None, ctx)
 }
 
-fn starting_offer(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> Option<Offer> {
+pub(crate) fn starting_offer(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> Option<Offer> {
     match starting_check(state, project, read, ctx) {
         OfferCheck::Ready(offer) => Some(*offer),
         OfferCheck::NoSpareQuota | OfferCheck::NoEligibleModel => None,
