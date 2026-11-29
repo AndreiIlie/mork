@@ -683,7 +683,7 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
     assert_eq!(rev.open_findings().count(), 0);
     assert!(rev.raised[0].resolved && rev.raised[0].withdrawn);
     assert!(s.journal.iter().any(|(_, k, _, d)| k == "review.findings.withdrawn" && d["findings"] == json!([1])));
-    assert!(!s.state.agents.contains_key(&AgentKey::new(format!("{rc}/reviewer-1"))));
+    assert!(s.state.agents[&AgentKey::new(format!("{rc}/reviewer-1"))].retiring.is_none());
 
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
@@ -799,7 +799,7 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     assert!(vrev.raised[1].resolved && vrev.raised[1].withdrawn, "unsent triage finding #2 is withdrawn");
     assert!(sv.journal.iter().any(|(_, k, _, d)| k == "review.findings.withdrawn" && d["findings"] == json!([2])));
     assert!(sv.state.agents.contains_key(&AgentKey::new(format!("{vrc}/reviewer-1"))));
-    assert!(!sv.state.agents.contains_key(&AgentKey::new(format!("{vrc}/reviewer-2"))));
+    assert!(sv.state.agents[&AgentKey::new(format!("{vrc}/reviewer-2"))].retiring.is_none());
 
     verify_reopened_mock_next_round(&mut sv, &vrc);
 }
