@@ -256,8 +256,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
             const stance = heldOn(view, nowMs);
             // The engine's own weekly reset, so the button is offered for the pools the command accepts it for.
             const resetKnown = view?.reset_ms != null && view.reset_ms > nowMs;
-            // A pending Until reset lapses while no reset is ahead, so a pick never sends one the engine refuses.
-            const untilOn = stance !== null ? stance.untilMs !== null : resetKnown && untilPref[p.name] === true;
+            // Until reset counts only while a reset is ahead, so no pick sends one the engine would refuse.
+            const untilOn = resetKnown && (stance !== null ? stance.untilMs !== null : untilPref[p.name] === true);
             return (
               <div key={p.key} className="divide-y divide-gray-400">
                 <Row
