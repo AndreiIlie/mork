@@ -210,7 +210,7 @@ pub fn past(home: &Home, mirror: &Path, head: &str, not: &[String]) -> Result<Ve
     Ok(git(home, mirror, &args, FETCH)?.lines().map(str::to_owned).collect())
 }
 
-/// The messages of the commits a push adds, for the leak and internals checks (3.8, 3.10.6): `to`'s
+/// Commit messages for the submission and push checks (3.8, 3.10.6): `to`'s
 /// commits reachable from neither `from` nor `base`, so the base's merged-in history isn't checked.
 pub fn messages(home: &Home, mirror: &Path, from: &str, to: &str, base: &str) -> Result<String, GitError> {
     git(home, mirror, &["log", "--format=%B", to, "--not", from, base], FETCH)

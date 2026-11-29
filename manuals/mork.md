@@ -222,7 +222,7 @@ What is not on the card or in the clone is lost with a session.
 The card stays the memory of its decisions; the shared memory holds lessons across cards, never a card's.
 
 The work is cut on the card too, never numbered: the foreman's named deliverables (`deliverables`), each with its tasks (`plan`, `plan.task`), with no approval; `card.show` returns them.
-Commit messages carry no path inside Mork's home; when `[internals] hide` is on in `mork.toml`, the push also refuses the configured word list, generation markers, the whole word `mork` in any letter case and seat-name patterns.
+Commit messages carry no path inside Mork's home. When `[internals] hide` is on in `mork.toml`, build submission and push also refuse the configured word list, generation markers, the whole word `mork` in any letter case and seat-name patterns.
 
 ## Notes
 

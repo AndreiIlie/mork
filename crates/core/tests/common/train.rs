@@ -15,6 +15,17 @@ impl Sim {
     /// The card's bundle jobs answered with its clean clone at `head`, then the head, forked from `fork`, taken with
     /// `changed` files while the mirror holds the base's tip.
     pub fn take(&mut self, card: &str, head: &str, fork: &str, changed: &[&str]) {
+        self.take_with_internals(card, head, fork, changed, None);
+    }
+
+    pub fn take_with_internals(
+        &mut self,
+        card: &str,
+        head: &str,
+        fork: &str,
+        changed: &[&str],
+        internals: Option<&str>,
+    ) {
         let status =
             CloneStatus { branch: card.into(), head: Some(sha(head)), clean: true, dirty: Vec::new(), bundle: true };
         let ids = self.open_jobs(|p| of(p, card) && matches!(p, Purpose::Bundle { .. }));
@@ -30,6 +41,7 @@ impl Sim {
             lines: 10,
             rewrites_pushed: false,
             base_tip: sha(self.tip),
+            internals: internals.map(str::to_owned),
             contents: contents(head, changed),
         };
         self.returned(&a.id, Ok(serde_json::to_value(taken).unwrap()));
