@@ -200,8 +200,8 @@ export type Command =
   | { wakes: Record<string, never> }
   | { history: {
       place: PlaceId;
-      before: number;
-      count: number;
+      before?: number;
+      count?: number;
       turns?: boolean;
     } }
   | { "history.search": {

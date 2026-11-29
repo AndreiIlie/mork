@@ -49,12 +49,17 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     }
 }
 
-// The planner is the foreman's child in name only: its model is the router's or the operator's choice (fac-633).
+// A planner's model is the router's, the operator's or an orchestrator's choice: every seat is refused (fac-633).
 fn planner_of(state: &State, from: &Sender, agent: &str) -> Option<String> {
-    let Sender::Agent(key) = from else { return None };
-    let me = state.agents.get(key).filter(|a| a.role == Role::Foreman)?;
-    let target = state.agents.get(&mork_types::AgentKey::new(agent.trim()))?;
-    let card = crate::messages::places::card_of(state, &me.place)?;
-    (target.role == Role::Planner && crate::messages::places::card_of(state, &target.place) == Some(card))
-        .then(|| format!("{} is its card's planner, whose model the router or the operator picks", target.key))
+    let Sender::Agent(_) = from else { return None };
+    let name = agent.trim();
+    let key = if name.contains('/') {
+        mork_types::AgentKey::new(name)
+    } else {
+        mork_types::AgentKey::new(format!("{}/{name}", crate::messages::places::MAIN))
+    };
+    let target = state.agents.get(&key)?;
+    (target.role == Role::Planner).then(|| {
+        format!("{} is a card's planner, whose model the router, the operator or an orchestrator picks", target.key)
+    })
 }

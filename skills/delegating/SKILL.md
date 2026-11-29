@@ -14,7 +14,7 @@ Use the least work that answers the task.
   For a task with quotes or parentheses, its `--task-file <path>` option reads the task from a file in place of `'<task>'`, `-` reading stdin.
   A visual card's `baseline` seat is the foreman's at its baseline step alone, one at a time, spawned and tasked as the `visual-mocks` skill's "Visual mode" says; it uses its configured routing mode, and only the operator picks it later.
   A planner can spawn researchers at brief or during a specification dispute.
-  The planner is no child: a foreman neither spawns nor picks it.
+  The planner is no child: a foreman does not spawn it, and every seat's `pick` of it is refused (only the router, the operator or an orchestrator picks it).
   On an auto-started pass, omit model, effort and CLI for a researcher.
   The engine chooses from `picks.pass` at each spawn and refuses when no quota pool is open.
   On other cards, omit model, effort and CLI flags when Allowed models shows auto routing.

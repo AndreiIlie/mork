@@ -325,11 +325,12 @@ Example: `mork ctl --as orchestrator:mork wakes`
 
 ### history
 
-A page of a place's messages before one: what a view's `tail` left out.
+A page of a place's messages, latest by default.
 A full card's challenge place, `<card>/challenge`, which the window shows nowhere, is read so.
 
 Answers `{"history": {"place", "messages": [...], "earlier": n}}`: up to `count` of the place's messages just before the one numbered `before`, oldest first, as a view shows them, and how many came before them.
-A `before` past the newest message (`999999`) reads the latest page; `0` reads none.
+Omit `before` for the latest page and `count` for up to 100 messages.
+An explicit `before` of `0` reads none.
 A seat reads only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
 A place outside that reach, `main` included, is refused, as is a seat of no card.
 Messages alone by default; with `--turns` (JSON: `"turns": true`) the page also carries its `turns`, each retained turn between its messages, as the window asks for them.
@@ -337,7 +338,7 @@ A page past its line keeps the messages nearest `before` (`earlier` counts the r
 A read: allowed during a reload.
 Changes nothing.
 
-Example: `mork ctl history main 4120 50`; with the turns, `mork ctl history ex-550 4120 50 --turns`
+Examples: `mork ctl history main`, `mork ctl history main 4120 50`, `mork ctl history ex-550 4120 50 --turns`
 
 ### history.search
 
@@ -769,6 +770,9 @@ A delegated plan never approves itself: every waiting plan and mock needs `appro
 The operator may approve either; the card's project's orchestrator may approve only a non-visual plan whose open `approve-brief` ask is given to it.
 `kind` is the message's, `request`, `response` or `update`, as a reply's message carries it: an agent's `say` must give it, and is buzzed without it; the operator's needs none.
 It is kept with the message, whose news line says its verb.
+`--text-file <path>` reads the message from a file, or from stdin for `-`, with trailing newlines trimmed.
+Use it in place of positional text or `--text` in `mork ctl say`.
+An unreadable file, blank text or a serialized request over 1 MiB exits 2 before sending.
 `delivery` `now` (the window's Send now) cuts the agent's running turn: what it ran and edited stands, its reply is dropped, and once that turn has settled its session continues with the message, the prompt first saying the turn was interrupted and to check what already happened; the card and its other agents run on.
 An agent with no turn running, or paused, has it as an ordinary message.
 `choice`, the operator's or an orchestrator's alone, names by its number the option of the addressed agent's open `answer` ask that the message chooses (the window's option buttons send it): it is kept with the message, and a number that ask doesn't offer, a `say` with none open, or an orchestrator's on an ask not given to it, is refused.
@@ -1146,7 +1150,7 @@ An agy selection requires a walled seat.
 A child's configured models appear first, then the rest, each once by CLI and model.
 A new model is configured in `mork.toml` first.
 
-A foreman's pick of its card's planner is refused: the planner is its child in name only, its model `start`'s and the operator's.
+Any seat's `pick` of a planner is refused: the planner is no child, and only `start`, the router, the operator or a project orchestrator picks its model.
 A baseline seat has no list: only the operator picks it.
 A foreman's pick of a researcher or reviewer uses the child selection lists: `[[picks.researcher]]` or only the reviewer list for the review card's kind, `[[picks.reviewer.inside]]` or `[[picks.reviewer.outside]]`.
 An absent or empty list permits no foreman-selected model for that role or review kind; the other review kind, seat defaults and the code's catalog never supply permissions.
@@ -1576,7 +1580,7 @@ Example: `mork ctl action.retry act-12`
 ### action.drop
 
 Gives up a held action.
-A door call's is the operator's alone; its requester is told.
+A door call's or held landing action's (`Merge` or `MoveBase`) is the operator's alone (all other senders are refused); a door call's requester is told.
 
 Answers `{"action.drop": {"action"}}`.
 Refused when it isn't held.
@@ -1587,7 +1591,7 @@ Example: `mork ctl action.drop act-12`
 
 Marks a held action done by hand, with a note: what follows it runs as if it had returned.
 
-A door call's is the operator's alone, and only one that ran.
+A door call's (and only one that ran) or held landing action's (`Merge` or `MoveBase`) is the operator's alone (all other senders are refused).
 Answers `{"action.done": {"action"}}`.
 Refused when it isn't held.
 
