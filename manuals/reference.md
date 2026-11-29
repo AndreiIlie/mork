@@ -534,7 +534,7 @@ Missing measurements are excluded.
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"name", "stance", "until_ms", "reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
 `unknown` says why a window has no share.
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each pool the configured picks name that gave no reading, flagged `unread`.
 `stance` is present while a stance is in force on the pool, and `until_ms` when it ends at the weekly reset.
@@ -556,6 +556,7 @@ Readings for other Claude accounts stay stored and show again if the account bec
 While agy's token file exists, the engine reads both groups every 60 seconds with `agy --output-format json -p="/usage"` in a wall.
 The read starts no conversation and spends no quota.
 Each saved account's pool shows under the header configured for it in `[claude_accounts]` (for example, `claude max` for `account-max`).
+When that header is also the unsaved live account's name, the live name adds ` (live)`, then ` 2`, ` 3` and so on until unique.
 Pace uses the reading's time: used share divided by the share of its window then gone, rounded to whole percentages.
 Missing shares or reset times, or passed resets, have no pace.
 A passed reset shows as `stale`.
@@ -598,7 +599,8 @@ Example: `mork ctl claude.account account-team`
 
 Sets or clears the operator's stance on one quota pool: `mork ctl stance <pool> <burn|normal|save|skip> [--until-reset]`.
 The operator and the orchestrators may send it; every seat is refused.
-`pool` is a pool's name as Settings Usage shows it (`claude max`, `codex`, `agy gemini`, `agy 3p`), in quotes when it has a space.
+`pool` takes a pool ID from `usage.pools` or a name shown in Settings Usage (`claude max`, `codex`, `agy gemini`, `agy 3p`). Quote it when it has a space.
+An exact ID takes precedence over a displayed name.
 A Claude pool is its account's, so a switch of accounts never carries a stance across, and a signed-out saved account can hold one for when it is live.
 
 Normal clears the stance.
@@ -615,7 +617,7 @@ Refused when the pool has no weekly reset ahead; `normal` ignores it, as it clea
 Stances are kept across restarts, one per pool.
 
 Answers `{"stance": {"pool", "stance", "until_ms"}}`, `stance` being `null` once cleared and `until_ms` the end time when one was set.
-Refused when `pool` names no pool Usage shows, or more than one, when `stance` is none of the four words, or for a seat.
+Refused when `pool` matches no listed ID or unique display name, when `stance` is none of the four words, or for a seat.
 Each set or clear writes one `stance` journal row with its sender.
 The `usage` answer and Settings Usage show every pool with its stance.
 
