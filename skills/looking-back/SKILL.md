@@ -20,10 +20,10 @@ Change no code and write no card.
 - Set `--axes <area>=<0..1>` on each spawn for the risk that a bug in its piece survives green tests.
   When the router chooses a researcher, it uses reviewer catch and precision at the highest axis plus 0.10, capped at 1.
   Higher hardness gives those outcomes more weight relative to cost.
-  - `0.10` Mechanical. A compiler, linter or visual diff can establish correctness.
-  - `0.30` Closed-loop. Local tests exercise the real logic and its edge cases.
-  - `0.55` Leaky oracle. Fixtures or mocks leave some behaviour untested.
-  - `0.80` Oracle-blind. Bugs in areas such as concurrency or security routinely survive thorough tests.
+  - `0.10` is mechanical work a compiler, linter or visual diff can prove.
+  - `0.30` is closed-loop work whose local tests exercise the real logic and its edge cases.
+  - `0.55` is a leaky oracle where fixtures or mocks leave some behaviour untested.
+  - `0.80` is oracle-blind work, such as concurrency or security, where bugs routinely survive thorough tests.
 - In each task say what counts as a find and what falls outside the read.
   Require the whole of every assigned file or hunk, including tests and deleted code, and a list of anything left unread.
   Send unread parts back before reporting.
