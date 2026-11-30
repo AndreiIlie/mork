@@ -92,6 +92,11 @@ fn train_checks(sim: &mut Sim, card: &str, commit: &Sha, tree: &str, findings: &
 }
 
 fn drive_entry_to_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
+    prepare_entry_round(sim, rc, commit, files);
+    sim.pick_auto_foreman(rc);
+}
+
+fn prepare_entry_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
     let id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
     let tree = format!("tree-{commit}");
     let made = Made {
@@ -107,7 +112,6 @@ fn drive_entry_to_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
     train_checks(sim, rc, commit, &tree, &[]);
     let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == rc))[0].clone();
     sim.end_job(&clone, json!({"at": commit}));
-    sim.pick_auto_foreman(rc);
 }
 
 #[test]
@@ -132,8 +136,19 @@ fn automatic_pr_review_reopens_with_its_kept_foreman() {
 
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &second)] });
     assert_eq!(sim.card(CARD).run, 2);
-    assert_eq!(sim.state.agents[FOREMAN], kept);
-    assert_eq!(sim.engine_to(CARD, "orchestrator:ex").len(), requests);
+    let waiting = &sim.state.agents[FOREMAN];
+    assert!(waiting.awaiting_orchestrator);
+    assert_eq!(waiting.session, kept.session);
+    assert_eq!(waiting.choice, kept.choice);
+    assert_eq!(sim.engine_to(CARD, "orchestrator:ex").len(), requests + 1);
+
+    settle_fetch(&mut sim, "ex", "feat-5603", &second, "base1");
+    prepare_entry_round(&mut sim, CARD, &sha("c2"), &["src/a.rs"]);
+    assert!(sim.state.agents[FOREMAN].owed.is_some());
+    assert!(!sim.owed(FOREMAN));
+    sim.pick_auto_foreman(CARD);
+    sim.turn_started(FOREMAN);
+    assert_eq!(sim.state.agents[FOREMAN].session, kept.session);
 }
 
 fn fail_entry_round_one(sim: &mut Sim, rc: &str, h1: &Sha, c1: &Sha) {

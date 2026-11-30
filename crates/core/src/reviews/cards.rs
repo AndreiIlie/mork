@@ -62,13 +62,13 @@ pub(super) fn review(
         Ok(pair) => pair,
         Err(e) => return Decision::refused(e),
     };
-    start(&mut p, project, &pr, Review { merge, dest, ..Review::default() }, Some(pair));
+    start(&mut p, project, &pr, Review { merge, dest, ..Review::default() }, ForemanPick::Named(pair));
     opened(p, &id, project, if merge { "review.merge" } else { "review" })
 }
 
 /// A PR's review card made, the operator's or by itself (fac-98), with its room, its `new-pr` ask closed; an
 /// ended one reopens with its rounds, approvals, findings, threads and raisers (fac-111). Its fetch is the caller's.
-pub(super) fn start(p: &mut Poster<'_>, project: &str, pr: &OpenPr, review: Review, pair: Option<Choice>) -> CardId {
+pub(super) fn start(p: &mut Poster<'_>, project: &str, pr: &OpenPr, review: Review, pick: ForemanPick) -> CardId {
     let (n, id) = (pr.pr, card_id(project, pr.pr));
     let prior = p.card(&id);
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
@@ -87,7 +87,7 @@ pub(super) fn start(p: &mut Poster<'_>, project: &str, pr: &OpenPr, review: Revi
     c.first_seq = p.state.next_seq;
     let data = json!({"run": run, "mode": "review", "pr": n, "merge": review.merge, "auto": review.auto});
     c.review = Some(Box::new(review));
-    seat_foreman(p, &c, pair);
+    seat_foreman(p, &c, pick);
     p.put_card(c);
     let open: Vec<mork_types::AskId> = p
         .all_asks()
@@ -101,19 +101,32 @@ pub(super) fn start(p: &mut Poster<'_>, project: &str, pr: &OpenPr, review: Revi
     id
 }
 
-// A new review run resumes any seat the previous run kept.
-fn seat_foreman(p: &mut Poster<'_>, card: &Card, pair: Option<Choice>) {
+pub(super) enum ForemanPick {
+    Named(Choice),
+    Kept,
+    Automatic,
+}
+
+// Reopening keeps the seat so an in-flight closing reply cannot remove the new run's pick.
+fn seat_foreman(p: &mut Poster<'_>, card: &Card, pick: ForemanPick) {
     let mut fresh = foremen::foreman(&card.id, true);
-    if let Some(mut kept) = p.remaining_agent(&fresh.key) {
-        if let Some(pair) = pair {
+    let Some(mut kept) = p.remaining_agent(&fresh.key) else {
+        if let ForemanPick::Named(pair) = pick {
+            fresh.pending = Some(pair);
+        }
+        foremen::start_foreman(p, card, fresh);
+        return;
+    };
+    if let Some(retiring) = kept.retiring.as_mut() {
+        retiring.remove = false;
+    }
+    match pick {
+        ForemanPick::Named(pair) => {
             models::apply_pick(&mut kept, pair);
             foremen::put_picked(p, kept);
-        } else if kept.choice.is_none() && kept.pending.is_none() {
-            foremen::start_foreman(p, card, kept);
         }
-    } else {
-        fresh.pending = pair;
-        foremen::start_foreman(p, card, fresh);
+        ForemanPick::Kept => p.put_agent(kept),
+        ForemanPick::Automatic => foremen::await_pick(p, card, kept),
     }
 }
 
@@ -189,7 +202,7 @@ pub(super) fn branch(
     // An ended review of our card's branch is that card's: none of it is carried into this one.
     let prior = prior.filter(|c| super::gate::subject_of(c).is_none());
     c.review = Some(Box::new(prior.and_then(|c| c.review).map_or_else(Review::default, |r| carried(*r))));
-    seat_foreman(&mut p, &c, Some(pair));
+    seat_foreman(&mut p, &c, ForemanPick::Named(pair));
     p.put_card(c);
     made(&mut p, &id, json!({"run": run, "mode": "review", "branch": branch}));
     opened(p, &id, project, "review.branch")
@@ -304,21 +317,21 @@ pub(super) fn rereview(
         let r = rc.review.as_deref().cloned().unwrap_or_default();
         let dest = Some(open.dest.clone()).filter(|d| !d.is_empty()).or(r.dest);
         let kept = p.remaining_agent(&foremen::foreman(&rc.id, true).key).and_then(|a| a.pending.or(a.choice));
-        let pair = match (selection, kept) {
+        let pick = match (selection, kept) {
             ((None, None, None), Some(pair)) => {
                 if !crate::agents::pools::open(state, ctx, pair.cli, &pair.model) {
                     return Decision::refused(
                         "the kept review foreman's pool is closed. Name an open model and effort",
                     );
                 }
-                None
+                ForemanPick::Kept
             }
             _ => match pr_pick(state, from, project.as_str(), pr, selection, ctx) {
-                Ok(pair) => Some(pair),
+                Ok(pair) => ForemanPick::Named(pair),
                 Err(e) => return Decision::refused(e),
             },
         };
-        start(&mut p, project.as_str(), &open, Review { auto: r.auto, dest, ..Review::default() }, pair);
+        start(&mut p, project.as_str(), &open, Review { auto: r.auto, dest, ..Review::default() }, pick);
     }
     p.fetch(project.as_str());
     p.journal("review.again", Some(rc.id.as_str()), json!({"of": id, "pr": pr}));

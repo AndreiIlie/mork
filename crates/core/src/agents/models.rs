@@ -190,6 +190,9 @@ pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bo
 
 /// The next turn's seat on the chosen pair.
 pub fn launching(state: &State, config: &Config, a: &Agent) -> Option<Seat> {
+    if a.awaiting_orchestrator {
+        return None;
+    }
     let at = standing(state, a);
     with(config, a, at, next(config, a, at)).filter(|s| s.cli.takes(&s.model, s.effort))
 }
