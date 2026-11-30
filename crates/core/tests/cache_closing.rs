@@ -88,12 +88,14 @@ fn owed_closing_turn_and_correction_expire_when_cold() {
 #[test]
 fn a_cold_closing_turn_expires_while_waiting_on_a_limit() {
     let mut s = warm_report();
+    s.state.agents.get_mut(FOREMAN).unwrap().choice.as_mut().unwrap().by = "orchestrator:web".into();
     done(&mut s);
     let id = s.turn_started(FOREMAN);
     s.now += cache::CODEX_MS + 1000;
     let reset = (s.now + 30 * 60_000) / 1000;
     let session = SessionSeen { limit_reached: true, limit_reset: Some(reset), ..SessionSeen::default() };
     s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("rate limit".into()), session } });
+    assert!(s.engine_to(CARD, "orchestrator:web").iter().all(|m| !m.text.contains("usage limit")));
     assert_eq!(agent(&s, FOREMAN).not_before, Some(reset * 1000));
     assert!(!s.owed(FOREMAN));
     s.apply(Event::Tick);

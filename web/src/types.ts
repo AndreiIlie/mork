@@ -1588,6 +1588,7 @@ export type UsageAnswer = {
 export type UsageView = {
   by_pool: Array<string>;
   pools: Array<PoolView>;
+  menu: Record<string, Array<MenuPair>>;
   limits: Array<LimitView>;
   contexts: Array<ContextView>;
   recent_burn: RecentBurn;

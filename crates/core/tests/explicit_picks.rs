@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Sim, reply, sha};
-use mork_core::decide::Event;
+use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::config::{Cli, Effort, SOL};
 use mork_types::state::{AgentStatus, Owed, Sender};
 use mork_types::usage::{Held, Stance};
@@ -49,6 +49,58 @@ fn each_manual_start_requires_a_pair() {
     }
     assert!(s.state.cards.is_empty());
     assert!(s.state.agents.is_empty());
+}
+
+#[test]
+fn manual_starts_refuse_closed_pairs_even_from_the_operator() {
+    let mut s = Sim::new();
+    s.board(CARD, "web");
+    let pr = serde_json::from_value(json!({"pr":7,"title":"Change","author":"colleague","branch":"feature",
+        "dest":"master","head":sha("head"),"fork":false,"ours":false}))
+    .unwrap();
+    s.state.world.open_prs.insert("ex".into(), vec![pr]);
+    pool(&mut s, Stance::Skip);
+    for (name, mut input) in [
+        ("start", json!({"card":CARD})),
+        ("lookback", json!({"project":"web"})),
+        ("review.branch", json!({"project":"web","branch":"feature"})),
+        ("review", json!({"project":"ex","pr":7})),
+        ("review.merge", json!({"project":"ex","pr":7})),
+    ] {
+        input["model"] = json!(SOL);
+        input["effort"] = json!("high");
+        let refusal = s.operator(json!({(name):input})).unwrap_err();
+        assert!(refusal.message.contains("pool is closed"), "{name}: {refusal:?}");
+    }
+    assert!(s.state.cards.is_empty());
+    assert!(s.state.agents.is_empty());
+}
+
+#[test]
+fn rereview_refuses_a_closed_kept_pair_and_accepts_an_open_replacement() {
+    use mork_types::card::{Card, Mode, Stage};
+    use mork_types::review::Finished;
+
+    let mut s = Sim::new();
+    let mut subject = Card::new("ex-1".into(), "ex", "Our change", Mode::Full, 1, s.now);
+    subject.pr = Some(7);
+    s.state.cards.insert(subject.id.clone(), subject);
+    let pr = serde_json::from_value(json!({"pr":7,"title":"Change","author":"user","branch":"feature",
+        "dest":"master","head":sha("head"),"fork":false,"ours":true}))
+    .unwrap();
+    s.state.world.open_prs.insert("ex".into(), vec![pr]);
+    s.operator(json!({"review": {"project":"ex", "pr":7, "model":SOL, "effort":"high"}})).unwrap();
+    let card = s.state.cards.get_mut("pr-ex-7").unwrap();
+    card.stage = Stage::Done;
+    card.review.as_mut().unwrap().finished =
+        Some(Finished { head: sha("head"), on: sha("base"), clean: true, failed: true });
+
+    pool(&mut s, Stance::Skip);
+    let refusal = s.operator(json!({"rereview": {"card":"ex-1"}})).unwrap_err();
+    assert!(refusal.message.contains("pool is closed"));
+    assert_eq!(s.card("pr-ex-7").run, 1);
+    s.operator(json!({"rereview": {"card":"ex-1", "model":"claude-opus-5-5", "effort":"high"}})).unwrap();
+    assert_eq!(s.card("pr-ex-7").run, 2);
 }
 
 #[test]
@@ -136,10 +188,99 @@ fn head_moving_submission_holds_the_review_for_its_picker_and_operator_can_relea
     assert!(!s.owed(&reviewer));
     s.apply(Event::Tick);
     let asks = s.engine_to(CARD, "foreman");
-    assert_eq!(asks.iter().filter(|m| m.headline == "Pick the review foreman again").count(), 1);
+    assert_eq!(asks.iter().filter(|m| m.text.contains("closed before launch")).count(), 1);
     assert!(s.cmd(Sender::Agent("web-2/foreman".into()), pick(&reviewer)).is_err());
     s.operator(pick(&reviewer)).unwrap();
     assert!(s.owed(&reviewer));
     s.turn_started(&reviewer);
     assert_eq!(s.state.agents[reviewer.as_str()].choice.as_ref().unwrap().by, "operator");
+}
+
+#[test]
+fn spawn_and_non_operator_pick_refuse_closed_pairs() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let builder = "web-1/builder-1";
+    let foreman = Sender::Agent(FOREMAN.into());
+    pool(&mut s, Stance::Skip);
+    let err = s.cmd(foreman.clone(), pick(builder)).unwrap_err();
+    assert!(err.message.contains("pool is closed"));
+    s.operator(pick(builder)).unwrap();
+    s.config.picks.as_mut().unwrap().researcher = s.config.picks.as_ref().unwrap().reviewer.inside.clone();
+    let err = s
+        .cmd(
+            foreman,
+            json!({"spawn": {
+                "card": CARD, "role": "researcher", "task": "Read", "model": SOL, "effort": "high"
+            }}),
+        )
+        .unwrap_err();
+    assert!(err.message.contains("pool is closed"));
+    assert!(!s.state.agents.contains_key("web-1/researcher-1"));
+}
+
+fn review_round(s: &mut Sim) -> String {
+    s.through_brief(CARD, "web");
+    s.built(CARD, "new-head", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    format!("{}/foreman", s.review_card(CARD))
+}
+
+fn reject_turn(s: &mut Sim, id: mork_types::JobId) -> mork_core::decide::Decision {
+    let session = SessionSeen { limit_reached: true, limit_reset: Some(s.now / 1000 + 3600), ..Default::default() };
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session } })
+}
+
+fn claude_pick(target: &str) -> Value {
+    json!({"pick": {"agent": target, "model": "claude-opus-5-5", "effort": "high"}})
+}
+
+#[test]
+fn a_linked_review_wait_asks_the_current_picker_and_resumes_on_its_new_pick() {
+    let mut s = Sim::new();
+    let reviewer = review_round(&mut s);
+    let picker = Sender::Orchestrator("web".into());
+    s.cmd(picker.clone(), pick(&reviewer)).unwrap();
+    let id = s.turn_started(&reviewer);
+    pool(&mut s, Stance::Skip);
+    let ended = reject_turn(&mut s, id);
+
+    let a = &s.state.agents[reviewer.as_str()];
+    assert!(matches!(a.status, AgentStatus::Waiting { .. }));
+    let retry = a.owed.clone();
+    assert!(matches!(retry, Some(Owed::Retry { .. })));
+    assert!(!s.owed(&reviewer));
+    let place = s.review_card(CARD);
+    let requests = s.engine_to(&place, "orchestrator:web");
+    assert_eq!(requests.iter().filter(|m| m.text.contains(&reviewer)).count(), 1);
+    assert!(s.engine_to(CARD, "foreman").iter().all(|m| !m.text.contains("usage limit")));
+    assert!(ended.changes.iter().any(|change| matches!(change,
+        mork_core::state::Change::AddOrchestratorEvent(e)
+            if e.project.as_str() == "web" && matches!(&e.what,
+                mork_types::orchestrator::OrchestratorWhat::Message { request: true, text, .. }
+                    if text.contains(&reviewer)
+            )
+    )));
+
+    s.cmd(picker, claude_pick(&reviewer)).unwrap();
+    assert_eq!(s.state.agents[reviewer.as_str()].owed, retry);
+    assert!(s.owed(&reviewer));
+}
+
+#[test]
+fn a_pending_open_pick_retries_without_a_limit_wait_or_request() {
+    let mut s = Sim::new();
+    let reviewer = review_round(&mut s);
+    let id = s.turn_started(&reviewer);
+    let picker = Sender::Agent(FOREMAN.into());
+    s.cmd(picker, claude_pick(&reviewer)).unwrap();
+    pool(&mut s, Stance::Skip);
+    reject_turn(&mut s, id);
+    assert!(s.owed(&reviewer));
+    assert!(matches!(s.state.agents[reviewer.as_str()].owed, Some(Owed::Retry { .. })));
+    assert!(s.engine_to(CARD, "foreman").iter().all(|m| !m.text.contains("usage limit")));
+    s.turn_started(&reviewer);
+    assert_eq!(s.state.agents[reviewer.as_str()].choice.as_ref().unwrap().cli, Cli::Claude);
 }

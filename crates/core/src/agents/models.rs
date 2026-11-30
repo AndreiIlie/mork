@@ -1,12 +1,12 @@
 //! A model pick keeps its seat's wall, tools, credentials and authority.
 
-use super::pools::walls_kept;
+use super::pools::{self, walls_kept};
 use mork_types::card::{Card, Mode};
 use mork_types::config::{
     Cli, Config, Effort, MODEL_CATALOG, OPERATOR_MODELS, PickModel, ReviewKind, Seat, barred, cli_of_model,
 };
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Choice, Fresh, MessageKind, Sender};
+use mork_types::state::{Agent, AgentStatus, Choice, Fresh, MessageKind, Sender};
 use mork_types::view::{ModelChoice, Setting};
 use mork_types::{AgentKey, Command};
 use serde_json::json;
@@ -138,32 +138,17 @@ fn allowed(config: &Config, a: &Agent, at: Option<ReviewKind>, cli: Cli, model: 
                 .any(|m| m.cli == cli && m.model == model && m.efforts.contains(&effort)))
 }
 
-fn permissions(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<(ModelChoice, String)> {
+pub(super) fn permissions(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<(ModelChoice, Vec<Effort>)> {
     offers(config, a, at, By::Foreman)
         .into_iter()
         .filter_map(|m| {
-            let efforts: Vec<&str> = Effort::OFFERED
+            let efforts: Vec<_> = Effort::OFFERED
                 .into_iter()
                 .filter(|e| allowed(config, a, at, m.cli, &m.model, *e, By::Foreman))
-                .map(Effort::as_str)
                 .collect();
-            (!efforts.is_empty()).then(|| (m, efforts.join(" or ")))
+            (!efforts.is_empty()).then_some((m, efforts))
         })
         .collect()
-}
-
-/// The models and efforts its foreman may pick, preserving the seat's wall.
-pub(super) fn pick_options(state: &State, config: &Config, a: &Agent) -> String {
-    let at = standing(state, a);
-    let models: Vec<String> = permissions(config, a, at)
-        .into_iter()
-        .map(|(m, efforts)| format!("{} ({}, {}) at {efforts}", m.label, m.model, m.cli.as_str()))
-        .collect();
-    if models.is_empty() {
-        return format!("none: {} permits no model", pick_list(a, at));
-    }
-    let models = models.join("; ");
-    if a.role == Role::Reviewer { format!("{}: {models}", pick_list(a, at)) } else { models }
 }
 
 // A pick launches while what it named is still offered where its agent stands.
@@ -195,6 +180,12 @@ pub fn seat(config: &Config, a: &Agent) -> Option<Seat> {
 
 fn next<'a>(config: &Config, a: &'a Agent, at: Option<ReviewKind>) -> Option<&'a Choice> {
     a.pending.as_ref().filter(|c| offered(config, a, at, c)).or(a.choice.as_ref())
+}
+
+pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
+    a.pending
+        .as_ref()
+        .is_some_and(|c| offered(ctx.config, a, standing(state, a), c) && pools::open(state, ctx, c.cli, &c.model))
 }
 
 /// The next turn's seat on the chosen pair.
@@ -359,8 +350,7 @@ fn withheld(
 const OFFERED_EFFORTS: &str = "low, medium, high or xhigh";
 const OPERATOR_EFFORTS: &str = "low, medium, high, xhigh or max";
 
-/// Validates spawn and pick against the seat's wall and one CLI/model/effort entry; the operator bypasses the allowlist.
-pub fn selection(
+fn selection(
     config: &Config,
     a: &Agent,
     at: Option<ReviewKind>,
@@ -396,26 +386,37 @@ pub fn selection(
         let efforts = permissions(config, a, at)
             .into_iter()
             .find(|(model, _)| model.cli == m.cli && model.model == m.model)
-            .map_or_else(|| "none".to_owned(), |(_, efforts)| efforts);
+            .map_or_else(
+                || "none".to_owned(),
+                |(_, efforts)| efforts.into_iter().map(Effort::as_str).collect::<Vec<_>>().join(" or "),
+            );
         let (e, model, cli, list) = (effort.as_str(), &m.model, m.cli.as_str(), pick_list(a, at));
         return Err(format!("`{e}` is not permitted for `{model}` on {cli} by {list}; permitted efforts: {efforts}"));
     }
     Ok(Setting { model: m, effort })
 }
 
-/// The model and effort named explicitly, optionally on a specific CLI.
-pub type Selection<'a> = (Option<&'a str>, Option<&'a str>, Option<&'a str>);
-
 pub(crate) fn explicit_pair(
-    config: &Config,
+    state: &State,
     a: &Agent,
     at: Option<ReviewKind>,
     (model, effort, cli): Selection<'_>,
     from: &Sender,
+    ctx: Ctx<'_>,
 ) -> Result<Choice, String> {
     let (Some(model), Some(effort)) = (model, effort) else { return Err("name both a model and an effort".into()) };
-    let Setting { model, effort } = selection(config, a, at, Some(model), Some(effort), cli, By::Other)?;
+    let Setting { model, effort } = selection(ctx.config, a, at, Some(model), Some(effort), cli, By::Other)?;
+    if !pools::open(state, ctx, model.cli, &model.model) {
+        return Err(closed_pool(&model));
+    }
     Ok(Choice { cli: model.cli, model: model.model, effort, by: from.label() })
+}
+
+/// The model and effort named explicitly, optionally on a specific CLI.
+pub type Selection<'a> = (Option<&'a str>, Option<&'a str>, Option<&'a str>);
+
+fn closed_pool(model: &ModelChoice) -> String {
+    format!("{}'s pool is closed on {}. Choose a pair on an open pool.", model.label, model.cli.as_str())
 }
 
 pub(crate) fn apply_pick(a: &mut Agent, choice: Choice) {
@@ -455,8 +456,16 @@ pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) ->
         Ok(s) => s,
         Err(e) => return Decision::refused(e),
     };
+    let open = pools::open(state, ctx, m.cli, &m.model);
+    if !open && *from != Sender::Operator {
+        return Decision::refused(closed_pool(&m));
+    }
     let mut a = agent.clone();
     apply_pick(&mut a, Choice { cli: m.cli, model: m.model.clone(), effort, by });
+    if open && a.retiring.is_none() && matches!(a.status, AgentStatus::Waiting { .. }) {
+        a.status = AgentStatus::Idle;
+        a.not_before = None;
+    }
     let fresh = a.pending.is_some() && agent.choice.as_ref().is_some_and(|c| c.cli != m.cli);
     let body = json!({"agent": key.as_str(), "cli": m.cli.as_str(), "model": m.model, "effort": effort.as_str(),
                       "pending": a.pending.is_some(), "fresh": fresh});

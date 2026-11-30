@@ -363,7 +363,11 @@ impl Rig {
 
     /// Puts cards, and their rooms, in the state.
     pub fn put_cards(&self, cards: Vec<mork_types::card::Card>) {
-        let mut changes = Vec::new();
+        let mut changes = vec![mork_core::state::Change::PutStance(mork_types::usage::Held {
+            pool: "codex".into(),
+            stance: mork_types::usage::Stance::Burn,
+            until_ms: None,
+        })];
         for c in cards {
             changes.push(mork_core::state::Change::PutPlace(mork_types::state::Place {
                 id: c.id.as_str().into(),

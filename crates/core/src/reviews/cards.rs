@@ -117,7 +117,7 @@ fn pr_pick(
     } else {
         ReviewKind::Outside
     };
-    models::explicit_pair(ctx.config, &foreman, Some(kind), selection, from)
+    models::explicit_pair(state, &foreman, Some(kind), selection, from, ctx)
 }
 
 /// Keeps rounds yet to be asked on the latest poll's PR context.
@@ -148,7 +148,7 @@ pub(super) fn branch(
     }
     let mut p = Poster::for_ctx(state, ctx);
     let mut foreman = foremen::foreman(&id, true);
-    let pair = match models::explicit_pair(ctx.config, &foreman, Some(ReviewKind::Outside), selection, from) {
+    let pair = match models::explicit_pair(state, &foreman, Some(ReviewKind::Outside), selection, from, ctx) {
         Ok(pair) => pair,
         Err(e) => return Decision::refused(e),
     };
@@ -292,7 +292,14 @@ pub(super) fn rereview(
         let dest = Some(open.dest.clone()).filter(|d| !d.is_empty()).or(r.dest);
         let kept = p.agent(&foremen::foreman(&rc.id, true).key).and_then(|a| a.pending.or(a.choice));
         let pair = match (selection, kept) {
-            ((None, None, None), Some(pair)) => pair,
+            ((None, None, None), Some(pair)) => {
+                if !crate::agents::pools::open(state, ctx, pair.cli, &pair.model) {
+                    return Decision::refused(
+                        "the kept review foreman's pool is closed. Name an open model and effort",
+                    );
+                }
+                pair
+            }
             _ => match pr_pick(state, from, project.as_str(), pr, selection, ctx) {
                 Ok(pair) => pair,
                 Err(e) => return Decision::refused(e),

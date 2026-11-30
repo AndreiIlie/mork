@@ -1,8 +1,8 @@
+use mork_types::CardId;
 use mork_types::card::{Card, Mode};
 use mork_types::config::ReviewKind;
 use mork_types::reply::{Outcome, Reply, Role};
-use mork_types::state::{Agent, Choice, Job, MessageKind, Sender};
-use mork_types::{AgentKey, CardId};
+use mork_types::state::{Agent, Choice, Job, Sender};
 
 use super::gate;
 use crate::agents::foremen;
@@ -10,6 +10,7 @@ use crate::agents::{models, pools, turns};
 use crate::decide::Ctx;
 use crate::lifecycle::{reopen, replies};
 use crate::messages::places::Who;
+use crate::messages::requests::ask_for_pick;
 use crate::post::Poster;
 use crate::state::State;
 
@@ -36,10 +37,7 @@ pub(crate) fn for_submission(
     let pair = (Some(named.model.as_str()), Some(named.effort.as_str()), cli);
     let target = foremen::foreman(&gate::id_of(&card), true);
     let choice =
-        models::explicit_pair(ctx.config, &target, Some(ReviewKind::Inside), pair, &Sender::Agent(who.key.clone()))?;
-    if !pools::open(p.state, ctx, choice.cli, &choice.model) {
-        return Err("the review foreman's pool is closed: choose an open pair from Allowed models".into());
-    }
+        models::explicit_pair(p.state, &target, Some(ReviewKind::Inside), pair, &Sender::Agent(who.key.clone()), ctx)?;
     Ok(Some(choice))
 }
 
@@ -78,29 +76,9 @@ pub(crate) fn request_if_closed(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     for mut a in owed {
         let Some(choice) = closed_choice(p.state, &a, ctx) else { continue };
         if !a.review_repick_asked {
-            request(p, &a.key, &choice.by, a.place.as_str());
+            ask_for_pick(p, &a.key, &choice.by, a.place.as_str(), "has a pool that closed before launch");
             a.review_repick_asked = true;
             p.put_agent(a);
         }
-    }
-}
-
-fn request(p: &mut Poster<'_>, target: &AgentKey, by: &str, place: &str) {
-    let words = format!(
-        "{target}'s pool closed before launch. Pick it again with `mork ctl pick {target} --model <model> --effort <effort> --cli <cli>`."
-    );
-    if by.starts_with(mork_types::state::ORCHESTRATOR) {
-        crate::messages::requests::ask_orchestrator(p, place, by, "Pick the review foreman again", &words);
-    } else if let Some(owner) = p.agent(&AgentKey::new(by)) {
-        let who = Who { key: owner.key, place: owner.place, role: owner.role, seat: owner.seat };
-        p.post(
-            who.place.as_str(),
-            Sender::Engine,
-            Some(who.role.as_str()),
-            MessageKind::Request,
-            "Pick the review foreman again",
-            &words,
-        );
-        p.wake(&who, &Sender::Engine);
     }
 }

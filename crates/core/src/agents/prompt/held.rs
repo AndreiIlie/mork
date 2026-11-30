@@ -23,11 +23,6 @@ impl<'a> Sections<'a> {
         Self { held: (on && resumed).then_some(&a.held), on, staged: BTreeMap::new() }
     }
 
-    /// Everything sent, as at a session's start: a rerun's sections given again.
-    pub(crate) fn all(a: &Agent) -> Self {
-        Self::holding(a, None)
-    }
-
     /// A builder's or foreman's turn in a session known to hold `held` (fac-626); none, everything sent.
     pub(crate) fn holding(a: &Agent, held: Option<&'a BTreeMap<String, String>>) -> Self {
         let on = matches!(a.role, Role::Builder | Role::Foreman);

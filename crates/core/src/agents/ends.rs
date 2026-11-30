@@ -197,7 +197,7 @@ fn failed_or_waits(
 ) -> Settlement {
     match super::usage::limit_reset(p.state, a, session, ctx) {
         Some(until) => {
-            wait_for_limit(p.state, a, job, until);
+            wait_for_limit(p, a, job, until, ctx);
             Settlement::Failed { words: words.to_owned() }
         }
         None => failed(p, a, words),
@@ -265,10 +265,21 @@ fn wake_after(a: &mut Agent, woken: bool) {
     }
 }
 
-fn wait_for_limit(state: &State, a: &mut Agent, job: &Job, until: i64) {
+fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, ctx: Ctx<'_>) {
+    a.owed = Some(retry_of(p.state, a, job, false));
+    if a.retiring.is_none() && super::models::pending_on_open_pool(p.state, a, ctx) {
+        a.status = AgentStatus::Idle;
+        a.not_before = None;
+        return;
+    }
     a.status = AgentStatus::Waiting { until };
     a.not_before = Some(until);
-    a.owed = Some(retry_of(state, a, job, false));
+    if until > ctx.now
+        && a.retiring.is_none()
+        && let Some(choice) = &a.choice
+    {
+        crate::messages::requests::ask_for_pick(p, &a.key, &choice.by, a.place.as_str(), "has reached a usage limit");
+    }
 }
 
 // A retry keeps its turn's head and news (M4.2) and what it corrected, and runs its request again: an opening one's

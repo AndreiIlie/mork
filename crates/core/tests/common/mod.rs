@@ -86,20 +86,24 @@ impl Sim {
     pub fn new() -> Self {
         Self {
             state: mork_core::state::State {
-                stances: [(
-                    "codex".into(),
-                    mork_types::usage::Held {
-                        pool: "codex".into(),
-                        stance: mork_types::usage::Stance::Burn,
-                        until_ms: None,
-                    },
-                )]
-                .into(),
+                stances: ["codex", "claude live", "agy gemini", "agy 3p"]
+                    .into_iter()
+                    .map(|pool| {
+                        (
+                            pool.into(),
+                            mork_types::usage::Held {
+                                pool: pool.into(),
+                                stance: mork_types::usage::Stance::Burn,
+                                until_ms: None,
+                            },
+                        )
+                    })
+                    .collect(),
                 ..Default::default()
             },
             config: config(),
             now: 1_792_000_000_000,
-            claude_account: None,
+            claude_account: Some("live"),
             reservation_costs: None,
             intents: Vec::new(),
             journal: Vec::new(),

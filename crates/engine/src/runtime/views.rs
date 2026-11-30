@@ -382,8 +382,13 @@ impl Engine {
         let contexts = self.agent_contexts();
         let at = (now, self.views_cache.tz_offset_min);
         let recent_burn = super::burn::recent(&self.state, &self.store, at, accounts);
+        let ctx = self.decision_ctx(now);
+        let menu = ["foreman", "review-foreman"]
+            .into_iter()
+            .map(|seat| (seat.to_owned(), mork_core::agents::pools::foreman_menu(&self.state, seat, ctx)))
+            .collect();
         // The answer's keys print sorted: `by_pool` sorts first, so the pace lines come above the full fields.
-        json!(UsageAnswer { usage: UsageView { by_pool: lines, pools, limits, contexts, recent_burn } })
+        json!(UsageAnswer { usage: UsageView { by_pool: lines, pools, menu, limits, contexts, recent_burn } })
     }
 
     fn agent_contexts(&self) -> Vec<ContextView> {

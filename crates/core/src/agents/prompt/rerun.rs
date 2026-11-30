@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use mork_types::JobId;
-use mork_types::config::Config;
 use mork_types::state::{Agent, Job};
 
 use super::held::{self, Sections};
-use super::{card_of, fixed, reply_reminder};
+use super::{card_of, fixed, picks, reply_reminder};
+use crate::decide::Ctx;
 use crate::maintenance::manuals::CONTRACT;
 use crate::state::State;
 
@@ -26,7 +26,7 @@ pub(in crate::agents) enum Asked<'j> {
 pub(in crate::agents) fn rerun(
     state: &State,
     a: &Agent,
-    config: &Config,
+    ctx: Ctx<'_>,
     (asked, resume, codex_exec): (Asked<'_>, bool, bool),
     asked_prompt: &str,
 ) -> (String, BTreeMap<String, String>) {
@@ -39,15 +39,17 @@ pub(in crate::agents) fn rerun(
     let restore = resume && held::lost(a, asked, codex_exec, correction);
     let prompt = if restore { without_again(asked_prompt) } else { asked_prompt };
     let mut text = asked.and_then(contract_since).map_or_else(|| prompt.to_owned(), |c| format!("{prompt}\n\n{c}"));
-    let mut s = Sections::all(a);
+    let mut s = Sections::holding(a, (correction && !restore && !codex_exec).then_some(&a.held));
     // A session that lost its sections, or launches through `codex exec`, reads them again, the challenge's plan only
     // if its turn read it.
     if restore {
         let plan =
             card_of(state, a).zip(asked).is_some_and(|(c, j)| crate::agents::required::bound(c, &a.key, j).is_some());
         text.push_str(AGAIN);
-        fixed(state, a, config, (&mut s, plan), &mut text);
+        fixed(state, a, ctx, (&mut s, plan), &mut text);
         reply_reminder(state, a, &mut s, &mut text);
+    } else if correction {
+        picks(state, a, ctx, &mut s, &mut text);
     }
     // A retry's session holds what its earlier prompt sent, unless it lost it: then only what is given again counts.
     let mut staged = if restore || correction { BTreeMap::new() } else { held::retried(state, a, asked_prompt) };
@@ -62,7 +64,7 @@ const CONTINUE: &str = "Your turn ended before its reply; this one runs it again
 pub(in crate::agents) fn continuation(
     state: &State,
     a: &Agent,
-    config: &Config,
+    ctx: Ctx<'_>,
     (request, codex_exec): (&Job, bool),
     cut: bool,
 ) -> (String, BTreeMap<String, String>) {
@@ -79,7 +81,7 @@ pub(in crate::agents) fn continuation(
     let certain = held::certain(state, a, request);
     let mut s = Sections::holding(a, (!codex_exec).then_some(&certain));
     let plan = card_of(state, a).is_some_and(|c| crate::agents::required::bound(c, &a.key, request).is_some());
-    fixed(state, a, config, (&mut s, plan), &mut text);
+    fixed(state, a, ctx, (&mut s, plan), &mut text);
     reply_reminder(state, a, &mut s, &mut text);
     let mut sent = s.staged;
     let mut staged = certain;

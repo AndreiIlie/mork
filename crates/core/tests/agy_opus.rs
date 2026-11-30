@@ -71,7 +71,7 @@ fn agy_opus_child_pick_options_exclude_xhigh() {
     s.operator(json!({"say": {"place": CARD, "text": "Check."}})).unwrap();
     let plan = mork_core::agents::turns::plan(&s.state, &AgentKey::new(FOREMAN), s.ctx(), false).unwrap();
     let choices = plan.prompt.lines().find(|line| line.starts_with("For a researcher:"));
-    assert_eq!(choices, Some("For a researcher: opus 5.5 (claude-opus-5-5, agy) at high."));
+    assert_eq!(choices, Some("For a researcher: opus 5.5 (claude-opus-5-5, agy) at high [plentiful]."));
 
     let from = Sender::Agent(AgentKey::new(FOREMAN));
     let bad = s.cmd(

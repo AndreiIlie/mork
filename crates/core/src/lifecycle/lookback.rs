@@ -61,7 +61,7 @@ pub(super) fn start(
     }
     let mut p = Poster::for_ctx(state, ctx);
     let foreman = foremen::foreman(&next_id(state, project.as_str()), false);
-    let pair = match models::explicit_pair(ctx.config, &foreman, None, selection, from) {
+    let pair = match models::explicit_pair(state, &foreman, None, selection, from, ctx) {
         Ok(choice) => choice,
         Err(e) => return Decision::refused(e),
     };

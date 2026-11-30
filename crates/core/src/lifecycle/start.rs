@@ -194,7 +194,7 @@ pub fn start(
     };
     let id = CardId::new(card);
     let mut foreman = foremen::foreman(&id, false);
-    let choice = match models::explicit_pair(ctx.config, &foreman, None, selection, from) {
+    let choice = match models::explicit_pair(state, &foreman, None, selection, from, ctx) {
         Ok(choice) => choice,
         Err(e) => return Decision::refused(e),
     };

@@ -312,8 +312,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
       )}
       {pools.length > 0 && (
         <p className="mt-3 text-label-12 text-gray-700">
-          A stance applies from the next routing choice and the next auto pass. Burn counts a pool's spare as full, Save as none, Skip closes
-          it; a reached window stays closed whatever the stance.
+          Burn marks open pairs plentiful and counts the pool as full for auto passes. Save marks open pairs scarce and counts the pool as having
+          no spare for auto passes. Skip closes the pool. Burn can open a pool without a weekly reading, subject to the other pool limits.
         </p>
       )}
     </div>

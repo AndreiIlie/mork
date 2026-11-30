@@ -204,7 +204,7 @@ fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Opti
         }
         Owed::Retry { prompt, resume, corrects, .. } => {
             let asked = Retry(request.map(|r| &r.id));
-            (rerun(state, a, ctx.config, (asked, *resume, codex_exec), prompt), *resume, corrects.clone())
+            (rerun(state, a, ctx, (asked, *resume, codex_exec), prompt), *resume, corrects.clone())
         }
         Owed::Correction { of, reason } if a.retiring.is_some() => {
             let with_mork = ctx.config.mork.project.is_some();
@@ -215,7 +215,7 @@ fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Opti
         }
         Owed::Correction { of, reason } => {
             let refused = format!("Your reply was refused: {reason}. Reply again, fixed.");
-            (rerun(state, a, ctx.config, (Correction(of), true, codex_exec), &refused), true, Some(of.clone()))
+            (rerun(state, a, ctx, (Correction(of), true, codex_exec), &refused), true, Some(of.clone()))
         }
     })
 }
@@ -229,7 +229,7 @@ fn opening_retry<'s>(state: &'s State, a: &Agent) -> Option<&'s Job> {
 // Only an opening request, in the session it began, may run short (fac-626).
 fn short(state: &State, a: &Agent, ctx: Ctx<'_>, request: (&Job, bool)) -> (String, BTreeMap<String, String>) {
     let cut = matches!(&a.owed, Some(Owed::Retry { prompt, .. }) if prompt.starts_with(CUT_NOTE));
-    super::prompt::continuation(state, a, ctx.config, request, cut)
+    super::prompt::continuation(state, a, ctx, request, cut)
 }
 
 /// The job whose prompt carries the request `job` ran (fac-626): an opening request's first try, else its own.

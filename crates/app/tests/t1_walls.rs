@@ -705,7 +705,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             "read": [at("source")],
             "writable": [at(".git/mork-mock"), at(""), at(".git"), at(".git/mork/handoff")],
         });
-        let spawn = json!({"do": "ctl", "args": ["spawn", "ex-1", "baseline", "Reproduce today's pages.", "--model", "claude-sonnet-5-5", "--effort", "high"]});
+        let spawn = json!({"do": "ctl", "args": ["spawn", "ex-1", "baseline", "Reproduce today's pages.", "--model", "gpt-6.2-sol", "--effort", "high"]});
         rig.scenario(json!([
             {"agent": "ex-1/foreman", "steps": [spawn, {"do": "hang"}]},
             {"agent": "ex-1/baseline-1", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]},

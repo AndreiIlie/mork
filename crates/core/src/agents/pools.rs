@@ -1,8 +1,12 @@
 //! Quota headroom for the pools a seat can use.
 
 use super::usage::pace;
+use crate::decide::Ctx;
+use crate::state::State;
 use mork_types::config::{Cli, ReviewKind, Wall, agy_bucket, bench};
+use mork_types::state::Agent;
 use mork_types::usage::{Held, Limit, Stance, length_ms, pool_key, short_name};
+use mork_types::view::{Availability, MenuPair};
 use std::collections::BTreeMap;
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
@@ -12,7 +16,7 @@ pub(crate) fn walls_kept(wall: Wall, seat: &str, review: Option<ReviewKind>, cli
     wall != Wall::None || cli == Cli::Claude || cli == Cli::Codex && !claude_only
 }
 
-pub(crate) fn open(state: &crate::state::State, ctx: crate::decide::Ctx<'_>, cli: Cli, model: &str) -> bool {
+pub(crate) fn open(state: &State, ctx: Ctx<'_>, cli: Cli, model: &str) -> bool {
     quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, cli, model, &Reservations::default()).open
 }
 
@@ -62,6 +66,7 @@ pub struct Quote {
     pub open: bool,
     pub reserved: f64,
     pub stance: Option<Stance>,
+    pub tag: Availability,
 }
 
 pub fn quote(
@@ -74,7 +79,7 @@ pub fn quote(
     reservations: &Reservations,
 ) -> Quote {
     let reserved = reservations.points(cli, model);
-    let Gate { mut spare, shut, gap } = gate(limits, now, account, cli, model);
+    let Gate { mut spare, shut, gap, balance, short } = gate(limits, now, account, cli, model);
     let stance = stances.get(&pool(cli, model, account)).filter(|h| h.in_force(now)).map(|h| h.stance);
     let mut open = !shut && !gap;
     match stance {
@@ -86,7 +91,15 @@ pub fn quote(
         }
         None => {}
     }
-    Quote { spare, open, reserved, stance }
+    let balance = balance.map(|left| left - reserved);
+    let tag = match stance {
+        Some(Stance::Burn) => Availability::Plentiful,
+        Some(Stance::Save) => Availability::Scarce,
+        _ if short > 70 || balance.is_some_and(|left| left < 0.0) => Availability::Scarce,
+        _ if balance.is_some_and(|left| left >= 20.0) => Availability::Plentiful,
+        _ => Availability::Normal,
+    };
+    Quote { spare, open, reserved, stance, tag }
 }
 
 // A reached window always closes the pool. Burn can open it when the weekly reading is missing.
@@ -94,6 +107,8 @@ struct Gate {
     spare: u32,
     shut: bool,
     gap: bool,
+    balance: Option<f64>,
+    short: u32,
 }
 
 fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: Cli, model: &str) -> Gate {
@@ -103,9 +118,9 @@ fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: 
         .filter(|l| l.cli == cli && (cli != Cli::Claude || l.account.as_ref().map(|a| a.id.as_str()) == account));
     let required = |name| weekly(rows.clone().find(|l| l.bucket == bucket && short_name(&l.window) == name)?, now);
     let fable = cli == Cli::Claude && model.contains("fable");
-    let main = required("week");
     let mut gate =
-        Gate { spare: main.unwrap_or(0), shut: cli == Cli::Claude && account.is_none(), gap: main.is_none() };
+        Gate { spare: 100, shut: cli == Cli::Claude && account.is_none(), gap: false, balance: None, short: 0 };
+    gate.constrain(required("week"));
     if fable {
         gate.constrain(required("fable"));
     }
@@ -116,9 +131,12 @@ fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: 
 }
 
 impl Gate {
-    fn constrain(&mut self, spare: Option<u32>) {
-        self.gap |= spare.is_none();
-        self.spare = self.spare.min(spare.unwrap_or(0));
+    fn constrain(&mut self, week: Option<Weekly>) {
+        self.gap |= week.is_none();
+        self.spare = self.spare.min(week.as_ref().map_or(0, |w| w.spare));
+        if let Some(balance) = week.and_then(|w| w.balance) {
+            self.balance = Some(self.balance.map_or(balance, |left| left.min(balance)));
+        }
     }
 
     fn read(&mut self, row: &Limit, now: i64, cli: Cli, model: &str) {
@@ -132,7 +150,10 @@ impl Gate {
             Cli::Agy => false,
         };
         if name == "5h" && (row.bucket == bucket || specific) {
-            self.shut |= !expired && (row.reached || row.percent.is_some_and(|p| p > bench::SHORT_CEILING));
+            if !expired {
+                self.short = self.short.max(row.percent.unwrap_or_default());
+                self.shut |= row.reached || self.short > bench::SHORT_CEILING;
+            }
         } else if specific || row.bucket == bucket && (name == "week" || fable && name == "fable") {
             if !expired && row.reached {
                 self.shut = true;
@@ -145,47 +166,63 @@ impl Gate {
     }
 }
 
-fn weekly(row: &Limit, now: i64) -> Option<u32> {
+struct Weekly {
+    spare: u32,
+    balance: Option<f64>,
+}
+
+fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
     if row.cli == Cli::Claude && row.expired(now) {
         // The reset lifts the old gate, but only a new reading can show spare in the new week.
-        return Some(0);
+        return Some(Weekly { spare: 0, balance: None });
     }
     if row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE {
         return None;
     }
     let Some(reset) = row.reset_ms().filter(|r| *r > now) else {
-        return (row.cli != Cli::Claude && !row.reached && row.percent == Some(0)).then_some(UNTOUCHED_SPARE);
+        return (row.cli != Cli::Claude && !row.reached && row.percent == Some(0))
+            .then_some(Weekly { spare: UNTOUCHED_SPARE, balance: None });
     };
     let length = length_ms(&row.window)?;
     let used = row.percent?;
     let (_, end) = pace(Some(used), Some(reset), Some(length), row.seen_ms)?;
     let (gone, _) = pace(Some(0), Some(reset), Some(length), now)?;
-    u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()
+    let spare = u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()?;
+    let time_left = (reset - now) as f64 / length as f64 * 100.0;
+    Some(Weekly { spare, balance: Some(100.0 - f64::from(used) - time_left) })
 }
 
 /// The open pairs a foreman seat can start on.
-pub fn foreman_menu(
-    state: &crate::state::State,
-    seat: &str,
-    ctx: crate::decide::Ctx<'_>,
-) -> Vec<mork_types::view::MenuPair> {
-    use mork_types::config::{Effort, MODEL_CATALOG};
-    use mork_types::view::{Availability, MenuPair};
+pub fn foreman_menu(state: &State, seat: &str, ctx: Ctx<'_>) -> Vec<MenuPair> {
+    let review = seat == "review-foreman";
+    let a = super::foremen::foreman(&mork_types::CardId::new("menu"), review);
+    let at = review.then_some(ReviewKind::Inside);
+    let reserved = crate::routing::reservations::snapshot(state, ctx);
+    menu(state, ctx, &a, at, &reserved)
+}
 
-    let wall = ctx.config.seat_wall(seat);
-    let review = (seat == "review-foreman").then_some(ReviewKind::Inside);
-    MODEL_CATALOG
-        .iter()
-        .filter(|&&(cli, model, _)| walls_kept(wall, seat, review, cli) && open(state, ctx, cli, model))
-        .flat_map(|&(cli, model, label)| {
-            Effort::OFFERED.into_iter().filter(move |&effort| cli.takes(model, effort)).map(move |effort| MenuPair {
-                cli,
-                model: model.into(),
-                label: label.into(),
-                effort,
-                pool: pool(cli, model, ctx.claude_account),
-                tag: Availability::Normal,
-            })
-        })
-        .collect()
+pub(super) fn menu(
+    state: &State,
+    ctx: Ctx<'_>,
+    a: &Agent,
+    at: Option<ReviewKind>,
+    reserved: &Reservations,
+) -> Vec<MenuPair> {
+    let mut pairs = Vec::new();
+    for (m, efforts) in super::models::permissions(ctx.config, a, at) {
+        let quote = quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, m.cli, &m.model, reserved);
+        if !quote.open {
+            continue;
+        }
+        let pool = pool(m.cli, &m.model, ctx.claude_account);
+        pairs.extend(efforts.into_iter().map(|effort| MenuPair {
+            cli: m.cli,
+            model: m.model.clone(),
+            label: m.label.clone(),
+            effort,
+            pool: pool.clone(),
+            tag: quote.tag,
+        }));
+    }
+    pairs
 }

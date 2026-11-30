@@ -16,6 +16,7 @@ use mork_types::lookback::{Cursor, PassConfig, Read, Trigger};
 use mork_types::protocol::ErrorCode;
 use mork_types::state::{Owed, Retiring, Sender};
 use mork_types::usage::{Account, Held, Limit, Stance};
+use mork_types::view::Availability::{Normal, Plentiful, Scarce};
 use mork_types::work::Purpose;
 use serde_json::{Value, json};
 
@@ -104,7 +105,7 @@ fn scheduled_positive_thresholds_and_manual_override() {
 
 #[test]
 fn close_and_early_done_rearm_notes_without_moving_last_completion_or_pulse_range() {
-    let mut s = pass_sim();
+    let mut s = Sim::new();
     set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"scheduled","notes":1}));
     tick(&mut s);
     note(&mut s, PROJECT, "lesson");
@@ -190,6 +191,7 @@ fn limit(
 fn pass_with_report_question(trigger: Trigger) -> (Sim, AskId) {
     let mut s = pass_sim();
     if trigger == Trigger::Scheduled {
+        limit(&mut s, Cli::Codex, "account", "week", Some(0), false, None);
         set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"scheduled", "landings":1}));
         tick(&mut s);
     } else {
@@ -353,11 +355,11 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
     let mut s = pass_sim();
     auto(&mut s);
     set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"auto"}));
+    stance(&mut s, "codex", "burn");
     complete_manual_pass(&mut s, "deep-sweep");
     for _ in 0..5 {
         complete_manual_pass(&mut s, "pulse");
     }
-    stance(&mut s, "codex", "burn");
     let waiting = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
     assert_eq!((waiting.score, waiting.target), (5, Some(6)));
     assert_eq!(waiting.waiting.as_deref(), Some("waiting for completed Pulses"));
@@ -521,6 +523,7 @@ fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
     auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
+    limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
     let real = "web-1/foreman";
     tick(&mut s);
@@ -577,7 +580,7 @@ fn check_memory_journal(s: &mut Sim) {
 
 #[test]
 fn dream_changes_project_memory_and_leaves_concurrent_edits_for_the_next_pass() {
-    let mut s = pass_sim();
+    let mut s = Sim::new();
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"scheduled","edits":2}));
     s.operator(write("rewritten", PROJECT)).unwrap();
     s.operator(write("removed", PROJECT)).unwrap();
@@ -612,7 +615,7 @@ fn dream_changes_project_memory_and_leaves_concurrent_edits_for_the_next_pass() 
 
 #[test]
 fn only_dream_foreman_can_fold_project_lessons() {
-    let mut s = pass_sim();
+    let mut s = Sim::new();
     s.operator(json!({"lookback": {"project":PROJECT,"read":"dream", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
         .unwrap();
     cloned(&mut s, CARD);
@@ -648,7 +651,7 @@ fn only_dream_foreman_can_fold_project_lessons() {
 
 #[test]
 fn manual_run_loaded_without_start_counts_uses_current_counts_on_done() {
-    let mut s = pass_sim();
+    let mut s = Sim::new();
     s.operator(json!({"lookback": {"project":PROJECT, "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
     s.state.cards.get_mut(CARD).unwrap().lookback.as_mut().unwrap().at_start = None;
     cloned(&mut s, CARD);
@@ -667,6 +670,49 @@ fn stance(s: &mut Sim, pool: &str, word: &str) {
 
 fn quote_of(s: &Sim) -> pools::Quote {
     quote(s, Cli::Codex, SOL)
+}
+
+#[test]
+fn menu_tags_use_weekly_pace_reservations_and_stances() {
+    let mut s = pass_sim();
+    for (used, tag) in [(30, Plentiful), (31, Normal), (50, Normal), (51, Scarce)] {
+        limit(&mut s, Cli::Codex, "account", "week", Some(used), false, None);
+        assert_eq!(quote_of(&s).tag, tag, "{used}% used halfway through the week");
+    }
+    limit(&mut s, Cli::Codex, "account", "week", Some(49), false, None);
+    let dollars = 2.0 / mork_types::config::bench::points_per_dollar(Cli::Codex, "account");
+    let reserved = pools::Reservations([("web-1/foreman".into(), (Cli::Codex, SOL.into(), dollars))].into());
+    let quote = pools::quote(&s.state.limits, s.now, s.claude_account, &s.state.stances, Cli::Codex, SOL, &reserved);
+    assert!(quote.open);
+    assert_eq!(quote.tag, Scarce);
+
+    limit(&mut s, Cli::Codex, "account", "5h", Some(75), false, None);
+    stance(&mut s, "codex", "burn");
+    assert_eq!(quote_of(&s).tag, Plentiful);
+    limit(&mut s, Cli::Codex, "account", "5h", Some(70), false, None);
+    limit(&mut s, Cli::Codex, "account", "week", Some(1), false, None);
+    stance(&mut s, "codex", "save");
+    assert_eq!(quote_of(&s).tag, Scarce);
+    stance(&mut s, "codex", "normal");
+    assert_eq!(quote_of(&s).tag, Plentiful);
+    limit(&mut s, Cli::Codex, "account", "5h", Some(71), false, None);
+    assert_eq!(quote_of(&s).tag, Scarce);
+}
+
+#[test]
+fn an_unread_week_is_neutral_and_does_not_mask_five_hour_scarcity() {
+    let mut s = pass_sim();
+    limit(&mut s, Cli::Claude, "account", "week", Some(100), true, Some("live"));
+    s.now += 4 * DAY;
+    limit(&mut s, Cli::Claude, "account", "5h", Some(75), false, Some("live"));
+    let menu = pools::foreman_menu(&s.state, "foreman", s.ctx());
+    assert!(!menu.is_empty());
+    assert!(menu.iter().all(|pair| pair.cli == Cli::Claude && pair.tag == Scarce));
+
+    limit(&mut s, Cli::Claude, "account", "5h", Some(70), false, Some("live"));
+    let quote = quote(&s, Cli::Claude, OPUS);
+    assert!(quote.open);
+    assert_eq!(quote.tag, Normal);
 }
 
 #[test]
@@ -868,6 +914,7 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     assert_eq!(activity, below);
 
     land(&mut s, PROJECT, 100);
+    limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
     let idle = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
     assert!(idle.score > 70 && idle.active);
@@ -912,6 +959,7 @@ fn stalled_wake_in_same_tick_blocks_auto_pass() {
     auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
     s.turn("web-1/foreman", reply("working", "Working"));
     let clean = json!({"branch": "web-1", "head": null, "clean": true, "dirty": [], "bundle": false});

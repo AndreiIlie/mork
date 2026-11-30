@@ -103,6 +103,6 @@ fn select_for_spawn(
     ctx: Ctx<'_>,
 ) -> Result<(), String> {
     let at = crate::agents::models::standing_on(state, card);
-    agent.choice = Some(crate::agents::models::explicit_pair(ctx.config, agent, at, (model, effort, cli), from)?);
+    agent.choice = Some(crate::agents::models::explicit_pair(state, agent, at, (model, effort, cli), from, ctx)?);
     Ok(())
 }

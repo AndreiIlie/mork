@@ -80,7 +80,7 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
     d
 }
 
-// Every card waits on a reached limit: the operator hears of it in main, once per window reached.
+// The operator hears of each newly reached window once, including ones reported before a turn waits.
 fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
     let windows: Vec<String> = reached
         .iter()
@@ -96,7 +96,10 @@ fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
             format!("{label} {} ({reset})", l.window)
         })
         .collect();
-    let text = format!("A usage limit was reached: {}. Every turn on it waits for its reset.", windows.join("; "));
+    let text = format!(
+        "A usage limit was reached: {}. A waiting turn can retry after the reset or a pick on an open pool.",
+        windows.join("; ")
+    );
     let main = crate::messages::places::MAIN;
     let to = Some("operator");
     p.post(main, mork_types::state::Sender::Engine, to, mork_types::state::MessageKind::Engine, "", &text);
