@@ -12,7 +12,7 @@ Use writer and origin to trace the lesson, and reads and last read to prioritize
 Read each file with `mork ctl memory.read <project> <name>`.
 Reads by this run's seats leave usage tallies unchanged.
 
-Spawn each researcher with `--model` and `--effort` (and `--cli` when needed) from the open `picks.researcher` pairs in Allowed models, following the instance's model guideline in your skills folder.
+Spawn each researcher with `--difficulty`, rated per topic (`code`, `web`) as the instance's guideline in your skills folder says; the engine chooses its model and effort.
 Give researchers groups of about fifteen files to check against the fixed commit.
 Ask for a verdict of true, stale, contradicted or duplicate, with a file and line for each code claim.
 The foreman alone edits.

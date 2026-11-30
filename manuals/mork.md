@@ -48,12 +48,12 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   It reads the checkout at brief to challenge its deliverable.
   After approval it builds that deliverable in the same session and keeps its seat for fixes until the card ends.
   It writes and commits during its assigned build turns.
-  Its foreman picks its model and effort from its menu, or the operator or an orchestrator may pick it.
+  Its foreman rates how hard its deliverable is, and the engine chooses its model and effort.
 - **A review card's reviewers** (`reviewer-1`) each review one topic of a round its foreman gives them, blind: the specification and the code, nothing of the room's discussion nor of each other's conclusions.
   Their verdicts return to the foreman, and move nothing.
 - **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
 - **A visual card's baseline seat** (`baseline-1`) reproduces the pages the card changes, as they stand today, in the clone's `.git/mork-mock/`, the one folder it writes; the rest of the clone is its to read only.
-  Its foreman spawns it at the card's baseline step with a model and effort from its menu, and it reports to the foreman, whose `built` ends the step and releases it.
+  Its foreman spawns it at the card's baseline step, rating its difficulty, and it reports to the foreman, whose `built` ends the step and releases it.
 - **The engine** (`engine`) is Mork itself.
   Its requests ask an agent for work and wake it.
   Its updates tell an agent something without waking it.
@@ -62,9 +62,11 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   Only seats of the corresponding role read a role manual's change in their turn news.
 
 Each agent is a seat in one role at one place, with a session of its own, and reads only its own place's messages.
-Whoever starts or submits a seat names its model and effort (optional `--cli` when a model runs on more than one): the project's orchestrator picks a card's foreman (waiting on engine-started cards before its first turn launches), a full card's foreman picks its builders, researchers, baseline seat and linked review card's foreman, and a review card's foreman picks its reviewers and researchers.
-Every parent chooses from its menu of open pools (marked `plentiful`, `normal` or `scarce`), following the instance's model guideline, a skill in the operator's configured skills folder.
-A seat's model and effort are its own (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
+No agent or orchestrator names a model, an effort or a CLI.
+Whoever starts or submits a seat rates how hard its task is (`--difficulty`, from 1.0 to 5.9), per topic for a builder, researcher or reviewer and as one number for any other seat, and the engine chooses the model and effort from that rating, each pair's score, its price and the pools' quota.
+Whoever starts a card rates its foreman, a full card's foreman rates its builders, researchers, baseline seat and, on its `built`, its linked review card's foreman, and a review card's foreman rates its reviewers and researchers; look-back passes and automatic PR reviews run at fixed difficulties.
+Every parent rates following the instance's guideline, a skill in the operator's configured skills folder.
+The operator alone may override the engine with any model and effort (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
 A change of CLI starts a fresh session on the next turn.
 A change of model or effort on the same CLI resumes the session.
 
@@ -135,7 +137,7 @@ On a visual card the foreman's baseline seat first reproduces today's pages in t
 Approval releases the brief researchers.
 Each builder builds its approved deliverable in the session it used to challenge it.
 One writer holds the checkout through head capture.
-The foreman tasks the builders in sequence and submits the finished build, naming its linked review card foreman's pair on its `built` reply.
+The foreman tasks the builders in sequence and submits the finished build, rating its linked review card foreman's difficulty on its `built` reply.
 For every project with configured checks, the engine first scans the submitted commits and their final diff for known secrets.
 The same scan runs on an integration candidate when its checks run.
 A match stops checks before review and reports the kind of secret, file, line and commit.
@@ -314,7 +316,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
   `triage` is his, or the card's project's orchestrator's only while the card's open `triage` ask is given to it.
   The reviewed card's foreman may close a finding of its linked review card with `resolve --declined` only when it reached the foreman marked Foreman decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
   A card's foreman spawns a baseline seat only at its visual card's baseline step.
-  A card's foreman may `pick` its own builders and baseline seat, and its linked review card's foreman.
+  `pick` is his alone: no agent or orchestrator changes a seat's model or effort.
   Other commands are kept for him, an orchestrator or a card's own foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
 - **Any seat** may send every other command.
   Being able to is not being asked to: do what your role and your requests ask.
@@ -360,7 +362,8 @@ A topic reviewer's first valid `review-fail` with empty `findings` gets one conf
 The reviewer adds the findings or repeats the empty failure to confirm it.
 A cut turn runs once more, checking first what it already did.
 A failed turn raises an error ask; a message or `resume` runs it again.
-When a turn waits on a reached usage limit (closing turns and operator-picked seats excepted) or a linked review card foreman's pool closes before launch, the engine asks its current picker for a new pick; a pick on an open pool resumes it at once, otherwise it waits for reset.
+When a seat's pool reaches a usage limit, or closes before the seat's session starts, the engine chooses its model and effort again at the same rating and asks nobody.
+With no open candidate it waits until one opens; a closing turn, the operator's pick and a pair launched before the engine chose wait for the reset.
 
 You may challenge anything you see wrong, a card, a rule, Mork itself, to anyone, the operator included, an earlier decision of his among them.
 Give way to a reason, never to pressure.

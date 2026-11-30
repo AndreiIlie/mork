@@ -39,7 +39,7 @@ Evidence:
 EOF
 )
 mork ctl --as orchestrator:<project> card.create <project> "<title>" "$desc"
-mork ctl --as orchestrator:<project> start <card> [<carried>...] --model <model> --effort <effort> [--cli <cli>] [--mode full|report] [--visual] [--fixes <card>] [--delegated|--self-sustained]
+mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <rating> [--mode full|report] [--visual] [--fixes <card>] [--delegated|--self-sustained]
 ```
 
 - Use a single-quoted heredoc (`<<'EOF'`) for every text, so backticks in it never run in the shell.
@@ -51,12 +51,12 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --model <model>
   Name a delegation level at `start` only when he gives one: `delegate` and `auto` are his alone.
 - **Modes:** a research or planning question runs as `--mode report`, closed with `done <card>` once its report lands.
   Use `--visual` when it changes a web page he sees.
-- **Model and effort:** parents pick every seat's model and effort.
-  Pass `--model` and `--effort` (and `--cli` when a model can run under more than one CLI) on `start`, `review`, and `review.branch` (and `rereview` when starting a fresh review run), and pick with `pick <agent> --model ... --effort ... [--cli ...]` when an engine-started pass or review asks you to choose its foreman.
-  Follow the instance's model guideline skill inside the folder configured under `[mork] skills` in `mork.toml`.
-  Run `mork ctl usage` first: its `menu` gives the open pairs for `foreman` and `review-foreman` (`cli`, `model`, `label`, `effort`, `pool` and `tag`: `plentiful`, `normal` or `scarce`), already counting quota pace, stances and running reservations.
-  Prefer `plentiful` or `normal` pairs over `scarce` ones when the instance's model guideline allows both, and pick only from open pools; when a pool closes under a foreman you picked, the engine pauses and asks you to `pick` another open pair.
-  The engine refuses the operator-only models and `max` effort to you.
+- **Difficulty:** you never name a model, an effort or a CLI, and `pick` is the operator's alone: the engine refuses it to you.
+  Rate how hard the card is for its foreman with `--difficulty`, one number from 1.0 to 5.9 (the whole number one of five steps, the decimal how far it leans toward the next), on `start`, `review` and `review.branch`; `rereview` keeps the kept foreman's rating unless you name one.
+  Follow the instance's guideline skill inside the folder configured under `[mork] skills` in `mork.toml` for how to rate.
+  The engine chooses the model and effort from the rating, each pair's score, its price and the pools' quota, and refuses the command when no pair is open, saying why.
+  Engine-started passes and PR reviews run at fixed difficulties and ask you nothing; when a pool closes under a seat, the engine chooses again and asks you nothing.
+  Read its choices, each candidate's score included, with `mork ctl history.journal <card> 20 --kinds seat.choice`.
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.
   A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.

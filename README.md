@@ -17,11 +17,11 @@ Mork drives the coding CLIs (Claude Code, OpenAI Codex, Gemini) through a determ
 
 ### Models and quotas
 
-The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window. Whoever starts a seat names its model and effort: the orchestrator for a card's foreman, the foreman for its builders, researchers and review foreman, the review foreman for its reviewers. The engine offers each a menu of the pairs whose pools are open, tagged plentiful, normal or scarce, and asks the picker to choose again when a pool closes under a running seat.
+The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window. Whoever starts a seat rates how hard its task is, per topic for builders, researchers and reviewers: the orchestrator or the operator for a card's foreman, the foreman for its builders, researchers and review foreman, the review foreman for its reviewers. The engine picks the model and effort. Each pair scores its Elo, from a table shipped with Mork, less its price times the Elo a dollar must buy at that rating. The price is in the operator's subscription dollars, weighed up when the pool's weekly quota is going faster than the week. The highest score runs. When a pool closes under a seat, the engine chooses again at the same rating. The operator alone can override it with any model and effort.
 
 ### Blind code review
 
-A builder's own session stays anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat or the room's discussion. Reviewer choices for our own work and external reviews are listed in `mork.toml` (`[[picks.reviewer.inside]]` and `[[picks.reviewer.outside]]`), and the review foreman chooses each reviewer's model and effort from the matching list.
+A builder's own session stays anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat or the room's discussion. The review foreman rates each reviewer's topic, and the engine chooses its model and effort.
 
 Every finding carries a file, a line, a failure path and a proof. A proof is often a test that still passes after one line of the code is changed. A foreman that disputes a finding gets one reply from its reviewer before it decides whether to drop it. A failed round's findings are marked Fix, Decline or Foreman decides. With delegation off, the operator makes that triage. On a delegated card they go to the foreman marked Foreman decides, unless two failed rounds in a row stall and the operator is asked. The results and their caveats are under [Evidence](#evidence-from-morks-own-cards).
 
@@ -94,7 +94,7 @@ cd ~/.local/opt/"$bundle"
 ./mork login codex  # Repeat for each CLI that init lists, using its name
 ```
 
-Init writes `~/.config/mork/mork.toml` and creates the project’s board under Mork’s data directory. It detects `cargo test` or an npm test script. For other projects, pass `--test 'your test command'`. For tests that need dependencies, set `install`. Init sets it to `npm ci` for a root `package-lock.json`. Before spawning researchers or reviewers, configure `[[picks.researcher]]`, `[[picks.reviewer.inside]]` and `[[picks.reviewer.outside]]` in `mork.toml` (or in Settings → Seats after starting Mork); `mork init` writes none. See `mork.example.toml` for the configuration examples and `mork manual reference` for the keys.
+Init writes `~/.config/mork/mork.toml` and creates the project’s board under Mork’s data directory. It detects `cargo test` or an npm test script. For other projects, pass `--test 'your test command'`. For tests that need dependencies, set `install`. Init sets it to `npm ci` for a root `package-lock.json`. Before starting a card, give each quota pool its monthly price in `[pool_prices]` in `mork.toml`, by the pool ids `mork ctl usage` lists: a pool without a price never runs. `mork init` writes none. See `mork.example.toml` for the configuration examples and `mork manual reference` for the keys.
 
 Run `./mork` in the extracted directory to start the engine and open the dashboard in your browser. On your first visit, run `./mork web` in a second terminal and open the printed link to connect. Use `./mork --no-browser` to start the engine alone.
 
@@ -117,11 +117,11 @@ cargo build --release -p mork-app
 ./target/release/mork
 ```
 
-The engine opens the dashboard in your browser. On your first visit, open the link printed by `./target/release/mork web` in a second terminal. Configure `[[picks.researcher]]`, `[[picks.reviewer.inside]]` and `[[picks.reviewer.outside]]` in `mork.toml` (or Settings → Seats) before spawning researchers or reviewers. You can also control cards from the CLI.
+The engine opens the dashboard in your browser. On your first visit, open the link printed by `./target/release/mork web` in a second terminal. Give each pool its monthly price in `[pool_prices]` in `mork.toml` before starting a card. You can also control cards from the CLI.
 
 ```bash
 mork ctl card.create my-app "Short title" "Problem statement and evidence"
-mork ctl start <card-id> --model <model> --effort <effort>
+mork ctl start <card-id> --difficulty 3.5
 mork ctl search <query>
 mork status
 ```

@@ -30,9 +30,10 @@ Nothing reviews a review card in turn.
    Add **Performance** when the changes can affect it.
    Use these topics for our changes and colleagues' changes.
    Apply the colleague bar when judging evidence.
-3. **Task one blind reviewer per topic** with `mork ctl spawn <card> reviewer '<task>' --topic '<topic>' --model <model> --effort <effort>` (adding `--cli <cli>` when needed), choosing an open pair from Allowed models (`picks.reviewer.inside` or `picks.reviewer.outside`).
+3. **Task one blind reviewer per topic** with `mork ctl spawn <card> reviewer '<task>' --topic '<topic>' --difficulty <topic>=<rating>`, rating its topic once, at its spawn: `correctness`, `design` (Design and simplicity), `integrity` (Money, permissions or data integrity) or `performance`.
+   Name no model, effort or CLI: the engine chooses the pair from your rating.
    Use `--task-file <path>` in place of `'<task>'` for a task with quotes or parentheses.
-   Follow the instance's model guideline, a skill in your skills folder, for what suits each reviewer topic.
+   Follow the instance's guideline, a skill in your skills folder, for how to rate each reviewer topic.
    Quote a topic of several words so it passes whole (`--topic 'correctness and tests'`, `--topic 'money, permissions or data integrity'`).
    The room list shows it beside the reviewer.
    Name the topic first, then what the specification asks, including applicable defaults from the approved plan and later decisions from "Under review".
@@ -69,7 +70,7 @@ Nothing reviews a review card in turn.
    Group the original reviewer's disputed findings in one request and name the exact points you dispute.
    Ask it to explain only those points in `hand.message` and return a revised topic verdict listing every finding it still considers blocking in `findings`.
    Alternatively, request one independent read of those points, giving it the relevant requirement and code locations without the first reviewer's conclusion.
-   Spawn that reviewer with another open pair allowed for this review's kind in Allowed models.
+   That reader is a fresh blind reviewer on the engine's choice: you cannot ask for another pair.
    After that single reply, decide from the evidence and explain any drop or downgrade in your verdict's `hand.message`.
    When nothing is disputed, proceed directly to the verdict.
    Begin each kept finding's summary with the name of the reviewer that raised it (`[reviewer-1] …`), none for your own: that reviewer verifies its fix in a later round.

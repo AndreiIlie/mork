@@ -14,7 +14,7 @@ Change no code and write no card.
 
 - Group merged changes by subsystem or area, in pieces of about three large changes or fifteen small ones.
   For a whole-code read, use module boundaries.
-  Spawn each researcher with `--model` and `--effort` (and `--cli` when needed) from the open `picks.researcher` pairs in Allowed models, following the instance's model guideline in your skills folder.
+  Spawn each researcher with `--difficulty`, rated per topic (`code`, `web`) as the instance's guideline in your skills folder says; the engine chooses its model and effort.
   Give each researcher the fixed commit and the files, changes or cards it owns.
 - In each task say what counts as a find and what falls outside the read.
   Require the whole of every assigned file or hunk, including tests and deleted code, and a list of anything left unread.

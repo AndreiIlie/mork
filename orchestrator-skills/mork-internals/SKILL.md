@@ -14,7 +14,7 @@ It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirro
 
 ## Config and accounts (never print a secret)
 
-- **`mork.toml`** (`$MORK_CONFIG`, else `~/.config/mork/mork.toml`) is the live truth for `[mork]`, `[seats.*]`, `[[picks.*]]`, `[projects.*]`, `[slice]`, `[claude_accounts]` and `[tunnels.*]`.
+- **`mork.toml`** (`$MORK_CONFIG`, else `~/.config/mork/mork.toml`) is the live truth for `[mork]`, `[seats.*]`, `[projects.*]`, `[slice]`, `[claude_accounts]`, `[pool_prices]` and `[tunnels.*]`.
   Read it live rather than trusting prose.
   Back it up before every change (`cp -a mork.toml mork.toml.bak-<date>-<what>`).
   An unknown or retired key fails startup and reload.

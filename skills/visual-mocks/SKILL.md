@@ -20,7 +20,7 @@ A project may say more on what a render loads in a preview skill of its own amon
 
 On a visual card the mock is made at brief and approved with the plan.
 Once the clone is made, the foreman receives “Build the baseline.”
-The foreman reads the card and the code, names the pages the card changes and spawns its baseline seat (`mork ctl spawn <card> baseline '<task>' --model <model> --effort <effort>`, choosing an open pair from Allowed models following the instance's model guideline and adding `--cli` when needed, its task the pages to reproduce, the mock's link, and "keep what the folder holds, fill what it lacks"), which reproduces each as it stands today in the clone's `.git/mork-mock/`, untracked and never committed; the foreman writes nothing there during the baseline step.
+The foreman reads the card and the code, names the pages the card changes and spawns its baseline seat (`mork ctl spawn <card> baseline '<task>' --difficulty <rating>`, one number rated as the instance's guideline says, its task the pages to reproduce, the mock's link, and "keep what the folder holds, fill what it lacks"), which reproduces each as it stands today in the clone's `.git/mork-mock/`, untracked and never committed; the foreman writes nothing there during the baseline step.
 With no existing page to reproduce, the foreman spawns nothing and ends `built` at once, saying so.
 After the baseline seat reports, the foreman's built ends the step and releases the seat.
 The foreman then holds the mock and settles the specification.

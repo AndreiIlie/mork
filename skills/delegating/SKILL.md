@@ -11,15 +11,16 @@ Researchers and reviewers take questions and review topics.
 Use the least work that answers the task.
 
 - **Spawn a builder, researcher, reviewer or baseline seat.**
-  Use `mork ctl spawn <card> <role> '<task>' --model <model> --effort <effort>` (adding `--cli <cli>` when a model runs on more than one CLI and `--task-file <path>` or `-` for quotes or parentheses).
-  Always choose an open pair (`plentiful`, `normal` or `scarce`) from your **Allowed models** section; `spawn` refuses missing flags, Fable, Astra, `max` or closed pools.
-  A visual card's `baseline` seat is the foreman's at its baseline step alone, one at a time, spawned with `--model` and `--effort` from **Allowed models** (`low` to `xhigh` on any catalog pair its wall keeps) as the `visual-mocks` skill's "Visual mode" says.
-  At brief, spawn one builder per cut deliverable with `--deliverable '<name>'`, `--model` and `--effort` (`low` to `xhigh` on any catalog pair its wall keeps; `task` is optional challenge context).
-  For a researcher, choose from your `[[picks.researcher]]` permissions shown in **Allowed models** (`high` or `xhigh`; an empty list permits none).
-  For a reviewer on a review card, add `--topic '<topic>'`, quoted, what it reviews in your own words, and choose from the card's `[[picks.reviewer.inside]]` or `[[picks.reviewer.outside]]` entries shown in **Allowed models** (`high` or `xhigh`; a researcher takes no `--topic`).
-  Follow the instance's model guideline, a skill in your skills folder, for what suits each seat and when to fall back on a `scarce` tag.
-  Selections also preserve the seat's wall: `agy` requires a walled seat, unwalled `builder`, `researcher` and outside `reviewer` seats take `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone.
-  `--model` takes the full id or its label's first word; name `--cli` to pick another CLI than the model's own, or when the model has no default CLI.
+  Use `mork ctl spawn <card> <role> '<task>' --difficulty <rating>` (adding `--task-file <path>` or `-` for quotes or parentheses).
+  Rate how hard the task is, from 1.0 to 5.9: the whole number one of five steps, the decimal how far it leans toward the next.
+  Rate a builder (`ui`, `backend`, `data`, `text`), a researcher (`code`, `web`) or a reviewer (`correctness`, `design`, `integrity`, `performance`) per topic, every topic its task has (`--difficulty backend=4.3,text=2.5`); rate a baseline seat with one number (`--difficulty 3.5`).
+  Follow the instance's guideline, a skill in your skills folder, for how to rate each seat and topic.
+  Name no model, effort or CLI: the engine chooses the pair from your rating, each pair's score, its price and the pools' quota, and `spawn` refuses `--model`, `--effort` and `--cli`.
+  `spawn` refuses a missing or malformed rating, or one for which no pair is open, saying why.
+  A visual card's `baseline` seat is the foreman's at its baseline step alone, one at a time, as the `visual-mocks` skill's "Visual mode" says.
+  At brief, spawn one builder per cut deliverable with `--deliverable '<name>'` and `--difficulty` (`task` is optional challenge context).
+  Whoever spawns a researcher rates it.
+  For a reviewer on a review card, add `--topic '<topic>'`, quoted, what it reviews in your own words, the room's label for it (a researcher takes no `--topic`); its `--difficulty` still names the reviewer topics.
   A refused spawn makes no child.
   It answers its name (`builder-1`, `researcher-2`, `reviewer-1`) and its DM (`<card>/<child>/dm`).
   A builder's first request is the recap challenge.
@@ -31,12 +32,9 @@ Use the least work that answers the task.
   You may skip scouting when the card already names the place.
   The CLI's own subagent tool stays as it is and is not a scout.
   Mork refuses a Claude subagent call on Fable: a seat running on Fable names another model on every such call and does not fork.
-- **Pick a seat's model or effort.**
-  Use `mork ctl pick` from **Allowed models** for your builders, baseline seat, researchers, reviewers, or (on a full card) your linked review card's foreman, or when the engine asks you to pick again after a usage limit or pre-launch closed pool.
-  The pick applies from the seat's next turn (or resumes a limit-held or closed-pool-held seat immediately when on an open pool) and keeps the permissions for its role and review kind.
-  A model or effort change on the same CLI resumes the session.
-  A CLI change starts a fresh session.
-  Follow the instance's model guideline in your skills folder for what suits each seat and when to step down or switch on a `scarce` tag.
+- **A seat's model and effort are never yours.**
+  Never name or change one: `pick` is the operator's alone, and the engine refuses it from any agent or orchestrator.
+  When a child's pool closes or reaches its limit, the engine chooses again at the same rating and asks you nothing.
 - **A good task names the question or review topic.**
   Give the relevant files or behaviour, the runs the Mork manual allows, and any decisions the child needs.
 - **Steer a running child:** your ordinary message to it, a reply's or a `say`'s, reaches its running turn between its tool calls.

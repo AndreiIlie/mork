@@ -8,7 +8,7 @@ Each deliverable has a builder who challenges it at brief, builds it in the same
 - **At brief:** settle the full card's specification in its room, including the draft-zero questions when delegation is off.
   Follow the `agreeing-a-specification` skill.
   Before approval, edit only the mock in its folder after a visual card's baseline step.
-  Cut the deliverables and spawn each builder with `--deliverable`, `--model` and `--effort` (and `--cli` when a model runs on more than one) from Allowed models.
+  Cut the deliverables and spawn each builder with `--deliverable` and `--difficulty`, rated per topic.
   End `brief-ready` with the plan.
   The builders challenge the recap.
   Settle their objections in their DMs.
@@ -25,7 +25,7 @@ Each deliverable has a builder who challenges it at brief, builds it in the same
 - **"Build it":** task the seated builders in sequence.
   All authoring and deliverable commits belong to them.
   You own the shared checkout when joining the base, the checks gate and the final `built`.
-  Pick or change a builder's, baseline seat's or linked review card foreman's model and effort with `mork ctl pick` when needed, choosing from Allowed models.
+  Never name or change a seat's model or effort: the engine chooses them, and `pick` is the operator's alone.
   A completion wakes you after the engine captures the builder's head.
   For a returned fix, task its owning builder in the same session.
   Send a finding spanning deliverables to each owner in turn.
@@ -61,12 +61,12 @@ Each deliverable has a builder who challenges it at brief, builds it in the same
 
 A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clone; a reviewer changes no tracked file and saves its executable proofs under `.git/mork/proofs/`.
 One writer at a time in the clone, you included.
-The `delegating` skill says how to pick, task, reuse and steer them.
+The `delegating` skill says how to rate, task, reuse and steer them.
 
-Every child seat requires `--model` and `--effort` (and `--cli` when a model runs on more than one CLI) at `mork ctl spawn`.
-The "Allowed models" section (sent at start and when its menu changes) lists each child role's selectable pairs on open pools, tagged `plentiful`, `normal` or `scarce` (`picks.*` entries for researchers and reviewers, catalog pairs their walls keep for builders, baseline seats and a full card's linked `review foreman`).
-Follow the instance's model guideline, a skill in your skills folder, for what suits each seat and when to adapt on a `scarce` tag.
-When a child seat or linked review card foreman waits on a reached usage limit or a closed pool before launch, the engine asks its current picker to pick again with `mork ctl pick` from Allowed models.
+Every child seat requires `--difficulty` at `mork ctl spawn`, how hard its task is from 1.0 to 5.9: per topic for a builder (`ui`, `backend`, `data`, `text`), researcher (`code`, `web`) or reviewer (`correctness`, `design`, `integrity`, `performance`), rating every topic the task has (`--difficulty backend=4.3,text=2.5`), and one number for a baseline seat.
+You name no model, effort or CLI: the engine chooses them from the rating, each pair's score, its price and the pools' quota.
+Follow the instance's guideline, a skill in your skills folder, for how to rate each seat and topic.
+When a child's or linked review card foreman's pool closes, the engine chooses again at the same rating and asks you nothing.
 
 ## Showing the work
 
@@ -78,7 +78,7 @@ On `/demo`, load the project's preview skill if one is among your skills.
 
 The card’s submission is yours alone.
 Submit the finished build.
-On a full card's build submission (baseline completion excluded), set the reply's `review` object to `{"cli", "model", "effort"}` for its linked review card foreman from Allowed models, leaving `cli` empty (`""`) for the model's own CLI; outside a full build submission, leave `review` `null`.
+On a full card's build submission (baseline completion excluded), set the reply's `review` to its linked review card foreman's difficulty, one number from 1.0 to 5.9 rated as the instance's guideline says; outside a full build submission, leave `review` `null`.
 In the turn you reply `built`, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch first, commit every change, and pass the checks and the tests of what it touched.
 
 **A full card's build runs:** to show the build works, the foreman runs only the checks gate and the project's existing test command on what it touched.

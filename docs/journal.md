@@ -12,7 +12,8 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 
 ## Picks and stances
 
-A `pick` records a seat's chosen pair and who chose it ([agents/models.rs](../crates/core/src/agents/models.rs)).
+A `pick` records the operator's pick of a seat's pair ([agents/models.rs](../crates/core/src/agents/models.rs)).
+A `seat.choice` row, on the seat's card, records each engine choice ([agents/choice.rs](../crates/core/src/agents/choice.rs)): the `agent`, `why` (`start` or `pool closed`), its `ratings` as given, the deciding `topic` (null for a bare rating) with its `given` and `capped` rating, the `demand` at that rating, `candidates` (each open, priced pair's `cli`, `model`, `effort`, `elo`, `price`, `factor` and `score`) and the `chosen` pair.
 Older journals' `route` rows recorded automatic router candidates, hardness, scores and quota fields at selection time.
 A `stance` row records each set or clear: the pool's key in `pool`, the new `stance` (null once cleared), `until_ms` when it ends at the weekly reset, and the sender in `from`.
 
