@@ -3,10 +3,10 @@
 use super::usage::pace;
 use crate::decide::Ctx;
 use crate::state::State;
-use mork_types::config::{Cli, ReviewKind, Wall, agy_bucket, bench};
+use mork_types::config::{Cli, Effort, ReviewKind, Wall, agy_bucket, bench};
 use mork_types::state::Agent;
 use mork_types::usage::{Held, Limit, Stance, length_ms, pool_key, short_name};
-use mork_types::view::{Availability, MenuPair};
+use mork_types::view::{Availability, MenuPair, ModelChoice};
 use std::collections::BTreeMap;
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
@@ -194,11 +194,22 @@ fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
 
 /// The open pairs a foreman seat can start on.
 pub fn foreman_menu(state: &State, seat: &str, ctx: Ctx<'_>) -> Vec<MenuPair> {
+    menu_pairs(foreman_models(state, seat, ctx))
+}
+
+pub(crate) struct OpenModel {
+    model: ModelChoice,
+    efforts: Vec<Effort>,
+    pub(crate) pool: String,
+    pub(crate) quote: Quote,
+}
+
+pub(crate) fn foreman_models(state: &State, seat: &str, ctx: Ctx<'_>) -> Vec<OpenModel> {
     let review = seat == "review-foreman";
     let a = super::foremen::foreman(&mork_types::CardId::new("menu"), review);
     let at = review.then_some(ReviewKind::Inside);
     let reserved = crate::routing::reservations::snapshot(state, ctx);
-    menu(state, ctx, &a, at, &reserved)
+    open_models(state, ctx, &a, at, &reserved)
 }
 
 pub(super) fn menu(
@@ -208,21 +219,39 @@ pub(super) fn menu(
     at: Option<ReviewKind>,
     reserved: &Reservations,
 ) -> Vec<MenuPair> {
-    let mut pairs = Vec::new();
-    for (m, efforts) in super::models::permissions(ctx.config, a, at) {
-        let quote = quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, m.cli, &m.model, reserved);
-        if !quote.open {
-            continue;
-        }
-        let pool = pool(m.cli, &m.model, ctx.claude_account);
-        pairs.extend(efforts.into_iter().map(|effort| MenuPair {
-            cli: m.cli,
-            model: m.model.clone(),
-            label: m.label.clone(),
-            effort,
-            pool: pool.clone(),
-            tag: quote.tag,
-        }));
-    }
-    pairs
+    menu_pairs(open_models(state, ctx, a, at, reserved))
+}
+
+fn open_models(
+    state: &State,
+    ctx: Ctx<'_>,
+    a: &Agent,
+    at: Option<ReviewKind>,
+    reserved: &Reservations,
+) -> Vec<OpenModel> {
+    super::models::permissions(ctx.config, a, at)
+        .into_iter()
+        .filter_map(|(model, efforts)| {
+            let quote =
+                quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, model.cli, &model.model, reserved);
+            let pool = pool(model.cli, &model.model, ctx.claude_account);
+            quote.open.then_some(OpenModel { model, efforts, pool, quote })
+        })
+        .collect()
+}
+
+fn menu_pairs(models: Vec<OpenModel>) -> Vec<MenuPair> {
+    models
+        .into_iter()
+        .flat_map(|OpenModel { model, efforts, pool, quote }| {
+            efforts.into_iter().map(move |effort| MenuPair {
+                cli: model.cli,
+                model: model.model.clone(),
+                label: model.label.clone(),
+                effort,
+                pool: pool.clone(),
+                tag: quote.tag,
+            })
+        })
+        .collect()
 }

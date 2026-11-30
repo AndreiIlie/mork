@@ -1,5 +1,4 @@
 use mork_types::ProjectId;
-use mork_types::config::{Effort, MODEL_CATALOG};
 use mork_types::lookback::{AutoView, Baseline, Counts, PassConfig, Read, Trigger};
 use mork_types::note::NoteWhat;
 use mork_types::state::Agent;
@@ -23,19 +22,10 @@ pub(crate) struct Headroom {
 }
 
 pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
-    let wall = ctx.config.seat_wall("foreman");
-    let reserved = crate::routing::reservations::snapshot(state, ctx);
-    MODEL_CATALOG
-        .iter()
-        .filter(|&&(cli, model, _)| {
-            pools::walls_kept(wall, "foreman", None, cli)
-                && Effort::OFFERED.into_iter().any(|effort| cli.takes(model, effort))
-        })
-        .filter_map(|&(cli, model, _)| {
-            let quote = pools::quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, cli, model, &reserved);
-            quote.open.then(|| Headroom { pool: pools::pool(cli, model, ctx.claude_account), spare: quote.spare })
-        })
-        .max_by_key(|quota| quota.spare)
+    pools::foreman_models(state, "foreman", ctx)
+        .into_iter()
+        .max_by_key(|model| model.quote.spare)
+        .map(|model| Headroom { pool: model.pool, spare: model.quote.spare })
 }
 
 fn any_auto_live(state: &State) -> bool {

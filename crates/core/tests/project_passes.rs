@@ -495,6 +495,27 @@ fn auto_pass_bars_use_the_most_spare_open_pool() {
 }
 
 #[test]
+fn an_open_operator_model_does_not_set_the_auto_pass_bar() {
+    let mut s = pass_sim();
+    auto(&mut s);
+    let astra = "gpt-6.2-astra";
+    limit(&mut s, Cli::Codex, "account", "week", Some(0), false, None);
+    for model in [SOL, "gpt-6.1-terra"] {
+        limit(&mut s, Cli::Codex, model, "5h", Some(100), true, None);
+    }
+    limit(&mut s, Cli::Agy, "3p", "week", Some(20), false, None);
+    let astra_pool = quote(&s, Cli::Codex, astra);
+    assert!(astra_pool.open);
+    assert!(astra_pool.spare > quote(&s, Cli::Agy, OPUS).spare);
+
+    land(&mut s, PROJECT, 100);
+    assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().target, Some(70));
+    tick(&mut s);
+    let row = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
+    assert_eq!(row["pool"], "agy 3p");
+}
+
+#[test]
 fn auto_researcher_uses_the_normal_child_picks() {
     let mut s = pass_sim();
     auto(&mut s);
