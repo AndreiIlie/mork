@@ -110,6 +110,32 @@ fn drive_entry_to_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
     sim.pick_auto_foreman(rc);
 }
 
+#[test]
+fn automatic_pr_review_reopens_with_its_kept_foreman() {
+    const CARD: &str = "pr-ex-5603";
+    const FOREMAN: &str = "pr-ex-5603/foreman";
+    let mut sim = Sim::new();
+    let (first, second) = (sha("h1"), sha("h2"));
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &first)] });
+    settle_fetch(&mut sim, "ex", "feat-5603", &first, "base1");
+    drive_entry_to_round(&mut sim, CARD, &sha("c1"), &["src/a.rs"]);
+    sim.turn(FOREMAN, reply("review-pass", "Clean"));
+    sim.suite(CARD, 0);
+    sim.settle_actions();
+    for a in sim.pending().into_iter().filter(|a| matches!(a.what, ActionWhat::Comment { .. })) {
+        sim.returned(&a.id, Ok(json!({})));
+    }
+    assert_eq!(sim.stage(CARD), Stage::Done);
+    let kept = sim.state.agents[FOREMAN].clone();
+    assert!(kept.session.is_some() && kept.choice.is_some());
+    let requests = sim.engine_to(CARD, "orchestrator:ex").len();
+
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &second)] });
+    assert_eq!(sim.card(CARD).run, 2);
+    assert_eq!(sim.state.agents[FOREMAN], kept);
+    assert_eq!(sim.engine_to(CARD, "orchestrator:ex").len(), requests);
+}
+
 fn fail_entry_round_one(sim: &mut Sim, rc: &str, h1: &Sha, c1: &Sha) {
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, h1)] });
     settle_fetch(sim, "ex", "feat-5603", h1, "base1");

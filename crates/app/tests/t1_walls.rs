@@ -639,8 +639,9 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         use mork_core::messages::places::Who;
         use mork_core::state::Change;
         use mork_types::card::{BuilderChallenge, Mode, Plan, Stage};
+        use mork_types::config::{Cli, Effort, SOL};
         use mork_types::reply::Role;
-        use mork_types::state::Place;
+        use mork_types::state::{Choice, Place};
 
         let mut rig = Rig::new();
         let mut card = rig.card("ex-1", Mode::Full);
@@ -655,6 +656,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         let mut a = mork_core::post::new_agent(&who);
         a.parent = Some("ex-1/foreman".into());
         a.deliverable = Some(mork_types::card::WHOLE_CARD.to_owned());
+        a.choice = Some(Choice { cli: Cli::Codex, model: SOL.into(), effort: Effort::High, by: "operator".into() });
         if stage == Stage::Brief {
             card.approval = None;
             card.builder_challenge =
