@@ -206,7 +206,7 @@ fn claude_account_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     ))
 }
 
-// A pool's stance steers every routing choice (fac-794): the operator's or an orchestrator's, like the account's.
+// A pool's stance governs its quota availability (fac-794): the operator's or an orchestrator's, like the account's.
 fn stance_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     if !matches!(cmd, Command::Stance { .. }) || *from == Sender::Operator || from.is_orchestrator() {
         return None;

@@ -192,7 +192,6 @@ fn start_command(card: &CardId, mode: Option<Mode>, carries: Vec<CardId>) -> Com
         delegated: None,
         self_sustained: None,
         carries,
-        axes: None,
         fixes: None,
     }
 }

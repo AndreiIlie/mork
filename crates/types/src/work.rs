@@ -142,8 +142,6 @@ pub struct Taken {
     pub lines: u64,
     /// It doesn't descend from the commit pushed last (4.2.3).
     pub rewrites_pushed: bool,
-    #[serde(default)]
-    pub builder_ancestors: Option<Vec<Sha>>,
     /// The base's tip in the mirror now.
     pub base_tip: Sha,
     /// The forbidden wording in a commit message added by this head, when any.

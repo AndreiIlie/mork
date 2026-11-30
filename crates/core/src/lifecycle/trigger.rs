@@ -1,19 +1,15 @@
 use mork_types::ProjectId;
-use mork_types::card::Card;
-use mork_types::config::{RoutingMode, Standing};
+use mork_types::config::{Effort, MODEL_CATALOG, Standing};
 use mork_types::lookback::{AutoView, Baseline, Counts, PassConfig, Read, Trigger};
 use mork_types::note::NoteWhat;
-use mork_types::reply::Role;
-use mork_types::routing::{Axes, NEUTRAL_HARDNESS, hardness};
 use mork_types::state::Agent;
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::lookback::{self, Start};
-use crate::agents::turns;
+use crate::agents::{pools, turns};
 use crate::decide::Ctx;
 use crate::post::Poster;
-use crate::routing::choose::{Candidate as Pair, Inputs, Request};
 use crate::state::{Change, State};
 
 const PULSE_FLOOR: u32 = 50;
@@ -21,76 +17,24 @@ const DREAM_FLOOR: u32 = 5;
 const SWEEP_PULSES: u32 = 6;
 const SWEEP_COOLDOWN_MS: i64 = 7 * 86_400_000;
 
-pub(crate) struct Offer {
-    pub pair: Pair,
-    pub row: serde_json::Value,
+pub(crate) struct Headroom {
+    pub(crate) pool: String,
+    pub(crate) spare: u32,
 }
 
-enum OfferCheck {
-    Ready(Box<Offer>),
-    NoSpareQuota,
-    NoEligibleModel,
-}
-
-fn evaluate_offer(
-    state: &State,
-    (project, read): (&ProjectId, Read),
-    key: &str,
-    role: Role,
-    at: Standing,
-    axes: Option<&Axes>,
-    ctx: Ctx<'_>,
-) -> OfferCheck {
-    let name = role.as_str();
-    let (Some(seat), Some(picks)) = (ctx.config.seat_in(name, at), ctx.config.picks.as_ref()) else {
-        return OfferCheck::NoEligibleModel;
-    };
-    let audit = lookback::audit(read, role, axes);
-    let req = Request {
-        agent: key,
-        run: 1,
-        mode: RoutingMode::Auto,
-        role: crate::routing::seats::role(name, at.phase),
-        audit: audit.is_some(),
-        leaf: Some(project.as_str()),
-        partners: &[],
-        hardness: audit.unwrap_or_else(|| axes.map_or(NEUTRAL_HARDNESS, |axes| hardness(axes.values()))),
-        size: None,
-    };
-    let rec = Inputs::new(state, ctx).choose(&req, &seat, &picks.pass, role == Role::Foreman);
-    match rec.best() {
-        Some(best) => OfferCheck::Ready(Box::new(Offer { pair: best.clone(), row: rec.row(&req, axes, None) })),
-        None if rec.any_supported => OfferCheck::NoSpareQuota,
-        None => OfferCheck::NoEligibleModel,
-    }
-}
-
-pub(crate) fn offer(
-    state: &State,
-    card: &Card,
-    key: &str,
-    role: Role,
-    at: Standing,
-    axes: Option<&Axes>,
-    ctx: Ctx<'_>,
-) -> Option<Offer> {
-    let read = card.lookback.as_ref()?.read;
-    match evaluate_offer(state, (&card.project, read), key, role, at, axes, ctx) {
-        OfferCheck::Ready(offer) => Some(*offer),
-        OfferCheck::NoSpareQuota | OfferCheck::NoEligibleModel => None,
-    }
-}
-
-fn starting_check(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> OfferCheck {
-    let key = format!("{}/foreman", lookback::next_id(state, project.as_str()));
-    evaluate_offer(state, (project, read), &key, Role::Foreman, Standing::REPORT, None, ctx)
-}
-
-pub(crate) fn starting_offer(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> Option<Offer> {
-    match starting_check(state, project, read, ctx) {
-        OfferCheck::Ready(offer) => Some(*offer),
-        OfferCheck::NoSpareQuota | OfferCheck::NoEligibleModel => None,
-    }
+pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
+    let seat = ctx.config.seat_in("foreman", Standing::REPORT)?;
+    let reserved = crate::routing::reservations::snapshot(state, ctx);
+    MODEL_CATALOG
+        .iter()
+        .filter(|&&(cli, model, _)| {
+            pools::walls_kept(&seat, cli) && Effort::OFFERED.into_iter().any(|effort| cli.takes(model, effort))
+        })
+        .filter_map(|&(cli, model, _)| {
+            let quote = pools::quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, cli, model, &reserved);
+            quote.open.then(|| Headroom { pool: pools::pool(cli, model, ctx.claude_account), spare: quote.spare })
+        })
+        .max_by_key(|quota| quota.spare)
 }
 
 fn any_auto_live(state: &State) -> bool {
@@ -110,7 +54,7 @@ struct Candidate<'a> {
     read: Read,
     progress: Progress,
     priority: f64,
-    pair: Offer,
+    quota: Headroom,
 }
 
 struct Pick<'a> {
@@ -131,11 +75,11 @@ fn pick_project_auto<'a>(state: &State, project: &'a ProjectId, ctx: Ctx<'a>, au
         if !progress.active() {
             continue;
         }
-        let Some(pair) = starting_offer(state, project, read, ctx) else { continue };
-        let target = progress.target_for_spare(pair.pair.offer.quote.spare);
+        let Some(quota) = headroom(state, ctx) else { continue };
+        let target = progress.target_for_spare(quota.spare);
         if progress.blocking(target).is_none() {
             let priority = progress.priority(target);
-            prefer(auto, Candidate { project, read, progress, priority, pair });
+            prefer(auto, Candidate { project, read, progress, priority, quota });
         }
     }
 }
@@ -179,7 +123,7 @@ pub(crate) fn due(p: &mut Poster<'_>, ctx: Ctx<'_>) {
         lookback::begin(p, project, read, Start::Scheduled(met), ctx);
     }
     if let Some(c) = picked.auto {
-        lookback::begin(p, c.project, c.read, Start::Auto(&c.pair, &c.progress), ctx);
+        lookback::begin(p, c.project, c.read, Start::Auto(&c.quota, &c.progress), ctx);
     }
 }
 
@@ -263,13 +207,12 @@ fn waiting_reason(state: &State, project: &ProjectId, target: u32, progress: &Pr
 
 pub(crate) fn auto_view(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> AutoView {
     let progress = progress(state, project, read, ctx);
-    let (target, waiting) = match starting_check(state, project, read, ctx) {
-        OfferCheck::Ready(offer) => {
-            let target = progress.target_for_spare(offer.pair.offer.quote.spare);
+    let (target, waiting) = match headroom(state, ctx) {
+        Some(quota) => {
+            let target = progress.target_for_spare(quota.spare);
             (Some(target), waiting_reason(state, project, target, &progress, ctx))
         }
-        OfferCheck::NoSpareQuota => (progress.target(None), "no spare quota".into()),
-        OfferCheck::NoEligibleModel => (progress.target(None), "no eligible pass model".into()),
+        None => (progress.target(None), "no spare quota".into()),
     };
     AutoView { score: progress.displayed(), target, active: progress.active(), waiting: Some(waiting) }
 }

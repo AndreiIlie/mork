@@ -1,5 +1,5 @@
 use mork_core::state::State;
-use mork_types::config::{Cli, Config, agy_bucket};
+use mork_types::config::{Cli, MODEL_CATALOG, agy_bucket};
 use mork_types::usage::{Account, Limit, LimitView, pool_name};
 use mork_types::view::{PoolView, Share};
 
@@ -137,18 +137,18 @@ struct PoolRef {
     unread: bool,
 }
 
-// Pools with a reading in Usage's order, then those a seat could be routed to that gave none: the live and saved
-// Claude accounts, and each other CLI's pool a pick names.
-fn pool_refs(state: &State, now: i64, accounts: &Accounts, config: &Config) -> Vec<PoolRef> {
+// Pools with a reading in Usage's order, then those that gave none: the live and saved
+// Claude accounts, and the catalog's other pools.
+fn pool_refs(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolRef> {
     let mut out: Vec<PoolRef> = Vec::new();
     let read = readings(state, now, accounts);
     let shown = read.iter().filter(|r| pool(r) && (r.limit.percent.is_some() || r.limit.reached));
     let claude = accounts.live.iter().chain(accounts.saved.values());
-    let others = config.routed_models().filter(|m| m.cli != Cli::Claude);
+    let others = MODEL_CATALOG.iter().filter(|(cli, _, _)| *cli != Cli::Claude);
     let unread = claude
         .map(|a| (claude_name(accounts, a), mork_types::usage::pool_key(Cli::Claude, "account", Some(&a.id))))
-        .chain(others.map(|m| {
-            let name = pool_name(m.cli, agy_bucket(&m.model));
+        .chain(others.map(|&(cli, model, _)| {
+            let name = pool_name(cli, agy_bucket(model));
             (name.clone(), name)
         }));
     let listed = shown.map(|r| (r.name.clone(), r.limit.pool_key(), false)).chain(unread.map(|(n, k)| (n, k, true)));
@@ -161,9 +161,9 @@ fn pool_refs(state: &State, now: i64, accounts: &Accounts, config: &Config) -> V
 }
 
 /// Every pool with the stance in force on it, for the screen and the `usage` answer.
-pub(super) fn pools(state: &State, now: i64, accounts: &Accounts, config: &Config) -> Vec<PoolView> {
+pub(super) fn pools(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolView> {
     let held = |key: &str| state.stances.get(key).filter(|h| h.in_force(now));
-    pool_refs(state, now, accounts, config)
+    pool_refs(state, now, accounts)
         .into_iter()
         .map(|p| {
             let held = held(&p.key);
@@ -181,14 +181,8 @@ pub(super) fn pools(state: &State, now: i64, accounts: &Accounts, config: &Confi
 }
 
 /// Resolves a `stance` selector against the pools Usage lists, with an exact pool ID taking precedence.
-pub(super) fn pool_key(
-    state: &State,
-    now: i64,
-    accounts: &Accounts,
-    config: &Config,
-    selector: &str,
-) -> Result<String, String> {
-    let all = pool_refs(state, now, accounts, config);
+pub(super) fn pool_key(state: &State, now: i64, accounts: &Accounts, selector: &str) -> Result<String, String> {
+    let all = pool_refs(state, now, accounts);
     if let Some(pool) = all.iter().find(|p| p.key == selector) {
         return Ok(pool.key.clone());
     }
@@ -270,22 +264,10 @@ fn line(r: &Reading<'_>, now: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use mork_types::config::OPUS;
-
     use super::*;
 
-    fn config(pass: &[(&str, &str)]) -> Config {
-        let entries: String = pass
-            .iter()
-            .map(|(model, efforts)| {
-                format!("[[picks.pass]]\ncli='agy'\nmodel='{model}'\nlabel='m'\nefforts=[{efforts}]\n")
-            })
-            .collect();
-        crate::config::parse(&format!("[mork]\n[git]\nauthor='x'\n{entries}")).unwrap()
-    }
-
-    fn key(state: &State, accounts: &Accounts, config: &Config, name: &str) -> Result<String, String> {
-        pool_key(state, 1, accounts, config, name)
+    fn key(state: &State, accounts: &Accounts, name: &str) -> Result<String, String> {
+        pool_key(state, 1, accounts, name)
     }
 
     #[test]
@@ -305,18 +287,15 @@ mod tests {
         let mut accounts = Accounts::default();
         accounts.live = Some(Account { id: "a1".into(), plan: "max".into() });
         accounts.saved.insert("work".into(), Account { id: "a2".into(), plan: "team".into() });
-        let (none, agy) = (config(&[]), config(&[(OPUS, "'high'")]));
-
-        assert_eq!(key(&state, &accounts, &none, "codex").unwrap(), "codex");
-        assert_eq!(key(&state, &accounts, &none, "claude max").unwrap(), "claude a1");
-        assert_eq!(key(&state, &accounts, &none, "claude team").unwrap(), "claude a2");
-        assert_eq!(key(&state, &accounts, &agy, "agy 3p").unwrap(), "agy 3p");
-        let unknown = key(&state, &accounts, &none, "agy 3p").unwrap_err();
-        assert_eq!(unknown, "no pool named `agy 3p`; Usage shows: codex, claude max, claude team");
-        // A pick with no effort offers nothing, so it names no pool.
-        assert!(key(&state, &accounts, &config(&[("gemini-4-neon", "")]), "agy gemini").is_err());
+        assert_eq!(key(&state, &accounts, "codex").unwrap(), "codex");
+        assert_eq!(key(&state, &accounts, "claude max").unwrap(), "claude a1");
+        assert_eq!(key(&state, &accounts, "claude team").unwrap(), "claude a2");
+        assert_eq!(key(&state, &accounts, "agy 3p").unwrap(), "agy 3p");
+        assert!(pools(&state, 1, &accounts).iter().any(|p| p.id == "agy 3p" && p.unread));
+        let unknown = key(&state, &accounts, "other").unwrap_err();
+        assert_eq!(unknown, "no pool named `other`; Usage shows: codex, claude max, claude team, agy gemini, agy 3p");
         accounts.saved.insert("old".into(), Account { id: "a3".into(), plan: "max".into() });
-        assert!(key(&state, &accounts, &none, "claude max").unwrap_err().contains("more than one pool"));
+        assert!(key(&state, &accounts, "claude max").unwrap_err().contains("more than one pool"));
     }
 
     #[test]
@@ -357,8 +336,7 @@ mod tests {
             state.stances.insert(pool.into(), Held { pool: pool.into(), stance, until_ms: None });
         }
 
-        let config = config(&[]);
-        let all = pools(&state, 1, &accounts, &config);
+        let all = pools(&state, 1, &accounts);
         let live_view = all.iter().find(|p| p.id == live).unwrap();
         assert_eq!(live_view.name, "claude max (live) 2");
         assert_eq!((live_view.stance, live_view.unread), (Some(Stance::Save), false));
@@ -373,7 +351,7 @@ mod tests {
         );
         for (name, expected) in [(&live_view.name[..], live.as_str()), (&work_view.name, work), (&live, live.as_str())]
         {
-            assert_eq!(key(&state, &accounts, &config, name).unwrap(), expected);
+            assert_eq!(key(&state, &accounts, name).unwrap(), expected);
         }
     }
 }

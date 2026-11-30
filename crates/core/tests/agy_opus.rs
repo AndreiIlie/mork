@@ -87,7 +87,7 @@ fn agy_opus_config_default_effort_and_child_pick_options_exclude_xhigh() {
     s.operator(json!({"say": {"place": CARD, "text": "Check."}})).unwrap();
     let plan = mork_core::agents::turns::plan(&s.state, &AgentKey::new(FOREMAN), s.ctx(), false).unwrap();
     let choices = plan.prompt.lines().find(|line| line.starts_with("For a researcher:"));
-    assert_eq!(choices, Some("For a researcher: opus 5.5 (claude-opus-5-5, agy) at high (fixed routing)."));
+    assert_eq!(choices, Some("For a researcher: opus 5.5 (claude-opus-5-5, agy) at high."));
 
     let from = Sender::Agent(AgentKey::new(FOREMAN));
     let bad = s.cmd(
@@ -148,12 +148,7 @@ fn effort_only_pick_releases_held_report_agy_opus_without_falling_back_to_work()
     s.config.seats.insert(
         "foreman".into(),
         SeatOverride {
-            report: Some(ModelOverride {
-                routing: None,
-                cli: Some(Cli::Agy),
-                model: Some(OPUS.into()),
-                effort: Some(Effort::Xhigh),
-            }),
+            report: Some(ModelOverride { cli: Some(Cli::Agy), model: Some(OPUS.into()), effort: Some(Effort::Xhigh) }),
             ..SeatOverride::default()
         },
     );

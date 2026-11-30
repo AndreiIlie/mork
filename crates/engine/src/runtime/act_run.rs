@@ -309,13 +309,6 @@ fn take(c: &Call, card: &CardId, head: &Sha, job: &str) -> Result<Value, ActionF
         changed,
         lines,
         rewrites_pushed: rewrites,
-        builder_ancestors: Some(
-            k.builder_heads
-                .keys()
-                .filter(|head| mirror::is_ancestor(&c.home, &m, head.as_str(), &got))
-                .cloned()
-                .collect(),
-        ),
         base_tip: Sha::new(tip),
         internals,
         contents,

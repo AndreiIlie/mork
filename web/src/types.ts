@@ -241,7 +241,6 @@ export type Command =
   | { quality: {
       project?: string;
     } }
-  | { routing: Record<string, never> }
   | { "claude.account": {
       name: string;
     } }
@@ -289,7 +288,6 @@ export type Command =
       effort?: string;
       cli?: string;
       topic?: string;
-      axes?: string;
       deliverable?: string;
     } }
   | { ack: {
@@ -304,7 +302,6 @@ export type Command =
       delegated?: boolean;
       "self-sustained"?: boolean;
       carries?: Array<CardId>;
-      axes?: string;
       fixes?: CardId;
     } }
   | { approve: {
@@ -1200,7 +1197,7 @@ export type QualityPick = {
   seq: number;
   time_ms: number;
   agent: string;
-  mode: RoutingMode;
+  mode: string;
   pick: Arm | null;
   launched: Arm | null;
 };
@@ -1324,11 +1321,6 @@ export type RoundView = {
   findings: Array<FindingView>;
   reviewers?: Record<string, ReviewerCounts>;
 };
-
-export type RoutingMode =
-  | "fixed"
-  | "shadow"
-  | "auto";
 
 export type Screen = {
   revision: number;

@@ -77,7 +77,7 @@ export function Quality({ live, nowMs }: { live: boolean; nowMs: number }) {
   const { data, error, projects, project, setPicked } = useQuality(live);
   const status = !live ? "Offline" : error ? "Unavailable" : "Loading…";
   return (
-    <SettingsPage title="Quality" words="Router estimates and project outcomes."
+    <SettingsPage title="Quality" words="Model estimates and project outcomes."
       right={projects.length === 0 ? undefined : <>
         <span id="quality-project" className="text-label-12 text-gray-700">Project</span>
         <div role="group" aria-labelledby="quality-project" className="max-w-[480px] overflow-x-auto whitespace-nowrap">

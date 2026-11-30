@@ -32,7 +32,7 @@ fn cut(s: &mut Sim, names: &[&str]) {
 }
 
 fn spawn(name: &str) -> Value {
-    json!({"spawn": {"card": CARD, "role": "builder", "deliverable": name, "axes": "code=0.7"}})
+    json!({"spawn": {"card": CARD, "role": "builder", "deliverable": name}})
 }
 
 fn draft() -> Value {
@@ -76,16 +76,14 @@ fn recap_requires_a_cut_and_its_own_builders() {
 }
 
 #[test]
-fn spawn_requires_its_deliverable_axes_and_foreman_at_brief() {
+fn spawn_requires_its_deliverable_and_foreman_at_brief() {
     let mut s = Sim::new();
     start(&mut s, "full");
     cut(&mut s, &["Engine"]);
     assert!(as_foreman(&mut s, spawn("Unknown")).is_err());
-    for field in ["deliverable", "axes"] {
-        let mut cmd = spawn("Engine");
-        cmd["spawn"].as_object_mut().unwrap().remove(field);
-        assert!(as_foreman(&mut s, cmd).is_err());
-    }
+    let mut cmd = spawn("Engine");
+    cmd["spawn"].as_object_mut().unwrap().remove("deliverable");
+    assert!(as_foreman(&mut s, cmd).is_err());
     for name in ["model", "effort", "cli"] {
         let mut cmd = spawn("Engine");
         cmd["spawn"][name] = json!("explicit");
@@ -297,7 +295,7 @@ fn reopening_the_mock_holds_new_builder_turns_and_captures_the_running_build() {
     s.apply(Event::Tick);
     assert!(s.state.agents[FOREMAN].builder_news.is_empty());
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
-    assert!(!s.card(CARD).builder_heads.is_empty());
+    assert_eq!(s.card(CARD).head, Some(common::sha("h1")));
     s.apply(Event::Tick);
     assert!(turns::plan(&s.state, &SECOND.into(), s.ctx(), false).is_none());
     let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);

@@ -40,7 +40,6 @@ impl Sim {
             changed: changed.iter().map(|s| (*s).to_owned()).collect(),
             lines: 10,
             rewrites_pushed: false,
-            builder_ancestors: None,
             base_tip: sha(self.tip),
             internals: internals.map(str::to_owned),
             contents: contents(head, changed),

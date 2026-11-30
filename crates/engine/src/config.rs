@@ -314,22 +314,6 @@ mod tests {
     }
 
     #[test]
-    fn routing_validates_the_effective_role_list() -> Result<(), ConfigError> {
-        use mork_types::config::RoutingMode;
-        let common = format!("{WAKE_PROJECT}\n[seats.foreman.report]\nrouting='auto'\n");
-        let entry = "[[picks.foreman.report]]\ncli='codex'\nmodel='gpt-6.2-sol'\nlabel='sol'\nefforts=['high']";
-        assert!(parse(&common).is_err());
-        let luna = entry.replace("gpt-6.2-sol", "gpt-6-luna");
-        assert!(matches!(parse(&format!("{common}{luna}")), Err(ConfigError::Value { message, .. })
-            if message.ends_with("no benchmark at high")));
-        let config = parse(&format!("{common}{entry}"))?;
-        assert_eq!(config.routing_mode("foreman", mork_types::config::Standing::REPORT), RoutingMode::Auto);
-        assert_eq!(config.routing_mode("foreman", mork_types::config::Standing::WORK), RoutingMode::Fixed);
-        assert!(parse(&format!("{WAKE_PROJECT}\n[seats.echo]\nrouting='fixed'")).is_err());
-        Ok(())
-    }
-
-    #[test]
     fn example_seat_models_belong_to_their_cli_catalog() -> Result<(), ConfigError> {
         use mork_types::config::{MODEL_CATALOG, OPERATOR_MODELS, Standing};
 
@@ -350,44 +334,12 @@ mod tests {
 
     #[test]
     fn project_passes_validate_modes_thresholds_and_dream_budget() -> Result<(), ConfigError> {
-        let config = |fields: &str, pairs: &str| {
-            parse(&format!("{WAKE_PROJECT}\n[projects.\"example.com\".passes.dream]\n{fields}\n{pairs}"))
-        };
-        let entry = |cli, model, efforts: &str| {
-            format!("[[picks.pass]]\ncli='{cli}'\nmodel='{model}'\nlabel='test'\nefforts={efforts}\n")
-        };
-        let opus = "claude-opus-5-5";
-        let all = "['low', 'medium', 'high', 'xhigh', 'max']";
-        let through_high = "['low', 'medium', 'high']";
-        let pairs = entry("claude", opus, "['xhigh']")
-            + &entry("agy", opus, "['high']")
-            + &entry("codex", "gpt-6.1-terra", all)
-            + &entry("claude", "claude-haiku-5-5", all)
-            + &entry("agy", "gemini-4-carbon", through_high)
-            + &entry("agy", "gemini-4-hydrogen", "['low', 'medium', 'high', 'xhigh']")
-            + &entry("agy", "claude-sonnet-5-5", through_high);
-        let valid = config("mode='auto'\nbudget=10", &pairs)?;
+        let config =
+            |fields: &str| parse(&format!("{WAKE_PROJECT}\n[projects.\"example.com\".passes.dream]\n{fields}"));
+        let valid = config("mode='auto'\nbudget=10")?;
         assert_eq!(valid.projects["example.com"].passes[&mork_types::lookback::Read::Dream].budget, Some(10));
         for fields in ["mode='scheduled'", "days=0", "spare=30", "mode='auto'\nedits=8"] {
-            assert!(config(fields, &pairs).is_err(), "{fields}");
-        }
-        for invalid in [
-            String::new(),
-            entry("claude", opus, "[]"),
-            entry("codex", "gemini-4-neon", "['high']"),
-            entry("agy", opus, "['xhigh']"),
-        ] {
-            assert!(config("mode='auto'", &invalid).is_err(), "{invalid}");
-        }
-        for (model, effort) in
-            [("gemini-4-carbon", "xhigh"), ("claude-sonnet-5-5", "xhigh"), ("gemini-4-hydrogen", "max")]
-        {
-            let invalid = entry("agy", model, &format!("['{effort}']"));
-            assert!(
-                matches!(config("mode='auto'", &invalid), Err(ConfigError::Value { message, .. })
-                if message.ends_with(&format!("unsupported effort {effort}"))),
-                "{invalid}"
-            );
+            assert!(config(fields).is_err(), "{fields}");
         }
         assert!(parse(&format!("{WAKE_PROJECT}\n[projects.\"example.com\".passes.pulse]\nbudget=10")).is_err());
         Ok(())
@@ -447,6 +399,9 @@ mod tests {
             assert!(matches!(parse(&text), Err(ConfigError::UnknownSeat { name, .. }) if name == seat));
         }
         let unknown = [
+            format!("{base}[seats.foreman]\nrouting='auto'\n"),
+            format!("{base}[seats.foreman.report]\nrouting='shadow'\n"),
+            format!("{base}[picks]\npass=[]\n"),
             format!("{base}[seats.foreman.spec]\ncli = \"claude\"\n"),
             format!("{base}[seats.foreman.challenge]\ncli = \"claude\"\n"),
             format!("{base}[survey]\nper_day = 2\n"),

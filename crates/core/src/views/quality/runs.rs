@@ -52,7 +52,6 @@ pub(crate) fn ran(row: &Event) -> bool {
 }
 
 pub(crate) struct BuilderSeat<'a> {
-    pub(crate) spawn: &'a Event,
     pub(crate) build: Option<&'a Event>,
     pub(crate) turn: Option<&'a Event>,
 }
@@ -68,7 +67,7 @@ pub(crate) fn builder_seats(rows: &[Event]) -> BTreeMap<&str, BuilderSeat<'_>> {
     for e in rows {
         let Some(agent) = e.text("agent") else { continue };
         if builder_spawn(e) {
-            seats.insert(agent, BuilderSeat { spawn: e, build: None, turn: None });
+            seats.insert(agent, BuilderSeat { build: None, turn: None });
         } else if e.kind == "cost"
             && ran(e)
             && let Some(seat) = seats.get_mut(agent)

@@ -38,8 +38,7 @@ fn adds_an_absent_setting_and_keeps_explicit_empty_ports() {
 fn only_auto_clears_the_pass_thresholds_and_keeps_its_budget() {
     use mork_types::lookback::Read;
     let text = format!(
-        "{BASE}[projects.web.passes.dream]\nmode='scheduled'\nlandings=5\nedits=6\nnotes=7\ndays=8\nbudget=9\n\
-         [[picks.pass]]\ncli='codex'\nmodel='gpt-6.2-sol'\nlabel='Sol'\nefforts=['high']\n"
+        "{BASE}[projects.web.passes.dream]\nmode='scheduled'\nlandings=5\nedits=6\nnotes=7\ndays=8\nbudget=9\n"
     );
     let cfg = config::parse(&text).unwrap();
     let mode = |from: &str, to: &str| change("project", "passes.dream.mode", json!({"text":from}), json!({"text":to}));

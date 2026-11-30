@@ -1,6 +1,6 @@
 use mork_types::{
     config::{Cli, Effort, bench},
-    routing::{Arm, Fit, NEUTRAL_HARDNESS, Term},
+    routing::{Arm, Fit, Term},
 };
 use std::collections::BTreeMap;
 
@@ -9,9 +9,7 @@ pub(super) fn sigmoid(z: f64) -> f64 {
 }
 
 fn prior(key: &str) -> (f64, f64) {
-    if key == "hardness" {
-        (bench::HARDNESS, 1.0)
-    } else if key.starts_with("arm:") || key.starts_with("judge:") {
+    if key.starts_with("arm:") || key.starts_with("judge:") {
         (0.0, bench::ARM_PRECISION)
     } else {
         (0.0, bench::FAMILY_PRECISION)
@@ -40,12 +38,9 @@ pub(super) fn offset(index: f64) -> f64 {
 }
 
 pub(super) struct Prediction {
-    logit: f64,
+    pub(super) logit: f64,
     pub mean: f64,
-    pub adjusted: f64,
     pub sd: f64,
-    pub upper: f64,
-    pub neutral: f64,
 }
 
 impl Prediction {
@@ -64,7 +59,7 @@ fn arm_term(fit: Option<&Fit>, a: &Arm) -> Term {
 fn projected(fit: Option<&Fit>, a: &Arm, index: f64) -> f64 {
     let mut blocks = Vec::<(f64, f64, bool)>::new();
     for effort in Effort::ALL {
-        let Some((index, _)) = bench::benchmark(&a.model, effort).filter(|_| a.cli.takes(&a.model, effort)) else {
+        let Some(index) = bench::benchmark(&a.model, effort).filter(|_| a.cli.takes(&a.model, effort)) else {
             continue;
         };
         let t = arm_term(fit, &Arm { effort, ..a.clone() });
@@ -82,38 +77,19 @@ fn projected(fit: Option<&Fit>, a: &Arm, index: f64) -> f64 {
     own.unwrap_or_else(|| offset(index) + arm_term(fit, a).mean)
 }
 
-pub(super) fn predict(fit: Option<&Fit>, a: &Arm, index: f64, leaf: Option<&str>, h: f64, suite: f64) -> Prediction {
+pub(super) fn predict(fit: Option<&Fit>, a: &Arm, index: f64, leaf: Option<&str>, suite: f64) -> Prediction {
     let f = term(fit, &format!("family:{}", a.model));
     let sd = f.sd.hypot(arm_term(fit, a).sd);
-    let z0 = projected(fit, a, index)
+    let logit = projected(fit, a, index)
         + term(fit, "base").mean
         + f.mean
         + term(fit, &format!("project:{}", leaf.unwrap_or_default())).mean
         + fit.map_or(0.0, |v| v.typical_judges);
-    let z = z0 + term(fit, "hardness").mean * (h - NEUTRAL_HARDNESS);
-    let logit = |z: f64| {
-        let p = (sigmoid(z) * suite).clamp(f64::MIN_POSITIVE, 1.0 - f64::EPSILON);
-        p.ln() - (-p).ln_1p()
-    };
-    Prediction {
-        logit: z,
-        mean: sigmoid(z) * suite,
-        // Easy work scores an uncertain arm at its upside, hard work at its downside.
-        adjusted: sigmoid(z + (1.0 - 2.0 * h) * sd) * suite,
-        sd,
-        upper: logit(z0 + 1.28 * sd),
-        neutral: logit(z0),
-    }
+    Prediction { logit, mean: sigmoid(logit) * suite, sd }
 }
 
 pub(super) fn fitted_weight(fit: &Fit, arm: &Arm) -> f64 {
     arm_term(Some(fit), arm).rows
-}
-
-pub(super) fn margin(fit: Option<&Fit>, h: f64) -> f64 {
-    let base = term(fit, "base").mean;
-    let w = term(fit, "hardness").mean;
-    bench::GATE_MARGIN * sigmoid(-base) / sigmoid(-base - w * (h - NEUTRAL_HARDNESS))
 }
 
 pub(super) struct Row {
@@ -124,21 +100,17 @@ pub(super) struct Row {
 }
 
 impl Row {
-    // A run whose hardness was never logged must teach the slope nothing, so it has no hardness term.
-    pub(super) fn new(a: &Arm, project: &str, h: Option<f64>, judges: &[Arm], y: f64, weight: f64) -> Self {
+    pub(super) fn new(a: &Arm, project: &str, judges: &[Arm], y: f64, weight: f64) -> Self {
         let mut terms = BTreeMap::from([
             ("base".into(), 1.0),
             (format!("family:{}", a.model), 1.0),
             (format!("arm:{}", arm_key(a)), 1.0),
             (format!("project:{project}"), 1.0),
         ]);
-        if let Some(h) = h {
-            terms.insert("hardness".into(), h - NEUTRAL_HARDNESS);
-        }
         for j in judges {
             *terms.entry(format!("judge:{}", arm_key(j))).or_default() += 1.0;
         }
-        let index = bench::benchmark(&a.model, a.effort).map_or(55.0, |v| v.0);
+        let index = bench::benchmark(&a.model, a.effort).unwrap_or(55.0);
         Self { terms, offset: offset(index), y, weight }
     }
 }
@@ -152,7 +124,7 @@ struct Column {
 }
 
 impl Column {
-    fn update(&mut self, rows: &[Row], logits: &mut [f64], hardness: bool) -> f64 {
+    fn update(&mut self, rows: &[Row], logits: &mut [f64]) -> f64 {
         let mut gradient = (self.prior - self.mean) * self.precision;
         let mut curvature = self.precision;
         for &(i, x) in &self.entries {
@@ -161,10 +133,7 @@ impl Column {
             curvature += rows[i].weight * p * (1.0 - p) * x * x;
         }
         self.sd = curvature.sqrt().recip();
-        let mut next = self.mean + (gradient / curvature).clamp(-1.0, 1.0);
-        if hardness {
-            next = next.clamp(-8.0, -1.0);
-        }
+        let next = self.mean + (gradient / curvature).clamp(-1.0, 1.0);
         let step = next - self.mean;
         self.mean = next;
         for &(i, x) in &self.entries {
@@ -195,8 +164,8 @@ pub(super) fn learn(rows: &[Row]) -> Fit {
     }
     for _ in 0..30 {
         let mut max: f64 = 0.0;
-        for (k, c) in &mut cols {
-            max = max.max(c.update(rows, &mut logits, k.as_str() == "hardness"));
+        for c in cols.values_mut() {
+            max = max.max(c.update(rows, &mut logits));
         }
         if max < 1e-6 {
             break;

@@ -82,8 +82,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<String>,
     },
-    #[serde(rename = "routing")]
-    Routing {},
     #[serde(rename = "claude.account")]
     ClaudeAccount { name: String },
     #[serde(rename = "stance")]
@@ -149,8 +147,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        axes: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         deliverable: Option<String>,
     },
     #[serde(rename = "ack")]
@@ -176,8 +172,6 @@ pub enum Command {
         /// The cards the run carries with it (fac-563), sharing its room, clone, branch and merge.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         carries: Vec<CardId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        axes: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fixes: Option<CardId>,
     },

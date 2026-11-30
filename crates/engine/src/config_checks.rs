@@ -20,7 +20,6 @@ pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> 
             });
         }
     }
-    check_router_pairs(text, config)?;
     check_projects(text, config)?;
     check_tunnels(text, config)?;
     Ok(())
@@ -82,72 +81,12 @@ fn check_claude_accounts(text: &str, config: &Config) -> Result<(), ConfigError>
     Ok(())
 }
 
-fn check_router_pairs(text: &str, config: &Config) -> Result<(), ConfigError> {
-    use mork_types::config::{RoutingMode, SEAT_ROWS, Standing};
-    if let Some(echo) = config.seats.get("echo")
-        && (echo.routing.is_some() || Standing::ALL.iter().any(|&at| echo.at(at).is_some_and(|s| s.routing.is_some())))
-    {
-        return Err(ConfigError::Value {
-            line: table_line(text, "seats.echo"),
-            message: "echo has no routing role".into(),
-        });
-    }
-    for &(role, at) in SEAT_ROWS {
-        if config.routing_mode(role, at) == RoutingMode::Fixed {
-            continue;
-        }
-        let (table, list) = config.router_list(role, at);
-        if !list.iter().any(|e| !e.efforts.is_empty()) {
-            return Err(ConfigError::Value {
-                line: table_line(text, table),
-                message: format!("{role} routing requires a model and effort in {table}"),
-            });
-        }
-        check_pairs(text, table, list)?;
-    }
-    if let Some(picks) = &config.picks {
-        check_pairs(text, "picks.pass", &picks.pass)?;
-    }
-    Ok(())
-}
-
-fn check_pairs(text: &str, table: &str, list: &[mork_types::config::PickModel]) -> Result<(), ConfigError> {
-    use mork_types::config::{MODEL_CATALOG, OPERATOR_MODELS, bench::benchmark};
-    for entry in list {
-        let model = &entry.model;
-        let cli = entry.cli.as_str();
-        let invalid = |why: String| ConfigError::Value {
-            line: table_line(text, table),
-            message: format!("{table} {cli} {model}: {why}"),
-        };
-        if !MODEL_CATALOG.iter().chain(OPERATOR_MODELS).any(|&(c, id, _)| c == entry.cli && id == model) {
-            return Err(invalid("unknown model on this CLI".into()));
-        }
-        for &effort in &entry.efforts {
-            if !entry.cli.takes(model, effort) {
-                return Err(invalid(format!("unsupported effort {}", effort.as_str())));
-            }
-            if benchmark(model, effort).is_none() {
-                return Err(invalid(format!("no benchmark at {}", effort.as_str())));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn check_passes(
-    text: &str,
-    name: &str,
-    project: &mork_types::config::ProjectConfig,
-    has_pairs: bool,
-) -> Result<(), ConfigError> {
+fn check_passes(text: &str, name: &str, project: &mork_types::config::ProjectConfig) -> Result<(), ConfigError> {
     use mork_types::lookback::{Read, Trigger};
     for (read, pass) in &project.passes {
         let thresholds = [pass.landings, pass.edits, pass.notes, pass.days];
         let problem = if pass.mode == Trigger::Auto && thresholds.iter().any(Option::is_some) {
             "auto takes no thresholds"
-        } else if pass.mode == Trigger::Auto && !has_pairs {
-            "auto requires a model and effort in picks.pass"
         } else if thresholds.contains(&Some(0)) {
             "thresholds must be positive"
         } else if pass.mode == Trigger::Scheduled && thresholds.iter().all(Option::is_none) {
@@ -164,9 +103,8 @@ fn check_passes(
 }
 
 fn check_projects(text: &str, config: &mut Config) -> Result<(), ConfigError> {
-    let has_pairs = config.picks.as_ref().is_some_and(|p| p.pass.iter().any(|m| !m.efforts.is_empty()));
     for (name, p) in &mut config.projects {
-        check_passes(text, name.as_str(), p, has_pairs)?;
+        check_passes(text, name.as_str(), p)?;
         let approval = p.forge.merges_on_approval();
         if let mork_types::config::ForgeConfig::Github { token, approver, .. } = &mut p.forge {
             let table = ["projects", name.as_str(), "forge"];

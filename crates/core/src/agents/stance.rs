@@ -1,4 +1,4 @@
-//! The `stance` command (fac-794): the operator's word on how routing and auto passes weigh one quota pool.
+//! The `stance` command (fac-794): the operator's word on how quota pools are treated.
 
 use mork_types::Command;
 use mork_types::state::Sender;

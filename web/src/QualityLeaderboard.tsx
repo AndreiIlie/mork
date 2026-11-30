@@ -89,7 +89,7 @@ export function Leaderboard({ data, status }: { data?: QualityLeaderboard; statu
 
   return (
     <section className="mb-8" aria-label="Model Leaderboard">
-      <SectionHead title="Model Leaderboard" note="90 days of router evidence" />
+      <SectionHead title="Model Leaderboard" note="90 days of journal evidence" />
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <div role="group" aria-label="Seat"><Segmented options={seats} value={seat} onChange={setSeat} /></div>
         {reviewing && data && (

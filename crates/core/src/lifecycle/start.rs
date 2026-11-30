@@ -78,7 +78,6 @@ fn start_in(
     let carries = super::carried::members(p, id, mode, &options.carries, prior.as_ref(), ctx)?;
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
-    c.axes = options.axes.as_deref().map(super::routing_input::axes).transpose()?.unwrap_or_default();
     c.fixes = options.fixes.map(|id| super::routing_input::fixed(p, &id, &bc.project)).transpose()?;
     c.description = bc.description.clone();
     c.carries = carries;
@@ -109,7 +108,7 @@ fn start_in(
     if c.pr_unconfirmed {
         p.intent(Intent::ReadPr { card: id.clone() });
     }
-    let data = json!({"run":run,"mode":mode,"axes":c.axes,"fixes":c.fixes});
+    let data = json!({"run":run,"mode":mode,"fixes":c.fixes});
     p.put_card(c);
     p.touch_place(id.as_str());
     p.journal("card.start", Some(id.as_str()), data);
@@ -164,7 +163,6 @@ pub struct Options {
     pub delegated: bool,
     pub self_sustained: bool,
     pub carries: Vec<CardId>,
-    pub axes: Option<String>,
     pub fixes: Option<CardId>,
 }
 
@@ -218,8 +216,7 @@ fn picked(
     let s =
         crate::agents::models::selection(ctx.config, &a, at, model, effort, None, crate::agents::models::By::Other)?;
     let by = if from.is_orchestrator() { from.label() } else { "operator".to_owned() };
-    a.pending =
-        Some(Choice { why: None, cli: s.model.cli, model: s.model.model, effort: s.effort, by, phase: Some(phase) });
+    a.pending = Some(Choice { cli: s.model.cli, model: s.model.model, effort: s.effort, by, phase: Some(phase) });
     Ok(Some(a))
 }
 
@@ -387,7 +384,7 @@ pub(super) fn first(card: &Card) -> String {
          orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \
          decision nor in a recap. Once nothing needs clarifying, recap it asking nothing, with the sketch of its \
          shape in the hand's `changes` and `code_shape`, in the skill's plain line forms, the long plan in its \
-         `message`, and end `brief-ready`. Cut the deliverables and spawn one builder per deliverable with its axes before recapping. \
+         `message`, and end `brief-ready`. Cut the deliverables and spawn one builder per deliverable before recapping. \
          Every builder challenges its deliverable. Settle objections before recapping again. An offered plan raises an `approve-brief` \
          ask (given to the project's orchestrator automatically on a delegated non-visual card) and waits for \
          `approve` from the operator, or from the project's orchestrator while that ask is given to it; a visual card's \

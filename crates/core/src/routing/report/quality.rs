@@ -4,9 +4,9 @@ use mork_types::config::bench::benchmark;
 use mork_types::quality::{
     QualityInterval, QualityLeaderboard, QualityPick, RankedQuality, RankedReviewer, ReviewerRanking,
 };
-use mork_types::routing::{Arm, Metric, NEUTRAL_HARDNESS, RecentRoute, Statistics};
+use mork_types::routing::{Arm, Estimate, Metric, RecentRoute, Statistics};
 
-use crate::routing::{LENSES, WINDOW, choose::suite, fit, posterior::Population};
+use crate::routing::{LENSES, PRIOR, WINDOW, fit, posterior::Population};
 use crate::views::{burn::parent_of, quality::History};
 
 const INTERVAL_Z: f64 = 1.281_551_565_544_600_4;
@@ -48,7 +48,7 @@ pub fn scope(cards: &mut BTreeMap<String, History>, project: Option<&str>, now: 
     projects
 }
 
-/// Projects routing statistics into a ranked read at neutral hardness.
+/// Ranks models by observed outcomes and the benchmark prior.
 pub fn leaderboard(stats: &Statistics, project: Option<&str>) -> QualityLeaderboard {
     QualityLeaderboard {
         foremen: ranked_fit(stats, project, "foreman.work"),
@@ -67,9 +67,9 @@ fn ranked_fit(stats: &Statistics, project: Option<&str>, role: &str) -> Vec<Rank
     let Some(fit) = stats.fits.get(role) else { return Vec::new() };
     let mut rows = fit::arms(fit)
         .filter_map(|arm| {
-            let (index, _) = benchmark(&arm.model, arm.effort)?;
-            let suite = if role == "builder" { suite(stats, &arm, |counts| counts.given_clean) } else { 1.0 };
-            let prediction = fit::predict(Some(fit), &arm, index, project, NEUTRAL_HARDNESS, suite);
+            let index = benchmark(&arm.model, arm.effort)?;
+            let suite = if role == "builder" { suite(stats, &arm) } else { 1.0 };
+            let prediction = fit::predict(Some(fit), &arm, index, project, suite);
             let (low, high) = prediction.bounds(suite, INTERVAL_Z);
             let weight = fit::fitted_weight(fit, &arm);
             Some(RankedQuality { arm, rate: QualityInterval { mean: prediction.mean, low, high, weight } })
@@ -84,7 +84,7 @@ fn reviewer_ranking(stats: &Statistics, lens: Option<&str>) -> ReviewerRanking {
         .into_iter()
         .filter_map(|metric| stats.outcomes.get(&("reviewer".into(), metric)))
         .flat_map(BTreeMap::keys)
-        .filter_map(|arm| benchmark(&arm.model, arm.effort).map(|(index, _)| (arm, index)))
+        .filter_map(|arm| benchmark(&arm.model, arm.effort).map(|index| (arm, index)))
         .collect();
     let mean_index = arms.values().sum::<f64>() / arms.len().max(1) as f64;
     let pop = Population { stats, role: "reviewer", mean_index };
@@ -120,8 +120,17 @@ fn pick(row: &RecentRoute) -> Option<QualityPick> {
         seq: row.seq,
         time_ms: row.time_ms,
         agent: row.data["agent"].as_str()?.into(),
-        mode: serde_json::from_value(row.data["mode"].clone()).ok()?,
+        mode: row.data["mode"].as_str()?.to_owned(),
         pick: serde_json::from_value(row.data["pick"].clone()).ok(),
         launched: serde_json::from_value(row.data["launched"].clone()).ok(),
     })
+}
+
+fn suite(stats: &Statistics, arm: &Arm) -> f64 {
+    let mut all = Estimate { sum: PRIOR * 0.95, weight: PRIOR };
+    for count in stats.suites.values() {
+        all.add(count.sum, count.weight);
+    }
+    let count = stats.suites.get(arm).copied().unwrap_or_default();
+    (count.sum + PRIOR * all.mean(0.95)) / (count.weight + PRIOR)
 }

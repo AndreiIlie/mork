@@ -4,17 +4,16 @@
 mod common;
 
 use common::{Sim, reply};
-use mork_core::agents::pools::{self, Offer};
+use mork_core::agents::pools;
 use mork_core::agents::turns::due;
 use mork_core::decide::Event;
 use mork_core::lifecycle::lookback::live;
 use mork_types::AskId;
 use mork_types::ask::AskKind;
 use mork_types::card::Stage;
-use mork_types::config::{Cli, Effort, OPUS, SOL};
+use mork_types::config::{Cli, OPUS, SOL};
 use mork_types::lookback::{Cursor, PassConfig, Read, Trigger};
 use mork_types::protocol::ErrorCode;
-use mork_types::routing::{Arm, Estimate, Levels, Metric, Statistics};
 use mork_types::state::{Owed, Retiring, Sender};
 use mork_types::usage::{Account, Held, Limit, Stance};
 use mork_types::work::Purpose;
@@ -148,16 +147,7 @@ fn days_use_existing_completed_cursor_on_first_tick() {
     assert!(running(&s));
 }
 
-fn picks(s: &mut Sim, entries: &[(Cli, &str, &[&str])]) {
-    let pass: Vec<_> = entries
-        .iter()
-        .map(|(cli, model, efforts)| json!({"cli":cli, "model":model,"label":model,"efforts":efforts}))
-        .collect();
-    s.config.picks = Some(serde_json::from_value(json!({"pass":pass})).unwrap());
-}
-
-fn auto(s: &mut Sim, cli: Cli, model: &str) {
-    picks(s, &[(cli, model, &["high"])]);
+fn auto(s: &mut Sim) {
     s.claude_account = Some("live");
     set_pass(s, PROJECT, Read::Pulse, json!({"mode":"auto"}));
     tick(s);
@@ -196,7 +186,7 @@ fn pass_with_report_question(trigger: Trigger) -> (Sim, AskId) {
         set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"scheduled", "landings":1}));
         tick(&mut s);
     } else {
-        auto(&mut s, Cli::Codex, SOL);
+        auto(&mut s);
         limit(&mut s, Cli::Codex, "account", "week", Some(0), false, None);
     }
     land(&mut s, PROJECT, 100);
@@ -262,21 +252,14 @@ fn check_start(s: &mut Sim) {
     assert_eq!(data["bar"], 70);
     assert_eq!(data["spare"], 30);
     assert_eq!(data["pool"], "codex");
-    assert_eq!(data["model"], SOL);
-    assert_eq!(data["effort"], "high");
-    let route = s.journal.iter().find(|(_, kind, _, _)| kind == "route").unwrap();
-    let candidate = &route.3["candidates"][0];
-    assert_eq!(data["pair_score"], candidate["score"]);
-    assert!(candidate["quality"].as_f64().unwrap() > 0.0);
+    assert!(data.get("model").is_none() && data.get("effort").is_none());
+    assert!(!s.journal.iter().any(|(_, kind, _, _)| kind == "route"));
 }
 
 #[test]
 fn auto_checks_activity_the_bar_and_each_applicable_window() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
-    s.config
-        .seats
-        .insert("foreman".into(), serde_json::from_value(json!({"report":{"cli":"claude","model":OPUS}})).unwrap());
+    auto(&mut s);
     set_pass(&mut s, "ex", Read::Pulse, json!({"mode":"auto"}));
     tick(&mut s);
     s.now += 30 * DAY;
@@ -304,8 +287,6 @@ fn auto_checks_activity_the_bar_and_each_applicable_window() {
     check_start(&mut s);
     cloned(&mut s, CARD);
     s.turn_started(FOREMAN);
-    let chosen = s.state.agents[FOREMAN].choice.as_ref().unwrap();
-    assert_eq!((chosen.cli, chosen.model.as_str(), chosen.effort), (Cli::Codex, SOL, Effort::High));
     tick(&mut s);
     assert!(live(&s.state, &"ex".into()).is_none());
 }
@@ -313,7 +294,7 @@ fn auto_checks_activity_the_bar_and_each_applicable_window() {
 #[test]
 fn dream_beats_an_eligible_pulse_on_new_project_edits_and_lessons() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     for read in [Read::DeepSweep, Read::Dream] {
         set_pass(&mut s, PROJECT, read, json!({"mode":"auto"}));
     }
@@ -336,7 +317,6 @@ fn dream_beats_an_eligible_pulse_on_new_project_edits_and_lessons() {
 #[test]
 fn dream_on_burn_waits_for_more_than_one_memory_edit() {
     let mut s = Sim::new();
-    picks(&mut s, &[(Cli::Codex, SOL, &["high"])]);
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
     stance(&mut s, "codex", "burn");
     tick(&mut s);
@@ -362,7 +342,7 @@ fn complete_manual_pass(s: &mut Sim, read: &str) {
 #[test]
 fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"auto"}));
     complete_manual_pass(&mut s, "deep-sweep");
     for _ in 0..5 {
@@ -409,59 +389,47 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
 }
 
 #[test]
-fn quota_uses_the_signed_in_account_and_the_launching_models_pool() {
-    for (cli, good, bad) in [(Cli::Claude, "account", "account"), (Cli::Agy, "3p", "account")] {
-        let mut s = Sim::new();
-        auto(&mut s, cli, OPUS);
-        land(&mut s, PROJECT, 100);
-        limit(&mut s, cli, bad, "week", Some(5), false, (cli == Cli::Claude).then_some("old"));
-        tick(&mut s);
-        assert!(!running(&s), "another account or pool supplied headroom");
-        limit(&mut s, cli, good, "week", Some(80), false, (cli == Cli::Claude).then_some("live"));
-        tick(&mut s);
-        assert!(!running(&s));
-        limit(&mut s, cli, good, "week", Some(10), false, (cli == Cli::Claude).then_some("live"));
-        tick(&mut s);
-        assert!(running(&s));
-    }
+fn quota_uses_the_signed_in_account_and_any_selectable_pool() {
+    let mut s = Sim::new();
+    auto(&mut s);
+    land(&mut s, PROJECT, 100);
+    limit(&mut s, Cli::Claude, "account", "week", Some(5), false, Some("old"));
+    tick(&mut s);
+    assert!(!running(&s), "another Claude account supplied headroom");
+    limit(&mut s, Cli::Agy, "3p", "week", Some(10), false, None);
+    tick(&mut s);
+    assert!(running(&s), "the agy pool has a selectable pair");
+    let start = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
+    assert_eq!(start["pool"], "agy 3p");
 }
 
-fn offers(s: &Sim) -> Vec<Offer> {
-    pools::offers(
-        &s.state.limits,
-        s.now,
-        s.claude_account,
-        &s.state.stances,
-        &s.config.seat("researcher").unwrap(),
-        &s.config.picks.as_ref().unwrap().pass,
-        &Default::default(),
-    )
+fn quote(s: &Sim, cli: Cli, model: &str) -> pools::Quote {
+    pools::quote(&s.state.limits, s.now, s.claude_account, &s.state.stances, cli, model, &Default::default())
 }
 
 #[test]
-fn untouched_stale_and_measured_zero_have_distinct_offers() {
+fn untouched_stale_and_measured_zero_have_distinct_quotes() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Agy, OPUS);
-    assert!(!offers(&s)[0].quote.open);
+    auto(&mut s);
+    assert!(!quote(&s, Cli::Agy, OPUS).open);
     limit(&mut s, Cli::Agy, "3p", "week", Some(0), false, None);
     s.state.limits.values_mut().next().unwrap().resets_at = None;
-    assert_eq!(offers(&s)[0].quote.spare, 50);
+    assert_eq!(quote(&s, Cli::Agy, OPUS).spare, 50);
     s.now += 600_001;
-    assert!(!offers(&s)[0].quote.open);
+    assert!(!quote(&s, Cli::Agy, OPUS).open);
     limit(&mut s, Cli::Agy, "3p", "week", Some(55), false, None);
-    let pair = &offers(&s)[0];
-    assert!(pair.quote.open);
-    assert_eq!(pair.quote.spare, 0);
-    picks(&mut s, &[(Cli::Claude, OPUS, &["high"])]);
+    let pair = quote(&s, Cli::Agy, OPUS);
+    assert!(pair.open);
+    assert_eq!(pair.spare, 0);
     limit(&mut s, Cli::Claude, "account", "week", Some(10), false, Some("live"));
     s.now += 7 * DAY / 4;
-    assert_eq!(offers(&s)[0].quote.spare, 60, "80% projected unused times 75% elapsed");
+    assert_eq!(quote(&s, Cli::Claude, OPUS).spare, 60, "80% projected unused times 75% elapsed");
     s.now += 7 * DAY / 4;
-    let expired = offers(&s)[0].quote;
+    let expired = quote(&s, Cli::Claude, OPUS);
     assert!(expired.open);
     assert_eq!(expired.spare, 0);
     limit(&mut s, Cli::Claude, "account", "week", Some(0), false, Some("live"));
-    assert!(offers(&s)[0].quote.open);
+    assert!(quote(&s, Cli::Claude, OPUS).open);
     s.now += 30 * DAY;
     land(&mut s, PROJECT, 100);
     tick(&mut s);
@@ -472,125 +440,76 @@ fn untouched_stale_and_measured_zero_have_distinct_offers() {
 }
 
 #[test]
-fn auto_pass_bars_match_their_launch_pools() {
+fn claude_resets_reopen_fable_with_zero_spare() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
-    picks(&mut s, &[(Cli::Codex, SOL, &["medium"]), (Cli::Claude, OPUS, &["medium"])]);
+    s.claude_account = Some("live");
+    limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
+    limit(&mut s, Cli::Claude, "account", "seven_day_overage_included", Some(100), true, Some("live"));
+    let fable = "claude-fable-5-2";
+    let cap = s.state.limits.values_mut().find(|row| row.window == "seven_day_overage_included").unwrap();
+    cap.resets_at = Some(s.now / 1000 + 60);
+    assert!(!quote(&s, Cli::Claude, fable).open);
+
+    s.now += 60_000;
+    let reopened = quote(&s, Cli::Claude, fable);
+    assert!(reopened.open);
+    assert_eq!(reopened.spare, 0);
+
+    limit(&mut s, Cli::Claude, "account", "week", Some(100), true, Some("live"));
+    assert!(!quote(&s, Cli::Claude, fable).open);
+    s.now = s.state.limits.values().find(|row| row.window == "week").and_then(Limit::reset_ms).unwrap();
+    let reopened = quote(&s, Cli::Claude, fable);
+    assert!(reopened.open);
+    assert_eq!(reopened.spare, 0);
+}
+
+#[test]
+fn auto_pass_bars_use_the_most_spare_open_pool() {
+    let mut s = Sim::new();
+    auto(&mut s);
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
-    let mut stats = Statistics::default();
-    let catch = stats.outcomes.entry(("reviewer".into(), Metric::Catch)).or_default();
-    for (cli, model, sum) in [(Cli::Codex, SOL, 10.0), (Cli::Claude, OPUS, 90.0)] {
-        let arm = Arm { cli, model: model.into(), effort: Effort::Medium };
-        catch.insert(arm, Levels { global: Estimate { sum, weight: 100.0 }, ..Levels::default() });
-    }
-    s.routing = Some(stats);
-    tick(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
     land(&mut s, PROJECT, 100);
-    let projects = s.operator(json!({"projects":{}})).unwrap();
-    let project = projects["projects"]["projects"].as_array().unwrap().iter().find(|p| p["name"] == PROJECT).unwrap();
-    let pulse_bar = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().target;
-    let dream_bar = pass_row(&s, PROJECT, Read::Dream).auto.unwrap().target;
-    assert_eq!((pulse_bar, dream_bar), (Some(70), Some(60)));
-    assert_eq!(project["passes"][0]["bar"], json!(pulse_bar));
-    assert_eq!(project["passes"][2]["bar"], json!(dream_bar));
-
-    tick(&mut s);
-    s.operator(json!({"close":{"card":CARD,"why":"finish the Pulse fixture"}})).unwrap();
-    for _ in 0..10 {
-        note(&mut s, PROJECT, "lesson");
+    for read in [Read::Pulse, Read::Dream] {
+        assert_eq!(pass_row(&s, PROJECT, read).auto.unwrap().target, Some(60));
     }
+    limit(&mut s, Cli::Codex, "account", "5h", Some(89), false, None);
+    assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().target, Some(70));
     tick(&mut s);
-    for (card, model, hardness, bar) in [(CARD, OPUS, 0.8, pulse_bar), ("lookback-web-2", SOL, 0.5, dream_bar)] {
-        let row = |kind| &s.journal.iter().find(|(_, k, c, _)| k == kind && c.as_deref() == Some(card)).unwrap().3;
-        assert_eq!(row("card.start")["bar"], json!(bar));
-        assert_eq!(row("card.start")["model"], model);
-        assert_eq!(row("route")["pick"]["model"], model);
-        assert_eq!(row("route")["pick"]["effort"], row("card.start")["effort"]);
-        assert_eq!(row("route")["hardness"], hardness);
-    }
+    let row = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
+    assert_eq!(row["bar"], 70);
+    assert_eq!(row["pool"], "claude live");
+    assert_eq!(row["spare"], 30);
 }
 
 #[test]
-fn an_auto_pass_waits_while_no_pair_meets_the_benchmark_floor() {
+fn auto_researcher_uses_the_normal_child_picks() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
-    // Terra medium's index is 38.11, under the report foreman's floor of 40.
-    picks(&mut s, &[(Cli::Codex, "gpt-6.1-terra", &["medium"])]);
-    land(&mut s, PROJECT, 100);
-    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
-    tick(&mut s);
-    assert!(!running(&s), "a pass started on a pair under the floor");
-    picks(&mut s, &[(Cli::Codex, "gpt-6.1-terra", &["medium", "high"])]);
-    tick(&mut s);
-    assert!(running(&s));
-    let start = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
-    assert_eq!(start["effort"], "high");
-}
-
-#[test]
-fn auto_researcher_uses_the_current_offer_outside_child_picks() {
-    let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(0), false, None);
     tick(&mut s);
     cloned(&mut s, CARD);
-    let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["x"]);
-    assert!(prompt.contains("from picks.pass"));
-    picks(&mut s, &[(Cli::Agy, OPUS, &["medium"])]);
-    let spawn = json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code","axes":"rust=0.8,docs=0.3"}});
     let sender = Sender::Agent(FOREMAN.into());
-    assert!(s.cmd(sender.clone(), spawn.clone()).unwrap_err().message.contains("no pair is eligible"));
-    limit(&mut s, Cli::Agy, "3p", "week", Some(60), false, None);
-    // Opus medium's index is 48.26: boosted hardness 1.0 needs 50, boosted 0.9 needs 48.
-    let mut hardest = spawn.clone();
-    hardest["spawn"]["axes"] = json!("rust=0.9");
-    assert!(s.cmd(sender.clone(), hardest).unwrap_err().message.contains("no pair is eligible"));
-    let mut named = spawn.clone();
-    named["spawn"]["model"] = json!(OPUS);
-    assert!(s.cmd(sender, named).unwrap_err().message.contains("engine chooses"));
-    let child = act(&mut s, spawn)["spawn"]["agent"].as_str().unwrap().to_owned();
-    assert!(child.ends_with("/researcher-1"));
-    let (_, _, _, route) = s.journal.iter().find(|(_, kind, _, row)| kind == "route" && row["agent"] == child).unwrap();
-    assert_eq!(route["axes"], json!({"rust":0.8,"docs":0.3}));
-    assert_eq!(route["hardness"], 0.9);
-    s.turn_started(&child);
-    let chosen = s.state.agents[child.as_str()].choice.as_ref().unwrap();
-    assert_eq!(
-        (chosen.cli, chosen.model.as_str(), chosen.effort, chosen.by.as_str()),
-        (Cli::Agy, OPUS, Effort::Medium, "router")
+    let mut spawn = json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code"}});
+    assert!(s.cmd(sender.clone(), spawn.clone()).is_err());
+    spawn["spawn"]["model"] = json!(SOL);
+    spawn["spawn"]["effort"] = json!("high");
+    assert!(s.cmd(sender.clone(), spawn.clone()).is_err());
+    s.config.picks = Some(
+        serde_json::from_value(json!({"researcher":[
+            {"cli":"codex","model":SOL,"label":"Sol","efforts":["high"]}
+        ]}))
+        .unwrap(),
     );
-}
-
-#[test]
-fn auto_pass_researchers_route_at_their_boosted_spawn_axes() {
-    let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
-    land(&mut s, PROJECT, 100);
-    limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
-    tick(&mut s);
-    cloned(&mut s, CARD);
-    picks(&mut s, &[(Cli::Codex, SOL, &["medium", "max"])]);
-    let mut stats = Statistics::default();
-    stats.usual.insert("researcher".into(), Estimate { sum: 10.0, weight: 1.0 });
-    s.routing = Some(stats);
-
-    for (axes, hardness, effort) in [("docs=0.1", 0.2, Effort::Medium), ("rust=0.95", 1.0, Effort::Max)] {
-        let spawn = act(&mut s, json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code","axes":axes}}));
-        let child = spawn["spawn"]["agent"].as_str().unwrap();
-        let (_, _, _, route) = s.journal.iter().find(|(_, k, _, d)| k == "route" && d["agent"] == child).unwrap();
-        assert_eq!(route["hardness"], hardness);
-        assert_eq!(route["pick"]["effort"], json!(effort));
-        assert_eq!(s.state.agents[child].choice.as_ref().unwrap().effort, effort);
-    }
+    assert!(s.cmd(sender, spawn).is_ok());
 }
 
 #[test]
 fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
     s.through_brief("web-1", "web");
@@ -734,13 +653,13 @@ fn stance(s: &mut Sim, pool: &str, word: &str) {
 }
 
 fn quote_of(s: &Sim) -> pools::Quote {
-    offers(s).remove(0).quote
+    quote(s, Cli::Codex, SOL)
 }
 
 #[test]
-fn a_stance_reshapes_its_pools_quote_and_leaves_an_ahead_of_pace_price() {
+fn a_stance_reshapes_its_pools_quote() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     let normal = quote_of(&s);
     assert_eq!((normal.open, normal.spare, normal.stance), (true, 30, None));
@@ -749,73 +668,27 @@ fn a_stance_reshapes_its_pools_quote_and_leaves_an_ahead_of_pace_price() {
         let q = quote_of(&s);
         assert_eq!((q.open, q.spare), (open, spare), "{word}");
         assert_eq!(serde_json::to_value(q.stance).unwrap(), json!(word));
-        match word {
-            "save" => assert!((q.price - pools::weekly_price(0)).abs() < 1e-9),
-            "burn" => assert!((q.price - pools::weekly_price(100)).abs() < 1e-9),
-            _ => assert_eq!(q.price, normal.price, "skip leaves the price"),
-        }
     }
     stance(&mut s, "codex", "normal");
     assert_eq!(quote_of(&s).spare, 30);
-    limit(&mut s, Cli::Codex, "account", "week", Some(80), false, None);
-    let ahead = quote_of(&s);
-    assert!(ahead.price > 0.2, "usage far ahead of pace prices its week above PRICE");
-    for word in ["save", "burn"] {
-        stance(&mut s, "codex", word);
-        // Each command moves the simulated clock a second, so the pace price drifts a hair.
-        assert!((quote_of(&s).price - ahead.price).abs() < 1e-3, "{word} lowered an ahead-of-pace price");
-    }
-}
-
-#[test]
-fn ordinary_routing_reads_a_stance_as_a_pass_does() {
-    use mork_core::routing::choose::{Inputs, Request};
-    use mork_types::config::RoutingMode;
-
-    let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
-    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
-    let req = Request {
-        agent: "web-1/researcher-1",
-        run: 1,
-        mode: RoutingMode::Auto,
-        role: "researcher",
-        audit: false,
-        leaf: None,
-        partners: &[],
-        hardness: 0.5,
-        size: None,
-    };
-    let seat = s.config.seat("researcher").unwrap();
-    let list = s.config.picks.as_ref().unwrap().pass.clone();
-    let routed = |s: &Sim| {
-        let rec = Inputs::new(&s.state, s.ctx()).choose(&req, &seat, &list, false);
-        (rec.candidates[0].offer.quote.spare, rec.best().is_some())
-    };
-    assert_eq!(routed(&s), (30, true));
-    for (word, spare, wins) in [("save", 0, true), ("burn", 100, true), ("skip", 30, false)] {
-        stance(&mut s, "codex", word);
-        assert_eq!(routed(&s), (spare, wins), "{word}");
-    }
 }
 
 #[test]
 fn burn_opens_a_pool_with_no_reading_and_save_does_not() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Agy, OPUS);
-    assert!(!quote_of(&s).open);
+    auto(&mut s);
+    assert!(!quote(&s, Cli::Agy, OPUS).open);
     stance(&mut s, "agy 3p", "save");
-    assert!(!quote_of(&s).open, "save is no reading");
+    assert!(!quote(&s, Cli::Agy, OPUS).open, "save is no reading");
     stance(&mut s, "agy 3p", "burn");
-    let q = quote_of(&s);
+    let q = quote(&s, Cli::Agy, OPUS);
     assert_eq!((q.open, q.spare), (true, 100));
-    assert!((q.price - pools::weekly_price(100)).abs() < 1e-9);
 }
 
 #[test]
 fn burn_keeps_reached_windows_the_five_hour_ceiling_and_a_missing_claude_account_closed() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     stance(&mut s, "codex", "burn");
     for (short, reached, open) in [(Some(88), false, true), (Some(89), false, false), (Some(10), true, false)] {
@@ -828,16 +701,16 @@ fn burn_keeps_reached_windows_the_five_hour_ceiling_and_a_missing_claude_account
     assert!(!quote_of(&s).open, "a reached week stays closed");
 
     let mut s = Sim::new();
-    auto(&mut s, Cli::Claude, OPUS);
+    auto(&mut s);
     s.claude_account = None;
     stance(&mut s, "claude", "burn");
-    assert!(!quote_of(&s).open, "no signed-in account, no pool");
+    assert!(!quote(&s, Cli::Claude, OPUS).open, "no signed-in account, no pool");
 }
 
 #[test]
 fn an_expired_stance_counts_as_normal_and_a_claude_stance_stays_with_its_account() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     let held = Held { pool: "codex".into(), stance: Stance::Burn, until_ms: Some(s.now + 1000) };
     s.state.stances.insert("codex".into(), held);
@@ -847,20 +720,20 @@ fn an_expired_stance_counts_as_normal_and_a_claude_stance_stays_with_its_account
     assert_eq!((q.stance, q.spare), (None, 30));
 
     let mut s = Sim::new();
-    auto(&mut s, Cli::Claude, OPUS);
+    auto(&mut s);
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("other"));
     stance(&mut s, "claude live", "skip");
-    assert!(!quote_of(&s).open);
+    assert!(!quote(&s, Cli::Claude, OPUS).open);
     s.claude_account = Some("other");
-    let q = quote_of(&s);
+    let q = quote(&s, Cli::Claude, OPUS);
     assert!(q.open && q.stance.is_none(), "another account inherited the stance");
 }
 
 #[test]
 fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     land(&mut s, PROJECT, 1);
     limit(&mut s, Cli::Codex, "account", "week", Some(49), false, None);
     tick(&mut s);
@@ -882,7 +755,7 @@ fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
 
     for word in ["save", "skip"] {
         let mut s = Sim::new();
-        auto(&mut s, Cli::Codex, SOL);
+        auto(&mut s);
         land(&mut s, PROJECT, 100);
         limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
         stance(&mut s, "codex", word);
@@ -908,7 +781,7 @@ fn a_seat_is_buzzed_off_the_stance_command_and_the_buzz_is_journaled() {
 #[test]
 fn the_stance_command_is_the_operators_or_an_orchestrators_and_ends_at_the_weekly_reset() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     // The five-hour window resets sooner, so ending at it instead of the week shows.
     limit(&mut s, Cli::Codex, "account", "5h", Some(10), false, None);
@@ -935,7 +808,7 @@ fn the_stance_command_is_the_operators_or_an_orchestrators_and_ends_at_the_weekl
 #[test]
 fn normal_clears_a_stance_with_or_without_a_weekly_reset_to_end_at() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     stance(&mut s, "codex", "burn");
     for pool in ["codex", "agy 3p"] {
@@ -962,7 +835,7 @@ fn pass_row(s: &Sim, project: &str, read: Read) -> mork_types::lookback::ReadVie
 #[test]
 fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"scheduled","days":30}));
     assert!(pass_row(&s, PROJECT, Read::DeepSweep).auto.is_none());
     assert!(pass_row(&s, PROJECT, Read::Dream).auto.is_none());
@@ -991,7 +864,6 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
 #[test]
 fn screen_projects_reports_cross_pass_and_running_states() {
     let mut s = Sim::new();
-    picks(&mut s, &[(Cli::Codex, SOL, &["high"])]);
     s.claude_account = Some("live");
     set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"auto"}));
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
@@ -1024,7 +896,7 @@ fn screen_projects_reports_cross_pass_and_running_states() {
 #[test]
 fn stalled_wake_in_same_tick_blocks_auto_pass() {
     let mut s = Sim::new();
-    auto(&mut s, Cli::Codex, SOL);
+    auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     s.through_brief("web-1", "web");

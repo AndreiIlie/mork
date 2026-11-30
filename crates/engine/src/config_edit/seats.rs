@@ -1,10 +1,10 @@
 use mork_types::config::view::{ConfigField, ConfigSection, ConfigValue, SeatDefault};
 use mork_types::config::{
-    Cli, Config, Effort, MODEL_CATALOG, OPERATOR_MODELS, PickModel, SEAT_ROWS, Seat, Standing, Wall, bench,
+    Cli, Config, Effort, MODEL_CATALOG, OPERATOR_MODELS, PickModel, SEAT_ROWS, Seat, Standing, Wall,
 };
 
 fn offers(group: &str, wall: Wall) -> Vec<PickModel> {
-    let extra = if group == "seats" || group == "pass" { OPERATOR_MODELS } else { &[] };
+    let extra = if group == "seats" { OPERATOR_MODELS } else { &[] };
     MODEL_CATALOG
         .iter()
         .chain(extra)
@@ -16,7 +16,6 @@ fn offers(group: &str, wall: Wall) -> Vec<PickModel> {
                 .copied()
                 .filter(|e| match group {
                     "seats" => true,
-                    "pass" => bench::benchmark(model, *e).is_some(),
                     _ => Effort::PICKED.contains(e),
                 })
                 .collect();
@@ -71,7 +70,6 @@ pub(super) fn sections(c: &Config) -> [ConfigSection; 2] {
         ("researcher", picks.researcher),
         ("reviewer.inside", picks.reviewer.inside),
         ("reviewer.outside", picks.reviewer.outside),
-        ("pass", picks.pass),
     ];
     let picks = groups
         .into_iter()

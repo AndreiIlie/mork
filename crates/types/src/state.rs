@@ -323,8 +323,6 @@ impl Ran {
 /// A model and effort selected for one session, under its CLI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Choice {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub why: Option<String>,
     pub cli: crate::config::Cli,
     pub model: String,
     pub effort: crate::config::Effort,

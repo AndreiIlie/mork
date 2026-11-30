@@ -35,11 +35,7 @@ impl Sim {
         }
         let from = Sender::Agent(format!("{card}/foreman").into());
         self.cmd(from.clone(), json!({"deliverables": {"card": card, "names": ["Implementation"]}})).unwrap();
-        self.cmd(
-            from,
-            json!({"spawn": {"card": card, "role": "builder", "deliverable": "Implementation", "axes": "build=0.5"}}),
-        )
-        .unwrap();
+        self.cmd(from, json!({"spawn": {"card": card, "role": "builder", "deliverable": "Implementation"}})).unwrap();
     }
 
     pub fn recap(&mut self, card: &str, recap: Value) -> Decision {

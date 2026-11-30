@@ -12,8 +12,6 @@ pub struct LandingEvidence {
     pub round: Option<u32>,
 }
 
-pub type Axes = BTreeMap<String, serde_json::Number>;
-
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Fault {
@@ -29,12 +27,6 @@ pub enum Fault {
 pub struct FixedRun {
     pub card: crate::CardId,
     pub run: u32,
-}
-
-pub const NEUTRAL_HARDNESS: f64 = 0.5;
-
-pub fn hardness<'a>(values: impl Iterator<Item = &'a serde_json::Number>) -> f64 {
-    values.filter_map(serde_json::Number::as_f64).reduce(f64::max).unwrap_or(NEUTRAL_HARDNESS)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -80,12 +72,6 @@ pub struct Fit {
     pub typical_judges: f64,
 }
 
-#[derive(Debug, Default)]
-pub struct SuiteCounts {
-    pub pass: Estimate,
-    pub given_clean: Estimate,
-}
-
 #[derive(Debug)]
 pub struct RecentRoute {
     pub seq: i64,
@@ -96,20 +82,31 @@ pub struct RecentRoute {
 #[derive(Debug, Default)]
 pub struct Statistics {
     pub fits: BTreeMap<String, Fit>,
-    pub suites: BTreeMap<Arm, SuiteCounts>,
-    pub usual: BTreeMap<String, Estimate>,
-    pub rework: BTreeMap<(Cli, String), f64>,
+    pub suites: BTreeMap<Arm, Estimate>,
     pub outcomes: BTreeMap<(String, Metric), BTreeMap<Arm, Levels>>,
     pub recent: Vec<RecentRoute>,
-    pub shadow: BTreeMap<String, [usize; 2]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Metric {
-    Quality,
     Catch,
     Precision,
-    Reliability,
-    Cost,
+}
+
+#[derive(Debug, Default)]
+pub struct Costs {
+    pub pairs: BTreeMap<String, BTreeMap<Arm, Estimate>>,
+    pub roles: BTreeMap<String, Estimate>,
+}
+
+impl Costs {
+    /// The expected whole-seat cost in dollars based on measured runs.
+    pub fn expected(&self, role: &str, arm: &Arm) -> f64 {
+        self.pairs
+            .get(role)
+            .and_then(|pairs| pairs.get(arm))
+            .or_else(|| self.roles.get(role))
+            .map_or(0.0, |cost| cost.mean(0.0))
+    }
 }

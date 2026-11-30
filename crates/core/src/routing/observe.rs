@@ -1,4 +1,5 @@
 mod builders;
+mod costs;
 mod outcomes;
 mod reviewers;
 mod seats;
@@ -8,9 +9,11 @@ use std::collections::BTreeMap;
 use mork_types::config::{Cli, Effort};
 use mork_types::routing::{Arm, Metric, Statistics};
 
-use super::{HALF_LIFE, LEGACY, WINDOW};
+use super::{HALF_LIFE, WINDOW};
 use crate::views::quality::{Event, History, runs};
 use runs::ran;
+
+pub use costs::reservation_costs;
 
 pub(super) fn decay(now: i64, time: i64) -> f64 {
     let age = now.saturating_sub(time).max(0);
@@ -29,21 +32,14 @@ struct Observer {
     now: i64,
     stats: Statistics,
     samples: BTreeMap<String, Vec<super::fit::Row>>,
-    review_weight: f64,
-}
-
-// Runs started before hardness was logged count for less in the quality fits.
-fn legacy(hardness: Option<f64>) -> f64 {
-    if hardness.is_some() { 1.0 } else { LEGACY }
 }
 
 impl Observer {
-    fn learn(&mut self, role: &str, a: &Arm, ctx: (&str, Option<f64>), judges: &[Arm], y: f64, w: f64) {
-        let w = w * legacy(ctx.1);
+    fn learn(&mut self, role: &str, a: &Arm, project: &str, judges: &[Arm], y: f64, w: f64) {
         if w <= 0.0 {
             return;
         }
-        self.samples.entry(role.into()).or_default().push(super::fit::Row::new(a, ctx.0, ctx.1, judges, y, w));
+        self.samples.entry(role.into()).or_default().push(super::fit::Row::new(a, project, judges, y, w));
     }
 
     fn add(&mut self, role: &str, metric: Metric, arm: &Arm, leaf: Option<&str>, sum: f64, weight: f64) {
@@ -60,7 +56,7 @@ impl Observer {
 
 /// Builds a snapshot from complete, sequenced histories for outcomes in the observation window.
 pub fn aggregate(now: i64, cards: &BTreeMap<String, History>) -> Statistics {
-    let mut obs = Observer { now, stats: Statistics::default(), samples: Default::default(), review_weight: 0.0 };
+    let mut obs = Observer { now, stats: Statistics::default(), samples: Default::default() };
     let fixes = outcomes::fixes(cards, now);
     runs::with_runs(cards, |id, run, reviews| {
         let asked = reviews.iter().copied().filter(|r| r.kind == "review.asked");
@@ -69,27 +65,19 @@ pub fn aggregate(now: i64, cards: &BTreeMap<String, History>) -> Statistics {
         let legacy = !builders::has_seats(run.rows);
         let builder = legacy.then(|| runs::builder(run.rows, judged).and_then(arm)).flatten();
         let project = cards[id].project.as_str();
-        seats::costs(&mut obs, run, project, builder.as_ref());
         outcomes::penalties(&mut obs, (id, project), run, reviews, &fixes);
-        outcomes::spend(&mut obs, reviews);
         verified(&mut obs, project, run, reviews, verdict, (judged, builder.as_ref()));
     });
     let mut rounds = Vec::new();
     for card in cards.values() {
         for run in runs::runs(card) {
             seats::turns(&mut obs, &run, &card.project);
-            if run.mode != "full" {
-                seats::costs(&mut obs, &run, &card.project, None);
-            }
         }
         reviewers::collect(&mut obs, card, &mut rounds);
     }
     reviewers::catch(&mut obs, &rounds);
     for (role, rows) in obs.samples {
         obs.stats.fits.insert(role, super::fit::learn(&rows));
-    }
-    for v in obs.stats.rework.values_mut() {
-        *v /= obs.review_weight;
     }
     obs.stats
 }
@@ -107,17 +95,16 @@ fn verified(
     let verdict = verdict.filter(|v| v.seq < event.seq);
     let clean = first_pass || verdict.is_some_and(|v| v.data["passed"] == true);
     let first = f64::from(clean);
-    let ctx = (project, outcomes::hardness(run));
     let rows = &run.rows[..run.rows.partition_point(|e| e.seq < event.seq)];
     if builders::has_seats(rows) {
         builders::verified(obs, project, rows, reviews, event.seq, submission.0, weight);
     } else if let (Some(v), (Some(ask), Some(builder))) = (verdict, submission) {
         let judges = outcomes::reports(reviews, ask.round(), v.seq, false).into_values().collect::<Vec<_>>();
-        obs.learn("builder", builder, ctx, &judges, first, weight);
-        outcomes::suite(obs, run, builder, ask, clean, weight * legacy(ctx.1));
+        obs.learn("builder", builder, project, &judges, first, weight);
+        outcomes::suite(obs, run, builder, ask, clean, weight);
     }
     if let Some(planner) = approved(rows) {
-        obs.learn("foreman.work", &planner, ctx, &[], first, weight);
+        obs.learn("foreman.work", &planner, project, &[], first, weight);
     }
 }
 

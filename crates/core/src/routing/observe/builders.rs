@@ -1,17 +1,11 @@
 use std::collections::BTreeSet;
 
-use mork_types::routing::hardness;
-
 use super::{Event, Observer, arm, outcomes, ran};
 
 use crate::views::quality::runs::{builder_seats, builder_spawn};
 
 pub(super) fn has_seats(rows: &[Event]) -> bool {
     rows.iter().any(builder_spawn)
-}
-
-fn difficulty(spawn: &Event) -> Option<f64> {
-    spawn.data["axes"].as_object().map(|axes| hardness(axes.values().filter_map(|v| v.as_number())))
 }
 
 fn suite<'a>(first: Option<&Event>, rows: &'a [Event]) -> Option<&'a Event> {
@@ -58,18 +52,12 @@ pub(super) fn verified(
     let w = weight / builders.len().max(1) as f64;
     for (id, b) in builders {
         let Some(a) = b.credited().and_then(arm) else { continue };
-        let h = difficulty(b.spawn);
         let clean_review = !review_fixes.contains(id);
         let clean_suite = !suite_fixes.contains(id);
         // The fitted score multiplies review quality by suite success given clean review.
-        obs.learn("builder", &a, (project, h), &judges, f64::from(clean_review), w);
-        if suite.is_some() {
-            let w = w * super::legacy(h);
-            let counts = obs.stats.suites.entry(a).or_default();
-            counts.pass.add(w * f64::from(clean_review && clean_suite), w);
-            if clean_review {
-                counts.given_clean.add(w * f64::from(clean_suite), w);
-            }
+        obs.learn("builder", &a, project, &judges, f64::from(clean_review), w);
+        if suite.is_some() && clean_review {
+            obs.stats.suites.entry(a).or_default().add(w * f64::from(clean_suite), w);
         }
     }
 }
@@ -79,7 +67,7 @@ pub(super) fn penalty(obs: &mut Observer, project: &str, rows: &[Event], weight:
     let w = weight / builders.len().max(1) as f64;
     for b in builders.into_values() {
         if let Some(a) = b.credited().and_then(arm) {
-            obs.learn("builder", &a, (project, difficulty(b.spawn)), &[], 0.0, w);
+            obs.learn("builder", &a, project, &[], 0.0, w);
         }
     }
 }

@@ -212,9 +212,6 @@ pub(super) fn pick_options(state: &State, config: &Config, a: &Agent) -> String 
 
 // A pick launches while what it named is still offered where its agent stands.
 fn offered(config: &Config, a: &Agent, at: Standing, c: &Choice) -> bool {
-    if c.by == "router" {
-        return config.seat_in(&a.seat, at).is_some_and(|s| walls_kept(&s, c.cli));
-    }
     let by = By::made(c);
     allowed(config, a, at, c.cli, &c.model, c.effort, by)
         && offers(config, a, at, by).iter().any(|m| m.cli == c.cli && m.model == c.model)
@@ -296,9 +293,9 @@ pub(super) fn launch(state: &State, config: &Config, a: &mut Agent, now: i64) ->
     let here = |c: &Choice| c.phase == Some(at.phase);
     let picked = a.pending.take().filter(|p| here(p) && offered(config, a, at, p));
     let selection = picked.or_else(|| a.choice.take().filter(here));
-    let (by, why) = selection.map_or_else(|| ("mork.toml".to_owned(), None), |p| (p.by, p.why));
+    let by = selection.map_or_else(|| "mork.toml".to_owned(), |p| p.by);
     let phase = Some(at.phase);
-    a.choice = Some(Choice { cli: to.cli, model: to.model.clone(), effort: to.effort, by: by.clone(), phase, why });
+    a.choice = Some(Choice { cli: to.cli, model: to.model.clone(), effort: to.effort, by: by.clone(), phase });
     let from = from?;
     if a.session.is_some() || a.session_started {
         let replaces = a.session.clone().or_else(|| a.fresh.as_ref().and_then(|f| f.replaces.clone()));
@@ -485,8 +482,7 @@ pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) ->
         c.by = by.clone();
     }
     let (needs_choice, phase) = (agent.choice.is_none(), Some(at.phase));
-    a.pending =
-        (!same || needs_choice).then(|| Choice { cli: m.cli, model: m.model.clone(), effort, by, phase, why: None });
+    a.pending = (!same || needs_choice).then(|| Choice { cli: m.cli, model: m.model.clone(), effort, by, phase });
     let fresh = a.pending.is_some() && agent.choice.as_ref().is_some_and(|c| c.cli != m.cli);
     let body = json!({"agent": key.as_str(), "cli": m.cli.as_str(), "model": m.model, "effort": effort.as_str(),
                       "pending": a.pending.is_some(), "fresh": fresh});

@@ -8,18 +8,8 @@ use super::Config;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Picks {
-    #[serde(default)]
-    pub builder: Vec<PickModel>,
     #[serde(default, rename = "planner", skip_serializing)]
     retired_planner: Vec<serde_json::Value>,
-    #[serde(default)]
-    pub foreman: ForemanPicks,
-    #[serde(default, rename = "review-foreman")]
-    pub review_foreman: Vec<PickModel>,
-    #[serde(default)]
-    pub baseline: Vec<PickModel>,
-    #[serde(default)]
-    pub pass: Vec<PickModel>,
     #[serde(default)]
     pub researcher: Vec<PickModel>,
     #[serde(default)]
@@ -30,7 +20,6 @@ impl Picks {
     /// The role's explicit permissions for its review kind, independent of its defaults.
     pub fn for_role(&self, role: &str, review: Option<ReviewKind>) -> &[PickModel] {
         match (role, review) {
-            ("builder", _) => &self.builder,
             ("researcher", _) => &self.researcher,
             ("reviewer", Some(ReviewKind::Inside)) => &self.reviewer.inside,
             ("reviewer", Some(ReviewKind::Outside)) => &self.reviewer.outside,
@@ -49,24 +38,6 @@ pub struct ReviewPicks {
     pub outside: Vec<PickModel>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForemanPicks {
-    #[serde(default)]
-    pub work: Vec<PickModel>,
-    #[serde(default)]
-    pub report: Vec<PickModel>,
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RoutingMode {
-    #[default]
-    Fixed,
-    Shadow,
-    Auto,
-}
-
 /// A configured child model, independent of any seat's defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -81,7 +52,6 @@ pub struct PickModel {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelOverride {
-    pub routing: Option<RoutingMode>,
     pub cli: Option<Cli>,
     pub model: Option<String>,
     pub effort: Option<Effort>,
@@ -91,7 +61,6 @@ pub struct ModelOverride {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SeatOverride {
-    pub routing: Option<RoutingMode>,
     pub cli: Option<Cli>,
     pub model: Option<String>,
     pub effort: Option<Effort>,

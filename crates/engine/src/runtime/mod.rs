@@ -227,7 +227,7 @@ pub struct Engine {
 }
 
 pub enum Input {
-    Routing(Result<Box<mork_types::routing::Statistics>, String>),
+    Routing(Result<Box<mork_types::routing::Costs>, String>),
     Socket(Incoming),
     /// A delayed answer (`debug.sleep`).
     Answer {
@@ -312,7 +312,7 @@ impl Engine {
         Ctx {
             now,
             config: &self.ctx.config,
-            routing: self.routing.stats.as_deref(),
+            reservation_costs: self.routing.costs.as_deref(),
             faults: self.faults(),
             claude_account: self.views_cache.claude_accounts.live.as_ref().map(|a| a.id.as_str()),
         }

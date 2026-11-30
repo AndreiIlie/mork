@@ -2,8 +2,6 @@
 
 use mork_types::card::{Card, Mode};
 use mork_types::lookback::{Baseline, Counts, Cursor, INPUT_FILE, Read, Run, Trigger};
-use mork_types::reply::Role;
-use mork_types::routing::{Axes, NEUTRAL_HARDNESS, hardness};
 use mork_types::{CardId, ProjectId, Sha};
 use serde_json::{Value, json};
 
@@ -20,18 +18,6 @@ pub const DISMISSED_EVENT: &str = "lookback.dismissed";
 
 pub(crate) fn automatic(card: &Card) -> bool {
     card.lookback.as_ref().is_some_and(|r| r.trigger == Trigger::Auto)
-}
-
-pub(crate) fn audit(read: Read, role: Role, axes: Option<&Axes>) -> Option<f64> {
-    use crate::routing::{AUDIT_BOOST, AUDIT_HARDNESS};
-
-    match (read, role) {
-        (Read::Pulse | Read::DeepSweep, Role::Foreman) => Some(AUDIT_HARDNESS),
-        (Read::Pulse | Read::DeepSweep, Role::Researcher) => {
-            Some((axes.map_or(NEUTRAL_HARDNESS, |axes| hardness(axes.values())) + AUDIT_BOOST).min(1.0))
-        }
-        _ => None,
-    }
 }
 
 /// A project's next look-back card, numbered from 1 over its cards loaded or not: each has a room of its own.
@@ -73,7 +59,7 @@ pub(super) fn start(state: &State, project: &ProjectId, read: Option<&str>, ctx:
 pub(super) enum Start<'a> {
     Manual,
     Scheduled(&'a str),
-    Auto(&'a super::trigger::Offer, &'a super::trigger::Progress),
+    Auto(&'a super::trigger::Headroom, &'a super::trigger::Progress),
 }
 
 pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: Start<'_>, ctx: Ctx<'_>) -> CardId {
@@ -98,26 +84,13 @@ pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: 
     match start {
         Start::Manual => {}
         Start::Scheduled(met) => data["threshold"] = json!(met),
-        Start::Auto(routed, progress) => {
-            let pair = &routed.pair.offer;
-            let who = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Foreman);
-            let mut agent = crate::post::new_agent(&who);
-            agent.seen = p.next_seq;
-            agent.seen_before = agent.seen;
-            agent.choice = Some(
-                pair.choice(mork_types::config::SeatPhase::Report, routed.row["why"].as_str().unwrap_or_default()),
-            );
-            p.put_agent(agent);
-            data = json!({"run": 1, "mode": "report", "trigger": trigger,
-                "spare": pair.quote.spare, "pool": pair.pool, "cli": pair.cli, "model": pair.model, "effort": pair.effort,
-                "pair_score": routed.pair.score});
-            progress.record(&mut data, Some(pair.quote.spare));
+        Start::Auto(quota, progress) => {
+            data["pool"] = json!(quota.pool);
+            data["spare"] = json!(quota.spare);
+            progress.record(&mut data, Some(quota.spare));
         }
     }
     p.journal("card.start", Some(id.as_str()), data);
-    if let Start::Auto(routed, _) = start {
-        p.journal("route", Some(id.as_str()), routed.row.clone());
-    }
     p.fetch(project.as_str());
     id
 }

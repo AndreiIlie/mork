@@ -139,8 +139,6 @@ pub struct Card {
     /// Why it was closed (4.13.6).
     pub closed: Option<String>,
     #[serde(default)]
-    pub axes: crate::routing::Axes,
-    #[serde(default)]
     pub fixes: Option<crate::routing::FixedRun>,
     #[serde(default)]
     pub fault: crate::routing::Fault,
@@ -190,8 +188,6 @@ pub struct Card {
     pub builder_challenge: Option<BuilderChallenge>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub builder_handoff: Vec<BuilderDelivery>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub builder_heads: std::collections::BTreeMap<crate::Sha, String>,
     /// The seqs of the hands kept as recaps of the plan in brief, the latest last (fac-618): a foreman's news shortens
     /// only these. Emptied at approval.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -327,8 +323,6 @@ pub enum ApprovedVia {
 /// The gates of a card's current head (4.4.3, 4.7.7, 4.8): each holds the head it is for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gates {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub builder_models: Option<(crate::Sha, std::collections::BTreeSet<String>)>,
     /// The checks running, on this head.
     pub checking: Option<crate::ids::Sha>,
     /// This head's untrusted checks wait for `resume` (fac-484); absent until they fail or carry over.

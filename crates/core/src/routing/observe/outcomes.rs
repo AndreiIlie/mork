@@ -2,16 +2,6 @@ use super::{Event, History, Observer, approved, arm, decay, ran, runs};
 use mork_types::routing::{Arm, Metric};
 use std::collections::{BTreeMap, BTreeSet};
 
-// None for a run whose start logged no axes object: an empty object is logged neutral hardness.
-pub(super) fn hardness(run: &runs::Run<'_>) -> Option<f64> {
-    let axes = run.rows.iter().find(|e| e.kind == "card.start")?.data["axes"].as_object()?;
-    Some(mork_types::routing::hardness(axes.values().filter_map(|v| v.as_number())))
-}
-
-pub(super) fn scale(a: &Arm) -> f64 {
-    crate::agents::pools::cost_scale(a.cli, &a.model)
-}
-
 pub(super) fn reports<'a>(rows: &[&'a Event], round: Option<u64>, before: i64, passed: bool) -> BTreeMap<&'a str, Arm> {
     let mut jobs = BTreeMap::new();
     let mut out = BTreeMap::new();
@@ -50,29 +40,8 @@ pub(super) fn suite(obs: &mut Observer, run: &runs::Run<'_>, a: &Arm, ask: &Even
     else {
         return;
     };
-    let counts = obs.stats.suites.entry(a.clone()).or_default();
-    counts.pass.add(w * f64::from(result), w);
     if clean {
-        counts.given_clean.add(w * f64::from(result), w);
-    }
-}
-
-pub(super) fn spend(obs: &mut Observer, rows: &[&Event]) {
-    let Some(end) = rows.iter().rev().find(|e| e.kind == "review.ended") else { return };
-    let n = rows.iter().filter(|e| e.kind == "review.verdict").count();
-    let w = decay(obs.now, end.time);
-    if n == 0 || w <= 0.0 {
-        return;
-    }
-    let mut measured = false;
-    for e in rows.iter().filter(|e| e.kind == "cost" && ran(e) && e.data["unknown"] != true) {
-        let (Some(a), Some(delta)) = (arm(e), e.data["delta"].as_u64()) else { continue };
-        let amount = scale(&a) * delta as f64 / 1e6 * w / n as f64;
-        *obs.stats.rework.entry((a.cli, a.model)).or_default() += amount;
-        measured = true;
-    }
-    if measured {
-        obs.review_weight += w;
+        obs.stats.suites.entry(a.clone()).or_default().add(w * f64::from(result), w);
     }
 }
 
@@ -148,7 +117,6 @@ pub(super) fn penalties(
     reviews: &[&Event],
     fixes: &Fixes,
 ) {
-    let ctx = (project, hardness(run));
     if let Some(close) = run.rows.iter().find(|e| e.kind == "card.closed") {
         let w = decay(obs.now, close.time);
         let rows = &run.rows[..run.rows.partition_point(|e| e.seq < close.seq)];
@@ -163,14 +131,14 @@ pub(super) fn penalties(
                 if let Some(a) = approved(rows)
                     .or_else(|| last(if close.text("fault") == Some("planner") { "/planner" } else { "/foreman" }))
                 {
-                    obs.learn("foreman.work", &a, ctx, &[], 0.0, w);
+                    obs.learn("foreman.work", &a, project, &[], 0.0, w);
                 }
             }
             Some("builder") => {
                 if super::builders::has_seats(rows) {
                     super::builders::penalty(obs, project, rows, w);
                 } else if let Some(a) = last("/foreman") {
-                    obs.learn("builder", &a, ctx, &[], 0.0, w);
+                    obs.learn("builder", &a, project, &[], 0.0, w);
                 }
             }
             Some("review") => penalise_review(obs, reviews, None, close.seq, false, w),
@@ -184,7 +152,7 @@ pub(super) fn penalties(
     if head.is_some() && super::builders::has_seats(run.rows) {
         super::builders::penalty(obs, project, &run.rows[..run.rows.partition_point(|e| e.seq < land.seq)], w);
     } else if let Some(a) = head.and_then(|h| runs::submitted(run.rows, Some(h), land.seq)).and_then(arm) {
-        obs.learn("builder", &a, ctx, &[], 0.0, w);
+        obs.learn("builder", &a, project, &[], 0.0, w);
     }
     if round.is_some() {
         penalise_review(obs, reviews, round, land.seq, true, w);

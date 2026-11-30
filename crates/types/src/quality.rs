@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::{config::RoutingMode, routing::Arm};
+use crate::routing::Arm;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct QualityGroup {
@@ -127,7 +127,7 @@ pub struct QualityPick {
     pub seq: i64,
     pub time_ms: i64,
     pub agent: String,
-    pub mode: RoutingMode,
+    pub mode: String,
     pub pick: Option<Arm>,
     pub launched: Option<Arm>,
 }

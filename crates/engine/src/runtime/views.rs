@@ -378,7 +378,7 @@ impl Engine {
         let now = crate::clock::now_ms();
         let accounts = &self.views_cache.claude_accounts;
         let (lines, limits) = super::usage::answer(&self.state, now, accounts);
-        let pools = super::usage::pools(&self.state, now, accounts, &self.ctx.config);
+        let pools = super::usage::pools(&self.state, now, accounts);
         let contexts = self.agent_contexts();
         let at = (now, self.views_cache.tz_offset_min);
         let recent_burn = super::burn::recent(&self.state, &self.store, at, accounts);

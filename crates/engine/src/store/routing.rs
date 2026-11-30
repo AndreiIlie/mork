@@ -1,7 +1,7 @@
 use super::{Result, Store};
 use mork_core::routing::{WINDOW, observe, report};
 use mork_types::quality::QualityAnswer;
-use mork_types::routing::Statistics;
+use mork_types::routing::Costs;
 
 const ROWS:&str = "WITH recent AS (
     SELECT DISTINCT card FROM events WHERE kind IN ('merge.tested','review.verdict','card.landed','card.stage','cost','route','card.closed','suite.result','card.start') AND time>=?1 AND card IS NOT NULL
@@ -19,25 +19,22 @@ SELECT seq,time,card,kind,CASE WHEN kind='route' THEN json_object(
 FROM events INDEXED BY events_card WHERE card IN subjects AND kind IN
 ('card.start','card.stage','card.closed','suite.result','cost','card.landed','merge.tested','reply','review.adopted','review.ended',
 'child.spawned','review.asked','review.verdict','review.resolved','review.findings.withdrawn','build.requested',
-'build.submitted','brief.approved','lookback.done','route') ORDER BY seq";
+'build.submitted','brief.approved','route') ORDER BY seq";
+
+const COST_ROWS: &str = "WITH completed AS (
+    SELECT DISTINCT card FROM events WHERE kind IN ('card.landed','review.ended','lookback.done','card.stage')
+    AND time>=?1 AND card IS NOT NULL
+    AND (kind!='card.stage' OR json_extract(data,'$.stage')='done')
+)
+SELECT seq,time,card,kind,data FROM events INDEXED BY events_card WHERE card IN completed AND kind IN
+('card.start','card.stage','card.landed','review.ended','lookback.done','child.spawned','cost') ORDER BY seq";
 
 impl Store {
-    pub fn routing(&self, now: i64) -> Result<Statistics> {
+    pub fn reservation_costs(&self, now: i64) -> Result<Costs> {
         let tx = self.conn.unchecked_transaction()?;
-        let histories = super::quality::histories(&tx, now.saturating_sub(WINDOW), ROWS)?;
-        let mut stats = observe::aggregate(now, &histories);
-        drop(histories);
-        // Only the routes shown by the command need their candidate scores.
-        let mut detail = tx.prepare("SELECT data FROM events WHERE seq=?1")?;
-        for row in &mut stats.recent {
-            let data: String = detail.query_row([row.seq], |r| r.get(0))?;
-            let launched = row.data["launched"].take();
-            row.data = serde_json::from_str(&data)?;
-            row.data["launched"] = launched;
-        }
-        drop(detail);
+        let histories = super::quality::histories(&tx, now.saturating_sub(WINDOW), COST_ROWS)?;
         tx.commit()?;
-        Ok(stats)
+        Ok(observe::reservation_costs(now, &histories))
     }
 
     /// Reads the selected rankings and the existing outcomes for Settings Quality.

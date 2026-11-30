@@ -148,7 +148,6 @@ impl Engine {
             Command::HistorySearch { words } => return self.history_search(conn, id, &from, words),
             cmd @ Command::HistoryJournal { .. } => return self.history_journal(conn, id, &from, cmd),
             Command::Status { jobs, all, card } => Ok(self.status(jobs, all, card.as_deref(), conn.origin)),
-            Command::Routing {} => return self.routing_answer(conn, id),
             Command::Config {} => self.config_answer(),
             Command::ConfigChange { change } => self.config_change(&change),
             Command::Quality { project } => return self.quality(conn, id, project),
@@ -207,7 +206,7 @@ impl Engine {
         Ok(json!({"claude.account": {"account": switch.account, "replaced": switch.replaced}}))
     }
 
-    // Core uses the same pool ID as routing. The reply echoes the selector the caller sent.
+    // Core uses the same ID as the quota readings. The reply echoes the selector the caller sent.
     fn stance(
         &mut self,
         selector: String,
@@ -217,7 +216,7 @@ impl Engine {
         job: Option<&JobId>,
     ) -> Result<Value, ErrorBody> {
         let accounts = &self.views_cache.claude_accounts;
-        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, &self.ctx.config, &selector)
+        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, &selector)
             .map_err(|why| ErrorBody::new(ErrorCode::Refused, why))?;
         let mut answer = self.decided(Command::Stance { pool: key, stance, until_reset }, from, job)?;
         answer["stance"]["pool"] = json!(selector);

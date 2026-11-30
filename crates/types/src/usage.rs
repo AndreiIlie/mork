@@ -48,7 +48,7 @@ pub fn pool_key(cli: crate::config::Cli, bucket: &str, account: Option<&str>) ->
     }
 }
 
-/// How routing and auto passes weigh one quota pool by the operator's word, whatever its readings say (fac-794).
+/// The operator’s setting for a quota pool (fac-794).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Stance {

@@ -123,7 +123,7 @@ pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
                 let running = live.filter(|(_, active)| *active == read).map(|(id, _)| id);
                 if config.mode == mork_types::lookback::Trigger::Auto {
                     use crate::lifecycle::trigger;
-                    let spare = trigger::starting_offer(state, name, read, ctx).map(|offer| offer.pair.offer.quote.spare);
+                    let spare = trigger::headroom(state, ctx).map(|quota| quota.spare);
                     let mut row = json!({"read": read, "mode": config.mode, "last": last, "running": running});
                     trigger::progress(state, name, read, ctx).record(&mut row, spare);
                     return row;

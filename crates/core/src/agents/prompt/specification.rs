@@ -9,7 +9,7 @@ use super::held::Sections;
 use crate::state::State;
 
 const SPECIFICATION: &str = "You hold this card's specification. Raise open questions in your flagged hand under the card's delegation and record every settled decision.";
-const RECAP: &str = "Before recapping, cut the deliverables and spawn a builder for each with its axes. End `brief-ready` with the plan and sketch. The builders challenge it before it can be offered. Settle objections with their builders. Raise an objection a builder still holds after your refusal in your flagged hand with both positions.";
+const RECAP: &str = "Before recapping, cut the deliverables and spawn a builder for each. End `brief-ready` with the plan and sketch. The builders challenge it before it can be offered. Settle objections with their builders. Raise an objection a builder still holds after your refusal in your flagged hand with both positions.";
 
 pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
     let Some(c) = card_of(state, a).filter(|c| c.mode == Mode::Full && a.role == Role::Foreman) else { return };

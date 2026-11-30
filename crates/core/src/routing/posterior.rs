@@ -1,4 +1,4 @@
-use super::{CLAMP, PAR, PRIOR, RELIABLE};
+use super::{CLAMP, PAR, PRIOR};
 use mork_types::config::bench;
 use mork_types::routing::{Arm, Estimate, Metric, Statistics};
 use serde::Serialize;
@@ -36,30 +36,14 @@ impl Population<'_> {
         let mut population = Estimate::default();
         let mut benchmark = Estimate::default();
         for (arm, data) in arms.into_iter().flatten() {
-            let Some((index, cost)) = bench::benchmark(&arm.model, arm.effort) else { continue };
-            let reference = if metric == Metric::Cost { cost } else { index };
-            benchmark.add(reference * data.global.weight, data.global.weight);
+            let Some(index) = bench::benchmark(&arm.model, arm.effort) else { continue };
+            benchmark.add(index * data.global.weight, data.global.weight);
             population.add(data.global.sum, data.global.weight);
         }
-        let (index, cost) = bench::benchmark(&a.model, a.effort).unwrap_or_default();
-        let prior = match metric {
-            Metric::Cost if population.sum <= 0.0 => cost,
-            Metric::Cost => population.mean(cost) * cost / benchmark.mean(cost),
-            // The floor itself, never the pool's mean: one pair's failed calls must not disqualify the untried.
-            Metric::Reliability => RELIABLE,
-            Metric::Quality | Metric::Catch | Metric::Precision => {
-                population.mean(PAR) * index / benchmark.mean(self.mean_index)
-            }
-        };
-        let bounded = |p: f64| if metric == Metric::Cost { p } else { p.clamp(CLAMP.0, CLAMP.1) };
+        let index = bench::benchmark(&a.model, a.effort).unwrap_or_default();
+        let prior = population.mean(PAR) * index / benchmark.mean(self.mean_index);
         let data = arms.and_then(|group| group.get(a));
-        let estimate = |prior, counts| {
-            let mut p = shrink(bounded(prior), counts);
-            if metric == Metric::Cost && population.sum <= 0.0 {
-                p.mean = cost;
-            }
-            p
-        };
+        let estimate = |prior: f64, counts| shrink(prior.clamp(CLAMP.0, CLAMP.1), counts);
         let global = estimate(prior, data.map(|l| l.global).unwrap_or_default());
         let counts = data.and_then(|l| l.leaves.get(leaf?)).copied().unwrap_or_default();
         let local = if leaf.is_some() { estimate(global.mean, counts) } else { global };

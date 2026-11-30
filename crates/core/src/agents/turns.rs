@@ -299,24 +299,10 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
     d.changes.push(Change::PutJob(Box::new(job)));
-    let key = a.key.clone();
-    let why = a.choice.as_mut().and_then(|c| c.why.take());
     d.changes.push(Change::PutAgent(a));
     let mut p = crate::post::Poster::for_ctx(state, ctx);
     if let Some(s) = switch {
         super::models::switch_line(&mut p, agent, &s);
-    }
-    if let Some(why) = why
-        && let Some((card, _)) = key.as_str().split_once('/')
-    {
-        p.post(
-            card,
-            mork_types::state::Sender::Engine,
-            Some("operator"),
-            mork_types::state::MessageKind::Engine,
-            "",
-            &why,
-        );
     }
     crate::lifecycle::mock::starting(&mut p, agent);
     p.finish(&mut d);

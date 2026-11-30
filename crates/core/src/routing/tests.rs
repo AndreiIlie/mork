@@ -10,9 +10,8 @@ fn arm(model: &str) -> Arm {
 }
 
 #[test]
-fn decay_halves_in_thirty_days_and_full_spare_prices_at_the_floor() {
+fn decay_halves_in_thirty_days() {
     assert_eq!(observe::decay(30 * 86_400_000, 0), 0.5);
-    assert_eq!(crate::agents::pools::weekly_price(100), 0.02);
 }
 
 #[test]
@@ -25,10 +24,10 @@ fn an_inverted_effort_ladder_pools_by_precision_within_its_own_cli_track() {
     }
     let z = |cli, effort| {
         let arm = opus(cli, effort);
-        let index = mork_types::config::bench::benchmark(OPUS, effort).unwrap().0;
-        fit::predict(Some(&fit), &arm, index, None, 0.5, 1.0).neutral
+        let index = mork_types::config::bench::benchmark(OPUS, effort).unwrap();
+        fit::predict(Some(&fit), &arm, index, None, 1.0).logit
     };
-    let raw = |effort, mean| fit::offset(mork_types::config::bench::benchmark(OPUS, effort).unwrap().0) + mean;
+    let raw = |effort, mean| fit::offset(mork_types::config::bench::benchmark(OPUS, effort).unwrap()) + mean;
     let (high, xhigh) = (raw(Effort::High, 0.6), raw(Effort::Xhigh, -0.5));
     let (wh, wx) = (0.2f64.powi(-2), 0.1f64.powi(-2));
     let pooled = (high * wh + xhigh * wx) / (wh + wx);
@@ -51,8 +50,8 @@ fn an_inverted_effort_ladder_pools_by_precision_within_its_own_cli_track() {
     let pooled = (raw(Effort::Medium, 1.0) * wh + block.iter().sum::<f64>() * untried) / (wh + 3.0 * untried);
     assert!(pooled > block[2] && pooled > raw(Effort::Low, 0.0));
     for effort in [Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max] {
-        let index = mork_types::config::bench::benchmark(OPUS, effort).unwrap().0;
-        let z = fit::predict(Some(&fit), &opus(Cli::Claude, effort), index, None, 0.5, 1.0).neutral;
+        let index = mork_types::config::bench::benchmark(OPUS, effort).unwrap();
+        let z = fit::predict(Some(&fit), &opus(Cli::Claude, effort), index, None, 1.0).logit;
         assert!((z - pooled).abs() < 1e-12, "{effort:?}");
     }
     // The same model on another CLI is a track of its own, untouched by Claude's evidence.
@@ -71,22 +70,15 @@ fn global_and_leaf_estimates_shrink_observations_and_stay_finite() {
         global: Estimate { sum: 10.0, weight: 10.0 },
         leaves: BTreeMap::from([("web".into(), Estimate { sum: 0.0, weight: 2.0 })]),
     };
-    stats.outcomes.entry(("researcher".into(), Metric::Reliability)).or_default().insert(a.clone(), counts);
-    let pop = Population { stats: &stats, role: "researcher", mean_index: 54.84 };
-    let [g, l] = pop.levels(Metric::Reliability, &a, Some("web"));
+    stats.outcomes.entry(("reviewer".into(), Metric::Catch)).or_default().insert(a.clone(), counts);
+    let pop = Population { stats: &stats, role: "reviewer", mean_index: 54.84 };
+    let [g, l] = pop.levels(Metric::Catch, &a, Some("web"));
     assert_eq!(g.weight, 17.0);
     assert_eq!(l.weight, 9.0);
-    assert!((g.mean - (0.9 * 7.0 + 10.0) / 17.0).abs() < 1e-12);
+    assert!((g.mean - 16.65 / 17.0).abs() < 1e-12);
     assert!((l.mean - 0.95 * 7.0 / 9.0).abs() < 1e-12);
-    let untried = Arm { effort: Effort::Low, ..a.clone() };
-    assert_eq!(pop.levels(Metric::Reliability, &untried, Some("web"))[1].mean, 0.9);
     assert!(g.mean < 1.0);
-    let prior = pop.levels(Metric::Catch, &a, Some("new"))[1];
-    assert_eq!(prior.mean, 0.5);
-    let zero = Levels { global: Estimate { sum: 0.0, weight: 2.0 }, leaves: Default::default() };
-    stats.outcomes.entry(("researcher".into(), Metric::Cost)).or_default().insert(a.clone(), zero);
-    let pop = Population { stats: &stats, role: "researcher", mean_index: 54.84 };
-    assert_eq!(pop.levels(Metric::Cost, &a, Some("web"))[1].mean, 0.56);
+    assert_eq!(pop.levels(Metric::Precision, &a, Some("new"))[1].mean, 0.5);
 }
 
 fn history(mode: &str, rows: Vec<(i64, &str, Value)>) -> History {
@@ -104,37 +96,32 @@ fn cost(id: &str, job: &str, model: &str, delta: u64) -> Value {
 }
 
 #[test]
-fn override_shadow_and_tools_follow_jobs_that_reached_the_model() {
-    let agent = "a/researcher-1";
-    let mut failed = cost(agent, "x", OPUS, 0);
+fn reservation_costs_use_whole_measured_seats_and_fall_back_by_role() {
+    let mut failed = cost("a/researcher-1", "unrun", OPUS, 0);
     failed["ran"] = json!(false);
-    let mut first = cost(agent, "a", SOL, 100);
-    first["by"] = json!("operator");
-    first["tools"] = json!({"calls":4,"failed":1});
-    let mut next = cost(agent, "b", OPUS, 200);
-    next["by"] = json!("operator");
-    next["tools"] = json!({"calls":1,"failed":0});
+    failed["unknown"] = json!(true);
+    let mut unknown = cost("a/researcher-3", "unknown", SOL, 0);
+    unknown["unknown"] = json!(true);
     let rows = vec![
         (1, "card.start", json!({"mode":"report"})),
-        (2, "route", json!({"agent":agent,"role":"researcher","mode":"shadow","pick":arm(SOL)})),
-        (3, "cost", failed),
-        (4, "cost", first),
-        (5, "pick", json!({"agent":agent})),
-        (6, "pick", json!({"agent":agent})),
-        (7, "cost", next.clone()),
-        (8, "cost", next),
-        (9, "card.stage", json!({"stage":"done"})),
+        (2, "cost", failed),
+        (3, "cost", cost("a/researcher-1", "single-a", SOL, 500_000)),
+        (4, "cost", cost("a/researcher-1", "single-b", SOL, 500_000)),
+        (5, "cost", cost("a/researcher-2", "mixed-a", SOL, 1_000_000)),
+        (6, "cost", cost("a/researcher-2", "mixed-b", OPUS, 2_000_000)),
+        (7, "cost", unknown),
+        (8, "card.stage", json!({"stage":"done"})),
+        (9, "card.start", json!({"mode":"report","run":2})),
+        (10, "cost", cost("a/researcher-1", "still-live", OPUS, 7_000_000)),
     ];
-    let stats = observe::aggregate(0, &BTreeMap::from([("a".into(), history("report", rows))]));
-    assert_eq!(stats.shadow["researcher"], [1, 1]);
-    let reliability = &stats.outcomes[&("researcher".into(), Metric::Reliability)];
-    assert_eq!((reliability[&arm(SOL)].global.sum, reliability[&arm(SOL)].global.weight), (0.75, 1.0));
-    assert_eq!(reliability[&arm(OPUS)].global.weight, 1.0);
-    assert_eq!(stats.outcomes[&("researcher".into(), Metric::Cost)][&arm(SOL)].global.sum, 0.0005);
+    let costs = observe::reservation_costs(0, &BTreeMap::from([("a".into(), history("report", rows))]));
+    assert_eq!(costs.expected("researcher", &arm(SOL)), 1.0);
+    assert_eq!(costs.expected("researcher", &arm(OPUS)), 2.0);
+    assert_eq!(costs.expected("reviewer", &arm(OPUS)), 0.0);
 }
 
 #[test]
-fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
+fn verification_credits_the_first_build_and_the_approved_planner() {
     let rows = vec![
         (1, "card.start", json!({"mode":"full"})),
         (2, "cost", cost("a/planner", "p", OPUS, 50)),
@@ -157,31 +144,24 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
     ];
     let mut cards = BTreeMap::from([("a".into(), history("full", rows)), ("r".into(), history("review", reviews))]);
     let stats = observe::aggregate(0, &cards);
-    assert_eq!(stats.outcomes[&("builder".into(), Metric::Cost)][&arm(SOL)].global.sum, 2.5);
-    // The start logged no axes: both rows weigh 0.35 and teach the hardness slope nothing.
     // The planner's label is the builder's, whatever its objections and the return to brief.
-    let learned = |stats: &Statistics, h: Option<f64>, weight: f64, clean: f64| {
+    let learned = |stats: &Statistics, clean: f64| {
         for (role, model) in [("builder", SOL), ("foreman.work", OPUS)] {
             let arm = arm(model);
-            let expected = fit::learn(&[fit::Row::new(&arm, "web", h, &[], clean, weight)]);
+            let expected = fit::learn(&[fit::Row::new(&arm, "web", &[], clean, 1.0)]);
             let key = format!("arm:{}", fit::arm_key(&arm));
             let terms = &stats.fits[role].terms;
             assert_eq!(terms[&key].mean, expected.terms[&key].mean);
-            assert_eq!(terms[&key].rows, weight);
-            assert_eq!(terms.contains_key("hardness"), h.is_some());
+            assert_eq!(terms[&key].rows, 1.0);
         }
     };
-    learned(&stats, None, 0.35, 0.0);
-    start_axes(&mut cards, json!({}));
-    learned(&observe::aggregate(0, &cards), Some(0.5), 1.0, 0.0);
-    start_axes(&mut cards, json!({"core":0.9}));
-    learned(&observe::aggregate(0, &cards), Some(0.9), 1.0, 0.0);
+    learned(&stats, 0.0);
     // A first judged review that passed is clean for both, the objections and the return to brief still there.
     let reviews = &mut cards.get_mut("r").unwrap().rows;
     reviews.retain(|e| e.data["n"] != 2);
     reviews.last_mut().unwrap().data["passed"] = json!(true);
     let stats = observe::aggregate(0, &cards);
-    learned(&stats, Some(0.9), 1.0, 1.0);
+    learned(&stats, 1.0);
 
     for history in cards.values_mut() {
         history.rows.retain(|e| e.kind != "build.requested");
@@ -189,10 +169,6 @@ fn verification_charges_rework_to_round_one_and_scores_the_approved_planner() {
     let unmatched = observe::aggregate(0, &cards);
     assert_eq!(json!(unmatched.fits["foreman.work"]), json!(stats.fits["foreman.work"]));
     assert!(!unmatched.fits.contains_key("builder"));
-}
-
-fn start_axes(cards: &mut BTreeMap<String, History>, axes: Value) {
-    cards.get_mut("a").unwrap().rows[0].data["axes"] = axes;
 }
 
 #[test]
@@ -208,7 +184,7 @@ fn regression_links_use_the_landed_submission_and_the_one_accepted_panel() {
         let orig = history(
             "full",
             vec![
-                (1, "card.start", json!({"mode":"full","run":2,"axes":{}})),
+                (1, "card.start", json!({"mode":"full","run":2})),
                 (2, "cost", cost("a/foreman", "build", SOL, 100)),
                 (3, "build.requested", json!({"job":"build"})),
                 (4, "build.submitted", json!({"head":"h"})),
@@ -254,7 +230,7 @@ fn a_close_charges_only_the_explicitly_named_seats() {
         let c = history(
             "full",
             vec![
-                (1, "card.start", json!({"mode":"full","axes":{}})),
+                (1, "card.start", json!({"mode":"full"})),
                 (2, "cost", cost("a/planner", "p", SOL, 1)),
                 (3, "reply", json!({"agent":"a/planner","outcome":"brief-ready"})),
                 (4, "brief.approved", json!({})),
@@ -301,11 +277,11 @@ fn assert_review_penalty(stats: &Statistics, expected: bool) {
 
 #[test]
 fn superseded_rounds_and_suites_on_other_candidates_supply_no_outcomes() {
-    let run = |start: Value| {
+    let run = || {
         let c = history(
             "full",
             vec![
-                (1, "card.start", start),
+                (1, "card.start", json!({"mode":"full"})),
                 (2, "cost", cost("a/foreman", "b1", OPUS, 1)),
                 (3, "build.requested", json!({"job":"b1"})),
                 (4, "build.submitted", json!({"head":"h1"})),
@@ -335,22 +311,14 @@ fn superseded_rounds_and_suites_on_other_candidates_supply_no_outcomes() {
         );
         observe::aggregate(0, &BTreeMap::from([("a".into(), c), ("r".into(), r)]))
     };
-    let stats = run(json!({"mode":"full","axes":{}}));
+    let stats = run();
     let terms = &stats.fits["builder"].terms;
     let earned = terms[&format!("arm:{}", super::fit::arm_key(&arm(SOL)))];
     assert_eq!(earned.rows, 1.0);
     assert!(earned.mean > 0.0);
     assert!(!terms.keys().any(|k| k.contains(OPUS)));
-    let counts = &stats.suites[&arm(SOL)];
-    for rate in [counts.pass, counts.given_clean] {
-        assert_eq!((rate.sum, rate.weight), (0.0, 1.0));
-    }
-    // The same run without logged axes is a legacy run: its suite counts weigh 0.35 too.
-    let legacy = run(json!({"mode":"full"}));
-    let counts = &legacy.suites[&arm(SOL)];
-    for rate in [counts.pass, counts.given_clean] {
-        assert_eq!((rate.sum, rate.weight), (0.0, 0.35));
-    }
+    let rate = stats.suites[&arm(SOL)];
+    assert_eq!((rate.sum, rate.weight), (0.0, 1.0));
 }
 
 #[test]
@@ -420,7 +388,7 @@ fn quality_refits_on_the_selected_project_and_keeps_its_linked_picks() {
         ..history(
             "full",
             vec![
-                (7, "card.start", json!({"mode":"full","axes":{}})),
+                (7, "card.start", json!({"mode":"full"})),
                 (8, "cost", cost("b/foreman", "b", SOL, 1)),
                 (9, "card.closed", json!({"fault":"builder"})),
             ],
@@ -436,12 +404,12 @@ fn quality_refits_on_the_selected_project_and_keeps_its_linked_picks() {
     let all = super::report::leaderboard(&observe::aggregate(0, &cards), None);
     assert_eq!(all.picks.len(), 20);
     assert_eq!(all.picks[0].seq, 29);
-    assert_eq!(all.builders[0].rate.weight, 1.35);
+    assert_eq!(all.builders[0].rate.weight, 2.0);
 
     let projects = super::report::scope(&mut cards, Some("web"), 0);
     assert_eq!(projects.into_iter().collect::<Vec<_>>(), ["other", "web"]);
     let web = super::report::leaderboard(&observe::aggregate(0, &cards), Some("web"));
-    assert_eq!(web.builders[0].rate.weight, 0.35);
+    assert_eq!(web.builders[0].rate.weight, 1.0);
     let rate = web.builders[0].rate;
     assert!(rate.low < rate.mean && rate.mean < rate.high);
     assert_eq!(web.picks.len(), 1);

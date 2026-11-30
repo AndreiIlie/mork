@@ -271,7 +271,7 @@ fn own_pr(rc: &Card, ours: &Card, forge: &str, landing: &str) -> String {
     out
 }
 
-const REVIEW_TOPICS: &str = "Use the `review-cards` skill to select topics from the current round's changed files. Always task correctness, reuse kept reviewers for applicable topics, and task every raiser with open findings. Leave other kept reviewers idle. Allowed models gives the reviewer's routing mode.";
+const REVIEW_TOPICS: &str = "Use the `review-cards` skill to select topics from the current round's changed files. Always task correctness, reuse kept reviewers for applicable topics, and task every raiser with open findings. Leave other kept reviewers idle. Allowed models gives the reviewer’s permitted picks.";
 
 fn orchestrate(rc: &Card, id: &CardId, forge: &str) -> String {
     let tagged = tagged(forge);

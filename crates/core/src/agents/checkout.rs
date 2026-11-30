@@ -2,11 +2,10 @@
 
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{BuilderDelivery, Card, Mode, Stage};
-use mork_types::cost::Selection;
 use mork_types::reply::Role;
 use mork_types::state::{Agent, Job, Owed, Sender};
 use mork_types::work::Purpose;
-use mork_types::{AgentKey, CardId, JobId, Sha};
+use mork_types::{AgentKey, CardId};
 
 use crate::decide::Intent;
 use crate::messages::requests::agent_of;
@@ -127,20 +126,6 @@ pub(crate) fn settled(p: &mut Poster<'_>, job: &Job) {
             writer: Some(job.id.clone()),
         },
     });
-}
-
-/// Records the builder whose turn advanced the captured head.
-pub(crate) fn observed(p: &Poster<'_>, c: &mut Card, bundle: &JobId, head: &Sha) {
-    let Some(Purpose::Bundle { writer: Some(writer), .. }) = p.state.jobs.get(bundle).and_then(|j| j.purpose.as_ref())
-    else {
-        return;
-    };
-    let Some(j) = p.state.jobs.get(writer) else { return };
-    if p.state.agents.get(&j.owner).is_some_and(|a| a.role == Role::Builder)
-        && let Some(model) = Selection::from_argv(&j.spec.argv)
-    {
-        c.builder_heads.insert(head.clone(), model.model);
-    }
 }
 
 pub(super) fn hold_delivery(p: &mut Poster<'_>, mut c: Card, seq: u64, completion: bool) {
