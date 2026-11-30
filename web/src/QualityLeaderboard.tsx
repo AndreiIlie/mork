@@ -63,8 +63,8 @@ function Interval({ estimate }: { estimate: QualityInterval }) {
 }
 
 const metricNote: Record<Seat, string> = {
-  Foreman: "Estimates assume average difficulty. The foreman gets credit for the card’s clean review.",
-  Builder: "Estimates assume average difficulty and include the first judged candidate’s test suite.",
+  Foreman: "The foreman gets credit for the card’s clean review.",
+  Builder: "Estimates include the first judged candidate’s test suite.",
   Reviewer: "Ranked by catch rate × precision. Catch rate compares reviewers on shared rounds. Precision estimates the share of decided findings fixed.",
 };
 
