@@ -3,10 +3,15 @@ use crate::{
     decide::Ctx,
     state::State,
 };
-use mork_types::{cost::Selection, routing::Arm};
+use mork_types::{cost::Selection, routing::Arm, state::Agent};
 use std::collections::BTreeMap;
 
 pub(crate) fn snapshot(state: &State, ctx: Ctx<'_>) -> Reservations {
+    snapshot_of(state, state.agents.values(), ctx)
+}
+
+/// The reservations of `agents`, a decision's pending view of them, against the state's jobs and cards.
+pub(crate) fn snapshot_of<'a>(state: &State, agents: impl Iterator<Item = &'a Agent>, ctx: Ctx<'_>) -> Reservations {
     let jobs = state
         .jobs
         .values()
@@ -14,7 +19,7 @@ pub(crate) fn snapshot(state: &State, ctx: Ctx<'_>) -> Reservations {
         .map(|j| (&j.owner, j))
         .collect::<BTreeMap<_, _>>();
     let mut reserved = Reservations::default();
-    for a in state.agents.values() {
+    for a in agents {
         let Some(c) = crate::memory::seat_card(state, &a.key) else { continue };
         let job = jobs.get(&a.key);
         let unlaunched = a.pending.is_some() || a.io.is_none() && a.choice.is_some();

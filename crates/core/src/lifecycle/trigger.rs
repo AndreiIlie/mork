@@ -6,7 +6,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::lookback::{self, Start};
-use crate::agents::{pools, turns};
+use crate::agents::choice::{Eligible, eligible};
+use crate::agents::turns;
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::{Change, State};
@@ -22,28 +23,12 @@ pub(crate) struct Headroom {
 }
 
 pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
-    let wall = ctx.config.seat_wall("foreman");
     let reserved = crate::routing::reservations::snapshot(state, ctx);
     ctx.scores
         .rows("foreman", None)
-        .filter_map(|(key, _)| {
-            let pool = pools::pool(key.cli, &key.model, ctx.claude_account);
-            if !key.cli.takes(&key.model, key.effort)
-                || !pools::walls_kept(wall, "foreman", None, key.cli)
-                || !ctx.config.pool_prices.contains_key(&pool)
-            {
-                return None;
-            }
-            let quote = pools::quote(
-                &state.limits,
-                ctx.now,
-                ctx.claude_account,
-                &state.stances,
-                key.cli,
-                &key.model,
-                &reserved,
-            );
-            quote.open.then_some(Headroom { pool, spare: quote.spare })
+        .filter_map(|(key, _)| match eligible(state, ctx, "foreman", None, key, &reserved) {
+            Eligible::Runs { pool, quote, .. } => Some(Headroom { pool, spare: quote.spare }),
+            Eligible::Barred | Eligible::Unpriced(_) | Eligible::Closed => None,
         })
         .max_by_key(|headroom| headroom.spare)
 }

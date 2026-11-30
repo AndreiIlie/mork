@@ -170,17 +170,45 @@ fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
         factor_of(&record(&s, &a), "gpt-6.2-sol")
     };
     // Half the week left over half, a fifth and a hundredth of the quota left; a seventh over nine tenths.
-    assert_eq!(factor(50, 7 * DAY_MS / 2), 1.0);
-    assert_eq!(factor(80, 7 * DAY_MS / 2), 2.5);
-    assert_eq!(factor(99, 7 * DAY_MS / 2), 4.0);
-    assert_eq!(factor(10, DAY_MS), 0.5);
+    assert!(near(factor(50, 7 * DAY_MS / 2), 1.0));
+    assert!(near(factor(80, 7 * DAY_MS / 2), 2.5));
+    assert!(near(factor(99, 7 * DAY_MS / 2), 4.0));
+    assert!(near(factor(10, DAY_MS), 0.5));
 
     factor(50, 7 * DAY_MS / 2);
     let held = |stance| mork_types::usage::Held { pool: "codex".into(), stance, until_ms: None };
     s.state.stances.insert("codex".into(), held(Stance::Burn));
-    assert_eq!(factor_of(&record(&s, &a), "gpt-6.2-sol"), 0.5);
+    assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 0.5));
     s.state.stances.insert("codex".into(), held(Stance::Save));
-    assert_eq!(factor_of(&record(&s, &a), "gpt-6.2-sol"), 2.0);
+    assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 2.0));
+}
+
+fn near(x: f64, y: f64) -> bool {
+    (x - y).abs() < 1e-9
+}
+
+#[test]
+fn a_live_seats_reservation_counts_as_spent_in_the_quota_factor() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    let a = rated(&s, "backend=3.0");
+    s.state.agents.remove("web-1/foreman");
+    s.state.stances.remove("codex");
+    let week = reading(Cli::Codex, "week", 50, s.now + 7 * DAY_MS / 2, false, s.now);
+    put(&mut s, week);
+    let mut other = s.state.agents[BUILDER].clone();
+    (other.key, other.place) = ("web-1/builder-2".into(), "web-1/builder-2/dm".into());
+    (other.owed, other.choice, other.pending) = (Some(Owed::Wake), Some(engine(SOL, choice::ENGINE)), None);
+    other.costs.clear();
+    s.state.agents.insert(other.key.clone(), other);
+    // Half the week over half the quota, and the other OpenAI seat's tenth.
+    assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 1.1));
+    // Its $100 expected, at 0.21 points a dollar, leaves 29 of the 50 points.
+    let roles = [("builder".to_owned(), mork_types::routing::Estimate { sum: 100.0, weight: 1.0 })].into();
+    s.reservation_costs = Some(mork_types::routing::Costs { pairs: Default::default(), roles });
+    let f = factor_of(&record(&s, &a), "gpt-6.2-sol");
+    assert!(near(f, 1.1 * 0.5 / 0.29), "{f}");
 }
 
 #[test]

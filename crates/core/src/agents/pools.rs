@@ -28,7 +28,9 @@ const UNTOUCHED_SPARE: u32 = 50;
 pub struct Reservations(pub BTreeMap<String, (Cli, String, f64)>);
 
 impl Reservations {
-    fn points(&self, cli: Cli, model: &str) -> f64 {
+    // The points held against a pair's account windows, all its bucket's seats at the account rate, and against
+    // Claude Fable's own week, its Fable seats at the Fable rate.
+    fn points(&self, cli: Cli, model: &str) -> (f64, f64) {
         let bucket = bucket(cli, model);
         let week = bench::points_per_dollar(cli, bucket);
         let mut total = 0.0;
@@ -46,7 +48,7 @@ impl Reservations {
         } else {
             0.0
         };
-        (total * week).max(special)
+        (total * week, special)
     }
 }
 
@@ -85,7 +87,8 @@ pub fn quote(
     model: &str,
     reservations: &Reservations,
 ) -> Quote {
-    let reserved = reservations.points(cli, model);
+    let (account_points, fable_points) = reservations.points(cli, model);
+    let reserved = account_points.max(fable_points);
     let Gate { mut spare, shut, gap, reached, weeks, .. } = gate(limits, now, account, cli, model);
     let stance = stances.get(&pool(cli, model, account)).filter(|h| h.in_force(now)).map(|h| h.stance);
     let mut open = !shut && !gap;
@@ -98,7 +101,7 @@ pub fn quote(
         }
         None => {}
     }
-    let pace = factor(&weeks, reserved);
+    let pace = factor(&weeks, account_points, fable_points);
     let factor = match stance {
         Some(Stance::Burn) => pace / 2.0,
         Some(Stance::Save) => pace * 2.0,
@@ -107,11 +110,15 @@ pub fn quote(
     Quote { spare, open, reached, factor, reserved, stance }
 }
 
-// The largest window's share of the week left over its share of the quota left, reservations spent; 1 with none read.
-fn factor(weeks: &[Left], reserved: f64) -> f64 {
-    let factor = |w: &Left| {
-        let quota = (100.0 - f64::from(w.used) - reserved) / 100.0;
-        if quota <= 0.0 { bench::FACTOR_CEILING } else { w.time / quota }
+// The largest window's share of the week left over its share of the quota left, reservations spent; 1 for a window
+// unread, untouched or past its reset, and with none.
+fn factor(weeks: &[Week], account: f64, fable: f64) -> f64 {
+    let factor = |w: &Week| match *w {
+        Week::Fresh => 1.0,
+        Week::Pace { time, used, fable: own } => {
+            let quota = (100.0 - f64::from(used) - if own { fable } else { account }) / 100.0;
+            if quota <= 0.0 { bench::FACTOR_CEILING } else { time / quota }
+        }
     };
     weeks.iter().map(factor).reduce(f64::max).map_or(1.0, |f| f.clamp(bench::FACTOR_FLOOR, bench::FACTOR_CEILING))
 }
@@ -123,7 +130,7 @@ struct Gate {
     gap: bool,
     short: u32,
     reached: bool,
-    weeks: Vec<Left>,
+    weeks: Vec<Week>,
 }
 
 fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: Cli, model: &str) -> Gate {
@@ -141,9 +148,9 @@ fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: 
         reached: false,
         weeks: Vec::new(),
     };
-    gate.constrain(required("week"));
+    gate.constrain(required("week"), false);
     if fable {
-        gate.constrain(required("fable"));
+        gate.constrain(required("fable"), true);
     }
     for row in rows {
         gate.read(row, now, cli, model);
@@ -152,10 +159,11 @@ fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: 
 }
 
 impl Gate {
-    fn constrain(&mut self, week: Option<Weekly>) {
+    fn constrain(&mut self, week: Option<Weekly>, fable: bool) {
         self.gap |= week.is_none();
         self.spare = self.spare.min(week.as_ref().map_or(0, |w| w.spare));
-        self.weeks.extend(week.as_ref().and_then(|w| w.left));
+        let left = week.and_then(|w| w.left);
+        self.weeks.push(left.map_or(Week::Fresh, |(time, used)| Week::Pace { time, used, fable }));
     }
 
     fn read(&mut self, row: &Limit, now: i64, cli: Cli, model: &str) {
@@ -182,7 +190,7 @@ impl Gate {
                 self.spare = 0;
             }
             if specific && name.starts_with("week") && (!expired || cli == Cli::Claude) {
-                self.constrain(weekly(row, now));
+                self.constrain(weekly(row, now), false);
             }
         }
     }
@@ -195,14 +203,15 @@ impl Gate {
 
 struct Weekly {
     spare: u32,
-    left: Option<Left>,
+    // Its share of the week left, 0 to 1, and its whole percent used; none unread, untouched or past its reset.
+    left: Option<(f64, u32)>,
 }
 
-// A weekly window's share of the week left, 0 to 1, and its whole percent used.
+// A weekly window the quota factor reads: its pace, Fable's own week's apart, or fresh.
 #[derive(Clone, Copy)]
-struct Left {
-    time: f64,
-    used: u32,
+enum Week {
+    Pace { time: f64, used: u32, fable: bool },
+    Fresh,
 }
 
 fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
@@ -223,5 +232,5 @@ fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
     let (gone, _) = pace(Some(0), Some(reset), Some(length), now)?;
     let spare = u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()?;
     let time = (reset - now) as f64 / length as f64;
-    Some(Weekly { spare, left: Some(Left { time, used }) })
+    Some(Weekly { spare, left: Some((time, used)) })
 }

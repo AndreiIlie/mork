@@ -197,7 +197,7 @@ fn failed_or_waits(
 ) -> Settlement {
     match super::usage::limit_reset(p.state, a, session, ctx) {
         Some(until) => {
-            wait_for_limit(p, a, job, until, ctx);
+            wait_for_limit(p, a, job, (until, session.limit_reached), ctx);
             Settlement::Failed { words: words.to_owned() }
         }
         None => failed(p, a, words),
@@ -265,10 +265,11 @@ fn wake_after(a: &mut Agent, woken: bool) {
     }
 }
 
-fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, ctx: Ctx<'_>) {
+// `reported`: the turn's own stream told the limit, not only a stored reading.
+fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, (until, reported): (i64, bool), ctx: Ctx<'_>) {
     a.owed = Some(retry_of(p.state, a, job, false));
     let moved = |p: &mut Poster<'_>, a: &mut Agent| {
-        super::models::pending_on_open_pool(p.state, a, ctx) || super::choice::after_limit(p, a, ctx)
+        super::models::pending_on_open_pool(p.state, a, ctx) || super::choice::after_limit(p, a, ctx, reported)
     };
     if a.retiring.is_none() && moved(p, a) {
         a.status = AgentStatus::Idle;
