@@ -83,7 +83,7 @@ Before approval, edits are confined to a visual card's mock after its baseline s
 5. **Recap the plan when nothing is left to clarify.**
    Your hand's `changes` and `code_shape` hold the sketch of the shape, written after you read the code, and its `message` the foreman's long plan.
    Give the change, its code shape by file, its proof, tagged risks and the named deliverables.
-   Cut them and spawn one builder per deliverable with its axes before recapping.
+   Cut them and spawn one builder per deliverable with `--deliverable`, `--model` and `--effort` (and `--cli` when needed) from Allowed models, following the instance's model guideline, before recapping.
    State convention-following defaults in the sketch for `approve` to settle.
    They need no separate ask or decision note.
    The recap adds nothing outside the card's scope.

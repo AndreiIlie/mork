@@ -8,7 +8,7 @@ Each deliverable has a builder who challenges it at brief, builds it in the same
 - **At brief:** settle the full card's specification in its room, including the draft-zero questions when delegation is off.
   Follow the `agreeing-a-specification` skill.
   Before approval, edit only the mock in its folder after a visual card's baseline step.
-  Cut the deliverables, score each with `--axes` and spawn its builder with `--deliverable`.
+  Cut the deliverables and spawn each builder with `--deliverable`, `--model` and `--effort` (and `--cli` when a model runs on more than one) from Allowed models.
   End `brief-ready` with the plan.
   The builders challenge the recap.
   Settle their objections in their DMs.
@@ -25,7 +25,7 @@ Each deliverable has a builder who challenges it at brief, builds it in the same
 - **"Build it":** task the seated builders in sequence.
   All authoring and deliverable commits belong to them.
   You own the shared checkout when joining the base, the checks gate and the final `built`.
-  Never pick a builder's model.
+  Pick or change a builder's, baseline seat's or linked review card foreman's model and effort with `mork ctl pick` when needed, choosing from Allowed models.
   A completion wakes you after the engine captures the builder's head.
   For a returned fix, task its owning builder in the same session.
   Send a finding spanning deliverables to each owner in turn.
@@ -63,12 +63,10 @@ A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clon
 One writer at a time in the clone, you included.
 The `delegating` skill says how to pick, task, reuse and steer them.
 
-The "Allowed models" section (sent when it changes) gives each child role's routing mode.
-For an auto researcher or reviewer, omit model, effort and CLI flags.
-The router chooses the pair.
-In fixed and shadow mode, the section lists the models and efforts you may pick, subject to the child's wall.
-On an auto-started pass it tells you to omit the researcher's model, effort and CLI so the engine can choose from `picks.pass`.
-On a review card in fixed or shadow reviewer mode it shows only that review kind's permissions.
+Every child seat requires `--model` and `--effort` (and `--cli` when a model runs on more than one CLI) at `mork ctl spawn`.
+The "Allowed models" section (sent at start and when its menu changes) lists each child role's selectable pairs on open pools, tagged `plentiful`, `normal` or `scarce` (`picks.*` entries for researchers and reviewers, catalog pairs their walls keep for builders, baseline seats and a full card's linked `review foreman`).
+Follow the instance's model guideline, a skill in your skills folder, for what suits each seat and when to adapt on a `scarce` tag.
+When a child seat or linked review card foreman waits on a reached usage limit or a closed pool before launch, the engine asks its current picker to pick again with `mork ctl pick` from Allowed models.
 
 ## Showing the work
 
@@ -80,6 +78,7 @@ On `/demo`, load the project's preview skill if one is among your skills.
 
 The card’s submission is yours alone.
 Submit the finished build.
+On a full card's build submission (baseline completion excluded), set the reply's `review` object to `{"cli", "model", "effort"}` for its linked review card foreman from Allowed models, leaving `cli` empty (`""`) for the model's own CLI; outside a full build submission, leave `review` `null`.
 In the turn you reply `built`, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch first, commit every change, and pass the checks and the tests of what it touched.
 
 **A full card's build runs:** to show the build works, the foreman runs only the checks gate and the project's existing test command on what it touched.

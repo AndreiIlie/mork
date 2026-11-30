@@ -30,13 +30,9 @@ Nothing reviews a review card in turn.
    Add **Performance** when the changes can affect it.
    Use these topics for our changes and colleagues' changes.
    Apply the colleague bar when judging evidence.
-3. **Task one blind reviewer per topic** with `mork ctl spawn <card> reviewer '<task>' --topic '<topic>'`.
+3. **Task one blind reviewer per topic** with `mork ctl spawn <card> reviewer '<task>' --topic '<topic>' --model <model> --effort <effort>` (adding `--cli <cli>` when needed), choosing an open pair from Allowed models (`picks.reviewer.inside` or `picks.reviewer.outside`).
    Use `--task-file <path>` in place of `'<task>'` for a task with quotes or parentheses.
-   When Allowed models shows auto routing for reviewers, omit the selection flags.
-   The router chooses both model and effort, and `spawn` ignores selection flags.
-   Auto routing applies a hardness floor of 0.55 for reviewed-card risk tags or the integrity topic.
-   In fixed and shadow mode, omit selection flags for the configured default.
-   Use an allowed explicit pick as the `delegating` skill says for sensitive work or unresolved doubts.
+   Follow the instance's model guideline, a skill in your skills folder, for what suits each reviewer topic.
    Quote a topic of several words so it passes whole (`--topic 'correctness and tests'`, `--topic 'money, permissions or data integrity'`).
    The room list shows it beside the reviewer.
    Name the topic first, then what the specification asks, including applicable defaults from the approved plan and later decisions from "Under review".
@@ -73,7 +69,7 @@ Nothing reviews a review card in turn.
    Group the original reviewer's disputed findings in one request and name the exact points you dispute.
    Ask it to explain only those points in `hand.message` and return a revised topic verdict listing every finding it still considers blocking in `findings`.
    Alternatively, request one independent read of those points, giving it the relevant requirement and code locations without the first reviewer's conclusion.
-   In auto mode spawn that reviewer with no selection flags; in fixed or shadow mode, pick a different model allowed for this review's kind.
+   Spawn that reviewer with another open pair allowed for this review's kind in Allowed models.
    After that single reply, decide from the evidence and explain any drop or downgrade in your verdict's `hand.message`.
    When nothing is disputed, proceed directly to the verdict.
    Begin each kept finding's summary with the name of the reviewer that raised it (`[reviewer-1] …`), none for your own: that reviewer verifies its fix in a later round.

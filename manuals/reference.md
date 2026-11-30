@@ -43,22 +43,14 @@ days = 7
 [projects.factory.passes.dream]
 mode = "auto"
 budget = 60
-
-[[picks.pass]]
-cli = "codex"
-model = "gpt-6.2-sol"
-label = "Sol"
-efforts = ["high", "xhigh"]
 ```
 
 Scheduled passes require at least one positive threshold.
 Auto accepts only its mode and, for Dream, its budget.
 See `lookback` for how each threshold is counted.
 Dream's `budget` is the maximum number of project memory files to keep and defaults to 60.
-Auto requires at least one configured model and effort in the global `[[picks.pass]]` list.
-Each entry names a supported CLI and model together, with efforts that model accepts and that have benchmark values.
-The benchmark table covers Claude Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5, GPT-6.2 Astra and Sol, GPT-6.1 Terra, and Gemini 4 Neon, Carbon and Hydrogen.
-Opus and Sonnet can also run on agy at low, medium or high.
+Engine-started scheduled and auto passes create the foreman seat with no model or effort, ask the project's orchestrator to pick from `usage.menu` and start the foreman's first turn once that pick lands.
+Manual passes name the foreman's `--model`, `--effort` and optional `--cli` on `lookback` or in the Projects Look back picker.
 A pass table containing the retired `spare` key fails to load.
 
 ### Project board and forge
@@ -257,7 +249,7 @@ With `--full`, each agent row of a card's room and DMs carries its `turn`: read 
 A view keeps only its agents' latest steps: `cut` says some went, and a text's own `cut` that it was cut.
 The card header's `about.seat_costs` gives each seat's current-run `agent`, `cost_cents`, `unknown` flag and four `tokens` sums, including seats already gone.
 Each agent row also carries an optional `cache` (`running`, or `idle` with `cold_at_ms`), and a card's room view carries `summaries` (its card's and each carried card's) and `findings` (its review card's raised findings with their states, without proofs).
-A schema 7 reply uses `hand.message` for its text and `hand.ask` to flag it as a question.
+Reply schemas from 7 use `hand.message` for the hand's text and `hand.ask` to flag it as a question; schema 8 adds `review` (`cli`, `model` and `effort`, or `null` outside a full build submission).
 A message carrying an open ask names its ID in `open_ask`.
 Each open hand links back through `seq` and `message_place` and carries the message's headline.
 A `screen` event's `hands` carry `cold_at_ms` while their waiting seat's prompt cache is idle, `projects` carries each project's look-back state, and `top.resources` carries the machine's sampled CPU and RAM.
@@ -432,65 +424,6 @@ A read: allowed during a reload.
 
 Example: `mork ctl status`; with job records, `mork ctl status --jobs`; one card's, `mork ctl status --jobs --card ex-550`
 
-### routing
-
-Any seat can run `mork ctl routing` to see the router’s quality and cost estimates by role and project or review topic, quota prices and the last 20 recommendations.
-Shadow agreement compares the recommendation with the first pair that reached the model.
-
-Set `routing = "fixed"`, `"shadow"` or `"auto"` on a seat or its applicable work, report, inside or outside row.
-Fixed is the default.
-Shadow records a recommendation and launches the usual selection.
-Auto selects a model and effort when the seat is made.
-Auto researcher and reviewer spawns ignore selection flags.
-The operator can override a routed seat with `pick` or the window's model picker.
-Other explicit selections take precedence.
-If no candidate is eligible, the configured seat runs.
-A reported Claude weekly or Fable reset reopens that window for routing with zero spare until a fresh reading arrives.
-A stance on a pool (`stance`) replaces its weekly spare for every choice: Burn counts it as 100 and opens a pool with no usable weekly reading, Save as 0, and Skip closes the pool.
-A route row's candidate quote carries the stance in force.
-Auto reviewers prefer model families away from the submitted head's builders.
-Auto builders prefer a family away from the foreman's when another eligible family exists.
-If any eligible candidate is from a different family than that partner, auto ranks only those candidates.
-GPT, Claude and Gemini families follow model names across CLIs.
-
-Candidates use the same `cli`, `model`, `label` and `efforts` fields as `picks.pass`.
-Configure them under `picks.builder`, `picks.foreman.work`, `picks.foreman.report`, `picks.review-foreman`, `picks.baseline`, `picks.researcher` or `picks.reviewer.inside` and `picks.reviewer.outside`.
-Each shadow or auto role needs at least one benchmarked model and effort.
-Explicit child spawns in fixed and shadow mode follow the researcher and reviewer permission lists.
-
-The router starts from the benchmark index and dollars per task.
-It learns from up to 90 days of journal evidence with a 30-day half-life.
-For foremen and builders, the router estimates clean completion from the card's hardness, model family, effort and project.
-Builder estimates account for reviewer strictness and the first candidate suite result.
-A run started before hardness was logged counts 0.35 of its weight in these estimates and teaches the hardness slope nothing.
-A foreman's result is its card's: clean when the first judged review passed or the run verified with one judged round.
-On one CLI and model, the estimated chance of a clean review never falls as effort rises: efforts fitted out of order share their precision-weighted estimate.
-A builder's suite rate stays each effort's own, so its clean completion can still fall with effort.
-No choice is drawn at random: the same evidence and quota give the same pick.
-The router moves each pair's estimate by its uncertainty times one minus twice the hardness: up on easy work, where an untried pair can win, not at all at average hardness, and down on hard work, which requires stronger evidence.
-Reviewers are scored on their catch rate times precision, moved the same way and weighed by subtask hardness and the first round's changed lines and files.
-Design and performance reviewers get half a deviation more, so they still explore at average hardness.
-The score has four signed parts: quality, exploration, rework and direct spend.
-Direct spend is the pair's estimated dollars times its pool's cost scale and quota price.
-The cost scale is 35 times the pool's weekly quota points per dollar.
-Rework is a review round's scaled spend at each payer's own quota price, weighing the logarithm of the clean chance.
-Both are divided by the usual cost for the role.
-Researchers, review foremen, baseline seats and report foremen take the cheapest quota-priced pair that qualifies.
-For Pulse and Deep Sweep foremen and researchers, the router uses reviewer catch and precision to score qualifying pairs.
-It uses hardness 0.8 for the foreman and the researcher's spawn hardness plus 0.10, capped at 1.
-A pair qualifies with a benchmark index of at least 40 and tool reliability of at least 90%: the share of tool calls it completed in each run, averaged over its runs and shrunk toward 90%.
-An untried pair qualifies on reliability, whatever the other pairs measured.
-A researcher's benchmark floor rises in a straight line from 40 at average hardness to 50 at the hardest.
-An operator's change of a supporting seat's model says nothing about its tool reliability.
-Children can supply subtask axes with `spawn --axes`.
-An outside review starts at average hardness without subtask axes.
-Auto routing raises reviewer hardness to at least 0.55 for the integrity topic or risk tags on a linked card.
-Each recommendation names the winning pair and its closest eligible alternative, with the exact signed difference of each score part between them.
-It says in words when the partner's family was set aside or only one pair was eligible.
-Auto posts this line in the card room when the seat first launches on that choice.
-The report includes fitted effects, suite pass rates, observed review costs by payer and the quota reserved for active seats.
-Auto passes use this router over `picks.pass`.
-
 ### config
 
 Reads the settings the operator can edit in Projects, Seats and System.
@@ -522,10 +455,9 @@ After a conflict, read the current value before retrying.
 A save preserves the resolved file’s permissions.
 A setting restored to its default is removed when omission has that effect.
 Clearing global Ports writes an explicit empty list.
-Project passes, checks, slots, colleague review, wall reach, model choices and system limits apply on their next use.
+Project passes, checks, slots, colleague review, wall reach, model picks and system limits apply on their next use.
 A head that passed checks keeps its pass.
 Existing walls keep their reach.
-Seat defaults apply at first launch or when a configured choice expires.
 Job resources apply at the next reload.
 Auto delegation uses the existing `auto` command.
 
@@ -541,21 +473,25 @@ Fixed and declined percentages use decided findings.
 Stalemate uses findings with recorded coverage.
 Tool failure rate counts stream-marked failures among measured calls on cards.
 Missing measurements are excluded.
-`leaderboard` ranks model and effort pairs by their router estimates using up to 90 days of evidence.
-Foreman and builder estimates assume average hardness.
+`leaderboard` ranks model and effort pairs by fitted outcome estimates using up to 90 days of evidence and the benchmark index as prior.
 Builder estimates include the first judged candidate's suite.
-Reviewer ranks use catch rate times precision, with both estimates available overall and by routing lens.
+Reviewer ranks use catch rate times precision, with both estimates available overall and by review topic lens.
 Each estimate has approximate 80% bounds and time-weighted evidence excluding the prior.
-The latest 20 router recommendations in the scope give the recommended pair and the first pair that reached the model.
+The latest 20 historical `route` entries in Recent Router Picks give the past recommendation and first pair that reached the model; new picks record no `route` rows.
 `projects` names the available scopes.
 
 ### usage
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "unread"}], "menu": {"foreman": [{"cli", "model", "label", "effort", "pool", "tag"}], "review-foreman": [{"cli", "model", "label", "effort", "pool", "tag"}]}, "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
 `unknown` says why a window has no share.
-`pools` lists every pool Usage shows, then the live and saved Claude accounts and each pool the configured picks name that gave no reading, flagged `unread`.
+`pools` lists every pool Usage shows, then the live and saved Claude accounts and each catalog pool for other CLIs that gave no reading, flagged `unread`.
+`menu` lists under `"foreman"` and `"review-foreman"` every selectable catalog pair allowed by that seat's wall (excluding Fable, Astra and `max`) on an open pool, each with `cli`, `model`, `label`, `effort`, `pool` and `tag` (`plentiful`, `normal` or `scarce`).
+A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool with no signed-in account.
+On an open pool, `burn` sets `plentiful` and `save` sets `scarce`; otherwise a pool is `scarce` when five-hour use exceeds 70% or quota left (`100` minus used weekly share minus reserved points) is below time left in the week, `plentiful` when quota left beats time left by at least 20 points, and `normal` otherwise.
+An unread or untouched week is neutral in the weekly comparison, while its five-hour reading still decides `scarce`.
+Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
 `stance` is present while a stance is in force on the pool, and `until_ms` when it ends at the weekly reset.
 `reset_ms` is the pool's weekly reset ahead, where `--until-reset` would end a stance, when it has one.
 A Claude `account` holds its `id` and plan (`team` or `max`).
@@ -624,12 +560,11 @@ An exact ID takes precedence over a displayed name.
 A Claude pool is its account's, so a switch of accounts never carries a stance across, and a signed-out saved account can hold one for when it is live.
 
 Normal clears the stance.
-Burn counts the pool's weekly spare as full, so its ordinary weekly price falls to the floor and an auto pass can run at its activity minimum.
-It also stands in for a weekly reading that is missing, so a pool with no usable reading opens.
-Save counts the spare as none: no auto pass starts on the pool, though routing may still use it.
-Skip closes the pool to routing and auto passes.
-No stance lifts a reached window, a five-hour share above 88%, an ahead-of-pace weekly price or a Claude pool with no signed-in account.
-It applies from the next routing choice or auto pass: turns already running and seats on a fixed model keep their pair, and a scheduled or manual pass launches on its report configuration, which reads a stance only when that routes auto.
+Burn marks open pairs `plentiful`, counts the pool's weekly spare as 100 for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
+Save marks open pairs `scarce` and counts the pool's weekly spare as 0 for auto passes, while leaving the pool open.
+Skip closes the pool (`menu` and Allowed models omit it, and `start`, `spawn`, `lookback`, `review`, `review.merge`, `review.branch`, `rereview`, `built` and non-operator `pick` refuse it).
+No stance lifts a reached window, a five-hour share above 88% or a Claude pool with no signed-in account.
+It applies from the next menu read, start, spawn, pick, build submission or auto pass evaluation: running turns keep their launched pair.
 
 `--until-reset` ends the stance at the pool's weekly reset, stored when the stance is set: afterward the pool counts as normal again.
 Without it the stance holds until changed.
@@ -661,10 +596,11 @@ Example: `mork ctl projects`
 
 ### lookback
 
-`mork ctl lookback <project> [--read pulse|deep-sweep|dream]` starts a report.
-The default is `pulse`.
+`mork ctl lookback <project> [--read pulse|deep-sweep|dream] --model <model> --effort <effort> [--cli <cli>]` starts a report.
+The default read is `pulse`.
+`--model` and `--effort` are required (and refused if naming Fable, Astra, `max` or a pair on a closed pool); `--cli` is optional when a model is unambiguous or runs on its own CLI.
 Only the operator may start a pass by command.
-The command refuses an unknown read or project, or a project with a live look-back.
+The command refuses an unknown read or project, a project with a live look-back, or missing or disallowed model flags.
 
 Answers `{"lookback": {"card"}}`.
 The engine starts the report on a new card, `lookback-<project>-<n>`, with a fixed commit and a file of inputs named in its description.
@@ -692,40 +628,26 @@ Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
-For each allowed pair in `picks.pass`, the engine uses the quota pool available to its seat, including only the signed-in account on Claude.
-The weekly spare is the percent projected unused at reset from the reading, multiplied by the fraction of that window now elapsed.
-The smallest applicable weekly spare counts.
-A reached current window or a five-hour share above 88% closes the pair.
+To check auto-pass quota, the engine inspects every open pool that holds a selectable non-barred catalog pair allowed by the foreman's wall, computing each pool's weekly spare (percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives; 100 under `burn` and 0 under `save`).
+A reached current window, a five-hour share above 88%, `skip` stance, a missing Claude account, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
 A missing five-hour share permits a run unless the limit is reached.
-A required weekly reading must be usable and, on Codex and agy, at most ten minutes old.
-A fresh reading on those CLIs showing zero use with no future reset counts as 50 spare.
-A `burn` stance counts a pool's spare as 100 and a `save` stance as 0, whatever the readings say.
-An expired Claude weekly window supplies zero spare until a fresh reading arrives.
-For each auto pass, the engine considers open pairs with positive spare that meet the report foreman's benchmark and tool reliability floors.
-Dream takes the cheapest quota-priced pair.
-Pulse and Deep Sweep take the highest reviewer score at hardness 0.8.
-Its weekly price is 0.10 times the fraction without expiring spare, with a floor of 0.02.
-When weekly usage is ahead of pace, divide the fraction of time left by the fraction of quota left and multiply by 0.10.
-Use a minimum of 1% quota left in this calculation.
-The highest applicable weekly price counts.
-Five-hour usage, time until reset and expected unspent cost of in-flight seats raise the price.
-Relative cost uses the pool's cost scale of 35 times its weekly quota points per dollar.
-Ties follow list order.
-The winning pair's spare must be positive to start a pass.
-Pulse and Dream must reach their activity minimum and exceed the quota bar of 100 minus the winning pair's spare when it is above that minimum.
+Using the highest spare among those open pools, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
 The first eligible auto Deep sweep in project order starts before Pulse or Dream.
 Among eligible Pulse and Dream passes, the one furthest above its effective target starts, with ties in project then pass order.
 One auto pass can be live across all projects.
 While a real card has work running or owed, including a closing turn waiting for clone removal, auto starts no new turn.
 Running turns finish.
+Scheduled and auto passes seat their foreman with no model or effort, journal `card.start` with `trigger` (and the bar's `pool` and `spare` on auto passes, never a model pair), and ask the project's orchestrator to pick from `usage.menu` while the first turn stays owed until the pick lands.
+The pass foreman picks any researchers explicitly from `[[picks.researcher]]`.
 A scheduled or auto run records its cursor and ends at `report-ready` once its questions are answered or withdrawn.
 
 For a manually started pass, `done <card>` records the last run for its read once the report is ready, advancing its cursor to its fixed commit.
 An earlier `done` or `close` ends the card without recording a run.
 Each Projects row shows what the read does, when to use it, the last run's date and age and, when known, the number of commits since its fixed commit.
 During a run its card replaces the row's button and the other reads' buttons are hidden for that project.
+Otherwise each Look back button opens the model and effort picker from `foreman` open pairs before starting.
 
-Examples are `mork ctl lookback mork` and `mork ctl lookback mork --read deep-sweep`.
+Example: `mork ctl lookback mork --model sol --effort xhigh` or `mork ctl lookback mork --read deep-sweep --model opus --effort high`
 
 ### build
 
@@ -851,6 +773,7 @@ Opens a DM between the operator and one of a card's agents: its foreman.
 
 The DM is a place of its own, `<card>/<role>/dm`, with an agent and a session of its own; nothing is posted and no one woken.
 An open foreman DM appears under its foreman in the card room.
+A newly opened foreman DM (opened by `dm` or by `say`) copies its foreman's current or pending pair, or receives the foreman's first picked pair when opened earlier unless the operator picked the DM directly.
 Answers `{"dm": {"place"}}`, the same for a DM already open.
 Refused for other roles (a foreman's children have theirs from `spawn`), an unknown card, or a role the card has no agent in.
 
@@ -858,44 +781,27 @@ Example: `mork ctl dm ex-550 foreman`
 
 ### spawn
 
-Spawns a researcher, reviewer or baseline seat for a card's foreman: a child, named, walled, in a DM of its own.
+Spawns a builder, researcher, reviewer or baseline seat for a card's foreman: a child, named, walled, in a DM of its own.
 
-Auto researcher and reviewer spawns ignore `model`, `effort` and `cli`.
-The operator can override the choice with `pick` or the window's model picker.
-On an auto-started pass, omit `model`, `effort` and `cli`.
-The engine chooses a pair from `picks.pass` at spawn and refuses the spawn if no pair is eligible: none is open and meets the benchmark and tool reliability floors.
-It refuses selection flags when the pass researcher's configured mode is fixed or shadow.
-An open pool with measured zero spare can serve a researcher.
-On other cards, researchers in fixed and shadow mode require `model` and `effort`.
-`--axes rust=0.7,sql=0.8` replaces the inherited axes for this task, using the same format as `start --axes`.
-The default is the card's axes, or the reviewed card's axes on a linked review.
-The largest axis sets hardness, with 0.5 when there are no axes.
-Pulse and Deep Sweep researcher routing adds 0.10 to that hardness, capped at 1.
-Auto reviewer routing raises hardness to at least 0.55 for the integrity topic or risk tags on the reviewed card.
-The child's `route` row holds its effective axes and, for a reviewer, its topic.
-A reviewer requires `topic`, what it reviews in the foreman's own words.
-Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).
-The card room labels the seat with that topic.
-A researcher that names one is refused.
-A reviewer may omit `model`, `effort` and `cli` together to use its inside or outside seat configuration, including routing mode.
-A baseline seat names none of them: it launches on `[seats.baseline]`.
-For an explicit selection in fixed or shadow mode, both `model` and `effort` are required.
-An explicit selection chooses the child before its first turn.
+Every spawn requires `--model` and `--effort`, refusing Fable, Astra, `max` or a pair on a closed pool to every sender, the operator included.
+`--cli` (`claude`, `codex` or `agy`) is optional when unambiguous.
 `model` is a full id, or the first word of a listed label (`sol` or `opus`, in any case) when no id matches it.
 A refusal names the ids when several models share that word.
 When the model name occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` / `opus` stays Claude); name `--cli` (`claude`, `codex` or `agy`) to pick another CLI or when the model has no default CLI.
-An explicit selection must match one entry in `[[picks.researcher]]` for a researcher, or `[[picks.reviewer.inside]]` for an inside review and `[[picks.reviewer.outside]]` for an outside review, in `mork.toml`.
+Builders and baseline seats take any catalog pair their wall keeps at `low`, `medium`, `high` or `xhigh`.
+Researchers and reviewers take explicit entries in `[[picks.researcher]]` for a researcher, or `[[picks.reviewer.inside]]` for an inside review and `[[picks.reviewer.outside]]` for an outside review, in `mork.toml`, at `high` or `xhigh` alone, whatever efforts the entry lists.
 Each entry has `cli`, `model`, `label` and its own `efforts`; the allowed effort belongs to that CLI and model.
 An absent or empty list permits no foreman-selected model for that role or review kind, for spawn and later picks alike.
-Explicit selections never inherit permissions from the other review kind, seat defaults or the code's catalog.
-The entries supply the model and effort permissions, and an explicit selection takes high or xhigh alone, whatever efforts its entry lists.
-Selections preserve the seat's wall: an unwalled Claude seat runs Claude models only, because its deny list exists only in Claude Code.
-An agy selection requires a walled seat.
-Automatic seat defaults and the operator's own picks are independent of these permissions.
+Explicit selections never inherit permissions from the other review kind or the code's catalog.
+Selections preserve the seat's wall: `agy` requires a walled seat (`wall != "none"`), unwalled `researcher`, `builder` and outside `reviewer` seats accept `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
+`baseline` is always walled (`[seats.baseline] wall = "none"` is a config error).
+For researchers and reviewers, a refusal names the permission list and its permitted models or, for a refused effort, the permitted efforts for that CLI and model.
+For builders, `--deliverable <name>` names a deliverable cut on the card's brief plan, only during a full card's brief, and `task` provides optional challenge context.
+A reviewer requires `--topic`, what it reviews in the foreman's own words.
+Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).
+The card room labels the seat with that topic.
+A researcher that names one is refused.
 A refusal creates no child and wakes nobody.
-
-A refusal names the permission list and its permitted models or, for a refused effort, the permitted efforts for that CLI and model.
-For reviewers it names `picks.reviewer.inside` or `picks.reviewer.outside`, as does the review foreman's Allowed models section in fixed and shadow mode.
 
 This example allows Sol at high or xhigh for researchers and outside reviewers, and Sol at xhigh for inside reviewers.
 
@@ -920,11 +826,10 @@ efforts = ["high", "xhigh"]
 ```
 
 Researcher and reviewer pick lists grant a foreman no permission to select Fable, Astra or `max`.
-For auto pass foremen and researchers, the engine can select Fable, Astra and supported `max` efforts explicitly listed in `[[picks.pass]]`.
 
 Each additional model has its own entry.
 A plain `[[picks.reviewer]]` is rejected as a config error naming its line, with no compatibility reading.
-Configure every role and review kind the foreman needs to select explicitly; an omitted or empty list grants no choices.
+Configure every role and review kind the foreman needs to select explicitly; an omitted or empty list grants no choices, and `init` writes none.
 
 The child is `<card>/<role>-<n>` (`ex-550/researcher-2`), numbered after the last of its role, its parent the seat that spawned it.
 Its parent posts `task` to the child’s DM, `<card>/<role>-<n>/dm`, as a request that wakes it.
@@ -950,19 +855,19 @@ It stays idle until its topic applies or it has open findings to verify, and clo
 Answers `{"spawn": {"agent", "place"}}`.
 The card's foreman may spawn children.
 At brief the foreman can spawn one builder per cut deliverable.
-A builder requires `--deliverable` and `--axes`, and accepts optional task context.
-A builder spawn is refused outside a full card's brief, for an unknown or already staffed deliverable, or when it names a model, effort or CLI.
-The router chooses its model, effort and CLI.
-Refused for a card that isn't live, a role other than `builder`, `researcher`, `reviewer` or `baseline`, a baseline seat outside its visual card's baseline step, while the card has one that isn't retiring, or naming `model`, `effort` or `cli`, a reviewer on a card that isn't a review card, an empty task for a role other than builder, a reviewer without a topic, or a researcher with one.
+A builder requires `--deliverable`, `--model` and `--effort`, and accepts optional task context.
+A builder spawn is refused outside a full card's brief, for an unknown or already staffed deliverable, or without a valid open model and effort.
+Refused for a card that isn't live, a role other than `builder`, `researcher`, `reviewer` or `baseline`, a baseline seat outside its visual card's baseline step, while the card has one that isn't retiring, a reviewer on a card that isn't a review card, an empty task for a role other than builder, a reviewer without a topic, or a researcher with one.
 
-For example, in fixed or shadow mode, `mork ctl spawn ex-550 researcher "Find where the cart's totals are computed" --model gpt-6.2-sol --effort xhigh`.
-For a reviewer, `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic correctness --axes sql=0.8`.
+For example, `mork ctl spawn ex-550 builder --deliverable "Token check" --model sonnet --effort high`.
+For a researcher, `mork ctl spawn ex-550 researcher "Find where the cart's totals are computed" --model gpt-6.2-sol --effort xhigh`.
+For a reviewer, `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic correctness --model sol --effort xhigh`.
 
 `--task-file <path>`, in `mork ctl`'s words alone, reads the task from that file, or from stdin for `-`, so no shell quoting touches it: its text goes as `task` verbatim, its trailing newlines trimmed.
 The build Mork runs reads it once, after any handover to that build.
 Refused with exit 2 and a usage line, sending nothing: a task in words or `--task` beside it, no path, an unreadable file, an empty text, or a request over Mork's 1 MiB line.
 
-Example: `mork ctl spawn ex-550 researcher --task-file .git/task.md --model sol --effort xhigh`, or from stdin: `mork ctl spawn pr-ex-12 reviewer --task-file - --topic correctness < task.md`
+Example: `mork ctl spawn ex-550 researcher --task-file .git/task.md --model sol --effort xhigh`, or from stdin: `mork ctl spawn pr-ex-12 reviewer --task-file - --topic correctness --model sol --effort xhigh < task.md`
 
 ### ack
 
@@ -978,12 +883,8 @@ Example: `mork ctl ack ex-550/answer/1`
 
 Starts a run of a board card: `full` (the default) or `report`.
 
-Use `--axes rust=0.7,sql=0.8` to record up to 12 distinct topics for this run.
-Each topic takes 1 to 32 lowercase ASCII letters, digits or hyphens and a finite value from 0 to 1.
-The largest value sets routing hardness.
-Omitting the flag gives hardness 0.5.
 Use `--fixes <card>` for a regression in a landed full card of this project.
-The link identifies its landed run and charges one failure to the builder and passing reviewers the landing evidence identifies.
+The link identifies its landed run and feeds Quality's run outcomes with one failure on the builder and passing reviewers the landing evidence identifies.
 
 `--delegated` starts the run at the first delegation level; `--self-sustained` at the second.
 Either overrides the previous run's level and project auto, a lower level included, in full or report mode.
@@ -996,11 +897,11 @@ Its first run's clone is on a new branch, the base's tip beside it as `origin/<b
 A full card's start seats its foreman in the card room.
 It agrees the specification and records the decisions under the card's delegation.
 On a visual card its first turn is “Build the baseline.”
-The foreman cuts the deliverables at brief, spawns one builder per deliverable with axes, and recaps.
+The foreman cuts the deliverables at brief, spawns one builder per deliverable, and recaps.
 The engine asks each builder to challenge its deliverable before offering the plan.
 Approval releases the foreman's brief researchers and gives it the build.
 It tasks each builder in the session that challenged the deliverable.
-The foreman submits the finished head.
+The foreman submits the finished head with `built`, naming its linked review card foreman's `{cli, model, effort}` in `review` (`cli` empty for the model's own CLI; missing or closed is refused for one correction, while baseline completion leaves `review` null).
 The foreman is asked to build; a visual card's mock, made at brief on its baseline, ends with that approve.
 A report starts at its foreman's report request.
 With `--visual`, a full card starts in visual mode, as `visual` sets it, its baseline step opening once the clone is made; a later full run keeps the mode its last run had, and a report run has none.
@@ -1008,7 +909,8 @@ Answers `{"start": {"card"}}`.
 Refused when no configured board holds it, `--visual` names a mode other than full, it is live, it is done on its board, its closed run's last head is still being kept (its final bundle, that head's import or its clone's removal is under way: start it again once the clone is removed), the mode is `light` or `review`, or, for full mode, the operator's review of its branch (`review.branch`) is under way: `done` it first.
 With `--visual`, the operator's or an orchestrator's alone: any other seat's is buzzed.
 
-`--model` and `--effort` select the seat that starts the card's work as `pick` does, except `start` has no `--cli` option and refuses Fable, Astra and `max` to every sender, the operator included.
+`--model` and `--effort` are required (optional catalog flags, refused when missing), and `--cli` is optional (resolved as `spawn` resolves it), refusing Fable, Astra, `max` or a pair on a closed pool to every sender, the operator included.
+On the Board, cards start from the Start form (the card room's one-click start button is gone), using the open-pool menu picker.
 The start-time choice is for the foreman.
 The operator's unnamed words in the card room reach it at every stage.
 
@@ -1161,112 +1063,55 @@ Example: `mork ctl fresh ex-120/foreman`
 Picks an agent's model and effort for its next turn.
 
 `agent` is named as `fresh` names it, whoever sends it.
-The operator's own pick, in his window or with his own `mork ctl pick`, offers every configured seat, phase and allowlist model, including both reviewer lists, and the roster's and catalog's models.
+The operator's own pick, in his window or with his own `mork ctl pick`, offers `[[picks.researcher]]`, `[[picks.reviewer.*]]`, the catalog models and the operator models (`gpt-6-luna` / `luna`, `claude-fable-5-2` / `fable 5.2`, and `gpt-6.2-astra` / `astra`).
 The catalog offers Claude Sonnet 5.5, Opus 5.5 and Haiku 5.5, Codex GPT-6.2 Sol and GPT-6.1 Terra, and agy Gemini 4 Neon, Carbon and Hydrogen plus Claude Opus 5.5 and Sonnet 5.5.
-The operator's pick also offers Luna (`gpt-6-luna`, label `luna`), Fable 5.2 (`claude-fable-5-2`, label `fable 5.2`) and Astra (`gpt-6.2-astra`, label `astra`).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon and Hydrogen offer `low`, `medium`, `high` and `xhigh`.
 Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.
-Only the operator's own `pick` command or window picker can explicitly select Fable, Astra or `max`.
-The `spawn` and `start` commands refuse these explicit selections for every sender.
-An auto pass can launch its foreman and researchers on these choices through `[[picks.pass]]`.
-A permitted `mork.toml` row or launched session naming one still runs, and a configured Fable or Astra row shows its label.
-His choices are unrestricted by the foreman allowlists.
-The wall constraint applies to every sender, the operator included: an unwalled Claude seat offers Claude models only, because its deny list exists only in Claude Code.
-An agy selection requires a walled seat.
-A child's configured models appear first, then the rest, each once by CLI and model.
-A new model is configured in `mork.toml` first.
+Only the operator's own `pick` command or window picker can explicitly select Fable, Astra, `max`, or a pair on a closed pool.
+`start`, `spawn`, `lookback`, `review`, `review.merge`, `review.branch`, `rereview` and `built` refuse these explicit selections for every sender.
+His choices are unrestricted by `picks.*` lists.
+The wall constraint applies to every sender, the operator included: `agy` requires a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
 
-Only the operator or an orchestrator may `pick` a builder.
-The router selects its initial model.
-A baseline seat has no list: only the operator picks it.
-A foreman's pick of a researcher or reviewer uses the child selection lists: `[[picks.researcher]]` or only the reviewer list for the review card's kind, `[[picks.reviewer.inside]]` or `[[picks.reviewer.outside]]`.
-An absent or empty list permits no foreman-selected model for that role or review kind; the other review kind, seat defaults and the code's catalog never supply permissions.
-Other senders picking a child use the same permissions, except the operator.
-The entries supply the model and effort permissions, subject to the same wall constraint as spawn.
-Other sessions offer the configured and known models at the offered efforts each model takes.
-Either model or effort may be named, or both; what is omitted keeps its current or pending value, but the resulting combination must be permitted.
-An effort-only pick cannot move a child outside its allowlist.
+A builder or baseline seat may be picked by its own card's foreman, the operator or an orchestrator (`low` to `xhigh` for non-operators, any catalog pair their wall keeps).
+A linked review card's foreman may be picked by the subject card's foreman, the operator or an orchestrator.
+An engine-started foreman awaiting its first pick (automatic PR reviews and scheduled or auto passes) accepts `pick` only from that project's orchestrator or the operator.
+A foreman's pick of a researcher or reviewer uses the child selection lists: `[[picks.researcher]]` or only the reviewer list for the review card's kind, `[[picks.reviewer.inside]]` or `[[picks.reviewer.outside]]`, at `high` or `xhigh`.
+Inside reviews are linked branch reviews and PRs held by our live cards; outside reviews cover other work.
+An absent or empty list permits no non-operator selection for that role or review kind; the other review kind and the code's catalog never supply permissions.
+Non-operator picks for other roles take catalog pairs at `low` to `xhigh`, subject to the seat's wall and an open pool.
+Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value, and the resulting combination must be permitted.
+An effort-only pick cannot move a researcher or reviewer outside its allowlist.
 
 A refusal names the permission list and its permitted models or, for a refused effort, the permitted efforts for that CLI and model.
 For reviewers it names `picks.reviewer.inside` or `picks.reviewer.outside`.
 
-Automatic defaults are separate.
-`[seats.<name>]` may set common `cli`, `model` and `effort`, with no role, vendor, model or effort guard.
-Nested settings override these fields for the foreman's `work` and `report`, and the review foreman's and reviewer's `inside` and `outside` policies.
-Omitted fields inherit common settings, then the phase's fallback.
-The retired foreman `spec` and `challenge` keys are refused as config errors.
-A known model with no configured CLI takes its model's CLI.
-Inside reviews are linked branch reviews and PRs held by our live cards; outside reviews cover other work.
-Each review seat reads its inside or outside default directly from config; those defaults do not restrict the vendor of an explicit reviewer spawn or later pick.
-Saved per-card vendors and implementation authorship have no effect.
-
-This example configures the builder on Opus 5.5 and the foreman and every review seat on GPT-6.2 Sol, all at xhigh.
-
-```toml
-[seats.builder]
-cli = "claude"
-model = "claude-opus-5-5"
-effort = "xhigh"
-
-[seats.foreman]
-work = { cli = "codex", model = "gpt-6.2-sol", effort = "xhigh" }
-report = { cli = "codex", model = "gpt-6.2-sol", effort = "xhigh" }
-
-[seats.review-foreman]
-inside = { cli = "codex", model = "gpt-6.2-sol", effort = "xhigh" }
-outside = { cli = "codex", model = "gpt-6.2-sol", effort = "xhigh" }
-
-[seats.reviewer]
-inside = { cli = "codex", model = "gpt-6.2-sol", effort = "xhigh" }
-outside = { cli = "codex", model = "gpt-6.2-sol", effort = "xhigh" }
-```
-
-The builder defaults to Codex GPT-6.2 Sol at xhigh under `[seats.builder]`.
-Retired planner settings are ignored.
-A full card's foreman defaults to Claude Opus 5.5 at xhigh.
-A report foreman defaults to Codex GPT-6.2 Sol at xhigh.
-The report fallback for an unwalled Claude foreman stays on Claude.
-Setting `cli = "claude"` with no model also takes that fallback, Opus 5.5 at xhigh, with configured effort over it.
-Setting `cli = "agy"` with no model selects Gemini 4 Neon.
-Use `cli = "agy"` with `model = "claude-opus-5-5"` or `model = "claude-sonnet-5-5"` to configure that model on agy.
-When `effort` is omitted on a seat or phase override and the resolved model does not take the seat's default effort (such as `xhigh` on agy's Opus 5.5), it falls back to `high`; an explicit unsupported `effort` holds the seat until an effort is picked.
-An agy seat requires a wall and refuses `wall = "none"`.
-Common and explicit report settings still override the fallback.
-A visual card's baseline seat defaults to Claude Sonnet 5.5 at high under `[seats.baseline]`, always walled: `wall = "none"` there is a config error.
-Researchers, and inside and outside review foremen and reviewers, default to Sol at xhigh.
-These defaults never constrain the configured models or foreman allowlists.
+`[seats.<name>]` configures only `tools`, `web`, `credentials`, `env`, `advisor` (used on Claude sessions alone) and `wall` (with `wall = "none"` refused on `baseline`).
+It carries no CLI, model, effort or routing defaults, and retired `[seats.planner]` entries are ignored.
 
 `model` is taken as `spawn` takes it: a full id or a listed label's first word.
 `cli`, `claude`, `codex` or `agy`, goes with `model`: when the same model text occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` / `opus` stays Claude), and `--cli` is required to pick another CLI (such as `--cli agy` for agy's Opus 5.5) or when the model has no default CLI.
-A pick sets that agent's selection independently of its seat defaults.
-Its wall, tools, credentials and authority remain its seat's.
+A pick sets that agent's selection while its wall, tools, credentials and authority remain its seat's.
 A running turn finishes with its launched selection.
-A pick waits as pending across restarts and applies on its next turn in the same phase.
+A pick waits as pending across restarts and applies on its next turn.
+When a seat's turn waits on a reached limit (closing turns keep their reset wait) or a linked review card foreman's pool closes before launch, the engine asks its current picker to pick again; any open-pool pick wakes the waiting turn or releases the hold at once, and the operator's own pick releases a closed-pool review hold even onto a closed pool (a limit the CLI then reports keeps today's reset wait).
+Picking an engine-started foreman awaiting its first pick launches its first owed turn and also populates an already opened foreman DM that had no pick of its own.
 Picking what the session already runs records its picker on the launched selection and drops a pending pick.
 A change of CLI starts an ordinary fresh session on the next turn: the new session reads the card first, the room gets one line, and the earlier conversation stays.
 A same-CLI pick of model or effort resumes the session.
 
-A seat records the CLI, model and effort its phase first launched with and keeps them through config changes until a pick or phase change.
-A new review round also refreshes kept foremen and reviewers whose launched selection came from `mork.toml`, taking their current inside or outside setting; a model or effort picked at spawn or later stays, and a pending pick still applies.
-Leaving a phase expires its selection.
-The next phase uses its configured routing mode.
-A session recorded before phase tracking takes its default at its next turn.
-A pending selection removed from config, incompatible with the seat's wall, or naming Fable, Astra or `max` when it is not the operator's own is ignored, while the session keeps its launched selection.
-Automatic defaults need no allowlist permission.
-
 A place's view shows each agent's `setting`, `pending`, `choices` and `efforts`.
-Clicking its model and effort opens the window's picker, showing current and next selections and models by vendor, with a note on which changes start a fresh session.
+Clicking its model and effort opens the window's picker, showing current and next selections and models by vendor, with a note on which changes start a fresh session (showing "Pick model and effort" when no pair has been picked yet).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "pending", "fresh"}}`, `fresh` is true for a change of CLI from the one the session runs next: its last turn's.
-Refused for an unknown agent, a model not offered, an ambiguous model without `cli`, an effort outside the selected model's permissions, an unknown CLI, or neither model nor effort named.
+Refused for an unknown agent, an unauthorized picker, a model not offered, an ambiguous model without `cli`, an effort outside the selected model's permissions, a closed pool (outside the operator's own pick), an unknown CLI, or neither model nor effort named (or naming only one when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/foreman --model claude-opus-5-5 --effort high`
 
 ### close
 
 Closes a live card's run, with why.
-`--fault none|foreman|builder|review` attributes the close to the selected role for routing.
+`--fault none|foreman|builder|review` attributes the close to the selected role for Settings Quality outcomes.
 The default `none` leaves seat outcomes unchanged.
 
 It is stopped, its asks close, its agents go (their sessions end), its head is kept and its clone removed; a PR stays as it is on its forge.
@@ -1338,10 +1183,11 @@ Opens a review card for an open PR on a hosted project, a colleague's or our own
 Its diff is against the PR's destination branch, its clone at the integrated candidate.
 It is verified off the merge queue, its round and its suite side by side; on a colleague's PR its findings, or “No findings.”, and a failed suite's comment are posted once both ended, while our own PR gets only “No findings.” when clean and its findings and failed suite go to its foreman alone, as the `pull-requests` and `review-cards` skills say.
 Nothing merges from a review alone.
+`--model` and `--effort` are required (optional catalog flags, refused when missing), and `--cli` is optional (resolved as `spawn` resolves it), refusing Fable, Astra, `max` or a pair on a closed pool to every sender, the operator included; they seat the review card's foreman.
 Answers `{"review": {"card"}}`.
-Refused for a project with a local forge, a PR not open as last read, a GitHub fork PR, or a review card already live.
+Refused for a project with a local forge, a PR not open as last read, a GitHub fork PR, a review card already live, or missing or disallowed model flags.
 
-Example: `mork ctl review web 42`
+Example: `mork ctl review web 42 --model sol --effort xhigh`
 
 ### review.merge
 
@@ -1351,11 +1197,12 @@ On projects with approval merging, this allows the operator's approval to merge 
 Manual projects wait for the operator to merge on the forge, as the `pull-requests` skill says.
 Even a clean review leaves the merge to the operator.
 A merge refused is held for the operator.
+`--model`, `--effort` and optional `--cli` apply the same rules and refusals as `review`.
 Answers `{"review.merge": {"card"}}`.
 Refused as `review` is, including for GitHub fork PRs.
 An agent or orchestrator sending the command gets a buzz.
 
-Example: `mork ctl review.merge web 42`
+Example: `mork ctl review.merge web 42 --model opus --effort xhigh`
 
 ### review.branch
 
@@ -1367,11 +1214,12 @@ Its round starts from changes since its last reviewed source head and traces fix
 Its verdict and findings are reported to the operator once its round and its suite both ended; with no PR, nothing is posted.
 Completed reviews close automatically, retaining open findings and reviewer seats for a later request.
 It only reports: nothing lands the branch.
-Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept; an ended card's next run carries its review.
+Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (naming the pair updates its review foreman as a `pick`); an ended card's next run carries its review.
+`--model` and `--effort` are required (optional catalog flags, refused when missing), and `--cli` is optional (resolved as `spawn` resolves it), refusing Fable, Astra, `max` or a pair on a closed pool to every sender, the operator included.
 Answers `{"review.branch": {"card"}}`.
-Refused for an unknown project, the base branch itself, a card stopped (`resume` it first) or landing, a branch our live card works on, or one whose review card of ours is under way; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
+Refused for an unknown project, the base branch itself, a card stopped (`resume` it first) or landing, a branch our live card works on, one whose review card of ours is under way, or missing or disallowed model flags; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
 
-Example: `mork ctl review.branch web feature/reader`
+Example: `mork ctl review.branch web feature/reader --model sol --effort xhigh`
 
 ### post
 
@@ -1474,11 +1322,14 @@ The failed round's files aren't approved, so its verification asks an ordinary r
 Where its rounds already approve the head, no round is asked: only the suite runs again, on the same head merged with the current master.
 A pass with no finding open makes the run clean, and the operator's approve ask comes as for any head.
 The engine never runs it by itself; a `built` of the same head runs nothing.
+Takes optional `--model`, `--effort` and `--cli`.
+A live review card keeps its foreman's pair and refuses those flags (change it with `pick` instead).
+Reopening an ended PR review card keeps its last foreman pair when all three flags are omitted and that pair's pool is open; if its pool is closed, if no kept pair exists, or if overriding it, `--model` and `--effort` are required (refusing Fable, Astra, `max` or a pair on a closed pool).
 Answers `{"rereview": {"card", "review"}}`, `review` the PR's review card.
-Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, and an ended one whose PR isn't open as the poller last read it.
+Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, an ended one whose PR isn't open as the poller last read it, model flags on a live review card, or missing, closed or disallowed model flags when starting a review run.
 The card's own foreman's on its own judgement, the operator's or an orchestrator's (buzz): anyone else's is buzzed.
 
-Example: `mork ctl rereview ex-260`
+Example: `mork ctl rereview ex-260` or `mork ctl rereview ex-260 --model sol --effort xhigh`
 
 ### deliverables
 
@@ -1833,7 +1684,7 @@ Turned on after the plan's approve, no mock opens and the card stays where it is
 
 The engine asks the foreman to build the baseline first.
 Its baseline seat reproduces the current pages in the mock folder.
-The foreman reads the card and the code, names the pages the card changes, and spawns its baseline seat (`spawn <card> baseline '<task>'`, using its configured routing mode) to reproduce each as it stands today in the clone's `.git/mork-mock/` (untracked), keeping any mock already there, an earlier run's included, and filling only what it lacks.
+The foreman reads the card and the code, names the pages the card changes, and spawns its baseline seat (`spawn <card> baseline '<task>' --model <model> --effort <effort>`) from Allowed models to reproduce each as it stands today in the clone's `.git/mork-mock/` (untracked), keeping any mock already there, an earlier run's included, and filling only what it lacks.
 Its `built` from a turn that read that request ends the step and submits nothing: the mock is then the specification holder's, the baseline seat released; with no page to reproduce it spawns nothing and ends `built` at once.
 The baseline seat and foreman write the mock folder in sequence.
 The foreman begins the visual brief after the baseline.
@@ -1872,7 +1723,7 @@ A run whose clone never got the whole copy, its put-back failing partway, keeps 
 The next run's baseline seat keeps it and fills only what it lacks; its link may change.
 
 The foreman owns the mock.
-The baseline seat owns the baseline and uses `[seats.baseline]`.
+The baseline seat owns the baseline, always runs walled (`[seats.baseline] wall = "none"` is refused), and takes any catalog pair at `low` to `xhigh`.
 The retired `[seats.mocker]` is refused as a config error.
 
 `[mork] vite` in mork.toml names a folder where the operator ran `npm install vite sass`: the engine serves the mock's folder with it on a second port of the card's, at `http://<card>.localhost:<port>/`, its output in `.git/mork-mock-host/host.log` in the clone, from its baseline step's opening until the card lands, closes or is done, or its mock is skipped.
@@ -2085,8 +1936,7 @@ A Cargo manifest adds `index.crates.io` and `static.crates.io` to the project’
 
 On first setup, init creates `~/.config/mork/mork.toml` (or `MORK_CONFIG`) with the checkout’s Git `user.name` and `user.email` as the author.
 It needs both and at least one of `claude`, `codex` and `agy` on PATH.
-It keeps the seat defaults when Claude and Codex are both installed.
-Otherwise all seats use the first installed CLI in that order.
+Init writes no `[seats.*]` model defaults and no `[[picks.*]]` lists.
 Each detected CLI adds its model and login domains.
 
 Init detects Node, npm, npx, Cargo and the Rust proxies beside Cargo.
@@ -2107,7 +1957,7 @@ A concurrent init holding either lock causes a refusal.
 Restart a running Mork to load the added project.
 
 Init prints the config, project and board details and, on first setup, the detected tools and sign-in commands.
-Run `mork login <cli>` for each listed CLI, then `mork`.
+Run `mork login <cli>` for each listed CLI, configure `[[picks.researcher]]`, `[[picks.reviewer.inside]]` and `[[picks.reviewer.outside]]` in `mork.toml` (or Settings → Seats) before spawning researchers or reviewers, then run `mork`.
 Invalid arguments exit with code 2.
 A refused registration prints its reason and exits with code 1.
 

@@ -37,7 +37,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   An orchestrator's message answers only an ask given to it, and that answer carries his authority, specification decisions included: the engine marks it in your news as `orchestrator:<project>, on the operator's delegation, answering <ask>`.
   Anything else it says settles no specification, carrying only his words.
 - **A full card's foreman** settles its specification in its card's room and owns its submission.
-  At brief it scouts, records decisions, and cuts and scores the deliverables.
+  At brief it scouts, records decisions, and cuts the deliverables.
   It spawns one builder per deliverable, then recaps.
   Each builder challenges its deliverable.
   The foreman settles the objections before offering the plan for approval.
@@ -48,13 +48,12 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   It reads the checkout at brief to challenge its deliverable.
   After approval it builds that deliverable in the same session and keeps its seat for fixes until the card ends.
   It writes and commits during its assigned build turns.
-  The router chooses its model.
-  The operator or an orchestrator may pick it.
+  Its foreman picks its model and effort from its menu, or the operator or an orchestrator may pick it.
 - **A review card's reviewers** (`reviewer-1`) each review one topic of a round its foreman gives them, blind: the specification and the code, nothing of the room's discussion nor of each other's conclusions.
   Their verdicts return to the foreman, and move nothing.
 - **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
 - **A visual card's baseline seat** (`baseline-1`) reproduces the pages the card changes, as they stand today, in the clone's `.git/mork-mock/`, the one folder it writes; the rest of the clone is its to read only.
-  Its foreman spawns it at the card's baseline step, using its seat's configured routing mode, and it reports to the foreman, whose `built` ends the step and releases it.
+  Its foreman spawns it at the card's baseline step with a model and effort from its menu, and it reports to the foreman, whose `built` ends the step and releases it.
 - **The engine** (`engine`) is Mork itself.
   Its requests ask an agent for work and wake it.
   Its updates tell an agent something without waking it.
@@ -63,6 +62,8 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   Only seats of the corresponding role read a role manual's change in their turn news.
 
 Each agent is a seat in one role at one place, with a session of its own, and reads only its own place's messages.
+Whoever starts or submits a seat names its model and effort (optional `--cli` when a model runs on more than one): the project's orchestrator picks a card's foreman (waiting on engine-started cards before its first turn launches), a full card's foreman picks its builders, researchers, baseline seat and linked review card's foreman, and a review card's foreman picks its reviewers and researchers.
+Every parent chooses from its menu of open pools (marked `plentiful`, `normal` or `scarce`), following the instance's model guideline, a skill in the operator's configured skills folder.
 A seat's model and effort are its own (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
 A change of CLI starts a fresh session on the next turn.
 A change of model or effort on the same CLI resumes the session.
@@ -134,7 +135,7 @@ On a visual card the foreman's baseline seat first reproduces today's pages in t
 Approval releases the brief researchers.
 Each builder builds its approved deliverable in the session it used to challenge it.
 One writer holds the checkout through head capture.
-The foreman tasks the builders in sequence and submits the finished build.
+The foreman tasks the builders in sequence and submits the finished build, naming its linked review card foreman's pair on its `built` reply.
 For every project with configured checks, the engine first scans the submitted commits and their final diff for known secrets.
 The same scan runs on an integration candidate when its checks run.
 A match stops checks before review and reports the kind of secret, file, line and commit.
@@ -313,6 +314,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
   `triage` is his, or the card's project's orchestrator's only while the card's open `triage` ask is given to it.
   The reviewed card's foreman may close a finding of its linked review card with `resolve --declined` only when it reached the foreman marked Foreman decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
   A card's foreman spawns a baseline seat only at its visual card's baseline step.
+  A card's foreman may `pick` its own builders and baseline seat, and its linked review card's foreman.
   Other commands are kept for him, an orchestrator or a card's own foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
 - **Any seat** may send every other command.
   Being able to is not being asked to: do what your role and your requests ask.
@@ -358,7 +360,7 @@ A topic reviewer's first valid `review-fail` with empty `findings` gets one conf
 The reviewer adds the findings or repeats the empty failure to confirm it.
 A cut turn runs once more, checking first what it already did.
 A failed turn raises an error ask; a message or `resume` runs it again.
-A usage limit waits for its reset.
+When a turn waits on a reached usage limit (closing turns and operator-picked seats excepted) or a linked review card foreman's pool closes before launch, the engine asks its current picker for a new pick; a pick on an open pool resumes it at once, otherwise it waits for reset.
 
 You may challenge anything you see wrong, a card, a rule, Mork itself, to anyone, the operator included, an earlier decision of his among them.
 Give way to a reason, never to pressure.

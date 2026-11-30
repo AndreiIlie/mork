@@ -9,23 +9,19 @@
 
 Website: [https://mork.sh](https://mork.sh) · [Architecture](ARCHITECTURE.md) · [Security Model](SECURITY.md) · [What review caught](docs/review-evidence.md) · [One card from spec to merge](docs/walkthrough-fac-806.md)
 
-Mork drives the coding CLIs (Claude Code, OpenAI Codex, Gemini) through a deterministic Rust state machine: about 85k lines of non-test Rust across 7 crates, and about 7k lines of React/TypeScript. Each work card runs in its own git clone inside a Linux sandbox. Fresh read-only reviewers audit it, from a different model family when one is eligible. It lands through a serialized merge queue after checks and tests pass. The cards behind the numbers below are Mork's own development.
+Mork drives the coding CLIs (Claude Code, OpenAI Codex, Gemini) through a deterministic Rust state machine: about 85k lines of non-test Rust across 7 crates, and about 7k lines of React/TypeScript. Each work card runs in its own git clone inside a Linux sandbox. Fresh read-only reviewers audit it. It lands through a serialized merge queue after checks and tests pass. The cards behind the numbers below are Mork's own development.
 
 ![Mork Board](docs/screenshots/board.png)
 
 ## How it works
 
-### Routing and quotas
+### Models and quotas
 
-The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window, and the same work costs more in a nearly spent pool. The router (`crates/core/src/routing/choose.rs`, `crates/core/src/agents/pools.rs`) prices each pool from its measured spare weekly quota, its five-hour pace and reset horizon, and the expected burn of seats already running. That burn is reserved at launch, so concurrent starts spread out and do not stampede one pool.
-
-For foreman and builder seats, the router scores each model and effort as `(1 + 2R/usual) * ln(clean) - 2 * own/usual`. `clean` is the chance of a clean finish. `R` is the quota price of one more review round, and `usual` is the role's usual cost. `own` is the pair's own priced cost. A candidate stays eligible only while its upper estimate reaches within a fitted margin of the best eligible candidate's neutral estimate (`fit::margin` in `fit.rs`). That margin narrows as a card's hardness rises. In `auto` mode each launch states its reason in one line (`mork ctl routing`, the card room). In `shadow` mode the router scores silently and records the pick it would have made.
-
-Researchers and other seats scored on tool reliability must also clear a benchmark-index floor and a tool reliability of 0.90. The index floor is 40, rising with hardness for researchers (`index_floor` in `choose.rs`, constants in `crates/types/src/config/bench.rs`).
+The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window. Whoever starts a seat names its model and effort: the orchestrator for a card's foreman, the foreman for its builders, researchers and review foreman, the review foreman for its reviewers. The engine offers each a menu of the pairs whose pools are open, tagged plentiful, normal or scarce, and asks the picker to choose again when a pool closes under a running seat.
 
 ### Blind code review
 
-A builder's own session stays anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat or the room's discussion. Seats are configured per role in `mork.toml`. In `auto` routing, the router prefers a model from a different family than its partner's whenever an eligible one exists (`prefer_other_family` in `choose.rs`).
+A builder's own session stays anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat or the room's discussion. Reviewer choices for our own work and external reviews are listed in `mork.toml` (`[[picks.reviewer.inside]]` and `[[picks.reviewer.outside]]`), and the review foreman chooses each reviewer's model and effort from the matching list.
 
 Every finding carries a file, a line, a failure path and a proof. A proof is often a test that still passes after one line of the code is changed. A foreman that disputes a finding gets one reply from its reviewer before it decides whether to drop it. A failed round's findings are marked Fix, Decline or Foreman decides. With delegation off, the operator makes that triage. On a delegated card they go to the foreman marked Foreman decides, unless two failed rounds in a row stall and the operator is asked. The results and their caveats are under [Evidence](#evidence-from-morks-own-cards).
 
@@ -98,7 +94,7 @@ cd ~/.local/opt/"$bundle"
 ./mork login codex  # Repeat for each CLI that init lists, using its name
 ```
 
-Init writes `~/.config/mork/mork.toml` and creates the project’s board under Mork’s data directory. It detects `cargo test` or an npm test script. For other projects, pass `--test 'your test command'`. For tests that need dependencies, set `install`. Init sets it to `npm ci` for a root `package-lock.json`. See `mork.example.toml` for the configuration examples and `mork manual reference` for the keys.
+Init writes `~/.config/mork/mork.toml` and creates the project’s board under Mork’s data directory. It detects `cargo test` or an npm test script. For other projects, pass `--test 'your test command'`. For tests that need dependencies, set `install`. Init sets it to `npm ci` for a root `package-lock.json`. Before spawning researchers or reviewers, configure `[[picks.researcher]]`, `[[picks.reviewer.inside]]` and `[[picks.reviewer.outside]]` in `mork.toml` (or in Settings → Seats after starting Mork); `mork init` writes none. See `mork.example.toml` for the configuration examples and `mork manual reference` for the keys.
 
 Run `./mork` in the extracted directory to start the engine and open the dashboard in your browser. On your first visit, run `./mork web` in a second terminal and open the printed link to connect. Use `./mork --no-browser` to start the engine alone.
 
@@ -121,11 +117,11 @@ cargo build --release -p mork-app
 ./target/release/mork
 ```
 
-The engine opens the dashboard in your browser. On your first visit, open the link printed by `./target/release/mork web` in a second terminal. You can also control cards from the CLI.
+The engine opens the dashboard in your browser. On your first visit, open the link printed by `./target/release/mork web` in a second terminal. Configure `[[picks.researcher]]`, `[[picks.reviewer.inside]]` and `[[picks.reviewer.outside]]` in `mork.toml` (or Settings → Seats) before spawning researchers or reviewers. You can also control cards from the CLI.
 
 ```bash
 mork ctl card.create my-app "Short title" "Problem statement and evidence"
-mork ctl start <card-id>
+mork ctl start <card-id> --model <model> --effort <effort>
 mork ctl search <query>
 mork status
 ```

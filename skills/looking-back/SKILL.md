@@ -14,16 +14,8 @@ Change no code and write no card.
 
 - Group merged changes by subsystem or area, in pieces of about three large changes or fifteen small ones.
   For a whole-code read, use module boundaries.
-  On an auto-started pass, omit model, effort and CLI at spawn.
-  The engine chooses from `picks.pass` and refuses the spawn if no pair is open and meets the benchmark and tool reliability floors.
+  Spawn each researcher with `--model` and `--effort` (and `--cli` when needed) from the open `picks.researcher` pairs in Allowed models, following the instance's model guideline in your skills folder.
   Give each researcher the fixed commit and the files, changes or cards it owns.
-- Set `--axes <area>=<0..1>` on each spawn for the risk that a bug in its piece survives green tests.
-  When the router chooses a researcher, it uses reviewer catch and precision at the highest axis plus 0.10, capped at 1.
-  Higher hardness gives those outcomes more weight relative to cost.
-  - `0.10` is mechanical work a compiler, linter or visual diff can prove.
-  - `0.30` is closed-loop work whose local tests exercise the real logic and its edge cases.
-  - `0.55` is a leaky oracle where fixtures or mocks leave some behaviour untested.
-  - `0.80` is oracle-blind work, such as concurrency or security, where bugs routinely survive thorough tests.
 - In each task say what counts as a find and what falls outside the read.
   Require the whole of every assigned file or hunk, including tests and deleted code, and a list of anything left unread.
   Send unread parts back before reporting.

@@ -39,7 +39,7 @@ Evidence:
 EOF
 )
 mork ctl --as orchestrator:<project> card.create <project> "<title>" "$desc"
-mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|report] [--visual] [--axes <topic>=<0..1>,...] [--fixes <card>] [--model <model>] [--effort <effort>] [--delegated|--self-sustained]
+mork ctl --as orchestrator:<project> start <card> [<carried>...] --model <model> --effort <effort> [--cli <cli>] [--mode full|report] [--visual] [--fixes <card>] [--delegated|--self-sustained]
 ```
 
 - Use a single-quoted heredoc (`<<'EOF'`) for every text, so backticks in it never run in the shell.
@@ -51,24 +51,12 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|re
   Name a delegation level at `start` only when he gives one: `delegate` and `auto` are his alone.
 - **Modes:** a research or planning question runs as `--mode report`, closed with `done <card>` once its report lands.
   Use `--visual` when it changes a web page he sees.
-- **Model and effort:** for a seat in `auto` mode, omit `--model` and `--effort`: the router picks the pair.
-  Pass `--axes rust=0.7,sql=0.8` to record the run's topics, up to 12, each from 0 to 1: the largest value sets routing hardness, and omitting the flag gives hardness 0.5.
-  Pick by hand only for a seat in `fixed` or `shadow` mode, or on the operator's explicit override.
-  Before passing `--model` or `--effort` then, read the live `mork.toml` and `mork ctl usage`, the weekly pace and reset as well as the share used.
-  When you pick by hand, keep the foreman and its builders, and builders and reviewers, on different model families; the router weighs that itself for `auto` seats.
-  `start` refuses Fable, Astra and `max` to every sender.
-- **Hardness, 0..1:** the risk that a review-failing bug survives green local tests, ignoring LOC and file count. Pick 1 to 4 active tags from: docs, ui, cli, api, db, billing, integration, gameplay, systems, concurrency, security, build.
-  Score each tag alone: its Base + min(0.15, 0.05 * YES count), never copying another tag's peak. Its Base is the highest tier any part of its change fits.
-  0.10 Mechanical: no runtime branching or state invariants; a compiler, linter or visual diff proves correctness.
-  0.30 Closed-loop: deterministic logic that local tests run on the real path, edges included, without mocking the risky part.
-  0.55 Leaky oracle: money or billing math, migrations, authz rules, or local tests that rely on mocks or fixtures, miss legacy side effects, or leave rendered or integration edges unverified.
-  0.80 Oracle-blind: bugs routinely survive thorough tests: concurrency or races, security or sandbox, unsafe lifecycles, ledger idempotency, hard algorithms.
-  Modifiers, strict YES or NO, +0.05 each, counted per tag:
-  Weak guardrails: weakly typed, undocumented, or sparsely tested legacy code.
-  External contract: persistent schema, API or wire format, rendered artifact like a PDF, or shared cross-module state.
-  Dirty paths: retries, rollback, partial failure, adversarial or malformed input, or rounding, time or locale edges.
-  Spec gaps: edge-case behavior or backwards compatibility left to builder judgment.
-  Pass each active tag to start --axes as tag=score; the largest sets hardness.
+- **Model and effort:** parents pick every seat's model and effort.
+  Pass `--model` and `--effort` (and `--cli` when a model can run under more than one CLI) on `start`, `review`, and `review.branch` (and `rereview` when starting a fresh review run), and pick with `pick <agent> --model ... --effort ... [--cli ...]` when an engine-started pass or review asks you to choose its foreman.
+  Follow the instance's model guideline skill inside the folder configured under `[mork] skills` in `mork.toml`.
+  Run `mork ctl usage` first: its `menu` gives the open pairs for `foreman` and `review-foreman` (`cli`, `model`, `label`, `effort`, `pool` and `tag`: `plentiful`, `normal` or `scarce`), already counting quota pace, stances and running reservations.
+  Prefer `plentiful` or `normal` pairs over `scarce` ones when the instance's model guideline allows both, and pick only from open pools; when a pool closes under a foreman you picked, the engine pauses and asks you to `pick` another open pair.
+  The engine refuses the operator-only models and `max` effort to you.
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.
   A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.
@@ -78,7 +66,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] [--mode full|re
 - **Where a card stands:** `mork status` lists the live cards; `history <card> 999999 10` reads its latest messages, and one `to: "orchestrator"` left unanswered is waiting on you; `card.show <card>` lists its asks.
   A reading of the code you haven't proved goes to the operator labelled unproven.
 - **Finishing by hand:** `close <card> "<why>" [--fault none|foreman|builder|review]` ends a live run, `card.close <card> done "<note>"` closes it on its board, and `done <review card>` ends a review card.
-  `--fault` attributes the close to that role for routing; the default `none` leaves seat outcomes unchanged.
+  `--fault` attributes the close to that role in the journal; the default `none` leaves seat outcomes unchanged.
   A card's preview is the operator's call.
 
 ## Answering seats

@@ -10,20 +10,13 @@ The job's `settled_ms` written by the decision uses it too
 ([agents/ends.rs: `settle`](../crates/core/src/agents/ends.rs)), as does a new
 approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/lifecycle/brief.rs)).
 
-## Routing
+## Picks and stances
 
-A `route` records the seat, run, role, mode, project or reviewer lens, partner models, candidate scores and recommended pair at selection time.
-For a child seat, it also records the effective `axes` used for its hardness and a reviewer's `topic` before classification into a lens.
-The row includes hardness, the one-line explanation in `why`, the priced review round in `R` and the role's usual cost. Each candidate includes its estimate in `mean`, the same moved by its uncertainty `sd` for the card's hardness in `adjusted`, its suite rate, optimistic bound in `upper`, neutral estimate in `neutral` and priced own cost in `own`.
-Its signed score parts are `quality`, `exploration`, `rework` and `spend`, which sum to `score`; `why` prints their winner-minus-runner-up differences in the shortest form that reads back exactly.
-A supporting seat's candidate carries its tool `reliability`.
-Its quota fields record reserved weekly percentage points in `reserved`, the reservation factor in `reserved_part` and the five-hour factor in `short`.
-A null pick means no eligible candidate.
-Each candidate records its estimated and relative cost, quota pool, spare, price, eligibility and final score.
-A candidate's quota fields carry the `stance` in force on its pool, when one is: `spare`, `open` and `price` already reflect it.
+A `pick` records a seat's chosen pair and who chose it ([agents/models.rs](../crates/core/src/agents/models.rs)).
+Older journals' `route` rows recorded automatic router candidates, hardness, scores and quota fields at selection time.
 A `stance` row records each set or clear: the pool's key in `pool`, the new `stance` (null once cleared), `until_ms` when it ends at the weekly reset, and the sender in `from`.
 
-A board run's `card.start` records its axes and optional `fixes` with the earlier card and run number.
+A board run's `card.start` records its `run`, `mode` and optional `fixes` with the earlier card and run number.
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
 `card.closed.fault` identifies explicit foreman, builder or review fault, defaulting to `none`.
 `suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite.
@@ -37,7 +30,7 @@ A stale verdict has no bound round.
 
 A pass’s `card.start` row carries its `trigger`.
 A scheduled start includes the `threshold` met.
-An auto start records the winning offer’s `pool`, `spare`, `cli`, `model`, `effort` and `pair_score`.
+An auto start records the unlocking quota reading's `pool` and `spare`.
 Pulse and Dream record the activity `score` parts and `total`, and the effective target in `bar`.
 Deep sweep records completed `pulses` since its latest reset and the `target` of six.
 `lookback.done` records the completed pass's `cursor`.
@@ -161,7 +154,7 @@ Checks' stage time counts under review, without changing the engine's checks ord
 `challenge.asked` records each builder's challenge request sequence.
 `challenge.answered` records the sequence answered.
 Older rows recorded a single foreman challenge.
-A builder’s `child.spawned` records its deliverable and axes in every routing mode.
+A builder’s `child.spawned` records its `deliverable` (and older builds' rows retain `axes`).
 A `cost` row marks whether its turn held the checkout for writing.
 Older journals retain their `required` rows
 ([agents/required.rs](../crates/core/src/agents/required.rs)).
