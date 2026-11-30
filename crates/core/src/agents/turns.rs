@@ -206,14 +206,14 @@ fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Opti
             let asked = Retry(request.map(|r| &r.id));
             (rerun(state, a, ctx, (asked, *resume, codex_exec), prompt), *resume, corrects.clone())
         }
-        Owed::Correction { of, reason } if a.retiring.is_some() => {
+        Owed::Correction { of, reason, .. } if a.retiring.is_some() => {
             let with_mork = ctx.config.mork.project.is_some();
             ((super::lesson::refused(reason, with_mork), BTreeMap::new()), true, Some(of.clone()))
         }
         Owed::Survey | Owed::Lesson => {
             ((super::lesson::prompt(ctx.config.mork.project.is_some()), BTreeMap::new()), true, None)
         }
-        Owed::Correction { of, reason } => {
+        Owed::Correction { of, reason, .. } => {
             let refused = format!("Your reply was refused: {reason}. Reply again, fixed.");
             (rerun(state, a, ctx, (Correction(of), true, codex_exec), &refused), true, Some(of.clone()))
         }

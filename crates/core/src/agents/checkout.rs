@@ -63,16 +63,16 @@ pub(crate) fn launchable(state: &State, a: &Agent) -> bool {
             c.stage != Stage::Build || (writes(state, a) && (retrying(state, a) || !handoff_due(state, c)))
         }
         Role::Foreman if crate::lifecycle::mock::open(c) => !active_writer(state, &c.id, &a.key),
-        Role::Foreman if corrects_submission(state, c, a) => writes(state, a),
+        Role::Foreman if corrects_submission(c, a) => writes(state, a),
         Role::Foreman | Role::Researcher | Role::Baseline | Role::Reviewer | Role::Echo => true,
     }
 }
 
 // The correction of a submission needs the same write access as the reply it replaces.
-fn corrects_submission(state: &State, c: &Card, a: &Agent) -> bool {
+fn corrects_submission(c: &Card, a: &Agent) -> bool {
     c.mode == Mode::Full
         && matches!(c.stage, Stage::Build | Stage::Checks | Stage::Ready | Stage::Merging)
-        && matches!(&a.owed, Some(Owed::Correction { of, .. }) if state.jobs.get(of).is_some_and(|j| j.checkout_writer))
+        && matches!(&a.owed, Some(Owed::Correction { submission: true, .. }))
 }
 
 fn retrying(state: &State, a: &Agent) -> bool {

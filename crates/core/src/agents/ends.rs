@@ -328,22 +328,23 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
     let who =
         crate::messages::places::Who { key: a.key.clone(), seat: a.seat.clone(), role: a.role, place: a.place.clone() };
     let checked = if a.role == Role::Echo {
-        super::reply::check_echo(reply).map(Accepted::Echo)
+        super::reply::check_echo(reply).map(Accepted::Echo).map_err(Refusal::from)
     } else {
-        super::reply::check(a.role, reply, job).and_then(|r| {
+        super::reply::check(a.role, reply, job).map_err(Refusal::from).and_then(|r| {
             crate::messages::images::reply_allowed(job, &r)?;
             let routes = crate::messages::replies::routes(state, &who, &r, ctx);
             crate::lifecycle::replies::check_outcome(p, &who, &r, job, a, &routes)?;
-            let pick = crate::reviews::picks::for_submission(p, &who, &r, job, ctx)?;
+            let pick = crate::reviews::picks::for_submission(p, &who, &r, job, ctx)
+                .map_err(|reason| Refusal { reason, submission: job.checkout_writer })?;
             Ok(Accepted::Reply(Box::new(r), routes, pick))
         })
     };
     match checked {
-        Err(reason) => refuse(p, a, job, job.corrects.is_none().then_some(&job.id), reason),
+        Err(refusal) => refuse(p, a, job, job.corrects.is_none().then_some(&job.id), refusal),
         Ok(Accepted::Reply(r, _, _)) if super::children::needs_confirmation(a, job, &r) => {
             let of = job.corrects.as_ref().unwrap_or(&job.id);
             a.confirm_empty_review = Some(of.clone());
-            refuse(p, a, job, Some(of), super::children::EMPTY_REVIEW.into())
+            refuse(p, a, job, Some(of), super::children::EMPTY_REVIEW.to_owned().into())
         }
         Ok(accepted) => {
             a.confirm_empty_review = None;
@@ -397,16 +398,28 @@ enum Accepted {
     Reply(Box<mork_types::reply::Reply>, Vec<crate::messages::places::Route>, Option<mork_types::state::Choice>),
 }
 
+struct Refusal {
+    reason: String,
+    submission: bool,
+}
+
+impl From<String> for Refusal {
+    fn from(reason: String) -> Self {
+        Self { reason, submission: false }
+    }
+}
+
 fn refuse(
     p: &mut Poster<'_>,
     a: &mut Agent,
     job: &Job,
     corrects: Option<&JobId>,
-    reason: String,
+    refusal: Refusal,
 ) -> Result<bool, String> {
+    let Refusal { reason, submission } = refusal;
     p.journal("reply.refused", None, json!({"job": job.id.as_str(), "reason": reason}));
     let Some(of) = corrects else { return Err(format!("reply refused twice: {reason}")) };
     a.status = AgentStatus::Idle;
-    a.owed = Some(Owed::Correction { of: of.clone(), reason });
+    a.owed = Some(Owed::Correction { of: of.clone(), reason, submission });
     Ok(false)
 }

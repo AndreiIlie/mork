@@ -149,7 +149,12 @@ pub enum Owed {
         request: Option<JobId>,
     },
     /// A correction of a refused reply (1.4.9).
-    Correction { of: JobId, reason: String },
+    Correction {
+        of: JobId,
+        reason: String,
+        /// Correcting a build's review pick needs a writable checkout to submit the build again.
+        submission: bool,
+    },
     /// The sampled survey's turn, before the closing turn replaced it (fac-287): asked as `Lesson` is.
     Survey,
     /// Its seat ends: its closing turn, in its own session first (fac-176, fac-287).
