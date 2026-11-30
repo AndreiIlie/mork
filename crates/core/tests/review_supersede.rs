@@ -9,8 +9,9 @@ use common::{Sim, contents, reply, sha};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::action::ActionWhat;
 use mork_types::card::{Landing, Stage};
+use mork_types::config::{Cli, Effort, SOL};
 use mork_types::review::{DiffSize, Review, Verdict};
-use mork_types::state::Sender;
+use mork_types::state::{Sender, Settlement};
 use mork_types::work::{CheckRun, Checkout, FinalRun, Made, OpenPr, Purpose};
 use mork_types::{AgentKey, CardId, JobId, Sha};
 use serde_json::{Value, json};
@@ -149,6 +150,49 @@ fn automatic_pr_review_reopens_with_its_kept_foreman() {
     sim.pick_auto_foreman(CARD);
     sim.turn_started(FOREMAN);
     assert_eq!(sim.state.agents[FOREMAN].session, kept.session);
+}
+
+#[test]
+fn reopening_a_closed_pr_review_keeps_the_named_pick_through_closing() {
+    const CARD: &str = "pr-ex-5603";
+    const FOREMAN: &str = "pr-ex-5603/foreman";
+    for closing_running in [false, true] {
+        let mut sim = Sim::new();
+        let head = sha("h1");
+        sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &head)] });
+        settle_fetch(&mut sim, "ex", "feat-5603", &head, "base1");
+        drive_entry_to_round(&mut sim, CARD, &sha("c1"), &["src/a.rs"]);
+        for _ in 0..3 {
+            let id = sim.turn_started(FOREMAN);
+            let session = SessionSeen { started: true, tools: true, ..SessionSeen::default() };
+            let end = JobEnd::Finished { reply: Ok(reply("working", "Step")), session };
+            sim.apply(Event::JobEnded { id, end });
+            sim.operator(json!({"say": {"place": CARD, "text": "Continue."}})).unwrap();
+        }
+        sim.suite(CARD, 0);
+        sim.operator(json!({"close": {"card": CARD, "why": "Restart."}})).unwrap();
+        assert!(sim.state.agents[FOREMAN].retiring.as_ref().is_some_and(|r| r.remove && !r.asked));
+        for job in sim.open_jobs(|p| matches!(p, Purpose::Bundle { .. })) {
+            sim.end_job(&job, json!({"branch": "feat-5603", "clean": true, "dirty": [], "bundle": false}));
+        }
+        sim.settle_actions();
+        let closing = closing_running.then(|| sim.turn_started(FOREMAN));
+
+        sim.operator(json!({"review": {"project": "ex", "pr": 5603, "model": SOL, "effort": "high"}})).unwrap();
+        assert_eq!(sim.card(CARD).run, 2);
+        if let Some(id) = closing {
+            finish_turn(&mut sim, id.clone(), json!({"feedback": "Nothing.", "mork_feedback": "Nothing."}));
+            assert_eq!(sim.state.jobs[&id].settled, Some(Settlement::Stopped));
+        }
+        assert!(sim.state.agents[FOREMAN].retiring.is_none());
+        settle_fetch(&mut sim, "ex", "feat-5603", &head, "base1");
+        prepare_entry_round(&mut sim, CARD, &sha("c2"), &["src/a.rs"]);
+
+        let a = &sim.state.agents[FOREMAN];
+        let pick = a.pending.as_ref().or(a.choice.as_ref()).expect("the reopened run keeps its pick");
+        assert_eq!((pick.cli, pick.model.as_str(), pick.effort), (Cli::Codex, SOL, Effort::High));
+        assert!(sim.owed(FOREMAN), "the new round is due with closing_running={closing_running}");
+    }
 }
 
 fn fail_entry_round_one(sim: &mut Sim, rc: &str, h1: &Sha, c1: &Sha) {
