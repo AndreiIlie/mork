@@ -8,6 +8,7 @@ pub mod ask;
 pub mod card;
 pub mod catalog;
 pub mod chat;
+pub mod choice;
 pub mod command;
 pub mod config;
 pub mod cost;

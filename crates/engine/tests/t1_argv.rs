@@ -175,3 +175,24 @@ fn fac_692_codex_argv_disables_unused_instructions_and_features() {
         }
     }
 }
+
+// fac-835: agy's quota stop, in its stderr or its result, becomes a reached `limit` row of its model's bucket.
+#[test]
+fn an_agy_quota_stop_becomes_a_reached_limit_row_of_its_bucket() {
+    let argv = |model: &str| -> Vec<String> { ["agy", "--model", model].into_iter().map(str::to_owned).collect() };
+    let stderr = r#"AGY_ERROR {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [{"reset_time": "2026-12-01T12:00:00Z"}]}}"#;
+    let mut st = StreamState::default();
+    agy::settle(&argv("gemini-4-neon-high"), &mut st, stderr);
+    let w = agy::limit_window(&argv("gemini-4-neon-high"), &st).unwrap();
+    assert_eq!((w.bucket.as_str(), w.window.as_str(), w.reached), ("account", "limit", true));
+    assert_eq!((w.resets_at, w.percent, w.account), (Some(1_796_126_400), None, None));
+
+    let mut st = StreamState::default();
+    let result = json!({"event": "result", "result": {"status": "ERROR", "error": {"code": 429}}});
+    agy::read_line(&mut st, &result.to_string());
+    agy::settle(&argv("claude-opus-5-5-high"), &mut st, "");
+    let w = agy::limit_window(&argv("claude-opus-5-5-high"), &st).unwrap();
+    assert_eq!((w.bucket.as_str(), w.resets_at, w.reached), ("3p", None, true));
+
+    assert!(agy::limit_window(&argv("gemini-4-neon-high"), &StreamState::default()).is_none());
+}

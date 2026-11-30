@@ -33,6 +33,9 @@ pub struct Account {
     pub plan: String,
 }
 
+/// The window an agy turn's own quota stop is kept under, reached until the reset it reported (fac-835).
+pub const LIMIT_WINDOW: &str = "limit";
+
 /// The label shared by quota readings and selections that use the same pool.
 pub fn pool_name(cli: crate::config::Cli, bucket: &str) -> String {
     match (cli, bucket) {

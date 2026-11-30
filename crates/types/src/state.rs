@@ -282,6 +282,9 @@ pub struct Agent {
     /// The picker already got a request for the currently held review pair.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub review_repick_asked: bool,
+    /// The difficulty its parent rated, which every engine choice of its model and effort reads (fac-835).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<crate::choice::Difficulty>,
     /// Its seat is ending with its closing turn owed or under way (fac-287): no longer its card's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retiring: Option<Retiring>,

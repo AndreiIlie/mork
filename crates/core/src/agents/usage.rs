@@ -4,7 +4,7 @@
 use mork_types::JobId;
 use mork_types::config::{Cli, agy_bucket};
 use mork_types::state::Agent;
-use mork_types::usage::Limit;
+use mork_types::usage::{LIMIT_WINDOW, Limit};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision, SessionSeen};
@@ -33,14 +33,14 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
     let fresh: Vec<Limit> = limits
         .iter()
         .filter(|l| state.limits.get(&l.key()).is_none_or(|old| l.seen_ms >= old.seen_ms))
-        .cloned()
+        .map(|l| kept_reset(state, l, ctx.now))
         .collect();
     let limits = fresh.as_slice();
     let listed: Vec<String> = limits.iter().map(Limit::key).collect();
     let lifted: Vec<Limit> = state
         .limits
         .values()
-        .filter(|l| Some(l.cli) == whole && l.reached && !listed.contains(&l.key()))
+        .filter(|l| Some(l.cli) == whole && l.reached && !listed.contains(&l.key()) && !stopped(l, ctx.now))
         .map(|l| Limit { reached: false, ..l.clone() })
         .collect();
     let changed: Vec<&Limit> = limits
@@ -78,6 +78,21 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
         d.changes.push(Change::PutJob(Box::new(j)));
     }
     d
+}
+
+// An agy quota stop's row stays reached until the reset it reported: a whole read lifts it only after (fac-835).
+fn stopped(l: &Limit, now: i64) -> bool {
+    l.window == LIMIT_WINDOW && l.reset_ms().is_some_and(|r| r > now)
+}
+
+// Overlapping quota stops keep the latest reset an unexpired one reported: a later stop never shortens it.
+fn kept_reset(state: &State, l: &Limit, now: i64) -> Limit {
+    let mut l = l.clone();
+    let old = state.limits.get(&l.key()).filter(|o| l.window == LIMIT_WINDOW && o.reached && !o.expired(now));
+    if let Some(old) = old.filter(|o| o.reset_ms() > l.reset_ms()) {
+        l.resets_at = old.resets_at;
+    }
+    l
 }
 
 // The operator hears of each newly reached window once, including ones reported before a turn waits.

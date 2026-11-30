@@ -63,6 +63,7 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         .filter(|a| ready_for_turn(a, now))
         .filter(|a| super::closing::ending_turn(a) || super::models::launching(state, config, a).is_some())
         .filter(|a| !crate::reviews::picks::holds(state, a, ctx))
+        .filter(|a| !super::choice::held(state, a, ctx))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
         .filter(|a| {
             !awaiting_clone(state, a) && super::required::may_run(state, a) && super::checkout::launchable(state, a)

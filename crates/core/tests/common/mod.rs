@@ -36,6 +36,7 @@ pub fn config() -> Config {
     let c = json!({
         "mork": {"project": "mork"},
         "git": {"author": "Mork Test <t@example.invalid>"},
+        "pool_prices": {"codex": 200},
         "picks": {"reviewer": {
             "inside": [{"cli": "codex", "model": "gpt-6.2-sol", "label": "Sol", "efforts": ["high", "xhigh"]}],
             "outside": [{"cli": "codex", "model": "gpt-6.2-sol", "label": "Sol", "efforts": ["high", "xhigh"]}]
@@ -49,6 +50,32 @@ pub fn config() -> Config {
         }
     });
     serde_json::from_value(c).unwrap()
+}
+
+/// The test score table: one codex gpt-6.2-sol xhigh row for each seat and topic, so every engine choice is that pair.
+pub fn scores() -> mork_types::choice::Scores {
+    let keys = [
+        "foreman",
+        "review-foreman",
+        "baseline",
+        "builder.ui",
+        "builder.backend",
+        "builder.data",
+        "builder.text",
+        "researcher.code",
+        "researcher.web",
+        "reviewer.correctness",
+        "reviewer.design",
+        "reviewer.integrity",
+        "reviewer.performance",
+    ];
+    let rows: Vec<Value> = keys
+        .iter()
+        .map(|seat| json!({"seat": seat, "cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh", "elo": 1000, "price": 1}))
+        .collect();
+    let table = json!({"demand": {"default": [100, 100, 100, 100, 100]},
+                       "fixed": {"pulse": 2.5, "deep-sweep": 3.5, "dream": 2.5, "pr-review": 3.0}, "scores": rows});
+    mork_types::choice::Scores::parse(&table.to_string()).unwrap()
 }
 
 /// A whole reply of a role, with its outcome and its hand's headline.
@@ -73,6 +100,8 @@ pub struct Sim {
     pub now: i64,
     pub claude_account: Option<&'static str>,
     pub reservation_costs: Option<Costs>,
+    /// The score table engine choices read.
+    pub scores: mork_types::choice::Scores,
     /// Intents not yet carried out.
     pub intents: Vec<Intent>,
     /// Journal rows emitted by `decide`, in order, for timeline-backed view tests.
@@ -105,6 +134,7 @@ impl Sim {
             now: 1_792_000_000_000,
             claude_account: Some("live"),
             reservation_costs: None,
+            scores: scores(),
             intents: Vec::new(),
             journal: Vec::new(),
             tip: "base1",
@@ -127,6 +157,7 @@ impl Sim {
     pub fn ctx(&self) -> Ctx<'_> {
         Ctx {
             reservation_costs: self.reservation_costs.as_ref(),
+            scores: &self.scores,
             now: self.now,
             config: &self.config,
             faults: false,

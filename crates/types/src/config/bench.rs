@@ -10,12 +10,16 @@ pub const SHORT_CEILING: u32 = 88;
 pub const BURN_SPARE: u32 = 100;
 pub const SAVE_SPARE: u32 = 0;
 
+/// The bounds a pool's quota factor is kept between, before its stance (fac-835).
+pub const FACTOR_FLOOR: f64 = 0.5;
+pub const FACTOR_CEILING: f64 = 4.0;
+
 pub fn points_per_dollar(cli: Cli, bucket: &str) -> f64 {
     match cli {
         Cli::Codex => 0.21,
-        Cli::Claude if bucket == "fable" => 0.25,
-        Cli::Claude => 0.10,
-        Cli::Agy if bucket == "account" => 0.10,
+        Cli::Claude if bucket == "fable" => 0.17,
+        Cli::Claude => 0.06,
+        Cli::Agy if bucket == "account" => 0.11,
         Cli::Agy => 2.2,
     }
 }

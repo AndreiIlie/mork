@@ -41,6 +41,7 @@ pub(crate) fn new_dm(p: &Poster<'_>, who: &Who) -> Agent {
     let mut a = crate::post::new_agent(who);
     if let Some(room) = who.key.as_str().strip_suffix("/dm").and_then(|key| p.agent(&AgentKey::new(key))) {
         a.choice = room.choice.or(room.pending);
+        a.difficulty = room.difficulty;
     }
     a
 }
@@ -49,6 +50,7 @@ pub(crate) fn put_picked(p: &mut Poster<'_>, a: Agent) {
     let key = AgentKey::new(format!("{}/dm", a.key));
     if let Some(mut dm) = p.remaining_agent(&key).filter(|dm| dm.choice.is_none() && dm.pending.is_none()) {
         dm.choice = a.choice.clone().or_else(|| a.pending.clone());
+        dm.difficulty.clone_from(&a.difficulty);
         p.put_agent(dm);
     }
     p.put_agent(a);

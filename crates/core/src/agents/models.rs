@@ -153,6 +153,10 @@ pub(super) fn permissions(config: &Config, a: &Agent, at: Option<ReviewKind>) ->
 
 // A pick launches while what it named is still offered where its agent stands.
 fn offered(config: &Config, a: &Agent, at: Option<ReviewKind>, c: &Choice) -> bool {
+    // The engine chooses only scored pairs its seat's wall keeps (fac-835).
+    if c.by == super::choice::ENGINE {
+        return c.cli.takes(&c.model, c.effort) && walls_kept(config.seat_wall(&a.seat), &a.seat, at, c.cli);
+    }
     let by = By::made(c);
     allowed(config, a, at, c.cli, &c.model, c.effort, by)
         && offers(config, a, at, by).iter().any(|m| m.cli == c.cli && m.model == c.model)

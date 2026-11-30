@@ -1,0 +1,341 @@
+// fac-835: the engine chooses a seat's model and effort from its rating, the score table, the pools' prices and quota.
+
+// why: test code: a failed unwrap is the test failing.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::Sim;
+use mork_core::agents::choice::{self, Why};
+use mork_core::decide::{Event, JobEnd, SessionSeen};
+use mork_types::choice::{Difficulty, Scores};
+use mork_types::config::{Cli, Effort};
+use mork_types::state::{Agent, AgentStatus, Choice, Owed};
+use mork_types::usage::{LIMIT_WINDOW, Limit, Stance};
+use serde_json::{Value, json};
+
+const CARD: &str = "web-1";
+const BUILDER: &str = "web-1/builder-1";
+const SOL: (&str, &str, &str) = ("codex", "gpt-6.2-sol", "xhigh");
+const NEON: (&str, &str, &str) = ("agy", "gemini-4-neon", "high");
+const DAY_MS: i64 = 24 * 3600 * 1000;
+
+// A score row: its seat key, its CLI, model and effort, its Elo and its API dollars per task.
+type ScoreRow<'a> = (&'a str, (&'a str, &'a str, &'a str), f64, f64);
+
+fn table(rows: &[ScoreRow<'_>], extra: Value) -> Scores {
+    let rows: Vec<Value> = rows
+        .iter()
+        .map(|(seat, (cli, model, effort), elo, price)| {
+            json!({"seat": seat, "cli": cli, "model": model, "effort": effort, "elo": elo, "price": price})
+        })
+        .collect();
+    let mut t = json!({"demand": {"default": [100, 100, 100, 100, 100]},
+                       "fixed": {"pulse": 2.5, "deep-sweep": 3.5, "dream": 2.5, "pr-review": 3.0}, "scores": rows});
+    if let (Some(t), Value::Object(extra)) = (t.as_object_mut(), extra) {
+        t.extend(extra);
+    }
+    Scores::parse(&t.to_string()).unwrap()
+}
+
+// A card through brief, its builder rated `words` on an engine choice of `pair`, owed a turn.
+fn card(words: &str, pair: (&str, &str, &str), by: &str) -> Sim {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.config.pool_prices.insert("agy gemini".into(), 200);
+    let a = s.state.agents.get_mut(BUILDER).unwrap();
+    a.difficulty = Some(Difficulty::parse(words).unwrap());
+    a.choice = Some(engine(pair, by));
+    a.pending = None;
+    a.owed = Some(Owed::Wake);
+    s
+}
+
+fn engine((cli, model, effort): (&str, &str, &str), by: &str) -> Choice {
+    Choice { cli: Cli::parse(cli).unwrap(), model: model.into(), effort: Effort::parse(effort).unwrap(), by: by.into() }
+}
+
+fn rated(s: &Sim, words: &str) -> Agent {
+    let mut a = s.state.agents[BUILDER].clone();
+    a.difficulty = Some(Difficulty::parse(words).unwrap());
+    a
+}
+
+fn record(s: &Sim, a: &Agent) -> Value {
+    choice::choose(&s.state, s.ctx(), a, Why::Start, None).unwrap().record
+}
+
+fn refusal(s: &Sim, a: &Agent) -> String {
+    choice::choose(&s.state, s.ctx(), a, Why::Start, None).err().unwrap()
+}
+
+fn chosen(r: &Value) -> (String, String, String) {
+    let c = &r["chosen"];
+    let s = |k: &str| c[k].as_str().unwrap().to_owned();
+    (s("cli"), s("model"), s("effort"))
+}
+
+fn named((cli, model, effort): (&str, &str, &str)) -> (String, String, String) {
+    (cli.into(), model.into(), effort.into())
+}
+
+fn factor_of(r: &Value, model: &str) -> f64 {
+    let candidates = r["candidates"].as_array().unwrap();
+    candidates.iter().find(|c| c["model"] == model).unwrap()["factor"].as_f64().unwrap()
+}
+
+fn choices(s: &Sim) -> Vec<Value> {
+    s.journal.iter().filter(|(_, kind, _, _)| kind == "seat.choice").map(|(_, _, _, data)| data.clone()).collect()
+}
+
+fn reading(cli: Cli, window: &str, used: u32, reset_ms: i64, reached: bool, now: i64) -> Limit {
+    let bucket = "account".to_owned();
+    let (window, percent, resets_at) = (window.to_owned(), Some(used), Some(reset_ms / 1000));
+    Limit { cli, account: None, bucket, window, percent, resets_at, reached, seen_ms: now }
+}
+
+fn put(s: &mut Sim, l: Limit) {
+    s.state.limits.insert(l.key(), l);
+}
+
+#[test]
+fn the_highest_score_runs_and_a_tie_goes_to_the_earlier_row_of_the_file() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let a = rated(&s, "backend=3.0");
+    let terra = ("codex", "gpt-6.1-terra", "high");
+    let rows = [("builder.backend", SOL, 1000.0, 1.0), ("builder.backend", terra, 990.0, 0.1)];
+    s.scores = table(&rows, json!({}));
+    assert_eq!(chosen(&record(&s, &a)), named(SOL));
+    // At ten times the demand, the dearer pair's price outweighs its ten Elo.
+    s.scores = table(&rows, json!({"demand": {"default": [1000, 1000, 1000, 1000, 1000]}}));
+    assert_eq!(chosen(&record(&s, &a)), named(terra));
+
+    let high = ("codex", "gpt-6.2-sol", "high");
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0), ("builder.backend", high, 1000.0, 1.0)], json!({}));
+    assert_eq!(chosen(&record(&s, &a)), named(SOL));
+    s.scores = table(&[("builder.backend", high, 1000.0, 1.0), ("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    assert_eq!(chosen(&record(&s, &a)), named(high));
+}
+
+#[test]
+fn an_unscored_pair_never_runs_and_an_unpriced_pool_is_out() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let a = rated(&s, "data=3.0");
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    let e = refusal(&s, &a);
+    assert!(e.contains("`web-1/builder-1` at data 3.0: no model and effort has a score for it"), "{e}");
+
+    let opus = ("claude", "claude-opus-5-5", "high");
+    s.scores = table(&[("builder.data", opus, 2000.0, 1.0), ("builder.data", SOL, 1000.0, 1.0)], json!({}));
+    assert_eq!(chosen(&record(&s, &a)), named(SOL));
+    s.scores = table(&[("builder.data", opus, 2000.0, 1.0)], json!({}));
+    let e = refusal(&s, &a);
+    assert!(e.contains("none of its 1 scored pairs is on an open, priced pool"), "{e}");
+    assert!(e.contains("[pool_prices] has no price for claude live"), "{e}");
+}
+
+#[test]
+fn each_topic_is_capped_first_and_demand_slides_toward_the_next_step() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let rows = [("builder.ui", SOL, 1000.0, 1.0), ("builder.text", SOL, 1000.0, 1.0)];
+    let extra = json!({"caps": {"builder.text": 3.0},
+                       "demand": {"default": [100, 200, 300, 400, 500], "builder.ui": [10, 20, 30, 40, 50]}});
+    s.scores = table(&rows, extra);
+
+    let r = record(&s, &rated(&s, "text=4.5,ui=3.5"));
+    assert_eq!((r["topic"].clone(), r["given"].clone(), r["capped"].clone()), (json!("ui"), json!(3.5), json!(3.5)));
+    assert_eq!(r["demand"], json!(35.0));
+    let r = record(&s, &rated(&s, "text=4.5"));
+    assert_eq!((r["topic"].clone(), r["given"].clone(), r["capped"].clone()), (json!("text"), json!(4.5), json!(3.0)));
+    assert_eq!(r["demand"], json!(300.0));
+    assert_eq!(record(&s, &rated(&s, "text=2.5"))["demand"], json!(250.0));
+    assert_eq!(record(&s, &rated(&s, "ui=5.5"))["demand"], json!(50.0));
+}
+
+#[test]
+fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    let a = rated(&s, "backend=3.0");
+    s.state.stances.remove("codex");
+    let mut factor = |used: u32, left: i64| {
+        let l = reading(Cli::Codex, "week", used, s.now + left, false, s.now);
+        put(&mut s, l);
+        factor_of(&record(&s, &a), "gpt-6.2-sol")
+    };
+    // Half the week left over half, a fifth and a hundredth of the quota left; a seventh over nine tenths.
+    assert_eq!(factor(50, 7 * DAY_MS / 2), 1.0);
+    assert_eq!(factor(80, 7 * DAY_MS / 2), 2.5);
+    assert_eq!(factor(99, 7 * DAY_MS / 2), 4.0);
+    assert_eq!(factor(10, DAY_MS), 0.5);
+
+    factor(50, 7 * DAY_MS / 2);
+    let held = |stance| mork_types::usage::Held { pool: "codex".into(), stance, until_ms: None };
+    s.state.stances.insert("codex".into(), held(Stance::Burn));
+    assert_eq!(factor_of(&record(&s, &a), "gpt-6.2-sol"), 0.5);
+    s.state.stances.insert("codex".into(), held(Stance::Save));
+    assert_eq!(factor_of(&record(&s, &a), "gpt-6.2-sol"), 2.0);
+}
+
+#[test]
+fn each_live_seat_of_the_same_maker_on_the_linked_review_card_adds_a_tenth() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.built(CARD, "new-head", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    s.config.pool_prices.insert("claude live".into(), 200);
+    let opus = ("claude", "claude-opus-5-5", "high");
+    s.scores = table(&[("builder.backend", opus, 1000.0, 1.0), ("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    let a = rated(&s, "backend=3.0");
+    let before = record(&s, &a);
+
+    let review = format!("{}/foreman", s.review_card(CARD));
+    let foreman = s.state.agents.get_mut(review.as_str()).unwrap();
+    let next = foreman.pending.as_ref().or(foreman.choice.as_ref());
+    assert_eq!(next.map(|c| c.model.as_str()), Some("gpt-6.2-sol"));
+    (foreman.pending, foreman.choice) = (None, Some(engine(opus, "operator")));
+    let after = record(&s, &a);
+    let delta = |model: &str| factor_of(&after, model) - factor_of(&before, model);
+    // Burn's 0.5 times a tenth for each seat: one moved from OpenAI's count to Anthropic's.
+    assert!((delta("claude-opus-5-5") - 0.05).abs() < 1e-9, "{before} {after}");
+    assert!((delta("gpt-6.2-sol") + 0.05).abs() < 1e-9, "{before} {after}");
+}
+
+fn limit_hit(s: &mut Sim) {
+    let id = s.turn_started(BUILDER);
+    let session = SessionSeen { limit_reached: true, limit_reset: Some(s.now / 1000 + 3600), ..Default::default() };
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session } });
+}
+
+fn asked_to_pick(s: &Sim) -> bool {
+    s.state.messages.iter().any(|m| m.headline.starts_with("Pick a model"))
+}
+
+#[test]
+fn a_limit_hit_chooses_an_engine_choice_again_without_its_pool_and_asks_nobody() {
+    let mut s = card("backend=3.0", SOL, choice::ENGINE);
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0), ("builder.backend", NEON, 990.0, 1.0)], json!({}));
+    limit_hit(&mut s);
+
+    let a = &s.state.agents[BUILDER];
+    assert_eq!(a.pending, Some(engine(NEON, choice::ENGINE)));
+    assert!(matches!(a.status, AgentStatus::Idle) && a.not_before.is_none(), "{:?}", a.status);
+    let made = choices(&s);
+    assert_eq!(made.len(), 1);
+    assert_eq!((made[0]["why"].clone(), chosen(&made[0])), (json!("pool closed"), named(NEON)));
+    assert!(!asked_to_pick(&s));
+}
+
+#[test]
+fn the_operators_pair_and_a_pair_from_before_wait_for_the_reset() {
+    for by in ["operator", "web-1/foreman"] {
+        let mut s = card("backend=3.0", SOL, by);
+        s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0), ("builder.backend", NEON, 990.0, 1.0)], json!({}));
+        limit_hit(&mut s);
+        let a = &s.state.agents[BUILDER];
+        assert!(matches!(a.status, AgentStatus::Waiting { .. }), "{by}: {:?}", a.status);
+        assert_eq!((a.pending.clone(), choices(&s).len()), (None, 0), "{by}");
+        s.apply(Event::Tick);
+        assert_eq!((s.state.agents[BUILDER].pending.clone(), choices(&s).len()), (None, 0), "{by}");
+    }
+}
+
+#[test]
+fn the_tick_chooses_a_held_seat_again_once_a_candidate_is_open() {
+    let mut s = card("backend=3.0", SOL, choice::ENGINE);
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0), ("builder.backend", NEON, 990.0, 1.0)], json!({}));
+    assert!(s.state.agents[BUILDER].session_started);
+    // A launched choice stays through a five-hour window past its ceiling, never reached.
+    let short = reading(Cli::Codex, "5h", 95, s.now + 3600 * 1000, false, s.now);
+    put(&mut s, short);
+    s.apply(Event::Tick);
+    assert_eq!((s.state.agents[BUILDER].pending.clone(), choices(&s).len()), (None, 0));
+    // The same choice not yet launched needs an open pool.
+    s.state.agents.get_mut(BUILDER).unwrap().pending = Some(engine(SOL, choice::ENGINE));
+    s.apply(Event::Tick);
+    assert_eq!(s.state.agents[BUILDER].pending, Some(engine(NEON, choice::ENGINE)));
+
+    // A launched choice whose week is reached moves, its limit's wait ended.
+    let mut s = card("backend=3.0", SOL, choice::ENGINE);
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0), ("builder.backend", NEON, 990.0, 1.0)], json!({}));
+    let week = reading(Cli::Codex, "week", 100, s.now + DAY_MS, true, s.now);
+    put(&mut s, week);
+    let a = s.state.agents.get_mut(BUILDER).unwrap();
+    a.status = AgentStatus::Waiting { until: s.now + DAY_MS };
+    a.not_before = Some(s.now + DAY_MS);
+    s.apply(Event::Tick);
+    let a = &s.state.agents[BUILDER];
+    assert_eq!(a.pending, Some(engine(NEON, choice::ENGINE)));
+    assert!(matches!(a.status, AgentStatus::Idle) && a.not_before.is_none());
+    assert_eq!(choices(&s)[0]["why"], json!("pool closed"));
+
+    // A rated seat with no pair is held until the tick makes its first choice.
+    let a = s.state.agents.get_mut(BUILDER).unwrap();
+    (a.choice, a.pending) = (None, None);
+    s.apply(Event::Tick);
+    assert_eq!(choices(&s).last().unwrap()["why"], json!("start"));
+    assert!(!asked_to_pick(&s));
+}
+
+#[test]
+fn a_foremans_dm_takes_its_rooms_rating_and_pair() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let room = s.state.agents.get_mut("web-1/foreman").unwrap();
+    room.difficulty = Some(Difficulty::parse("3.5").unwrap());
+    room.choice = Some(engine(SOL, choice::ENGINE));
+    s.operator(json!({"dm": {"card": CARD, "role": "foreman"}})).unwrap();
+    let dm = &s.state.agents["web-1/foreman/dm"];
+    assert_eq!(dm.difficulty, Some(Difficulty::parse("3.5").unwrap()));
+    assert_eq!(dm.choice, Some(engine(SOL, choice::ENGINE)));
+}
+
+#[test]
+fn an_agy_quota_stop_closes_its_bucket_for_every_seat_until_the_reset_it_reported() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.scores = table(&[("builder.backend", NEON, 1100.0, 1.0), ("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    let a = rated(&s, "backend=3.0");
+    assert_eq!(chosen(&record(&s, &a)), named(NEON));
+
+    let (later, sooner) = (s.now + DAY_MS, s.now + 3600 * 1000);
+    let stop = |reset: Option<i64>, now| Limit {
+        resets_at: reset.map(|r| r / 1000),
+        percent: None,
+        window: LIMIT_WINDOW.into(),
+        ..reading(Cli::Agy, "", 0, 0, true, now)
+    };
+    let seen = |s: &mut Sim, limits: &dyn Fn(i64) -> Vec<Limit>, whole: Option<Cli>| {
+        let limits = limits(s.now);
+        s.apply(Event::LimitsSeen { limits, at: None, whole });
+    };
+    let stored = |s: &Sim| s.state.limits["agy/account/limit"].clone();
+    seen(&mut s, &|now| vec![stop(Some(later), now)], None);
+    assert_eq!(chosen(&record(&s, &a)), named(SOL));
+    // A sooner or reset-less stop never shortens the stored one.
+    seen(&mut s, &|now| vec![stop(Some(sooner), now)], None);
+    seen(&mut s, &|now| vec![stop(None, now)], None);
+    assert_eq!((stored(&s).resets_at, stored(&s).reached), (Some(later / 1000), true));
+    // agy's poll, which never lists it, leaves it while its reset is ahead.
+    let poll = |now| vec![reading(Cli::Agy, "week", 10, now + 3 * DAY_MS, false, now)];
+    seen(&mut s, &poll, Some(Cli::Agy));
+    assert!(stored(&s).reached);
+    assert_eq!(chosen(&record(&s, &a)), named(SOL));
+    // Past it, the next poll lifts it, and a later stop with no reset lasts until the poll after.
+    s.now = later;
+    seen(&mut s, &poll, Some(Cli::Agy));
+    assert!(!stored(&s).reached);
+    assert_eq!(chosen(&record(&s, &a)), named(NEON));
+    seen(&mut s, &|now| vec![stop(None, now)], None);
+    assert_eq!((stored(&s).resets_at, stored(&s).reached), (None, true));
+    assert_eq!(chosen(&record(&s, &a)), named(SOL));
+    seen(&mut s, &poll, Some(Cli::Agy));
+    assert_eq!(chosen(&record(&s, &a)), named(NEON));
+}

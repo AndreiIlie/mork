@@ -213,6 +213,7 @@ fn tables_are_tables(text: &str, table: &toml::Table) -> Result<(), ConfigError>
         "picks",
         "slice",
         "claude_accounts",
+        "pool_prices",
         "tunnels",
     ]) {
         if let Some(v) = table.get(name).filter(|v| !v.is_table()) {

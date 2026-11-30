@@ -3,12 +3,12 @@
 
 use std::borrow::Cow;
 
-use mork_types::config::{Cli, Seat};
+use mork_types::config::{Cli, Seat, agy_bucket};
 use mork_types::cost::Tokens;
 use mork_types::job::WallMode;
 use serde_json::{Value, json};
 
-use super::{StreamState, turn};
+use super::{StreamState, limits, turn};
 
 /// agy's sign-in under a CLI home, its own file where no session bus is (fac-657).
 pub const TOKEN: &str = ".gemini/antigravity-cli/antigravity-oauth-token";
@@ -81,6 +81,21 @@ pub fn settle(argv: &[String], st: &mut StreamState, stderr: &str) {
             st.limit_rejected = Some(told.into_iter().flatten().next());
         }
     }
+}
+
+/// A settled turn's quota stop, as a reached row of its model's bucket kept until the reset it reported (fac-835).
+pub fn limit_window(argv: &[String], st: &StreamState) -> Option<limits::Window> {
+    let reset = st.limit_rejected?;
+    let model = mork_types::cost::Selection::from_argv(argv).filter(|s| s.cli == Cli::Agy)?.model;
+    Some(limits::Window {
+        account: None,
+        seen_ms: None,
+        bucket: agy_bucket(&model).to_owned(),
+        window: mork_types::usage::LIMIT_WINDOW.to_owned(),
+        percent: None,
+        resets_at: reset,
+        reached: true,
+    })
 }
 
 // An error's words, as the JSON they hold when they hold some.

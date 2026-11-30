@@ -259,6 +259,11 @@ impl Engine {
         if session.started || session.thread.is_some() || session.compacted || session.tool_counts.is_some() {
             self.apply(&Event::SessionSeen { id: id.clone(), session: session.clone() });
         }
+        // Every other seat skips the bucket an agy quota stop closed before the turn's end chooses again (fac-835).
+        if let Some(w) = cli::agy::limit_window(&job.spec.argv, &stream) {
+            let limits = super::limits_of(Cli::Agy, &[w], clock::now_ms());
+            self.apply(&Event::LimitsSeen { limits, at: None, whole: None });
+        }
         let exit_facts = exit.as_ref().map(|e| (e.stopped, e.error.clone()));
         let mut end =
             mork_core::agents::recovery::end_of(job.stop_requested, exit_facts, stream.result.clone(), session, || {

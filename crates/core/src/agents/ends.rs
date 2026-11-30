@@ -267,7 +267,10 @@ fn wake_after(a: &mut Agent, woken: bool) {
 
 fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, ctx: Ctx<'_>) {
     a.owed = Some(retry_of(p.state, a, job, false));
-    if a.retiring.is_none() && super::models::pending_on_open_pool(p.state, a, ctx) {
+    let moved = |p: &mut Poster<'_>, a: &mut Agent| {
+        super::models::pending_on_open_pool(p.state, a, ctx) || super::choice::after_limit(p, a, ctx)
+    };
+    if a.retiring.is_none() && moved(p, a) {
         a.status = AgentStatus::Idle;
         a.not_before = None;
         return;

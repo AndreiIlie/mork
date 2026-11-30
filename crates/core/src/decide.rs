@@ -27,6 +27,8 @@ pub struct Ctx<'a> {
     pub config: &'a Config,
     pub claude_account: Option<&'a str>,
     pub reservation_costs: Option<&'a mork_types::routing::Costs>,
+    /// The score table every engine choice of a model and effort reads (fac-835).
+    pub scores: &'a mork_types::choice::Scores,
     /// A build with `faults`: the echo role and `debug.sleep` exist (1.10.4).
     pub faults: bool,
 }

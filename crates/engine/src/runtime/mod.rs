@@ -186,6 +186,7 @@ impl Watched {
 
 pub struct Engine {
     routing: routing::Cache,
+    scores: mork_types::choice::Scores,
     loaded_config: String,
     bound_web_port: Option<u16>,
     reserved_ports: std::collections::BTreeSet<u16>,
@@ -313,6 +314,7 @@ impl Engine {
             now,
             config: &self.ctx.config,
             reservation_costs: self.routing.costs.as_deref(),
+            scores: &self.scores,
             faults: self.faults(),
             claude_account: self.views_cache.claude_accounts.live.as_ref().map(|a| a.id.as_str()),
         }

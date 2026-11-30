@@ -34,6 +34,10 @@ pub struct Config {
     /// Saved Claude accounts: `<name> = "<pool header>"` (fac-721).
     #[serde(default)]
     pub claude_accounts: BTreeMap<String, String>,
+    /// Each quota pool's subscription price in whole dollars a month, by its pool id; an unpriced pool never runs
+    /// an engine choice (fac-835).
+    #[serde(default)]
+    pub pool_prices: BTreeMap<String, u32>,
     /// Configured SSH web forwards, keyed by name (fac-721).
     #[serde(default)]
     pub tunnels: BTreeMap<String, TunnelConfig>,

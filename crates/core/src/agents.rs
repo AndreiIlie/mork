@@ -4,6 +4,7 @@
 pub mod cache;
 pub mod checkout;
 pub mod children;
+pub mod choice;
 pub mod closing;
 pub mod costs;
 pub mod ends;

@@ -241,8 +241,10 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
     let (ctx, fallback) = context(&opts, config, choosing, skills);
     let wakes = super::wakes::Wakes::open(&opts.home);
     let routing = super::routing::Cache::open(&store)?;
+    let scores = crate::choice::shipped()?;
     let engine = Engine {
         routing,
+        scores,
         loaded_config,
         reserved_ports,
         bound_web_port,
