@@ -16,7 +16,7 @@ const SECOND: &str = "web-1/builder-2";
 
 fn start(s: &mut Sim, mode: &str) {
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "mode": mode, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "mode": mode, "difficulty": "3.5"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
     s.end_job(&clone, json!({}));
@@ -32,7 +32,7 @@ fn cut(s: &mut Sim, names: &[&str]) {
 }
 
 fn spawn(name: &str) -> Value {
-    json!({"spawn": {"card": CARD, "role": "builder", "deliverable": name, "model": "gpt-6.2-sol", "effort": "xhigh"}})
+    json!({"spawn": {"card": CARD, "role": "builder", "deliverable": name, "difficulty": "backend=3.5"}})
 }
 
 fn draft() -> Value {

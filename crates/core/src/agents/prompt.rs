@@ -4,11 +4,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use mork_types::card::{Card, Mode};
-use mork_types::config::ReviewKind;
+use mork_types::card::Card;
 use mork_types::reply::Role;
 use mork_types::state::{Agent, Message, MessageKind};
-use mork_types::view::{Availability, MenuPair};
 
 use crate::decide::Ctx;
 use crate::messages::announce::{self, Heard};
@@ -117,7 +115,7 @@ fn reminder(state: &State, a: &Agent) -> String {
 
 // What is said from the state at every turn, a new session's or a resumed one's.
 fn live(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>, out: &mut String) {
-    fixed(state, a, ctx, (s, true), out);
+    fixed(state, a, (s, true), out);
     let _ = write!(out, "\n## Context size\n\n{}\n", context_line(a, ctx));
     if let Some(c) = card_of(state, a) {
         out.push_str(&crate::reviews::verdict::under_way(c));
@@ -129,10 +127,9 @@ fn live(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>, out: &mut 
 }
 
 // The sections a seat receives when they change. A builder's turn may include the draft it challenges.
-fn fixed(state: &State, a: &Agent, ctx: Ctx<'_>, (s, plan): (&mut Sections<'_>, bool), out: &mut String) {
+fn fixed(state: &State, a: &Agent, (s, plan): (&mut Sections<'_>, bool), out: &mut String) {
     delegation(state, a, s, out);
     specification(state, a, s, out);
-    picks(state, a, ctx, s, out);
     super::required::section(state, a, (s, plan), out);
 }
 
@@ -159,57 +156,6 @@ pub(crate) fn delegation_rule(c: &Card) -> &'static str {
     }
 }
 
-fn picks(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>, out: &mut String) {
-    let Some(card) = card_of(state, a).filter(|_| a.role == Role::Foreman) else { return };
-    let roles: &[Role] = match card.mode {
-        Mode::Full if crate::lifecycle::mock::baseline(card) => &[Role::Builder, Role::Researcher, Role::Baseline],
-        Mode::Full => &[Role::Builder, Role::Researcher],
-        Mode::Report => &[Role::Researcher],
-        Mode::Review => &[Role::Reviewer, Role::Researcher],
-        Mode::Light => return,
-    };
-    let reserved = crate::routing::reservations::snapshot(state, ctx);
-    let at = super::models::standing_on(state, card);
-    let mut text = String::from("\n## Allowed models\n\n");
-    for role in roles {
-        let (_, child) = super::children::child(state, card, *role);
-        let menu = super::pools::menu(state, ctx, &child, at, &reserved);
-        write_menu(&mut text, role.as_str(), &menu);
-    }
-    if card.mode == Mode::Full {
-        let review = super::foremen::foreman(&crate::reviews::gate::id_of(card), true);
-        let menu = super::pools::menu(state, ctx, &review, Some(ReviewKind::Inside), &reserved);
-        write_menu(&mut text, "review foreman", &menu);
-    }
-    if s.sends("picks", &text) {
-        out.push_str(&text);
-    }
-}
-
-fn write_menu(text: &mut String, role: &str, pairs: &[MenuPair]) {
-    let _ = write!(text, "For a {role}: ");
-    if pairs.is_empty() {
-        text.push_str("no open pairs.\n");
-        return;
-    }
-    let groups = pairs.chunk_by(|a, b| a.cli == b.cli && a.model == b.model);
-    let entries: Vec<_> = groups
-        .map(|group| {
-            let model = &group[0];
-            let tag = match model.tag {
-                Availability::Plentiful => "plentiful",
-                Availability::Normal => "normal",
-                Availability::Scarce => "scarce",
-            };
-            let efforts = group.iter().map(|pair| pair.effort.as_str()).collect::<Vec<_>>().join(" or ");
-            format!("{} ({}, {}) at {efforts} [{tag}]", model.label, model.model, model.cli.as_str())
-        })
-        .collect();
-    let _ = writeln!(text, "{}.", entries.join(" · "));
-}
-
-// How full an agent's context is, as its CLI last reported it (fac-25): its own call to make
-// when it is heavy, `fresh` being the way.
 fn context_line(a: &Agent, ctx: Ctx<'_>) -> String {
     if super::models::seat(ctx.config, a).map(|s| s.cli) == Some(mork_types::config::Cli::Codex) {
         return format!(

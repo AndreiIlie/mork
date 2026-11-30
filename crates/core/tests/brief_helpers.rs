@@ -21,7 +21,7 @@ const CARD: &str = "web-1";
 
 fn start_brief(s: &mut Sim, start: Value) {
     s.board(CARD, "web");
-    let mut cmd = json!({"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"});
+    let mut cmd = json!({"card": CARD, "difficulty": "3.5"});
     for (k, v) in start.as_object().unwrap() {
         cmd[k] = v.clone();
     }

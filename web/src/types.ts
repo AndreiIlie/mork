@@ -96,11 +96,6 @@ export type AutoView = {
   waiting: string | null;
 };
 
-export type Availability =
-  | "plentiful"
-  | "normal"
-  | "scarce";
-
 export type BoardGroup = {
   name: string;
   count: number;
@@ -258,9 +253,6 @@ export type Command =
   | { lookback: {
       project: ProjectId;
       read?: string;
-      model?: string;
-      effort?: string;
-      cli?: string;
     } }
   | { build: {
       commit: string;
@@ -292,9 +284,7 @@ export type Command =
       card: CardId;
       role: Role;
       task?: string;
-      model?: string;
-      effort?: string;
-      cli?: string;
+      difficulty: string;
       topic?: string;
       deliverable?: string;
     } }
@@ -305,9 +295,7 @@ export type Command =
       card: CardId;
       mode?: Mode;
       visual?: boolean;
-      model?: string;
-      effort?: string;
-      cli?: string;
+      difficulty: string;
       delegated?: boolean;
       "self-sustained"?: boolean;
       carries?: Array<CardId>;
@@ -364,23 +352,17 @@ export type Command =
   | { review: {
       project: ProjectId;
       pr: number;
-      model?: string;
-      effort?: string;
-      cli?: string;
+      difficulty: string;
     } }
   | { "review.merge": {
       project: ProjectId;
       pr: number;
-      model?: string;
-      effort?: string;
-      cli?: string;
+      difficulty: string;
     } }
   | { "review.branch": {
       project: ProjectId;
       branch: string;
-      model?: string;
-      effort?: string;
-      cli?: string;
+      difficulty: string;
     } }
   | { post: {
       card: CardId;
@@ -398,9 +380,7 @@ export type Command =
     } }
   | { rereview: {
       card: CardId;
-      model?: string;
-      effort?: string;
-      cli?: string;
+      difficulty?: string;
     } }
   | { triage: {
       card: CardId;
@@ -588,7 +568,6 @@ export type ConfigField = {
   key: string;
   value: ConfigValue | null;
   default: ConfigValue | null;
-  offers: Array<PickModel>;
 };
 
 export type ConfigSection = {
@@ -599,8 +578,7 @@ export type ConfigSection = {
 
 export type ConfigValue =
   | { text: string }
-  | { entries: Array<string> }
-  | { picks: Array<PickModel> };
+  | { entries: Array<string> };
 
 export type ConfigView = {
   sections: Array<ConfigSection>;
@@ -922,15 +900,6 @@ export type MemoryView = {
   files: Array<FileRow>;
 };
 
-export type MenuPair = {
-  cli: Cli;
-  model: string;
-  label: string;
-  effort: Effort;
-  pool: string;
-  tag: Availability;
-};
-
 export type MergeQueue = {
   base: string;
   slot: [BoardRow, string] | null;
@@ -1079,13 +1048,6 @@ export type Phase =
 export type Pick =
   | number
   | string;
-
-export type PickModel = {
-  cli: Cli;
-  model: string;
-  label: string;
-  efforts: Array<Effort>;
-};
 
 export type PinLine = {
   pin: string | null;
@@ -1362,7 +1324,6 @@ export type Screen = {
   memories: Array<MemoryView>;
   notes?: Array<ProjectNotes>;
   projects?: Array<ProjectView>;
-  foreman_menu: Array<MenuPair>;
 };
 
 export type SeatCost = {
@@ -1588,7 +1549,6 @@ export type UsageAnswer = {
 export type UsageView = {
   by_pool: Array<string>;
   pools: Array<PoolView>;
-  menu: Record<string, Array<MenuPair>>;
   limits: Array<LimitView>;
   contexts: Array<ContextView>;
   recent_burn: RecentBurn;

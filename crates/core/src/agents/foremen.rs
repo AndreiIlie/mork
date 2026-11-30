@@ -15,25 +15,6 @@ pub(crate) fn foreman(id: &CardId, review: bool) -> Agent {
 pub(crate) fn start_foreman(p: &mut Poster<'_>, card: &Card, mut a: Agent) {
     a.seen = card.first_seq;
     a.seen_before = a.seen;
-    if a.choice.is_none() && a.pending.is_none() {
-        return await_pick(p, card, a);
-    }
-    p.put_agent(a);
-}
-
-pub(crate) fn await_pick(p: &mut Poster<'_>, card: &Card, mut a: Agent) {
-    a.awaiting_orchestrator = true;
-    let words = format!(
-        "Pick a model and effort for {}. Read `mork ctl usage` for its menu, then run `mork ctl pick {} --model <model> --effort <effort> --cli <cli>`.",
-        card.id, a.key
-    );
-    crate::messages::requests::ask_orchestrator(
-        p,
-        card.id.as_str(),
-        &format!("orchestrator:{}", card.project),
-        "Pick the foreman",
-        &words,
-    );
     p.put_agent(a);
 }
 
@@ -49,7 +30,7 @@ pub(crate) fn new_dm(p: &Poster<'_>, who: &Who) -> Agent {
 pub(crate) fn put_picked(p: &mut Poster<'_>, a: Agent) {
     let key = AgentKey::new(format!("{}/dm", a.key));
     if let Some(mut dm) = p.remaining_agent(&key).filter(|dm| dm.choice.is_none() && dm.pending.is_none()) {
-        dm.choice = a.choice.clone().or_else(|| a.pending.clone());
+        dm.choice = a.pending.clone().or_else(|| a.choice.clone());
         dm.difficulty.clone_from(&a.difficulty);
         p.put_agent(dm);
     }

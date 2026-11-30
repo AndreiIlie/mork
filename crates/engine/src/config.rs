@@ -210,7 +210,6 @@ fn tables_are_tables(text: &str, table: &toml::Table) -> Result<(), ConfigError>
         "internals",
         "projects",
         "seats",
-        "picks",
         "slice",
         "claude_accounts",
         "pool_prices",

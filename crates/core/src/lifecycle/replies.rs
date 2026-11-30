@@ -3,8 +3,9 @@
 
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, Mode, Stage};
+use mork_types::choice::Rating;
 use mork_types::reply::{Intent, Outcome, Reply, Role};
-use mork_types::state::{Agent, Choice, Job, ORCHESTRATOR};
+use mork_types::state::{Agent, Job, ORCHESTRATOR};
 
 use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
@@ -152,7 +153,7 @@ pub fn carried_on(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 }
 
 /// What an accepted reply of a card's agent moves.
-pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, pick: Option<Choice>, ctx: Ctx<'_>) {
+pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, rating: Option<Rating>, ctx: Ctx<'_>) {
     let Some(mut card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
     let dm = who.key.as_str().ends_with("/dm");
     if crate::agents::required::replied(p, &mut card, who, r, job, ctx) {
@@ -188,7 +189,7 @@ pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, pick: Option
         _ => {}
     }
     if makes(who, &card, r) && (job.checkout_writer || r.outcome == Outcome::Built) {
-        foreman_replied(p, &card, who, r, job, pick);
+        foreman_replied(p, &card, who, r, job, rating);
     }
 }
 
@@ -231,7 +232,7 @@ fn makes(who: &Who, card: &Card, r: &Reply) -> bool {
 
 // Only replies after the plan's approval and the mock can submit a build (fac-413); after a reopened mock, only
 // those of a turn that read the request to continue it (fac-591).
-fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job, pick: Option<Choice>) {
+fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job, rating: Option<Rating>) {
     if !can_submit(card) {
         if r.outcome == Outcome::Built {
             crate::messages::requests::tell_agent(
@@ -258,7 +259,7 @@ fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &
     if submits {
         p.journal("build.requested", Some(card.id.as_str()), serde_json::json!({"job": job.id}));
         c.gates.built_pending = true;
-        c.gates.review_pick = pick;
+        c.gates.review_difficulty = rating;
         crate::reviews::triage::withdraw(p, &mut c);
     }
     p.put_card(c);

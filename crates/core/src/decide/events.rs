@@ -46,7 +46,6 @@ pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
     crate::queue::leases::expire(&mut p, ctx);
     crate::agents::closing::expire(&mut p, ctx);
     crate::agents::stalled::wake(&mut p);
-    crate::reviews::picks::request_if_closed(&mut p, ctx);
     crate::agents::choice::rechoose(&mut p, ctx);
     crate::lifecycle::trigger::due(&mut p, ctx);
     timed_fetches(&mut p, ctx);

@@ -19,7 +19,7 @@ fn finding(summary: &str) -> Value {
 }
 
 fn spawn_reviewer(rc: &str, topic: &str) -> Value {
-    json!({"spawn": {"card": rc, "role": "reviewer", "topic": topic, "task": format!("Review {topic}"), "model":"gpt-6.2-sol","effort":"high"}})
+    json!({"spawn": {"card": rc, "role": "reviewer", "topic": topic, "task": format!("Review {topic}"), "difficulty": "correctness=3.5"}})
 }
 
 fn start_review(sim: &mut Sim, card: &str, topics: &[&str]) -> (String, String, Vec<(String, mork_types::JobId)>) {
@@ -42,19 +42,11 @@ fn start_review(sim: &mut Sim, card: &str, topics: &[&str]) -> (String, String, 
     (rc, foreman, jobs)
 }
 
-fn allow_researcher(sim: &mut Sim) {
-    sim.config.picks = serde_json::from_value(
-        json!({"researcher": [{"cli": "codex", "model": "gpt-6.2-sol", "label": "Sol", "efforts": ["high"]}]}),
-    )
-    .unwrap();
-}
-
 fn spawn_researcher(t: &str, card: &str) -> Value {
-    json!({"spawn": {"card": card, "role": "researcher", "task": t, "model": "gpt-6.2-sol", "effort": "high"}})
+    json!({"spawn": {"card": card, "role": "researcher", "task": t, "difficulty": "code=3.5"}})
 }
 
 fn start_research(sim: &mut Sim, card: &str) -> (String, String, mork_types::JobId) {
-    allow_researcher(sim);
     sim.through_brief(card, "web");
     let foreman = format!("{card}/foreman");
     sim.turn_sending(&foreman, &[spawn_researcher("Inspect module", card)], reply("working", "Delegated"));
@@ -76,11 +68,10 @@ fn reports_from(sim: &Sim, place: &str, sender: &str) -> Vec<Message> {
 fn foreman_scouts(sim: &mut Sim, foreman_reply: Value) -> (mork_types::JobId, mork_types::JobId) {
     use mork_types::work::Purpose;
 
-    allow_researcher(sim);
     let card = "web-12";
     let foreman = "web-12/foreman";
     sim.board(card, "web");
-    sim.operator(json!({"start": {"card": card, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+    sim.operator(json!({"start": {"card": card, "difficulty": "3.5"}})).unwrap();
     sim.settle_actions();
     let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
     sim.end_job(&clone, json!({}));
@@ -213,7 +204,6 @@ fn empty_ask_red_verdict_is_labelled_as_answer_while_asked_and_other_red_hands_a
 
     // A non-verdict red hand (`reported`) still labels as a request and wakes at once, even with a sibling running.
     let mut sim = Sim::new();
-    allow_researcher(&mut sim);
     sim.through_brief("web-12", "web");
     let foreman = "web-12/foreman".to_owned();
     sim.turn_sending(

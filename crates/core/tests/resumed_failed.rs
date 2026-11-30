@@ -22,7 +22,7 @@ const FOREMAN: &str = "web-1/foreman";
 fn resumed_failed_turn_reads_later_news_and_the_next_turn_none_again() {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
     s.settle_actions();
     let id = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&id, json!({}));

@@ -26,7 +26,6 @@ pub mod turns;
 pub mod usage;
 
 use mork_types::Command;
-use mork_types::reply::Role;
 use mork_types::state::Sender;
 
 use crate::decide::{Ctx, Decision};
@@ -43,31 +42,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     } else if matches!(cmd, Command::Stance { .. }) {
         stance::command(state, from, cmd, ctx)
     } else if matches!(cmd, Command::Pick { .. }) {
-        models::pick(state, from, cmd, ctx)
+        models::pick(state, cmd, ctx)
     } else {
         Decision::refused(format!("`{}` isn't an agent's command", cmd.name()))
     }
-}
-
-fn may_pick(state: &State, from: &Sender, target: &mork_types::state::Agent) -> bool {
-    use crate::messages::places::{PlaceKind, kind};
-    if *from == Sender::Operator {
-        return true;
-    }
-    let place = kind(state, target.place.as_str());
-    if target.awaiting_orchestrator {
-        return matches!((from, place), (Sender::Orchestrator(project), PlaceKind::Room(id))
-            if state.cards.get(&id).is_some_and(|c| c.project == *project));
-    }
-    if matches!(target.role, Role::Builder | Role::Baseline) {
-        return from.is_orchestrator() || matches!(from, Sender::Agent(k) if Some(k) == target.parent.as_ref());
-    }
-    if target.role == Role::Foreman
-        && let PlaceKind::Room(id) = place
-        && let Some(subject) = state.cards.get(&id).and_then(crate::reviews::gate::subject_of)
-    {
-        let owner = crate::messages::requests::agent_of(subject, Role::Foreman);
-        return from.is_orchestrator() || matches!(from, Sender::Agent(k) if *k == owner.key);
-    }
-    true
 }

@@ -28,7 +28,7 @@ fn finish_turn(s: &mut Sim, id: &JobId, reply: Value) {
 fn start_brief(s: &mut Sim, extra: Value) {
     s.config.mork.vite = Some("vite".into());
     s.board(CARD, "web");
-    let mut start = json!({"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"});
+    let mut start = json!({"card": CARD, "difficulty": "3.5"});
     if let (Some(dst), Some(src)) = (start.as_object_mut(), extra.as_object()) {
         for (k, v) in src {
             dst.insert(k.clone(), v.clone());
@@ -68,7 +68,7 @@ fn preview_and_mock_ports_skip_web_and_tunnels_until_exhausted() {
     assert_eq!(card.mock.and_then(|m| m.port), Some(41003));
 
     s.board("web-2", "web");
-    assert!(s.operator(json!({"start": {"card": "web-2", "model": "claude-opus-5-5", "effort": "xhigh"}})).is_ok());
+    assert!(s.operator(json!({"start": {"card": "web-2", "difficulty": "3.5"}})).is_ok());
     assert_eq!(s.card("web-2").port, None);
 }
 
@@ -94,7 +94,7 @@ fn spawn_baseline(s: &mut Sim, foreman: &str) {
     assert!(
         s.cmd(
             Sender::Agent(foreman.to_owned().into()),
-            json!({"spawn": {"card": CARD, "role": "baseline", "task": "Reproduce the page", "model": "gpt-6.2-sol", "effort": "xhigh"}}),
+            json!({"spawn": {"card": CARD, "role": "baseline", "task": "Reproduce the page", "difficulty": "3.5"}}),
         )
         .is_ok()
     );
@@ -248,7 +248,7 @@ fn visual_toggles_and_prior_inheritance_work_on_cards() {
     }
     s.settle_actions();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));
@@ -272,7 +272,7 @@ fn foreman_waits_for_unsettled_baseline_job_once_mock_opens() {
     let turn = s.turn_started(&foreman);
     s.cmd(
         Sender::Agent(foreman.clone().into()),
-        json!({"spawn": {"card": CARD, "role": "baseline", "task": "Reproduce the page", "model": "gpt-6.2-sol", "effort": "xhigh"}}),
+        json!({"spawn": {"card": CARD, "role": "baseline", "task": "Reproduce the page", "difficulty": "3.5"}}),
     )
     .unwrap();
     let base_job = s.turn_started(&format!("{CARD}/baseline-1"));

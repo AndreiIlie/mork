@@ -120,30 +120,36 @@ mod tests {
 
     #[test]
     fn the_file_text_is_the_task_verbatim_but_its_trailing_newlines() {
-        let p = pending("fac-1 researcher --model sol --effort xhigh --task-file task.md").unwrap().unwrap();
+        let p = pending("fac-1 researcher --difficulty code=3.5 --task-file task.md").unwrap().unwrap();
         let text = "Read `a` and (b), it's \"quoted\".\n\n";
         let line: Value = serde_json::from_str(&p.line(text, None).unwrap()).unwrap();
-        let want = json!({"card": "fac-1", "role": "researcher", "model": "sol", "effort": "xhigh",
+        let want = json!({"card": "fac-1", "role": "researcher", "difficulty": "code=3.5",
                           "task": "Read `a` and (b), it's \"quoted\"."});
         assert_eq!(line["cmd"]["spawn"], want);
     }
 
     #[test]
     fn a_task_in_words_beside_the_file_is_refused() {
-        assert!(pending("fac-1 researcher look here --task-file -").is_err_and(|e| e.starts_with(BOTH)));
+        assert!(
+            pending("fac-1 researcher --difficulty code=3.5 look here --task-file -")
+                .is_err_and(|e| e.starts_with(BOTH))
+        );
         assert!(pending("fac-1 researcher --task look --task-file -").is_err_and(|e| e.starts_with(BOTH)));
         assert!(pending("fac-1 researcher --task-file").is_err());
         assert!(pending("fac-1 researcher look here").unwrap().is_none());
         assert!(pending("pr-ex-12 reviewer --topic correctness --task review").unwrap().is_none());
         assert!(pending("fac-1 researcher --task-file - --task look").is_err_and(|e| e.starts_with(BOTH)));
         assert!(
-            pending("pr-ex-12 reviewer --task-file - --topic").is_err_and(|e| e.starts_with("--topic needs a value"))
+            pending("pr-ex-12 reviewer --difficulty correctness=3.5 --task-file - --topic")
+                .is_err_and(|e| e.starts_with("--topic needs a value"))
         );
     }
 
     #[test]
     fn an_option_value_that_looks_like_an_option_is_kept() {
-        let p = pending("pr-ex-12 reviewer --topic --task-file --task-file -").unwrap().unwrap();
+        let p = pending("pr-ex-12 reviewer --difficulty correctness=3.5 --topic --task-file --task-file -")
+            .unwrap()
+            .unwrap();
         let line: Value = serde_json::from_str(&p.line("review it", None).unwrap()).unwrap();
         assert_eq!(line["cmd"]["spawn"]["topic"], json!("--task-file"));
         assert_eq!(line["cmd"]["spawn"]["task"], json!("review it"));
@@ -151,16 +157,16 @@ mod tests {
 
     #[test]
     fn an_empty_text_is_refused() {
-        let p = pending("fac-1 researcher --task-file -").unwrap().unwrap();
+        let p = pending("fac-1 researcher --difficulty code=3.5 --task-file -").unwrap().unwrap();
         assert!(p.line("\n\n", None).is_err());
     }
 
     #[test]
     fn a_request_over_the_line_limit_is_refused() {
-        let p = pending("fac-1 researcher --task-file -").unwrap().unwrap();
+        let p = pending("fac-1 researcher --difficulty code=3.5 --task-file -").unwrap().unwrap();
         // Each quote takes two bytes once escaped: half the limit in quotes passes it.
         assert!(p.line(&"\"".repeat(MAX_LINE / 2), None).is_err());
-        let make = || pending("fac-1 researcher --task-file -").unwrap().unwrap();
+        let make = || pending("fac-1 researcher --difficulty code=3.5 --task-file -").unwrap().unwrap();
         let overhead = make().line("a", None).unwrap().len() - 1;
         let at_limit = "a".repeat(MAX_LINE - overhead);
         assert_eq!(make().line(&at_limit, None).unwrap().len(), MAX_LINE);

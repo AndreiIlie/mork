@@ -323,7 +323,7 @@ token = "{}"
         rig.scenario(json!([
             {"agent":"ex-1/foreman","steps":[{"do":"sh","script":first},{"do":"sh","script":lock},
              {"do":"probe","spec":{"writable":[work]}},
-             {"do":"ctl","args":["spawn","ex-1","reviewer","--model","gpt-6.2-sol","--effort","high","--topic","Homes","Inspect the home."]},{"do":"hang"}]},
+             {"do":"ctl","args":["spawn","ex-1","reviewer","--difficulty","correctness=3.5","--topic","Homes","Inspect the home."]},{"do":"hang"}]},
             {"agent":"ex-1/reviewer-1","steps":[{"do":"sh","script":lock},{"do":"probe","spec":spec},{"do":"hang"}]}
         ]));
         rig.start();
@@ -707,7 +707,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             "read": [at("source")],
             "writable": [at(".git/mork-mock"), at(""), at(".git"), at(".git/mork/handoff")],
         });
-        let spawn = json!({"do": "ctl", "args": ["spawn", "ex-1", "baseline", "Reproduce today's pages.", "--model", "gpt-6.2-sol", "--effort", "high"]});
+        let spawn = json!({"do": "ctl", "args": ["spawn", "ex-1", "baseline", "Reproduce today's pages.", "--difficulty", "3.5"]});
         rig.scenario(json!([
             {"agent": "ex-1/foreman", "steps": [spawn, {"do": "hang"}]},
             {"agent": "ex-1/baseline-1", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]},
@@ -1426,7 +1426,7 @@ exit:
         ]}});
         rig.scenario(json!([
             {"agent":"ex-1/foreman","steps":[probe,
-             {"do":"ctl","args":["spawn","ex-1","reviewer","--model","gpt-6.2-sol","--effort","high","--topic","Visual","Compare the approved mock."]},{"do":"hang"}]},
+             {"do":"ctl","args":["spawn","ex-1","reviewer","--difficulty","correctness=3.5","--topic","Visual","Compare the approved mock."]},{"do":"hang"}]},
             {"agent":"ex-1/reviewer-1","steps":[probe,{"do":"hang"}]}
         ]));
         // A bound stand-in for the mock host keeps the port assigned until both seats have read it.

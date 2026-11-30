@@ -152,7 +152,7 @@ pub enum Owed {
     Correction {
         of: JobId,
         reason: String,
-        /// Correcting a build's review pick needs a writable checkout to submit the build again.
+        /// Correcting a build’s review difficulty needs a writable checkout to submit the build again.
         submission: bool,
     },
     /// The sampled survey's turn, before the closing turn replaced it (fac-287): asked as `Lesson` is.
@@ -276,13 +276,7 @@ pub struct Agent {
     /// A pick its next turn takes (fac-96): a turn running finishes with what it launched with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<Choice>,
-    /// The engine started this seat and its project's orchestrator still owes its first pick.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub awaiting_orchestrator: bool,
-    /// The picker already got a request for the currently held review pair.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub review_repick_asked: bool,
-    /// The difficulty its parent rated, which every engine choice of its model and effort reads (fac-835).
+    /// The difficulty used when the engine chooses the seat’s model and effort.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<crate::choice::Difficulty>,
     /// Its seat is ending with its closing turn owed or under way (fac-287): no longer its card's.

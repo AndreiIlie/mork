@@ -22,10 +22,30 @@ pub(crate) struct Headroom {
 }
 
 pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
-    pools::foreman_models(state, "foreman", ctx)
-        .into_iter()
-        .max_by_key(|model| model.quote.spare)
-        .map(|model| Headroom { pool: model.pool, spare: model.quote.spare })
+    let wall = ctx.config.seat_wall("foreman");
+    let reserved = crate::routing::reservations::snapshot(state, ctx);
+    ctx.scores
+        .rows("foreman", None)
+        .filter_map(|(key, _)| {
+            let pool = pools::pool(key.cli, &key.model, ctx.claude_account);
+            if !key.cli.takes(&key.model, key.effort)
+                || !pools::walls_kept(wall, "foreman", None, key.cli)
+                || !ctx.config.pool_prices.contains_key(&pool)
+            {
+                return None;
+            }
+            let quote = pools::quote(
+                &state.limits,
+                ctx.now,
+                ctx.claude_account,
+                &state.stances,
+                key.cli,
+                &key.model,
+                &reserved,
+            );
+            quote.open.then_some(Headroom { pool, spare: quote.spare })
+        })
+        .max_by_key(|headroom| headroom.spare)
 }
 
 fn any_auto_live(state: &State) -> bool {
@@ -111,10 +131,10 @@ pub(crate) fn due(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     record_baselines(p, ctx);
     let picked = pick(p.state, idle(p), ctx);
     for (project, read, met) in picked.scheduled {
-        lookback::begin(p, project, read, Start::Scheduled(met), ctx);
+        let _ = lookback::begin(p, project, read, Start::Scheduled(met), ctx);
     }
     if let Some(c) = picked.auto {
-        lookback::begin(p, c.project, c.read, Start::Auto(&c.quota, &c.progress), ctx);
+        let _ = lookback::begin(p, c.project, c.read, Start::Auto(&c.quota, &c.progress), ctx);
     }
 }
 

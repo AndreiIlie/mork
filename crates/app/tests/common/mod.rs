@@ -78,8 +78,7 @@ impl Rig {
              env = {{ FAKE_SCENARIO = \"{sc}\", FAKE_LOG = \"{log}\" }}\n\
              [git]\nauthor = \"Mork Test <test@example.invalid>\"\n\
              [projects.mork]\nrepo = \"{repo}\"\nboard = {{ kind = \"markdown\", path = \"{repo}\" }}\ntest = \"true\"\n{extra}\n\
-             [[picks.reviewer.inside]]\ncli = \"codex\"\nmodel = \"gpt-6.2-sol\"\nlabel = \"Sol\"\nefforts = [\"high\"]\n\
-             [[picks.reviewer.outside]]\ncli = \"codex\"\nmodel = \"gpt-6.2-sol\"\nlabel = \"Sol\"\nefforts = [\"high\"]\n",
+             [pool_prices]\ncodex = 200\n",
             bin = self.t.bin().display(),
             sc = self.scenario_path().display(),
             log = self.log_path().display(),
@@ -432,7 +431,7 @@ pub fn reply(outcome: &str, headline: &str, messages: Value) -> Value {
         "hand": {"color": "grey", "headline": headline, "message": "A message.", "ask": false},
         "messages": messages, "findings": [], "risks": [],
         "outcome": outcome, "schema": mork_types::reply::SCHEMA_VERSION,
-        "review": (outcome == "built").then(|| json!({"cli":"codex","model":"gpt-6.2-sol","effort":"high"}))
+        "review": (outcome == "built").then_some(3.5)
     })
 }
 

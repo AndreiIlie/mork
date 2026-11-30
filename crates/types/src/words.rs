@@ -80,7 +80,7 @@ fn named_fields(spec: &CommandSpec, args: &[String], body: &mut Map<String, Valu
 }
 
 // `start` carries the words after its card unless the first of them is a mode word (fac-563): `start A B C`, but
-// `start A report opus high` as before. Each such word is one card, read as typed: `[]` or `,` is no list.
+// `start A report --difficulty 3.5` names its mode. Each such word is one card, read as typed: `[]` or `,` is no list.
 fn carried(spec: &CommandSpec, positional: &mut Vec<String>, body: &mut Map<String, Value>) -> Result<(), String> {
     // An empty word (an unset `"$member"`) names no card: refused, never read as one card fewer.
     let empty = || Err("`start` carries no empty card: name each card it carries".to_owned());
@@ -107,8 +107,9 @@ fn carried(spec: &CommandSpec, positional: &mut Vec<String>, body: &mut Map<Stri
 fn positional_option(command: &str, field: &Field) -> bool {
     match (command, field.name) {
         ("notes.add", "title")
+        | (_, "difficulty")
         | ("start", "fixes")
-        | ("spawn", "deliverable" | "model" | "effort" | "cli" | "topic")
+        | ("spawn", "deliverable" | "topic")
         | ("close", "fault") => false,
         ("notes.add", "file") => true,
         _ => matches!(field.ty, FieldType::Str | FieldType::U64),
@@ -121,6 +122,9 @@ pub fn command(spec: &CommandSpec, args: &[String]) -> Result<Value, String> {
     let mut body = Map::new();
     let mut positional = named_fields(spec, args, &mut body)?;
     carried(spec, &mut positional, &mut body)?;
+    if spec.fields.iter().any(|f| f.name == "difficulty" && !f.optional) && !body.contains_key("difficulty") {
+        return Err(format!("`{}` needs `--difficulty`", spec.name));
+    }
     // A required field may be named too (`door --target t --op o --params '{}'`).
     let required: Vec<_> = spec.fields.iter().filter(|f| !f.optional && !body.contains_key(f.name)).collect();
     let takes_rest = required.last().is_some_and(|f| FREE_TEXT.contains(&f.name) || f.ty == FieldType::StrList);
@@ -179,6 +183,19 @@ pub fn command(spec: &CommandSpec, args: &[String]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_requires_a_difficulty_flag_alongside_carried_cards() -> Result<(), String> {
+        let spec = crate::catalog::find("start", false).ok_or("missing start")?;
+        let read = |args: &[&str]| command(spec, &args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>());
+        assert_eq!(
+            read(&["ex-1", "ex-2", "--difficulty", "3.5"])?,
+            json!({"start": {"card": "ex-1", "carries": ["ex-2"], "difficulty": "3.5"}})
+        );
+        assert!(read(&["ex-1", "ex-2"]).is_err_and(|e| e.contains("--difficulty")));
+        assert!(read(&["ex-1", "--difficulty", "3.5", "--model", "sol"]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn history_keeps_positional_paging_with_optional_defaults() -> Result<(), String> {

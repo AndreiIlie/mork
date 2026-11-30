@@ -3,7 +3,7 @@
 
 use mork_types::card::Stage;
 use mork_types::reply::Role;
-use mork_types::state::{MessageKind, ORCHESTRATOR, Sender};
+use mork_types::state::{MessageKind, Sender};
 use mork_types::{AgentKey, CardId};
 
 use super::places::Who;
@@ -71,27 +71,4 @@ fn recap_waits(p: &Poster<'_>, card: &CardId, role: Role) -> bool {
 /// The engine's update to a card's agent, in its room: posted, waking nobody. Its message's seq.
 pub fn tell_agent(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, text: &str) -> u64 {
     p.post(card.as_str(), Sender::Engine, Some(role.as_str()), MessageKind::Update, headline, text)
-}
-
-pub(crate) fn ask_orchestrator(p: &mut Poster<'_>, place: &str, to: &str, headline: &str, text: &str) {
-    p.post(place, Sender::Engine, Some(to), MessageKind::Request, headline, text);
-    if let Some(message) = p.last_message() {
-        message.intent = Some(mork_types::reply::Intent::Request);
-    }
-}
-
-pub(crate) fn ask_for_pick(p: &mut Poster<'_>, target: &AgentKey, by: &str, place: &str, reason: &str) {
-    let headline = "Pick a model and effort again";
-    let words = format!(
-        "{target} {reason}. Pick it again with `mork ctl pick {target} --model <model> --effort <effort> --cli <cli>`."
-    );
-    if by.starts_with(ORCHESTRATOR) {
-        ask_orchestrator(p, place, by, headline, &words);
-    } else if by != "operator"
-        && let Some(owner) = p.remaining_agent(&AgentKey::new(by))
-    {
-        let who = Who { key: owner.key, place: owner.place, role: owner.role, seat: owner.seat };
-        p.post(who.place.as_str(), Sender::Engine, Some(who.role.as_str()), MessageKind::Request, headline, &words);
-        p.wake(&who, &Sender::Engine);
-    }
 }

@@ -16,7 +16,6 @@ use mork_types::lookback::{Cursor, PassConfig, Read, Trigger};
 use mork_types::protocol::ErrorCode;
 use mork_types::state::{Owed, Retiring, Sender};
 use mork_types::usage::{Account, Held, Limit, Stance};
-use mork_types::view::Availability::{Normal, Plentiful, Scarce};
 use mork_types::work::Purpose;
 use serde_json::{Value, json};
 
@@ -28,6 +27,12 @@ const DAY: i64 = 86_400_000;
 fn pass_sim() -> Sim {
     let mut sim = Sim::new();
     sim.state.stances.clear();
+    sim.config.pool_prices.extend([("claude live".into(), 200), ("agy gemini".into(), 200), ("agy 3p".into(), 200)]);
+    sim.scores = common::scores_with(&[
+        json!({"seat":"foreman", "cli":"claude", "model":OPUS, "effort":"xhigh", "elo":1000, "price":1}),
+        json!({"seat":"foreman", "cli":"agy", "model":"gemini-4-neon", "effort":"high", "elo":1000, "price":1}),
+        json!({"seat":"foreman", "cli":"agy", "model":OPUS, "effort":"high", "elo":1000, "price":1}),
+    ]);
     sim
 }
 
@@ -52,7 +57,6 @@ fn cloned(s: &mut Sim, card: &str) {
         json!({"lookback": {}}),
     );
     assert_eq!(s.stage(card), Stage::Report);
-    s.pick_auto_foreman(card);
 }
 
 fn note(s: &mut Sim, project: &str, kind: &str) -> String {
@@ -341,9 +345,7 @@ fn dream_on_burn_waits_for_more_than_one_memory_edit() {
 }
 
 fn complete_manual_pass(s: &mut Sim, read: &str) {
-    let started = s
-        .operator(json!({"lookback": {"project":PROJECT, "read":read, "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-        .unwrap();
+    let started = s.operator(json!({"lookback": {"project":PROJECT, "read":read}})).unwrap();
     let card = started["lookback"]["card"].as_str().unwrap();
     cloned(s, card);
     s.turn(&format!("{card}/foreman"), reply("report-ready", "Ready"));
@@ -516,29 +518,6 @@ fn an_open_operator_model_does_not_set_the_auto_pass_bar() {
 }
 
 #[test]
-fn auto_researcher_uses_the_normal_child_picks() {
-    let mut s = pass_sim();
-    auto(&mut s);
-    land(&mut s, PROJECT, 100);
-    limit(&mut s, Cli::Codex, "account", "week", Some(0), false, None);
-    tick(&mut s);
-    cloned(&mut s, CARD);
-    let sender = Sender::Agent(FOREMAN.into());
-    let mut spawn = json!({"spawn": {"card":CARD,"role":"researcher","task":"Read the code", "model": "gpt-6.2-sol", "effort": "xhigh"}});
-    assert!(s.cmd(sender.clone(), spawn.clone()).is_err());
-    spawn["spawn"]["model"] = json!(SOL);
-    spawn["spawn"]["effort"] = json!("high");
-    assert!(s.cmd(sender.clone(), spawn.clone()).is_err());
-    s.config.picks = Some(
-        serde_json::from_value(json!({"researcher":[
-            {"cli":"codex","model":SOL,"label":"Sol","efforts":["high"]}
-        ]}))
-        .unwrap(),
-    );
-    assert!(s.cmd(sender, spawn).is_ok());
-}
-
-#[test]
 fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
     let mut s = pass_sim();
     auto(&mut s);
@@ -605,8 +584,7 @@ fn dream_changes_project_memory_and_leaves_concurrent_edits_for_the_next_pass() 
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"scheduled","edits":2}));
     s.operator(write("rewritten", PROJECT)).unwrap();
     s.operator(write("removed", PROJECT)).unwrap();
-    s.operator(json!({"lookback": {"project":PROJECT,"read":"dream", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-        .unwrap();
+    s.operator(json!({"lookback": {"project":PROJECT,"read":"dream"}})).unwrap();
     cloned(&mut s, CARD);
     check_memory_journal(&mut s);
     for memory in ["general", "ex"] {
@@ -637,8 +615,7 @@ fn dream_changes_project_memory_and_leaves_concurrent_edits_for_the_next_pass() 
 #[test]
 fn only_dream_foreman_can_fold_project_lessons() {
     let mut s = Sim::new();
-    s.operator(json!({"lookback": {"project":PROJECT,"read":"dream", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-        .unwrap();
+    s.operator(json!({"lookback": {"project":PROJECT,"read":"dream"}})).unwrap();
     cloned(&mut s, CARD);
     let lesson = note(&mut s, PROJECT, "lesson");
     let feedback = note(&mut s, PROJECT, "feedback");
@@ -649,23 +626,16 @@ fn only_dream_foreman_can_fold_project_lessons() {
     act(&mut s, remove(PROJECT, vec![&lesson]));
     let row = s.journal.iter().rev().find(|(_, k, _, _)| k == "notes.deleted").unwrap();
     assert_eq!(row.3["lessons"][&lesson], "a lesson");
-    s.config.picks = Some(
-        serde_json::from_value(
-            json!({"researcher":[{"cli":"codex","model":"gpt-6.2-sol","label":"Sol","efforts":["high"]}]}),
-        )
-        .unwrap(),
-    );
     act(
         &mut s,
-        json!({"spawn":{"card":CARD,"role":"researcher","task":"Verify project memory","model":"gpt-6.2-sol","effort":"high"}}),
+        json!({"spawn": {"card":CARD,"role":"researcher","task":"Verify project memory", "difficulty": "code=3.5"}}),
     );
     let researcher = Sender::Agent("lookback-web-1/researcher-1".into());
     s.operator(write("sample", PROJECT)).unwrap();
     assert!(s.cmd(researcher.clone(), write("other", PROJECT)).is_err());
     s.cmd(researcher, json!({"memory.read":{"memory":PROJECT,"name":"sample"}})).unwrap();
     assert_eq!(s.state.memory_files["web/sample"].reads, 0);
-    s.operator(json!({"lookback": {"project":"ex","read":"pulse", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-        .unwrap();
+    s.operator(json!({"lookback": {"project":"ex","read":"pulse"}})).unwrap();
     cloned(&mut s, "lookback-ex-1");
     assert!(s.cmd(Sender::Agent("lookback-ex-1/foreman".into()), write("other", "ex")).is_err());
 }
@@ -673,7 +643,7 @@ fn only_dream_foreman_can_fold_project_lessons() {
 #[test]
 fn manual_run_loaded_without_start_counts_uses_current_counts_on_done() {
     let mut s = Sim::new();
-    s.operator(json!({"lookback": {"project":PROJECT, "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
+    s.operator(json!({"lookback": {"project":PROJECT}})).unwrap();
     s.state.cards.get_mut(CARD).unwrap().lookback.as_mut().unwrap().at_start = None;
     cloned(&mut s, CARD);
     s.operator(write("existing", PROJECT)).unwrap();
@@ -691,49 +661,6 @@ fn stance(s: &mut Sim, pool: &str, word: &str) {
 
 fn quote_of(s: &Sim) -> pools::Quote {
     quote(s, Cli::Codex, SOL)
-}
-
-#[test]
-fn menu_tags_use_weekly_pace_reservations_and_stances() {
-    let mut s = pass_sim();
-    for (used, tag) in [(30, Plentiful), (31, Normal), (50, Normal), (51, Scarce)] {
-        limit(&mut s, Cli::Codex, "account", "week", Some(used), false, None);
-        assert_eq!(quote_of(&s).tag, tag, "{used}% used halfway through the week");
-    }
-    limit(&mut s, Cli::Codex, "account", "week", Some(49), false, None);
-    let dollars = 2.0 / mork_types::config::bench::points_per_dollar(Cli::Codex, "account");
-    let reserved = pools::Reservations([("web-1/foreman".into(), (Cli::Codex, SOL.into(), dollars))].into());
-    let quote = pools::quote(&s.state.limits, s.now, s.claude_account, &s.state.stances, Cli::Codex, SOL, &reserved);
-    assert!(quote.open);
-    assert_eq!(quote.tag, Scarce);
-
-    limit(&mut s, Cli::Codex, "account", "5h", Some(75), false, None);
-    stance(&mut s, "codex", "burn");
-    assert_eq!(quote_of(&s).tag, Plentiful);
-    limit(&mut s, Cli::Codex, "account", "5h", Some(70), false, None);
-    limit(&mut s, Cli::Codex, "account", "week", Some(1), false, None);
-    stance(&mut s, "codex", "save");
-    assert_eq!(quote_of(&s).tag, Scarce);
-    stance(&mut s, "codex", "normal");
-    assert_eq!(quote_of(&s).tag, Plentiful);
-    limit(&mut s, Cli::Codex, "account", "5h", Some(71), false, None);
-    assert_eq!(quote_of(&s).tag, Scarce);
-}
-
-#[test]
-fn an_unread_week_is_neutral_and_does_not_mask_five_hour_scarcity() {
-    let mut s = pass_sim();
-    limit(&mut s, Cli::Claude, "account", "week", Some(100), true, Some("live"));
-    s.now += 4 * DAY;
-    limit(&mut s, Cli::Claude, "account", "5h", Some(75), false, Some("live"));
-    let menu = pools::foreman_menu(&s.state, "foreman", s.ctx());
-    assert!(!menu.is_empty());
-    assert!(menu.iter().all(|pair| pair.cli == Cli::Claude && pair.tag == Scarce));
-
-    limit(&mut s, Cli::Claude, "account", "5h", Some(70), false, Some("live"));
-    let quote = quote(&s, Cli::Claude, OPUS);
-    assert!(quote.open);
-    assert_eq!(quote.tag, Normal);
 }
 
 #[test]

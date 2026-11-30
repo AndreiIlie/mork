@@ -306,7 +306,6 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<
     } else {
         return None;
     };
-    super::picks::assign(p, &rc.id, subject.review_pick.clone());
     rc.landing = None;
     rc.delegated = subject.delegated;
     rc.self_sustained = subject.delegated && subject.self_sustained;
@@ -316,6 +315,7 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<
         r.finished = None;
     }
     p.put_card(rc.clone());
+    super::picks::assign(p, &rc.id, subject.review_difficulty, ctx);
     p.journal("review.adopted", Some(id.as_str()), json!({"of": subject.id, "run": rc.run}));
     Some(rc)
 }
@@ -348,9 +348,12 @@ fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: C
     c.base_tip = Some(base.clone());
     c.first_seq = p.state.next_seq;
     c.review = Some(Box::new(Review { of: Some(subject.id.clone()), ..Review::default() }));
-    foreman.pending.clone_from(&subject.review_pick);
     foreman.seen = c.first_seq;
     foreman.seen_before = c.first_seq;
+    p.put_card(c.clone());
+    if let Some(rating) = subject.review_difficulty {
+        let _ = super::picks::rate(p, &mut foreman, rating, ctx);
+    }
     p.put_agent(foreman);
     p.touch_place(id.as_str());
     p.journal("card.start", Some(id.as_str()), json!({"run": run, "mode": "review", "of": subject.id}));
@@ -358,7 +361,7 @@ fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: C
     Some(c)
 }
 
-/// Linked branch reviews and our live cards' PRs use the inside reviewer list.
+/// Linked branch reviews and our live cards’ PRs use the inside review wall rules.
 pub fn kind(state: &State, rc: &Card) -> ReviewKind {
     if reviewed_card_id(state, rc).is_some() { ReviewKind::Inside } else { ReviewKind::Outside }
 }

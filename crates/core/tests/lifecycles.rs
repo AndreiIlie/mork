@@ -313,7 +313,7 @@ fn rebrief_drops_old_build_retries_and_wakes_the_foreman_for_its_specification()
     for cut_before_brief in [true, false] {
         let mut s = Sim::new();
         s.board(LOCAL, "web");
-        s.operator(json!({"start": {"card": LOCAL, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+        s.operator(json!({"start": {"card": LOCAL, "difficulty": "3.5"}})).unwrap();
         s.settle_actions();
         let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
         s.end_job(&clone, json!({}));
@@ -343,7 +343,7 @@ fn rebrief_drops_old_build_retries_and_wakes_the_foreman_for_its_specification()
 // why: a missing card in the start response is a test failure.
 #[allow(clippy::unwrap_used)]
 fn begin_lookback(s: &mut Sim, project: &str, read: Option<&str>) -> String {
-    let mut cmd = json!({"lookback": {"project": project, "model": "gpt-6.2-sol", "effort": "xhigh"}});
+    let mut cmd = json!({"lookback": {"project": project}});
     if let Some(read) = read {
         cmd["lookback"]["read"] = json!(read);
     }
@@ -388,16 +388,10 @@ fn lookback_records_each_read_on_done_after_report_ready() {
 #[test]
 fn lookback_refuses_a_retired_read_and_a_second_live_read() {
     let mut s = Sim::new();
-    let error = s
-        .operator(json!({"lookback": {"project": "web", "read": "merged", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-        .unwrap_err();
+    let error = s.operator(json!({"lookback": {"project": "web", "read": "merged"}})).unwrap_err();
     assert!(error.message.contains("unknown look-back read"));
     let card = begin_lookback(&mut s, "web", Some("pulse"));
-    let error = s
-        .operator(
-            json!({"lookback": {"project": "web", "read": "deep-sweep", "model": "gpt-6.2-sol", "effort": "xhigh"}}),
-        )
-        .unwrap_err();
+    let error = s.operator(json!({"lookback": {"project": "web", "read": "deep-sweep"}})).unwrap_err();
     assert!(error.message.contains(&card));
 }
 

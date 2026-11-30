@@ -3,10 +3,8 @@
 use super::usage::pace;
 use crate::decide::Ctx;
 use crate::state::State;
-use mork_types::config::{Cli, Effort, ReviewKind, Wall, agy_bucket, bench};
-use mork_types::state::Agent;
+use mork_types::config::{Cli, ReviewKind, Wall, agy_bucket, bench};
 use mork_types::usage::{Held, LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name};
-use mork_types::view::{Availability, MenuPair, ModelChoice};
 use std::collections::BTreeMap;
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
@@ -76,7 +74,6 @@ pub struct Quote {
     pub factor: f64,
     pub reserved: f64,
     pub stance: Option<Stance>,
-    pub tag: Availability,
 }
 
 pub fn quote(
@@ -89,7 +86,7 @@ pub fn quote(
     reservations: &Reservations,
 ) -> Quote {
     let reserved = reservations.points(cli, model);
-    let Gate { mut spare, shut, gap, balance, short, reached, weeks } = gate(limits, now, account, cli, model);
+    let Gate { mut spare, shut, gap, reached, weeks, .. } = gate(limits, now, account, cli, model);
     let stance = stances.get(&pool(cli, model, account)).filter(|h| h.in_force(now)).map(|h| h.stance);
     let mut open = !shut && !gap;
     match stance {
@@ -101,21 +98,13 @@ pub fn quote(
         }
         None => {}
     }
-    let balance = balance.map(|left| left - reserved);
-    let tag = match stance {
-        Some(Stance::Burn) => Availability::Plentiful,
-        Some(Stance::Save) => Availability::Scarce,
-        _ if short > 70 || balance.is_some_and(|left| left < 0.0) => Availability::Scarce,
-        _ if balance.is_some_and(|left| left >= 20.0) => Availability::Plentiful,
-        _ => Availability::Normal,
-    };
     let pace = factor(&weeks, reserved);
     let factor = match stance {
         Some(Stance::Burn) => pace / 2.0,
         Some(Stance::Save) => pace * 2.0,
         _ => pace,
     };
-    Quote { spare, open, reached, factor, reserved, stance, tag }
+    Quote { spare, open, reached, factor, reserved, stance }
 }
 
 // The largest window's share of the week left over its share of the quota left, reservations spent; 1 with none read.
@@ -132,7 +121,6 @@ struct Gate {
     spare: u32,
     shut: bool,
     gap: bool,
-    balance: Option<f64>,
     short: u32,
     reached: bool,
     weeks: Vec<Left>,
@@ -149,7 +137,6 @@ fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: 
         spare: 100,
         shut: cli == Cli::Claude && account.is_none(),
         gap: false,
-        balance: None,
         short: 0,
         reached: false,
         weeks: Vec::new(),
@@ -169,9 +156,6 @@ impl Gate {
         self.gap |= week.is_none();
         self.spare = self.spare.min(week.as_ref().map_or(0, |w| w.spare));
         self.weeks.extend(week.as_ref().and_then(|w| w.left));
-        if let Some(balance) = week.and_then(|w| w.balance) {
-            self.balance = Some(self.balance.map_or(balance, |left| left.min(balance)));
-        }
     }
 
     fn read(&mut self, row: &Limit, now: i64, cli: Cli, model: &str) {
@@ -211,7 +195,6 @@ impl Gate {
 
 struct Weekly {
     spare: u32,
-    balance: Option<f64>,
     left: Option<Left>,
 }
 
@@ -225,17 +208,14 @@ struct Left {
 fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
     if row.cli == Cli::Claude && row.expired(now) {
         // The reset lifts the old gate, but only a new reading can show spare in the new week.
-        return Some(Weekly { spare: 0, balance: None, left: None });
+        return Some(Weekly { spare: 0, left: None });
     }
     if row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE {
         return None;
     }
     let Some(reset) = row.reset_ms().filter(|r| *r > now) else {
-        return (row.cli != Cli::Claude && !row.reached && row.percent == Some(0)).then_some(Weekly {
-            spare: UNTOUCHED_SPARE,
-            balance: None,
-            left: None,
-        });
+        return (row.cli != Cli::Claude && !row.reached && row.percent == Some(0))
+            .then_some(Weekly { spare: UNTOUCHED_SPARE, left: None });
     };
     let length = length_ms(&row.window)?;
     let used = row.percent?;
@@ -243,70 +223,5 @@ fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
     let (gone, _) = pace(Some(0), Some(reset), Some(length), now)?;
     let spare = u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()?;
     let time = (reset - now) as f64 / length as f64;
-    let balance = Some(100.0 - f64::from(used) - time * 100.0);
-    Some(Weekly { spare, balance, left: Some(Left { time, used }) })
-}
-
-/// The open pairs a foreman seat can start on.
-pub fn foreman_menu(state: &State, seat: &str, ctx: Ctx<'_>) -> Vec<MenuPair> {
-    menu_pairs(foreman_models(state, seat, ctx))
-}
-
-pub(crate) struct OpenModel {
-    model: ModelChoice,
-    efforts: Vec<Effort>,
-    pub(crate) pool: String,
-    pub(crate) quote: Quote,
-}
-
-pub(crate) fn foreman_models(state: &State, seat: &str, ctx: Ctx<'_>) -> Vec<OpenModel> {
-    let review = seat == "review-foreman";
-    let a = super::foremen::foreman(&mork_types::CardId::new("menu"), review);
-    let at = review.then_some(ReviewKind::Inside);
-    let reserved = crate::routing::reservations::snapshot(state, ctx);
-    open_models(state, ctx, &a, at, &reserved)
-}
-
-pub(super) fn menu(
-    state: &State,
-    ctx: Ctx<'_>,
-    a: &Agent,
-    at: Option<ReviewKind>,
-    reserved: &Reservations,
-) -> Vec<MenuPair> {
-    menu_pairs(open_models(state, ctx, a, at, reserved))
-}
-
-fn open_models(
-    state: &State,
-    ctx: Ctx<'_>,
-    a: &Agent,
-    at: Option<ReviewKind>,
-    reserved: &Reservations,
-) -> Vec<OpenModel> {
-    super::models::permissions(ctx.config, a, at)
-        .into_iter()
-        .filter_map(|(model, efforts)| {
-            let quote =
-                quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, model.cli, &model.model, reserved);
-            let pool = pool(model.cli, &model.model, ctx.claude_account);
-            quote.open.then_some(OpenModel { model, efforts, pool, quote })
-        })
-        .collect()
-}
-
-fn menu_pairs(models: Vec<OpenModel>) -> Vec<MenuPair> {
-    models
-        .into_iter()
-        .flat_map(|OpenModel { model, efforts, pool, quote }| {
-            efforts.into_iter().map(move |effort| MenuPair {
-                cli: model.cli,
-                model: model.model.clone(),
-                label: model.label.clone(),
-                effort,
-                pool: pool.clone(),
-                tag: quote.tag,
-            })
-        })
-        .collect()
+    Some(Weekly { spare, left: Some(Left { time, used }) })
 }

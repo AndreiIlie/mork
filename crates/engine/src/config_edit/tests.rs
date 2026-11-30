@@ -52,28 +52,6 @@ fn only_auto_clears_the_pass_thresholds_and_keeps_its_budget() {
 }
 
 #[test]
-fn picks_keep_their_label_and_validate_new_offers() {
-    let text = format!(
-        "{BASE}[[picks.researcher]]\ncli='codex'\nmodel='gpt-6.2-sol'\nlabel='My Sol' # local alias\nefforts=['high']\n"
-    );
-    let cfg = config::parse(&text).unwrap();
-    let picks = &cfg.picks.as_ref().unwrap().researcher;
-    let mut new = picks.clone();
-    new[0].efforts.push(mork_types::config::Effort::Xhigh);
-    let edit = change("picks", "researcher", json!({"picks":picks}), json!({"picks":new}));
-    let (s, c) = candidate(&text, &cfg, &edit, &Secrets::default()).unwrap();
-    assert!(s.contains("label='My Sol' # local alias"));
-    assert_eq!(c.picks.unwrap().researcher, new);
-    new[0].efforts.push(mork_types::config::Effort::Low);
-    let bad = change("picks", "researcher", json!({"picks":picks}), json!({"picks":new}));
-    assert!(candidate(&text, &cfg, &bad, &Secrets::default()).is_err());
-    let remove = change("picks", "researcher", json!({"picks":picks}), json!({"picks":[]}));
-    let (s, cfg) = candidate(&text, &cfg, &remove, &Secrets::default()).unwrap();
-    assert!(cfg.picks.is_none());
-    assert!(s.contains("# local alias"));
-}
-
-#[test]
 fn file_changes_keep_links_permissions_and_refuse_stale_or_invalid_updates() {
     let dir = std::env::temp_dir().join(crate::random::uuid().unwrap());
     fs::create_dir(&dir).unwrap();

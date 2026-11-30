@@ -4,17 +4,18 @@
 use mork_types::action::ActionStatus;
 use mork_types::card::{BoardCard, Card, Mode, Stage};
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Sender};
+use mork_types::state::Agent;
 use mork_types::work::Purpose;
 use mork_types::{ActionId, CardId};
 use serde_json::{Value, json};
 
+use crate::agents::choice::{self, Why};
 use crate::agents::foremen;
-use crate::agents::models::{self, Selection};
 use crate::decide::{Ctx, Decision, Intent};
 use crate::messages::requests::ask_agent;
 use crate::post::Poster;
 use crate::state::State;
+use mork_types::choice::Difficulty;
 
 // A mode word (4.3.1).
 fn mode(asked: Option<Mode>) -> Result<Mode, String> {
@@ -70,7 +71,7 @@ fn start_in(
     id: &CardId,
     mode: Mode,
     options: Options,
-    agent: Agent,
+    mut agent: Agent,
     ctx: Ctx<'_>,
 ) -> Result<(), String> {
     let (mut c, bc, prior) = prepared(p, id, mode, &options.carries, ctx)?;
@@ -95,13 +96,14 @@ fn start_in(
     }
     c.visual = visual;
     c.first_seq = p.state.next_seq;
+    p.put_card(c.clone());
+    choice::assign(p, &mut agent, Why::Start, None, ctx)?;
     start_seats(p, &c, agent);
     // Merged since the last list, a carried PR would land the run: it is read at once (fac-171).
     if c.pr_unconfirmed {
         p.intent(Intent::ReadPr { card: id.clone() });
     }
     let data = json!({"run":c.run,"mode":mode,"fixes":c.fixes});
-    p.put_card(c);
     p.touch_place(id.as_str());
     p.journal("card.start", Some(id.as_str()), data);
     p.fetch(&bc.project);
@@ -117,7 +119,7 @@ fn start_seats(p: &mut Poster<'_>, c: &Card, foreman: Agent) {
     foremen::start_foreman(p, c, foreman);
 }
 
-/// Board form eligibility depends on the card and mode before the operator selects a pair.
+/// Board form eligibility depends on the card and mode before the operator rates its foreman.
 pub(crate) fn eligible(state: &State, id: &CardId, mode: Mode, carries: &[CardId], ctx: Ctx<'_>) -> bool {
     prepared(&Poster::for_ctx(state, ctx), id, mode, carries, ctx).is_ok()
 }
@@ -175,14 +177,13 @@ pub struct Options {
     pub fixes: Option<CardId>,
 }
 
-/// Starts a run with optional mode, visual mode, delegation level and first seat selection.
+/// Starts a run at its foreman’s difficulty with optional mode, visual mode and delegation level.
 pub fn start(
     state: &State,
-    from: &Sender,
     card: &str,
     asked: Option<Mode>,
     options: Options,
-    selection: Selection<'_>,
+    difficulty: &str,
     ctx: Ctx<'_>,
 ) -> Decision {
     if options.delegated && options.self_sustained {
@@ -194,11 +195,10 @@ pub fn start(
     };
     let id = CardId::new(card);
     let mut foreman = foremen::foreman(&id, false);
-    let choice = match models::explicit_pair(state, &foreman, None, selection, from, ctx) {
-        Ok(choice) => choice,
+    match Difficulty::for_seat(foreman.seat.as_str(), difficulty) {
+        Ok(rating) => foreman.difficulty = Some(rating),
         Err(e) => return Decision::refused(e),
-    };
-    foreman.pending = Some(choice);
+    }
     let mut p = Poster::for_ctx(state, ctx);
     if let Err(e) = start_in(&mut p, &id, m, options, foreman, ctx) {
         return Decision::refused(e);

@@ -2,14 +2,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::PickModel;
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum ConfigValue {
     Text(String),
     Entries(Vec<String>),
-    Picks(Vec<PickModel>),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -17,7 +14,6 @@ pub struct ConfigField {
     pub key: String,
     pub value: Option<ConfigValue>,
     pub default: Option<ConfigValue>,
-    pub offers: Vec<PickModel>,
 }
 
 #[derive(Debug, Clone, Serialize)]

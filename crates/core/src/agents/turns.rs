@@ -62,7 +62,7 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         .values()
         .filter(|a| ready_for_turn(a, now))
         .filter(|a| super::closing::ending_turn(a) || super::models::launching(state, config, a).is_some())
-        .filter(|a| !crate::reviews::picks::holds(state, a, ctx))
+        .filter(|a| !super::models::waiting_on_pool(state, a, ctx))
         .filter(|a| !super::choice::held(state, a, ctx))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
         .filter(|a| {
@@ -171,7 +171,7 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     };
     // A session resumes only once it has started (1.4.6.4).
     let resume = resume && a.session_started;
-    let mut short = request.filter(|_| resume).map(|r| short(state, a, ctx, (r, codex_exec)));
+    let mut short = request.filter(|_| resume).map(|r| short(state, a, (r, codex_exec)));
     let specification = super::prompt::after_compaction(state, a);
     let standing = format!("{specification}{}", super::checkout::notice(state, a));
     prompt.insert_str(0, &standing);
@@ -205,7 +205,7 @@ fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Opti
         }
         Owed::Retry { prompt, resume, corrects, .. } => {
             let asked = Retry(request.map(|r| &r.id));
-            (rerun(state, a, ctx, (asked, *resume, codex_exec), prompt), *resume, corrects.clone())
+            (rerun(state, a, (asked, *resume, codex_exec), prompt), *resume, corrects.clone())
         }
         Owed::Correction { of, reason, .. } if a.retiring.is_some() => {
             let with_mork = ctx.config.mork.project.is_some();
@@ -216,7 +216,7 @@ fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Opti
         }
         Owed::Correction { of, reason, .. } => {
             let refused = format!("Your reply was refused: {reason}. Reply again, fixed.");
-            (rerun(state, a, ctx, (Correction(of), true, codex_exec), &refused), true, Some(of.clone()))
+            (rerun(state, a, (Correction(of), true, codex_exec), &refused), true, Some(of.clone()))
         }
     })
 }
@@ -228,9 +228,9 @@ fn opening_retry<'s>(state: &'s State, a: &Agent) -> Option<&'s Job> {
 }
 
 // Only an opening request, in the session it began, may run short (fac-626).
-fn short(state: &State, a: &Agent, ctx: Ctx<'_>, request: (&Job, bool)) -> (String, BTreeMap<String, String>) {
+fn short(state: &State, a: &Agent, request: (&Job, bool)) -> (String, BTreeMap<String, String>) {
     let cut = matches!(&a.owed, Some(Owed::Retry { prompt, .. }) if prompt.starts_with(CUT_NOTE));
-    super::prompt::continuation(state, a, ctx, request, cut)
+    super::prompt::continuation(state, a, request, cut)
 }
 
 /// The job whose prompt carries the request `job` ran (fac-626): an opening request's first try, else its own.

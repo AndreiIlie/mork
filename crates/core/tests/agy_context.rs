@@ -22,8 +22,9 @@ const PLAN_TEXT: &str = "- where: src\n---\nThe full brief plan text.";
 fn start_agy_card() -> Sim {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    let start = json!({"start": {"card": CARD, "cli":"agy", "model":"gemini-4-neon", "effort":"high"}});
+    let start = json!({"start": {"card": CARD, "difficulty": "3.5"}});
     s.operator(start).unwrap();
+    s.operator(json!({"pick": {"agent": FOREMAN, "cli":"agy", "model":"gemini-4-neon", "effort":"high"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
     s.end_job(&clone, json!({}));
@@ -143,7 +144,6 @@ fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
         SessionSeen { context: Some(50_000), ..agy_session("conv-1") },
     );
     assert!(first.contains("## Delegation"), "{first}");
-    assert!(first.contains("## Allowed models"), "{first}");
     assert!(first.contains("Not reported yet in this session."), "{first}");
     assert!(!s.state.agents[FOREMAN].held.is_empty());
 
@@ -156,7 +156,6 @@ fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
         SessionSeen { context: Some(15_000), compacted: true, ..agy_session("conv-1") },
     );
     assert!(!second.contains("## Delegation"), "held section repeated:\n{second}");
-    assert!(!second.contains("## Allowed models"), "held section repeated:\n{second}");
     assert!(second.contains("50000 of 200000 tokens (25%), at your last turn's end."), "{second}");
     assert!(s.state.agents[FOREMAN].held.is_empty(), "compaction must clear held sections");
 
@@ -176,7 +175,6 @@ fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
     let fourth = run_agy_turn(&mut s, FOREMAN, reply("working", "Ok"), agy_session("conv-1"));
     assert!(!fourth.contains("# Current card specification"));
     assert!(third.contains("## Delegation"), "standing section missing after compaction:\n{third}");
-    assert!(third.contains("## Allowed models"), "standing section missing after compaction:\n{third}");
     assert!(third.contains("15000 of 200000 tokens (7%), at your last turn's end."), "{third}");
 }
 
@@ -243,7 +241,7 @@ fn builder_cut_resends_challenge_plan_and_sections_through_retry_and_second_cut(
     // Resumed foreman turn omits held standing sections and plan; cutting it clears held while keeping session facts.
     s.operator(json!({"say": {"place": "web-1/builder-1/dm", "text": "Proceed with the challenge."}})).unwrap();
     let (f2_id, f2_prompt) = s.turn_started_with_argv(BUILDER, AGY_ARGV);
-    assert!(!f2_prompt.contains("## Allowed models") && !f2_prompt.contains(PLAN_TEXT), "{f2_prompt}");
+    assert!(!f2_prompt.contains(PLAN_TEXT), "{f2_prompt}");
 
     s.apply(Event::JobEnded {
         id: f2_id,
@@ -291,6 +289,5 @@ fn session_seen_clears_held_only_when_compacted() {
     s.operator(json!({"say": {"place": CARD, "text": "Again."}})).unwrap();
     let next = turns::plan(&s.state, &AgentKey::new(FOREMAN), s.ctx(), false).unwrap();
     assert!(next.prompt.contains("## Delegation"), "{}", next.prompt);
-    assert!(next.prompt.contains("## Allowed models"), "{}", next.prompt);
     assert!(next.prompt.contains("## The reply"), "{}", next.prompt);
 }

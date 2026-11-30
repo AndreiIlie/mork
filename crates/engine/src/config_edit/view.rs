@@ -5,7 +5,7 @@ use mork_types::lookback::{DEFAULT_DREAM_BUDGET, Read, Trigger};
 use crate::secrets::Secrets;
 
 fn field(key: &str, value: ConfigValue, default: ConfigValue) -> ConfigField {
-    ConfigField { key: key.into(), value: Some(value), default: Some(default), offers: Vec::new() }
+    ConfigField { key: key.into(), value: Some(value), default: Some(default) }
 }
 
 fn text(key: &str, value: impl ToString, default: impl ToString) -> ConfigField {
@@ -103,14 +103,12 @@ pub(super) fn build(c: &Config, secrets: &Secrets, stale: bool) -> ConfigView {
         .filter(|id| secrets.hit(id.as_str()).is_none())
         .filter_map(|id| c.projects.get(id).map(|p| project(id.as_str(), p)))
         .collect();
-    sections.push(super::seats::section(c));
     sections.extend(system(c));
     for group in &mut sections {
         group.fields.retain(|f| secrets.hit(&f.key).is_none());
         for f in &mut group.fields {
             f.value = f.value.take().filter(|v| !secrets.contains_value(&serde_json::json!(v)));
             f.default = f.default.take().filter(|v| !secrets.contains_value(&serde_json::json!(v)));
-            f.offers.retain(|v| !secrets.contains_value(&serde_json::json!(v)));
         }
     }
     ConfigView { sections, stale }

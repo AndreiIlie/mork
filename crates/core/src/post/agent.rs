@@ -45,8 +45,6 @@ pub fn new_agent(who: &Who) -> Agent {
             by: "operator".into(),
         }),
         pending: None,
-        awaiting_orchestrator: false,
-        review_repick_asked: false,
         difficulty: None,
         retiring: None,
         ran: Default::default(),

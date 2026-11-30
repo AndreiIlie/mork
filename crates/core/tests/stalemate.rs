@@ -27,7 +27,7 @@ fn f(file: &str, line: u32, summary: &str, proof: &str) -> Value {
 fn start_delegated_build(s: &mut Sim, extra: Value) {
     s.config.mork.notifications = true;
     s.board(CARD, "web");
-    let mut start = json!({"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"});
+    let mut start = json!({"card": CARD, "difficulty": "3.5"});
     if let (Some(dst), Some(src)) = (start.as_object_mut(), extra.as_object()) {
         for (k, v) in src {
             dst.insert(k.clone(), v.clone());

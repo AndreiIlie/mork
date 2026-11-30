@@ -15,7 +15,7 @@ const CARD: &str = "web-1";
 #[allow(clippy::unwrap_used)]
 fn start_brief(s: &mut Sim, card: &str, extra: serde_json::Value) {
     s.board(card, "web");
-    let mut start = json!({"card": card, "model": "claude-opus-5-5", "effort": "xhigh"});
+    let mut start = json!({"card": card, "difficulty": "3.5"});
     if let (Some(dst), Some(src)) = (start.as_object_mut(), extra.as_object()) {
         for (k, v) in src {
             dst.insert(k.clone(), v.clone());

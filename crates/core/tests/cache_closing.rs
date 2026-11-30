@@ -37,7 +37,7 @@ fn run_with_tools(s: &mut Sim, key: &str, reply: Value) {
 fn warm_report() -> Sim {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "mode": "report", "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "mode": "report", "difficulty": "3.5"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
     s.end_job(&clone, json!({}));
@@ -134,8 +134,7 @@ fn cold_seat_at_card_end_skips_closing_turn() {
     // Report card ended (`done`, remove = false): cold seat stays without retiring.
     let mut s = Sim::new();
     s.board("web-2", "web");
-    s.operator(json!({"start": {"card": "web-2", "mode": "report", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-        .unwrap();
+    s.operator(json!({"start": {"card": "web-2", "mode": "report", "difficulty": "3.5"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == "web-2"))[0].clone();
     s.end_job(&clone, json!({}));
@@ -154,7 +153,7 @@ fn cold_seat_at_card_end_skips_closing_turn() {
 fn last_turn_ms_stamps_only_model_turns_clears_on_fresh_and_round_trips() {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));
@@ -190,7 +189,7 @@ fn last_turn_ms_stamps_only_model_turns_clears_on_fresh_and_round_trips() {
 fn views_report_cache_state_and_waiting_hand_cold_at() {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));
@@ -212,7 +211,7 @@ fn views_report_cache_state_and_waiting_hand_cold_at() {
     ask["hand"]["message"] = json!("Proceed?");
     ask["hand"]["ask"] = json!(true);
     finish_with_tools(&mut s, &id, ask);
-    let expected = agent(&s, FOREMAN).last_turn_ms.unwrap() + cache::CLAUDE_MS;
+    let expected = agent(&s, FOREMAN).last_turn_ms.unwrap() + cache::CODEX_MS;
 
     let pv = place(&s.state, CARD, None, &outside, s.ctx());
     let row = pv.sessions.iter().find(|r| r.agent.as_str() == FOREMAN).unwrap();

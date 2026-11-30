@@ -37,10 +37,6 @@ pub fn config() -> Config {
         "mork": {"project": "mork"},
         "git": {"author": "Mork Test <t@example.invalid>"},
         "pool_prices": {"codex": 200},
-        "picks": {"reviewer": {
-            "inside": [{"cli": "codex", "model": "gpt-6.2-sol", "label": "Sol", "efforts": ["high", "xhigh"]}],
-            "outside": [{"cli": "codex", "model": "gpt-6.2-sol", "label": "Sol", "efforts": ["high", "xhigh"]}]
-        }},
         "projects": {
             "web": {"repo": "/r/web", "board": {"kind": "markdown", "path": "/b/web"}, "test": "npm test",
                     "checks": {"command": "checks", "folder": "/c/web"}},
@@ -54,6 +50,10 @@ pub fn config() -> Config {
 
 /// The test score table: one codex gpt-6.2-sol xhigh row for each seat and topic, so every engine choice is that pair.
 pub fn scores() -> mork_types::choice::Scores {
+    scores_with(&[])
+}
+
+pub fn scores_with(extra: &[Value]) -> mork_types::choice::Scores {
     let keys = [
         "foreman",
         "review-foreman",
@@ -69,10 +69,11 @@ pub fn scores() -> mork_types::choice::Scores {
         "reviewer.integrity",
         "reviewer.performance",
     ];
-    let rows: Vec<Value> = keys
+    let mut rows: Vec<Value> = keys
         .iter()
         .map(|seat| json!({"seat": seat, "cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh", "elo": 1000, "price": 1}))
         .collect();
+    rows.extend_from_slice(extra);
     let table = json!({"demand": {"default": [100, 100, 100, 100, 100]},
                        "fixed": {"pulse": 2.5, "deep-sweep": 3.5, "dream": 2.5, "pr-review": 3.0}, "scores": rows});
     mork_types::choice::Scores::parse(&table.to_string()).unwrap()
@@ -84,7 +85,7 @@ pub fn reply(outcome: &str, headline: &str) -> Value {
         "hand": {"color": "grey", "headline": headline, "message": "A message.", "ask": false},
         "messages": [], "findings": [], "risks": [],
         "outcome": outcome, "schema": mork_types::reply::SCHEMA_VERSION,
-        "review": (outcome == "built").then(|| json!({"cli":"codex","model":"gpt-6.2-sol","effort":"xhigh"}))
+        "review": (outcome == "built").then_some(3.5)
     })
 }
 
@@ -142,18 +143,6 @@ impl Sim {
         }
     }
 
-    pub fn pick_auto_foreman(&mut self, card: &str) {
-        let seat = format!("{card}/foreman");
-        if self.state.agents.get(seat.as_str()).is_some_and(|a| a.awaiting_orchestrator) {
-            let sender = Sender::Orchestrator(self.card(card).project);
-            self.cmd(
-                sender,
-                json!({"pick": {"agent": seat, "cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh"}}),
-            )
-            .unwrap();
-        }
-    }
-
     pub fn ctx(&self) -> Ctx<'_> {
         Ctx {
             reservation_costs: self.reservation_costs.as_ref(),
@@ -177,9 +166,10 @@ impl Sim {
         d
     }
 
-    /// One command, from a sender, as JSON (`{"start": {"card": "web-1", "model": "claude-opus-5-5", "effort": "xhigh"}}`).
+    /// One command, from a sender, as JSON (`{"start": {"card": "web-1", "difficulty": "3.5"}}`).
     pub fn cmd(&mut self, from: Sender, cmd: Value) -> Result<Value, ErrorBody> {
-        let cmd: Command = serde_json::from_value(cmd.clone()).unwrap_or_else(|e| panic!("{cmd}: {e}"));
+        let cmd = Command::parse(&cmd, false)
+            .map_err(|e| ErrorBody::new(mork_types::protocol::ErrorCode::Invalid, e.message))?;
         self.apply(Event::Command { from, cmd }).answer.unwrap_or(Ok(Value::Null))
     }
 

@@ -12,7 +12,7 @@ use serde_json::json;
 // why: a missing card in the start response is a test failure.
 #[allow(clippy::unwrap_used)]
 fn begin_lookback(s: &mut Sim, project: &str) -> String {
-    s.operator(json!({"lookback": {"project": project, "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap()["lookback"]["card"].as_str().unwrap().to_owned()
+    s.operator(json!({"lookback": {"project": project}})).unwrap()["lookback"]["card"].as_str().unwrap().to_owned()
 }
 
 fn assert_stayed_done(s: &mut Sim, id: &str) {
@@ -63,8 +63,7 @@ fn done_blocks_report_revival_and_retries_on_clone_or_install_end() {
     for (i, (on_install, unstopped, end)) in cases.into_iter().enumerate() {
         let id = format!("web-{}", i + 10);
         s.board(&id, "web");
-        s.operator(json!({"start": {"card": id, "mode": "report", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-            .unwrap();
+        s.operator(json!({"start": {"card": id, "mode": "report", "difficulty": "3.5"}})).unwrap();
         s.settle_actions();
         let mut job = s.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == id))[0].clone();
         if on_install {
@@ -89,7 +88,7 @@ fn ending_card_with_running_train_job_stops_once_and_releases_train_clone() {
     let mut s = Sim::new();
     let rc = s
         .operator(
-            json!({"review.branch": {"project": "web", "branch": "feat", "model": "gpt-6.2-sol", "effort": "xhigh"}}),
+            json!({"review.branch": {"project": "web", "branch": "feat", "difficulty": "3.5"}}),
         )
         .unwrap()["review.branch"]["card"]
         .as_str()

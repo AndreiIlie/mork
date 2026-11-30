@@ -25,6 +25,9 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     if matches!(cmd, Command::Config {} | Command::ConfigChange { .. }) && *from != Sender::Operator {
         return Some(ErrorBody::new(ErrorCode::Buzz, "Settings commands are the operator’s alone."));
     }
+    if matches!(cmd, Command::Pick { .. }) && *from != Sender::Operator {
+        return Some(ErrorBody::new(ErrorCode::Buzz, "Picking a seat’s model and effort is the operator’s alone."));
+    }
     if let Some(e) = door_buzz(state, from, cmd) {
         return Some(e);
     }

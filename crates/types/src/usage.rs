@@ -1,7 +1,5 @@
 //! Usage limits (1.4.8, Claude 10; Codex 7): the latest read of each window.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 /// A window's display name: the 5h, week and Fable pools, or the vendor's other window name.
@@ -203,7 +201,6 @@ pub struct UsageView {
     pub by_pool: Vec<String>,
     /// Every pool with its stance, those with no reading included (fac-794).
     pub pools: Vec<crate::view::PoolView>,
-    pub menu: BTreeMap<String, Vec<crate::view::MenuPair>>,
     pub limits: Vec<LimitView>,
     pub contexts: Vec<ContextView>,
     pub recent_burn: RecentBurn,

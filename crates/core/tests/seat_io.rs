@@ -96,7 +96,7 @@ fn a_new_run_names_a_new_folder() {
         s.end_job(&id, json!({}));
     }
     s.settle_actions();
-    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
     assert_eq!(io(&s, FOREMAN), None, "a new run's foreman has no folder before its first turn");
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }));

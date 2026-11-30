@@ -11,9 +11,8 @@ pub mod view;
 pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
 pub use seats::{
-    AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MODEL_CATALOG, OPERATOR_MODELS, OPUS,
-    PickModel, Picks, ReviewKind, ReviewPicks, SEAT_NAMES, SOL, Seat, SeatOverride, Wall, agy_bucket, barred,
-    cli_of_model, foreman_seat,
+    AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES,
+    SOL, Seat, SeatOverride, Wall, agy_bucket, cli_of_model, foreman_seat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,8 +26,6 @@ pub struct Config {
     pub slice: SliceConfig,
     #[serde(default)]
     pub seats: BTreeMap<String, SeatOverride>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub picks: Option<Picks>,
     #[serde(default)]
     pub projects: BTreeMap<crate::ProjectId, ProjectConfig>,
     /// Saved Claude accounts: `<name> = "<pool header>"` (fac-721).

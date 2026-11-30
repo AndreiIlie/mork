@@ -13,7 +13,7 @@ impl Sim {
     /// approve.
     pub fn through_brief(&mut self, card: &str, project: &str) {
         self.board(card, project);
-        self.operator(json!({"start": {"card": card, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
+        self.operator(json!({"start": {"card": card, "difficulty": "3.5"}})).unwrap();
         self.settle_actions();
         let id = self.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == card))[0].clone();
         self.end_job(&id, json!({}));
@@ -35,7 +35,7 @@ impl Sim {
         }
         let from = Sender::Agent(format!("{card}/foreman").into());
         self.cmd(from.clone(), json!({"deliverables": {"card": card, "names": ["Implementation"]}})).unwrap();
-        self.cmd(from, json!({"spawn": {"card": card, "role": "builder", "deliverable": "Implementation", "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
+        self.cmd(from, json!({"spawn": {"card": card, "role": "builder", "deliverable": "Implementation", "difficulty": "backend=3.5"}})).unwrap();
     }
 
     pub fn recap(&mut self, card: &str, recap: Value) -> Decision {

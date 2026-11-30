@@ -114,8 +114,7 @@ fn tickets_config_gates_ticket_parsing_pr_text_branch_and_screen_detail() {
 
     sim.board("ex-2", "ex");
     sim.state.board.get_mut(&CardId::new("ex-2")).unwrap().description = ticket_desc.into();
-    sim.operator(json!({"start": {"card": "ex-2", "mode": "full", "model": "claude-opus-5-5", "effort": "xhigh"}}))
-        .unwrap();
+    sim.operator(json!({"start": {"card": "ex-2", "mode": "full", "difficulty": "3.5"}})).unwrap();
     sim.settle_actions();
     assert_eq!(sim.card("ex-2").branch.as_deref(), Some("ex-2"));
 
@@ -132,8 +131,7 @@ fn tickets_config_gates_ticket_parsing_pr_text_branch_and_screen_detail() {
 
     sim.board("ex-3", "ex");
     sim.state.board.get_mut(&CardId::new("ex-3")).unwrap().description = ticket_desc.into();
-    sim.operator(json!({"start": {"card": "ex-3", "mode": "full", "model": "claude-opus-5-5", "effort": "xhigh"}}))
-        .unwrap();
+    sim.operator(json!({"start": {"card": "ex-3", "mode": "full", "difficulty": "3.5"}})).unwrap();
     sim.settle_actions();
     assert!(sim.card("ex-3").branch.as_deref().is_some_and(|b| b.starts_with("4123-")));
 }
@@ -267,7 +265,12 @@ fn github_forks_are_listed_and_cannot_enter_review() {
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![fork] });
     assert_eq!(sim.state.world.open_prs["ex"][0].pr, 14);
     for cmd in ["review", "review.merge"] {
-        assert!(sim.operator(json!({(cmd):{"project":"ex","pr":14}})).unwrap_err().message.contains("fork"));
+        assert!(
+            sim.operator(json!({(cmd):{"project":"ex","pr":14,"difficulty":"3.5"}}))
+                .unwrap_err()
+                .message
+                .contains("fork")
+        );
     }
     assert!(sim.state.cards.is_empty());
     assert!(sim.state.actions.is_empty());

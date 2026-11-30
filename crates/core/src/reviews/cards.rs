@@ -3,15 +3,14 @@
 
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, Mode};
-use mork_types::config::ReviewKind;
+use mork_types::choice::{Difficulty, Rating};
 use mork_types::review::{Review, Verdict};
-use mork_types::state::{Choice, MessageKind, Sender};
+use mork_types::state::{MessageKind, Sender};
 use mork_types::work::OpenPr;
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
 use crate::agents::foremen;
-use crate::agents::models::{self, Selection};
 use crate::decide::{Ctx, Decision};
 use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
@@ -31,15 +30,7 @@ pub fn branch_id(project: &str, branch: &str) -> CardId {
 
 /// `review <project> <n>`, or the operator's `review.merge`: a review card of the PR, its diff against
 /// the PR's destination, cloned at its source commit.
-pub(super) fn review(
-    state: &State,
-    from: &Sender,
-    project: &str,
-    n: u64,
-    merge: bool,
-    selection: Selection<'_>,
-    ctx: Ctx<'_>,
-) -> Decision {
+pub(super) fn review(state: &State, project: &str, n: u64, merge: bool, difficulty: &str, ctx: Ctx<'_>) -> Decision {
     let Some(cfg) = ctx.config.projects.get(project) else {
         return Decision::refused(format!("no project `{project}`"));
     };
@@ -58,17 +49,26 @@ pub(super) fn review(
     }
     let mut p = Poster::for_ctx(state, ctx);
     let dest = Some(pr.dest.clone()).filter(|d| !d.is_empty());
-    let pair = match pr_pick(state, from, project, n, selection, ctx) {
-        Ok(pair) => pair,
+    let rating = match rating(difficulty) {
+        Ok(rating) => rating,
         Err(e) => return Decision::refused(e),
     };
-    start(&mut p, project, &pr, Review { merge, dest, ..Review::default() }, ForemanPick::Named(pair));
+    if let Err(e) = start(&mut p, project, &pr, Review { merge, dest, ..Review::default() }, Some(rating), ctx) {
+        return Decision::refused(e);
+    }
     opened(p, &id, project, if merge { "review.merge" } else { "review" })
 }
 
 /// A PR's review card made, the operator's or by itself (fac-98), with its room, its `new-pr` ask closed; an
 /// ended one reopens with its rounds, approvals, findings, threads and raisers (fac-111). Its fetch is the caller's.
-pub(super) fn start(p: &mut Poster<'_>, project: &str, pr: &OpenPr, review: Review, pick: ForemanPick) -> CardId {
+pub(super) fn start(
+    p: &mut Poster<'_>,
+    project: &str,
+    pr: &OpenPr,
+    review: Review,
+    rating: Option<Rating>,
+    ctx: Ctx<'_>,
+) -> Result<(), String> {
     let (n, id) = (pr.pr, card_id(project, pr.pr));
     let prior = p.card(&id);
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
@@ -87,8 +87,8 @@ pub(super) fn start(p: &mut Poster<'_>, project: &str, pr: &OpenPr, review: Revi
     c.first_seq = p.state.next_seq;
     let data = json!({"run": run, "mode": "review", "pr": n, "merge": review.merge, "auto": review.auto});
     c.review = Some(Box::new(review));
-    seat_foreman(p, &c, pick);
-    p.put_card(c);
+    p.put_card(c.clone());
+    seat_foreman(p, &c, rating, ctx)?;
     let open: Vec<mork_types::AskId> = p
         .all_asks()
         .filter(|a| a.open && a.kind == AskKind::NewPr && a.text.starts_with(&format!("new PR {n} ")))
@@ -98,53 +98,35 @@ pub(super) fn start(p: &mut Poster<'_>, project: &str, pr: &OpenPr, review: Revi
         asks::close_one(p, &a);
     }
     made(p, &id, data);
-    id
+    Ok(())
 }
 
-pub(super) enum ForemanPick {
-    Named(Choice),
-    Kept,
-    Automatic,
-}
-
-// Reopening keeps the seat so an in-flight closing reply cannot remove the new run's pick.
-fn seat_foreman(p: &mut Poster<'_>, card: &Card, pick: ForemanPick) {
-    let mut fresh = foremen::foreman(&card.id, true);
-    let Some(mut kept) = p.remaining_agent(&fresh.key) else {
-        if let ForemanPick::Named(pair) = pick {
-            fresh.pending = Some(pair);
-        }
-        foremen::start_foreman(p, card, fresh);
-        return;
-    };
-    if let Some(retiring) = kept.retiring.as_mut() {
+// A closing reply may still settle while this run reuses the same seat.
+fn seat_foreman(p: &mut Poster<'_>, card: &Card, rating: Option<Rating>, ctx: Ctx<'_>) -> Result<(), String> {
+    let fresh = foremen::foreman(&card.id, true);
+    let mut a = p.remaining_agent(&fresh.key).unwrap_or_else(|| {
+        let mut a = fresh;
+        a.seen = card.first_seq;
+        a.seen_before = a.seen;
+        a
+    });
+    if let Some(retiring) = a.retiring.as_mut() {
         retiring.remove = false;
     }
-    match pick {
-        ForemanPick::Named(pair) => {
-            models::apply_pick(&mut kept, pair);
-            foremen::put_picked(p, kept);
-        }
-        ForemanPick::Kept => p.put_agent(kept),
-        ForemanPick::Automatic => foremen::await_pick(p, card, kept),
+    if let Some(rating) = rating {
+        super::picks::rate(p, &mut a, rating, ctx)?;
+    } else if let Some(rating) = ctx.scores.fixed(mork_types::choice::Unrated::PrReview) {
+        let _ = super::picks::rate(p, &mut a, rating, ctx);
     }
+    foremen::put_picked(p, a);
+    Ok(())
 }
 
-fn pr_pick(
-    state: &State,
-    from: &Sender,
-    project: &str,
-    pr: u64,
-    selection: Selection<'_>,
-    ctx: Ctx<'_>,
-) -> Result<Choice, String> {
-    let foreman = foremen::foreman(&card_id(project, pr), true);
-    let kind = if crate::queue::approval::owner(state, project, pr).is_some() {
-        ReviewKind::Inside
-    } else {
-        ReviewKind::Outside
-    };
-    models::explicit_pair(state, &foreman, Some(kind), selection, from, ctx)
+fn rating(words: &str) -> Result<Rating, String> {
+    match Difficulty::for_seat("review-foreman", words)? {
+        Difficulty::Bare(rating) => Ok(rating),
+        Difficulty::Topics(_) => Err("the review foreman takes one difficulty rating".into()),
+    }
 }
 
 /// Keeps rounds yet to be asked on the latest poll's PR context.
@@ -155,14 +137,7 @@ pub(super) fn copy_context(review: &mut Review, pr: &OpenPr) {
 
 /// Reviews a branch's fetched tip against the project's base, without PR comments. A repeat after
 /// a fix continues the same card and review (fac-111).
-pub(super) fn branch(
-    state: &State,
-    from: &Sender,
-    project: &str,
-    branch: &str,
-    selection: Selection<'_>,
-    ctx: Ctx<'_>,
-) -> Decision {
+pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &str, ctx: Ctx<'_>) -> Decision {
     let Some(cfg) = ctx.config.projects.get(project) else {
         return Decision::refused(format!("no project `{project}`"));
     };
@@ -174,9 +149,8 @@ pub(super) fn branch(
         return Decision::refused(why);
     }
     let mut p = Poster::for_ctx(state, ctx);
-    let foreman = foremen::foreman(&id, true);
-    let pair = match models::explicit_pair(state, &foreman, Some(ReviewKind::Outside), selection, from, ctx) {
-        Ok(pair) => pair,
+    let rating = match rating(difficulty) {
+        Ok(rating) => rating,
         Err(e) => return Decision::refused(e),
     };
     let prior = state.cards.get(&id).cloned();
@@ -187,9 +161,9 @@ pub(super) fn branch(
         if crate::queue::order::landing(&c) {
             return Decision::refused(format!("{id} is landing on {}: its review ends once it has", cfg.base));
         }
-        let mut foreman = p.agent(&foreman.key).unwrap_or(foreman);
-        models::apply_pick(&mut foreman, pair);
-        foremen::put_picked(&mut p, foreman);
+        if let Err(e) = seat_foreman(&mut p, &c, Some(rating), ctx) {
+            return Decision::refused(e);
+        }
         crate::queue::entries::repeat(&mut p, c);
         return opened(p, &id, project, "review.branch");
     }
@@ -202,8 +176,10 @@ pub(super) fn branch(
     // An ended review of our card's branch is that card's: none of it is carried into this one.
     let prior = prior.filter(|c| super::gate::subject_of(c).is_none());
     c.review = Some(Box::new(prior.and_then(|c| c.review).map_or_else(Review::default, |r| carried(*r))));
-    seat_foreman(&mut p, &c, ForemanPick::Named(pair));
-    p.put_card(c);
+    p.put_card(c.clone());
+    if let Err(e) = seat_foreman(&mut p, &c, Some(rating), ctx) {
+        return Decision::refused(e);
+    }
     made(&mut p, &id, json!({"run": run, "mode": "review", "branch": branch}));
     opened(p, &id, project, "review.branch")
 }
@@ -287,13 +263,7 @@ pub fn fetched(p: &mut Poster<'_>, c: Card, tip: &Sha, result: &Value, ctx: Ctx<
 
 /// `rereview <card>` (fac-349, fac-352): our card's PR's review card enters the train again on the PR's current
 /// head, nothing pushed, an ended one reopened with its rounds, findings and reviewers, once a round or run failed.
-pub(super) fn rereview(
-    state: &State,
-    from: &Sender,
-    card: &CardId,
-    selection: Selection<'_>,
-    ctx: Ctx<'_>,
-) -> Decision {
+pub(super) fn rereview(state: &State, card: &CardId, difficulty: Option<&str>, ctx: Ctx<'_>) -> Decision {
     let id = CardId::new(card.as_str().to_lowercase());
     let rc = match review_card(state, &id) {
         Ok(rc) => rc,
@@ -301,13 +271,17 @@ pub(super) fn rereview(
     };
     let (project, pr) = (rc.project.clone(), rc.pr.unwrap_or_default());
     let mut p = Poster::for_ctx(state, ctx);
+    let rating = match rereview_rating(&p, &rc, difficulty) {
+        Ok(rating) => rating,
+        Err(e) => return Decision::refused(e),
+    };
     if rc.stage.is_live() {
-        if selection != (None, None, None) {
-            return Decision::refused("the live review keeps its foreman's pair: change it with `pick`");
-        }
         let Some(head) = rc.head.clone() else {
             return Decision::refused(format!("{} has no head to review yet", rc.id));
         };
+        if let Err(e) = seat_foreman(&mut p, &rc, Some(rating), ctx) {
+            return Decision::refused(e);
+        }
         crate::queue::entries::moved(&mut p, rc.clone(), &head);
     } else {
         let open = state.world.open_prs.get(project.as_str()).and_then(|all| all.iter().find(|x| x.pr == pr));
@@ -316,28 +290,27 @@ pub(super) fn rereview(
         };
         let r = rc.review.as_deref().cloned().unwrap_or_default();
         let dest = Some(open.dest.clone()).filter(|d| !d.is_empty()).or(r.dest);
-        let kept = p.remaining_agent(&foremen::foreman(&rc.id, true).key).and_then(|a| a.pending.or(a.choice));
-        let pick = match (selection, kept) {
-            ((None, None, None), Some(pair)) => {
-                if !crate::agents::pools::open(state, ctx, pair.cli, &pair.model) {
-                    return Decision::refused(
-                        "the kept review foreman's pool is closed. Name an open model and effort",
-                    );
-                }
-                ForemanPick::Kept
-            }
-            _ => match pr_pick(state, from, project.as_str(), pr, selection, ctx) {
-                Ok(pair) => ForemanPick::Named(pair),
-                Err(e) => return Decision::refused(e),
-            },
-        };
-        start(&mut p, project.as_str(), &open, Review { auto: r.auto, dest, ..Review::default() }, pick);
+        let review = Review { auto: r.auto, dest, ..Review::default() };
+        if let Err(e) = start(&mut p, project.as_str(), &open, review, Some(rating), ctx) {
+            return Decision::refused(e);
+        }
     }
     p.fetch(project.as_str());
     p.journal("review.again", Some(rc.id.as_str()), json!({"of": id, "pr": pr}));
     let mut d = Decision::ok(json!({"rereview": {"card": id.as_str(), "review": rc.id.as_str()}}));
     p.finish(&mut d);
     d
+}
+
+fn rereview_rating(p: &Poster<'_>, card: &Card, words: Option<&str>) -> Result<Rating, String> {
+    if let Some(words) = words {
+        return rating(words);
+    }
+    let key = foremen::foreman(&card.id, true).key;
+    match p.remaining_agent(&key).and_then(|a| a.difficulty) {
+        Some(Difficulty::Bare(rating)) => Ok(rating),
+        _ => Err("the kept review foreman has no rating: name `--difficulty 3.5`".into()),
+    }
 }
 
 // Our card's PR's review card, if a round or a run of it failed last and none is under way.

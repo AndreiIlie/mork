@@ -9,7 +9,7 @@ use crate::card::Sketch;
 use crate::config::Cli;
 
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 
 /// What a seat does (3.2). `Echo` is the tests' role (1.10.4), known only with `faults`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -257,15 +257,6 @@ pub enum Risk {
     Security,
 }
 
-/// The linked review foreman's pair, named at full build submission.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewPick {
-    pub cli: String,
-    pub model: String,
-    pub effort: String,
-}
-
 /// A whole reply (3.5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -275,7 +266,7 @@ pub struct Reply {
     pub findings: Vec<Finding>,
     pub risks: Vec<Risk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub review: Option<ReviewPick>,
+    pub review: Option<crate::choice::Rating>,
     pub outcome: Outcome,
     pub schema: u32,
 }
@@ -354,7 +345,7 @@ pub fn schema_offering(role: Role, child: bool, cli: Cli, outcomes: &[Outcome]) 
     });
     if role == Role::Foreman && !child {
         fields["review"] = json!({"anyOf": [
-            object(json!({"cli": string(), "model": string(), "effort": string()})),
+            {"type": "number", "minimum": 1.0, "maximum": 5.9, "multipleOf": 0.1},
             {"type": "null"}
         ]});
     }

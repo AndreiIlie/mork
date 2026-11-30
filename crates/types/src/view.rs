@@ -36,7 +36,6 @@ pub struct Screen {
     pub notes: Vec<crate::note::ProjectNotes>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<crate::lookback::ProjectView>,
-    pub foreman_menu: Vec<MenuPair>,
 }
 
 /// The top line (5.5).
@@ -432,34 +431,15 @@ pub enum CacheState {
 }
 
 fn all_efforts() -> Vec<Effort> {
-    Effort::OFFERED.to_vec()
+    Effort::ALL.to_vec()
 }
 
-/// A model offered to a session, with its CLI and configured label.
+/// A model offered to a session, with its CLI and display label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelChoice {
     pub cli: crate::config::Cli,
     pub model: String,
     pub label: String,
-}
-
-/// A selectable model and effort on an open pool.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MenuPair {
-    pub cli: crate::config::Cli,
-    pub model: String,
-    pub label: String,
-    pub effort: Effort,
-    pub pool: String,
-    pub tag: Availability,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Availability {
-    Plentiful,
-    Normal,
-    Scarce,
 }
 
 /// A session's model and effort (fac-96).

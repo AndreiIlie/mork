@@ -149,9 +149,7 @@ impl Engine {
         } else {
             mork_core::agents::models::launching(&self.state, &self.ctx.config, a)
         };
-        seat.ok_or_else(|| {
-            format!("`{key}` has no allowed model and effort: select both with `pick` and check its seat")
-        })
+        seat.ok_or_else(|| format!("`{key}` has no available model and effort"))
     }
 
     fn turn_job(&self, plan: &TurnPlan) -> Result<(Job, Option<String>), String> {

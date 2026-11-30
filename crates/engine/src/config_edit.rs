@@ -1,7 +1,5 @@
 mod arrays;
 mod document;
-mod picks;
-mod seats;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -95,10 +93,7 @@ fn apply(s: &mut String, section: &ConfigSection, field: &ConfigField, edit: &Fi
     if std::mem::discriminant(&edit.read) != std::mem::discriminant(&edit.value) {
         return Err("Wrong value for this setting.".into());
     }
-    match (&edit.read, &edit.value, &field.default) {
-        (ConfigValue::Picks(old), ConfigValue::Picks(new), _) => picks::write(s, &field.key, old, new, &field.offers),
-        _ => ordinary(s, section, field, &edit.value),
-    }
+    ordinary(s, section, field, &edit.value)
 }
 
 fn clear_auto_thresholds(text: &mut String, section: &ConfigSection, change: &ConfigChange) -> Result<()> {

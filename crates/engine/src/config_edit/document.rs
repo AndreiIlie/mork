@@ -154,13 +154,3 @@ pub(super) fn prune(s: &mut String, path: &[&str]) -> Result<()> {
     }
     Ok(())
 }
-
-pub(super) fn remove_pick(s: &mut String, table: &Table) -> Result<()> {
-    let mut statements: Vec<_> = table.iter().filter_map(|(_, v)| v.span()).collect();
-    statements.push(table.span().ok_or(SHAPE)?);
-    statements.sort_by_key(|r| std::cmp::Reverse(r.start));
-    for range in statements {
-        remove_statement(s, range);
-    }
-    Ok(())
-}

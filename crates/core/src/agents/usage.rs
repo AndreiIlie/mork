@@ -112,7 +112,7 @@ fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
         })
         .collect();
     let text = format!(
-        "A usage limit was reached: {}. A waiting turn can retry after the reset or a pick on an open pool.",
+        "A usage limit was reached: {}. The engine can choose another pool for its seats. A turn that waits can retry after reset or after the operator picks an open pool.",
         windows.join("; ")
     );
     let main = crate::messages::places::MAIN;

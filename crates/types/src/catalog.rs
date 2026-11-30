@@ -104,11 +104,7 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("claude.account", Engine, &[req("name", Str)]),
     cmd("stance", Agents, &[req("pool", Str), req("stance", Str), opt("until-reset", Bool)]),
     read("projects", Views, &[]),
-    cmd(
-        "lookback",
-        Lifecycle,
-        &[req("project", Str), opt("read", Str), opt("model", Str), opt("effort", Str), opt("cli", Str)],
-    ),
+    cmd("lookback", Lifecycle, &[req("project", Str), opt("read", Str)]),
     cmd("build", Engine, &[req("commit", Str)]),
     cmd("pin", Engine, &[req("commit", Str)]),
     cmd("reload", Engine, &[opt("target", Str)]),
@@ -134,9 +130,7 @@ pub const CATALOG: &[CommandSpec] = &[
             req("card", Str),
             req("role", Str),
             opt("task", Str),
-            opt("model", Str),
-            opt("effort", Str),
-            opt("cli", Str),
+            req("difficulty", Str),
             opt("topic", Str),
             opt("deliverable", Str),
         ],
@@ -149,9 +143,7 @@ pub const CATALOG: &[CommandSpec] = &[
             req("card", Str),
             opt("mode", Str),
             opt("visual", Bool),
-            opt("model", Str),
-            opt("effort", Str),
-            opt("cli", Str),
+            req("difficulty", Str),
             opt("delegated", Bool),
             opt("self-sustained", Bool),
             opt("carries", StrList),
@@ -171,25 +163,13 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("preview", Lifecycle, &[req("card", Str), opt("action", Str)]),
     cmd("demo", Lifecycle, &[req("card", Str)]),
     read("prs", Views, &[req("project", Str)]),
-    cmd(
-        "review",
-        Reviews,
-        &[req("project", Str), req("pr", U64), opt("model", Str), opt("effort", Str), opt("cli", Str)],
-    ),
-    cmd(
-        "review.merge",
-        Reviews,
-        &[req("project", Str), req("pr", U64), opt("model", Str), opt("effort", Str), opt("cli", Str)],
-    ),
-    cmd(
-        "review.branch",
-        Reviews,
-        &[req("project", Str), req("branch", Str), opt("model", Str), opt("effort", Str), opt("cli", Str)],
-    ),
+    cmd("review", Reviews, &[req("project", Str), req("pr", U64), req("difficulty", Str)]),
+    cmd("review.merge", Reviews, &[req("project", Str), req("pr", U64), req("difficulty", Str)]),
+    cmd("review.branch", Reviews, &[req("project", Str), req("branch", Str), req("difficulty", Str)]),
     cmd("post", Reviews, &[req("card", Str)]),
     cmd("resolve", Reviews, &[req("card", Str), req("n", U64), opt("declined", Bool), opt("dropped", Str)]),
     cmd("answer", Reviews, &[req("card", Str), req("n", U64), req("text", Str)]),
-    cmd("rereview", Reviews, &[req("card", Str), opt("model", Str), opt("effort", Str), opt("cli", Str)]),
+    cmd("rereview", Reviews, &[req("card", Str), opt("difficulty", Str)]),
     cmd("triage", Reviews, &[req("card", Str), opt("fix", StrList), opt("decline", StrList), opt("foreman", StrList)]),
     cmd("deliverables", Lifecycle, &[req("card", Str), req("names", StrOrList)]),
     cmd("plan", Lifecycle, &[req("card", Str), req("deliverable", Pick), req("tasks", StrOrList)]),
@@ -310,6 +290,8 @@ pub fn slash_fields(spec: &CommandSpec) -> String {
                 format!("[--{}]", f.name)
             } else if f.optional {
                 format!("[--{} <{}{list}>]", f.name, f.name)
+            } else if f.name == "difficulty" {
+                "--difficulty <difficulty>".to_owned()
             } else {
                 format!("<{}{list}>", f.name)
             }
@@ -343,6 +325,8 @@ pub fn signature(spec: &CommandSpec) -> String {
             format!(" [--{}]", f.name)
         } else if f.optional {
             format!(" [--{} <{t}>]", f.name)
+        } else if f.name == "difficulty" {
+            format!(" --difficulty <{t}>")
         } else {
             format!(" <{}: {t}>", f.name)
         });

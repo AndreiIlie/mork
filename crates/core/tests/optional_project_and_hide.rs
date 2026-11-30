@@ -116,8 +116,7 @@ fn unset_project_closing_turn_uses_feedback_alone() {
     let mut s = Sim::new();
     s.config.mork.project = None;
     s.board("web-1", "web");
-    s.operator(json!({"start": {"card": "web-1", "mode": "report", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-        .unwrap();
+    s.operator(json!({"start": {"card": "web-1", "mode": "report", "difficulty": "3.5"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == "web-1"))[0].clone();
     s.end_job(&clone, json!({}));

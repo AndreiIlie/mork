@@ -100,9 +100,9 @@ pub struct Card {
     pub lines: u64,
     /// Where the gates stand for the current head.
     pub gates: Gates,
-    /// The last accepted submission's review foreman pick.
+    /// The last accepted submission’s review foreman difficulty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub review_pick: Option<crate::state::Choice>,
+    pub review_difficulty: Option<crate::choice::Rating>,
     /// Fix requests sent to the foreman in this run: none is held; from the third on,
     /// each is said in the room and in main.
     pub revisions: u32,
@@ -339,9 +339,9 @@ pub struct Gates {
     pub approved: Option<(crate::ids::Sha, i64)>,
     /// The foreman answered `built` and the head is being taken.
     pub built_pending: bool,
-    /// The review pick on the reply waiting for its checkout capture.
+    /// The review foreman difficulty waiting for the reply’s checkout capture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub review_pick: Option<crate::state::Choice>,
+    pub review_difficulty: Option<crate::choice::Rating>,
     /// The checks wait for a test slot (4.9.7).
     pub slot_wait: Option<crate::work::Purpose>,
     /// The clone's tree was clean at its last bundle.

@@ -4,50 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use super::Config;
 
-/// A foreman's child choices by role and review kind; an absent or empty list grants no selection.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Picks {
-    #[serde(default, rename = "planner", skip_serializing)]
-    retired_planner: Vec<serde_json::Value>,
-    #[serde(default)]
-    pub researcher: Vec<PickModel>,
-    #[serde(default)]
-    pub reviewer: ReviewPicks,
-}
-
-impl Picks {
-    /// The role's explicit permissions for its review kind, independent of its defaults.
-    pub fn for_role(&self, role: &str, review: Option<ReviewKind>) -> &[PickModel] {
-        match (role, review) {
-            ("researcher", _) => &self.researcher,
-            ("reviewer", Some(ReviewKind::Inside)) => &self.reviewer.inside,
-            ("reviewer", Some(ReviewKind::Outside)) => &self.reviewer.outside,
-            _ => &[],
-        }
-    }
-}
-
-/// A reviewer's explicit permissions for each review kind, with no permission inherited between kinds.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewPicks {
-    #[serde(default)]
-    pub inside: Vec<PickModel>,
-    #[serde(default)]
-    pub outside: Vec<PickModel>,
-}
-
-/// A configured child model, independent of any seat's defaults.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PickModel {
-    pub cli: Cli,
-    pub model: String,
-    pub label: String,
-    pub efforts: Vec<Effort>,
-}
-
 /// `[seats.<name>]`: any key of 3.1's table, overriding its default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,15 +47,8 @@ pub enum Effort {
 }
 
 impl Effort {
-    /// Efforts a foreman may choose for its child.
-    pub const PICKED: [Self; 2] = [Self::High, Self::Xhigh];
-
     /// Every supported level, lowest first.
     pub const ALL: [Self; 5] = [Self::Low, Self::Medium, Self::High, Self::Xhigh, Self::Max];
-
-    /// The levels available for explicit selections outside the operator's own pick.
-    /// Configured seats and auto pass pairs may use a supported `max` effort.
-    pub const OFFERED: [Self; 4] = [Self::Low, Self::Medium, Self::High, Self::Xhigh];
 
     /// A level by its word.
     pub fn parse(word: &str) -> Option<Self> {
@@ -135,7 +84,7 @@ impl Cli {
     pub fn efforts(self, model: &str) -> &'static [Effort] {
         match self {
             Self::Agy if matches!(model, OPUS | SONNET | CARBON) => &[Effort::Low, Effort::Medium, Effort::High],
-            Self::Agy => &Effort::OFFERED,
+            Self::Agy => &[Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh],
             Self::Claude | Self::Codex => &Effort::ALL,
         }
     }
@@ -201,12 +150,6 @@ pub fn agy_bucket(model: &str) -> &'static str {
     if model.starts_with("gemini-") { "account" } else { AGY_3P_BUCKET }
 }
 
-/// Whether only the operator's own pick may explicitly select this model.
-pub fn barred(model: &str) -> bool {
-    let m = model.to_ascii_lowercase();
-    m.contains("fable") || m.contains("astra")
-}
-
 /// Standard API dollars per million tokens, in thousandths: uncached input, cache read, 30m write, output.
 pub const CODEX_PRICES: &[(&str, [u64; 4])] = &[
     (SOL, [2000, 100, 2500, 10000]),
@@ -237,14 +180,13 @@ pub enum ReviewKind {
 pub fn cli_of_model(model: &str) -> Option<Cli> {
     MODEL_CATALOG
         .iter()
-        .chain(OPERATOR_MODELS)
         .find(|c| c.1 == model)
         .map(|c| c.0)
         .or_else(|| CODEX_PRICES.iter().any(|(id, _)| *id == model).then_some(Cli::Codex))
         .or_else(|| model.starts_with("claude-").then_some(Cli::Claude))
 }
 
-/// Known models offered alongside configured models, without defining a foreman's permissions.
+/// Known models offered to the operator.
 pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
     (Cli::Claude, SONNET, "sonnet"),
     (Cli::Claude, OPUS, "opus 5.5"),
@@ -256,11 +198,10 @@ pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
     (Cli::Agy, HYDROGEN, "Hydrogen (Gemini 4)"),
     (Cli::Agy, OPUS, "opus 5.5"),
     (Cli::Agy, SONNET, "sonnet"),
+    (Cli::Claude, "claude-fable-5-2", "fable 5.2"),
+    (Cli::Codex, ASTRA, "astra"),
+    (Cli::Codex, "gpt-6-luna", "luna"),
 ];
-
-/// Additional models offered to the operator's own pick alone (fac-441, fac-615), and the labels configured seats take.
-pub const OPERATOR_MODELS: &[(Cli, &str, &str)] =
-    &[(Cli::Claude, "claude-fable-5-2", "fable 5.2"), (Cli::Codex, ASTRA, "astra"), (Cli::Codex, "gpt-6-luna", "luna")];
 
 /// The seat name of a card's foreman, using the review policies on a review card.
 pub fn foreman_seat(review: bool) -> &'static str {

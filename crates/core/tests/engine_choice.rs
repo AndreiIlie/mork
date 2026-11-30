@@ -42,6 +42,7 @@ fn table(rows: &[ScoreRow<'_>], extra: Value) -> Scores {
 fn card(words: &str, pair: (&str, &str, &str), by: &str) -> Sim {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
+    s.journal.clear();
     s.config.pool_prices.insert("agy gemini".into(), 200);
     let a = s.state.agents.get_mut(BUILDER).unwrap();
     a.difficulty = Some(Difficulty::parse(words).unwrap());
@@ -161,6 +162,7 @@ fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
     s.through_brief(CARD, "web");
     s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
     let a = rated(&s, "backend=3.0");
+    s.state.agents.remove("web-1/foreman");
     s.state.stances.remove("codex");
     let mut factor = |used: u32, left: i64| {
         let l = reading(Cli::Codex, "week", used, s.now + left, false, s.now);
@@ -338,4 +340,132 @@ fn an_agy_quota_stop_closes_its_bucket_for_every_seat_until_the_reset_it_reporte
     assert_eq!(chosen(&record(&s, &a)), named(SOL));
     seen(&mut s, &poll, Some(Cli::Agy));
     assert_eq!(chosen(&record(&s, &a)), named(NEON));
+}
+
+#[test]
+fn start_and_spawn_require_a_valid_difficulty_and_an_open_scored_pair() {
+    use mork_types::state::Sender;
+
+    let mut s = Sim::new();
+    s.board(CARD, "web");
+    for start in [json!({"card": CARD}), json!({"card": CARD, "difficulty": "backend=3.5"})] {
+        assert!(s.operator(json!({"start": start})).unwrap_err().message.contains("difficulty"));
+        assert!(!s.state.cards.contains_key(CARD));
+    }
+    let prices = std::mem::take(&mut s.config.pool_prices);
+    let start = json!({"start": {"card": CARD, "difficulty": "3.5"}});
+    assert!(s.operator(start).unwrap_err().message.contains("codex"));
+    assert!(!s.state.cards.contains_key(CARD));
+    s.config.pool_prices = prices;
+    s.through_brief(CARD, "web");
+
+    let from = Sender::Agent("web-1/foreman".into());
+    let mut spawn = json!({"spawn": {"card": CARD, "role": "researcher", "task": "Read"}});
+    assert!(s.cmd(from.clone(), spawn.clone()).unwrap_err().message.contains("difficulty"));
+    spawn["spawn"]["difficulty"] = json!("ui=4.5");
+    assert!(s.cmd(from.clone(), spawn.clone()).unwrap_err().message.contains("researcher topic"));
+    spawn["spawn"]["difficulty"] = json!("code=4.5");
+    s.config.pool_prices.clear();
+    assert!(s.cmd(from, spawn).unwrap_err().message.contains("codex"));
+    assert!(!s.state.agents.contains_key("web-1/researcher-1"));
+}
+
+#[test]
+fn manual_lookback_requires_an_open_pair_and_uses_its_fixed_rating() {
+    let mut s = Sim::new();
+    let prices = std::mem::take(&mut s.config.pool_prices);
+    let command = json!({"lookback": {"project": "web", "read": "deep-sweep"}});
+    assert!(s.operator(command.clone()).unwrap_err().message.contains("codex"));
+    assert!(s.state.cards.is_empty());
+    s.config.pool_prices = prices;
+    let out = s.operator(command).unwrap();
+    let card = out["lookback"]["card"].as_str().unwrap();
+    let key = format!("{card}/foreman");
+    assert_eq!(s.state.agents[key.as_str()].difficulty.as_ref().unwrap().to_string(), "3.5");
+    assert!(s.engine_to(card, "orchestrator:web").is_empty());
+    assert!(
+        s.journal
+            .iter()
+            .any(|(_, kind, id, row)| { kind == "seat.choice" && id.as_deref() == Some(card) && row["agent"] == key })
+    );
+}
+
+#[test]
+fn operator_override_keeps_the_pair_when_a_review_accepts_a_new_rating() {
+    use mork_types::{protocol::ErrorCode, state::Sender};
+
+    let mut s = Sim::new();
+    let review =
+        |difficulty| json!({"review.branch": {"project": "web", "branch": "feature", "difficulty": difficulty}});
+    s.operator(review("2.5")).unwrap();
+    let key = "branch-web-feature/foreman";
+    let pick = json!({"pick": {"agent": key, "model": "claude-fable-5-2", "effort": "max"}});
+    for from in [Sender::Agent(key.into()), Sender::Orchestrator("web".into())] {
+        let err = s.cmd(from, pick.clone()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Buzz);
+        assert!(err.message.contains("operator"));
+    }
+    s.operator(pick).unwrap();
+    s.config.pool_prices.clear();
+    s.operator(review("4.5")).unwrap();
+    let a = &s.state.agents[key];
+    assert_eq!(a.difficulty.as_ref().unwrap().to_string(), "4.5");
+    let pair = a.pending.as_ref().unwrap();
+    assert_eq!((pair.by.as_str(), pair.model.as_str(), pair.effort), ("operator", "claude-fable-5-2", Effort::Max));
+}
+
+#[test]
+fn built_reply_rates_the_linked_review_foreman_and_records_its_choice() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.built(CARD, "new-head", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let review = s.review_card(CARD);
+    let key = format!("{review}/foreman");
+    let row = s.journal.iter().find(|(_, kind, _, row)| kind == "seat.choice" && row["agent"] == key);
+    assert_eq!(s.state.agents[key.as_str()].difficulty.as_ref().unwrap().to_string(), "3.5");
+    let (_, _, card, row) = row.unwrap();
+    assert_eq!(card.as_deref(), Some(review.as_str()));
+    assert_eq!(row["given"], 3.5);
+}
+
+#[test]
+fn rereview_reuses_the_kept_rating_and_an_explicit_rating_can_replace_it() {
+    use common::sha;
+    use mork_types::card::{Card, Mode, Stage};
+    use mork_types::review::Finished;
+
+    let mut s = Sim::new();
+    let mut subject = Card::new("ex-1".into(), "ex", "Our change", Mode::Full, 1, s.now);
+    subject.pr = Some(7);
+    s.state.cards.insert(subject.id.clone(), subject);
+    let pr = serde_json::from_value(json!({"pr": 7, "title": "Change", "author": "user", "branch": "feature",
+        "dest": "master", "head": sha("head"), "ours": true}))
+    .unwrap();
+    s.state.world.open_prs.insert("ex".into(), vec![pr]);
+    s.operator(json!({"review": {"project": "ex", "pr": 7, "difficulty": "2.5"}})).unwrap();
+    let key = "pr-ex-7/foreman";
+    let failed = |s: &mut Sim| {
+        let card = s.state.cards.get_mut("pr-ex-7").unwrap();
+        card.stage = Stage::Done;
+        card.review.as_mut().unwrap().finished =
+            Some(Finished { head: sha("head"), on: sha("base"), clean: true, failed: true });
+    };
+    failed(&mut s);
+
+    let repeat = json!({"rereview": {"card": "ex-1"}});
+    let prices = std::mem::take(&mut s.config.pool_prices);
+    assert!(s.operator(repeat.clone()).unwrap_err().message.contains("codex"));
+    assert_eq!(s.card("pr-ex-7").run, 1);
+    s.config.pool_prices = prices;
+    s.operator(repeat.clone()).unwrap();
+    assert_eq!(s.state.agents[key].difficulty.as_ref().unwrap().to_string(), "2.5");
+
+    failed(&mut s);
+    s.state.agents.get_mut(key).unwrap().difficulty = None;
+    assert!(s.operator(repeat).unwrap_err().message.contains("no rating"));
+    s.operator(json!({"rereview": {"card": "ex-1", "difficulty": "4.5"}})).unwrap();
+    assert_eq!(s.state.agents[key].difficulty.as_ref().unwrap().to_string(), "4.5");
 }

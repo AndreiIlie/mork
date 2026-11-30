@@ -1,7 +1,8 @@
 use mork_types::CardId;
 use mork_types::Command;
+use mork_types::choice::Difficulty;
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Sender};
+use mork_types::state::Sender;
 use serde_json::{Value, json};
 
 use crate::decide::{Ctx, Decision};
@@ -12,9 +13,9 @@ use mork_types::state::MessageKind;
 
 use super::{builders, child, one_seat, spawnable, task};
 
-/// Creates a child before posting its task. Explicit selections must keep the seat's wall and the sender's permissions.
+/// Rates and seats a child before posting its task.
 pub(crate) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    let Command::Spawn { card, role, task: task_text, model, effort, cli, topic, deliverable } = cmd else {
+    let Command::Spawn { card, role, task: task_text, difficulty, topic, deliverable } = cmd else {
         return Decision::refused("not a spawn command");
     };
     let id = CardId::new(card.as_str().to_lowercase());
@@ -29,7 +30,6 @@ pub(crate) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -
         Ok(topic) => topic,
         Err(e) => return Decision::refused(e),
     };
-    let selection = (model.as_deref(), effort.as_deref(), cli.as_deref());
     let deliverable = match builder_deliverable(state, c, *role, deliverable.as_deref()) {
         Ok(name) => name,
         Err(why) => return Decision::refused(why),
@@ -39,10 +39,14 @@ pub(crate) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -
     agent.parent = Some(parent.clone());
     agent.topic.clone_from(&topic);
     agent.deliverable.clone_from(&deliverable);
-    if let Err(e) = select_for_spawn(state, from, &mut agent, c, selection, ctx) {
-        return Decision::refused(e);
+    match Difficulty::for_seat(agent.seat.as_str(), difficulty) {
+        Ok(rating) => agent.difficulty = Some(rating),
+        Err(e) => return Decision::refused(e),
     }
     let mut p = Poster::for_ctx(state, ctx);
+    if let Err(e) = crate::agents::choice::assign(&mut p, &mut agent, crate::agents::choice::Why::Start, None, ctx) {
+        return Decision::refused(e);
+    }
     p.put_agent(agent);
     if *role != Role::Builder {
         task(&mut p, &who, from, task_text.trim());
@@ -92,17 +96,4 @@ fn spawn_topic(role: Role, topic: Option<&str>) -> Result<Option<String>, &'stat
         (Role::Reviewer, Some(_)) | (_, None) => Ok(topic),
         (_, Some(_)) => Err("only a reviewer has a topic: drop `--topic`"),
     }
-}
-
-fn select_for_spawn(
-    state: &State,
-    from: &Sender,
-    agent: &mut Agent,
-    card: &Card,
-    (model, effort, cli): (Option<&str>, Option<&str>, Option<&str>),
-    ctx: Ctx<'_>,
-) -> Result<(), String> {
-    let at = crate::agents::models::standing_on(state, card);
-    agent.choice = Some(crate::agents::models::explicit_pair(state, agent, at, (model, effort, cli), from, ctx)?);
-    Ok(())
 }
