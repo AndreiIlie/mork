@@ -107,7 +107,7 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
     }
     if let Event::Command { cmd, .. } = event {
         w.words(state, &serde_json::to_value(cmd).unwrap_or_default());
-        if let Command::Review { project, pr } | Command::ReviewMerge { project, pr } = cmd {
+        if let Command::Review { project, pr, .. } | Command::ReviewMerge { project, pr, .. } = cmd {
             w.card(state, crate::reviews::cards::card_id(project.as_str(), *pr));
         }
         // The board cards its project's earlier creates wrote: the same request answers the first.
@@ -115,13 +115,13 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
             w.actions.extend(state.unloaded.matching(&format!("create-card:{project}:"), |_| true));
         }
         // Our card's PR's review card, ended, which `rereview` reopens (fac-349).
-        if let Command::Rereview { card } = cmd
+        if let Command::Rereview { card, .. } = cmd
             && let Some(c) = state.cards.get(&CardId::new(card.as_str().to_lowercase()))
             && let Some(pr) = c.pr
         {
             w.card(state, crate::reviews::cards::card_id(c.project.as_str(), pr));
         }
-        if let Command::ReviewBranch { project, branch } = cmd {
+        if let Command::ReviewBranch { project, branch, .. } = cmd {
             w.card(state, crate::reviews::cards::branch_id(project.as_str(), branch));
         }
     }

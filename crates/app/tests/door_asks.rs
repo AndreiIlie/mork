@@ -8,7 +8,7 @@ mod common;
 use std::time::Duration;
 
 use common::door::{STAGING_ALIAS, answers, ctl_turn, door_args, remote_commands};
-use common::{CODEX_FOREMAN, Client, Rig, reply, wait_until};
+use common::{Client, Rig, reply, wait_until};
 use mork_types::ask::AskKind;
 use mork_types::card::Mode;
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ fn ask_of(rig: &Rig, text: &str) -> String {
 // The card's foreman makes the requests: the operator's `@foreman` wakes it. Its project's repo is
 // one, so its fetches pass.
 fn card(rig: &Rig) {
-    rig.write_config(&rig.config(CODEX_FOREMAN));
+    rig.write_config(&rig.config(""));
     let c = rig.card("ex-1", Mode::Full);
     rig.put_cards(vec![c]);
     common::builds::mork_repo(rig, 1);

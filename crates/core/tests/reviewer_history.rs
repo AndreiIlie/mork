@@ -34,7 +34,7 @@ fn start_round_one(sim: &mut Sim, card: &str, head: &str) -> String {
 }
 
 fn spawn_cmd(rc: &str, topic: &str, task: &str) -> Value {
-    json!({"spawn": {"card": rc, "role": "reviewer", "topic": topic, "task": task}})
+    json!({"spawn": {"card": rc, "role": "reviewer", "topic": topic, "task": task, "model": "gpt-6.2-sol", "effort": "xhigh"}})
 }
 
 fn say_cmd(place: &str, to: &str, text: &str) -> Value {

@@ -11,8 +11,22 @@ use serde_json::{Value, json};
 
 const LONG: Duration = Duration::from_secs(40);
 
-// fac-657: the tests' seat on agy, walled as every agy seat is.
-const AGY_ECHO: &str = "[seats.echo]\ncli = \"agy\"\nmodel = \"gemini-4-neon\"\neffort = \"high\"\n";
+fn agy_echo(rig: &Rig) {
+    let who = mork_core::messages::places::Who {
+        key: "main/echo".into(),
+        seat: "echo".into(),
+        role: mork_types::reply::Role::Echo,
+        place: "main".into(),
+    };
+    let mut echo = mork_core::post::new_agent(&who);
+    echo.choice = Some(mork_types::state::Choice {
+        cli: mork_types::config::Cli::Agy,
+        model: "gemini-4-neon".into(),
+        effort: mork_types::config::Effort::High,
+        by: "operator".into(),
+    });
+    rig.put(vec![mork_core::state::Change::PutAgent(echo)]);
+}
 
 fn probe(rig: &mut Rig, spec: Value) -> Value {
     probe_on(rig, "claude", spec)
@@ -309,7 +323,7 @@ token = "{}"
         rig.scenario(json!([
             {"agent":"ex-1/foreman","steps":[{"do":"sh","script":first},{"do":"sh","script":lock},
              {"do":"probe","spec":{"writable":[work]}},
-             {"do":"ctl","args":["spawn","ex-1","reviewer","--topic","Homes","Inspect the home."]},{"do":"hang"}]},
+             {"do":"ctl","args":["spawn","ex-1","reviewer","--model","gpt-6.2-sol","--effort","high","--topic","Homes","Inspect the home."]},{"do":"hang"}]},
             {"agent":"ex-1/reviewer-1","steps":[{"do":"sh","script":lock},{"do":"probe","spec":spec},{"do":"hang"}]}
         ]));
         rig.start();
@@ -691,7 +705,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             "read": [at("source")],
             "writable": [at(".git/mork-mock"), at(""), at(".git"), at(".git/mork/handoff")],
         });
-        let spawn = json!({"do": "ctl", "args": ["spawn", "ex-1", "baseline", "Reproduce today's pages."]});
+        let spawn = json!({"do": "ctl", "args": ["spawn", "ex-1", "baseline", "Reproduce today's pages.", "--model", "claude-sonnet-5-5", "--effort", "high"]});
         rig.scenario(json!([
             {"agent": "ex-1/foreman", "steps": [spawn, {"do": "hang"}]},
             {"agent": "ex-1/baseline-1", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]},
@@ -1279,7 +1293,7 @@ exit:
             return;
         }
         let mut rig = Rig::new();
-        rig.write_config(&rig.config(AGY_ECHO));
+        agy_echo(&rig);
         let bus = rig.t.xdg().join("bus");
         let _bus = std::os::unix::net::UnixListener::bind(&bus).unwrap();
         rig.set_env("DBUS_SESSION_BUS_ADDRESS", &format!("unix:path={}", bus.display()));
@@ -1306,7 +1320,7 @@ exit:
     #[test]
     fn an_unwalled_agy_turn_is_refused_at_launch() {
         let mut rig = Rig::new();
-        rig.write_config(&rig.config(AGY_ECHO));
+        agy_echo(&rig);
         rig.set_env("MORK_UNWALLED", "1");
         rig.start();
         rig.echo("go");
@@ -1410,7 +1424,7 @@ exit:
         ]}});
         rig.scenario(json!([
             {"agent":"ex-1/foreman","steps":[probe,
-             {"do":"ctl","args":["spawn","ex-1","reviewer","--topic","Visual","Compare the approved mock."]},{"do":"hang"}]},
+             {"do":"ctl","args":["spawn","ex-1","reviewer","--model","gpt-6.2-sol","--effort","high","--topic","Visual","Compare the approved mock."]},{"do":"hang"}]},
             {"agent":"ex-1/reviewer-1","steps":[probe,{"do":"hang"}]}
         ]));
         // A bound stand-in for the mock host keeps the port assigned until both seats have read it.

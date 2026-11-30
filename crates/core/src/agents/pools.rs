@@ -1,13 +1,19 @@
 //! Quota headroom for the pools a seat can use.
 
 use super::usage::pace;
-use mork_types::config::{Cli, Seat, Wall, agy_bucket, bench};
+use mork_types::config::{Cli, ReviewKind, Wall, agy_bucket, bench};
 use mork_types::usage::{Held, Limit, Stance, length_ms, pool_key, short_name};
 use std::collections::BTreeMap;
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
-pub(crate) fn walls_kept(seat: &Seat, cli: Cli) -> bool {
-    seat.wall != Wall::None || (cli != Cli::Agy && (seat.cli == Cli::Codex || cli == Cli::Claude))
+pub(crate) fn walls_kept(wall: Wall, seat: &str, review: Option<ReviewKind>, cli: Cli) -> bool {
+    let claude_only = matches!(seat, "foreman" | "echo")
+        || matches!(seat, "reviewer" | "review-foreman") && review != Some(ReviewKind::Outside);
+    wall != Wall::None || cli == Cli::Claude || cli == Cli::Codex && !claude_only
+}
+
+pub(crate) fn open(state: &crate::state::State, ctx: crate::decide::Ctx<'_>, cli: Cli, model: &str) -> bool {
+    quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, cli, model, &Reservations::default()).open
 }
 
 /// The stances held on pools, by [`pool_key`].
@@ -155,4 +161,31 @@ fn weekly(row: &Limit, now: i64) -> Option<u32> {
     let (_, end) = pace(Some(used), Some(reset), Some(length), row.seen_ms)?;
     let (gone, _) = pace(Some(0), Some(reset), Some(length), now)?;
     u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()
+}
+
+/// The open pairs a foreman seat can start on.
+pub fn foreman_menu(
+    state: &crate::state::State,
+    seat: &str,
+    ctx: crate::decide::Ctx<'_>,
+) -> Vec<mork_types::view::MenuPair> {
+    use mork_types::config::{Effort, MODEL_CATALOG};
+    use mork_types::view::{Availability, MenuPair};
+
+    let wall = ctx.config.seat_wall(seat);
+    let review = (seat == "review-foreman").then_some(ReviewKind::Inside);
+    MODEL_CATALOG
+        .iter()
+        .filter(|&&(cli, model, _)| walls_kept(wall, seat, review, cli) && open(state, ctx, cli, model))
+        .flat_map(|&(cli, model, label)| {
+            Effort::OFFERED.into_iter().filter(move |&effort| cli.takes(model, effort)).map(move |effort| MenuPair {
+                cli,
+                model: model.into(),
+                label: label.into(),
+                effort,
+                pool: pool(cli, model, ctx.claude_account),
+                tag: Availability::Normal,
+            })
+        })
+        .collect()
 }

@@ -3,13 +3,14 @@
 
 use mork_types::action::ActionStatus;
 use mork_types::card::{BoardCard, Card, Mode, Stage};
-use mork_types::config::{SeatPhase, Standing};
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Choice, Sender};
+use mork_types::state::{Agent, Sender};
 use mork_types::work::Purpose;
 use mork_types::{ActionId, CardId};
 use serde_json::{Value, json};
 
+use crate::agents::foremen;
+use crate::agents::models::{self, Selection};
 use crate::decide::{Ctx, Decision, Intent};
 use crate::messages::requests::ask_agent;
 use crate::post::Poster;
@@ -69,24 +70,14 @@ fn start_in(
     id: &CardId,
     mode: Mode,
     options: Options,
-    agent: Option<Agent>,
+    agent: Agent,
     ctx: Ctx<'_>,
 ) -> Result<(), String> {
-    startable(p, id, ctx)?;
-    let Some(bc) = p.state.board.get(id).cloned() else { return Err(format!("no configured board holds {id}")) };
-    let prior = p.card(id);
-    let carries = super::carried::members(p, id, mode, &options.carries, prior.as_ref(), ctx)?;
-    let run = prior.as_ref().map_or(1, |c| c.run + 1);
-    let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
+    let (mut c, bc, prior) = prepared(p, id, mode, &options.carries, ctx)?;
     c.fixes = options.fixes.map(|id| super::routing_input::fixed(p, &id, &bc.project)).transpose()?;
     c.description = bc.description.clone();
-    c.carries = carries;
-    if let Some(rid) = reviewed(p, id, prior.as_ref(), mode, &c, ctx) {
-        return Err(format!("{rid}, the operator's review of {id}'s branch, is under way: `done {rid}` first"));
-    }
     let visual = super::visual::of_run(&c, options.visual, prior.as_ref())?;
     super::stops::stop_owed(p, id, ctx);
-    start_seats(p, &c, agent);
     c.acceptance = bc.acceptance.clone();
     c.port = port(p, ctx);
     if let Some(prior) = prior.as_ref().filter(|x| x.mode != Mode::Review && mode != Mode::Review) {
@@ -104,11 +95,12 @@ fn start_in(
     }
     c.visual = visual;
     c.first_seq = p.state.next_seq;
+    start_seats(p, &c, agent);
     // Merged since the last list, a carried PR would land the run: it is read at once (fac-171).
     if c.pr_unconfirmed {
         p.intent(Intent::ReadPr { card: id.clone() });
     }
-    let data = json!({"run":run,"mode":mode,"fixes":c.fixes});
+    let data = json!({"run":c.run,"mode":mode,"fixes":c.fixes});
     p.put_card(c);
     p.touch_place(id.as_str());
     p.journal("card.start", Some(id.as_str()), data);
@@ -117,16 +109,36 @@ fn start_in(
 }
 
 // A new run keeps no live seats from its previous run.
-fn start_seats(p: &mut Poster<'_>, c: &Card, picked: Option<Agent>) {
-    let who = crate::messages::requests::agent_of(&c.id, Role::Foreman);
-    let mut foreman = picked.unwrap_or_else(|| crate::post::new_agent(&who));
+fn start_seats(p: &mut Poster<'_>, c: &Card, foreman: Agent) {
     let prefix = format!("{}/", c.id);
     for key in p.state.agents.keys().filter(|k| k.as_str().starts_with(&prefix) && **k != foreman.key) {
         p.remove_agent(key);
     }
-    foreman.seen = p.next_seq;
-    foreman.seen_before = foreman.seen;
-    p.put_agent(foreman);
+    foremen::start_foreman(p, c, foreman);
+}
+
+/// Board form eligibility depends on the card and mode before the operator selects a pair.
+pub(crate) fn eligible(state: &State, id: &CardId, mode: Mode, carries: &[CardId], ctx: Ctx<'_>) -> bool {
+    prepared(&Poster::for_ctx(state, ctx), id, mode, carries, ctx).is_ok()
+}
+
+fn prepared<'s>(
+    p: &Poster<'s>,
+    id: &CardId,
+    mode: Mode,
+    carries: &[CardId],
+    ctx: Ctx<'_>,
+) -> Result<(Card, &'s BoardCard, Option<Card>), String> {
+    startable(p, id, ctx)?;
+    let bc = p.state.board.get(id).ok_or_else(|| format!("no configured board holds {id}"))?;
+    let prior = p.card(id);
+    let run = prior.as_ref().map_or(1, |c| c.run + 1);
+    let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
+    c.carries = super::carried::members(p, id, mode, carries, prior.as_ref(), ctx)?;
+    if let Some(rid) = reviewed(p, id, prior.as_ref(), mode, &c, ctx) {
+        return Err(format!("{rid}, the operator's review of {id}'s branch, is under way: `done {rid}` first"));
+    }
+    Ok((c, bc, prior))
 }
 
 // The live review of the branch a full card would take, which its gate never replaces.
@@ -153,9 +165,6 @@ fn continued(c: &mut Card, prior: &Card) {
         c.continues = prior.head.clone().or_else(|| prior.continues.clone());
     }
 }
-
-/// The first seat's model and effort a `start` names, either or both.
-pub type Selection<'a> = (Option<&'a str>, Option<&'a str>);
 
 /// A named delegation level overrides the prior run and project auto.
 pub struct Options {
@@ -184,40 +193,19 @@ pub fn start(
         Err(e) => return Decision::refused(e),
     };
     let id = CardId::new(card);
-    let made = match picked(from, &id, m, selection, ctx) {
-        Ok(a) => a,
+    let mut foreman = foremen::foreman(&id, false);
+    let choice = match models::explicit_pair(ctx.config, &foreman, None, selection, from) {
+        Ok(choice) => choice,
         Err(e) => return Decision::refused(e),
     };
+    foreman.pending = Some(choice);
     let mut p = Poster::for_ctx(state, ctx);
-    if let Err(e) = start_in(&mut p, &id, m, options, made, ctx) {
+    if let Err(e) = start_in(&mut p, &id, m, options, foreman, ctx) {
         return Decision::refused(e);
     }
     let mut d = Decision::ok(json!({"start": {"card": card}}));
     p.finish(&mut d);
     d
-}
-
-// Made now with its selection pending, its first turn launches with it as a `pick` would.
-fn picked(
-    from: &Sender,
-    id: &CardId,
-    m: Mode,
-    selection: Selection<'_>,
-    ctx: Ctx<'_>,
-) -> Result<Option<Agent>, String> {
-    let (model, effort) = selection;
-    if model.is_none() && effort.is_none() {
-        return Ok(None);
-    }
-    let phase = if m == Mode::Full { SeatPhase::Work } else { SeatPhase::Report };
-    let mut a = crate::post::new_agent(&crate::messages::requests::agent_of(id, Role::Foreman));
-    // The first turn uses its mode's phase, so a start-time pick isn't discarded at launch (fac-399, fac-402).
-    let at = Standing { phase, review: None };
-    let s =
-        crate::agents::models::selection(ctx.config, &a, at, model, effort, None, crate::agents::models::By::Other)?;
-    let by = if from.is_orchestrator() { from.label() } else { "operator".to_owned() };
-    a.pending = Some(Choice { cli: s.model.cli, model: s.model.model, effort: s.effort, by, phase: Some(phase) });
-    Ok(Some(a))
 }
 
 /// A fetch returned: the cards starting on its project get their base tip, their branch and

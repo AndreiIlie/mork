@@ -4,7 +4,7 @@
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::reply::{Intent, Outcome, Reply, Role};
-use mork_types::state::{Agent, Job, ORCHESTRATOR};
+use mork_types::state::{Agent, Choice, Job, ORCHESTRATOR};
 
 use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
@@ -152,7 +152,7 @@ pub fn carried_on(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 }
 
 /// What an accepted reply of a card's agent moves.
-pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, ctx: Ctx<'_>) {
+pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, pick: Option<Choice>, ctx: Ctx<'_>) {
     let Some(mut card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
     let dm = who.key.as_str().ends_with("/dm");
     if crate::agents::required::replied(p, &mut card, who, r, job, ctx) {
@@ -188,7 +188,7 @@ pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, ctx: Ctx<'_>
         _ => {}
     }
     if makes(who, &card, r) && (job.checkout_writer || r.outcome == Outcome::Built) {
-        foreman_replied(p, &card, who, r, job);
+        foreman_replied(p, &card, who, r, job, pick);
     }
 }
 
@@ -231,7 +231,7 @@ fn makes(who: &Who, card: &Card, r: &Reply) -> bool {
 
 // Only replies after the plan's approval and the mock can submit a build (fac-413); after a reopened mock, only
 // those of a turn that read the request to continue it (fac-591).
-fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job) {
+fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job, pick: Option<Choice>) {
     if !can_submit(card) {
         if r.outcome == Outcome::Built {
             crate::messages::requests::tell_agent(
@@ -258,6 +258,7 @@ fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &
     if submits {
         p.journal("build.requested", Some(card.id.as_str()), serde_json::json!({"job": job.id}));
         c.gates.built_pending = true;
+        c.gates.review_pick = pick;
         crate::reviews::triage::withdraw(p, &mut c);
     }
     p.put_card(c);
@@ -266,7 +267,7 @@ fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &
 const BEFORE: &str = "This turn began before the engine's request to continue the build, after the reopened mock or the new plan: its `built` submits nothing. Your next turn reads that request.";
 
 // A full card submits only after its plan is approved and no mock is open.
-fn can_submit(card: &Card) -> bool {
+pub(crate) fn can_submit(card: &Card) -> bool {
     !super::facts::agreeing(card) && !super::mock::open(card) && (card.approval.is_some() || card.mode != Mode::Full)
 }
 

@@ -2,23 +2,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Cli, Effort, PickModel};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SeatDefault {
-    pub cli: Cli,
-    pub model: String,
-    pub effort: Effort,
-    pub configured: bool,
-}
+use super::PickModel;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum ConfigValue {
     Text(String),
     Entries(Vec<String>),
-    Seat(SeatDefault),
     Picks(Vec<PickModel>),
 }
 

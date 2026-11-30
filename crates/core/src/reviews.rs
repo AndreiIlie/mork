@@ -6,6 +6,7 @@ pub mod end;
 pub mod findings;
 pub mod gate;
 pub(crate) mod history;
+pub(crate) mod picks;
 pub(crate) mod responses;
 pub mod results;
 pub mod rounds;
@@ -25,12 +26,12 @@ use crate::state::State;
 
 /// One of the reviews' commands, past the buzz.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::Review { project, pr } = cmd {
-        cards::review(state, project, *pr, false, ctx)
-    } else if let Command::ReviewMerge { project, pr } = cmd {
-        cards::review(state, project, *pr, true, ctx)
-    } else if let Command::ReviewBranch { project, branch } = cmd {
-        cards::branch(state, project, branch, ctx)
+    if let Command::Review { project, pr, model, effort, cli } = cmd {
+        cards::review(state, from, project, *pr, false, (model.as_deref(), effort.as_deref(), cli.as_deref()), ctx)
+    } else if let Command::ReviewMerge { project, pr, model, effort, cli } = cmd {
+        cards::review(state, from, project, *pr, true, (model.as_deref(), effort.as_deref(), cli.as_deref()), ctx)
+    } else if let Command::ReviewBranch { project, branch, model, effort, cli } = cmd {
+        cards::branch(state, from, project, branch, (model.as_deref(), effort.as_deref(), cli.as_deref()), ctx)
     } else if let Command::Post { card } = cmd {
         findings::post(state, &card.as_str().to_lowercase(), ctx)
     } else if let Command::Resolve { card, n, declined, dropped } = cmd {
@@ -41,8 +42,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         }
     } else if let Command::Answer { card, n, text } = cmd {
         responses::respond(state, from, card, (*n, text, false), ctx)
-    } else if let Command::Rereview { card } = cmd {
-        cards::rereview(state, card, ctx)
+    } else if let Command::Rereview { card, model, effort, cli } = cmd {
+        cards::rereview(state, from, card, (model.as_deref(), effort.as_deref(), cli.as_deref()), ctx)
     } else if let Command::Triage { card, fix, decline, foreman } = cmd {
         triage::answer(state, from, card, fix, decline, foreman, ctx)
     } else {

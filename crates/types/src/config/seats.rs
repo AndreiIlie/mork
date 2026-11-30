@@ -48,26 +48,10 @@ pub struct PickModel {
     pub efforts: Vec<Effort>,
 }
 
-/// A phase's defaults over the seat's common CLI, model and effort.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelOverride {
-    pub cli: Option<Cli>,
-    pub model: Option<String>,
-    pub effort: Option<Effort>,
-}
-
 /// `[seats.<name>]`: any key of 3.1's table, overriding its default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SeatOverride {
-    pub cli: Option<Cli>,
-    pub model: Option<String>,
-    pub effort: Option<Effort>,
-    pub work: Option<ModelOverride>,
-    pub report: Option<ModelOverride>,
-    pub inside: Option<ModelOverride>,
-    pub outside: Option<ModelOverride>,
     pub tools: Option<Vec<String>>,
     pub web: Option<bool>,
     pub credentials: Option<String>,
@@ -76,20 +60,6 @@ pub struct SeatOverride {
     pub advisor: Option<String>,
     /// Whether its turns run in a wall (fac-25).
     pub wall: Option<Wall>,
-}
-
-impl SeatOverride {
-    /// The override for this phase or review classification.
-    pub fn at(&self, at: Standing) -> Option<&ModelOverride> {
-        match at.review {
-            Some(ReviewKind::Inside) => self.inside.as_ref(),
-            Some(ReviewKind::Outside) => self.outside.as_ref(),
-            None => match at.phase {
-                SeatPhase::Work => self.work.as_ref(),
-                SeatPhase::Report => self.report.as_ref(),
-            },
-        }
-    }
 }
 
 /// A seat's wall (fac-25): its turns walled, or run with none, its deny list in Claude's settings.
@@ -213,25 +183,6 @@ pub const CLAUDE_BLOCKED: &[&str] = &[
     "ExitWorktree",
 ];
 
-/// The roster's defaults, the foreman's the unwalled report fallback; `echo` is the tests' seat (fac-558, 1.10.4).
-pub const SEAT_DEFAULTS: &[(&str, Cli, &str, &str, Effort)] = &[
-    ("builder", Cli::Codex, SOL, "sol", Effort::Xhigh),
-    ("foreman", Cli::Claude, OPUS, "opus 5.5", Effort::Xhigh),
-    ("review-foreman", Cli::Codex, SOL, "sol", Effort::Xhigh),
-    ("reviewer", Cli::Codex, SOL, "sol", Effort::Xhigh),
-    ("researcher", Cli::Codex, SOL, "sol", Effort::Xhigh),
-    ("baseline", Cli::Claude, SONNET, "sonnet", Effort::High),
-    ("echo", Cli::Claude, SONNET, "sonnet", Effort::Low),
-];
-
-type Row = (&'static str, SeatPhase, Option<ReviewKind>, Cli, &'static str, &'static str, Effort);
-
-/// Fallback phase defaults, independent of foreman permissions and implementation authorship.
-pub const ROSTER: &[Row] = &[
-    ("foreman", SeatPhase::Work, None, Cli::Claude, OPUS, "opus 5.5", Effort::Xhigh),
-    ("foreman", SeatPhase::Report, None, Cli::Codex, SOL, "sol", Effort::Xhigh),
-];
-
 /// Opus 5.5's model id.
 pub const OPUS: &str = "claude-opus-5-5";
 /// GPT-6.2 Sol's model id.
@@ -251,7 +202,6 @@ pub fn agy_bucket(model: &str) -> &'static str {
 }
 
 /// Whether only the operator's own pick may explicitly select this model.
-/// Configured seats, auto pass pairs and launched sessions can use Fable or Astra.
 pub fn barred(model: &str) -> bool {
     let m = model.to_ascii_lowercase();
     m.contains("fable") || m.contains("astra")
@@ -276,66 +226,11 @@ pub const AGY_PRICES: &[(&str, [u64; 4])] = &[
     (SONNET, [2000, 100, 0, 10000]),
 ];
 
-/// A seat's roster phase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SeatPhase {
-    Report,
-    #[serde(alias = "spec")]
-    Work,
-}
-
 /// Whether a review is linked to our work or reviews outside work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewKind {
     Inside,
     Outside,
-}
-
-/// A seat's phase and, for a review seat, the work's classification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Standing {
-    pub phase: SeatPhase,
-    pub review: Option<ReviewKind>,
-}
-
-impl Standing {
-    /// At its work, outside a review.
-    pub const WORK: Self = Self { phase: SeatPhase::Work, review: None };
-
-    pub const REPORT: Self = Self { phase: SeatPhase::Report, review: None };
-    pub const INSIDE: Self = Self { phase: SeatPhase::Work, review: Some(ReviewKind::Inside) };
-    pub const OUTSIDE: Self = Self { phase: SeatPhase::Work, review: Some(ReviewKind::Outside) };
-
-    /// Every phase and review policy that may supply configured models.
-    pub const ALL: [Self; 4] = [Self::WORK, Self::REPORT, Self::INSIDE, Self::OUTSIDE];
-
-    pub fn part(self) -> &'static str {
-        match (self.review, self.phase) {
-            (Some(ReviewKind::Inside), _) => "inside",
-            (Some(ReviewKind::Outside), _) => "outside",
-            (None, SeatPhase::Report) => "report",
-            (None, SeatPhase::Work) => "work",
-        }
-    }
-}
-
-pub const SEAT_ROWS: &[(&str, Standing)] = &[
-    ("builder", Standing::WORK),
-    ("foreman", Standing::WORK),
-    ("foreman", Standing::REPORT),
-    ("review-foreman", Standing::INSIDE),
-    ("review-foreman", Standing::OUTSIDE),
-    ("reviewer", Standing::INSIDE),
-    ("reviewer", Standing::OUTSIDE),
-    ("researcher", Standing::WORK),
-    ("baseline", Standing::WORK),
-];
-
-/// Whether a review seat's default at this standing moved from Claude to Codex (fac-558): outside reviews were
-/// already on Codex.
-pub fn moved_to_codex(name: &str, at: Standing) -> bool {
-    matches!(name, "reviewer" | "review-foreman") && at.review != Some(ReviewKind::Outside)
 }
 
 /// The CLI a configured model runs on, where its id tells.
@@ -347,27 +242,6 @@ pub fn cli_of_model(model: &str) -> Option<Cli> {
         .map(|c| c.0)
         .or_else(|| CODEX_PRICES.iter().any(|(id, _)| *id == model).then_some(Cli::Codex))
         .or_else(|| model.starts_with("claude-").then_some(Cli::Claude))
-}
-
-type SeatDefault = (Cli, &'static str, &'static str, Effort);
-
-// A seat's default before its configured model. An unwalled review seat naming neither CLI nor model keeps Claude's
-// deny rules where its default moved; a CLI named alone runs a model of its own.
-fn default_in(name: &str, at: Standing, o: &SeatOverride, on: Option<Cli>, chosen: bool) -> Option<SeatDefault> {
-    let base = SEAT_DEFAULTS.iter().find(|s| s.0 == name)?;
-    let row = ROSTER.iter().find(|r| r.0 == name && r.1 == at.phase && r.2.is_none_or(|t| at.review == Some(t)));
-    // The report fallback must preserve Claude's unwalled deny list and its model when only its CLI is named.
-    let row =
-        row.filter(|r| r.1 != SeatPhase::Report || (o.wall != Some(Wall::None) && (on != Some(Cli::Claude) || chosen)));
-    let (cli, model, label, effort) = row.map_or((base.1, base.2, base.3, base.4), |r| (r.3, r.4, r.5, r.6));
-    let unwalled = o.wall == Some(Wall::None) && on.is_none() && !chosen;
-    let cli_alone = on.filter(|c| *c != cli && !chosen);
-    Some(match (unwalled && moved_to_codex(name, at), cli_alone) {
-        (true, _) | (_, Some(Cli::Claude)) => (Cli::Claude, OPUS, "opus 5.5", effort),
-        (_, Some(Cli::Codex)) => (Cli::Codex, SOL, "sol", effort),
-        (_, Some(Cli::Agy)) => (Cli::Agy, NEON, "Gemini 4 Neon", effort),
-        _ => (cli, model, label, effort),
-    })
 }
 
 /// Known models offered alongside configured models, without defining a foreman's permissions.
@@ -393,36 +267,19 @@ pub fn foreman_seat(review: bool) -> &'static str {
     if review { "review-foreman" } else { "foreman" }
 }
 
+/// Role names accepted in seat configuration.
+pub const SEAT_NAMES: &[&str] = &["builder", "foreman", "review-foreman", "reviewer", "researcher", "baseline", "echo"];
+
 impl Config {
-    /// A seat by name at its work: its roster row with `[seats.<name>]` over it.
-    pub fn seat(&self, name: &str) -> Option<Seat> {
-        self.seat_in(name, Standing::WORK)
+    /// The seat's wall applies to any pair it runs.
+    pub fn seat_wall(&self, name: &str) -> Wall {
+        self.seats.get(name).and_then(|o| o.wall).unwrap_or(Wall::Full)
     }
 
-    /// A seat's phase or review defaults, then common and phase-specific configuration overrides.
-    pub fn seat_in(&self, name: &str, at: Standing) -> Option<Seat> {
+    /// Builds a seat from an explicit pair and its configured tools and wall.
+    pub fn seat(&self, name: &str, cli: Cli, model: String, label: String, effort: Effort) -> Seat {
         let o = self.seats.get(name).cloned().unwrap_or_default();
-        let phase = o.at(at);
-        let chosen = phase.and_then(|p| p.model.as_ref()).or(o.model.as_ref());
-        let on = phase.and_then(|p| p.cli).or(o.cli);
-        let (cli, model, label, effort) = default_in(name, at, &o, on, chosen.is_some())?;
-        let catalog = || MODEL_CATALOG.iter().chain(OPERATOR_MODELS);
-        // A configured Fable row runs on Claude whatever the seat's default CLI; one its id can't place, an alias such
-        // as `fable`, runs where it did before a review seat's default moved, keeping Claude's deny rules (fac-558).
-        let unplaced = if chosen.is_some() && moved_to_codex(name, at) { Cli::Claude } else { cli };
-        let cli = on.or_else(|| cli_of_model(chosen?)).unwrap_or(unplaced);
-        let model = chosen.cloned().unwrap_or_else(|| model.to_owned());
-        // An inherited default `xhigh` falls to `high` on a model that lacks it; an explicit effort keeps its hold.
-        let effort = phase
-            .and_then(|p| p.effort)
-            .or(o.effort)
-            .unwrap_or_else(|| if cli.takes(&model, effort) { effort } else { Effort::High });
-        // A default's label names the default's model: a configured model is labelled as it runs (fac-331).
-        let label = chosen.map_or_else(
-            || label.to_owned(),
-            |m| catalog().find(|c| c.0 == cli && c.1 == m).map_or_else(|| m.clone(), |c| c.2.to_owned()),
-        );
-        Some(Seat {
+        Seat {
             name: name.to_owned(),
             cli,
             model,
@@ -432,8 +289,8 @@ impl Config {
             web: o.web.unwrap_or(true),
             credentials: o.credentials,
             env: o.env.unwrap_or_default(),
-            advisor: o.advisor,
+            advisor: o.advisor.filter(|_| cli == Cli::Claude),
             wall: o.wall.unwrap_or(Wall::Full),
-        })
+        }
     }
 }

@@ -143,7 +143,7 @@ fn committed_index_and_blind_reviewer_reads_exclude_held_lessons_until_landing()
     let reviewer = format!("{review}/reviewer-1");
     s.turn_sending(
         &foreman,
-        &[json!({"spawn":{"card":review,"role":"reviewer","topic":"tests","task":"Review tests"}})],
+        &[json!({"spawn": {"card":review,"role":"reviewer","topic":"tests","task":"Review tests", "model": "gpt-6.2-sol", "effort": "xhigh"}})],
         reply("working", "Review"),
     );
     let prompt = turns::plan(&s.state, &reviewer.as_str().into(), s.ctx(), false).unwrap().prompt;
@@ -178,7 +178,7 @@ fn linked_reviewer_stages_on_subject_even_after_review_card_closes() {
     let reviewer = format!("{rc}/reviewer-1");
     s.turn_sending(
         &format!("{rc}/foreman"),
-        &[json!({"spawn":{"card":rc,"role":"reviewer","topic":"tests","task":"Review tests"}})],
+        &[json!({"spawn": {"card":rc,"role":"reviewer","topic":"tests","task":"Review tests", "model": "gpt-6.2-sol", "effort": "xhigh"}})],
         reply("working", "Review"),
     );
     closing(&mut s, &reviewer);

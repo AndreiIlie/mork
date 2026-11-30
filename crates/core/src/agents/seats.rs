@@ -9,7 +9,7 @@ use serde_json::json;
 use super::turns::CUT_NOTE;
 use crate::decide::{Ctx, Decision, Intent};
 use crate::messages::places;
-use crate::post::{Poster, new_agent};
+use crate::post::Poster;
 use crate::state::{Change, State};
 
 /// `dm`: opens a DM between the operator and one of a card's agents (3.3).
@@ -31,7 +31,7 @@ pub(super) fn dm(state: &State, card: &CardId, r: Role, ctx: Ctx<'_>) -> Decisio
         d.changes.push(Change::PutPlace(Place { id: who.place.clone(), next_number: 1 }));
     }
     if !state.agents.contains_key(&who.key) {
-        d.changes.push(Change::PutAgent(new_agent(&who)));
+        d.changes.push(Change::PutAgent(super::foremen::new_dm(&Poster::for_ctx(state, ctx), &who)));
         d.journal("dm", Some(card), json!({"place": who.place, "at": ctx.now}));
     }
     d

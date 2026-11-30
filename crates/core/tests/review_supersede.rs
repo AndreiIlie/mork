@@ -107,6 +107,7 @@ fn drive_entry_to_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
     train_checks(sim, rc, commit, &tree, &[]);
     let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == rc))[0].clone();
     sim.end_job(&clone, json!({"at": commit}));
+    sim.pick_auto_foreman(rc);
 }
 
 fn fail_entry_round_one(sim: &mut Sim, rc: &str, h1: &Sha, c1: &Sha) {
@@ -120,7 +121,7 @@ fn fail_entry_round_one(sim: &mut Sim, rc: &str, h1: &Sha, c1: &Sha) {
     assert_eq!((&ask["lines"], &ask["files"]), (&json!(57), &json!(1)));
     sim.turn_sending(
         &format!("{rc}/foreman"),
-        &[json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check"}})],
+        &[json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check", "model": "gpt-6.2-sol", "effort": "xhigh"}})],
         reply("working", "Spawned"),
     );
     sim.turn(
@@ -255,7 +256,7 @@ fn deferred_pr_verdict_covers_reviewer_wakes_and_refuses_a_second_verdict() {
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &h1)] });
     settle_fetch(&mut sim, "ex", "feat-5603", &h1, "base1");
     drive_entry_to_round(&mut sim, card, &sha("candidate"), &["src/a.rs"]);
-    let spawn = |topic| json!({"spawn": {"card": card, "role": "reviewer", "topic": topic, "task": "Review"}});
+    let spawn = |topic| json!({"spawn": {"card": card, "role": "reviewer", "topic": topic, "task": "Review", "model": "gpt-6.2-sol", "effort": "xhigh"}});
     sim.turn_sending(foreman, &[spawn("Correctness"), spawn("Performance")], reply("working", "Tasked"));
     let first = sim.turn_started("pr-ex-5603/reviewer-1");
     let late = sim.turn_started("pr-ex-5603/reviewer-2");
@@ -318,7 +319,7 @@ fn setup_linked_round_two(sim: &mut Sim, card: &str, c2: &Sha) -> (String, JobId
     let rc = sim.review_card(card);
     sim.turn_sending(
         &format!("{rc}/foreman"),
-        &[json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check"}})],
+        &[json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check", "model": "gpt-6.2-sol", "effort": "xhigh"}})],
         reply("working", "Spawned"),
     );
     sim.turn(
@@ -422,11 +423,11 @@ fn adopt_and_branch_repeat_still_supersede() {
     assert!(review.open().is_some_and(|o| o.n == 2));
 
     // The operator's `review.branch` repeat (head = None) still supersedes an open round.
-    sim.operator(json!({"review.branch": {"project": "web", "branch": "colleague-br"}})).unwrap();
+    sim.operator(json!({"review.branch": {"project": "web", "branch": "colleague-br", "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
     settle_fetch(&mut sim, "web", "colleague-br", &head, "base1");
     let brc = "branch-web-colleague-br";
     drive_entry_to_round(&mut sim, brc, &head, &["src/a.rs"]);
-    sim.operator(json!({"review.branch": {"project": "web", "branch": "colleague-br"}})).unwrap();
+    sim.operator(json!({"review.branch": {"project": "web", "branch": "colleague-br", "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
     assert_eq!(sim.card(brc).review.unwrap().rounds[0].verdict, Some(Verdict::Superseded));
 }
 
@@ -513,7 +514,10 @@ fn check_colleague_rounds(full_project: &str) {
     config["projects"][full_project]["colleague_review"] = json!("full");
     sim.config = serde_json::from_value(config).unwrap();
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(7, &head)] });
-    sim.operator(json!({"review.branch": {"project": "web", "branch": "feature"}})).unwrap();
+    sim.operator(
+        json!({"review.branch": {"project": "web", "branch": "feature", "model": "gpt-6.2-sol", "effort": "xhigh"}}),
+    )
+    .unwrap();
 
     for (project, card, branch) in [("ex", "pr-ex-7", "feat-7"), ("web", "branch-web-feature", "feature")] {
         settle_fetch(&mut sim, project, branch, &head, "base1");
@@ -589,7 +593,7 @@ fn overlapping_base_move_reverifies_with_the_same_reviewer() {
     let review = sim.review_card(card);
     let foreman = format!("{review}/foreman");
     let reviewer = format!("{review}/reviewer-1");
-    let spawn = json!({"spawn":{"card":review,"role":"reviewer","topic":"Correctness","task":"Review the change"}});
+    let spawn = json!({"spawn": {"card":review,"role":"reviewer","topic":"Correctness","task":"Review the change", "model": "gpt-6.2-sol", "effort": "xhigh"}});
     sim.turn_sending(&foreman, &[spawn], reply("working", ""));
     let reviewer_job = sim.turn_started(&reviewer);
     finish_turn(&mut sim, reviewer_job, reply("review-pass", "Clean"));

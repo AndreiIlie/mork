@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use mork_types::config::{Cli, SEAT_DEFAULTS};
+use mork_types::config::Cli;
 use serde::Serialize;
 
 use super::detect::Tools;
@@ -56,12 +56,6 @@ pub(super) fn global(tools: &Tools, bin_tools: &Path, assets: Option<&Path>, aut
         out.push_str(&format!("caches = [{}]\n", caches.join(", ")));
     }
     out.push_str(&format!("\n[git]\nauthor = {}\n", quote(author)));
-    if !(tools.clis.contains(&Cli::Claude) && tools.clis.contains(&Cli::Codex)) {
-        let cli = tools.clis.first().ok_or("no coding CLI on PATH")?.as_str();
-        for seat in SEAT_DEFAULTS.iter().map(|s| s.0).filter(|name| *name != "echo") {
-            out.push_str(&format!("\n[seats.{seat}]\ncli = {}\n", quote(cli)));
-        }
-    }
     Ok(out)
 }
 
@@ -139,27 +133,6 @@ pub(super) fn destinations_outside(repo: &Path, destinations: &[&Path]) -> Resul
 mod tests {
     use super::*;
     use crate::config;
-    use mork_types::config::Standing;
-
-    #[test]
-    fn every_seat_runs_an_installed_cli() -> Result<(), String> {
-        for mask in 1..8 {
-            let clis = [Cli::Claude, Cli::Codex, Cli::Agy]
-                .into_iter()
-                .enumerate()
-                .filter(|(i, _)| mask & (1 << i) != 0)
-                .map(|(_, c)| c)
-                .collect();
-            let tools = Tools { clis, ..Tools::default() };
-            let cfg = config::parse(&global(&tools, Path::new("/tools"), None, "A <a@b>")?)?;
-            for seat in SEAT_DEFAULTS.iter().map(|s| s.0).filter(|name| *name != "echo") {
-                for at in Standing::ALL {
-                    assert!(tools.clis.contains(&cfg.seat_in(seat, at).unwrap().cli));
-                }
-            }
-        }
-        Ok(())
-    }
 
     #[test]
     fn project_after_example_preserves_its_text_and_paths() -> Result<(), String> {

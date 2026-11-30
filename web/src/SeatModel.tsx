@@ -102,8 +102,8 @@ export function useSeatModel(seat: AgentRow | undefined, live: boolean) {
   const choices = seat?.choices ?? [];
 
   const pickModel = (c: ModelChoice) => {
-    if (seat === undefined || next === undefined) return;
-    if (!modelTakesEffort(c.cli, c.model, next.effort)) {
+    if (seat === undefined) return;
+    if (next === undefined || !modelTakesEffort(c.cli, c.model, next.effort)) {
       setRefusal(null);
       setDraft(c);
       return;
@@ -168,17 +168,19 @@ export function EffortRow<T extends string>({ efforts, selected, disabled = fals
 /** Unfolded strip over the composer: segmented model rows per vendor, valid efforts, and next-turn summary. */
 export function SeatModelPanel({ m }: { m: SeatModelState }) {
   const { seat, next, choices, draft } = m;
-  if (!m.open || seat === undefined || next === undefined || choices.length === 0) return null;
+  if (!m.open || seat === undefined || choices.length === 0) return null;
   const name = agentSeatName(seat.agent);
   const runs = seat.setting ?? next;
   const clis = [...new Set(choices.map((c) => c.cli))].sort(
-    (x, y) => Number(x !== runs.model.cli) - Number(y !== runs.model.cli),
+    (x, y) => Number(x !== runs?.model.cli) - Number(y !== runs?.model.cli),
   );
-  const lit = draft ?? next.model;
-  const efforts = (seat.efforts ?? []).filter((e) => modelTakesEffort(lit.cli, lit.model, e));
-  const same = runs.model.cli === next.model.cli && runs.model.model === next.model.model && runs.effort === next.effort;
+  const lit = draft ?? next?.model ?? null;
+  const efforts = (seat.efforts ?? []).filter((e) => lit !== null && modelTakesEffort(lit.cli, lit.model, e));
+  const same = runs !== undefined && next !== undefined && runs.model.cli === next.model.cli && runs.model.model === next.model.model && runs.effort === next.effort;
   const foot =
-    draft !== null
+    next === undefined || runs === undefined
+      ? draft === null ? "Choose a model." : "Choose an effort."
+      : draft !== null
       ? `${draft.label} takes no ${next.effort}: choose an effort.`
       : same
         ? `${name} runs ${runs.model.label} · ${runs.effort}. A change applies from its next turn.`
@@ -194,12 +196,12 @@ export function SeatModelPanel({ m }: { m: SeatModelState }) {
             cli={cli}
             choices={choices.filter((c) => c.cli === cli)}
             lit={lit}
-            fresh={cli !== runs.model.cli}
+            fresh={cli !== runs?.model.cli}
             disabled={disabled}
             onPick={m.pickModel}
           />
         ))}
-        <EffortRow efforts={efforts} selected={draft === null ? [next.effort] : []}
+        <EffortRow efforts={efforts} selected={draft === null && next !== undefined ? [next.effort] : []}
           disabled={disabled} onPick={m.pickEffort} />
       </div>
       <p className="mt-3 text-label-12 text-gray-900">{foot}</p>

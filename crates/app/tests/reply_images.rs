@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{CODEX_FOREMAN, Rig, reply};
+use common::{Rig, reply};
 use mork_types::card::Mode;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -81,7 +81,7 @@ fn scenario(cases: &[Case]) -> Value {
 #[test]
 fn fac278_reply_images_are_published_from_their_seats_io_only() {
     let mut rig = Rig::new();
-    rig.write_config(&rig.config(CODEX_FOREMAN));
+    rig.write_config(&rig.config(""));
     let c = rig.card("ex-1", Mode::Full);
     rig.put_cards(vec![c]);
     let (secret, outside) = (rig.t.root.join("secret.png"), rig.t.root.join("outside"));
@@ -170,7 +170,7 @@ fn says() -> Value {
 #[test]
 fn fac654_a_said_image_is_copied_as_it_is_sent() {
     let mut rig = Rig::new();
-    rig.write_config(&rig.config(CODEX_FOREMAN));
+    rig.write_config(&rig.config(""));
     let c = rig.card("ex-1", Mode::Full);
     rig.put_cards(vec![c]);
     rig.scenario(says());

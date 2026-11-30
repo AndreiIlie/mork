@@ -32,8 +32,8 @@ use crate::state::State;
 
 /// One of a card's run's commands, past the buzz.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::Start { card, mode, visual, model, effort, delegated, self_sustained, carries, fixes } = cmd {
-        let foreman = (model.as_deref(), effort.as_deref());
+    if let Command::Start { card, mode, visual, model, effort, cli, delegated, self_sustained, carries, fixes } = cmd {
+        let foreman = (model.as_deref(), effort.as_deref(), cli.as_deref());
         let options = start::Options {
             fixes: fixes.as_ref().map(|c| CardId::new(c.as_str().to_lowercase())),
             visual: visual.unwrap_or(false),
@@ -43,8 +43,15 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         };
         let card = card.as_str().to_lowercase();
         start::start(state, from, &card, *mode, options, foreman, ctx)
-    } else if let Command::Lookback { project, read } = cmd {
-        lookback::start(state, project, read.as_deref(), ctx)
+    } else if let Command::Lookback { project, read, model, effort, cli } = cmd {
+        lookback::start(
+            state,
+            from,
+            project,
+            read.as_deref(),
+            (model.as_deref(), effort.as_deref(), cli.as_deref()),
+            ctx,
+        )
     } else if let Command::Approve { card } = cmd {
         brief::approve(state, from, card.as_str(), ctx)
     } else if let Command::Mock { card } = cmd {

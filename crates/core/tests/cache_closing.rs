@@ -132,7 +132,8 @@ fn cold_seat_at_card_end_skips_closing_turn() {
     // Report card ended (`done`, remove = false): cold seat stays without retiring.
     let mut s = Sim::new();
     s.board("web-2", "web");
-    s.operator(json!({"start": {"card": "web-2", "mode": "report"}})).unwrap();
+    s.operator(json!({"start": {"card": "web-2", "mode": "report", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
+        .unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == "web-2"))[0].clone();
     s.end_job(&clone, json!({}));
@@ -151,7 +152,7 @@ fn cold_seat_at_card_end_skips_closing_turn() {
 fn last_turn_ms_stamps_only_model_turns_clears_on_fresh_and_round_trips() {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));
@@ -187,7 +188,7 @@ fn last_turn_ms_stamps_only_model_turns_clears_on_fresh_and_round_trips() {
 fn views_report_cache_state_and_waiting_hand_cold_at() {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));

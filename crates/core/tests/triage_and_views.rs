@@ -430,7 +430,7 @@ fn overview_checks_failure_unasked_round_and_restarted_review_run() {
         s.end_job(&id, json!({"branch": CARD, "bundle": false, "head": null, "clean": true, "dirty": []}));
     }
     s.settle_actions();
-    s.operator(json!({"start": {"card": CARD}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     s.settle_actions();
     let ov_restart = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx()).overview.unwrap();
     assert_eq!(overview_labels(&ov_restart), vec!["Spec"]);
@@ -546,7 +546,7 @@ fn board_live_row_progress_tracks_steps_plan_suite_and_triage() {
 
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     s.settle_actions();
     assert_eq!(progress_of(&s, &Outside::default()), 0, "Spec has no within-step progress");
 
@@ -662,7 +662,7 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
     let rc = s.review_card(CARD);
     s.turn_sending(
         &format!("{rc}/foreman"),
-        &[json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check"}})],
+        &[json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check", "model": "gpt-6.2-sol", "effort": "xhigh"}})],
         reply("working", "Spawned"),
     );
     s.turn(&format!("{rc}/reviewer-1"), reply("review-pass", "Checked"));
@@ -697,7 +697,7 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
 fn start_visual_approved(sv: &mut Sim, delegated: bool) {
     sv.config.mork.vite = Some("vite".into());
     sv.board(CARD, "web");
-    sv.operator(json!({"start": {"card": CARD, "visual": true, "delegated": delegated}})).unwrap();
+    sv.operator(json!({"start": {"card": CARD, "visual": true, "delegated": delegated, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     sv.settle_actions();
     let clone = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     sv.end_job(&clone, json!({}));
@@ -758,8 +758,8 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     sv.turn_sending(
         &format!("{vrc}/foreman"),
         &[
-            json!({"spawn": {"card": vrc, "role": "reviewer", "topic": "correctness", "task": "Check"}}),
-            json!({"spawn": {"card": vrc, "role": "reviewer", "topic": "design", "task": "Check"}}),
+            json!({"spawn": {"card": vrc, "role": "reviewer", "topic": "correctness", "task": "Check", "model": "gpt-6.2-sol", "effort": "xhigh"}}),
+            json!({"spawn": {"card": vrc, "role": "reviewer", "topic": "design", "task": "Check", "model": "gpt-6.2-sol", "effort": "xhigh"}}),
         ],
         reply("working", "Spawned"),
     );

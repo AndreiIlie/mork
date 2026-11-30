@@ -3,10 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mork_types::config::{
-    CONTEXT_CAP_MAX, CONTEXT_CAP_MIN, Cli, Config, PROJECT_REQUIRED, REQUIRED, SEAT_DEFAULTS, SeatOverride, Standing,
-    Wall, moved_to_codex,
-};
+use mork_types::config::{CONTEXT_CAP_MAX, CONTEXT_CAP_MIN, Config, PROJECT_REQUIRED, REQUIRED, SEAT_NAMES, Wall};
 
 /// What is wrong with the config (1.14), with its line where it has one.
 #[derive(Debug)]
@@ -116,22 +113,9 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
     config.project_order = check_projects(text)?;
     config.seats.remove("planner");
     for name in config.seats.keys() {
-        if !SEAT_DEFAULTS.iter().any(|s| s.0 == name) {
+        if !SEAT_NAMES.contains(&name.as_str()) {
             let line = text.find(&format!("[seats.{name}]")).map_or(1, |o| line_of(text, o));
             return Err(ConfigError::UnknownSeat { line, name: name.clone() });
-        }
-    }
-    for (name, o) in &config.seats {
-        let no_claude = Standing::ALL
-            .into_iter()
-            .filter_map(|at| config.seat_in(name, at).map(|s| (at, s)))
-            .all(|(at, s)| s.cli != Cli::Claude && (!moved_to_codex(name, at) || named(o, at)));
-        if o.advisor.is_some() && no_claude {
-            let cli = config.seat(name).map_or("codex", |s| s.cli.as_str());
-            return Err(ConfigError::Value {
-                line: key_line(text, &["seats", name], "advisor"),
-                message: format!("`advisor` is for Claude seats: `{name}` runs {cli}"),
-            });
         }
     }
     walled_seats(text, &config)?;
@@ -164,27 +148,15 @@ fn context_settings(text: &str, settings: &mork_types::config::MorkConfig) -> Re
     Ok(())
 }
 
-// The baseline seat writes a clone before any approve (fac-636), and agy approves its tools unasked (fac-657): their
-// walls alone hold them.
+// The baseline seat writes the mock before any approval.
 fn walled_seats(text: &str, config: &Config) -> Result<(), ConfigError> {
-    for (name, _) in config.seats.iter().filter(|(_, o)| o.wall == Some(Wall::None)) {
-        let agy = Standing::ALL.into_iter().any(|at| config.seat_in(name, at).is_some_and(|s| s.cli == Cli::Agy));
-        let message = if name == "baseline" {
-            "`wall = \"none\"` isn't allowed on the baseline seat: it is always walled".to_owned()
-        } else if agy {
-            format!("`wall = \"none\"` isn't allowed on the {name} seat: it runs agy, which is always walled")
-        } else {
-            continue;
-        };
-        return Err(ConfigError::Value { line: key_line(text, &["seats", name], "wall"), message });
+    if config.seat_wall("baseline") == Wall::None {
+        return Err(ConfigError::Value {
+            line: key_line(text, &["seats", "baseline"], "wall"),
+            message: "`wall = \"none\"` isn't allowed on the baseline seat: it is always walled".into(),
+        });
     }
     Ok(())
-}
-
-// A row leaving a review standing whose default moved to Codex (fac-558) loads as it did, its advisor unused there.
-fn named(o: &SeatOverride, at: Standing) -> bool {
-    let phase = o.at(at);
-    phase.and_then(|p| p.cli).or(o.cli).is_some() || phase.and_then(|p| p.model.as_ref()).or(o.model.as_ref()).is_some()
 }
 
 // What systemd itself would refuse, refused here with its line: else every job's start fails.
@@ -314,25 +286,6 @@ mod tests {
     }
 
     #[test]
-    fn example_seat_models_belong_to_their_cli_catalog() -> Result<(), ConfigError> {
-        use mork_types::config::{MODEL_CATALOG, OPERATOR_MODELS, Standing};
-
-        let config = parse(include_str!("../../../mork.example.toml"))?;
-        for (name, row) in &config.seats {
-            for at in Standing::ALL {
-                let Some(model) = row.at(at).and_then(|r| r.model.as_ref()).or(row.model.as_ref()) else { continue };
-                assert!(
-                    config.seat_in(name, at).is_some_and(|seat| {
-                        MODEL_CATALOG.iter().chain(OPERATOR_MODELS).any(|&(cli, id, _)| cli == seat.cli && id == model)
-                    }),
-                    "example seat {name} at {at:?}: {model} is absent from its CLI catalog"
-                );
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
     fn project_passes_validate_modes_thresholds_and_dream_budget() -> Result<(), ConfigError> {
         let config =
             |fields: &str| parse(&format!("{WAKE_PROJECT}\n[projects.\"example.com\".passes.dream]\n{fields}"));
@@ -395,10 +348,11 @@ mod tests {
     fn retired_config_keys_are_refused() {
         let base = "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n";
         for seat in ["assistant", "opus", "astra", "fable", "mocker"] {
-            let text = format!("{base}[seats.{seat}]\ncli = \"claude\"\n");
+            let text = format!("{base}[seats.{seat}]\nweb = false\n");
             assert!(matches!(parse(&text), Err(ConfigError::UnknownSeat { name, .. }) if name == seat));
         }
         let unknown = [
+            format!("{base}[seats.foreman]\ncli = \"claude\"\n"),
             format!("{base}[seats.foreman]\nrouting='auto'\n"),
             format!("{base}[seats.foreman.report]\nrouting='shadow'\n"),
             format!("{base}[picks]\npass=[]\n"),

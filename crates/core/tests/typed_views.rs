@@ -19,7 +19,7 @@ const FOREMAN: &str = "web-1/foreman";
 fn start_at_brief() -> Sim {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));
@@ -142,17 +142,16 @@ fn only_the_room_summary_normalizes_the_description() {
 }
 
 #[test]
-fn room_model_labels_follow_the_model_across_defaults_picks_and_picker_options() {
-    use mork_types::config::{OPUS, SeatOverride};
+fn room_model_labels_follow_the_model_across_picks_and_picker_options() {
+    use mork_types::config::OPUS;
 
     let mut s = start_at_brief();
-    s.config.seats.insert("foreman".into(), SeatOverride { model: Some(OPUS.into()), ..Default::default() });
     s.config.picks = serde_json::from_value(json!({"researcher": [
         {"cli":"claude", "model":OPUS, "label":"Opus", "efforts":["high"]},
         {"cli":"codex", "model":"custom-id", "label":"Custom name", "efforts":["high"]}
     ]}))
     .unwrap();
-    s.state.agents.get_mut(FOREMAN).unwrap().choice = None;
+    s.turn(FOREMAN, reply("working", "Ready"));
     s.operator(json!({"pick":{"agent":FOREMAN, "model":"gpt-6.2-astra"}})).unwrap();
     let foreman = || room(&s, CARD).sessions.into_iter().find(|a| a.agent == FOREMAN).unwrap();
     let row = foreman();
@@ -247,7 +246,7 @@ fn first_run_and_restart_offer_only_the_modes_and_defaults_the_engine_applies() 
 }
 
 fn close_run_without_work(s: &mut Sim, carries: &[&str]) -> Result<(), mork_types::protocol::ErrorBody> {
-    s.operator(json!({"start": {"card": CARD, "carries": carries}}))?;
+    s.operator(json!({"start": {"card": CARD, "carries": carries, "model": "claude-opus-5-5", "effort": "xhigh"}}))?;
     s.operator(json!({"close": {"card": CARD, "why": "Restart separately"}}))?;
     for id in s.open_jobs(|p| matches!(p, Purpose::Bundle { .. })) {
         s.end_job(&id, json!({"branch": CARD, "bundle": false, "head": null, "clean": true, "dirty": []}));
@@ -260,15 +259,16 @@ fn close_run_without_work(s: &mut Sim, carries: &[&str]) -> Result<(), mork_type
 fn restart_carries_only_available_members_after_a_run_closed_without_work() {
     let mut s = board_with_cards(&["web-2", "web-3", "web-4", "web-5"]);
     close_run_without_work(&mut s, &["web-5", "web-2", "web-4", "web-3"]).unwrap();
-    s.operator(json!({"start": {"card": "web-2"}})).unwrap();
+    s.operator(json!({"start": {"card": "web-2", "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     s.state.board.get_mut("web-3").unwrap().status = "Done".into();
 
     let view = room(&s, CARD);
     let start = view.start.unwrap();
     assert!(start.modes.full && start.modes.report);
     assert_eq!(start.carries, [mork_types::CardId::new("web-5"), mork_types::CardId::new("web-4")]);
-    let offer = view.offers.iter().find(|o| o.label == "start").unwrap();
-    s.operator(serde_json::to_value(&offer.command).unwrap()).unwrap();
+    assert!(view.offers.iter().all(|o| o.label != "start"));
+    s.operator(json!({"start": {"card": CARD, "carries": start.carries, "model": "gpt-6.2-sol", "effort": "high"}}))
+        .unwrap();
     assert_eq!(s.card(CARD).carries.into_iter().map(|k| k.id).collect::<Vec<_>>(), start.carries);
 }
 
@@ -276,11 +276,11 @@ fn restart_carries_only_available_members_after_a_run_closed_without_work() {
 fn report_restart_is_available_when_a_formerly_carried_card_is_running() {
     let mut s = board_with_cards(&["web-2"]);
     close_run_without_work(&mut s, &["web-2"]).unwrap();
-    s.operator(json!({"start": {"card": "web-2"}})).unwrap();
+    s.operator(json!({"start": {"card": "web-2", "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     let start = room(&s, CARD).start.unwrap();
     assert!(start.carries.is_empty());
     assert!(start.modes.full && start.modes.report);
-    s.operator(json!({"start": {"card": CARD, "mode": "report"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "mode": "report", "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
     assert!(s.card(CARD).carries.is_empty());
 }
 

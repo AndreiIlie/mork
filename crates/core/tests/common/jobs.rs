@@ -198,7 +198,7 @@ impl Sim {
     /// Starts an agent's due turn with `argv`, returning its job id and planned prompt.
     pub fn turn_started_with_argv(&mut self, key: &str, argv: &[&str]) -> (JobId, String) {
         let k = AgentKey::new(key);
-        let due = mork_core::agents::turns::due(&self.state, &self.config, self.now);
+        let due = mork_core::agents::turns::due(&self.state, self.ctx());
         assert!(self.owed(key), "{key} isn't owed a turn; due: {due:?}");
         let plan = mork_core::agents::turns::plan(&self.state, &k, self.ctx(), false).unwrap();
         let format = mork_types::job::JOB_FORMAT;

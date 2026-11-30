@@ -98,6 +98,12 @@ pub enum Command {
         project: crate::ProjectId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         read: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli: Option<String>,
     },
     #[serde(rename = "build")]
     Build { commit: String },
@@ -159,12 +165,12 @@ pub enum Command {
         /// Started in visual mode (fac-258): the operator's or an orchestrator's, on a full card.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         visual: Option<bool>,
-        /// The run's foreman's model, as `pick` names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
-        /// The run's foreman's effort, as `pick` names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delegated: Option<bool>,
         #[serde(rename = "self-sustained", default, skip_serializing_if = "Option::is_none")]
@@ -240,11 +246,38 @@ pub enum Command {
     #[serde(rename = "prs")]
     Prs { project: crate::ProjectId },
     #[serde(rename = "review")]
-    Review { project: crate::ProjectId, pr: u64 },
+    Review {
+        project: crate::ProjectId,
+        pr: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli: Option<String>,
+    },
     #[serde(rename = "review.merge")]
-    ReviewMerge { project: crate::ProjectId, pr: u64 },
+    ReviewMerge {
+        project: crate::ProjectId,
+        pr: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli: Option<String>,
+    },
     #[serde(rename = "review.branch")]
-    ReviewBranch { project: crate::ProjectId, branch: String },
+    ReviewBranch {
+        project: crate::ProjectId,
+        branch: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli: Option<String>,
+    },
     #[serde(rename = "post")]
     Post { card: CardId },
     /// `declined`: the operator's decision on the card rules the finding out, said on its PR thread (fac-349).
@@ -261,7 +294,15 @@ pub enum Command {
     Answer { card: CardId, n: u64, text: String },
     /// A new round of our card's PR on its current head, its last round failed (fac-349).
     #[serde(rename = "rereview")]
-    Rereview { card: CardId },
+    Rereview {
+        card: CardId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli: Option<String>,
+    },
     /// Triages a failed review round's findings: every finding chosen fix, decline or foreman (fac-680).
     #[serde(rename = "triage")]
     Triage {

@@ -22,7 +22,7 @@ fn a_seat_cannot_select_delegation_at_start() {
     for flag in ["delegated", "self-sustained"] {
         let mut s = Sim::new();
         s.board(CARD, "web");
-        let mut command = json!({"start": {"card": CARD}});
+        let mut command = json!({"start": {"card": CARD, "model": "claude-opus-5-5", "effort": "xhigh"}});
         command["start"][flag] = json!(true);
         let err = s.cmd(Sender::Agent("web-2/foreman".into()), command).unwrap_err();
         assert_eq!(err.code, ErrorCode::Buzz);
@@ -34,7 +34,7 @@ fn a_seat_cannot_select_delegation_at_start() {
 fn start_brief(s: &mut Sim, card: &str, extra: serde_json::Value) {
     s.config.mork.notifications = true;
     s.board(card, "web");
-    let mut start = json!({"card": card});
+    let mut start = json!({"card": card, "model": "claude-opus-5-5", "effort": "xhigh"});
     if let (Some(dst), Some(src)) = (start.as_object_mut(), extra.as_object()) {
         for (k, v) in src {
             dst.insert(k.clone(), v.clone());

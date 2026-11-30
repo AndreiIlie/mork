@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { VENDOR } from "./SeatModel";
 import { watchPlace } from "./bridge";
 import { RefusalLine, useHandOffers } from "./offers";
-import type { BoardRow, PlaceView, StartDefaults } from "./types";
+import type { BoardRow, MenuPair, PlaceView, StartDefaults } from "./types";
 import { Button } from "./ui/Button";
 import { TextInput } from "./ui/TextInput";
 import { Segmented } from "./ui/Segmented";
@@ -47,18 +48,44 @@ export function NewCard({ project, live, onDone }: { project: string; live: bool
   );
 }
 
+export function pairKey({ cli, model, effort }: MenuPair) {
+  return `${cli}/${model}/${effort}`;
+}
+
+export function LaunchPicker({ menu, value, onChange, disabled }: {
+  menu: MenuPair[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  return <label className="flex items-center gap-2">
+    <span className={FIELD}>Model and effort</span>
+    <select className="h-control min-w-0 border border-gray-400 bg-background-100 px-2 text-label-13 text-gray-1000"
+      value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled || menu.length === 0}>
+      <option value="">{menu.length === 0 ? "No open pairs" : "Choose a pair"}</option>
+      {menu.map((pair) => <option key={pairKey(pair)} value={pairKey(pair)}>
+        {VENDOR[pair.cli]} · {pair.label} · {pair.effort} · {pair.tag}
+      </option>)}
+    </select>
+  </label>;
+}
+
 const LEVELS = ["Off", "Delegated", "Self-sustained"] as const;
 
 // A start names Delegated, Self-sustained or no level: with none the card keeps its last run's level, else its
 // project's auto, so Off can't be asked at start once either delegates it.
-function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults: StartDefaults; live: boolean; onDone: () => void }) {
+function StartForm({ card, defaults, menu, live, onDone }: { card: BoardRow; defaults: StartDefaults; menu: MenuPair[]; live: boolean; onDone: () => void }) {
   const [mode, setMode] = useState<"Full" | "Report">(defaults.modes.full ? "Full" : "Report");
   const [visual, setVisual] = useState(defaults.visual);
   const [level, setLevel] = useState<number>(defaults.level);
   const full = mode === "Full";
+  const [pair, setPair] = useState("");
+  const chosen = menu.find((p) => pairKey(p) === pair);
   const { pending, refusals, press } = useHandOffers();
   const start = () => {
+    if (!chosen) return;
     const command = {
+      model: chosen.model, effort: chosen.effort, cli: chosen.cli,
       card: card.id,
       mode: full ? "full" : "report",
       visual: full && visual && !defaults.visual || undefined,
@@ -103,12 +130,13 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
           disabled={(name) => name === "Off" && defaults.level > 0}
         />
       </span>
+      <LaunchPicker menu={menu} value={chosen ? pair : ""} onChange={setPair} disabled={!live || !!pending.start} />
       {inherited.length > 0 && <span className="text-label-12 text-gray-700">{inherited.join(" · ")}</span>}
       <span className="ml-auto flex items-center gap-2">
         <Button tier="ghost" disabled={!!pending.start} onClick={onDone}>
           Cancel
         </Button>
-        <Button tier="primary" disabled={!live || !!pending.start || modeOff(mode)} onClick={start}>
+        <Button tier="primary" disabled={!live || !!pending.start || modeOff(mode) || !chosen} onClick={start}>
           {card.ran ? "Start again" : "Start"} {card.id}
         </Button>
       </span>
@@ -117,7 +145,7 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
   );
 }
 
-export function StartStrip({ card, view, live, onDone }: { card: BoardRow; view?: PlaceView; live: boolean; onDone: () => void }) {
+export function StartStrip({ card, view, menu, live, onDone }: { card: BoardRow; view?: PlaceView; menu: MenuPair[]; live: boolean; onDone: () => void }) {
   useEffect(() => {
     watchPlace(card.id);
     return () => watchPlace(null);
@@ -125,5 +153,5 @@ export function StartStrip({ card, view, live, onDone }: { card: BoardRow; view?
   if (!view?.start) return <div className="flex items-center gap-3 bg-background-200 px-edge py-3 text-label-13">
     <span>{view ? `${card.id} can't start now.` : "Loading…"}</span><Button tier="ghost" onClick={onDone}>Cancel</Button>
   </div>;
-  return <StartForm key={JSON.stringify(view.start)} card={card} defaults={view.start} live={live} onDone={onDone} />;
+  return <StartForm key={JSON.stringify(view.start)} card={card} defaults={view.start} menu={menu} live={live} onDone={onDone} />;
 }

@@ -24,6 +24,12 @@ const CARD: &str = "lookback-web-1";
 const FOREMAN: &str = "lookback-web-1/foreman";
 const DAY: i64 = 86_400_000;
 
+fn pass_sim() -> Sim {
+    let mut sim = Sim::new();
+    sim.state.stances.clear();
+    sim
+}
+
 fn set_pass(s: &mut Sim, project: &str, read: Read, config: Value) {
     let pass: PassConfig = serde_json::from_value(config).unwrap();
     s.config.projects.get_mut(project).unwrap().passes.insert(read, pass);
@@ -45,6 +51,7 @@ fn cloned(s: &mut Sim, card: &str) {
         json!({"lookback": {}}),
     );
     assert_eq!(s.stage(card), Stage::Report);
+    s.pick_auto_foreman(card);
 }
 
 fn note(s: &mut Sim, project: &str, kind: &str) -> String {
@@ -68,7 +75,7 @@ fn act(s: &mut Sim, cmd: Value) -> Value {
 fn scheduled_positive_thresholds_and_manual_override() {
     for mode in ["scheduled", "manual"] {
         for threshold in ["landings", "edits", "notes", "days"] {
-            let mut s = Sim::new();
+            let mut s = pass_sim();
             set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":mode,threshold:2}));
             s.state.landings.insert(PROJECT.into(), 100);
             s.operator(write("old", PROJECT)).unwrap();
@@ -97,7 +104,7 @@ fn scheduled_positive_thresholds_and_manual_override() {
 
 #[test]
 fn close_and_early_done_rearm_notes_without_moving_last_completion_or_pulse_range() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"scheduled","notes":1}));
     tick(&mut s);
     note(&mut s, PROJECT, "lesson");
@@ -133,7 +140,7 @@ fn close_and_early_done_rearm_notes_without_moving_last_completion_or_pulse_rang
 
 #[test]
 fn days_use_existing_completed_cursor_on_first_tick() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     let c = Cursor {
         project: PROJECT.into(),
         read: Read::Pulse,
@@ -181,7 +188,7 @@ fn limit(
 }
 
 fn pass_with_report_question(trigger: Trigger) -> (Sim, AskId) {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     if trigger == Trigger::Scheduled {
         set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"scheduled", "landings":1}));
         tick(&mut s);
@@ -258,7 +265,7 @@ fn check_start(s: &mut Sim) {
 
 #[test]
 fn auto_checks_activity_the_bar_and_each_applicable_window() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     set_pass(&mut s, "ex", Read::Pulse, json!({"mode":"auto"}));
     tick(&mut s);
@@ -293,7 +300,7 @@ fn auto_checks_activity_the_bar_and_each_applicable_window() {
 
 #[test]
 fn dream_beats_an_eligible_pulse_on_new_project_edits_and_lessons() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     for read in [Read::DeepSweep, Read::Dream] {
         set_pass(&mut s, PROJECT, read, json!({"mode":"auto"}));
@@ -316,7 +323,7 @@ fn dream_beats_an_eligible_pulse_on_new_project_edits_and_lessons() {
 
 #[test]
 fn dream_on_burn_waits_for_more_than_one_memory_edit() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
     stance(&mut s, "codex", "burn");
     tick(&mut s);
@@ -332,7 +339,9 @@ fn dream_on_burn_waits_for_more_than_one_memory_edit() {
 }
 
 fn complete_manual_pass(s: &mut Sim, read: &str) {
-    let started = s.operator(json!({"lookback":{"project":PROJECT, "read":read}})).unwrap();
+    let started = s
+        .operator(json!({"lookback": {"project":PROJECT, "read":read, "model": "gpt-6.2-sol", "effort": "xhigh"}}))
+        .unwrap();
     let card = started["lookback"]["card"].as_str().unwrap();
     cloned(s, card);
     s.turn(&format!("{card}/foreman"), reply("report-ready", "Ready"));
@@ -341,7 +350,7 @@ fn complete_manual_pass(s: &mut Sim, read: &str) {
 
 #[test]
 fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"auto"}));
     complete_manual_pass(&mut s, "deep-sweep");
@@ -390,7 +399,7 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
 
 #[test]
 fn quota_uses_the_signed_in_account_and_any_selectable_pool() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Claude, "account", "week", Some(5), false, Some("old"));
@@ -409,7 +418,7 @@ fn quote(s: &Sim, cli: Cli, model: &str) -> pools::Quote {
 
 #[test]
 fn untouched_stale_and_measured_zero_have_distinct_quotes() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     assert!(!quote(&s, Cli::Agy, OPUS).open);
     limit(&mut s, Cli::Agy, "3p", "week", Some(0), false, None);
@@ -441,7 +450,7 @@ fn untouched_stale_and_measured_zero_have_distinct_quotes() {
 
 #[test]
 fn claude_resets_reopen_fable_with_zero_spare() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     s.claude_account = Some("live");
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
     limit(&mut s, Cli::Claude, "account", "seven_day_overage_included", Some(100), true, Some("live"));
@@ -465,7 +474,7 @@ fn claude_resets_reopen_fable_with_zero_spare() {
 
 #[test]
 fn auto_pass_bars_use_the_most_spare_open_pool() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
     limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
@@ -485,14 +494,14 @@ fn auto_pass_bars_use_the_most_spare_open_pool() {
 
 #[test]
 fn auto_researcher_uses_the_normal_child_picks() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(0), false, None);
     tick(&mut s);
     cloned(&mut s, CARD);
     let sender = Sender::Agent(FOREMAN.into());
-    let mut spawn = json!({"spawn":{"card":CARD,"role":"researcher","task":"Read the code"}});
+    let mut spawn = json!({"spawn": {"card":CARD,"role":"researcher","task":"Read the code", "model": "gpt-6.2-sol", "effort": "xhigh"}});
     assert!(s.cmd(sender.clone(), spawn.clone()).is_err());
     spawn["spawn"]["model"] = json!(SOL);
     spawn["spawn"]["effort"] = json!("high");
@@ -508,7 +517,7 @@ fn auto_researcher_uses_the_normal_child_picks() {
 
 #[test]
 fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
@@ -535,8 +544,9 @@ fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
     tick(&mut s);
     assert!(running(&s));
     cloned(&mut s, CARD);
-    let pass_due = |s: &Sim| due(&s.state, &s.config, s.now).contains(&FOREMAN.into());
+    let pass_due = |s: &Sim| due(&s.state, s.ctx()).contains(&FOREMAN.into());
     assert!(pass_due(&s));
+    s.turn(FOREMAN, reply("working", "Reading"));
     s.through_brief("ex-1", "ex");
     assert!(!pass_due(&s));
     let pass = s.state.agents.get_mut(FOREMAN).unwrap();
@@ -567,11 +577,12 @@ fn check_memory_journal(s: &mut Sim) {
 
 #[test]
 fn dream_changes_project_memory_and_leaves_concurrent_edits_for_the_next_pass() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"scheduled","edits":2}));
     s.operator(write("rewritten", PROJECT)).unwrap();
     s.operator(write("removed", PROJECT)).unwrap();
-    s.operator(json!({"lookback":{"project":PROJECT,"read":"dream"}})).unwrap();
+    s.operator(json!({"lookback": {"project":PROJECT,"read":"dream", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
+        .unwrap();
     cloned(&mut s, CARD);
     check_memory_journal(&mut s);
     for memory in ["general", "ex"] {
@@ -601,8 +612,9 @@ fn dream_changes_project_memory_and_leaves_concurrent_edits_for_the_next_pass() 
 
 #[test]
 fn only_dream_foreman_can_fold_project_lessons() {
-    let mut s = Sim::new();
-    s.operator(json!({"lookback":{"project":PROJECT,"read":"dream"}})).unwrap();
+    let mut s = pass_sim();
+    s.operator(json!({"lookback": {"project":PROJECT,"read":"dream", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
+        .unwrap();
     cloned(&mut s, CARD);
     let lesson = note(&mut s, PROJECT, "lesson");
     let feedback = note(&mut s, PROJECT, "feedback");
@@ -628,15 +640,16 @@ fn only_dream_foreman_can_fold_project_lessons() {
     assert!(s.cmd(researcher.clone(), write("other", PROJECT)).is_err());
     s.cmd(researcher, json!({"memory.read":{"memory":PROJECT,"name":"sample"}})).unwrap();
     assert_eq!(s.state.memory_files["web/sample"].reads, 0);
-    s.operator(json!({"lookback":{"project":"ex","read":"pulse"}})).unwrap();
+    s.operator(json!({"lookback": {"project":"ex","read":"pulse", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
+        .unwrap();
     cloned(&mut s, "lookback-ex-1");
     assert!(s.cmd(Sender::Agent("lookback-ex-1/foreman".into()), write("other", "ex")).is_err());
 }
 
 #[test]
 fn manual_run_loaded_without_start_counts_uses_current_counts_on_done() {
-    let mut s = Sim::new();
-    s.operator(json!({"lookback":{"project":PROJECT}})).unwrap();
+    let mut s = pass_sim();
+    s.operator(json!({"lookback": {"project":PROJECT, "model": "gpt-6.2-sol", "effort": "xhigh"}})).unwrap();
     s.state.cards.get_mut(CARD).unwrap().lookback.as_mut().unwrap().at_start = None;
     cloned(&mut s, CARD);
     s.operator(write("existing", PROJECT)).unwrap();
@@ -658,7 +671,7 @@ fn quote_of(s: &Sim) -> pools::Quote {
 
 #[test]
 fn a_stance_reshapes_its_pools_quote() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     let normal = quote_of(&s);
@@ -675,7 +688,7 @@ fn a_stance_reshapes_its_pools_quote() {
 
 #[test]
 fn burn_opens_a_pool_with_no_reading_and_save_does_not() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     assert!(!quote(&s, Cli::Agy, OPUS).open);
     stance(&mut s, "agy 3p", "save");
@@ -687,7 +700,7 @@ fn burn_opens_a_pool_with_no_reading_and_save_does_not() {
 
 #[test]
 fn burn_keeps_reached_windows_the_five_hour_ceiling_and_a_missing_claude_account_closed() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     stance(&mut s, "codex", "burn");
@@ -700,7 +713,7 @@ fn burn_keeps_reached_windows_the_five_hour_ceiling_and_a_missing_claude_account
     limit(&mut s, Cli::Codex, "account", "week", Some(20), true, None);
     assert!(!quote_of(&s).open, "a reached week stays closed");
 
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     s.claude_account = None;
     stance(&mut s, "claude", "burn");
@@ -709,7 +722,7 @@ fn burn_keeps_reached_windows_the_five_hour_ceiling_and_a_missing_claude_account
 
 #[test]
 fn an_expired_stance_counts_as_normal_and_a_claude_stance_stays_with_its_account() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     let held = Held { pool: "codex".into(), stance: Stance::Burn, until_ms: Some(s.now + 1000) };
@@ -719,7 +732,7 @@ fn an_expired_stance_counts_as_normal_and_a_claude_stance_stays_with_its_account
     let q = quote_of(&s);
     assert_eq!((q.stance, q.spare), (None, 30));
 
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("other"));
@@ -732,7 +745,7 @@ fn an_expired_stance_counts_as_normal_and_a_claude_stance_stays_with_its_account
 
 #[test]
 fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     land(&mut s, PROJECT, 1);
     limit(&mut s, Cli::Codex, "account", "week", Some(49), false, None);
@@ -754,7 +767,7 @@ fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
     assert_eq!((start["bar"].as_i64(), start["spare"].as_i64()), (Some(50), Some(100)));
 
     for word in ["save", "skip"] {
-        let mut s = Sim::new();
+        let mut s = pass_sim();
         auto(&mut s);
         land(&mut s, PROJECT, 100);
         limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
@@ -769,7 +782,7 @@ fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
 
 #[test]
 fn a_seat_is_buzzed_off_the_stance_command_and_the_buzz_is_journaled() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     let set = json!({"stance":{"pool":"codex","stance":"burn"}});
     let refused = s.cmd(Sender::Agent(FOREMAN.into()), set).unwrap_err();
     assert_eq!(refused.code, ErrorCode::Buzz);
@@ -780,7 +793,7 @@ fn a_seat_is_buzzed_off_the_stance_command_and_the_buzz_is_journaled() {
 
 #[test]
 fn the_stance_command_is_the_operators_or_an_orchestrators_and_ends_at_the_weekly_reset() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     // The five-hour window resets sooner, so ending at it instead of the week shows.
@@ -807,7 +820,7 @@ fn the_stance_command_is_the_operators_or_an_orchestrators_and_ends_at_the_weekl
 
 #[test]
 fn normal_clears_a_stance_with_or_without_a_weekly_reset_to_end_at() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     stance(&mut s, "codex", "burn");
@@ -834,7 +847,7 @@ fn pass_row(s: &Sim, project: &str, read: Read) -> mork_types::lookback::ReadVie
 
 #[test]
 fn screen_projects_reports_auto_progress_and_waiting_reasons() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"scheduled","days":30}));
     assert!(pass_row(&s, PROJECT, Read::DeepSweep).auto.is_none());
@@ -863,7 +876,7 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
 
 #[test]
 fn screen_projects_reports_cross_pass_and_running_states() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     s.claude_account = Some("live");
     set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"auto"}));
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
@@ -895,7 +908,7 @@ fn screen_projects_reports_cross_pass_and_running_states() {
 
 #[test]
 fn stalled_wake_in_same_tick_blocks_auto_pass() {
-    let mut s = Sim::new();
+    let mut s = pass_sim();
     auto(&mut s);
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);

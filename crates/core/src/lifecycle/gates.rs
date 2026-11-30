@@ -79,7 +79,9 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         );
         return;
     }
+
     if !moved && late_head(&card) {
+        crate::reviews::picks::submitted(p, &mut card);
         return late(p, card);
     }
     if let Some(hit) = take.and_then(|t| t.internals.as_deref()) {
@@ -94,6 +96,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         let why = crate::queue::joins::BEFORE_CHECKS;
         return crate::queue::joins::through_foreman(p, card, why, tip.clone(), ctx);
     }
+    crate::reviews::picks::submitted(p, &mut card);
     p.journal("build.submitted", Some(id.as_str()), serde_json::json!({"head": card.head}));
     start_checks(p, card, ctx);
 }
@@ -205,6 +208,7 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
         crate::reviews::end::moved(p, &card, &t.head);
         card.gates = mork_types::card::Gates {
             built_pending: card.gates.built_pending,
+            review_pick: card.gates.review_pick.take(),
             clean: card.gates.clean,
             ..Default::default()
         };

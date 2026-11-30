@@ -12,9 +12,9 @@ fn start_validates_the_fixed_run_before_seating_agents() {
     use mork_types::card::Stage;
     let mut s = Sim::new();
     s.board("web-1", "web");
-    s.operator(json!({"start":{"card":"web-1"}})).unwrap();
+    s.operator(json!({"start": {"card":"web-1", "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     s.board("web-2", "web");
-    let fixes = json!({"start":{"card":"web-2","fixes":"web-1"}});
+    let fixes = json!({"start": {"card":"web-2","fixes":"web-1", "model": "claude-opus-5-5", "effort": "xhigh"}});
     assert!(s.operator(fixes.clone()).is_err());
     let target = s.state.cards.get_mut("web-1").unwrap();
     target.stage = Stage::Done;

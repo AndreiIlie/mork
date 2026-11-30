@@ -2,9 +2,12 @@
 
 use mork_types::card::{Card, Mode};
 use mork_types::lookback::{Baseline, Counts, Cursor, INPUT_FILE, Read, Run, Trigger};
+use mork_types::state::{Choice, Sender};
 use mork_types::{CardId, ProjectId, Sha};
 use serde_json::{Value, json};
 
+use crate::agents::foremen;
+use crate::agents::models::{self, Selection};
 use crate::decide::{Ctx, Decision};
 use crate::post::Poster;
 use crate::state::{Change, State};
@@ -38,7 +41,14 @@ pub fn live<'a>(state: &'a State, project: &ProjectId) -> Option<(&'a CardId, Re
 }
 
 /// Starts a report on the next fetched base in a card of its own, refusing a second live read of the same project.
-pub(super) fn start(state: &State, project: &ProjectId, read: Option<&str>, ctx: Ctx<'_>) -> Decision {
+pub(super) fn start(
+    state: &State,
+    from: &Sender,
+    project: &ProjectId,
+    read: Option<&str>,
+    selection: Selection<'_>,
+    ctx: Ctx<'_>,
+) -> Decision {
     let name = read.unwrap_or(Read::Pulse.spec().name);
     let Some(read) = Read::named(name) else {
         return Decision::refused(format!("unknown look-back read `{name}`"));
@@ -50,14 +60,19 @@ pub(super) fn start(state: &State, project: &ProjectId, read: Option<&str>, ctx:
         return Decision::refused(format!("{id} is still running"));
     }
     let mut p = Poster::for_ctx(state, ctx);
-    let id = begin(&mut p, project, read, Start::Manual, ctx);
+    let foreman = foremen::foreman(&next_id(state, project.as_str()), false);
+    let pair = match models::explicit_pair(ctx.config, &foreman, None, selection, from) {
+        Ok(choice) => choice,
+        Err(e) => return Decision::refused(e),
+    };
+    let id = begin(&mut p, project, read, Start::Manual(pair), ctx);
     let mut d = Decision::ok(json!({"lookback": {"card": id}}));
     p.finish(&mut d);
     d
 }
 
 pub(super) enum Start<'a> {
-    Manual,
+    Manual(Choice),
     Scheduled(&'a str),
     Auto(&'a super::trigger::Headroom, &'a super::trigger::Progress),
 }
@@ -66,7 +81,7 @@ pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: 
     let state = p.state;
     let id = next_id(state, project.as_str());
     let trigger = match start {
-        Start::Manual => Trigger::Manual,
+        Start::Manual(_) => Trigger::Manual,
         Start::Scheduled(_) => Trigger::Scheduled,
         Start::Auto(..) => Trigger::Auto,
     };
@@ -78,11 +93,12 @@ pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: 
     c.description = description(&window, ctx.now, false);
     c.lookback = Some(window);
     c.first_seq = p.next_seq;
-    p.put_card(c);
+    p.put_card(c.clone());
     p.touch_place(id.as_str());
     let mut data = json!({"run": 1, "mode": "report", "trigger": trigger});
+    let mut foreman = foremen::foreman(&id, false);
     match start {
-        Start::Manual => {}
+        Start::Manual(choice) => foreman.pending = Some(choice),
         Start::Scheduled(met) => data["threshold"] = json!(met),
         Start::Auto(quota, progress) => {
             data["pool"] = json!(quota.pool);
@@ -90,6 +106,7 @@ pub(super) fn begin(p: &mut Poster<'_>, project: &ProjectId, read: Read, start: 
             progress.record(&mut data, Some(quota.spare));
         }
     }
+    foremen::start_foreman(p, &c, foreman);
     p.journal("card.start", Some(id.as_str()), data);
     p.fetch(project.as_str());
     id

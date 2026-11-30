@@ -8,7 +8,7 @@ mod common;
 use common::{Sim, reply};
 use mork_core::agents::turns;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
-use mork_types::config::{Cli, Effort, SeatOverride};
+use mork_types::config::{Cli, Effort};
 use mork_types::state::AgentStatus;
 use mork_types::{AgentKey, SessionId};
 use serde_json::{Value, json};
@@ -19,21 +19,10 @@ const BUILDER: &str = "web-1/builder-1";
 const AGY_ARGV: &[&str] = &["agy", "--model", "gemini-4-neon-high"];
 const PLAN_TEXT: &str = "- where: src\n---\nThe full brief plan text.";
 
-fn agy_seat() -> SeatOverride {
-    SeatOverride {
-        cli: Some(Cli::Agy),
-        model: Some("gemini-4-neon".into()),
-        effort: Some(Effort::High),
-        ..SeatOverride::default()
-    }
-}
-
 fn start_agy_card() -> Sim {
     let mut s = Sim::new();
-    s.config.seats.insert("foreman".into(), agy_seat());
-    s.config.seats.insert("builder".into(), agy_seat());
     s.board(CARD, "web");
-    let start = json!({"start": {"card": CARD}});
+    let start = json!({"start": {"card": CARD, "cli":"agy", "model":"gemini-4-neon", "effort":"high"}});
     s.operator(start).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
@@ -67,6 +56,7 @@ fn recap_reply() -> Value {
 fn approved_agy_card() -> Sim {
     let mut s = start_agy_card();
     s.cut_builder(CARD);
+    s.operator(json!({"pick": {"agent": BUILDER, "cli":"agy", "model":"gemini-4-neon", "effort":"high"}})).unwrap();
     run_agy_turn(&mut s, FOREMAN, recap_reply(), agy_session("conv-1"));
     s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
@@ -205,7 +195,6 @@ fn context_line_uses_effective_cap_for_agy_and_claude_and_keeps_codex_unknown() 
         model: "claude-opus-5-5".into(),
         effort: Effort::High,
         by: "operator".into(),
-        phase: Some(mork_types::config::SeatPhase::Work),
     });
     a.pending = None;
     a.context = Some(150_000);

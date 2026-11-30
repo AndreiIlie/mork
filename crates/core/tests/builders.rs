@@ -16,7 +16,7 @@ const SECOND: &str = "web-1/builder-2";
 
 fn start(s: &mut Sim, mode: &str) {
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "mode": mode}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "mode": mode, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
     s.end_job(&clone, json!({}));
@@ -32,7 +32,7 @@ fn cut(s: &mut Sim, names: &[&str]) {
 }
 
 fn spawn(name: &str) -> Value {
-    json!({"spawn": {"card": CARD, "role": "builder", "deliverable": name}})
+    json!({"spawn": {"card": CARD, "role": "builder", "deliverable": name, "model": "gpt-6.2-sol", "effort": "xhigh"}})
 }
 
 fn draft() -> Value {
@@ -183,7 +183,7 @@ fn late_answer_cannot_clear_the_replacement_recap() {
     r["messages"] = json!([{"to": "foreman", "kind": "request", "text": "Old objection"}]);
     s.apply(Event::JobEnded { id: old, end: JobEnd::Finished { reply: Ok(r), session: SessionSeen::default() } });
     assert!(!s.owed(FOREMAN) && !s.card(CARD).recap);
-    assert!(!s.owed(SECOND) || !turns::due(&s.state, &s.config, s.now).contains(&SECOND.into()));
+    assert!(!s.owed(SECOND) || !turns::due(&s.state, s.ctx()).contains(&SECOND.into()));
     s.challenge_clear(CARD);
     assert!(s.card(CARD).recap);
 }
@@ -196,7 +196,7 @@ fn one_writer_holds_the_checkout_through_head_capture() {
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     wake(&mut s, "builder-1");
     wake(&mut s, "builder-2");
-    let before = turns::due(&s.state, &s.config, s.now);
+    let before = turns::due(&s.state, s.ctx());
     assert!(before.contains(&FIRST.into()) && before.contains(&SECOND.into()));
     let first = s.turn_started(FIRST);
     assert!(turns::plan(&s.state, &SECOND.into(), s.ctx(), false).is_none());

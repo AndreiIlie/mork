@@ -106,7 +106,7 @@ impl Engine {
             return;
         }
         self.sweep_closing_dirs();
-        for key in turns::due(&self.state, &self.ctx.config, clock::now_ms()) {
+        for key in turns::due(&self.state, self.ctx_now()) {
             // An unwalled seat's turn needs no wall (fac-25).
             let seat = self.seat_of(&key);
             let mode = seat.as_ref().map_or(self.ctx.mode, |s| self.ctx.wall_of(s));

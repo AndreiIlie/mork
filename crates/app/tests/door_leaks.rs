@@ -7,7 +7,7 @@
 mod common;
 
 use common::door::{REMOTE_PW, SENTINELS, answers, ctl_turn, door_args, everything};
-use common::{CODEX_FOREMAN, Rig, reply};
+use common::{Rig, reply};
 use mork_types::card::Mode;
 use serde_json::{Value, json};
 
@@ -16,7 +16,7 @@ const AGY_TOKENS: [&str; 2] = ["SENTINEL-agy-access-token-31", "SENTINEL-agy-ref
 
 // The project's repo lets its fetches pass.
 fn run_calls(rig: &mut Rig, calls: &[Vec<String>]) -> Vec<Value> {
-    rig.write_config(&rig.config(CODEX_FOREMAN));
+    rig.write_config(&rig.config(""));
     let c = rig.card("ex-1", Mode::Full);
     rig.put_cards(vec![c]);
     common::builds::mork_repo(rig, 1);

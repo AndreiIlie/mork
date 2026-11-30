@@ -63,11 +63,6 @@ function submission(draft: Draft) {
 }
 
 function shown(field: ConfigField, value: ConfigValue) {
-  if ("seat" in value) {
-    const seat = value.seat;
-    const model = field.offers.find(m => m.cli === seat.cli && m.model === seat.model);
-    return (seat.configured ? "" : "default ") + (model?.label ?? seat.model) + " · " + seat.effort;
-  }
   if ("picks" in value) return value.picks.map(m => m.label + " (" + m.efforts.join(", ") + ")").join(", ") || "none";
   if ("entries" in value) return value.entries.join(", ") || "none";
   if (field.key.endsWith(".mode") || field.key === "colleague_review") {

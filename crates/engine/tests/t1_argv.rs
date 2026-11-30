@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use mork_engine::cli::{ContextReport, StreamState, agy, claude, codex};
 use mork_engine::jobs::context::Context;
 use mork_engine::paths::Home;
-use mork_types::config::Config;
+use mork_types::config::{Cli, Config, Effort, OPUS, SOL, Seat};
 use mork_types::{AgentKey, JobId};
 use serde_json::json;
 
@@ -16,8 +16,9 @@ fn config(extra: &str) -> Config {
     mork_engine::config::parse(&format!("[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n{extra}")).unwrap()
 }
 
-// The seats run on Claude here, whichever CLI the roster gives them (fac-399).
-const CLAUDE: &str = "cli = \"claude\"\nmodel = \"claude-opus-5-5\"\n";
+fn claude_seat(cfg: &Config, name: &str) -> Seat {
+    cfg.seat(name, Cli::Claude, OPUS.into(), "Opus".into(), Effort::High)
+}
 
 fn assert_unwalled_hooks(settings: &serde_json::Value) {
     assert!(settings.get("permissions").is_none());
@@ -38,7 +39,7 @@ fn assert_unwalled_hooks(settings: &serde_json::Value) {
 #[test]
 fn fac_25_an_unwalled_seats_settings_deny_access_md_and_ssh() {
     let schema = json!({"type": "object"});
-    let researcher = config(&format!("[seats.researcher]\n{CLAUDE}wall = \"none\"\n")).seat("researcher").unwrap();
+    let researcher = claude_seat(&config("[seats.researcher]\nwall = \"none\"\n"), "researcher");
     assert_eq!(researcher.wall, mork_types::config::Wall::None);
     for resume in [false, true] {
         let argv = claude::argv(&researcher, "uuid-1", resume, &schema, claude::Dirs::default(), None, Some(200_000));
@@ -48,7 +49,7 @@ fn fac_25_an_unwalled_seats_settings_deny_access_md_and_ssh() {
         assert_unwalled_hooks(&settings);
         assert_eq!(settings["attribution"]["sessionUrl"], false);
     }
-    let walled = config(&format!("[seats.researcher]\n{CLAUDE}")).seat("researcher").unwrap();
+    let walled = claude_seat(&config(""), "researcher");
     let argv = claude::argv(&walled, "uuid-1", false, &schema, claude::Dirs::default(), None, Some(200_000));
     let mut settings: serde_json::Value = serde_json::from_str(argv.last().unwrap()).unwrap();
     assert_eq!(settings["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
@@ -56,8 +57,8 @@ fn fac_25_an_unwalled_seats_settings_deny_access_md_and_ssh() {
     assert_eq!(settings["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"], "block");
     assert!(settings.as_object_mut().unwrap().remove("hooks").is_some());
     assert_eq!(settings, serde_json::from_str::<serde_json::Value>(claude::SETTINGS).unwrap());
-    let foreman = format!("[seats.foreman]\n{CLAUDE}wall = \"none\"\nadvisor = \"claude-fable-5-1\"\n");
-    let unwalled = config(&foreman).seat("foreman").unwrap();
+    let foreman = "[seats.foreman]\nwall = \"none\"\nadvisor = \"claude-fable-5-1\"\n";
+    let unwalled = claude_seat(&config(foreman), "foreman");
     let argv = claude::argv(&unwalled, "uuid-1", false, &schema, claude::Dirs::default(), None, Some(200_000));
     let settings: serde_json::Value = serde_json::from_str(argv.last().unwrap()).unwrap();
     assert_eq!(settings["advisorModel"], "claude-fable-5-1");
@@ -66,9 +67,9 @@ fn fac_25_an_unwalled_seats_settings_deny_access_md_and_ssh() {
 #[test]
 fn claude_seat_env_disables_deferred_tool_resume_after_overrides() {
     let key = "CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME";
-    let mut cfg = config(&format!("[seats.foreman]\n{CLAUDE}"));
+    let mut cfg = config("");
     cfg.mork.env.insert(key.into(), "0".into());
-    let mut seat = cfg.seat("foreman").unwrap();
+    let mut seat = claude_seat(&cfg, "foreman");
     seat.env.insert(key.into(), "0".into());
     let ctx = Context::new(Home::new("/tmp/f"), cfg, "/bin/f".into(), BTreeMap::new());
     let env = |seat| ctx.env(&JobId::new("j"), &AgentKey::new("foreman"), seat, &[], Path::new("/tmp/f/io"));
@@ -79,7 +80,7 @@ fn claude_seat_env_disables_deferred_tool_resume_after_overrides() {
 #[test]
 fn fac_681_context_cap_passes_autocompact_to_claude_and_env_to_agy() {
     let schema = json!({"type": "object"});
-    let claude_seat = config(&format!("[seats.foreman]\n{CLAUDE}")).seat("foreman").unwrap();
+    let claude_seat = claude_seat(&config(""), "foreman");
     let capped = claude::argv(&claude_seat, "uuid-1", false, &schema, claude::Dirs::default(), None, Some(200_000));
     let i = capped.iter().position(|a| a == "--autocompact").expect("capped claude argv carries --autocompact");
     assert_eq!(capped[i + 1], "200000");
@@ -89,16 +90,14 @@ fn fac_681_context_cap_passes_autocompact_to_claude_and_env_to_agy() {
 
     let job = JobId::new("job-1");
     let owner = AgentKey::new("fac-681/foreman");
-    let agy_cfg = config("[seats.foreman]\ncli = \"agy\"\nmodel = \"gemini-4-neon\"\n");
-    let agy_seat = agy_cfg.seat("foreman").unwrap();
+    let agy_cfg = config("");
+    let agy_seat = agy_cfg.seat("foreman", Cli::Agy, "gemini-4-neon".into(), "Neon".into(), Effort::High);
     let ctx = Context::new(Home::new(PathBuf::from("/tmp/f")), agy_cfg, PathBuf::from("/bin/f"), BTreeMap::new());
     let env = ctx.env(&job, &owner, Some(&agy_seat), &[], Path::new("/tmp/f/io"));
     assert_eq!(env.get("AGY_CLI_AUTO_COMPACT_OVERRIDE").map(String::as_str), Some("200000"));
 
-    let disabled_cfg = mork_engine::config::parse(
-        "[mork]\nproject = \"f\"\ncontext_cap = 0\n[git]\nauthor = \"A <a@b>\"\n[seats.foreman]\ncli = \"agy\"\nmodel = \"gemini-4-neon\"\n",
-    )
-    .unwrap();
+    let disabled_cfg =
+        mork_engine::config::parse("[mork]\nproject = \"f\"\ncontext_cap = 0\n[git]\nauthor = \"A <a@b>\"\n").unwrap();
     let ctx = Context::new(Home::new(PathBuf::from("/tmp/f")), disabled_cfg, PathBuf::from("/bin/f"), BTreeMap::new());
     let env = ctx.env(&job, &owner, Some(&agy_seat), &[], Path::new("/tmp/f/io"));
     assert!(!env.contains_key("AGY_CLI_AUTO_COMPACT_OVERRIDE"));
@@ -150,9 +149,7 @@ fn fac_681_agy_stream_tracks_main_context_compaction_and_ignores_subagents() {
 
 #[test]
 fn fac_692_codex_argv_disables_unused_instructions_and_features() {
-    let seat = config("[seats.foreman]\ncli = \"codex\"\nmodel = \"gpt-6.2-sol\"\neffort = \"high\"\n")
-        .seat("foreman")
-        .unwrap();
+    let seat = config("").seat("foreman", Cli::Codex, SOL.into(), "Sol".into(), Effort::High);
     let expected = [
         "sandbox_mode=danger-full-access",
         "approval_policy=never",

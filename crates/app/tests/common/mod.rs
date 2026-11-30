@@ -72,20 +72,14 @@ impl Rig {
         self.fixture_folder().join("fake.log")
     }
 
-    /// The test config, with `extra` appended. The foreman is pinned to Codex, which the scenarios script,
-    /// unless `extra` sets its own `[seats.foreman]`.
     pub fn config(&self, extra: &str) -> String {
-        let pin = if extra.contains("[seats.foreman]") { "" } else { CODEX_FOREMAN };
-        self.config_with(&format!("{extra}\n{pin}"))
-    }
-
-    /// The test config with the default seats, `extra` appended.
-    pub fn config_with(&self, extra: &str) -> String {
         format!(
             "[mork]\nproject = \"mork\"\ntoolchains = [{{ path = \"{bin}\", bin = \".\" }}]\n\
              env = {{ FAKE_SCENARIO = \"{sc}\", FAKE_LOG = \"{log}\" }}\n\
              [git]\nauthor = \"Mork Test <test@example.invalid>\"\n\
-             [projects.mork]\nrepo = \"{repo}\"\nboard = {{ kind = \"markdown\", path = \"{repo}\" }}\ntest = \"true\"\n{extra}",
+             [projects.mork]\nrepo = \"{repo}\"\nboard = {{ kind = \"markdown\", path = \"{repo}\" }}\ntest = \"true\"\n{extra}\n\
+             [[picks.reviewer.inside]]\ncli = \"codex\"\nmodel = \"gpt-6.2-sol\"\nlabel = \"Sol\"\nefforts = [\"high\"]\n\
+             [[picks.reviewer.outside]]\ncli = \"codex\"\nmodel = \"gpt-6.2-sol\"\nlabel = \"Sol\"\nefforts = [\"high\"]\n",
             bin = self.t.bin().display(),
             sc = self.scenario_path().display(),
             log = self.log_path().display(),
@@ -375,6 +369,16 @@ impl Rig {
                 id: c.id.as_str().into(),
                 next_number: 1,
             }));
+            let mut who = mork_core::messages::requests::agent_of(&c.id, mork_types::reply::Role::Foreman);
+            who.seat = mork_types::config::foreman_seat(c.mode == mork_types::card::Mode::Review).into();
+            let mut agent = mork_core::post::new_agent(&who);
+            agent.choice = Some(mork_types::state::Choice {
+                cli: mork_types::config::Cli::Codex,
+                model: mork_types::config::SOL.into(),
+                effort: mork_types::config::Effort::High,
+                by: "operator".into(),
+            });
+            changes.push(mork_core::state::Change::PutAgent(agent));
             changes.push(mork_core::state::Change::PutCard(Box::new(c)));
         }
         self.put(changes);
@@ -423,12 +427,10 @@ pub fn reply(outcome: &str, headline: &str, messages: Value) -> Value {
     json!({
         "hand": {"color": "grey", "headline": headline, "message": "A message.", "ask": false},
         "messages": messages, "findings": [], "risks": [],
-        "outcome": outcome, "schema": 7
+        "outcome": outcome, "schema": mork_types::reply::SCHEMA_VERSION,
+        "review": (outcome == "built").then(|| json!({"cli":"codex","model":"gpt-6.2-sol","effort":"high"}))
     })
 }
-
-/// The foreman seat on Codex, as the scenarios run it (the default is Claude).
-pub const CODEX_FOREMAN: &str = "[seats.foreman]\ncli = \"codex\"\nmodel = \"gpt-6.2-sol\"\neffort = \"high\"\n";
 
 /// Whether this run has no walls: `MORK_UNWALLED=1` (1.10.9, 1.10.10).
 pub fn unwalled() -> bool {

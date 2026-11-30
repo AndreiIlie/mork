@@ -72,3 +72,10 @@ fn recap_waits(p: &Poster<'_>, card: &CardId, role: Role) -> bool {
 pub fn tell_agent(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, text: &str) -> u64 {
     p.post(card.as_str(), Sender::Engine, Some(role.as_str()), MessageKind::Update, headline, text)
 }
+
+pub(crate) fn ask_orchestrator(p: &mut Poster<'_>, place: &str, to: &str, headline: &str, text: &str) {
+    p.post(place, Sender::Engine, Some(to), MessageKind::Request, headline, text);
+    if let Some(message) = p.last_message() {
+        message.intent = Some(mork_types::reply::Intent::Request);
+    }
+}

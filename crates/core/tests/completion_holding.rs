@@ -19,7 +19,7 @@ fn finding(summary: &str) -> Value {
 }
 
 fn spawn_reviewer(rc: &str, topic: &str) -> Value {
-    json!({"spawn": {"card": rc, "role": "reviewer", "topic": topic, "task": format!("Review {topic}")}})
+    json!({"spawn": {"card": rc, "role": "reviewer", "topic": topic, "task": format!("Review {topic}"), "model":"gpt-6.2-sol","effort":"high"}})
 }
 
 fn start_review(sim: &mut Sim, card: &str, topics: &[&str]) -> (String, String, Vec<(String, mork_types::JobId)>) {
@@ -80,7 +80,7 @@ fn foreman_scouts(sim: &mut Sim, foreman_reply: Value) -> (mork_types::JobId, mo
     let card = "web-12";
     let foreman = "web-12/foreman";
     sim.board(card, "web");
-    sim.operator(json!({"start": {"card": card}})).unwrap();
+    sim.operator(json!({"start": {"card": card, "model": "claude-opus-5-5", "effort": "xhigh"}})).unwrap();
     sim.settle_actions();
     let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
     sim.end_job(&clone, json!({}));

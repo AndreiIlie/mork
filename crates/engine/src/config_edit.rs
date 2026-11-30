@@ -1,7 +1,6 @@
 mod arrays;
 mod document;
 mod picks;
-mod seat_write;
 mod seats;
 #[cfg(test)]
 mod tests;
@@ -97,11 +96,7 @@ fn apply(s: &mut String, section: &ConfigSection, field: &ConfigField, edit: &Fi
         return Err("Wrong value for this setting.".into());
     }
     match (&edit.read, &edit.value, &field.default) {
-        (ConfigValue::Seat(old), ConfigValue::Seat(new), Some(ConfigValue::Seat(default))) => {
-            seat_write::write(s, &field.key, old, new, default, &field.offers)
-        }
         (ConfigValue::Picks(old), ConfigValue::Picks(new), _) => picks::write(s, &field.key, old, new, &field.offers),
-        (ConfigValue::Seat(_), _, _) => Err("The seat default is withheld.".into()),
         _ => ordinary(s, section, field, &edit.value),
     }
 }
@@ -141,11 +136,6 @@ fn candidate(text: &str, cfg: &Config, change: &ConfigChange, secrets: &Secrets)
         document::prune(&mut text, &["projects", project, "checks"])?;
     }
     let cfg = config::parse(&text).map_err(|e| e.to_string())?;
-    for (key, edit) in &change.fields {
-        if let ConfigValue::Seat(seat) = &edit.value {
-            seat_write::verify(&cfg, key, seat)?;
-        }
-    }
     Ok((text, cfg))
 }
 

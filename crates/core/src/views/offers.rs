@@ -57,7 +57,6 @@ fn card_actions(state: &State, card: &CardId, ctx: Ctx<'_>) -> Vec<Offer> {
         ("merge", Command::Merge { card: c() }),
         ("done", Command::Done { card: c() }),
         ("post", Command::Post { card: c() }),
-        ("start", start_command(card, None, restart_carries(state, card, ctx))),
     ];
     candidates.into_iter().filter(|(_, cmd)| accepted(state, cmd, ctx)).map(|(l, cmd)| offer(l, cmd)).collect()
 }
@@ -182,20 +181,6 @@ fn session_missing<'s, 'a>(agent: impl Fn(&AgentKey) -> Option<&'s Agent>, ask: 
     missing.then_some(k)
 }
 
-fn start_command(card: &CardId, mode: Option<Mode>, carries: Vec<CardId>) -> Command {
-    Command::Start {
-        card: card.clone(),
-        mode,
-        visual: None,
-        model: None,
-        effort: None,
-        delegated: None,
-        self_sustained: None,
-        carries,
-        fixes: None,
-    }
-}
-
 pub(super) fn start_defaults(state: &State, place: &str, ctx: Ctx<'_>) -> Option<mork_types::about::StartDefaults> {
     let id = CardId::new(place);
     let board = state.board.get(&id)?;
@@ -204,11 +189,8 @@ pub(super) fn start_defaults(state: &State, place: &str, ctx: Ctx<'_>) -> Option
         return None;
     }
     let carries = restart_carries(state, &id, ctx);
-    let takes = |mode, members| accepted(state, &start_command(&id, Some(mode), members), ctx);
-    let modes = mork_types::about::StartModes {
-        full: takes(Mode::Full, carries.clone()),
-        report: takes(Mode::Report, Vec::new()),
-    };
+    let takes = |mode, members| crate::lifecycle::start::eligible(state, &id, mode, members, ctx);
+    let modes = mork_types::about::StartModes { full: takes(Mode::Full, &carries), report: takes(Mode::Report, &[]) };
     let (delegated, self_sustained) = crate::messages::auto::inherited(state, &board.project, prior);
     (modes.full || modes.report).then(|| mork_types::about::StartDefaults {
         level: u8::from(delegated) + u8::from(self_sustained),

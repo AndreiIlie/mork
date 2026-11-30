@@ -95,7 +95,6 @@ impl<'a> Poster<'a> {
     pub fn put_card(&mut self, mut c: Card) {
         // A card that ends forgets its preview (fac-222): no later start brings it back.
         c.preview &= c.stage.is_live();
-        crate::agents::models::rephase(self, &c);
         self.cards.insert(c.id.clone(), c);
     }
 
@@ -274,7 +273,7 @@ impl<'a> Poster<'a> {
             return;
         }
         let mut a = self.agent(&who.key).unwrap_or_else(|| {
-            let mut fresh = new_agent(who);
+            let mut fresh = crate::agents::foremen::new_dm(self, who);
             // A new run's agent reads its run's news, not the run before's.
             fresh.seen = card.as_ref().map_or(0, |c| c.first_seq);
             fresh.paused = card.as_ref().is_some_and(|c| c.paused);

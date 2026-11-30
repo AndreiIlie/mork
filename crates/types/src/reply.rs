@@ -9,7 +9,7 @@ use crate::card::Sketch;
 use crate::config::Cli;
 
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 /// What a seat does (3.2). `Echo` is the tests' role (1.10.4), known only with `faults`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -257,6 +257,15 @@ pub enum Risk {
     Security,
 }
 
+/// The linked review foreman's pair, named at full build submission.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewPick {
+    pub cli: String,
+    pub model: String,
+    pub effort: String,
+}
+
 /// A whole reply (3.5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -265,6 +274,8 @@ pub struct Reply {
     pub messages: Vec<ReplyMessage>,
     pub findings: Vec<Finding>,
     pub risks: Vec<Risk>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewPick>,
     pub outcome: Outcome,
     pub schema: u32,
 }
@@ -283,7 +294,7 @@ fn string() -> Value {
     json!({"type": "string"})
 }
 
-/// The reply schema of a role (3.5): the same shape for every role, its outcomes its own.
+/// The reply schema of a role (3.5), including the outcomes and fields it may use.
 pub fn schema(role: Role) -> Value {
     schema_for(role, false, Cli::Codex)
 }
@@ -333,14 +344,21 @@ pub fn schema_offering(role: Role, child: bool, cli: Cli, outcomes: &[Outcome]) 
     let finding = object(json!({
         "file": string(), "line": {"type": "integer"}, "summary": string(), "proof": string(),
     }));
-    object(json!({
+    let mut fields = json!({
         "hand": hand,
         "messages": array_of(message),
         "findings": array_of(finding),
         "risks": array_of(json!({"type": "string", "enum": ["money", "permissions", "schema", "security"]})),
         "outcome": {"type": "string", "enum": outcomes},
         "schema": {"type": "integer", "enum": [SCHEMA_VERSION]},
-    }))
+    });
+    if role == Role::Foreman && !child {
+        fields["review"] = json!({"anyOf": [
+            object(json!({"cli": string(), "model": string(), "effort": string()})),
+            {"type": "null"}
+        ]});
+    }
+    object(fields)
 }
 
 /// Whether a job's saved reply schema offers this outcome (fac-616).

@@ -20,11 +20,11 @@ export function locked(config: Config, live: boolean): boolean {
 
 function Group({ section, refresh }: { section: ConfigSection; refresh: RefreshConfig }) {
   const editor = useConfigSection(section, refresh);
-  if (section.section === "seats" || section.section === "picks") return <SeatSettings editor={editor} />;
+  if (section.section === "picks") return <SeatSettings editor={editor} />;
   return <SystemSettings editor={editor} />;
 }
 
-const groups = { seats: ["seats", "picks"], system: ["limits", "slice", "reach"] };
+const groups = { seats: ["picks"], system: ["limits", "slice", "reach"] };
 
 export function ConfigTabs({ tab, live }: { tab: keyof typeof groups; live: boolean }) {
   const config = useConfig(live);

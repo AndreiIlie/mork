@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::config::Config;
 use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Job, JobStatus, Owed};
 use mork_types::{AgentKey, JobId, SessionId, card::Mode, card::Stage};
@@ -55,12 +54,15 @@ pub(super) fn cut_noted(prompt: &str) -> String {
 
 /// The agents owed a turn that may launch now: owed, unpaused, past any reset, no job unsettled, of a
 /// live card (fac-146) whose turns the merge queue doesn't hold (fac-10), past its other turn holds.
-pub fn due(state: &State, config: &Config, now: i64) -> Vec<AgentKey> {
+pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
+    let (config, now) = (ctx.config, ctx.now);
     let busy = std::cell::OnceCell::new();
     state
         .agents
         .values()
         .filter(|a| ready_for_turn(a, now))
+        .filter(|a| super::closing::ending_turn(a) || super::models::launching(state, config, a).is_some())
+        .filter(|a| !crate::reviews::picks::holds(state, a, ctx))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
         .filter(|a| {
             !awaiting_clone(state, a) && super::required::may_run(state, a) && super::checkout::launchable(state, a)
@@ -99,7 +101,7 @@ pub(crate) fn real_owed(state: &State, a: &Agent) -> bool {
 }
 
 /// Whether the seat itself is ready to launch an owed turn.
-pub(super) fn ready_for_turn(a: &Agent, now: i64) -> bool {
+pub(crate) fn ready_for_turn(a: &Agent, now: i64) -> bool {
     a.owed.is_some()
         && !a.paused
         && a.not_before.is_none_or(|t| t <= now)
@@ -112,7 +114,7 @@ fn awaiting_clone(state: &State, a: &Agent) -> bool {
     holds
         && crate::messages::places::card_of(state, &a.place)
             .and_then(|id| state.cards.get(&id))
-            .is_some_and(|c| c.stage == Stage::Starting && c.mode == Mode::Full)
+            .is_some_and(|c| c.stage == Stage::Starting)
 }
 
 /// What a due agent's next turn is: its prompt, and whether it resumes its session.

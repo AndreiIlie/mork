@@ -78,7 +78,7 @@ export function SeatChat({
   const commands = help?.place === place ? help.commands : undefined;
   const model = useSeatModel(seat, live);
   const cache = cacheWords(seat, nowMs);
-  const hasModel = model.seat !== undefined && model.next !== undefined && model.choices.length > 0;
+  const hasModel = model.seat !== undefined && model.choices.length > 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -123,7 +123,7 @@ export function SeatChat({
         sending={draft.sending}
         error={draft.error}
         left={
-          hasModel && model.next !== undefined ? (
+          hasModel ? (
             <Button
               tier="secondary"
               size="sm"
@@ -131,7 +131,7 @@ export function SeatChat({
               aria-label={`${name} model and effort`}
               onClick={model.toggle}
             >
-              {model.next.model.label} · {model.next.effort}
+              {model.next ? `${model.next.model.label} · ${model.next.effort}` : "Pick model and effort"}
             </Button>
           ) : undefined
         }

@@ -7,6 +7,7 @@ pub mod children;
 pub mod closing;
 pub mod costs;
 pub mod ends;
+pub(crate) mod foremen;
 pub mod fresh;
 pub mod held;
 pub mod lesson;
@@ -40,27 +41,32 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         fresh::fresh(state, from, agent, ctx)
     } else if matches!(cmd, Command::Stance { .. }) {
         stance::command(state, from, cmd, ctx)
-    } else if let Command::Pick { agent, .. } = cmd {
-        match builder_of(state, from, agent) {
-            Some(e) => Decision::refused(e),
-            None => models::pick(state, from, cmd, ctx),
-        }
+    } else if matches!(cmd, Command::Pick { .. }) {
+        models::pick(state, from, cmd, ctx)
     } else {
         Decision::refused(format!("`{}` isn't an agent's command", cmd.name()))
     }
 }
 
-// A builder's model is the router's, the operator's or an orchestrator's choice: every seat is refused (fac-633).
-fn builder_of(state: &State, from: &Sender, agent: &str) -> Option<String> {
-    let Sender::Agent(_) = from else { return None };
-    let name = agent.trim();
-    let key = if name.contains('/') {
-        mork_types::AgentKey::new(name)
-    } else {
-        mork_types::AgentKey::new(format!("{}/{name}", crate::messages::places::MAIN))
-    };
-    let target = state.agents.get(&key)?;
-    (target.role == Role::Builder).then(|| {
-        format!("{} is a card's builder, whose model the router, the operator or an orchestrator picks", target.key)
-    })
+fn may_pick(state: &State, from: &Sender, target: &mork_types::state::Agent) -> bool {
+    use crate::messages::places::{PlaceKind, kind};
+    if *from == Sender::Operator {
+        return true;
+    }
+    let place = kind(state, target.place.as_str());
+    if target.awaiting_orchestrator {
+        return matches!((from, place), (Sender::Orchestrator(project), PlaceKind::Room(id))
+            if state.cards.get(&id).is_some_and(|c| c.project == *project));
+    }
+    if matches!(target.role, Role::Builder | Role::Baseline) {
+        return from.is_orchestrator() || matches!(from, Sender::Agent(k) if Some(k) == target.parent.as_ref());
+    }
+    if target.role == Role::Foreman
+        && let PlaceKind::Room(id) = place
+        && let Some(subject) = state.cards.get(&id).and_then(crate::reviews::gate::subject_of)
+    {
+        let owner = crate::messages::requests::agent_of(subject, Role::Foreman);
+        return from.is_orchestrator() || matches!(from, Sender::Agent(k) if *k == owner.key);
+    }
+    true
 }

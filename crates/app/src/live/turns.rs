@@ -102,7 +102,7 @@ pub fn turn(s: &Scratch, leg: &Leg, text: &str) -> Result<Job, String> {
 // Claude's card started, its foreman picked onto Opus once its first turn, on its seat's CLI, has made it: every
 // later turn is Claude's (fac-119).
 fn on_claude(s: &Scratch) -> Result<(), String> {
-    s.ask(&json!({"start": {"card": CLAUDE.place, "mode": "report"}}))?;
+    s.ask(&json!({"start": {"card": CLAUDE.place, "mode": "report", "model": "claude-sonnet-5-5", "effort": "high"}}))?;
     let made = |st: &State| st.agents.contains_key(&AgentKey::new(CLAUDE.key));
     wait(&format!("{} made", CLAUDE.key), TURN, || s.state().filter(made))?;
     let pick = json!({"agent": CLAUDE.key, "cli": "claude", "model": mork_types::config::OPUS, "effort": "high"});
@@ -120,7 +120,9 @@ fn on_claude(s: &Scratch) -> Result<(), String> {
 fn start(s: &Scratch) -> Result<Vec<Job>, String> {
     on_claude(s)?;
     let mut jobs = vec![turn(s, &CLAUDE, CLAUDE_WORK)?];
-    s.ask(&json!({"start": {"card": super::scratch::CARD, "mode": "report"}}))?;
+    s.ask(
+        &json!({"start": {"card": super::scratch::CARD, "mode": "report", "model": "gpt-6.2-sol", "effort": "high"}}),
+    )?;
     jobs.push(next_turn(s, CODEX.key, 0)?);
     for (leg, job) in [&CLAUDE, &CODEX].into_iter().zip(&jobs) {
         if job.spec.wall != WallMode::Full {

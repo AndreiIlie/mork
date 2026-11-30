@@ -12,7 +12,7 @@ use mork_core::views::burn::{self, Row, WEEK_MS, WeekPool};
 use mork_core::views::outside::{AgentSeen, Outside};
 use mork_core::views::place;
 use mork_types::AgentKey;
-use mork_types::config::{Cli, Effort, SeatPhase};
+use mork_types::config::{Cli, Effort};
 use mork_types::state::Choice;
 use mork_types::usage::{CardsLeft, RoleBurn};
 use serde_json::{Value, json};
@@ -259,13 +259,8 @@ fn seat_row_falls_back_to_stored_context_after_reload_and_prefers_live_stream() 
     s.through_brief("web-1", "web");
     let key = AgentKey::new("web-1/foreman");
     let a = s.state.agents.get_mut(&key).unwrap();
-    a.choice = Some(Choice {
-        cli: Cli::Claude,
-        model: "claude-opus-5-5".into(),
-        effort: Effort::High,
-        by: "operator".into(),
-        phase: Some(SeatPhase::Work),
-    });
+    a.choice =
+        Some(Choice { cli: Cli::Claude, model: "claude-opus-5-5".into(), effort: Effort::High, by: "operator".into() });
     a.context = Some(120_000);
     a.window = Some(("claude-opus-5-5".into(), 1_000_000));
 

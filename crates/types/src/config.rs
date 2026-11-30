@@ -11,9 +11,9 @@ pub mod view;
 pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
 pub use seats::{
-    AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MODEL_CATALOG, ModelOverride,
-    OPERATOR_MODELS, OPUS, PickModel, Picks, ROSTER, ReviewKind, ReviewPicks, SEAT_DEFAULTS, SEAT_ROWS, SOL, Seat,
-    SeatOverride, SeatPhase, Standing, Wall, agy_bucket, barred, cli_of_model, foreman_seat, moved_to_codex,
+    AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MODEL_CATALOG, OPERATOR_MODELS, OPUS,
+    PickModel, Picks, ReviewKind, ReviewPicks, SEAT_NAMES, SOL, Seat, SeatOverride, Wall, agy_bucket, barred,
+    cli_of_model, foreman_seat,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -454,8 +454,7 @@ fn d_words() -> Vec<String> {
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
-    let seats = SEAT_DEFAULTS.iter().filter(|s| s.0 != "echo").map(|s| s.3);
-    for label in seats.chain(MODEL_CATALOG.iter().map(|m| m.2)) {
+    for label in MODEL_CATALOG.iter().map(|m| m.2) {
         if !w.iter().any(|x| x == label) {
             w.push(label.to_owned());
         }

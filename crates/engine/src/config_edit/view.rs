@@ -103,7 +103,7 @@ pub(super) fn build(c: &Config, secrets: &Secrets, stale: bool) -> ConfigView {
         .filter(|id| secrets.hit(id.as_str()).is_none())
         .filter_map(|id| c.projects.get(id).map(|p| project(id.as_str(), p)))
         .collect();
-    sections.extend(super::seats::sections(c));
+    sections.push(super::seats::section(c));
     sections.extend(system(c));
     for group in &mut sections {
         group.fields.retain(|f| secrets.hit(&f.key).is_none());

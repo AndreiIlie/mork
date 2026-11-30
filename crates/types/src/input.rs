@@ -33,8 +33,7 @@ pub enum Parsed {
     Nothing,
 }
 
-// Commands that always name their card: `/start` alone is malformed even in a room, whose own
-// start is the engine's button (T5.11).
+// A start always names its target card, regardless of the room where it is sent.
 const NAMES_ITS_CARD: [&str; 1] = ["start"];
 
 /// Reads a line typed in a place.

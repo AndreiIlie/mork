@@ -96,6 +96,11 @@ export type AutoView = {
   waiting: string | null;
 };
 
+export type Availability =
+  | "plentiful"
+  | "normal"
+  | "scarce";
+
 export type BoardGroup = {
   name: string;
   count: number;
@@ -253,6 +258,9 @@ export type Command =
   | { lookback: {
       project: ProjectId;
       read?: string;
+      model?: string;
+      effort?: string;
+      cli?: string;
     } }
   | { build: {
       commit: string;
@@ -299,6 +307,7 @@ export type Command =
       visual?: boolean;
       model?: string;
       effort?: string;
+      cli?: string;
       delegated?: boolean;
       "self-sustained"?: boolean;
       carries?: Array<CardId>;
@@ -355,14 +364,23 @@ export type Command =
   | { review: {
       project: ProjectId;
       pr: number;
+      model?: string;
+      effort?: string;
+      cli?: string;
     } }
   | { "review.merge": {
       project: ProjectId;
       pr: number;
+      model?: string;
+      effort?: string;
+      cli?: string;
     } }
   | { "review.branch": {
       project: ProjectId;
       branch: string;
+      model?: string;
+      effort?: string;
+      cli?: string;
     } }
   | { post: {
       card: CardId;
@@ -380,6 +398,9 @@ export type Command =
     } }
   | { rereview: {
       card: CardId;
+      model?: string;
+      effort?: string;
+      cli?: string;
     } }
   | { triage: {
       card: CardId;
@@ -579,7 +600,6 @@ export type ConfigSection = {
 export type ConfigValue =
   | { text: string }
   | { entries: Array<string> }
-  | { seat: SeatDefault }
   | { picks: Array<PickModel> };
 
 export type ConfigView = {
@@ -900,6 +920,15 @@ export type MemoryView = {
   tally: Tally;
   reviewed: string | null;
   files: Array<FileRow>;
+};
+
+export type MenuPair = {
+  cli: Cli;
+  model: string;
+  label: string;
+  effort: Effort;
+  pool: string;
+  tag: Availability;
 };
 
 export type MergeQueue = {
@@ -1333,6 +1362,7 @@ export type Screen = {
   memories: Array<MemoryView>;
   notes?: Array<ProjectNotes>;
   projects?: Array<ProjectView>;
+  foreman_menu: Array<MenuPair>;
 };
 
 export type SeatCost = {
@@ -1340,13 +1370,6 @@ export type SeatCost = {
   cost_cents: number;
   unknown: boolean;
   tokens: Tokens;
-};
-
-export type SeatDefault = {
-  cli: Cli;
-  model: string;
-  effort: Effort;
-  configured: boolean;
 };
 
 export type Setting = {

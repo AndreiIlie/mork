@@ -5,7 +5,7 @@
 mod common;
 
 use common::door::{answers, ctl_turn};
-use common::{CODEX_FOREMAN, Rig, reply};
+use common::{Rig, reply};
 use mork_core::decide::Journal;
 use mork_types::card::{Mode, Stage};
 use serde_json::json;
@@ -16,7 +16,7 @@ fn journal_read_holds_the_seats_project_limit() {
     let repo = rig.t.root.join("mork-repo").display().to_string();
     let extra = format!(
         "[projects.first]\nrepo = \"{repo}\"\nboard = {{ kind = \"markdown\", path = \"{repo}\" }}\ntest = \"true\"\n\
-         [projects.second]\nrepo = \"{repo}\"\nboard = {{ kind = \"markdown\", path = \"{repo}\" }}\ntest = \"true\"\n{CODEX_FOREMAN}"
+         [projects.second]\nrepo = \"{repo}\"\nboard = {{ kind = \"markdown\", path = \"{repo}\" }}\ntest = \"true\"\n"
     );
     rig.write_config(&rig.config(&extra));
     common::builds::mork_repo(&rig, 1);

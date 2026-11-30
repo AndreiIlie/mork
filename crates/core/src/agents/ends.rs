@@ -323,12 +323,13 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
             crate::messages::images::reply_allowed(job, &r)?;
             let routes = crate::messages::replies::routes(state, &who, &r, ctx);
             crate::lifecycle::replies::check_outcome(p, &who, &r, job, a, &routes)?;
-            Ok(Accepted::Reply(Box::new(r), routes))
+            let pick = crate::reviews::picks::for_submission(p, &who, &r, job, ctx)?;
+            Ok(Accepted::Reply(Box::new(r), routes, pick))
         })
     };
     match checked {
         Err(reason) => refuse(p, a, job, job.corrects.is_none().then_some(&job.id), reason),
-        Ok(Accepted::Reply(r, _)) if super::children::needs_confirmation(a, job, &r) => {
+        Ok(Accepted::Reply(r, _, _)) if super::children::needs_confirmation(a, job, &r) => {
             let of = job.corrects.as_ref().unwrap_or(&job.id);
             a.confirm_empty_review = Some(of.clone());
             refuse(p, a, job, Some(of), super::children::EMPTY_REVIEW.into())
@@ -344,7 +345,7 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
                 Accepted::Echo(text) => {
                     p.post(&a.place, Sender::Agent(a.key.clone()), None, MessageKind::Update, "", &text);
                 }
-                Accepted::Reply(r, routes) => {
+                Accepted::Reply(r, routes, pick) => {
                     p.put_agent(a.clone());
                     let gate = crate::lifecycle::replies::raises_gate(p, &who, &r);
                     let round = super::children::job_round(p, &who, job);
@@ -352,7 +353,7 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
                     sync_reply_wakes(p, a, job);
                     p.put_agent(a.clone());
                     crate::lifecycle::replies::carried_on(p, &who, &r);
-                    crate::lifecycle::replies::outcome(p, &who, &r, job, ctx);
+                    crate::lifecycle::replies::outcome(p, &who, &r, job, pick, ctx);
                     if let Some(after) = p.agent(&a.key) {
                         *a = after;
                     }
@@ -382,7 +383,7 @@ fn sync_reply_wakes(p: &Poster<'_>, a: &mut Agent, job: &Job) {
 
 enum Accepted {
     Echo(String),
-    Reply(Box<mork_types::reply::Reply>, Vec<crate::messages::places::Route>),
+    Reply(Box<mork_types::reply::Reply>, Vec<crate::messages::places::Route>, Option<mork_types::state::Choice>),
 }
 
 fn refuse(

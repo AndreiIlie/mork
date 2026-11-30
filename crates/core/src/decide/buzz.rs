@@ -42,7 +42,7 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     if let Some(e) = approve_buzz(state, from, cmd) {
         return Some(e);
     }
-    if let (Command::ReviewMerge { project, pr }, false) = (cmd, *from == Sender::Operator) {
+    if let (Command::ReviewMerge { project, pr, .. }, false) = (cmd, *from == Sender::Operator) {
         return Some(ErrorBody::new(
             ErrorCode::Buzz,
             format!(
@@ -326,7 +326,7 @@ fn findings_triage_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<E
 
 // Reviewing our card's PR again is its foreman's own judgement, the operator's or an orchestrator's (fac-349, fac-352).
 fn rereview_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
-    let Command::Rereview { card } = cmd else { return None };
+    let Command::Rereview { card, .. } = cmd else { return None };
     let id = CardId::new(card.as_str().to_lowercase());
     let foreman = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Foreman).key;
     if *from == Sender::Operator || from.is_orchestrator() || from.label() == foreman.as_str() {

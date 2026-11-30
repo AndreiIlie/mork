@@ -7,7 +7,7 @@ mod common;
 
 use common::Sim;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
-use mork_types::config::{AGY_3P_BUCKET, Cli, Effort, ModelOverride, OPUS, PickModel, Picks, SeatOverride};
+use mork_types::config::{AGY_3P_BUCKET, Cli, Effort, OPUS, PickModel, Picks};
 use mork_types::state::{AgentStatus, Sender};
 use mork_types::usage::Limit;
 use mork_types::{AgentKey, PlaceId};
@@ -53,21 +53,8 @@ fn agy_opus_picks_at_high_refuses_xhigh_and_unnamed_cli_stays_claude() {
 }
 
 #[test]
-fn agy_opus_config_default_effort_and_child_pick_options_exclude_xhigh() {
+fn agy_opus_child_pick_options_exclude_xhigh() {
     let mut s = Sim::new();
-    s.config.seats.insert(
-        "foreman".into(),
-        SeatOverride { cli: Some(Cli::Agy), model: Some(OPUS.into()), ..SeatOverride::default() },
-    );
-    s.config.seats.insert(
-        "builder".into(),
-        SeatOverride {
-            cli: Some(Cli::Agy),
-            model: Some(OPUS.into()),
-            effort: Some(Effort::Xhigh),
-            ..SeatOverride::default()
-        },
-    );
     let mut picks = Picks::default();
     picks.researcher.push(PickModel {
         cli: Cli::Agy,
@@ -76,11 +63,8 @@ fn agy_opus_config_default_effort_and_child_pick_options_exclude_xhigh() {
         efforts: vec![Effort::High, Effort::Xhigh],
     });
     s.config.picks = Some(picks);
-    assert_eq!(s.config.seat("foreman").unwrap().effort, Effort::High);
-    assert_eq!(s.config.seat("builder").unwrap().effort, Effort::Xhigh);
-
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "cli":"agy", "model":OPUS, "effort":"high"}})).unwrap();
     let foreman = &s.state.agents[FOREMAN];
     assert_eq!(mork_core::agents::models::launching(&s.state, &s.config, foreman).unwrap().effort, Effort::High);
 
@@ -143,58 +127,11 @@ fn agy_reached_notices_name_both_pools_and_resetless_wait_filters_by_group() {
 }
 
 #[test]
-fn effort_only_pick_releases_held_report_agy_opus_without_falling_back_to_work() {
+fn effort_only_pick_keeps_the_explicit_report_cli_and_model() {
     let mut s = Sim::new();
-    s.config.seats.insert(
-        "foreman".into(),
-        SeatOverride {
-            report: Some(ModelOverride { cli: Some(Cli::Agy), model: Some(OPUS.into()), effort: Some(Effort::Xhigh) }),
-            ..SeatOverride::default()
-        },
-    );
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "mode": "report"}})).unwrap();
-    s.settle_actions();
-    let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }))[0].clone();
-    s.end_job(&clone, json!({}));
-    s.settle_actions();
-    let foreman = &s.state.agents[FOREMAN];
-    assert!(mork_core::agents::models::launching(&s.state, &s.config, foreman).is_none());
-
-    let shown = mork_core::agents::models::setting(&s.state, &s.config, foreman).unwrap();
-    assert_eq!((shown.model.cli, shown.model.model.as_str(), shown.effort), (Cli::Agy, OPUS, Effort::Xhigh));
-
-    s.operator(json!({"pick": {"agent": FOREMAN, "effort": "high"}})).unwrap();
-    let foreman = &s.state.agents[FOREMAN];
-    let pending = foreman.pending.as_ref().expect("effort-only pick pending");
-    assert_eq!((pending.cli, pending.model.as_str(), pending.effort), (Cli::Agy, OPUS, Effort::High));
-    let next = mork_core::agents::models::launching(&s.state, &s.config, foreman).expect("held seat released");
-    assert_eq!((next.cli, next.model.as_str(), next.effort), (Cli::Agy, OPUS, Effort::High));
-}
-
-#[test]
-fn pending_surfaces_held_refreshed_default_matching_selection() {
-    let mut s = Sim::new();
-    s.through_brief(CARD, "web");
-    let foreman = s.state.agents.get_mut(FOREMAN).unwrap();
-    foreman.choice.as_mut().unwrap().phase = None;
-    s.config.seats.insert(
-        "foreman".into(),
-        SeatOverride {
-            cli: Some(Cli::Agy),
-            model: Some(OPUS.into()),
-            effort: Some(Effort::Xhigh),
-            ..SeatOverride::default()
-        },
-    );
-    let foreman = &s.state.agents[FOREMAN];
-    assert!(mork_core::agents::models::launching(&s.state, &s.config, foreman).is_none());
-    let pending = mork_core::agents::models::pending(&s.state, &s.config, foreman).expect("held default pending");
-    assert_eq!((pending.model.cli, pending.model.model.as_str(), pending.effort), (Cli::Agy, OPUS, Effort::Xhigh));
-
-    let err = s.operator(json!({"pick": {"agent": FOREMAN, "effort": "xhigh"}})).unwrap_err();
-    assert!(err.message.contains("low, medium or high"), "{}", err.message);
-    s.operator(json!({"pick": {"agent": FOREMAN, "effort": "high"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "mode": "report", "cli":"agy", "model":OPUS, "effort":"high"}})).unwrap();
+    s.operator(json!({"pick": {"agent": FOREMAN, "effort": "medium"}})).unwrap();
     let next = mork_core::agents::models::launching(&s.state, &s.config, &s.state.agents[FOREMAN]).unwrap();
-    assert_eq!((next.cli, next.model.as_str(), next.effort), (Cli::Agy, OPUS, Effort::High));
+    assert_eq!((next.cli, next.model.as_str(), next.effort), (Cli::Agy, OPUS, Effort::Medium));
 }

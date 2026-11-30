@@ -265,12 +265,18 @@ pub struct Agent {
     /// Only a correction of this turn can confirm its empty reviewer failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_empty_review: Option<JobId>,
-    /// Its session's own model and effort (fac-96), over its seat's: none, its seat's role defaults.
+    /// Its session's launched pair, or the pair chosen for an unstarted child.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<Choice>,
     /// A pick its next turn takes (fac-96): a turn running finishes with what it launched with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<Choice>,
+    /// The engine started this seat and its project's orchestrator still owes its first pick.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaiting_orchestrator: bool,
+    /// The picker already got a request for the currently held review pair.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_repick_asked: bool,
     /// Its seat is ending with its closing turn owed or under way (fac-287): no longer its card's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retiring: Option<Retiring>,
@@ -326,12 +332,8 @@ pub struct Choice {
     pub cli: crate::config::Cli,
     pub model: String,
     pub effort: crate::config::Effort,
-    /// `operator`, the picking agent's key, or `mork.toml` for the roster's.
+    /// `operator`, the picking agent's key, or `orchestrator:<project>`.
     pub by: String,
-    /// The roster phase it was made in (fac-399): it holds within that phase alone, until its seat leaves it; none is
-    /// an older build's, or one its seat's phase change expired.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub phase: Option<crate::config::SeatPhase>,
 }
 
 /// A `fresh` (fac-25): the session it replaces, who asked and when, and whether the old

@@ -147,14 +147,13 @@ fn held_action_failure_from_landing_stays_operator_only() {
 }
 
 #[test]
-fn all_seats_are_refused_picking_a_builder_while_operator_and_orchestrators_succeed() {
+fn a_builders_foreman_operator_and_orchestrators_can_pick_it() {
     let mut sim = Sim::new();
     sim.through_brief("web-1", "web");
     sim.through_brief("web-2", "web");
 
     sim.config.picks = serde_json::from_value(json!({
-        "researcher": [{"cli": "claude", "model": "claude-opus-5-5", "label": "opus 5.5", "efforts": ["high"]}],
-        "builder": [{"cli": "claude", "model": "claude-sonnet-5-5", "label": "Sonnet", "efforts": ["high", "xhigh"]}]
+        "researcher": [{"cli": "claude", "model": "claude-opus-5-5", "label": "opus 5.5", "efforts": ["high"]}]
     }))
     .unwrap();
     // Spawn a researcher on web-1 so we cover child seats too.
@@ -174,7 +173,9 @@ fn all_seats_are_refused_picking_a_builder_while_operator_and_orchestrators_succ
 
     let pick_builder = json!({"pick": {"agent": "web-1/builder-1", "model": "claude-opus-5-5", "effort": "high"}});
 
-    for seat in ["web-1/foreman", "web-1/builder-1", "web-1/researcher-1", "web-2/foreman", "web-2/builder-1"] {
+    sim.cmd(Sender::Agent("web-1/foreman".into()), pick_builder.clone()).unwrap();
+    assert_eq!(sim.state.agents["web-1/builder-1"].pending.as_ref().unwrap().by, "web-1/foreman");
+    for seat in ["web-1/builder-1", "web-1/researcher-1", "web-2/foreman", "web-2/builder-1"] {
         let err = sim.cmd(Sender::Agent(seat.into()), pick_builder.clone()).unwrap_err();
         assert_eq!(err.code, ErrorCode::Refused, "{seat} must be refused picking web-1/builder-1");
     }

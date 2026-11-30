@@ -1,7 +1,7 @@
 use mork_types::CardId;
 use mork_types::Command;
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Choice, Sender};
+use mork_types::state::{Agent, Sender};
 use serde_json::{Value, json};
 
 use crate::decide::{Ctx, Decision};
@@ -102,34 +102,7 @@ fn select_for_spawn(
     (model, effort, cli): (Option<&str>, Option<&str>, Option<&str>),
     ctx: Ctx<'_>,
 ) -> Result<(), String> {
-    let at = crate::agents::models::standing_on(state, card, agent);
-    let selected = model.is_some() || effort.is_some() || cli.is_some();
-    if matches!(agent.role, Role::Builder | Role::Baseline) && selected {
-        return Err(format!(
-            "a {} uses its configured seat: drop `--model`, `--effort` and `--cli`",
-            agent.role.as_str()
-        ));
-    }
-    if selected || agent.role == Role::Researcher {
-        if model.is_none() || effort.is_none() {
-            return Err("choose this child's model and effort: `spawn --model <model> --effort <effort>`".into());
-        }
-        let s = crate::agents::models::selection(
-            ctx.config,
-            agent,
-            at,
-            model,
-            effort,
-            cli,
-            crate::agents::models::By::of(state, from),
-        )?;
-        agent.choice = Some(Choice {
-            cli: s.model.cli,
-            model: s.model.model,
-            effort: s.effort,
-            by: from.label(),
-            phase: Some(at.phase),
-        });
-    }
+    let at = crate::agents::models::standing_on(state, card);
+    agent.choice = Some(crate::agents::models::explicit_pair(ctx.config, agent, at, (model, effort, cli), from)?);
     Ok(())
 }

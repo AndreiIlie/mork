@@ -92,7 +92,7 @@ fn review_open(p: &mut Poster<'_>, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) 
                     .filter(|d| !d.is_empty())
                     .unwrap_or_else(|| crate::queue::approval::MASTER.to_owned());
                 let review = Review { auto: true, dest: Some(dest), ..Review::default() };
-                super::cards::start(p, project, pr, review);
+                super::cards::start(p, project, pr, review, None);
                 fetch.get_or_insert_with(|| p.fetch(project));
             }
         }

@@ -10,7 +10,6 @@ use std::time::Duration;
 use mork_core::state::State;
 use mork_engine::jobs::launch;
 use mork_engine::paths::Home;
-use mork_types::config::{Cli, Effort, SOL};
 use serde_json::{Value, json};
 
 const SHORT: Duration = Duration::from_secs(30);
@@ -344,11 +343,6 @@ fn scratch_config(real: &toml::Table, root: &Path, foreman_walled: bool) -> Resu
     let mut seats = real.get("seats").and_then(toml::Value::as_table).cloned().unwrap_or_default();
     let foreman = seats.entry("foreman").or_insert_with(|| toml::Table::new().into());
     if let Some(t) = foreman.as_table_mut() {
-        // The Codex leg's live-1 starts as the foreman, so the foreman is Codex whatever the
-        // real config or the roster says; live-2 is picked onto Claude.
-        t.insert("cli".into(), Cli::Codex.as_str().into());
-        t.insert("model".into(), SOL.into());
-        t.insert("effort".into(), Effort::High.as_str().into());
         t.remove("advisor");
         t.insert("wall".into(), if foreman_walled { "full" } else { "none" }.into());
     }

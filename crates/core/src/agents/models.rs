@@ -1,36 +1,28 @@
-//! Changing a model keeps its seat's wall, tools, credentials and authority (fac-96, fac-115); what a seat runs is
-//! its roster's row for where it stands (fac-399).
+//! A model pick keeps its seat's wall, tools, credentials and authority.
 
 use super::pools::walls_kept;
 use mork_types::card::{Card, Mode};
 use mork_types::config::{
-    Cli, Config, Effort, MODEL_CATALOG, OPERATOR_MODELS, PickModel, ROSTER, ReviewKind, SEAT_DEFAULTS, Seat, SeatPhase,
-    Standing, barred, cli_of_model,
+    Cli, Config, Effort, MODEL_CATALOG, OPERATOR_MODELS, PickModel, ReviewKind, Seat, barred, cli_of_model,
 };
 use mork_types::reply::Role;
 use mork_types::state::{Agent, Choice, Fresh, MessageKind, Sender};
 use mork_types::view::{ModelChoice, Setting};
-use mork_types::{AgentKey, CardId, Command};
+use mork_types::{AgentKey, Command};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision};
 use crate::messages::places::{self, MAIN};
 use crate::post::Poster;
-use crate::state::{Change, State};
+use crate::state::State;
 
-// The models to pick from: every configured seat's, then the roster's and the catalog's, each once by CLI and model,
-// under its first label (fac-246, fac-270, fac-399).
 fn choices(config: &Config, by: By) -> Vec<ModelChoice> {
     let mut out: Vec<ModelChoice> = Vec::new();
-    let seats = SEAT_DEFAULTS.iter().flat_map(|d| {
-        Standing::ALL.into_iter().filter_map(move |at| config.seat_in(d.0, at)).map(|s| (s.cli, s.model, s.label))
-    });
-    let roster = ROSTER.iter().map(|r| (r.3, r.4.to_owned(), r.5.to_owned()));
     let catalog = MODEL_CATALOG.iter().chain(OPERATOR_MODELS.iter().filter(|_| by == By::Operator));
     let catalog = catalog.map(|(cli, model, label)| (*cli, (*model).to_owned(), (*label).to_owned()));
     let picks = config.picks.iter().flat_map(|p| [&p.researcher, &p.reviewer.inside, &p.reviewer.outside]).flatten();
     let picks = picks.map(|m| (m.cli, m.model.clone(), m.label.clone()));
-    for (cli, model, label) in seats.chain(roster).chain(picks).chain(catalog) {
+    for (cli, model, label) in picks.filter(|_| by == By::Operator).chain(catalog) {
         if !out.iter().any(|m| m.cli == cli && m.model == model) {
             out.push(ModelChoice { cli, model, label });
         }
@@ -38,49 +30,14 @@ fn choices(config: &Config, by: By) -> Vec<ModelChoice> {
     out
 }
 
-/// Where a seat stands for roster defaults, review classification and phase-bound picks.
-pub fn standing(state: &State, a: &Agent) -> Standing {
-    let card = places::card_of(state, &a.place).and_then(|c| state.cards.get(&c));
-    card.map_or(Standing::WORK, |c| standing_on(state, c, a))
+/// The review kind that governs a reviewer's allowlist.
+pub fn standing(state: &State, a: &Agent) -> Option<ReviewKind> {
+    let card = places::card_of(state, &a.place).and_then(|c| state.cards.get(&c))?;
+    standing_on(state, card)
 }
 
-pub(crate) fn standing_on(state: &State, card: &Card, a: &Agent) -> Standing {
-    let review = card.mode == Mode::Review && matches!(a.seat.as_str(), "review-foreman" | "reviewer");
-    Standing { phase: phase_of(card, a), review: review.then(|| crate::reviews::gate::kind(state, card)) }
-}
-
-pub(crate) fn phase_of(card: &Card, a: &Agent) -> SeatPhase {
-    if a.seat.as_str() == "foreman" && card.mode == Mode::Report { SeatPhase::Report } else { SeatPhase::Work }
-}
-
-/// Expires the picks of a card's seats whose phase the card's change moves (fac-399), so a phase left and come back to
-/// runs its row again: a pending pick is dropped, a launched choice unstamped, kept for its running turn and its switch.
-pub fn rephase(p: &mut Poster<'_>, now: &Card) {
-    let Some(was) = p.card(&now.id) else { return };
-    let ours = |a: &&Agent| places::card_of(p.state, &a.place).as_ref() == Some(&now.id);
-    let moved = |a: &Agent| phase_of(&was, a) != phase_of(now, a);
-    let agents: Vec<Agent> =
-        p.state.agents.values().filter(ours).filter_map(|a| p.agent(&a.key)).filter(moved).collect();
-    for mut a in agents {
-        a.pending = None;
-        if let Some(c) = a.choice.as_mut() {
-            c.phase = None;
-        }
-        p.put_agent(a);
-    }
-}
-
-/// A new review round expires only configured choices; explicit and pending picks survive (fac-497).
-pub fn reround(p: &mut Poster<'_>, id: &CardId) {
-    for key in crate::reviews::gate::agents_of(p, id) {
-        let Some(mut a) = p.agent(&key) else { continue };
-        if !matches!(a.role, Role::Foreman | Role::Reviewer) || a.retiring.as_ref().is_some_and(|r| r.remove) {
-            continue;
-        }
-        let Some(c) = a.choice.as_mut().filter(|c| c.by == "mork.toml") else { continue };
-        c.phase = None;
-        p.put_agent(a);
-    }
+pub(crate) fn standing_on(state: &State, card: &Card) -> Option<ReviewKind> {
+    (card.mode == Mode::Review).then(|| crate::reviews::gate::kind(state, card))
 }
 
 /// Who chooses a model: the operator bypasses allowlists; a foreman uses the child's list. Every selection keeps its wall.
@@ -113,16 +70,15 @@ impl By {
 }
 
 fn restricted(a: &Agent, by: By) -> bool {
-    by != By::Operator
-        && (super::children::is_child(a) || (by == By::Foreman && matches!(a.role, Role::Researcher | Role::Reviewer)))
+    by != By::Operator && matches!(a.role, Role::Researcher | Role::Reviewer)
 }
 
-fn child_picks<'a>(config: &'a Config, a: &Agent, at: Standing) -> &'a [PickModel] {
-    config.picks.as_ref().map_or(&[], |p| p.for_role(a.role.as_str(), at.review))
+fn child_picks<'a>(config: &'a Config, a: &Agent, at: Option<ReviewKind>) -> &'a [PickModel] {
+    config.picks.as_ref().map_or(&[], |p| p.for_role(a.role.as_str(), at))
 }
 
-fn pick_list(a: &Agent, at: Standing) -> String {
-    match (a.role, at.review) {
+fn pick_list(a: &Agent, at: Option<ReviewKind>) -> String {
+    match (a.role, at) {
         (Role::Reviewer, Some(ReviewKind::Inside)) => "picks.reviewer.inside".to_owned(),
         (Role::Reviewer, Some(ReviewKind::Outside)) => "picks.reviewer.outside".to_owned(),
         _ => format!("picks.{}", a.role.as_str()),
@@ -130,7 +86,7 @@ fn pick_list(a: &Agent, at: Standing) -> String {
 }
 
 // Configured permissions never inherit choices from defaults or the catalog (fac-469).
-fn candidates(config: &Config, a: &Agent, at: Standing, by: By) -> Vec<ModelChoice> {
+fn candidates(config: &Config, a: &Agent, at: Option<ReviewKind>, by: By) -> Vec<ModelChoice> {
     let configured = child_picks(config, a, at).iter().map(|m| ModelChoice {
         cli: m.cli,
         model: m.model.clone(),
@@ -152,9 +108,9 @@ pub fn choices_for(state: &State, config: &Config, a: &Agent, by: By) -> Vec<Mod
 }
 
 // Fable and Astra are offered to the operator's own pick alone (fac-558, fac-615); a session already on one keeps it.
-fn offers(config: &Config, a: &Agent, at: Standing, by: By) -> Vec<ModelChoice> {
-    let Some(seat) = config.seat_in(&a.seat, at) else { return Vec::new() };
-    let kept = |m: &ModelChoice| walls_kept(&seat, m.cli) && (by == By::Operator || !barred(&m.model));
+fn offers(config: &Config, a: &Agent, at: Option<ReviewKind>, by: By) -> Vec<ModelChoice> {
+    let wall = config.seat_wall(&a.seat);
+    let kept = |m: &ModelChoice| walls_kept(wall, &a.seat, at, m.cli) && (by == By::Operator || !barred(&m.model));
     candidates(config, a, at, by).into_iter().filter(kept).collect()
 }
 
@@ -173,7 +129,7 @@ pub fn efforts_for(state: &State, config: &Config, a: &Agent, by: By) -> Vec<Eff
     efforts.filter(|e| !restricted(a, by) || listed(e)).collect()
 }
 
-fn allowed(config: &Config, a: &Agent, at: Standing, cli: Cli, model: &str, effort: Effort, by: By) -> bool {
+fn allowed(config: &Config, a: &Agent, at: Option<ReviewKind>, cli: Cli, model: &str, effort: Effort, by: By) -> bool {
     cli.takes(model, effort)
         && efforts_of(a, by).contains(&effort)
         && (!restricted(a, by)
@@ -182,7 +138,7 @@ fn allowed(config: &Config, a: &Agent, at: Standing, cli: Cli, model: &str, effo
                 .any(|m| m.cli == cli && m.model == model && m.efforts.contains(&effort)))
 }
 
-fn permissions(config: &Config, a: &Agent, at: Standing) -> Vec<(ModelChoice, String)> {
+fn permissions(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<(ModelChoice, String)> {
     offers(config, a, at, By::Foreman)
         .into_iter()
         .filter_map(|m| {
@@ -211,7 +167,7 @@ pub(super) fn pick_options(state: &State, config: &Config, a: &Agent) -> String 
 }
 
 // A pick launches while what it named is still offered where its agent stands.
-fn offered(config: &Config, a: &Agent, at: Standing, c: &Choice) -> bool {
+fn offered(config: &Config, a: &Agent, at: Option<ReviewKind>, c: &Choice) -> bool {
     let by = By::made(c);
     allowed(config, a, at, c.cli, &c.model, c.effort, by)
         && offers(config, a, at, by).iter().any(|m| m.cli == c.cli && m.model == c.model)
@@ -219,9 +175,8 @@ fn offered(config: &Config, a: &Agent, at: Standing, c: &Choice) -> bool {
 
 // Its seat where it stands with a selection's model and effort over it, offered or not: a session runs what it
 // launched with, whatever the configuration says since.
-fn with(config: &Config, a: &Agent, at: Standing, c: Option<&Choice>) -> Option<Seat> {
-    let seat = config.seat_in(&a.seat, at)?;
-    let Some(c) = c else { return Some(seat) };
+fn with(config: &Config, a: &Agent, at: Option<ReviewKind>, c: Option<&Choice>) -> Option<Seat> {
+    let c = c?;
     // Its label is looked up among every candidate: a session keeps a model no longer offered to it.
     let by = By::made(c);
     let label = candidates(config, a, at, by)
@@ -230,29 +185,21 @@ fn with(config: &Config, a: &Agent, at: Standing, c: Option<&Choice>) -> Option<
         .find(|m| m.cli == c.cli && m.model == c.model);
     let label = label.map_or_else(|| c.model.clone(), |m| m.label);
     // The advisor is Claude Code's alone (fac-5).
-    let advisor = seat.advisor.clone().filter(|_| c.cli == Cli::Claude);
-    Some(Seat { cli: c.cli, model: c.model.clone(), label, effort: c.effort, advisor, ..seat })
+    Some(config.seat(&a.seat, c.cli, c.model.clone(), label, c.effort))
 }
 
 /// The session's seat with its launched selection, including one the configuration has since dropped.
 pub fn seat(config: &Config, a: &Agent) -> Option<Seat> {
-    with(config, a, Standing::WORK, a.choice.as_ref())
+    with(config, a, None, a.choice.as_ref())
 }
 
-// Phase changes expire picks; a new review round expires configured choices alone (fac-497).
-fn next<'a>(config: &Config, a: &'a Agent, at: Standing) -> Option<&'a Choice> {
-    let here = |c: &&Choice| c.phase == Some(at.phase);
-    let picked = || a.pending.as_ref().filter(here).filter(|c| offered(config, a, at, c));
-    picked().or_else(|| a.choice.as_ref().filter(here))
+fn next<'a>(config: &Config, a: &'a Agent, at: Option<ReviewKind>) -> Option<&'a Choice> {
+    a.pending.as_ref().filter(|c| offered(config, a, at, c)).or(a.choice.as_ref())
 }
 
-/// The next turn's seat, keeping a launched selection or using its unrestricted configured default.
+/// The next turn's seat on the chosen pair.
 pub fn launching(state: &State, config: &Config, a: &Agent) -> Option<Seat> {
-    launching_at(config, a, standing(state, a))
-}
-
-// A seat configured or launched at an effort its model lacks runs no turn until an effort is picked.
-pub(crate) fn launching_at(config: &Config, a: &Agent, at: Standing) -> Option<Seat> {
+    let at = standing(state, a);
     with(config, a, at, next(config, a, at)).filter(|s| s.cli.takes(&s.model, s.effort))
 }
 
@@ -265,12 +212,10 @@ pub fn setting(state: &State, config: &Config, a: &Agent) -> Option<Setting> {
     with(config, a, standing(state, a), a.choice.as_ref()).map(setting_of)
 }
 
-/// What its next turn launches with, where its session runs another: a pick, or its roster's row in a new phase.
+/// A queued pair for the next turn, including the first pick of an unstarted seat.
 pub fn pending(state: &State, config: &Config, a: &Agent) -> Option<Setting> {
     let at = standing(state, a);
-    let (next, runs) = (with(config, a, at, next(config, a, at))?, with(config, a, at, a.choice.as_ref())?);
-    let same = next.cli == runs.cli && next.model == runs.model && next.effort == runs.effort;
-    (!same).then(|| setting_of(next))
+    with(config, a, at, a.pending.as_ref().filter(|c| offered(config, a, at, c))).map(setting_of)
 }
 
 // A spawn can set a model choice before there is a session to replace; a model changes in its session (fac-637).
@@ -288,14 +233,11 @@ pub(super) struct Switch {
 /// Records the next turn's selection, retained across config changes. A CLI change starts a fresh session.
 pub(super) fn launch(state: &State, config: &Config, a: &mut Agent, now: i64) -> Option<Switch> {
     let at = standing(state, a);
-    let to = launching_at(config, a, at)?;
+    let to = launching(state, config, a)?;
     let from = switches(a, to.cli).then(|| seat(config, a)).flatten();
-    let here = |c: &Choice| c.phase == Some(at.phase);
-    let picked = a.pending.take().filter(|p| here(p) && offered(config, a, at, p));
-    let selection = picked.or_else(|| a.choice.take().filter(here));
-    let by = selection.map_or_else(|| "mork.toml".to_owned(), |p| p.by);
-    let phase = Some(at.phase);
-    a.choice = Some(Choice { cli: to.cli, model: to.model.clone(), effort: to.effort, by: by.clone(), phase });
+    let by = next(config, a, at)?.by.clone();
+    a.pending = None;
+    a.choice = Some(Choice { cli: to.cli, model: to.model.clone(), effort: to.effort, by: by.clone() });
     let from = from?;
     if a.session.is_some() || a.session_started {
         let replaces = a.session.clone().or_else(|| a.fresh.as_ref().and_then(|f| f.replaces.clone()));
@@ -342,7 +284,7 @@ pub(super) fn cli_name(cli: Cli) -> &'static str {
 fn model_of(
     config: &Config,
     a: &Agent,
-    at: Standing,
+    at: Option<ReviewKind>,
     want: &str,
     cli: Option<&str>,
     by: By,
@@ -384,10 +326,7 @@ fn model_of(
         )),
         [] => {
             let on = cli.map(|c| format!(" on {}", cli_name(c))).unwrap_or_default();
-            Err(format!(
-                "no seat runs `{want}`{on}: the models are {}; a new one is configured in mork.toml first",
-                list.join(", ")
-            ))
+            Err(format!("no seat runs `{want}`{on}: the models are {};", list.join(", ")))
         }
         many => many.iter().find(|m| Some(m.cli) == cli_of_model(&m.model)).map(|m| (*m).clone()).ok_or_else(|| {
             format!("seats run `{want}` on more than one CLI: name its CLI, `--cli claude`, `codex` or `agy`")
@@ -400,7 +339,14 @@ fn retired(want: &str) -> String {
 }
 
 // Why a model named, by id or its label's first word, isn't offered: a wall bars it, or it is the operator's alone (fac-615).
-fn withheld(config: &Config, a: &Agent, at: Standing, by: By, want: &str, cli: Option<Cli>) -> Option<String> {
+fn withheld(
+    config: &Config,
+    a: &Agent,
+    at: Option<ReviewKind>,
+    by: By,
+    want: &str,
+    cli: Option<Cli>,
+) -> Option<String> {
     let word = |m: &ModelChoice| m.label.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(want));
     let named = |m: &ModelChoice| cli.is_none_or(|c| m.cli == c) && (m.model == want || word(m));
     let hidden: Vec<ModelChoice> = candidates(config, a, at, by).into_iter().filter(named).collect();
@@ -417,21 +363,24 @@ const OPERATOR_EFFORTS: &str = "low, medium, high, xhigh or max";
 pub fn selection(
     config: &Config,
     a: &Agent,
-    at: Standing,
+    at: Option<ReviewKind>,
     model: Option<&str>,
     effort: Option<&str>,
     cli: Option<&str>,
     by: By,
 ) -> Result<Setting, String> {
-    let now = with(config, a, at, next(config, a, at)).ok_or_else(|| format!("no seat `{}`", a.seat))?;
+    let now = next(config, a, at);
     let m = match model.map(str::trim) {
         None if cli.is_some() => return Err("`cli` names a model's CLI: name the model too".into()),
-        None => model_of(config, a, at, &now.model, Some(now.cli.as_str()), by)?,
+        None => {
+            let now = now.ok_or("name both a model and an effort")?;
+            model_of(config, a, at, &now.model, Some(now.cli.as_str()), by)?
+        }
         Some(want) => model_of(config, a, at, want, cli, by)?,
     };
     let names = if by == By::Operator { OPERATOR_EFFORTS } else { OFFERED_EFFORTS };
     let effort = match effort.map(str::trim) {
-        None => now.effort,
+        None => now.ok_or("name both a model and an effort")?.effort,
         Some(word) => Effort::parse(word).ok_or_else(|| format!("`{word}` isn't an effort: {names}"))?,
     };
     if !m.cli.takes(&m.model, effort) {
@@ -454,7 +403,35 @@ pub fn selection(
     Ok(Setting { model: m, effort })
 }
 
-/// Queues a pick for the agent's next turn in this phase. Picking its current selection records who picked it and
+/// The model and effort named explicitly, optionally on a specific CLI.
+pub type Selection<'a> = (Option<&'a str>, Option<&'a str>, Option<&'a str>);
+
+pub(crate) fn explicit_pair(
+    config: &Config,
+    a: &Agent,
+    at: Option<ReviewKind>,
+    (model, effort, cli): Selection<'_>,
+    from: &Sender,
+) -> Result<Choice, String> {
+    let (Some(model), Some(effort)) = (model, effort) else { return Err("name both a model and an effort".into()) };
+    let Setting { model, effort } = selection(config, a, at, Some(model), Some(effort), cli, By::Other)?;
+    Ok(Choice { cli: model.cli, model: model.model, effort, by: from.label() })
+}
+
+pub(crate) fn apply_pick(a: &mut Agent, choice: Choice) {
+    let same = a.choice.as_mut().is_some_and(|c| {
+        if (c.cli, &c.model, c.effort) != (choice.cli, &choice.model, choice.effort) {
+            return false;
+        }
+        c.by.clone_from(&choice.by);
+        true
+    });
+    a.pending = (!same).then_some(choice);
+    a.awaiting_orchestrator = false;
+    a.review_repick_asked = false;
+}
+
+/// Queues a pick for the agent's next turn. Picking its current selection records who picked it and
 /// clears any pending pick.
 pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     let Command::Pick { agent: name, model, effort, cli } = cmd else { return Decision::default() };
@@ -464,6 +441,9 @@ pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) ->
     }
     let key = if name.contains('/') { AgentKey::new(name) } else { AgentKey::new(format!("{MAIN}/{name}")) };
     let Some(agent) = state.agents.get(&key) else { return Decision::refused(format!("no agent `{key}`")) };
+    if !super::may_pick(state, from, agent) {
+        return Decision::refused(format!("you cannot pick `{key}`: ask its picker or the operator"));
+    }
     let by = match from {
         Sender::Agent(k) => k.as_str().to_owned(),
         Sender::Operator | Sender::Engine => "operator".to_owned(),
@@ -476,18 +456,14 @@ pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) ->
         Err(e) => return Decision::refused(e),
     };
     let mut a = agent.clone();
-    let runs = a.choice.as_mut().filter(|c| c.phase == Some(at.phase));
-    let same = runs.as_ref().is_some_and(|s| s.cli == m.cli && s.model == m.model && s.effort == effort);
-    if same && let Some(c) = runs {
-        c.by = by.clone();
-    }
-    let (needs_choice, phase) = (agent.choice.is_none(), Some(at.phase));
-    a.pending = (!same || needs_choice).then(|| Choice { cli: m.cli, model: m.model.clone(), effort, by, phase });
+    apply_pick(&mut a, Choice { cli: m.cli, model: m.model.clone(), effort, by });
     let fresh = a.pending.is_some() && agent.choice.as_ref().is_some_and(|c| c.cli != m.cli);
     let body = json!({"agent": key.as_str(), "cli": m.cli.as_str(), "model": m.model, "effort": effort.as_str(),
                       "pending": a.pending.is_some(), "fresh": fresh});
     let mut d = Decision::ok(json!({"pick": body.clone()}));
     d.journal("pick", places::card_of(state, &a.place).as_ref().map(|c| c.as_str()), body);
-    d.changes.push(Change::PutAgent(a));
+    let mut p = Poster::for_ctx(state, ctx);
+    super::foremen::put_picked(&mut p, a);
+    p.finish(&mut d);
     d
 }
