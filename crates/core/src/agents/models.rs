@@ -37,12 +37,11 @@ fn offers(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<ModelChoice
     choices().filter(|m| walls_kept(wall, &a.seat, at, m.cli)).collect()
 }
 
-fn offered(config: &Config, a: &Agent, at: Option<ReviewKind>, c: &Choice) -> bool {
+pub(crate) fn offered(config: &Config, a: &Agent, at: Option<ReviewKind>, c: &Choice) -> bool {
     c.cli.takes(&c.model, c.effort) && walls_kept(config.seat_wall(&a.seat), &a.seat, at, c.cli)
 }
 
-// Its seat where it stands with a selection's model and effort over it, offered or not: a session runs what it
-// launched with, whatever the configuration says since.
+// The session view and closing turn still use the pair the session launched with.
 fn with(config: &Config, a: &Agent, c: Option<&Choice>) -> Option<Seat> {
     let c = c?;
     let label = choices().find(|m| m.cli == c.cli && m.model == c.model);
@@ -56,8 +55,9 @@ pub fn seat(config: &Config, a: &Agent) -> Option<Seat> {
     with(config, a, a.choice.as_ref())
 }
 
-fn next<'a>(config: &Config, a: &'a Agent, at: Option<ReviewKind>) -> Option<&'a Choice> {
-    a.pending.as_ref().filter(|c| offered(config, a, at, c)).or(a.choice.as_ref())
+// A launched pair may still identify its session after a change in review standing disqualifies it.
+pub(crate) fn next<'a>(config: &Config, a: &'a Agent, at: Option<ReviewKind>) -> Option<&'a Choice> {
+    a.pending.iter().chain(&a.choice).find(|c| offered(config, a, at, c))
 }
 
 pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
@@ -89,7 +89,7 @@ pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
 /// The next turn's seat on the chosen pair.
 pub fn launching(state: &State, config: &Config, a: &Agent) -> Option<Seat> {
     let at = standing(state, a);
-    with(config, a, next(config, a, at)).filter(|s| s.cli.takes(&s.model, s.effort))
+    with(config, a, next(config, a, at))
 }
 
 fn setting_of(s: Seat) -> Setting {

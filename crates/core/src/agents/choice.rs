@@ -237,21 +237,21 @@ pub fn assign(p: &mut Poster<'_>, a: &mut Agent, why: Why, without: Option<&str>
     Ok(())
 }
 
-/// Whether a rated seat waits on the engine: no pair yet, or its engine choice's pool closed under it. An unlaunched
+/// Whether a rated seat waits on the engine: no usable pair, or its engine choice's pool closed under it. An unlaunched
 /// choice must still be eligible; one its session launched moves only for a reached window.
 pub fn held(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     if a.difficulty.is_none() || super::closing::ending_turn(a) {
         return false;
     }
-    let Some(c) = a.pending.as_ref().or(a.choice.as_ref()) else { return true };
+    let at = super::models::standing(state, a);
+    let Some(c) = super::models::next(ctx.config, a, at) else { return true };
     if c.by != ENGINE {
         return false;
     }
-    if a.pending.is_some() || !a.session_started {
+    if a.pending.as_ref() == Some(c) || !a.session_started {
         let d = a.difficulty.as_ref().and_then(|d| d.deciding(&a.seat, ctx.scores));
         let mut rows = d.iter().flat_map(|d| ctx.scores.rows(&a.seat, d.topic));
         let key = rows.find(|(k, _)| (k.cli, k.model.as_str(), k.effort) == (c.cli, c.model.as_str(), c.effort));
-        let at = super::models::standing(state, a);
         let runs = |k: &Key| eligible(state, ctx, &a.seat, at, k, &Reservations::default());
         return !key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }));
     }

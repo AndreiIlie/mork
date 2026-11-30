@@ -9,7 +9,7 @@ use common::{Sim, contents, reply, sha};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::action::ActionWhat;
 use mork_types::card::{Landing, Stage};
-use mork_types::config::{Cli, Effort, SOL};
+use mork_types::config::{Cli, Effort, OPUS, SOL, Wall};
 use mork_types::review::{DiffSize, Review, Verdict};
 use mork_types::state::{Sender, Settlement};
 use mork_types::work::{CheckRun, Checkout, FinalRun, Made, OpenPr, Purpose};
@@ -151,7 +151,7 @@ fn automatic_pr_review_reopens_with_its_kept_foreman() {
 }
 
 #[test]
-fn reopening_a_closed_pr_review_keeps_the_named_pick_through_closing() {
+fn reopening_a_closed_pr_review_keeps_a_new_pick_through_closing() {
     const CARD: &str = "pr-ex-5603";
     const FOREMAN: &str = "pr-ex-5603/foreman";
     for closing_running in [false, true] {
@@ -175,8 +175,10 @@ fn reopening_a_closed_pr_review_keeps_the_named_pick_through_closing() {
         }
         sim.settle_actions();
         let closing = closing_running.then(|| sim.turn_started(FOREMAN));
+        assert_eq!(sim.state.agents[FOREMAN].choice.as_ref().unwrap().effort, Effort::Xhigh);
 
         sim.operator(json!({"review": {"project": "ex", "pr": 5603, "difficulty": "3.5"}})).unwrap();
+        sim.operator(json!({"pick": {"agent": FOREMAN, "effort": "high"}})).unwrap();
         assert_eq!(sim.card(CARD).run, 2);
         if let Some(id) = closing {
             finish_turn(&mut sim, id.clone(), json!({"feedback": "Nothing.", "mork_feedback": "Nothing."}));
@@ -188,7 +190,7 @@ fn reopening_a_closed_pr_review_keeps_the_named_pick_through_closing() {
 
         let a = &sim.state.agents[FOREMAN];
         let pick = a.pending.as_ref().or(a.choice.as_ref()).expect("the reopened run keeps its pick");
-        assert_eq!((pick.cli, pick.model.as_str(), pick.effort), (Cli::Codex, SOL, Effort::Xhigh));
+        assert_eq!((pick.cli, pick.model.as_str(), pick.effort), (Cli::Codex, SOL, Effort::High));
         assert!(sim.owed(FOREMAN), "the new round is due with closing_running={closing_running}");
     }
 }
@@ -482,11 +484,20 @@ fn adopt_and_branch_repeat_still_supersede() {
     let mut sim = Sim::new();
     let head = sha("h1");
     let rc = "pr-ex-7";
+    let foreman = "pr-ex-7/foreman";
+    sim.config.seats.entry("review-foreman".into()).or_default().wall = Some(Wall::None);
+    sim.scores = common::scores_with(&[
+        json!({"seat": "review-foreman", "cli": "claude", "model": OPUS, "effort": "high", "elo": 1000, "price": 1}),
+    ]);
 
     // Start a live PR entry reviewing head h1 (candidate commit also h1).
     sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(7, &head)] });
     settle_fetch(&mut sim, "ex", "feat-7", &head, "base1");
     drive_entry_to_round(&mut sim, rc, &head, &["src/a.rs"]);
+    sim.operator(json!({"pick": {"agent": foreman, "model": SOL, "effort": "xhigh"}})).unwrap();
+    sim.turn(foreman, reply("working", "Reading"));
+    let old = sim.state.agents[foreman].choice.as_ref().unwrap();
+    assert_eq!((old.cli, old.by.as_str()), (Cli::Codex, "operator"));
 
     // Our full card ex-1 owns PR 7 and enters verification on the same head h1: adoption must supersede round 1.
     sim.through_brief("ex-1", "ex");
@@ -504,6 +515,19 @@ fn adopt_and_branch_repeat_still_supersede() {
     assert_eq!(review.of, Some(CardId::new("ex-1")));
     assert_eq!(review.rounds[0].verdict, Some(Verdict::Superseded));
     assert!(review.open().is_some_and(|o| o.n == 2));
+    let a = &sim.state.agents[foreman];
+    assert!(mork_core::agents::models::launching(&sim.state, &sim.config, a).is_none());
+    let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == rc))[0].clone();
+    sim.end_job(&clone, json!({"at": head}));
+    assert!(!sim.owed(foreman));
+    sim.config.pool_prices.insert("claude live".into(), 200);
+    sim.apply(Event::Tick);
+    let a = &sim.state.agents[foreman];
+    assert_eq!(a.difficulty.as_ref().unwrap().to_string(), "3.5");
+    let pending = a.pending.as_ref().unwrap();
+    assert_eq!((pending.cli, pending.by.as_str()), (Cli::Claude, "engine"));
+    sim.turn_started(foreman);
+    assert!(!sim.state.agents[foreman].session_started);
 
     // The operator's `review.branch` repeat (head = None) still supersedes an open round.
     sim.operator(json!({"review.branch": {"project": "web", "branch": "colleague-br", "difficulty": "3.5"}})).unwrap();

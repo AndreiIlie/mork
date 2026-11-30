@@ -315,7 +315,7 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<
         r.finished = None;
     }
     p.put_card(rc.clone());
-    super::picks::assign(p, &rc.id, subject.review_difficulty, ctx);
+    super::picks::assign(p, &rc, subject.review_difficulty, ctx);
     p.journal("review.adopted", Some(id.as_str()), json!({"of": subject.id, "run": rc.run}));
     Some(rc)
 }

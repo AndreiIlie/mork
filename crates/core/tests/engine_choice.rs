@@ -443,6 +443,68 @@ fn operator_override_keeps_the_pair_when_a_review_accepts_a_new_rating() {
 }
 
 #[test]
+fn each_manual_review_command_requires_a_difficulty_before_seating() {
+    let mut s = Sim::new();
+    let pr = serde_json::from_value(json!({"pr": 7, "title": "Change", "author": "colleague", "branch": "feature",
+        "dest": "master", "head": common::sha("head"), "ours": false}))
+    .unwrap();
+    s.state.world.open_prs.insert("ex".into(), vec![pr]);
+    for command in [
+        json!({"review": {"project": "ex", "pr": 7}}),
+        json!({"review.merge": {"project": "ex", "pr": 7}}),
+        json!({"review.branch": {"project": "web", "branch": "feature"}}),
+    ] {
+        assert!(s.operator(command).unwrap_err().message.contains("difficulty"));
+        assert!(s.state.cards.is_empty() && s.state.agents.is_empty() && s.state.actions.is_empty());
+    }
+}
+
+#[test]
+fn a_full_build_submission_requires_the_linked_review_rating() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let mut built = common::reply("built", "Ready");
+    built["review"] = Value::Null;
+    let refused = s.turn("web-1/foreman", built);
+    assert!(refused.journal.iter().any(|j| {
+        j.kind == "reply.refused"
+            && j.data["reason"].as_str().is_some_and(|r| r.contains("review foreman's difficulty"))
+    }));
+    assert!(!s.card(CARD).gates.built_pending);
+}
+
+#[test]
+fn resubmitting_rates_the_linked_review_foreman_without_switching_its_open_pair() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.built(CARD, "new-head", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let key = format!("{}/foreman", s.review_card(CARD));
+    s.turn(&key, common::reply("working", "Reviewing"));
+    let before = s.state.agents[key.as_str()].choice.clone().unwrap();
+
+    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.scores = common::scores_with(&[
+        json!({"seat": "review-foreman", "cli": "agy", "model": "gemini-4-neon", "effort": "high", "elo": 2000, "price": 1}),
+    ]);
+    s.operator(json!({"say": {"place": CARD, "text": "Resubmit with the fixes."}})).unwrap();
+    let mut built = common::reply("built", "Ready again");
+    built["review"] = json!(4.5);
+    s.turn("web-1/foreman", built);
+    let rows = choices(&s).len();
+    s.take(CARD, "new-fix", "base1", &["src/a.rs"]);
+
+    let a = &s.state.agents[key.as_str()];
+    assert_eq!(a.difficulty.as_ref().unwrap().to_string(), "4.5");
+    assert_eq!(a.choice.as_ref(), Some(&before));
+    assert!(a.pending.is_none());
+    assert_eq!(chosen(&record(&s, a)), named(NEON));
+    assert_eq!(choices(&s).len(), rows);
+}
+
+#[test]
 fn built_reply_rates_the_linked_review_foreman_and_records_its_choice() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
