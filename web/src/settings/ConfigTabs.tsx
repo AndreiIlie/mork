@@ -1,4 +1,3 @@
-import { SeatSettings } from "./Seats";
 import { SystemSettings } from "./System";
 import { type RefreshConfig, useConfig, useConfigSection } from "../config";
 import type { ConfigSection } from "../types";
@@ -20,17 +19,16 @@ export function locked(config: Config, live: boolean): boolean {
 
 function Group({ section, refresh }: { section: ConfigSection; refresh: RefreshConfig }) {
   const editor = useConfigSection(section, refresh);
-  if (section.section === "picks") return <SeatSettings editor={editor} />;
   return <SystemSettings editor={editor} />;
 }
 
-const groups = { seats: ["picks"], system: ["limits", "slice", "reach"] };
+const SYSTEM = ["limits", "slice", "reach"];
 
-export function ConfigTabs({ tab, live }: { tab: keyof typeof groups; live: boolean }) {
+export function ConfigTabs({ live }: { live: boolean }) {
   const config = useConfig(live);
   return <fieldset className="min-w-0" disabled={locked(config, live)}>
     <ConfigState config={config} live={live} />
-    {config.view?.sections.filter(s => groups[tab].includes(s.section)).map(s =>
+    {config.view?.sections.filter(s => SYSTEM.includes(s.section)).map(s =>
       <Group key={s.section} section={s} refresh={config.refresh} />)}
   </fieldset>;
 }

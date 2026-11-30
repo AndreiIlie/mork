@@ -98,17 +98,10 @@ export function Settings({ tab, project, returnPath, screen, burn, burnError, bu
 
   if (tab === "general") return <General alerts={alerts} resourcesOn={resourcesOn} setResourcesOn={setResourcesOn} />;
   if (tab === "projects") return <Projects project={project} screen={screen} live={live} />;
-  if (tab === "seats") {
-    return (
-      <SettingsPage title="Seats" words="The model and effort each seat starts on, and what a foreman may give its children.">
-        <ConfigTabs live={live} tab={tab} />
-      </SettingsPage>
-    );
-  }
   if (tab === "system") {
     return (
       <SettingsPage title="System" words="Limits, job resources and wall reach shared by every project.">
-        <ConfigTabs live={live} tab={tab} />
+        <ConfigTabs live={live} />
       </SettingsPage>
     );
   }

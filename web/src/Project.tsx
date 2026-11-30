@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { LaunchPicker, NewCard, StartStrip, pairKey } from "./BoardForms";
+import { NewCard, StartStrip } from "./BoardForms";
 import { cardTarget, duration, plural, shortAge } from "./format";
 import { ChevronIcon } from "./icons";
 import { RefusalLine, useHandOffers } from "./offers";
 import { PageLink, cardPath, settingsProjectPath } from "./route";
-import type { AutoView, BoardGroup, BoardRow, BoardView, LookbackRead, MenuPair, MergeQueue, PlaceView, ProjectView, ReadView } from "./types";
+import type { AutoView, BoardGroup, BoardRow, BoardView, LookbackRead, MergeQueue, PlaceView, ProjectView, ReadView } from "./types";
 import { Button } from "./ui/Button";
 import { List, Row } from "./ui/List";
 import { PageHeader, PageScroll } from "./ui/Page";
@@ -63,17 +63,9 @@ function autoPercent(auto: AutoView): number {
   return Math.min(100, (auto.score * 100) / auto.target);
 }
 
-function LookBack({ project, rows, menu, nowMs, live }: { project: string; rows: ReadView[]; menu: MenuPair[]; nowMs: number; live: boolean }) {
+function LookBack({ project, rows, nowMs, live }: { project: string; rows: ReadView[]; nowMs: number; live: boolean }) {
   const { pending, refusals, press } = useHandOffers();
   const running = rows.some((r) => r.running !== null);
-  const [selected, select] = useState<LookbackRead | null>(null);
-  const [pair, setPair] = useState("");
-  const chosen = menu.find((p) => pairKey(p) === pair);
-  const start = () => {
-    if (!selected || running || !chosen) return;
-    const lookback = { project, read: selected, model: chosen.model, effort: chosen.effort, cli: chosen.cli };
-    press(project, { label: READ_LABEL[selected], command: { lookback } }, () => select(null));
-  };
   return (
     <section className="mt-gutter">
       <SectionHead title="Look back" />
@@ -90,7 +82,7 @@ function LookBack({ project, rows, menu, nowMs, live }: { project: string; rows:
                   <PageLink to={cardPath(r.running)} className="font-mono text-label-12 text-gray-1000 hover:underline">{r.running}</PageLink>
                 ) : running ? undefined : (
                   <Button tier="secondary" size="sm" disabled={!live || pending[project] !== undefined} title={`Look back: ${project} ${label.toLowerCase()}`}
-                    pressed={selected === r.read} onClick={() => { select(selected === r.read ? null : r.read); setPair(""); }}>
+                    onClick={() => press(project, { label, command: { lookback: { project, read: r.read } } })}>
                     {pending[project] === label ? `${label}…` : label}
                   </Button>
                 )
@@ -132,11 +124,6 @@ function LookBack({ project, rows, menu, nowMs, live }: { project: string; rows:
           );
         })}
       </List>
-      {selected !== null && !running && <div className="flex flex-wrap items-center gap-3 bg-background-200 px-edge py-3">
-        <LaunchPicker menu={menu} value={chosen ? pair : ""} onChange={setPair} disabled={!live || !!pending[project]} />
-        <Button tier="ghost" disabled={!!pending[project]} onClick={() => select(null)}>Cancel</Button>
-        <Button tier="primary" disabled={!live || !chosen || !!pending[project]} onClick={start}>Run {READ_LABEL[selected]}</Button>
-      </div>}
     </section>
   );
 }
@@ -144,7 +131,6 @@ function LookBack({ project, rows, menu, nowMs, live }: { project: string; rows:
 interface StartSelection {
   id: string | null;
   view?: PlaceView;
-  menu: MenuPair[];
   select: (id: string | null) => void;
 }
 
@@ -177,7 +163,7 @@ function AreaRows({ group, startable, start, live }: { group: BoardGroup; starta
               <span className="min-w-0 flex-1 truncate text-label-14 text-gray-1000">{r.title}</span>
               {r.status !== undefined && <span className={`shrink-0 ${MONO} text-gray-700`}>{r.status}</span>}
             </Row>
-            {startable && !r.room && start.id === r.id && <StartStrip card={r} view={start.view} menu={start.menu} live={live} onDone={() => start.select(null)} />}
+            {startable && !r.room && start.id === r.id && <StartStrip card={r} view={start.view} live={live} onDone={() => start.select(null)} />}
           </div>
         ))}
     </>
@@ -195,10 +181,9 @@ export function AutoDelegation({ project, auto, live, offers, compact }: {
     }} />;
 }
 
-export function Project({ board, lookback, menu, views, nowMs, live }: {
+export function Project({ board, lookback, views, nowMs, live }: {
   board: BoardView;
   lookback: ProjectView | undefined;
-  menu: MenuPair[];
   views: Record<string, PlaceView>;
   nowMs: number;
   live: boolean;
@@ -208,7 +193,7 @@ export function Project({ board, lookback, menu, views, nowMs, live }: {
   const [starting, setStarting] = useState<string | null>(null);
   const backlog = board.areas.reduce((n, g) => n + g.count, 0);
   const groups = [...board.areas, board.done].filter((g) => g.count > 0);
-  const start = { id: starting, select: setStarting, menu, view: starting ? views[starting] : undefined };
+  const start = { id: starting, select: setStarting, view: starting ? views[starting] : undefined };
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <PageHeader
@@ -228,7 +213,7 @@ export function Project({ board, lookback, menu, views, nowMs, live }: {
         <RefusalLine refusal={autoOffers.refusals[board.project] ?? null} className="mb-2" />
         {creating && <NewCard live={live} project={board.project} onDone={() => setCreating(false)} />}
         <MergeQueueSection queue={board.merge} nowMs={nowMs} />
-        {lookback !== undefined && lookback.rows.length > 0 && <LookBack project={board.project} rows={lookback.rows} menu={menu} nowMs={nowMs} live={live} />}
+        {lookback !== undefined && lookback.rows.length > 0 && <LookBack project={board.project} rows={lookback.rows} nowMs={nowMs} live={live} />}
         <section className="mt-gutter">
           <SectionHead
             title="Backlog"

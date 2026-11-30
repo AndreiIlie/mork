@@ -130,7 +130,7 @@ export function App() {
     const board = state.screen.boards.find((b) => b.project === route.project);
     page = board ? (
       <Project key={board.project} board={board} lookback={state.screen.projects?.find((p) => p.project === board.project)}
-        menu={state.screen.foreman_menu} views={state.views} nowMs={nowMs} live={live} />
+        views={state.views} nowMs={nowMs} live={live} />
     ) : (
       <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3">
         <h1 className="text-heading-16">No project {route.project}</h1>

@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from "react";
 
-export type SettingsTab = "general" | "projects" | "seats" | "system" | "usage" | "quality" | "updates";
+export type SettingsTab = "general" | "projects" | "system" | "usage" | "quality" | "updates";
 export type Route =
   | { page: "console" }
   | { page: "project"; project: string }
@@ -38,7 +38,6 @@ export function settingsProjectPath(project: string): string {
 export const SETTINGS_PATH: Record<SettingsTab, string> = {
   general: "/settings",
   projects: "/settings/projects",
-  seats: "/settings/seats",
   system: "/settings/system",
   usage: "/settings/usage",
   quality: "/settings/quality",

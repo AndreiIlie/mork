@@ -110,7 +110,6 @@ function SettingsNav({ route, projects }: { route: Extract<Route, { page: "setti
             <span className="truncate">{p}</span>
           </PageLink>
         ))}
-        <NavItem to={SETTINGS_PATH.seats} on={tab === "seats"}>Seats</NavItem>
         <NavItem to={SETTINGS_PATH.system} on={tab === "system"}>System</NavItem>
       </NavGroup>
       <NavGroup label="Reports">

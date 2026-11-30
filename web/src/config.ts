@@ -63,7 +63,6 @@ function submission(draft: Draft) {
 }
 
 function shown(field: ConfigField, value: ConfigValue) {
-  if ("picks" in value) return value.picks.map(m => m.label + " (" + m.efforts.join(", ") + ")").join(", ") || "none";
   if ("entries" in value) return value.entries.join(", ") || "none";
   if (field.key.endsWith(".mode") || field.key === "colleague_review") {
     return value.text.charAt(0).toUpperCase() + value.text.slice(1);

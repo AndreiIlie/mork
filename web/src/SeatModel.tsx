@@ -4,7 +4,7 @@ import { agentSeatName, modelTakesEffort } from "./format";
 import { RefusalLine } from "./offers";
 import type { AgentRow, ModelChoice } from "./types";
 
-export const VENDOR: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "agy" };
+const VENDOR: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "agy" };
 const SEGMENTS = "inline-flex flex-wrap divide-x divide-gray-400 border border-gray-400";
 const LEFT = "w-[64px] shrink-0 text-label-12 text-gray-700";
 
@@ -121,7 +121,7 @@ export function useSeatModel(seat: AgentRow | undefined, live: boolean) {
 
 export type SeatModelState = ReturnType<typeof useSeatModel>;
 
-export function VendorRow({
+function VendorRow({
   cli,
   choices,
   lit,
@@ -155,11 +155,11 @@ export function VendorRow({
   );
 }
 
-export function EffortRow<T extends string>({ efforts, selected, disabled = false, caption = true, onPick }: {
-  efforts: readonly T[]; selected: readonly string[]; disabled?: boolean; caption?: boolean; onPick: (e: T) => void;
+function EffortRow<T extends string>({ efforts, selected, disabled, onPick }: {
+  efforts: readonly T[]; selected: readonly string[]; disabled: boolean; onPick: (e: T) => void;
 }) {
   return <div className="flex flex-wrap items-center gap-3">
-    {caption && <span className={LEFT}>Effort</span>}
+    <span className={LEFT}>Effort</span>
     <div className={SEGMENTS}>{efforts.map(e => <Segment key={e} on={selected.includes(e)} label={e}
       disabled={disabled} onPick={() => onPick(e)} />)}</div>
   </div>;
