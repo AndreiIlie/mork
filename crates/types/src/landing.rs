@@ -98,4 +98,7 @@ pub struct Candidate {
     /// while the approval stands, nothing pushed (fac-375).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<crate::ids::Sha>,
+    /// An outside review's suite passed walled alone, its host wall tests skipped (fac-847).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub walled_only: bool,
 }

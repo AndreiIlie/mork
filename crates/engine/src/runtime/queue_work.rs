@@ -110,10 +110,14 @@ impl Engine {
     // The candidate's clone read-write, the checks folder read-only (M3.28). Mork's own suite
     // is told its phase; its second, outside every wall, finds the install done by the first (fac-65).
     pub(super) fn plan_train_run(&self, purpose: &Purpose) -> Result<Plan, String> {
-        let Purpose::TrainRun { card, clone, .. } = purpose else {
+        let Purpose::TrainRun { card, clone, unwalled, .. } = purpose else {
             return Err("not a train's run".into());
         };
         let c = self.card(card)?;
+        // An outside review's suite never runs outside the wall, whatever asked for it (fac-847).
+        if *unwalled && mork_core::queue::runs::outside_review(&self.state, &c) {
+            return Err(format!("{card} is an outside review: its suite's wall tests never run outside the wall"));
+        }
         let mut p = self.project(&c.project)?;
         // The folder the run mounts: the checks' checkout (fac-165).
         if let Some(k) = p.checks.as_mut() {

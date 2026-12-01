@@ -15,14 +15,37 @@ pub const NO_FINDINGS: &str = "No findings.";
 // The start of a failed suite's one comment on the whole PR, its failing tests listed under it.
 const TESTS_FAILED: &str = "Tests failed";
 
+// What a clean PR comment adds when its suite passed walled alone (fac-847).
+const WALLED_ONLY_COMMENT: &str = "Walled suite passed; host wall tests were skipped for outside PR verification.";
+
+/// What a completed run's suite gives its result: why the run can't pass, the failing tests it named, and whether
+/// it passed walled alone, its host wall tests skipped for an outside review (fac-847).
+#[derive(Debug, Default)]
+pub struct SuiteOutcome<'a> {
+    pub unmet: Option<String>,
+    pub failing: &'a [Failing],
+    pub walled_only: bool,
+}
+
+impl SuiteOutcome<'_> {
+    fn skipped_walls(&self) -> bool {
+        self.walled_only && self.unmet.is_none()
+    }
+}
+
 /// Reports the completed run, posts every PR result, and closes once posting finishes.
-pub fn report(p: &mut Poster<'_>, card: Card, clean: bool, unmet: Option<String>, failing: &[Failing], ctx: Ctx<'_>) {
+pub fn report(p: &mut Poster<'_>, card: Card, clean: bool, suite: SuiteOutcome<'_>, ctx: Ctx<'_>) {
     let text = match card.pr {
-        Some(pr) => posted(p, &card, pr, clean, unmet.as_deref(), failing, ctx),
-        None => Some(branch(&card, clean, unmet.as_deref())),
+        Some(pr) => posted(p, &card, pr, clean, &suite, ctx),
+        None => Some(branch(&card, clean, suite.unmet.as_deref())),
     };
     if let Some(text) = text {
-        super::cards::to_operator(p, &card.id, &text);
+        let skipped = if suite.skipped_walls() {
+            " The suite's walled phase alone ran and passed: its host wall tests were skipped for this outside review."
+        } else {
+            ""
+        };
+        super::cards::to_operator(p, &card.id, &format!("{text}{skipped}"));
     }
     done_once_posted(p, &card.id, ctx);
 }
@@ -33,10 +56,10 @@ fn posted(
     card: &Card,
     pr: u64,
     clean: bool,
-    unmet: Option<&str>,
-    failing: &[Failing],
+    suite: &SuiteOutcome<'_>,
     ctx: Ctx<'_>,
 ) -> Option<String> {
+    let (unmet, failing) = (suite.unmet.as_deref(), suite.failing);
     let has_findings =
         !card.findings.is_empty() || card.review.as_ref().is_some_and(|r| r.open_findings().next().is_some());
     if crate::queue::approval::owner(p.state, card.project.as_str(), pr).is_some() {
@@ -44,7 +67,10 @@ fn posted(
     }
     let findings = if has_findings { super::findings::failed(p, card, ctx) } else { String::new() };
     let head = card.head.as_ref().map_or_else(String::new, |h| format!(" at {}", h.short()));
-    let result = (!has_findings).then(|| NO_FINDINGS.to_owned());
+    let result = (!has_findings).then(|| match suite.skipped_walls() {
+        true => format!("{NO_FINDINGS}\n\n{WALLED_ONLY_COMMENT}"),
+        false => NO_FINDINGS.to_owned(),
+    });
     let failed = unmet.map(|_| match failing.is_empty() {
         true => format!("{TESTS_FAILED}{head}."),
         false => format!("{TESTS_FAILED}{head}.\n\n```\n{}\n```", crate::queue::failing::listed(failing)),

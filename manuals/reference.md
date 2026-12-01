@@ -18,6 +18,7 @@ The same field syntax works in the window's `/` commands.
 ### project
 
 In `mork.toml`, `[mork] project` is optional (the `[mork]` table itself stays required) and names the configured project that holds Mork's own repository.
+When set, verification on that project runs the suite walled, then the wall tests it recorded outside every wall; an outside PR or branch review (a colleague's PR, or a `review.branch` card) runs the walled phase alone, its host wall tests skipped, and once it passes, its report and clean PR comment say so.
 When unset, no project is Mork's own: nothing self-builds on landing or from the base tip, the suite runs once walled with no second unwalled phase (a run outside every wall queued while it was set still runs, its recorded wall tests alone), and `build`, `pin`, every `reload` and `mork test --walls` are refused.
 Unset also switches off Mork project as a destination: closing turns ask `feedback` alone and refuse `mork_feedback`, cross-project `notes.add --project` is refused for every seat, finished reloads wake no orchestrator, `general` memory is written by the operator alone, and `orchestrator.review general` is refused without recording `reviewed_ms`.
 
@@ -2188,7 +2189,7 @@ A failed test raises no ask on the card, and no pass is remembered.
 Closing the command's connection, ending the seat's turn, a reload or a restart stops the run; it never resumes or runs again by itself.
 The slot is freed once the job is gone.
 A lost connection exits 3: request the run again.
-When `[mork] project` is configured, verification still runs both phases, and the suite remains refused to seats.
+When `[mork] project` is configured, verification still runs both phases (an outside PR or branch review's walled one alone), and the suite remains refused to seats.
 
 Example: `mork test --walls t1_walls t1_33`
 

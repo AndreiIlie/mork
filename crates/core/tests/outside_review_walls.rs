@@ -1,0 +1,303 @@
+// fac-847: an outside PR or branch review on Mork's own project runs its suite walled alone, never outside the wall.
+
+// why: test code: a failed unwrap is the test failing.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+use common::{Sim, contents, reply, sha};
+use mork_core::decide::Event;
+use mork_core::reviews::results::NO_FINDINGS;
+use mork_types::action::ActionWhat;
+use mork_types::card::Landing;
+use mork_types::lease::Pass;
+use mork_types::review::DiffSize;
+use mork_types::work::{CheckRun, Checkout, FinalRun, Made, OpenPr, Purpose};
+use mork_types::{CardId, ProjectId, Sha};
+use serde_json::{Value, json};
+
+const PR: &str = "pr-ex-5603";
+const SKIPPED: &str = "host wall tests were skipped";
+const CLEAN_WALLED: &str =
+    "No findings.\n\nWalled suite passed; host wall tests were skipped for outside PR verification.";
+
+fn sim_on(project: &str) -> Sim {
+    let mut s = Sim::new();
+    s.config.mork.project = Some(ProjectId::new(project));
+    s
+}
+
+fn open_pr(pr: u64, head: &Sha) -> OpenPr {
+    OpenPr {
+        review_requested: false,
+        pr,
+        author: "colleague".into(),
+        title: format!("PR {pr}"),
+        branch: format!("feat-{pr}"),
+        head: head.clone(),
+        fork: false,
+        ours: false,
+        dest: "master".into(),
+        updated: String::new(),
+        link: String::new(),
+        description: String::new(),
+        tickets: Vec::new(),
+    }
+}
+
+// Every pending fetch of `project` reads `head` at `branch` on base1.
+fn settle_fetch(s: &mut Sim, project: &str, branch: &str, head: &Sha) {
+    let of = |w: &ActionWhat| matches!(w, ActionWhat::Fetch { project: p, .. } if p == project);
+    for a in s.pending().into_iter().filter(|a| of(&a.what)) {
+        let base = sha("base1");
+        s.returned(&a.id, Ok(json!({"base_tip": base, "tips": {"master": base, branch: head}})));
+    }
+}
+
+// PR `pr` on `ex` read open at `head`: its automatic review card starts and fetches it.
+fn pr_read(s: &mut Sim, pr: u64, head: &Sha) {
+    s.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(pr, head)] });
+    settle_fetch(s, "ex", &format!("feat-{pr}"), head);
+}
+
+// The operator's review of `branch` on `web`, its fetch reading `head`: its card.
+fn branch_review(s: &mut Sim, branch: &str, head: &Sha) -> String {
+    let asked = s.operator(json!({"review.branch": {"project": "web", "branch": branch, "difficulty": "3.5"}}));
+    let rc = asked.unwrap()["review.branch"]["card"].as_str().unwrap().to_owned();
+    settle_fetch(s, "web", branch, head);
+    rc
+}
+
+// The entry's candidate made at `commit` in tree `tree-<commit>`, its checks passed and its review clone made.
+fn prepared(s: &mut Sim, rc: &str, commit: &Sha) {
+    let id = s.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
+    let tree = format!("tree-{commit}");
+    let made = Made {
+        diff_size: Some(DiffSize { lines: 5, files: 1 }),
+        commit: Some(commit.clone()),
+        tree: Some(tree.clone()),
+        contents: contents(commit.as_str(), &["src/a.rs"]),
+        conflicts: Vec::new(),
+        into_pushed: false,
+        review_changes: Some(contents(commit.as_str(), &["src/a.rs"])),
+    };
+    s.end_job(&id, serde_json::to_value(made).unwrap());
+    let check = s.open_jobs(|p| matches!(p, Purpose::TrainRun { card, checks: true, .. } if card.as_str() == rc));
+    let at = Checkout { head: Some(commit.clone()), tree: Some(tree), tracked_clean: true, clean: true };
+    let checks = CheckRun {
+        head: commit.clone(),
+        exit: Some(0),
+        report: Some(json!({"status": 0, "findings": [], "base": sha("base1"), "head": commit})),
+        failure_output: None,
+        folder_commit: "c1".into(),
+        folder_dirty: false,
+        located: Vec::new(),
+        folder_moved: false,
+    };
+    s.end_job(&check[0], json!(run(commit, at, Some(checks), None)));
+    let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == rc))[0].clone();
+    s.end_job(&clone, json!({"at": commit}));
+}
+
+fn run(commit: &Sha, at: Checkout, checks: Option<CheckRun>, phase: Option<&str>) -> FinalRun {
+    FinalRun {
+        head: commit.clone(),
+        before: at.clone(),
+        after: at,
+        checks,
+        ran: true,
+        exit: Some(0),
+        output: String::new(),
+        phase: phase.map(str::to_owned),
+        failing: None,
+        logs: Default::default(),
+    }
+}
+
+// The entry's round: its foreman tasks one reviewer, which reports `findings`, or passes, and the foreman agrees.
+fn round(s: &mut Sim, rc: &str, findings: &[Value]) {
+    let foreman = format!("{rc}/foreman");
+    let spawn = json!({"spawn": {"card": rc, "role": "reviewer", "topic": "correctness", "task": "Check",
+                                 "difficulty": "correctness=3.5"}});
+    s.turn_sending(&foreman, &[spawn], reply("working", "Spawned"));
+    let outcome = if findings.is_empty() { "review-pass" } else { "review-fail" };
+    let mut verdict = reply(outcome, "The round");
+    verdict["findings"] = json!(findings);
+    s.turn(&format!("{rc}/reviewer-1"), verdict.clone());
+    s.turn(&foreman, verdict);
+}
+
+fn unwalled_owed(s: &mut Sim, card: &str) -> bool {
+    !s.open_jobs(|p| matches!(p, Purpose::TrainRun { card: c, unwalled: true, .. } if c.as_str() == card)).is_empty()
+}
+
+// The wall tests its walled phase recorded pass outside every wall.
+fn walls_pass(s: &mut Sim, card: &str) {
+    let ids = s.open_jobs(|p| matches!(p, Purpose::TrainRun { card: c, unwalled: true, .. } if c.as_str() == card));
+    assert_eq!(ids.len(), 1, "{card} owes no run outside the wall; jobs {:?}", s.pending_jobs());
+    let Purpose::TrainRun { commit, .. } = s.purpose(&ids[0]) else { panic!("not a train run") };
+    let Some(Landing::Test(k) | Landing::Review(k)) = s.card(card).landing else { panic!("{card} isn't under test") };
+    let at = Checkout { head: Some(commit.clone()), tree: k.tree, tracked_clean: true, clean: true };
+    s.end_job(&ids[0], json!(run(&commit, at, None, Some("unwalled"))));
+    s.settle_actions();
+}
+
+fn suite_rows(s: &Sim, card: &str) -> Vec<Value> {
+    let of = |(_, kind, id, _): &&(i64, String, Option<String>, Value)| {
+        kind == "suite.result" && id.as_deref() == Some(card)
+    };
+    s.journal.iter().filter(of).map(|row| row.3.clone()).collect()
+}
+
+// The commands passes are remembered under for `tree`.
+fn passes(s: &Sim, tree: &str) -> Vec<Vec<String>> {
+    s.state.passes.iter().filter(|x| x.tree == tree).map(|x| x.command.clone()).collect()
+}
+
+// How many of the engine's messages to the operator in the card's room say `words`.
+fn told(s: &Sim, card: &str, words: &str) -> usize {
+    s.engine_to(card, "operator").iter().filter(|m| m.text.contains(words)).count()
+}
+
+fn comments(s: &Sim, card: &str) -> Vec<String> {
+    let body = |w: ActionWhat| match w {
+        ActionWhat::Comment { card: c, body, .. } if c.as_str() == card => Some(body),
+        _ => None,
+    };
+    s.actions().into_iter().filter_map(|a| body(a.what)).collect()
+}
+
+// A full card on `web` at h1, its round passed and both its suite's phases run: what its new pass is remembered under.
+fn full_card_passes(s: &mut Sim) -> Vec<String> {
+    let tree = format!("tree-{}", sha("h1"));
+    let before = passes(s, &tree);
+    s.through_brief("web-1", "web");
+    s.built("web-1", "h1", "base1");
+    s.checks("web-1", 0, &[]);
+    s.candidate("web-1");
+    s.round_asked("web-1");
+    s.round_ends("web-1", &[], &[]);
+    s.suite("web-1", 0);
+    walls_pass(s, "web-1");
+    let rows = suite_rows(s, "web-1");
+    assert_eq!(rows.len(), 1, "one result for both phases: {rows:?}");
+    assert_eq!(rows[0]["phases"], json!(["walled", "unwalled"]));
+    assert!(rows[0].get("walled_only").is_none(), "{rows:?}");
+    passes(s, &tree).into_iter().find(|c| !before.contains(c)).unwrap()
+}
+
+#[test]
+fn a_colleagues_clean_pr_runs_walled_alone_and_says_so() {
+    let mut s = sim_on("ex");
+    let c1 = sha("c1");
+    pr_read(&mut s, 5603, &sha("h1"));
+    prepared(&mut s, PR, &c1);
+    round(&mut s, PR, &[]);
+    s.suite(PR, 0);
+    assert!(!unwalled_owed(&mut s, PR), "an outside PR's suite never runs outside the wall");
+    let rows = suite_rows(&s, PR);
+    assert_eq!(rows.len(), 1);
+    assert_eq!((&rows[0]["phases"], &rows[0]["walled_only"]), (&json!(["walled"]), &json!(true)));
+    let kept = passes(&s, &format!("tree-{c1}"));
+    assert!(kept.len() == 1 && kept[0].len() == 2 && kept[0][0] == "npm test", "{kept:?}");
+    assert_eq!(comments(&s, PR), vec![CLEAN_WALLED.to_owned()]);
+    assert_eq!(told(&s, PR, SKIPPED), 1, "{:?}", s.engine_to(PR, "operator"));
+}
+
+#[test]
+fn a_colleagues_pr_with_findings_gets_no_walled_comment_beside_them() {
+    let mut s = sim_on("ex");
+    pr_read(&mut s, 5603, &sha("h1"));
+    prepared(&mut s, PR, &sha("c1"));
+    round(&mut s, PR, &[json!({"file": "src/a.rs", "line": 10, "summary": "bug in a", "proof": "proof"})]);
+    s.suite(PR, 0);
+    assert!(!unwalled_owed(&mut s, PR));
+    assert_eq!(suite_rows(&s, PR)[0]["walled_only"], json!(true));
+    let bodies = comments(&s, PR);
+    assert!(!bodies.is_empty(), "its findings are posted");
+    assert!(bodies.iter().all(|b| b != NO_FINDINGS && !b.contains("Walled suite passed")), "{bodies:?}");
+    assert_eq!(told(&s, PR, SKIPPED), 1, "{:?}", s.engine_to(PR, "operator"));
+}
+
+#[test]
+fn a_branch_review_runs_walled_alone_and_tells_the_operator_once() {
+    let mut s = sim_on("web");
+    let rc = branch_review(&mut s, "feat", &sha("h1"));
+    prepared(&mut s, &rc, &sha("c1"));
+    round(&mut s, &rc, &[]);
+    s.suite(&rc, 0);
+    assert!(!unwalled_owed(&mut s, &rc), "a branch review's suite never runs outside the wall");
+    let rows = suite_rows(&s, &rc);
+    assert_eq!((&rows[0]["phases"], &rows[0]["walled_only"]), (&json!(["walled"]), &json!(true)));
+    assert!(comments(&s, &rc).is_empty());
+    assert_eq!(told(&s, &rc, SKIPPED), 1, "{:?}", s.engine_to(&rc, "operator"));
+}
+
+#[test]
+fn a_walled_only_pass_never_stands_for_a_full_cards_two_phases() {
+    let mut s = sim_on("web");
+    let h1 = sha("h1");
+    let rc = branch_review(&mut s, "feat", &h1);
+    prepared(&mut s, &rc, &h1);
+    round(&mut s, &rc, &[]);
+    s.suite(&rc, 0);
+    let tree = format!("tree-{h1}");
+    let walled_only = passes(&s, &tree);
+    assert_eq!(walled_only.len(), 1, "{walled_only:?}");
+    // Its walled phase runs again on the same tree, then its wall tests outside every wall.
+    let full = full_card_passes(&mut s);
+    assert_eq!(passes(&s, &tree), vec![walled_only[0].clone(), full]);
+}
+
+#[test]
+fn a_full_pass_serves_a_later_outside_pr_without_skipping_anything() {
+    let full = full_card_passes(&mut sim_on("web"));
+    let mut s = sim_on("ex");
+    let c1 = sha("c1");
+    s.state.passes.push(Pass { project: "ex".into(), tree: format!("tree-{c1}"), command: full });
+    pr_read(&mut s, 5603, &sha("h1"));
+    prepared(&mut s, PR, &c1);
+    round(&mut s, PR, &[]);
+    s.settle_actions();
+    assert!(s.open_jobs(|p| matches!(p, Purpose::TrainRun { test: Some(_), .. })).is_empty(), "no suite runs");
+    assert_eq!(told(&s, PR, "The suite passed on this tree before"), 1);
+    assert!(!matches!(s.card(PR).landing, Some(Landing::Test(k) | Landing::Review(k)) if k.walled_only));
+    assert_eq!(comments(&s, PR), vec![NO_FINDINGS.to_owned()]);
+    assert_eq!(told(&s, PR, SKIPPED), 0, "{:?}", s.engine_to(PR, "operator"));
+}
+
+#[test]
+fn a_walled_only_pass_serves_a_second_outside_pr_and_still_says_so() {
+    let mut s = sim_on("ex");
+    let c1 = sha("c1");
+    pr_read(&mut s, 5603, &sha("h1"));
+    prepared(&mut s, PR, &c1);
+    round(&mut s, PR, &[]);
+    s.suite(PR, 0);
+    let second = "pr-ex-5604";
+    pr_read(&mut s, 5604, &sha("h2"));
+    prepared(&mut s, second, &c1);
+    round(&mut s, second, &[]);
+    s.settle_actions();
+    assert!(s.open_jobs(|p| matches!(p, Purpose::TrainRun { test: Some(_), .. })).is_empty(), "no suite runs");
+    assert_eq!(told(&s, second, "Only the suite's walled phase passed on this tree before"), 1);
+    assert_eq!(comments(&s, second), vec![CLEAN_WALLED.to_owned()]);
+    let report = "The suite's walled phase alone ran and passed";
+    assert_eq!(told(&s, second, report), 1, "{:?}", s.engine_to(second, "operator"));
+}
+
+#[test]
+fn our_cards_pr_still_runs_both_phases() {
+    let mut s = sim_on("ex");
+    s.through_brief("ex-1", "ex");
+    s.state.cards.get_mut(&CardId::new("ex-1")).unwrap().pr = Some(5603);
+    pr_read(&mut s, 5603, &sha("h1"));
+    prepared(&mut s, PR, &sha("c1"));
+    round(&mut s, PR, &[]);
+    s.suite(PR, 0);
+    assert!(unwalled_owed(&mut s, PR), "our PR's wall tests still run outside every wall");
+    walls_pass(&mut s, PR);
+    let rows = suite_rows(&s, PR);
+    assert_eq!(rows[0]["phases"], json!(["walled", "unwalled"]));
+    assert!(rows[0].get("walled_only").is_none());
+}
