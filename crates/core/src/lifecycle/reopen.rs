@@ -138,10 +138,14 @@ fn marked(c: &mut Card, back: Back, notes: usize) {
         }
         Back::Brief => {
             c.assignment = None;
-            c.plan = None;
-            if let Some(m) = c.mock.as_mut().filter(|_| c.visual) {
-                m.step = MockStep::Open;
+            let mut previous = c.brief.take().unwrap_or_default();
+            if let Some(plan) = c.plan.take() {
+                previous.push_str(&plan.approved_words());
             }
+            c.previous_plan = Some(previous);
+            c.approval = None;
+            c.sketch = None;
+            c.risks.clear();
             c.stage = Stage::Brief;
             c.recap = false;
             c.builder_challenge = None;

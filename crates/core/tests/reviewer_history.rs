@@ -340,6 +340,11 @@ fn replan_and_ask_next_round(sim: &mut Sim, card: &str, head: &str) {
     sim.challenge_clear(card);
     sim.operator(json!({"approve": {"card": card}})).unwrap();
     sim.settle_actions();
+    sim.cmd(
+        Sender::Agent(format!("{card}/builder-1").into()),
+        json!({"plan":{"card":card,"deliverable":1,"tasks":"Builder progress only"}}),
+    )
+    .unwrap();
     sim.built(card, head, "base1");
     sim.checks(card, 0, &[]);
     sim.candidate(card);
@@ -390,6 +395,9 @@ fn finding_statuses_withdrawn_dropped_answered_superseded_afresh_and_resumed_clo
 
     replan_and_ask_next_round(&mut sim, "web-2", "h2");
     let next_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;
+    assert_eq!(next_req.matches("New plan.").count(), 1);
+    assert!(next_req.contains("Implementation | Implement the change"));
+    assert!(!next_req.contains("Builder progress only"));
     let expected = format!(
         "reviewer-1 (correctness and tests): last reviewed round 2 (commit `{}`, base `{}`, head `{}`, superseded): failed, 4 finding(s) reported",
         sha("h-sup").short(),

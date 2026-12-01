@@ -1,6 +1,6 @@
 ---
 name: agreeing-a-specification
-description: "Use when you hold a card's specification and must settle it before anything is built: a full card's start. The method, delegation levels, and how a decision is saved on the card."
+description: "Use when agreeing a full card’s shared outline or settling the current deliverable’s questions and plan. The method, delegation levels, and how a decision is saved on the card."
 ---
 
 # Agreeing a specification

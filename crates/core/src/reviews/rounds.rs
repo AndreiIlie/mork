@@ -103,7 +103,6 @@ pub(super) fn request(
         }
         return out;
     }
-    out.push_str(&plan(subject));
     out.push_str(&ours_notes(state, subject, ours, ctx));
     out.push_str(&orchestrate(rc, id, forge));
     out
@@ -330,8 +329,9 @@ fn afresh(rc: &Card, n: u32) -> bool {
 fn new_plan(rc: &Card, n: u32, ours: &Card) -> String {
     match ours.brief.as_deref().map(str::trim).filter(|_| afresh(rc, n)) {
         Some(brief) => format!(
-            "\n\n{}'s new approved plan replaces the previous one. Give the outline and each approved deliverable plan below to every returning reviewer with its task.\n\n{brief}",
-            ours.id
+            "\n\n{}'s new approved plan replaces the previous one. Give the outline and each approved deliverable plan below to every returning reviewer with its task.\n\n{brief}{}",
+            ours.id,
+            ours.plan.as_ref().map(|p| p.approved_words()).unwrap_or_default()
         ),
         None => String::new(),
     }
@@ -442,26 +442,6 @@ fn checks(rc: &Card, bar: ColleagueReview) -> String {
     };
     let output = super::checks::output(saved, bar);
     format!("\n\nThe repository's checks on the candidate failed; {scope}:\n\n```\n{output}\n```")
-}
-
-// The plan the review reads, by deliverable and in words (fac-128); the brief is in the context.
-fn plan(subject: &Card) -> String {
-    let Some(plan) =
-        subject.plan.as_ref().filter(|p| p.deliverables.iter().any(|d| d.approved.is_some() || !d.tasks.is_empty()))
-    else {
-        return format!("\n\n{} published no plan: its brief is the plan.", subject.id);
-    };
-    let mut out = format!("\n\n{}'s plan, by deliverable:", subject.id);
-    for d in &plan.deliverables {
-        let _ = write!(out, "\n\n{}", d.name);
-        if let Some(a) = &d.approved {
-            let _ = write!(out, "\n{}", a.text);
-        }
-        for t in &d.tasks {
-            let _ = write!(out, "\n- {t}");
-        }
-    }
-    out
 }
 
 // What a colleague's review card's foreman is asked besides its candidate: where its verdict and

@@ -19,9 +19,10 @@ function minutes(ms: number): string {
 }
 
 function taskAt(plan: Plan, d: number, t: number): "done" | "current" | "to-come" {
-  const currentTask = plan.deliverables[d]?.current ?? 0;
-  if (d < plan.current || (d === plan.current && t < currentTask)) return "done";
-  if (d === plan.current && t === currentTask) return "current";
+  const deliverable = plan.deliverables[d];
+  if (deliverable.approved?.verified || (!deliverable.intent && d < plan.current)) return "done";
+  if (d === plan.current && t < deliverable.current) return "done";
+  if (d === plan.current && t === deliverable.current) return "current";
   return "to-come";
 }
 

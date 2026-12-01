@@ -67,6 +67,7 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
             c.risks.push(*risk);
         }
     }
+    c.previous_plan = None;
     c.approval = Some(approval);
     c.recap = false;
     c.builder_challenge = None;
@@ -210,7 +211,8 @@ fn approve_words(c: &Card, config: &mork_types::config::Config) -> String {
     let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| &d.name);
     let link = super::mock::link(c, config).filter(|_| super::mock::briefing(c));
     let mock = link.map(|l| format!("\n\nmock: {l}")).unwrap_or_default();
-    format!("Approve {name}\n\n{}{mock}", c.draft.as_deref().unwrap_or_default())
+    let sketch = c.sketch.as_ref().map(|s| format!("\n\n{}", s.words())).unwrap_or_default();
+    format!("Approve {name}{sketch}{mock}")
 }
 
 // Whether a message is addressed to the agent holding the specification, by its name or its key.

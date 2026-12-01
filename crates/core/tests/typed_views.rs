@@ -90,7 +90,7 @@ fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
     s.challenge_clear(CARD);
     let ask = open_ask(&s, AskKind::ApproveBrief);
     let sketch = "What changes\n- where: the bills list\n- removed: the total above\n\nCode shape\n- views: drop the upper total";
-    assert_eq!(ask.text, format!("Approve Implementation\n\n{sketch}\n\nThe long plan."));
+    assert_eq!(ask.text, format!("Approve Implementation\n\n{sketch}"));
     assert_eq!(s.card(CARD).draft.as_deref(), Some(format!("{sketch}\n\nThe long plan.").as_str()));
     let posted = s
         .messages(CARD)

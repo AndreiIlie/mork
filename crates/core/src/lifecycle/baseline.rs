@@ -25,6 +25,18 @@ pub(super) fn wanted(c: &Card) -> bool {
     c.visual && c.mode == Mode::Full
 }
 
+/// Reuses a shared mock for the next plan or requests its baseline when visual mode was enabled during build.
+pub(super) fn planning(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
+    if c.visual {
+        if let Some(m) = c.mock.as_mut().filter(|m| m.step != MockStep::Skipped) {
+            m.step = MockStep::Open;
+        } else {
+            return open(p, c, ctx);
+        }
+    }
+    p.put_card(c);
+}
+
 /// Opens the card's mock at its baseline step, its host's port taken, and asks the foreman for the baseline.
 pub(super) fn open(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let id = c.id.clone();
@@ -155,13 +167,13 @@ pub(super) fn turned_on(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
 }
 
 /// Visual mode turned off at brief: the mock skipped, its baseline seats released and stopped, a holder held by the
-/// baseline asked to go on, and a delegated card's waiting plan re-offered without the mock link so its ask is given.
+/// baseline asked to go on, and a waiting plan re-offered under the card's delegation level without the mock link.
 pub(super) fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let id = c.id.clone();
     let under_way = mock::baseline(&c);
     let mock = c.mock.as_mut().filter(|m| matches!(m.step, MockStep::Baseline | MockStep::Open));
     let ended = mock.map(|m| m.step = MockStep::Skipped).is_some();
-    let waiting = c.delegated && c.recap;
+    let waiting = c.recap;
     let first_agree = under_way && !asked_agree(p, &c);
     let agree_body = first_agree.then(|| format!("{}{}", super::start::first(&c), super::start::carrying(&c)));
     p.put_card(c.clone());

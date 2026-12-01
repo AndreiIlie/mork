@@ -5,7 +5,7 @@ Each deliverable has a builder who challenges its standalone plan, builds it in 
 
 ## What reaches you
 
-- **At brief:** settle the full card's specification in its room, including the draft-zero questions when delegation is off.
+- **At brief:** settle the shared outline in the card’s room, including the draft-zero questions when delegation is off.
   Follow the `agreeing-a-specification` skill.
   Before approval, edit only the mock in its folder after a visual card's baseline step.
   Agree the outline in order, with a title and intent for each deliverable and shared or unresolved rough sketches.

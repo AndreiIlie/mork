@@ -151,13 +151,14 @@ pub(crate) fn child(state: &State, c: &Card, role: Role) -> (Who, Agent) {
 }
 
 /// Gives a child a task in its DM, as a request that wakes it.
-pub(crate) fn task(p: &mut Poster<'_>, who: &Who, from: &Sender, text: &str) {
+pub(crate) fn task(p: &mut Poster<'_>, who: &Who, from: &Sender, text: &str) -> u64 {
     let name = who.key.as_str().rsplit('/').next().unwrap_or_default().to_owned();
-    p.post(who.place.as_str(), from.clone(), Some(&name), MessageKind::Request, "", text);
+    let seq = p.post(who.place.as_str(), from.clone(), Some(&name), MessageKind::Request, "", text);
     if let Some(m) = p.last_message() {
         m.intent = Some(Intent::Request);
     }
     p.wake(who, from);
+    seq
 }
 
 /// The numbered builders of this run, including ones whose deliverable left the cut.

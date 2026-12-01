@@ -84,6 +84,7 @@ pub(super) fn card(state: &State, card: &str) -> Decision {
         "asks": asks,
         "brief": brief(run),
         "outline": run.and_then(|c| c.brief.as_ref()),
+        "previous_plan": run.and_then(|c| c.previous_plan.as_ref()),
         "assignment": run.and_then(|c| c.assignment.as_ref()),
         "deliverables": deliverables(run),
         "seats": seats,

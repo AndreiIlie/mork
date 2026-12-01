@@ -163,16 +163,12 @@ pub fn archive(home: &Home, repo: &Path, commit: &str, tar: &Path) -> Result<(),
 /// A checkout's HEAD commit, read from its `.git` files with no git process (a folder read
 /// every two seconds): `None` when it can't be read so.
 pub fn head_of(dir: &Path) -> Option<String> {
-    let git = dir.join(".git");
-    let head = std::fs::read_to_string(git.join("HEAD")).ok()?;
-    let head = head.trim();
-    let Some(r) = head.strip_prefix("ref: ") else { return Some(head.to_owned()).filter(|h| h.len() == 40) };
-    if let Ok(c) = std::fs::read_to_string(git.join(r)) {
-        return Some(c.trim().to_owned()).filter(|h| h.len() == 40);
-    }
-    let packed = std::fs::read_to_string(git.join("packed-refs")).ok()?;
-    packed.lines().find_map(|l| {
-        let (sha, name) = l.split_once(' ')?;
-        (name == r && sha.len() == 40).then(|| sha.to_owned())
-    })
+    refs::head(|path| std::fs::File::open(dir.join(".git").join(path))).ok().map(|h| h.0)
+}
+
+mod refs;
+
+/// Reads a card clone's actual HEAD before the first writer starts, without running Git in that clone.
+pub(crate) fn clone_head(dir: &Path) -> std::io::Result<mork_types::Sha> {
+    refs::head(|path| crate::files::regular_file_beneath(dir, &Path::new(".git").join(path)))
 }

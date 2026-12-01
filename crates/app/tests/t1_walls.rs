@@ -662,6 +662,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         }
         if assigned {
             card.assignment = Some(Assignment {
+                request: 0,
                 builder: key.clone(),
                 deliverable: deliverable.name.clone(),
                 start: None,
@@ -694,11 +695,23 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         put_builder_card(&rig, &a.key, stage, assigned);
         rig.put(vec![Change::PutAgent(a), Change::PutPlace(Place { id: who.place.clone(), next_number: 1 })]);
         let clone = rig.fhome().join("clones/ex-1");
+        let mut steps = Vec::new();
+        if assigned {
+            let history = common::builds::mork_repo(&rig, 2);
+            let origin = rig.t.root.join("mork-repo");
+            common::builds::git(&clone, &["clone", "-q", origin.to_str().unwrap(), "."]);
+            common::builds::git(&clone, &["pack-refs", "--all"]);
+            assert_eq!(common::builds::git(&clone, &["rev-parse", "HEAD"]), history[1]);
+            steps.push(
+                json!({"do":"sh", "script":"git -c user.name=T -c user.email=t@example.invalid revert --no-edit HEAD"}),
+            );
+        }
         let source = clone.join("source");
         std::fs::write(&source, "the source").unwrap();
         let path = clone.display().to_string();
         let spec = json!({"read": [source.display().to_string()], "writable": [&path]});
-        rig.scenario(json!([{"agent": who.key.as_str(), "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]}]));
+        steps.extend([json!({"do": "probe", "spec": spec}), json!({"do": "hang"})]);
+        rig.scenario(json!([{"agent": who.key.as_str(), "steps": steps}]));
         rig.start();
         rig.say(who.place.as_str(), "Probe.");
         let line = || {
@@ -709,6 +722,11 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         let result = line().unwrap();
         assert_eq!(result["read"][source.display().to_string()], "READ the source");
         assert_eq!(result["writable"][path], expected, "{stage:?}, assigned={assigned}");
+        if assigned {
+            let start = rig.state().cards["ex-1"].assignment.clone().unwrap().start.unwrap();
+            assert_eq!(common::builds::git(&clone, &["diff", "--name-only", start.as_str(), "HEAD"]), "file.txt");
+            assert!(common::builds::git(&clone, &["diff", "--name-only", "HEAD~2", "HEAD"]).is_empty());
+        }
         rig.send(json!({"stop": {"card": "ex-1"}}));
         rig.wait_settled(LONG);
     }

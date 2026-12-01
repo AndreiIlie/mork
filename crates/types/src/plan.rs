@@ -39,6 +39,7 @@ pub struct ApprovedPlan {
 /// A builder’s assignment survives retries until its captured work is verified.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assignment {
+    pub request: u64,
     pub builder: crate::AgentKey,
     pub deliverable: String,
     pub start: Option<crate::Sha>,
@@ -56,6 +57,18 @@ impl Plan {
             deliverables: vec![Deliverable { name: WHOLE_CARD.to_owned(), tasks, current, ..Default::default() }],
             current: 0,
         }
+    }
+
+    /// The approved requirements in outline order, for specification and review prompts.
+    pub fn approved_words(&self) -> String {
+        use std::fmt::Write as _;
+        let mut words = String::new();
+        for d in &self.deliverables {
+            if let Some(a) = &d.approved {
+                let _ = writeln!(words, "\n## {}\n\n{}", d.name, a.text);
+            }
+        }
+        words
     }
 
     /// The deliverable being worked on now.

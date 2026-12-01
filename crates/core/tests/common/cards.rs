@@ -9,9 +9,12 @@ use serde_json::{Value, json};
 use super::{Sim, reply};
 
 impl Sim {
-    /// A full card started by the operator, cloned, its brief the shortest way: a recap, a challenge with no objection, his
-    /// approve.
     pub fn through_brief(&mut self, card: &str, project: &str) {
+        self.through_approval(card, project);
+        self.verify_deliverable(card);
+    }
+
+    pub fn through_approval(&mut self, card: &str, project: &str) {
         self.board(card, project);
         self.operator(json!({"start": {"card": card, "difficulty": "3.5"}})).unwrap();
         self.settle_actions();
@@ -26,7 +29,6 @@ impl Sim {
         self.operator(json!({"approve": {"card": card}})).unwrap();
         self.settle_actions();
         assert_eq!(self.stage(card), Stage::Build);
-        self.verify_deliverable(card);
     }
 
     /// Seats a starter builder for fixtures that exercise behavior beyond the approval.

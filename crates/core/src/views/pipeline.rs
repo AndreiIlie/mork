@@ -373,10 +373,14 @@ pub(super) fn plan_progress(card: &Card) -> Option<(usize, usize)> {
         .deliverables
         .iter()
         .enumerate()
-        .map(|(i, d)| match i.cmp(&plan.current) {
-            std::cmp::Ordering::Less => d.tasks.len(),
-            std::cmp::Ordering::Equal => d.current.min(d.tasks.len()),
-            std::cmp::Ordering::Greater => 0,
+        .map(|(i, d)| {
+            if d.approved.as_ref().is_some_and(|a| a.verified.is_some()) || (d.intent.is_empty() && i < plan.current) {
+                d.tasks.len()
+            } else if i == plan.current {
+                d.current.min(d.tasks.len())
+            } else {
+                0
+            }
         })
         .sum();
     Some((done, total))

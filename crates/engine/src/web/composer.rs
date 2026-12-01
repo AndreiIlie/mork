@@ -181,6 +181,10 @@ mod tests {
             "answer":{"card":"ex-1","n":u64::MAX,"text":"two words"}}})
         );
         assert_eq!(sent("/say hello", false, &[])["cmd"]["say"], json!({"place":"ex-1/spec","text":"hello"}));
+        assert_eq!(
+            sent("/approve ex-2 --ask ex-2/approve-brief/1", false, &[])["cmd"]["approve"],
+            json!({"card":"ex-2","ask":"ex-2/approve-brief/1"})
+        );
         assert_eq!(sent("/approve ex-2", false, &[])["cmd"]["approve"], json!({"card":"ex-2"}));
         assert_eq!(
             sent("/stance codex save --until-reset", false, &[])["cmd"]["stance"],
@@ -205,7 +209,7 @@ mod tests {
         assert_eq!(local("/usage", false)["ok"]["composer"], json!({"action":"usage"}));
         let help = local("/help", false);
         let commands = help["ok"]["composer"]["commands"].as_array().unwrap();
-        assert!(commands.contains(&json!(["/approve", "<card>"])));
+        assert!(commands.contains(&json!(["/approve", "<card> [--ask <ask>]"])));
         assert!(!commands.iter().any(|row| row[0] == "/watch"));
         assert!(!commands.iter().any(|row| row[0] == "/debug.sleep"));
         for (text, now) in [

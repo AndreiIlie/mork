@@ -551,7 +551,7 @@ fn board_live_row_progress_tracks_steps_plan_suite_and_triage() {
     assert_eq!(progress_of(&s, &Outside::default()), 0, "Spec has no within-step progress");
 
     let mut s = Sim::new();
-    s.through_brief(CARD, "web");
+    s.through_approval(CARD, "web");
     assert_eq!(progress_of(&s, &Outside::default()), 25, "Build without plan starts at 25%");
 
     let foreman = Sender::Agent(format!("{CARD}/foreman").into());

@@ -47,7 +47,7 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     let asked = ask(&mut p, &c, from, words.map(str::trim).filter(|w| !w.is_empty()));
     if let Some(mut c) = p.card(&id) {
         c.rebrief.iter_mut().for_each(|r| r.asked = Some(asked));
-        p.put_card(c);
+        super::baseline::planning(&mut p, c, ctx);
     }
     let by = from.label();
     p.journal("card.rebriefed", Some(id.as_str()), json!({"from": was.as_str(), "by": by, "seq": asked}));
@@ -143,7 +143,7 @@ fn ask(p: &mut Poster<'_>, c: &Card, from: &Sender, words: Option<&str>) -> u64 
     let who = if *from == Sender::Operator { "the operator" } else { "its foreman" };
     let said = words.map(|w| format!("\n\nThe words it was sent back with:\n\n{w}")).unwrap_or_default();
     let text = format!(
-        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay. Agree its new plan as the `agreeing-a-specification` skill says, from its approved plan, the decisions on its card and what its build and review found: the plan you recap replaces the approved one whole. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. Matching builders challenge their revised plans in their existing sessions. On visual cards, update the shared mock for each deliverable.{said}"
+        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. Matching builders challenge their revised plans in their existing sessions. On visual cards, update the shared mock for each deliverable.{said}"
     );
     crate::messages::requests::ask_agent(p, id, Role::Foreman, "Agree the new plan", &text)
 }

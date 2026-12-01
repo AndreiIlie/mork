@@ -941,6 +941,7 @@ A bundle, take or checks run of the withdrawn submission still under way ends co
 A push or PR opening of its PR still under way is recorded if it succeeds, the branch's pushed commit or the PR's number kept; if it fails, or a restart finds it never ran, it is dropped with no fix request, ask or retry.
 One a restart can't tell the outcome of is held for the operator, who marks it done or drops it: `action.retry` refuses it.
 The clone and its commits stay as they are.
+While the replacement is being drafted, the previous outline and standalone plans are available as withdrawn in the foreman’s context and in `card.show` under `previous_plan`.
 A card past build returns to build; one in the merge queue leaves it, saying so in its room.
 Running builder turns may finish.
 New builder turns wait for approval.
@@ -963,6 +964,7 @@ Sends a full card with an approved plan back to brief in the same run, the optio
 The card's whole submission is withdrawn, as `mock` withdraws it: a `built` waiting on its bundle or take, its checks, its review round, its verification, its place in the merge queue and a PR's wait all count for nothing, and a fix request held for its import is dropped.
 The review round is superseded; a failed round's findings not yet sent go with it, and earlier rounds' findings stay open.
 The clone and its commits stay as they are.
+While the replacement is being drafted, the previous outline and standalone plans are available as withdrawn in the foreman’s context and in `card.show` under `previous_plan`.
 The card returns to brief to replace its outline; one in the merge queue leaves it, saying so in its room.
 Running foreman turns finish.
 Running builder turns are stopped.
@@ -1385,7 +1387,7 @@ Example: `mork ctl plan.task ex-550 2 3`
 A card whole: its board file's text, notes and acceptance, its run, its open asks, its brief, its deliverables and its live seats.
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
-Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "outline", "assignment", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`; `carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for its builder to answer the challenge before it is offered, then for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now; none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its foreman DM's, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
+Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "outline", "previous_plan", "assignment", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`; `carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for its builder to answer the challenge before it is offered, then for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now; none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its foreman DM's, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
 A read.
 
 Example: `mork ctl card.show ex-120`

@@ -12,7 +12,8 @@ A full card goes to review after its last verified handoff so each topic covers 
 Nothing reviews a review card in turn.
 
 1. **Read the round.**
-   "Review round <n> of <card>" gives its commit, base, starting list of files, bases of earlier rounds with verdicts, kept reviewers with their topics and last reviewed rounds, findings still to verify with their raisers, and, for our card's branch round, its plan by deliverable.
+   "Review round <n> of <card>" gives its commit, base, starting list of files, bases of earlier rounds with verdicts, kept reviewers with their topics and last reviewed rounds, findings still to verify with their raisers.
+   For a linked full card, read its outline and approved deliverable plans under "Under review."
    Your clone is at the round's commit.
    Our card's PR round carries no plan.
    Our PRs and full colleague reviews receive the complete checks report when checks fail.

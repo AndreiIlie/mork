@@ -251,10 +251,11 @@ fn card(state: &State, c: &Card, blind: bool, out: &mut String) {
     if let Some(b) = &c.brief {
         let _ = write!(out, "\n## {}\n\n{}\n", brief_heading(c), b.trim());
     }
-    for d in c.plan.iter().flat_map(|plan| &plan.deliverables) {
-        if let Some(approved) = &d.approved {
-            let _ = writeln!(out, "\n## {}\n\n{}", d.name, approved.text);
-        }
+    if let Some(plan) = &c.plan {
+        out.push_str(&plan.approved_words());
+    }
+    if let Some(previous) = &c.previous_plan {
+        let _ = writeln!(out, "\n## Previous outline and plans (withdrawn)\n\n{previous}");
     }
     out.push_str(&later_decisions(&notes));
 }

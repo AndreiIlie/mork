@@ -8,7 +8,6 @@ use mork_types::{
 pub(crate) fn base(p: &mut Poster<'_>, c: &mut mork_types::card::Card, base: &mork_types::Sha, at: &mork_types::Sha) {
     if c.initial_base.is_none() {
         c.initial_base = Some(base.clone());
-        c.initial_head = Some(at.clone());
         p.journal("card.base", Some(c.id.as_str()), serde_json::json!({"run":c.run,"base":base,"at":at}));
     }
 }

@@ -1,4 +1,4 @@
-use mork_types::card::{Card, MockStep, Mode, Stage};
+use mork_types::card::{Card, Mode, Stage};
 use mork_types::command::Pick;
 use mork_types::plan::Assignment;
 use mork_types::reply::Role;
@@ -33,15 +33,15 @@ pub(super) fn assign(state: &State, from: &Sender, id: &CardId, pick: &Pick, tas
         Ok(c) => c,
         Err(d) => return d,
     };
-    let Some(plan) = c.plan.as_ref() else { return Decision::refused("record an outline first") };
-    let index = match super::plan::index_of(plan, pick) {
+    let Some(mut plan) = c.plan.take() else { return Decision::refused("record an outline first") };
+    let index = match super::plan::index_of(&plan, pick) {
         Ok(i) => i,
         Err(e) => return Decision::refused(e),
     };
-    let d = &plan.deliverables[index];
-    if d.approved.is_none() || task.trim().is_empty() {
+    let d = &mut plan.deliverables[index];
+    let Some(approved) = d.approved.as_mut().filter(|_| !task.trim().is_empty()) else {
         return Decision::refused("assign an approved deliverable with its build or fix task");
-    }
+    };
     if c.assignment.as_ref().is_some_and(|a| a.deliverable != d.name) {
         return Decision::refused("finish the current builder's handoff first");
     }
@@ -53,16 +53,20 @@ pub(super) fn assign(state: &State, from: &Sender, id: &CardId, pick: &Pick, tas
     };
     let start = c.assignment.as_ref().and_then(|a| a.start.clone());
     let name = d.name.clone();
+    let mut p = Poster::for_ctx(state, ctx);
+    let request = crate::agents::children::task(&mut p, &owner, from, task.trim());
+    approved.verified = None;
+    plan.current = index;
+    c.plan = Some(plan);
     c.assignment = Some(Assignment {
+        request,
         builder: owner.key.clone(),
         deliverable: name.clone(),
         start,
         reported: None,
         captured: None,
     });
-    let mut p = Poster::for_ctx(state, ctx);
     p.put_card(c);
-    crate::agents::children::task(&mut p, &owner, from, task.trim());
     let mut decision = Decision::ok(json!({"plan.assign": {"card": id, "builder": owner.key, "deliverable": name}}));
     p.finish(&mut decision);
     decision
@@ -76,6 +80,9 @@ pub(super) fn verify(state: &State, id: &CardId, head: &Sha, ctx: Ctx<'_>) -> De
     let id = c.id.clone();
     let Some(assignment) = c.assignment.take().filter(|a| a.captured.as_ref() == Some(head)) else {
         return Decision::refused("verify the owner's successfully captured clean commit after its build report");
+    };
+    let Some(start) = assignment.start else {
+        return Decision::refused("the assignment has no observed starting checkout commit");
     };
     if c.head.as_ref() != Some(head) || !c.gates.clean || crate::agents::checkout::capture_pending(state, &c.id) {
         return Decision::refused("the captured commit has changed");
@@ -95,11 +102,7 @@ pub(super) fn verify(state: &State, id: &CardId, head: &Sha, ctx: Ctx<'_>) -> De
         c.stage = Stage::Brief;
         c.sketch = None;
         c.draft = None;
-        if let Some(m) = c.mock.as_mut().filter(|_| c.visual) {
-            m.step = MockStep::Open;
-        }
-        p.put_card(c);
-        let start = assignment.start.as_ref().map_or("the base", |sha| sha.as_str());
+        super::baseline::planning(&mut p, c, ctx);
         requests::ask_agent(
             &mut p,
             &id,

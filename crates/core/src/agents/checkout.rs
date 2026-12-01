@@ -61,7 +61,7 @@ pub(crate) fn launchable(state: &State, a: &Agent) -> bool {
     match a.role {
         Role::Builder => {
             c.stage != Stage::Build
-                || !assigned(c, a)
+                || assignment(state, c, a).is_none()
                 || (writes(state, a) && (retrying(state, a) || !handoff_due(state, c)))
         }
         Role::Foreman if crate::lifecycle::mock::open(c) => !active_writer(state, &c.id, &a.key),
@@ -92,8 +92,17 @@ fn handoff_due(state: &State, c: &Card) -> bool {
     })
 }
 
-fn assigned(c: &Card, a: &Agent) -> bool {
-    c.assignment.as_ref().is_some_and(|work| work.builder == a.key && work.reported.is_none())
+fn assignment(state: &State, c: &Card, a: &Agent) -> Option<u64> {
+    let work = c.assignment.as_ref().filter(|w| w.builder == a.key && w.reported.is_none())?;
+    let previous = || super::seats::last_job(state, &a.key);
+    let seq = match a.owed.as_ref()? {
+        Owed::Wake if a.seen <= work.request => Some(work.request),
+        Owed::Wake => previous().filter(|j| owed_retry(a, j)).and_then(|j| j.assignment_request),
+        Owed::Retry { .. } => previous().and_then(|j| j.assignment_request),
+        Owed::Correction { of, .. } => state.jobs.get(of).and_then(|j| j.assignment_request),
+        Owed::Survey | Owed::Lesson => None,
+    };
+    seq.filter(|seq| *seq == work.request)
 }
 
 /// Whether this full-card turn receives the writable checkout mount.
@@ -105,19 +114,20 @@ pub fn writes(state: &State, a: &Agent) -> bool {
     c.mode == Mode::Full
         && building
         && !crate::lifecycle::mock::open(c)
-        && ((a.role == Role::Builder && assigned(c, a)) || (room_foreman && c.assignment.is_none()))
+        && ((a.role == Role::Builder && assignment(state, c, a).is_some()) || (room_foreman && c.assignment.is_none()))
         && a.retiring.is_none()
         && !capture_pending(state, &c.id)
         && !other_writer(state, &c.id, &a.key)
 }
 
-pub(super) fn starting(p: &mut Poster<'_>, agent: &Agent, writer: bool) {
-    if !writer || agent.role != Role::Builder {
+pub(super) fn starting(p: &mut Poster<'_>, agent: &Agent, job: &mut Job) {
+    if !job.checkout_writer || agent.role != Role::Builder {
         return;
     }
     let Some(mut c) = crate::memory::seat_card(p.state, &agent.key).and_then(|c| p.card(&c.id)) else { return };
-    if let Some(work) = c.assignment.as_mut().filter(|a| a.builder == agent.key && a.start.is_none()) {
-        work.start = c.head.clone().or_else(|| c.initial_head.clone());
+    job.assignment_request = assignment(p.state, &c, agent);
+    if let Some(work) = c.assignment.as_mut().filter(|a| a.start.is_none()) {
+        work.start.clone_from(&job.checkout_start);
         p.put_card(c);
     }
 }
@@ -158,7 +168,12 @@ pub(crate) fn settled(p: &mut Poster<'_>, job: &Job) {
 
 pub(super) fn hold_report(p: &mut Poster<'_>, c: &Card, job: &Job, seq: u64, completion: bool) {
     if let Some(mut staged) = p.card(&c.id) {
-        if completion && let Some(work) = staged.assignment.as_mut().filter(|work| work.builder == job.owner) {
+        if completion
+            && let Some(work) = staged
+                .assignment
+                .as_mut()
+                .filter(|work| Some(work.request) == job.assignment_request && work.builder == job.owner)
+        {
             work.reported = Some(job.id.clone());
             work.captured = None;
         }

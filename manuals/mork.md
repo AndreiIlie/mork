@@ -192,7 +192,8 @@ The operator's `mock` reopens the approved mock at any stage until the card's fi
 It withdraws the card's whole submission and returns it to build.
 The `visual-mocks` skill's "Visual mode" has the baseline step, how the mock is agreed and how it is reopened.
 
-The foreman settles a full card's specification before anything is built, following the `agreeing-a-specification` skill.
+At brief the foreman settles the shared outline, following the `agreeing-a-specification` skill.
+The foreman settles each later deliverable’s questions after reading the preceding verified diff.
 That skill says when a detail is an ask and when it is a default stated in the recap for `approve`.
 Request a necessary host fact outside the wall directly from the project's orchestrator.
 The card's current delegation level governs who answers those asks and approves non-visual plans.

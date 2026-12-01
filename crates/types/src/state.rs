@@ -423,6 +423,11 @@ pub struct Job {
     pub challenge_request: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checkout_writer: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignment_request: Option<u64>,
+    /// The checkout commit observed before an assignment's first writable turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout_start: Option<crate::Sha>,
     /// A check run's checks folder, at the commit read when it was launched (4.7.7).
     pub checks_at: Option<String>,
     /// The messages delivered into it while it ran (fac-389), by seq.

@@ -215,25 +215,32 @@ fn delegate_toggle_gives_waiting_asks_and_rewakes_on_self_sustained() {
 
 #[test]
 fn visual_off_on_delegated_waiting_plan_gives_plan_without_mock_link() {
-    let mut s = Sim::new();
-    s.config.mork.vite = Some("vite".into());
-    start_brief(&mut s, CARD, json!({"delegated": true, "visual": true}));
-    s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
-    offer_plan(&mut s, CARD);
-    let old = open_ask(&s, AskKind::ApproveBrief);
-    assert!(!old.given);
-    assert!(old.text.contains("mock:"));
+    for delegated in [false, true] {
+        let mut s = Sim::new();
+        s.config.mork.vite = Some("vite".into());
+        start_brief(&mut s, CARD, json!({"delegated": delegated, "visual": true}));
+        s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
+        offer_plan(&mut s, CARD);
+        let old = open_ask(&s, AskKind::ApproveBrief);
+        let stale = old.id.clone();
+        assert!(!old.given);
+        assert!(old.text.contains("mock:"));
 
-    let d = s.apply(Event::Command {
-        from: Sender::Operator,
-        cmd: serde_json::from_value(json!({"visual": {"card": CARD, "off": true}})).unwrap(),
-    });
-    assert_eq!(s.stage(CARD), Stage::Brief);
-    let next = open_ask(&s, AskKind::ApproveBrief);
-    assert!(next.given, "visual --off on a delegated waiting plan must auto-give the new plan ask");
-    assert!(!next.text.contains("mock:"), "re-offered plan ask must drop the mock link: {}", next.text);
-    assert!(!notifies(&d, next.id.as_str()));
-    assert_eq!(given_events(&d).len(), 1);
+        let d = s.apply(Event::Command {
+            from: Sender::Operator,
+            cmd: serde_json::from_value(json!({"visual": {"card": CARD, "off": true}})).unwrap(),
+        });
+        assert_eq!(s.stage(CARD), Stage::Brief);
+        let next = open_ask(&s, AskKind::ApproveBrief);
+        assert_eq!(next.given, delegated);
+        assert!(!next.text.contains("mock:"), "re-offered plan ask must drop the mock link: {}", next.text);
+        assert_eq!(notifies(&d, next.id.as_str()), !delegated);
+        assert_eq!(given_events(&d).len(), usize::from(delegated));
+        let current = next.id.clone();
+        assert_ne!(stale, current);
+        assert!(s.operator(json!({"approve": {"card": CARD, "ask": stale}})).is_err());
+        s.operator(json!({"approve": {"card": CARD, "ask": current}})).unwrap();
+    }
 }
 
 #[test]

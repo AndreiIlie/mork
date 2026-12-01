@@ -98,7 +98,12 @@ fn spawn_requires_its_deliverable_and_foreman_at_brief() {
     s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert!(as_foreman(&mut s, spawn("Engine")).is_err());
-    assert!(as_foreman(&mut s, json!({"deliverables": {"card": CARD, "names": ["New"]}})).is_err());
+    let approved = s.card(CARD);
+    let refused =
+        as_foreman(&mut s, json!({"deliverables": {"card": CARD, "names": ["New | Replace the engine"]}})).unwrap_err();
+    assert!(refused.message.contains("replace an approved outline"));
+    assert_eq!(s.card(CARD).plan, approved.plan);
+    assert_eq!(s.card(CARD).brief, approved.brief);
 
     let mut report = Sim::new();
     start(&mut report, "report");
@@ -292,6 +297,10 @@ fn verification_releases_the_next_plan_and_retained_builders_only_write_assigned
     s.turn(FOREMAN, reply("working", "Read the verified handoff"));
     settle_empty_bundle(&mut s);
     assign(&mut s, 1);
+    let active = s.card(CARD).plan.unwrap();
+    assert_eq!(active.current, 0);
+    assert!(active.deliverables[0].approved.as_ref().unwrap().verified.is_none());
+    assert_eq!(active.deliverables[1].approved.as_ref().unwrap().verified, Some(common::sha("h2")));
     let fix = s.turn_started(FIRST);
     assert!(s.state.jobs[&fix].checkout_writer);
     finish(&mut s, fix, reply("built", "Fixed"));
@@ -303,10 +312,12 @@ fn verification_releases_the_next_plan_and_retained_builders_only_write_assigned
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
     s.round_asked(CARD);
-    let review = s.engine_to(&s.review_card(CARD), "foreman");
-    let request = review.last().unwrap();
-    assert!(request.text.contains("Build the approved deliverables."));
-    assert!(request.text.contains("Render the window from the saved data."));
+    let reviewer = format!("{}/foreman", s.review_card(CARD));
+    let (_, prompt) = s.turn_started_with_argv(&reviewer, &["codex"]);
+    for text in ["Build the approved deliverables.", "Render the window from the saved data."] {
+        assert_eq!(prompt.matches(text).count(), 1);
+    }
+    assert!(!prompt.contains("Describe tests"));
 }
 
 fn verify(s: &mut Sim, head: &str) -> Result<Value, mork_types::protocol::ErrorBody> {
@@ -350,9 +361,11 @@ fn a_cut_writer_keeps_its_hold_until_the_retry_or_rebrief() {
     )
     .unwrap();
     s.apply(Event::JobEnded { id: job, end: JobEnd::Cut { session: SessionSeen::default() } });
+    assert!(turns::plan(&s.state, &FIRST.into(), s.ctx(), false).is_none());
     settle_empty_bundle(&mut s);
-    assert!(turns::plan(&s.state, &SECOND.into(), s.ctx(), false).is_none());
-    assert!(turns::plan(&s.state, &FIRST.into(), s.ctx(), false).is_some());
+    let retry = s.turn_started(FIRST);
+    assert!(s.state.jobs[&retry].checkout_writer);
+    assert_eq!(s.state.jobs[&retry].assignment_request, Some(s.card(CARD).assignment.unwrap().request));
 
     s.operator(json!({"brief": {"card": CARD}})).unwrap();
     assert!(s.state.agents[FIRST].owed.is_none() && !s.state.agents.contains_key(SECOND));
@@ -420,8 +433,14 @@ fn a_superseded_capture_holds_the_checkout_until_the_replacement_settles() {
         purpose: Purpose::Bundle { card: CARD.into(), base_in: None, recover: None, refresh: None, writer: None },
     });
     assert_eq!(s.open_jobs(bundle).len(), 2);
-    s.end_job(&first, json!({"branch": CARD, "clean": true, "dirty": [], "bundle": false}));
-    assert!(turns::plan(&s.state, &SECOND.into(), s.ctx(), false).is_none());
+    let stale = common::sha("superseded");
+    s.end_job(&first, json!({"branch": CARD, "head": stale, "clean": true, "dirty": [], "bundle": true}));
+    assert!(
+        !s.pending()
+            .iter()
+            .any(|a| matches!(&a.what, mork_types::action::ActionWhat::Take { head, .. } if head == &stale))
+    );
+    assert!(s.card(CARD).assignment.unwrap().captured.is_none());
     let replacement = s.open_jobs(bundle)[0].clone();
     s.apply(Event::JobEnded { id: replacement, end: JobEnd::Failed { words: "Capture failed".into() } });
     assert!(verify(&mut s, "h1").is_err());
@@ -490,5 +509,134 @@ fn a_delayed_click_cannot_approve_a_replacement_or_the_next_mock_stage() {
             s.operator(approve).unwrap();
             assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Approved);
         }
+    }
+}
+
+#[test]
+fn retry_of_an_unrelated_turn_stays_read_only_until_it_receives_the_fix() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let assigning = s.turn_started(FOREMAN);
+    s.operator(json!({"say":{"place":format!("{FIRST}/dm"),"text":"What passed?"}})).unwrap();
+    let unrelated = s.turn_started(FIRST);
+    assert!(!s.state.jobs[&unrelated].checkout_writer);
+    assign(&mut s, 1);
+    finish(&mut s, assigning, reply("working", "Assigned the fix"));
+    settle_empty_bundle(&mut s);
+    s.apply(Event::JobEnded { id: unrelated, end: JobEnd::Cut { session: SessionSeen::default() } });
+    let retry = s.turn_started(FIRST);
+    assert!(!s.state.jobs[&retry].checkout_writer);
+    finish(&mut s, retry, reply("working", "Answered the question"));
+    let fix = s.turn_started(FIRST);
+    assert!(s.state.jobs[&fix].checkout_writer);
+    assert!(s.state.jobs[&fix].stdin.contains("Do your part."));
+}
+
+#[test]
+fn replacing_a_running_task_requires_the_replacement_turns_report() {
+    let mut s = Sim::new();
+    approved(&mut s);
+    assign(&mut s, 1);
+    let original = s.turn_started(FIRST);
+    assign(&mut s, 1);
+    finish(&mut s, original, reply("built", "Completed the earlier request"));
+    s.take(CARD, "h1", "base1", &["first"]);
+    assert!(verify(&mut s, "h1").is_err());
+    s.apply(Event::Tick);
+    s.turn(FOREMAN, reply("working", "Awaiting the replacement"));
+    let replacement = s.turn_started(FIRST);
+    assert!(s.state.jobs[&replacement].checkout_writer);
+    finish(&mut s, replacement, reply("built", "Completed the replacement"));
+    s.take(CARD, "h2", "base1", &["first", "second"]);
+    verify(&mut s, "h2").unwrap();
+}
+
+#[test]
+fn rebrief_keeps_withdrawn_plans_and_starts_replacement_work_at_the_physical_checkout() {
+    use mork_types::work::Purpose;
+    let mut s = Sim::new();
+    approved(&mut s);
+    assign(&mut s, 1);
+    s.turn(FIRST, reply("built", "Committed before rebrief"));
+    let bundle = s.open_jobs(|p| matches!(p, Purpose::Bundle { .. }))[0].clone();
+    s.operator(json!({"brief": {"card": CARD}})).unwrap();
+    let actual = common::sha("withdrawn-commit");
+    s.end_job(&bundle, json!({"branch": CARD, "head": actual, "clean": true, "bundle": true, "dirty": []}));
+    assert_ne!(s.card(CARD).head.as_ref(), Some(&actual));
+    cut(&mut s, &["Engine", "New"]);
+    let view = s.operator(json!({"card.show": {"card": CARD}})).unwrap();
+    let view = &view["card.show"];
+    assert_eq!(view["brief"]["state"], "outline");
+    let previous = view["previous_plan"].as_str().unwrap();
+    assert!(previous.contains("Window | Implement Window"));
+    assert!(previous.contains("Build the approved deliverables."));
+    assert!(view["deliverables"][0]["approved"].is_null() && view["assignment"].is_null());
+    s.operator(json!({"fresh": {"agent": FOREMAN}})).unwrap();
+    let (foreman, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(prompt.contains("Previous outline and plans (withdrawn)") && prompt.contains(previous));
+    finish(&mut s, foreman, draft());
+    s.challenge_clear(CARD);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.checkout_head = Some(actual.clone());
+    assign(&mut s, 1);
+    s.turn(FIRST, reply("built", "Reverted the file introduced before this assignment"));
+    s.take(CARD, "h2", "base1", &[]);
+    verify(&mut s, "h2").unwrap();
+    let request = s.engine_to(CARD, "foreman").pop().unwrap().text;
+    assert!(request.contains(&format!("from {actual} through {}", common::sha("h2"))));
+}
+
+#[test]
+fn a_failed_capture_after_a_foreman_join_does_not_change_the_fix_start() {
+    use mork_types::work::Purpose;
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let joining = s.turn_started(FOREMAN);
+    let previous = s.card(CARD).head.unwrap();
+    let joined = common::sha("joined-base");
+    s.checkout_head = Some(joined.clone());
+    assign(&mut s, 1);
+    finish(&mut s, joining, reply("working", "Joined the base and assigned the fix"));
+    let bundle = s.open_jobs(|p| matches!(p, Purpose::Bundle { .. }))[0].clone();
+    s.apply(Event::JobEnded { id: bundle, end: JobEnd::Failed { words: "Capture failed".into() } });
+    assert_eq!(s.card(CARD).head, Some(previous));
+    let builder = s.turn_started(FIRST);
+    assert_eq!(s.card(CARD).assignment.unwrap().start.as_ref(), Some(&joined));
+    s.apply(Event::JobEnded { id: builder, end: JobEnd::Cut { session: SessionSeen::default() } });
+    s.take(CARD, "checkpoint", "base1", &["other"]);
+    s.checkout_head = Some(common::sha("checkpoint"));
+    s.turn(FIRST, reply("built", "Reverted the joined file and retained the checkpoint"));
+    s.take(CARD, "h3", "base1", &["other"]);
+    assert_eq!(s.card(CARD).assignment.unwrap().start, Some(joined));
+    verify(&mut s, "h3").unwrap();
+}
+
+#[test]
+fn visual_mode_enabled_during_build_starts_the_baseline_at_the_next_plan() {
+    for rebrief in [false, true] {
+        let mut s = Sim::new();
+        s.config.mork.vite = Some("vite".into());
+        approved(&mut s);
+        s.operator(json!({"visual": {"card": CARD}})).unwrap();
+        assert!(s.card(CARD).mock.is_none());
+        if rebrief {
+            s.operator(json!({"brief": {"card": CARD}})).unwrap();
+            cut(&mut s, &["Window"]);
+        } else {
+            assign(&mut s, 1);
+            s.turn(FIRST, reply("built", "Engine ready"));
+            s.take(CARD, "h1", "base1", &["engine"]);
+            verify(&mut s, "h1").unwrap();
+        }
+        let baseline = s.card(CARD).mock.unwrap();
+        assert_eq!(baseline.step, mork_types::card::MockStep::Baseline);
+        assert!(baseline.port.is_some());
+        s.turn(FOREMAN, reply("built", "Baseline ready"));
+        s.recap(CARD, draft());
+        s.challenge_clear(CARD);
+        let offer = s.state.asks.values().find(|a| a.open && a.kind == mork_types::ask::AskKind::ApproveBrief).unwrap();
+        assert!(offer.text.contains("mock:") && !offer.given);
+        s.operator(json!({"approve": {"card": CARD}})).unwrap();
+        assert_eq!(s.card(CARD).mock.unwrap().port, baseline.port);
     }
 }
