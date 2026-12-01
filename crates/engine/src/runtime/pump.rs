@@ -200,6 +200,9 @@ impl Engine {
             self.ctx.spec(&id, mork_types::job::JobKind::Turn, &plan.agent, argv, &place.cwd, &places, env, None, now);
         spec.wall = self.ctx.wall_of(&seat);
         spec.net = (spec.wall != WallMode::None).then(|| self.turn_net(a));
+        if place.sealed && spec.wall != WallMode::None {
+            spec.mask_checkouts = self.checkout_roots(&place.toolchains);
+        }
         spec.live = live;
         let files = BTreeMap::from([("schema.json".to_owned(), schema.to_string())]);
         let (stdin, staged) = short.unwrap_or_else(|| (turn_prompt(plan, carried, &shown, &io_s), plan.staged.clone()));
@@ -257,7 +260,7 @@ impl Engine {
         };
         if place.sealed && walled {
             places.peer_clones.clear();
-            places.masked.extend(self.toolchain_checkouts(&place.toolchains));
+            places.masked.extend(self.checks_checkout(place.project.as_deref()));
         }
         folder::make_seat_io(&io.seat).map_err(|e| e.to_string())?;
         let author = self.ctx.config.git_author(place.project.as_deref());

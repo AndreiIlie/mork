@@ -58,8 +58,8 @@ pub fn hidden_names(root: &Path, patterns: &[String]) -> io::Result<Vec<HiddenPa
     Ok(hidden)
 }
 
-/// Every git checkout at or under `root`, a folder holding `.git` (a folder, or a worktree's file), as a folder to
-/// hide whole; none under `skip`, and none looked for inside a checkout, `node_modules` or `target` (fac-836).
+/// Every git checkout at or under `root` (a folder holding `.git`) to hide whole, none under `skip` nor inside one
+/// found; every other folder is read, and one that can't be is an error, never a checkout left visible.
 pub fn git_checkouts(root: &Path, skip: &Path) -> io::Result<Vec<HiddenPath>> {
     let mut found = Vec::new();
     let Some(root) = unless_missing(fs::canonicalize(root))? else { return Ok(found) };
@@ -70,15 +70,16 @@ pub fn git_checkouts(root: &Path, skip: &Path) -> io::Result<Vec<HiddenPath>> {
         if dir.starts_with(&skip) {
             continue;
         }
-        if unless_missing(fs::symlink_metadata(dir.join(".git")))?.is_some() {
+        let named = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", dir.display()));
+        if unless_missing(fs::symlink_metadata(dir.join(".git"))).map_err(named)?.is_some() {
             found.push(HiddenPath { path: dir, directory: true });
             continue;
         }
-        let Some(entries) = unless_missing(fs::read_dir(&dir))? else { continue };
+        let Some(entries) = unless_missing(fs::read_dir(&dir)).map_err(named)? else { continue };
         for entry in entries {
-            let Some(entry) = unless_missing(entry)? else { continue };
-            let Some(kind) = unless_missing(entry.file_type())? else { continue };
-            if kind.is_dir() && !["node_modules", "target"].iter().any(|n| entry.file_name() == *n) {
+            let Some(entry) = unless_missing(entry).map_err(named)? else { continue };
+            let Some(kind) = unless_missing(entry.file_type()).map_err(named)? else { continue };
+            if kind.is_dir() {
                 pending.push(entry.path());
             }
         }
@@ -264,7 +265,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_toolchain_folders_git_checkouts_are_found_whole_and_morks_home_is_skipped() {
+    fn a_toolchain_folders_git_checkouts_are_found_whole_in_every_subtree_and_morks_home_is_skipped() {
         let root = std::env::temp_dir().join(format!("mork-git-checkouts-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let dirs = ["repo/.git/objects", "repo/sub/.git", "a/b/worktree", "a/node_modules/dep/.git", "a/target/x/.git"];
@@ -276,8 +277,15 @@ mod tests {
         let mut found: Vec<PathBuf> = found.into_iter().map(|h| h.path).collect();
         found.sort();
         let real = fs::canonicalize(&root).unwrap();
-        assert_eq!(found, [real.join("a/b/worktree"), real.join("repo")]);
+        let deps = [real.join("a/node_modules/dep"), real.join("a/target/x")];
+        assert_eq!(found, [real.join("a/b/worktree"), deps[0].clone(), deps[1].clone(), real.join("repo")]);
         assert!(git_checkouts(&root.join("missing"), &root).unwrap().is_empty());
+        let shut = root.join("plain/shut");
+        fs::create_dir_all(&shut).unwrap();
+        fs::set_permissions(&shut, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+        let unreadable = git_checkouts(&root, &root.join("home"));
+        fs::set_permissions(&shut, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        assert!(unreadable.is_err(), "a folder it can't read fails the scan: {unreadable:?}");
         let _ = fs::remove_dir_all(&root);
     }
 }

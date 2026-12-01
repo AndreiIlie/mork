@@ -128,7 +128,7 @@ An image meant for your reply goes in your seat's `io/` folder, where the reply'
 Seat attachments have a limit of 20 MiB per image and 50 MiB per reply or `say`, counting each source path once.
 You reach the engine with `mork ctl` and `mork test`, through a socket that knows which turn is yours, and machines outside with the door (`mork ctl door --help`; permitted reads run directly, `misc.run` asks the operator).
 
-An Arena side or judge always runs walled, whatever its seat's `wall` says, in a wall sealed from the code its match replays: it shows no card's clone and no checks checkout, and shows every git checkout inside a toolchain folder, Work's included, empty.
+An Arena side or judge always runs walled, whatever its seat's `wall` says, in a wall sealed from the code its match replays: it shows no card's clone and no checks checkout, and shows every git checkout inside a toolchain folder, Work's included, empty; a toolchain folder that can't be read whole starts no wall for it.
 A side writes its own clone and sees its project's toolchains, caches, `/data`, domains and host ports, as a builder does.
 A judge reads its match's folder, both sides' clones, writes neither, and reaches only the global `domains`.
 Of `mork ctl` they send only `search` and a command's help, and of `mork test` only `--run` and `--file`, a side's in its own clone; every other command, the door's included, is refused to them.

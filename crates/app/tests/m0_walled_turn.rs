@@ -96,6 +96,7 @@ fn echo_spec(t: &TestHome, id: &str) -> (JobSpec, PathBuf) {
         created_ms: 0,
         launch: Default::default(),
         live: None,
+        mask_checkouts: Vec::new(),
     };
     (spec, log)
 }

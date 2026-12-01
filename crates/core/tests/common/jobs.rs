@@ -30,6 +30,7 @@ impl Sim {
             created_ms: self.now,
             launch: Default::default(),
             live: None,
+            mask_checkouts: Vec::new(),
         }
     }
 

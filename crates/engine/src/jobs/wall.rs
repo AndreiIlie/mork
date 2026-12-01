@@ -229,7 +229,7 @@ fn source_dest(mount: &Mount) -> Option<(&str, &str)> {
     }
 }
 
-fn mask_destinations(p: &WallPlaces, mounts: &[Mount]) -> Vec<HiddenPath> {
+fn mask_destinations(masked: &[HiddenPath], mounts: &[Mount]) -> Vec<HiddenPath> {
     let sources: Vec<_> = mounts
         .iter()
         .enumerate()
@@ -240,7 +240,7 @@ fn mask_destinations(p: &WallPlaces, mounts: &[Mount]) -> Vec<HiddenPath> {
         })
         .collect();
     let mut paths = Vec::new();
-    for hidden in &p.masked {
+    for hidden in masked {
         for (i, src, dest) in &sources {
             if let Ok(relative) = hidden.path.strip_prefix(src) {
                 let path = dest.join(relative);
@@ -265,7 +265,7 @@ fn mask_destinations(p: &WallPlaces, mounts: &[Mount]) -> Vec<HiddenPath> {
 
 fn masks(p: &WallPlaces, mounts: &[Mount]) -> Vec<Mount> {
     let mut masks = Vec::new();
-    for hidden in mask_destinations(p, mounts) {
+    for hidden in mask_destinations(&p.masked, mounts) {
         let path = hidden.path.display().to_string();
         if hidden.directory {
             masks.extend([Mount::Tmpfs { path: path.clone() }, Mount::RemountRo { path }]);
@@ -274,6 +274,20 @@ fn masks(p: &WallPlaces, mounts: &[Mount]) -> Vec<Mount> {
         }
     }
     masks
+}
+
+/// `mounts` with each folder of `found` shown empty and read-only wherever a mount shows it, before the closing
+/// remount of `/` (fac-836).
+pub fn with_folders_masked(mut mounts: Vec<Mount>, found: &[HiddenPath]) -> Vec<Mount> {
+    let mut masks = Vec::new();
+    for hidden in mask_destinations(found, &mounts).into_iter().filter(|h| h.directory) {
+        let path = hidden.path.display().to_string();
+        masks.extend([Mount::Tmpfs { path: path.clone() }, Mount::RemountRo { path }]);
+    }
+    let root = mounts.iter().rposition(|m| matches!(m, Mount::RemountRo { path } if path == "/"));
+    let at = root.unwrap_or(mounts.len());
+    mounts.splice(at..at, masks);
+    mounts
 }
 
 /// The host entries, private folders, binds and secret masks, with writable child binds preserved.

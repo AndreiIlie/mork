@@ -181,12 +181,17 @@ impl Engine {
         self.state.matches.get(id).map(|m| &m.task.project)
     }
 
-    /// Every git checkout inside the wall's toolchain folders, shown empty to a sealed seat: it may hold the landed
-    /// code a side replays.
-    pub(super) fn toolchain_checkouts(&self, extra: &[mork_types::config::Toolchain]) -> Vec<crate::files::HiddenPath> {
-        let own = self.opts.home.root();
-        let roots = self.ctx.config.mork.toolchains.iter().chain(extra);
-        roots.flat_map(|t| crate::files::git_checkouts(Path::new(&t.path), own).unwrap_or_default()).collect()
+    /// The toolchain folders a sealed seat's wall shows, each git checkout in them masked by its supervisor as the
+    /// wall starts: one may hold the landed code a side replays.
+    pub(super) fn checkout_roots(&self, extra: &[mork_types::config::Toolchain]) -> Vec<String> {
+        self.ctx.config.mork.toolchains.iter().chain(extra).map(|t| t.path.clone()).collect()
+    }
+
+    /// A project's checks checkout, shown empty to its match's sealed seats wherever it lies: it holds the landed code.
+    pub(super) fn checks_checkout(&self, project: Option<&str>) -> Option<crate::files::HiddenPath> {
+        let folder = &self.ctx.config.projects.get(project?)?.checks.as_ref()?.folder;
+        let path = std::fs::canonicalize(folder).unwrap_or_else(|_| PathBuf::from(folder));
+        Some(crate::files::HiddenPath { path, directory: true })
     }
 
     /// Removes each ended match's folder once no job runs in it.

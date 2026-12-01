@@ -245,6 +245,7 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
             created_ms,
             launch: Default::default(),
             live: None,
+            mask_checkouts: Vec::new(),
         },
         stdin: String::new(),
         specification_bytes: 0,

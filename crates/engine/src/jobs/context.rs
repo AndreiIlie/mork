@@ -331,6 +331,7 @@ impl Context {
             created_ms: now,
             launch: self.launch,
             live: None,
+            mask_checkouts: Vec::new(),
         }
     }
 }

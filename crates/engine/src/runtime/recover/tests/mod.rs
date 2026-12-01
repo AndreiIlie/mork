@@ -52,6 +52,7 @@ impl Fixture {
             created_ms: 1,
             launch: Default::default(),
             live: Some(Live::Codex { thread: None, images: vec![], model: None, effort: None }),
+            mask_checkouts: Vec::new(),
         };
         let dir =
             folder::write(&home.jobs(), &NewFolder { spec: &spec, stdin: PROMPT.as_bytes(), io_files: &[] }).unwrap();

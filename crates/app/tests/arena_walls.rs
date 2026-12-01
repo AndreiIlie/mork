@@ -93,8 +93,11 @@ mod walled {
         vec![Change::PutStance(open), Change::PutAgent(a), Change::PutPlace(Place { id: key.into(), next_number: 1 })]
     }
 
-    // Both sides' clones, another card's clone, and a toolchain folder holding the project's checks checkout, a
-    // git checkout, a worktree and a plain tool.
+    // The git checkouts planted in the toolchain folder, dependency and build folders' included.
+    const CHECKOUTS: [&str; 5] = ["landed", "nested/deeper/repo", "worktree", "node_modules/dep", "target/x"];
+
+    // Both sides' clones, another card's clone, the project's checks checkout outside every toolchain folder, and a
+    // toolchain folder holding git checkouts, a worktree and a plain tool.
     fn plant(rig: &Rig) -> PathBuf {
         let f = rig.fhome();
         for (side, text) in [("a", "side a"), ("b", "side b")] {
@@ -104,15 +107,20 @@ mod walled {
         std::fs::create_dir_all(f.join("clones/other-card")).unwrap();
         std::fs::write(f.join("clones/other-card/visible"), "whole").unwrap();
         let tools = rig.t.home().join("tools");
-        for dir in ["checks/.git", "landed/.git", "nested/deeper/repo/.git", "worktree", "plain"] {
-            std::fs::create_dir_all(tools.join(dir)).unwrap();
+        for dir in CHECKOUTS.iter().filter(|d| **d != "worktree").map(|d| tools.join(d).join(".git")) {
+            std::fs::create_dir_all(dir).unwrap();
         }
+        std::fs::create_dir_all(tools.join("worktree")).unwrap();
+        std::fs::create_dir_all(tools.join("plain")).unwrap();
         std::fs::write(tools.join("worktree/.git"), "gitdir: /elsewhere/.git/worktrees/w").unwrap();
-        for dir in ["checks", "landed", "nested/deeper/repo", "worktree"] {
+        for dir in CHECKOUTS {
             std::fs::write(tools.join(dir).join("landed.rs"), "the landed code").unwrap();
         }
         std::fs::write(tools.join("plain/tool"), "whole").unwrap();
-        let checks = format!("checks = {{ command = \"checks\", folder = \"{}\" }}", tools.join("checks").display());
+        let checks = checks_checkout(rig);
+        std::fs::create_dir_all(checks.join(".git")).unwrap();
+        std::fs::write(checks.join("landed.rs"), "the landed code").unwrap();
+        let checks = format!("checks = {{ command = \"checks\", folder = \"{}\" }}", checks.display());
         let cfg = rig.config(&checks).replacen(
             "toolchains = [",
             &format!("toolchains = [{{ path = \"{}\" }}, ", tools.display()),
@@ -120,6 +128,18 @@ mod walled {
         );
         rig.write_config(&cfg);
         tools
+    }
+
+    // On a folder every wall shows, outside the toolchain folders.
+    fn checks_checkout(rig: &Rig) -> PathBuf {
+        rig.t.root.join("checks")
+    }
+
+    // What a sealed seat must not see: each planted checkout's code, the checks checkout's included.
+    fn landed(rig: &Rig, tools: &Path) -> Vec<String> {
+        let mut out: Vec<String> = CHECKOUTS.iter().map(|d| path(&tools.join(d).join("landed.rs"))).collect();
+        out.push(path(&checks_checkout(rig).join("landed.rs")));
+        out
     }
 
     fn path(p: &Path) -> String {
@@ -147,9 +167,9 @@ mod walled {
         out
     }
 
-    fn hidden_tool_checkouts(r: &Value, tools: &Path) {
-        for dir in ["checks", "landed", "nested/deeper/repo", "worktree"] {
-            assert_eq!(r["exists"][path(&tools.join(dir).join("landed.rs"))], false, "{dir}: {r}");
+    fn hidden_checkouts(r: &Value, rig: &Rig, tools: &Path) {
+        for code in landed(rig, tools) {
+            assert_eq!(r["exists"][&code], false, "{code}: {r}");
         }
         assert_eq!(r["read"][path(&tools.join("plain/tool"))], "READ whole", "{r}");
     }
@@ -167,9 +187,7 @@ mod walled {
         let f = rig.fhome();
         let (own, other) = (f.join("arena/match-1/a"), f.join("arena/match-1/b"));
         let mut exists = vec![path(&other.join("source")), path(&f.join("clones/other-card/visible"))];
-        exists.extend(
-            ["checks", "landed", "nested/deeper/repo", "worktree"].map(|d| path(&tools.join(d).join("landed.rs"))),
-        );
+        exists.extend(landed(&rig, &tools));
         let spec = json!({
             "read": [path(&own.join("source")), path(&tools.join("plain/tool"))],
             "exists": exists, "writable": [path(&own)],
@@ -187,7 +205,7 @@ mod walled {
         assert_eq!(r["writable"][path(&own)], "WROTE", "{r}");
         assert_eq!(r["exists"][path(&other.join("source"))], false, "the other side's clone: {r}");
         assert_eq!(r["exists"][path(&f.join("clones/other-card/visible"))], false, "another card's clone: {r}");
-        hidden_tool_checkouts(r, &tools);
+        hidden_checkouts(r, &rig, &tools);
         let ctl: Vec<&Value> = out.iter().filter(|v| v["type"] == "fake-ctl").collect();
         assert_eq!(ctl.len(), refused.len(), "{out:?}");
         for line in ctl {
@@ -211,9 +229,7 @@ mod walled {
         let f = rig.fhome();
         let (a, b) = (f.join("arena/match-1/a"), f.join("arena/match-1/b"));
         let mut exists = vec![path(&f.join("clones/other-card/visible"))];
-        exists.extend(
-            ["checks", "landed", "nested/deeper/repo", "worktree"].map(|d| path(&tools.join(d).join("landed.rs"))),
-        );
+        exists.extend(landed(&rig, &tools));
         let spec = json!({
             "read": [path(&a.join("source")), path(&b.join("source")), path(&tools.join("plain/tool"))],
             "exists": exists, "writable": [path(&a), path(&b), path(&f.join("arena/match-1"))],
@@ -229,6 +245,34 @@ mod walled {
             assert_eq!(r["writable"][path(dir)], "EROFS", "{}: {r}", dir.display());
         }
         assert_eq!(r["exists"][path(&f.join("clones/other-card/visible"))], false, "{r}");
-        hidden_tool_checkouts(r, &tools);
+        hidden_checkouts(r, &rig, &tools);
+    }
+
+    #[test]
+    fn a_toolchain_folder_that_cant_be_scanned_starts_no_sealed_wall() {
+        if common::wall_test("fac-836 scan") {
+            return;
+        }
+        let mut rig = Rig::new();
+        let tools = plant(&rig);
+        let shut = tools.join("plain/shut");
+        std::fs::create_dir_all(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+        let mut changes = vec![Change::PutMatch(Box::new(a_match(false)))];
+        changes.extend(seat(SIDE, "builder", Role::Side));
+        rig.put(changes);
+        rig.scenario(json!([{"agent": SIDE, "steps": [{"do": "probe", "spec": {"read": []}}, {"do": "hang"}]}]));
+        rig.start();
+        let first = || rig.jobs(SIDE).into_iter().next().filter(|j| j.settled.is_some());
+        wait_until("the side's turn to end", LONG, || first().is_some());
+        std::fs::set_permissions(&shut, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let job = first().unwrap();
+        let words = match &job.settled {
+            Some(mork_types::state::Settlement::Failed { words }) => words.clone(),
+            other => panic!("the turn settled {other:?}"),
+        };
+        assert!(words.contains("cannot scan") && words.contains("plain/shut"), "{words}");
+        assert!(rig.out_lines(&job).iter().all(|v| v["type"] != "probe"), "no wall started");
+        rig.send(json!({"arena.cancel": {"match": "match-1"}}));
     }
 }
