@@ -355,6 +355,7 @@ impl Engine {
             .jobs
             .values()
             .filter(|j| j.settled.is_none() || folders.contains(j.id.as_str()))
+            .filter(|j| !mork_types::arena::of_arena(j.owner.as_str()))
             .filter(|j| card.is_none_or(|c| job_card(j) == Some(c)))
             .map(|j| json!({"id": j.id.as_str(), "kind": j.kind.as_str(), "settled": j.settled.is_some(), "settled_ms": j.settled_ms}))
             .collect();
@@ -362,7 +363,10 @@ impl Engine {
         let stored =
             folders.iter().filter(|f| card.is_none() && !self.state.jobs.contains_key(&JobId::new(f.as_str())));
         for id in stored {
-            if let Ok(Some((kind, settled_ms))) = self.store.job_seen(id) {
+            // A match's jobs stay out: their names and ends would tell its sides apart (fac-836).
+            if let Ok(Some((kind, settled_ms, owner))) = self.store.job_seen(id)
+                && !mork_types::arena::of_arena(&owner)
+            {
                 out.push(json!({"id": id, "kind": kind, "settled": settled_ms.is_some(), "settled_ms": settled_ms}));
             }
         }

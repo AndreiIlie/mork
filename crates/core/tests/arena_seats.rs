@@ -280,3 +280,21 @@ fn a_cancel_or_a_verdict_lets_the_matchs_seats_go_and_stops_their_work() {
     s.operator(json!({"arena.verdict": {"match": "match-1", "verdict": "a"}})).unwrap();
     assert!([A, B, JUDGE].iter().all(|k| agent(&s, k).is_none()));
 }
+
+#[test]
+fn no_general_read_shows_a_match_place_or_tells_its_sides_spend_apart() {
+    let s = started();
+    for from in [Sender::Operator, Sender::Agent(AgentKey::new("web-1/foreman"))] {
+        let e = mork_core::views::journal::reach(&s.state, &from, None, [A]).unwrap_err();
+        assert!(e.contains("Arena match's place"), "{e}");
+    }
+    let cost =
+        |agent: &str, delta: u64| json!({"agent": agent, "delta": delta, "cli": "codex", "model": "gpt-6.2-sol"});
+    let rows = [cost(A, 1_000_000), cost(B, 3_000_000), cost(JUDGE, 500_000)];
+    let rows: Vec<mork_core::views::burn::Row<'_>> = rows.iter().map(|r| (1, None, "cost", r)).collect();
+    let none = std::collections::BTreeMap::new();
+    let burn = mork_core::views::burn::recent(0, &rows, &[], &none, &std::collections::BTreeMap::new(), &[]);
+    let roles: Vec<(&str, u64)> = burn.roles.iter().map(|r| (r.role.as_str(), r.cents)).collect();
+    assert_eq!(roles, [("side", 400), ("judge", 50)], "a match's sides spend under one row");
+}
+

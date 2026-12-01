@@ -111,6 +111,12 @@ pub fn seat_of(key: &str) -> Option<(&str, Seat)> {
     Some((id, seat))
 }
 
+/// Whether an agent key, a place or a job's owner is the Arena's: a match's seat, its place, or a side's work. No
+/// general read shows one, so nothing tells side A's pair, cost or time from side B's.
+pub fn of_arena(key: &str) -> bool {
+    key.split_once('/').is_some_and(|(head, _)| head == SEATS)
+}
+
 /// A landed full card's builder deliverable, replayed from the commit its build started at.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {

@@ -247,13 +247,15 @@ impl Store {
         Ok(stmt.query_map([t], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?)
     }
 
-    /// A job's kind and settling time, read without its record (`status --jobs --all`).
-    pub fn job_seen(&self, id: &str) -> Result<Option<(String, Option<i64>)>> {
-        let sql = "SELECT json_extract(data, '$.kind'), status, settled_ms FROM jobs WHERE id = ?1";
+    /// A job's kind, settling time and owner, read without its record (`status --jobs --all`).
+    pub fn job_seen(&self, id: &str) -> Result<Option<(String, Option<i64>, String)>> {
+        let sql = "SELECT json_extract(data, '$.kind'), status, settled_ms, json_extract(data, '$.owner') FROM jobs
+                   WHERE id = ?1";
         let mut stmt = self.conn.prepare_cached(sql)?;
-        let row =
-            stmt.query_row([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)));
-        Ok(row.optional()?.map(|(kind, status, ms)| (kind, ms.filter(|_| status == "settled"))))
+        let row = stmt.query_row([id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, String>(3)?))
+        });
+        Ok(row.optional()?.map(|(kind, status, ms, owner)| (kind, ms.filter(|_| status == "settled"), owner)))
     }
 
     /// Every job's id, with its settling time once settled: doctor's, which knows ended cards' jobs too (fac-336).
