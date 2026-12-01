@@ -627,26 +627,60 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
     }
 
     #[test]
-    fn t1_33_a_builder_writes_the_checkout_only_after_approval() {
+    fn t1_33_a_builder_writes_the_checkout_only_for_its_assigned_build() {
+        use mork_types::card::Stage;
+
         if common::wall_test("T1.33 builder") {
             return;
         }
-        builder_wall(mork_types::card::Stage::Brief, "EROFS");
-        builder_wall(mork_types::card::Stage::Build, "WROTE");
+        builder_wall(Stage::Brief, false, "EROFS");
+        builder_wall(Stage::Build, false, "EROFS");
+        builder_wall(Stage::Build, true, "WROTE");
     }
 
-    fn builder_wall(stage: mork_types::card::Stage, expected: &str) {
+    fn put_builder_card(rig: &Rig, key: &mork_types::AgentKey, stage: mork_types::card::Stage, assigned: bool) {
+        use mork_types::card::{BuilderChallenge, Mode, Plan, Stage};
+        use mork_types::plan::{ApprovedPlan, Assignment};
+
+        let mut card = rig.card("ex-1", Mode::Full);
+        card.stage = stage;
+        let mut plan = Plan::whole_card(vec![], 0);
+        let deliverable = &mut plan.deliverables[0];
+        deliverable.intent = "Update the source".into();
+        if stage == Stage::Brief {
+            card.approval = None;
+            card.draft = Some("Update the source".into());
+            card.builder_challenge =
+                Some(BuilderChallenge { pending: [(key.clone(), 0)].into(), ..BuilderChallenge::default() });
+        } else {
+            deliverable.approved = Some(ApprovedPlan {
+                text: "Update the source".into(),
+                approval: card.approval.clone().unwrap(),
+                risks: vec![],
+                verified: None,
+            });
+        }
+        if assigned {
+            card.assignment = Some(Assignment {
+                builder: key.clone(),
+                deliverable: deliverable.name.clone(),
+                start: None,
+                reported: None,
+                captured: None,
+            });
+        }
+        card.plan = Some(plan);
+        rig.put_cards(vec![card]);
+    }
+
+    fn builder_wall(stage: mork_types::card::Stage, assigned: bool, expected: &str) {
         use mork_core::messages::places::Who;
         use mork_core::state::Change;
-        use mork_types::card::{BuilderChallenge, Mode, Plan, Stage};
         use mork_types::config::{Cli, Effort, SOL};
         use mork_types::reply::Role;
         use mork_types::state::{Choice, Place};
 
         let mut rig = Rig::new();
-        let mut card = rig.card("ex-1", Mode::Full);
-        card.stage = stage;
-        card.plan = Some(Plan::whole_card(vec![], 0));
         let who = Who {
             key: "ex-1/builder-1".into(),
             seat: "builder".into(),
@@ -657,12 +691,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         a.parent = Some("ex-1/foreman".into());
         a.deliverable = Some(mork_types::card::WHOLE_CARD.to_owned());
         a.choice = Some(Choice { cli: Cli::Codex, model: SOL.into(), effort: Effort::High, by: "operator".into() });
-        if stage == Stage::Brief {
-            card.approval = None;
-            card.builder_challenge =
-                Some(BuilderChallenge { pending: [(a.key.clone(), 0)].into(), ..BuilderChallenge::default() });
-        }
-        rig.put_cards(vec![card]);
+        put_builder_card(&rig, &a.key, stage, assigned);
         rig.put(vec![Change::PutAgent(a), Change::PutPlace(Place { id: who.place.clone(), next_number: 1 })]);
         let clone = rig.fhome().join("clones/ex-1");
         let source = clone.join("source");
@@ -677,7 +706,9 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
         };
         wait_until("the builder's wall probe", LONG, || line().is_some());
-        assert_eq!(line().unwrap()["writable"][path], expected);
+        let result = line().unwrap();
+        assert_eq!(result["read"][source.display().to_string()], "READ the source");
+        assert_eq!(result["writable"][path], expected, "{stage:?}, assigned={assigned}");
         rig.send(json!({"stop": {"card": "ex-1"}}));
         rig.wait_settled(LONG);
     }
