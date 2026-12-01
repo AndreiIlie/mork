@@ -6,7 +6,8 @@ use mork_types::card::Card;
 
 use crate::state::State;
 
-pub(super) fn accepts(acceptance: &[String], out: &mut String) {
+/// A card's acceptance as a seat's prompt lists it under its description; nothing when it has none.
+pub fn accepts(acceptance: &[String], out: &mut String) {
     if !acceptance.is_empty() {
         out.push_str("\nAcceptance:\n");
         for line in acceptance {

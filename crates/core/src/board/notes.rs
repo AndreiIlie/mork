@@ -22,7 +22,8 @@ pub struct Written {
 impl Written {
     /// Whether it went into this card's file, in whichever folder of the board the file then was.
     pub fn of(&self, file: &str) -> bool {
-        super::writes::wrote_to(&self.file, &self.dest, file)
+        let name = super::writes::name(file);
+        super::writes::name(&self.file) == name || super::writes::name(&self.dest) == name
     }
 
     // Whether the engine before fac-374 took it for this path's, by the path alone.

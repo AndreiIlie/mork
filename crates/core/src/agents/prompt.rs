@@ -18,6 +18,7 @@ pub(crate) mod held;
 mod rerun;
 mod specification;
 
+pub use carried::accepts;
 use held::Sections;
 pub(super) use rerun::{Asked, continuation, rerun};
 use specification::specification;

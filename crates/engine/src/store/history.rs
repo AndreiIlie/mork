@@ -44,9 +44,13 @@ impl Store {
     /// The recorded board writes of `project`'s cards (every project's with none), ended cards' included:
     /// what tells their notes apart.
     pub fn board_writes(&self, project: Option<&ProjectId>) -> Result<Vec<Action>> {
-        let mut stmt = self.conn.prepare("SELECT data FROM actions WHERE natural_key LIKE 'change-card:%'")?;
+        // A range on the unique key's index: a write's key starts `change-card:<project>:`, and `;` follows `:`.
+        let from = project.map_or_else(|| "change-card:".to_owned(), |p| format!("change-card:{p}:"));
+        let to = format!("{};", from.strip_suffix(':').unwrap_or(&from));
+        let mut stmt =
+            self.conn.prepare_cached("SELECT data FROM actions WHERE natural_key >= ?1 AND natural_key < ?2")?;
         let mut writes = Vec::new();
-        for data in stmt.query_map([], |r| r.get::<_, String>(0))? {
+        for data in stmt.query_map(rusqlite::params![from, to], |r| r.get::<_, String>(0))? {
             let a: Action = serde_json::from_str(&data?)?;
             let ActionWhat::ChangeBoardCard { project: p, .. } = &a.what else { continue };
             if project.is_none_or(|want| want == p) {

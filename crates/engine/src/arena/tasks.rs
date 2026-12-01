@@ -110,14 +110,7 @@ pub fn tasks(store: &Store, home: &Home) -> Vec<Task> {
 }
 
 /// One task, by its card and its deliverable's number from 1, with its request; why not when it isn't replayable.
-/// `files` holds each board card's file, as the board was last read: a card no longer on it gets no decisions.
-pub fn task(
-    store: &Store,
-    home: &Home,
-    card: &CardId,
-    deliverable: u64,
-    files: &BTreeMap<CardId, String>,
-) -> Result<Replay, String> {
+pub fn task(store: &Store, home: &Home, card: &CardId, deliverable: u64) -> Result<Replay, String> {
     let cards = store.landed_full_cards().map_err(|e| e.to_string())?;
     let c = cards.iter().find(|c| c.id == *card).ok_or_else(|| format!("{card} is no landed full card"))?;
     let one = candidates(store, c)?.into_iter().filter(|(t, _)| t.deliverable == deliverable).collect();
@@ -128,13 +121,9 @@ pub fn task(
              built, and the mirror must still hold the commit its build started from"
         )
     })?;
+    let all = store.board_writes(Some(&c.project)).map_err(|e| e.to_string())?;
     let ids = std::iter::once(&c.id).chain(c.carries.iter().map(|k| &k.id));
-    let mut boards = Boards::new();
-    for (id, file) in ids.filter_map(|id| Some((id, files.get(id)?))) {
-        let name = mork_core::board::writes::name(file);
-        let writes = store.board_writes_naming(c.project.as_str(), name).map_err(|e| e.to_string())?;
-        boards.insert(id.to_string(), (file.clone(), of_file(writes, file)));
-    }
+    let boards: Boards = ids.map(|id| (id.clone(), writes_of(&all, id))).collect();
     Ok(Replay { request: request(c, &task.name, &boards, made), task })
 }
 
@@ -146,11 +135,27 @@ fn held(home: &Home, project: &str, all: Vec<(Task, i64)>) -> Vec<(Task, i64)> {
     all.into_iter().filter(|(t, _)| present.contains(&t.start)).collect()
 }
 
-// The writes to a board file, whatever card each was made for: by its name, in the folder it was in or a close
-// moved it to, as a board card's notes are told apart.
-fn of_file(writes: Vec<Action>, file: &str) -> Vec<Action> {
-    let own = |a: &Action| matches!(&a.what, ActionWhat::ChangeBoardCard { file: f, dest, .. } if mork_core::board::writes::wrote_to(f, dest, file));
-    writes.into_iter().filter(own).collect()
+// A card's recorded board writes, whatever card each was made for: each whose whole text is a board file with its
+// id, and each with no text into a path one of those went into, as a close moved it or not.
+fn writes_of(all: &[Action], id: &CardId) -> Vec<Action> {
+    let whole = mork_core::board::writes::whole_text;
+    let theirs: Vec<bool> = all.iter().map(|a| whole(a).is_some_and(|t| names(t, id))).collect();
+    let mut paths = BTreeSet::new();
+    for a in all.iter().zip(&theirs).filter_map(|(a, t)| t.then_some(a)) {
+        let ActionWhat::ChangeBoardCard { file, dest, .. } = &a.what else { continue };
+        paths.extend([file, dest].into_iter().filter(|p| !p.is_empty()).map(String::as_str));
+    }
+    let into =
+        |a: &Action| matches!(&a.what, ActionWhat::ChangeBoardCard { file, .. } if paths.contains(file.as_str()));
+    all.iter().zip(theirs).filter(|(a, t)| *t || (whole(a).is_none() && into(a))).map(|(a, _)| a.clone()).collect()
+}
+
+// Whether a board file's text has this card's front-matter id, case aside: the text searched for the id before it is
+// read, as most writes are other cards'.
+fn names(text: &str, id: &CardId) -> bool {
+    let id = id.as_str().as_bytes();
+    let near = !id.is_empty() && text.as_bytes().windows(id.len()).any(|w| w.eq_ignore_ascii_case(id));
+    near && mork_core::board::parse(text).is_ok_and(|f| f.id.as_bytes().eq_ignore_ascii_case(id))
 }
 
 // A landed card's rated builders that built, each task with when its first build turn was made, the mirror not yet
@@ -183,8 +188,8 @@ fn candidates(store: &Store, c: &Card) -> Result<Vec<(Task, i64)>, String> {
     Ok(out)
 }
 
-// The run's done takes whose heads the card kept, each with when its action was made: as the card reads one, its
-// result a head taken that rewrites nothing pushed, and none the card withdrew or retired.
+// The run's done takes whose heads the card kept, each with when it landed, as a board write counts: as the card reads
+// one, its result a head taken that rewrites nothing pushed, and none the card withdrew or retired.
 fn kept(actions: &[Action], withdrawn: &BTreeSet<(String, String)>) -> Vec<(i64, String)> {
     let done = actions.iter().filter(|a| a.status == ActionStatus::Done && !a.withdrawn);
     let taken = |a: &Action| {
@@ -194,35 +199,39 @@ fn kept(actions: &[Action], withdrawn: &BTreeSet<(String, String)>) -> Vec<(i64,
     done.filter(|a| taken(a))
         .filter_map(|a| match &a.what {
             ActionWhat::Take { head, job, .. } if !withdrawn.contains(&(job.to_string(), head.0.clone())) => {
-                Some((a.created_ms, head.0.clone()))
+                Some((a.landed_ms(), head.0.clone()))
             }
             _ => None,
         })
         .collect()
 }
 
-// Each card's board file and the recorded writes to it, by its id.
-type Boards = BTreeMap<String, (String, Vec<Action>)>;
+// Each card's recorded board writes, by its id.
+type Boards = BTreeMap<CardId, Vec<Action>>;
 
-// A board file's notes when `made` came: those of its text after the latest write landed before then, which landed on
-// the file it was made from, under each note landed there since with no text kept (written over the file as found).
-fn notes_before(writes: &[Action], made: i64) -> Vec<String> {
-    let landed = |a: &Action| a.done_ms.unwrap_or(a.created_ms);
-    let mut before: Vec<&Action> =
-        writes.iter().filter(|a| a.status == ActionStatus::Done && landed(a) < made).collect();
-    before.sort_by_key(|a| std::cmp::Reverse(landed(a)));
-    let at = before.iter().position(|a| file_text(a).is_some()).unwrap_or(before.len());
-    let mut notes: Vec<String> = before[..at].iter().filter_map(|a| mork_core::board::writes::note_of(a)).collect();
-    let file = before.get(at).and_then(|a| file_text(a)).and_then(|t| mork_core::board::parse(t).ok());
-    notes.extend(file.map(|f| f.notes).unwrap_or_default());
-    notes
+// A card as its board file stood when the build began: its title, its description under the dated notes, its
+// acceptance and its notes, newest first.
+struct AsBuilt {
+    title: String,
+    description: String,
+    acceptance: Vec<String>,
+    notes: Vec<String>,
 }
 
-// The whole file a board write left, when it was made from the file as last read.
-fn file_text(a: &Action) -> Option<&str> {
-    match &a.what {
-        ActionWhat::ChangeBoardCard { text, .. } => Some(text.as_str()).filter(|t| !t.is_empty()),
-        _ => None,
+impl AsBuilt {
+    // As its writes left its file before `made`; else, with no whole text landed by then, as the run saved it, its
+    // notes those landed before then.
+    fn of(writes: &[Action], made: i64, title: &str, description: &str, acceptance: &[String]) -> Self {
+        use mork_core::board::writes::{landed_before, left_before, note_of, without_notes};
+        if let Some(f) = left_before(writes, made) {
+            return Self { title: f.title, description: f.body, acceptance: f.acceptance, notes: f.notes };
+        }
+        Self {
+            title: title.to_owned(),
+            description: without_notes(writes, description).trim().to_owned(),
+            acceptance: acceptance.to_vec(),
+            notes: landed_before(writes, made).into_iter().rev().filter_map(note_of).collect(),
+        }
     }
 }
 
@@ -233,14 +242,15 @@ fn deliverable<'a>(c: &'a Card, name: &str) -> Option<(u64, &'a mork_types::plan
 }
 
 // The card, its approved brief, its plan with the side's deliverable named, each card the run carried, and the
-// decisions standing on each one's board file before the build began; each description without its dated notes.
+// decisions standing on each one's board file before the build began; each as its file then stood.
 fn request(c: &Card, name: &str, boards: &Boards, made: i64) -> String {
-    let body = |id: &CardId, description: &str| {
-        let (file, writes) = boards.get(id.as_str()).map_or(("", &[][..]), |(f, w)| (f.as_str(), w.as_slice()));
-        mork_core::board::writes::without_notes(writes, file, description).trim().to_owned()
+    let built = |id: &CardId, title: &str, description: &str, acceptance: &[String]| {
+        AsBuilt::of(boards.get(id).map_or(&[][..], Vec::as_slice), made, title, description, acceptance)
     };
+    let own = built(&c.id, &c.title, &c.description, &c.acceptance);
     let mut out = format!("Build the deliverable \"{name}\" of this card, alone, in your clone.\n\n## The card\n\n");
-    let _ = writeln!(out, "{}\n\n{}", c.title, body(&c.id, &c.description));
+    let _ = writeln!(out, "{}\n\n{}", own.title, own.description);
+    mork_core::agents::prompt::accepts(&own.acceptance, &mut out);
     if let Some(brief) = &c.brief {
         let _ = write!(out, "\n## The approved brief\n\n{}\n", brief.trim());
     }
@@ -250,19 +260,13 @@ fn request(c: &Card, name: &str, boards: &Boards, made: i64) -> String {
         let _ = write!(out, "\n### {}{mark}\n\n", d.name);
         out.extend(d.tasks.iter().map(|t| format!("- {t}\n")));
     }
-    let standing = |id: &CardId, heading: &str| {
-        let notes = boards.get(id.as_str()).map(|(_, w)| notes_before(w, made)).unwrap_or_default();
-        mork_core::agents::prompt::standing_decisions(&notes, heading)
-    };
-    out.push_str(&standing(&c.id, "## Decisions recorded before its build"));
+    let standing = mork_core::agents::prompt::standing_decisions;
+    out.push_str(&standing(&own.notes, "## Decisions recorded before its build"));
     for k in &c.carries {
-        let _ =
-            write!(out, "\n## A card this run carried\n\n{}: {}\n\n{}\n", k.id, k.title, body(&k.id, &k.description));
-        if !k.acceptance.is_empty() {
-            out.push_str("\nAcceptance:\n");
-            out.extend(k.acceptance.iter().map(|line| format!("- {line}\n")));
-        }
-        out.push_str(&standing(&k.id, "Its decisions recorded before the build, newest first:"));
+        let b = built(&k.id, &k.title, &k.description, &k.acceptance);
+        let _ = write!(out, "\n## A card this run carried\n\n{}: {}\n\n{}\n", k.id, b.title, b.description);
+        mork_core::agents::prompt::accepts(&b.acceptance, &mut out);
+        out.push_str(&standing(&b.notes, "Its decisions recorded before the build, newest first:"));
     }
     out
 }
@@ -272,7 +276,7 @@ mod tests {
     use mork_types::action::{Action, ActionStatus, ActionWhat, BoardEdit};
     use serde_json::{Value, json};
 
-    use super::{Boards, kept, notes_before, of_file, request, run_of, start_commit};
+    use super::{Boards, kept, request, run_of, start_commit, writes_of};
 
     fn row(kind: &str, data: Value) -> crate::store::JournalRow {
         (0, Some("fac-1".into()), kind.into(), data)
@@ -295,10 +299,14 @@ mod tests {
     }
 
     fn written(file: &str, card: Option<&str>, note: &str, text: &str) -> ActionWhat {
+        edit(file, card, BoardEdit::Note { who: "fac-1/foreman".into(), text: note.into() }, text)
+    }
+
+    fn edit(file: &str, card: Option<&str>, edit: BoardEdit, text: &str) -> ActionWhat {
         ActionWhat::ChangeBoardCard {
             project: "fac".into(),
             file: file.into(),
-            edit: BoardEdit::Note { who: "fac-1/foreman".into(), text: note.into() },
+            edit,
             before: String::new(),
             after: String::new(),
             text: text.into(),
@@ -310,12 +318,20 @@ mod tests {
 
     // A board file's text holding `decisions`, the last given newest.
     fn file(id: &str, decisions: &[&str]) -> String {
-        let (_, mut text) = mork_core::board::new_card(id, "Filter", "Filter the page.", "2026-11-21 10:00").unwrap();
+        titled(id, "Filter", "Filter the page.", decisions)
+    }
+
+    fn titled(id: &str, title: &str, description: &str, decisions: &[&str]) -> String {
+        let (_, mut text) = mork_core::board::new_card(id, title, description, "2026-11-21 10:00").unwrap();
         for d in decisions {
             let line = format!("fac-1/foreman 01.12: Decision: {d}");
             text = mork_core::board::add_note(&text, &line, "2026-11-21 10:00").unwrap();
         }
         text
+    }
+
+    fn boards(writes: &[Action], ids: &[&str]) -> Boards {
+        ids.iter().map(|id| (mork_types::CardId::from(*id), writes_of(writes, &(*id).into()))).collect()
     }
 
     fn card() -> mork_types::card::Card {
@@ -376,21 +392,25 @@ mod tests {
         let writes = vec![
             done(&note(own, Some("fac-1"), "Filter per project.", &file("FAC-1", &["Filter per project."])), 10),
             // A carried card's decision, its write made for the run's card.
-            done(&note(carried, Some("fac-1"), "Keep the old URL.", &file("FAC-2", &["Keep the old URL."])), 15),
+            done(
+                &note(
+                    carried,
+                    Some("fac-1"),
+                    "Keep the old URL.",
+                    &titled("FAC-2", "Other", "Filter the page.", &["Keep the old URL."]),
+                ),
+                15,
+            ),
             // A standalone decision, made for no card, retried with its text cleared.
             done(&note(own, None, "Show the filter in the URL.", ""), 20),
             // Made after the build began.
             done(&note(own, None, "Drop the filter.", ""), 60),
         ];
-        assert_eq!(of_file(writes.clone(), own).len(), 3, "the carried card's write is its own file's");
-        let boards: Boards = [("fac-1", own), ("fac-2", carried)]
-            .iter()
-            .map(|(id, f)| (id.to_string(), (f.to_string(), of_file(writes.clone(), f))))
-            .collect();
+        assert_eq!(writes_of(&writes, &"fac-1".into()).len(), 3, "the carried card's write is its own file's");
         let mut c = card();
         let k = mork_types::card::Carried { id: "fac-2".into(), title: "Other".into(), ..Default::default() };
         c.carries.push(k);
-        let asked = request(&c, mork_types::card::WHOLE_CARD, &boards, 50);
+        let asked = request(&c, mork_types::card::WHOLE_CARD, &boards(&writes, &["fac-1", "fac-2"]), 50);
         let (own_part, carried_part) = asked.split_once("## A card this run carried").unwrap();
         for words in ["## Decisions recorded before its build", "Filter per project.", "Show the filter in the URL."] {
             assert!(own_part.contains(words), "{words}: {asked}");
@@ -406,7 +426,7 @@ mod tests {
         held.done_ms = Some(30);
         let mut snapshot = done(&note(f, Some("fac-1"), "Per project.", &file("FAC-1", &["Per project."])), 20);
         snapshot.done_ms = Some(25);
-        let notes = notes_before(&[held, snapshot], 50);
+        let notes = mork_core::board::writes::left_before(&[held, snapshot], 50).unwrap().notes;
         assert_eq!(mork_types::decisions::standing(&notes).len(), 2, "{notes:?}");
     }
 
@@ -419,9 +439,94 @@ mod tests {
         let mut c = card();
         let notes = [&writes[1], &decided].map(|a| mork_core::board::writes::note_of(a).unwrap());
         c.description = format!("{}\n{}\n\nFilter the page.", notes[0], notes[1]);
-        let boards: Boards = [("fac-1".to_owned(), (f.to_owned(), writes))].into_iter().collect();
+        let boards: Boards = [("fac-1".into(), writes)].into_iter().collect();
         let asked = request(&c, mork_types::card::WHOLE_CARD, &boards, 50);
         assert!(asked.contains("Filter the page.") && !asked.contains("Filter per project"), "{asked}");
+    }
+
+    #[test]
+    fn a_quoted_file_name_keeps_its_cards_decisions() {
+        let f = "tasks/fac-1 - Say \"it\" twice.md";
+        let writes = [
+            done(&note(f, Some("fac-1"), "Per project.", &file("FAC-1", &["Per project."])), 10),
+            done(&note(f, None, "Show it in the URL.", ""), 20),
+        ];
+        let asked = request(&card(), mork_types::card::WHOLE_CARD, &boards(&writes, &["fac-1"]), 50);
+        assert!(asked.contains("Per project.") && asked.contains("Show it in the URL."), "{asked}");
+    }
+
+    #[test]
+    fn a_card_no_longer_on_the_board_keeps_what_its_writes_left_before_the_build() {
+        let f = "tasks/fac-1 - Filter.md";
+        let close = BoardEdit::Close { done: true, who: "fac-1/foreman".into(), note: "landed".into() };
+        let writes = [
+            done(&note(f, Some("fac-1"), "Per project.", &file("FAC-1", &["Per project."])), 10),
+            done(&note(f, None, "Show it in the URL.", ""), 20),
+            // Closed and moved off the board's tasks once it landed, long after its build began.
+            done(&edit(f, Some("fac-1"), close, ""), 90),
+        ];
+        let asked = request(&card(), mork_types::card::WHOLE_CARD, &boards(&writes, &["fac-1"]), 50);
+        assert!(asked.contains("Per project.") && asked.contains("Show it in the URL."), "{asked}");
+        assert!(!asked.contains("landed"), "{asked}");
+    }
+
+    #[test]
+    fn two_files_of_one_name_in_two_folders_keep_their_own_cards_decisions() {
+        let (open, dropped) = ("tasks/Filter.md", "archive/tasks/Filter.md");
+        let writes = [
+            done(&note(open, Some("fac-1"), "Per project.", &file("FAC-1", &["Per project."])), 10),
+            done(&note(dropped, None, "Old page.", &file("FAC-2", &["Old page."])), 12),
+            done(&note(open, None, "Show it in the URL.", ""), 20),
+            done(&note(dropped, None, "Keep the old URL.", ""), 22),
+        ];
+        let asked = request(&card(), mork_types::card::WHOLE_CARD, &boards(&writes, &["fac-1"]), 50);
+        assert!(asked.contains("Per project.") && asked.contains("Show it in the URL."), "{asked}");
+        assert!(!asked.contains("Old page.") && !asked.contains("Keep the old URL."), "{asked}");
+    }
+
+    #[test]
+    fn a_description_edited_before_the_build_is_the_one_its_request_holds() {
+        let f = "tasks/filter.md";
+        let edited = titled("FAC-1", "Filter by project", "Filter the list by project.", &["Per project."]);
+        let criterion =
+            mork_core::board::Fields { acceptance: Some("The filter persists.".into()), ..Default::default() };
+        let fields = |f: mork_core::board::Fields| BoardEdit::Fields {
+            title: f.title,
+            status: f.status,
+            priority: f.priority,
+            labels: f.labels,
+            parent: f.parent,
+            acceptance: f.acceptance,
+            description: f.description,
+            note: None,
+        };
+        let writes = [
+            done(&note(f, Some("fac-1"), "Per project.", &file("FAC-1", &["Per project."])), 10),
+            // Edited during the brief, from the file as read, then a criterion added over the file as found.
+            done(&edit(f, Some("fac-1"), fields(mork_core::board::Fields::default()), &edited), 20),
+            done(&edit(f, None, fields(criterion), ""), 30),
+            done(&note(f, None, "Show it in the URL.", ""), 40),
+        ];
+        let mut c = card();
+        c.acceptance = vec!["The old criterion.".into()];
+        let asked = request(&c, mork_types::card::WHOLE_CARD, &boards(&writes, &["fac-1"]), 50);
+        for words in
+            ["Filter by project\n", "Filter the list by project.", "- The filter persists.", "Show it in the URL."]
+        {
+            assert!(asked.contains(words), "{words}: {asked}");
+        }
+        assert!(!asked.contains("Filter the page.") && !asked.contains("The old criterion."), "{asked}");
+    }
+
+    #[test]
+    fn a_take_that_lands_during_the_first_build_turn_is_no_start_commit() {
+        let mut a = done(&take("h1", "job-1"), 10);
+        a.done_ms = Some(60);
+        a.result = Some(json!({"head": "h1", "fork": "f", "changed": [], "lines": 0, "rewrites_pushed": false,
+                               "base_tip": "t"}));
+        let takes = kept(&[a], &std::collections::BTreeSet::new());
+        assert_eq!(start_commit("base", 50, &takes), "base");
+        assert_eq!(start_commit("base", 61, &takes), "h1");
     }
 
     #[test]

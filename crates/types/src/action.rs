@@ -197,6 +197,13 @@ pub struct Action {
     pub withdrawn: bool,
 }
 
+impl Action {
+    /// When it landed: when it was done, or when it was made for a record that kept no time it was done.
+    pub fn landed_ms(&self) -> i64 {
+        self.done_ms.unwrap_or(self.created_ms)
+    }
+}
+
 fn short(s: &Sha) -> &str {
     s.as_str()
 }

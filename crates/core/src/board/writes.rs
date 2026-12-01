@@ -1,11 +1,12 @@
 //! A board write's content is decided when it is made (2.5, 4.18, M3.16): the engine writes exactly that, and recovers
 //! by it after a crash.
 
-use mork_types::action::{ActionWhat, BoardEdit};
+use mork_types::action::{Action, ActionStatus, ActionWhat, BoardEdit};
 use mork_types::card::BoardCard;
 use mork_types::hash::short;
 use mork_types::{CardId, ProjectId};
 
+use super::CardFile;
 use super::notes::Written;
 use crate::board;
 use crate::state::State;
@@ -143,15 +144,10 @@ pub fn name(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
-/// Whether a write to `written`, which a close moved to `dest`, went into `file`, in whichever folder it then was.
-pub fn wrote_to(written: &str, dest: &str, file: &str) -> bool {
-    name(written) == name(file) || name(dest) == name(file)
-}
-
 /// The note a recorded board write put in, as [`written`] reads it: its project, and the note.
-pub fn written_note(a: &mork_types::action::Action) -> Option<(&ProjectId, Written)> {
+pub fn written_note(a: &Action) -> Option<(&ProjectId, Written)> {
     let ActionWhat::ChangeBoardCard { edit, project, file, dest, .. } = &a.what else { return None };
-    if a.status == mork_types::action::ActionStatus::Dropped {
+    if a.status == ActionStatus::Dropped {
         return None;
     }
     let (who, text) = match edit {
@@ -168,15 +164,48 @@ pub fn written_note(a: &mork_types::action::Action) -> Option<(&ProjectId, Writt
 
 /// The note a recorded board write put in, its lines as they went in, as a parsed file's notes hold one; none for a
 /// write of fields alone.
-pub fn note_of(a: &mork_types::action::Action) -> Option<String> {
+pub fn note_of(a: &Action) -> Option<String> {
     written_note(a).map(|(_, w)| w.lines.join("\n"))
 }
 
 /// A board card's description with the dated notes on top cut off, as a blind seat's prompt cuts them: told apart by
-/// the notes these recorded writes put into `file`.
-pub fn without_notes<'a>(writes: &[mork_types::action::Action], file: &str, description: &'a str) -> &'a str {
-    let written: Vec<Written> = writes.iter().filter_map(written_note).map(|(_, w)| w).filter(|w| w.of(file)).collect();
-    super::notes::apart_by(&written, description).1
+/// the notes these recorded writes, the card's own, put in.
+pub fn without_notes<'a>(writes: &[Action], description: &'a str) -> &'a str {
+    super::notes::apart_by(&notes_written(writes), description).1
+}
+
+fn notes_written(writes: &[Action]) -> Vec<Written> {
+    writes.iter().filter_map(written_note).map(|(_, w)| w).collect()
+}
+
+/// The recorded writes done and landed before `at`, in the order they landed.
+pub fn landed_before(writes: &[Action], at: i64) -> Vec<&Action> {
+    let mut before: Vec<&Action> =
+        writes.iter().filter(|a| a.status == ActionStatus::Done && a.landed_ms() < at).collect();
+    before.sort_by_key(|a| (a.landed_ms(), a.created_ms));
+    before
+}
+
+/// A card's file as its writes left it before `at`: the latest whole text landed by then, each text-less write landed
+/// since written over it in turn as the executor writes one, its notes told apart; none without a whole text by then.
+pub fn left_before(writes: &[Action], at: i64) -> Option<CardFile> {
+    let before = landed_before(writes, at);
+    let from = before.iter().rposition(|a| whole_text(a).is_some())?;
+    let mut text = whole_text(before[from])?.to_owned();
+    for a in &before[from + 1..] {
+        let ActionWhat::ChangeBoardCard { file, edit, .. } = &a.what else { continue };
+        // Its note dated as its record dates it, so the read below tells the note's lines apart by that record.
+        if let Ok((after, _)) = edited(&text, "", file, edit, &[], a.created_ms) {
+            text = after;
+        }
+    }
+    board::read(&text, &notes_written(writes)).ok()
+}
+
+/// The whole file a recorded board write left, when it was made from the file as last read.
+pub fn whole_text(a: &Action) -> Option<&str> {
+    let ActionWhat::ChangeBoardCard { text, .. } = &a.what else { return None };
+    Some(text.as_str()).filter(|t| !t.is_empty())
 }
 
 /// The file's text after the edit, and where it goes (a closed card moves).
