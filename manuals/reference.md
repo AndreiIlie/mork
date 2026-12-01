@@ -18,7 +18,7 @@ The same field syntax works in the window's `/` commands.
 ### project
 
 In `mork.toml`, `[mork] project` is optional (the `[mork]` table itself stays required) and names the configured project that holds Mork's own repository.
-When unset, no project is Mork's own: nothing self-builds on landing or from the base tip, the suite runs once walled with no second unwalled phase (one whose walled phase ran while it was set still runs its wall tests unwalled), and `build`, `pin`, every `reload` and `mork test --walls` are refused.
+When unset, no project is Mork's own: nothing self-builds on landing or from the base tip, the suite runs once walled with no second unwalled phase, and `build`, `pin`, every `reload` and `mork test --walls` are refused.
 Unset also switches off Mork project as a destination: closing turns ask `feedback` alone and refuse `mork_feedback`, cross-project `notes.add --project` is refused for every seat, finished reloads wake no orchestrator, `general` memory is written by the operator alone, and `orchestrator.review general` is refused without recording `reviewed_ms`.
 
 ### internals
@@ -1935,7 +1935,7 @@ The two pairs are drawn to sides A and B at random, and each is fixed for the ma
 Matches may run side by side.
 
 Each side is a seat, `arena/<match>/a` or `b`, on the `side` role and the `[seats.builder]` settings but always walled, with a clone under Mork's home at `arena/<match>/<a|b>` made from the start commit alone, the project's copy files and its install.
-Its one request carries the card's title and description, its approved brief, its plan with the side's deliverable named, each card the run carried, and the decisions standing on each one's board file before its build, every recorded write to that file read whatever card it was made for.
+Its one request carries the card's title and description without its dated notes, its approved brief, its plan with the side's deliverable named, each card the run carried, and the decisions standing on each one's board file before its build, read from the recorded writes to the file of that name on the board as they landed; a card no longer on the board gives none.
 Its first ended turn, `built`, `blocked`, or one that failed after its retry or was cut twice in a row, is its submission: its committed head is captured into the project's mirror under `refs/arena/<match>/<side>`, with what its turns cost and took, each to its job's own end (its last output when no end was recorded); a cut capture runs once more, and nobody is asked.
 The project's install, its checks, with the start commit as their base, then its suite, as verification runs it and with the command set as its head was submitted through both its phases and any retry, run on that head in a fresh clone, removed after.
 A run takes a free test slot only while no card's run waits for one of its project, or for the machine's alone; a cut run runs once more from a fresh clone, its checks and suite again, their results replacing any it gave before, and one that ends with no result, whose install failed, or whose checks folder had uncommitted changes as it was launched shows `couldn't run` with why.
@@ -1944,7 +1944,7 @@ The `side` role manual says what a side reads and may send, and `mork.md` its wa
 
 Answers `{"arena.start": {"match"}}`, journals `arena.start`.
 Refused for some of the three fields without the others, a pair not written `<cli> <model> <effort>` or other than two, a card that is no landed full card, a deliverable that isn't replayable, both pairs the same, a pair whose model the model catalog no longer offers on its CLI, or a pair with no score for the task's builder topic.
-With no field, refused when nothing can be suggested: `Nothing to suggest yet: no landed card has a rated builder.` or `No unreplayed task sits at a step where two models trade places.`
+With no field, refused when nothing can be suggested: `Nothing to suggest yet: no landed card has a rated builder.` or `No unreplayed task sits at a step where two models trade places.`; or, when an overlapping start began it first, `The suggested match already started as <match>.`
 The operator's alone (buzz).
 
 Examples: `mork ctl arena.start`, `mork ctl arena.start --card ex-120 --deliverable 2 --pairs '["codex gpt-6.2-sol xhigh","claude claude-opus-5-5 high"]'`
