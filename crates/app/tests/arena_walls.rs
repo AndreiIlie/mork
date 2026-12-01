@@ -117,10 +117,12 @@ mod walled {
             std::fs::write(tools.join(dir).join("landed.rs"), "the landed code").unwrap();
         }
         std::fs::write(tools.join("plain/tool"), "whole").unwrap();
+        // The checks run from a folder below their checkout's root, which holds the landed code beside it.
         let checks = checks_checkout(rig);
-        std::fs::create_dir_all(checks.join(".git")).unwrap();
+        std::fs::create_dir_all(checks.join("tools")).unwrap();
+        common::builds::git(&checks, &["init", "-q"]);
         std::fs::write(checks.join("landed.rs"), "the landed code").unwrap();
-        let checks = format!("checks = {{ command = \"checks\", folder = \"{}\" }}", checks.display());
+        let checks = format!("checks = {{ command = \"checks\", folder = \"{}\" }}", checks.join("tools").display());
         let cfg = rig.config(&checks).replacen(
             "toolchains = [",
             &format!("toolchains = [{{ path = \"{}\" }}, ", tools.display()),
@@ -130,7 +132,7 @@ mod walled {
         tools
     }
 
-    // On a folder every wall shows, outside the toolchain folders.
+    // The checks checkout's root, on a folder every wall shows, outside the toolchain folders.
     fn checks_checkout(rig: &Rig) -> PathBuf {
         rig.t.root.join("checks")
     }

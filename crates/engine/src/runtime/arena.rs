@@ -121,10 +121,11 @@ impl Engine {
         self.ctx.config.mork.toolchains.iter().chain(extra).map(|t| t.path.clone()).collect()
     }
 
-    /// A project's checks checkout, shown empty to its match's sealed seats wherever it lies: it holds the landed code.
+    /// A project's checks checkout, shown empty to its match's sealed seats wherever it lies, whole from the root a
+    /// check's wall mounts: it holds the landed code.
     pub(super) fn checks_checkout(&self, project: Option<&str>) -> Option<crate::files::HiddenPath> {
-        let folder = &self.ctx.config.projects.get(project?)?.checks.as_ref()?.folder;
-        let path = std::fs::canonicalize(folder).unwrap_or_else(|_| PathBuf::from(folder));
+        let root = self.checks_mount(&self.ctx.config.projects.get(project?)?.checks.as_ref()?.folder);
+        let path = std::fs::canonicalize(&root).unwrap_or_else(|_| PathBuf::from(root));
         Some(crate::files::HiddenPath { path, directory: true })
     }
 
