@@ -6,17 +6,22 @@ use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::Card;
 use mork_types::note::{Note, NoteWhat};
 use mork_types::orchestrator::OrchestratorWhat;
+use mork_types::state::ORCHESTRATOR;
 
 use crate::state::State;
 
-/// The line for `what`, or none: an ask given to the orchestrators (carrying its card's delegation level when on),
-/// an `opinion`, a section sent to review and a seat's or engine's request (fac-474). Only engine text is carried.
+/// The line for `what`, in engine text alone, or none: an ask given to the orchestrators (with its card's delegation
+/// level when on), an `opinion`, a review, a request (fac-474) and any other message from an orchestrator (fac-668).
 pub fn line(state: &State, what: &OrchestratorWhat) -> Option<String> {
     Some(match what {
         OrchestratorWhat::Given(a) => given_line(state, a),
         OrchestratorWhat::Opinion { ask, text } => format!("{} Ask in {}.", one_line(text), ask.place),
         OrchestratorWhat::Review { text, .. } => one_line(text),
         OrchestratorWhat::Message { from, place, request: true, .. } => format!("request from {from} in {place}"),
+        // An orchestrator is a stream message's sender only to the others; one not a request gives its `message from` line.
+        OrchestratorWhat::Message { from, place, .. } if from.starts_with(ORCHESTRATOR) => {
+            format!("message from {from} in {place}")
+        }
         OrchestratorWhat::Message { .. } | OrchestratorWhat::AskOpened(_) | OrchestratorWhat::AskClosed(_) => {
             return None;
         }

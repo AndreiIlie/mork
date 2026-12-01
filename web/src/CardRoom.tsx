@@ -54,8 +54,8 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
   const seats = [
     ...(buildView.sessions ?? []),
     ...(reviewForemanRow !== null ? [reviewForemanRow] : []),
-    ...(review?.reviewers ?? []),
     ...(review?.others ?? []),
+    ...(review?.reviewers ?? []),
   ];
   const reviewForeman =
     card.mode === "review" ? `${card.id}/foreman` : review !== undefined ? `${review.card}/foreman` : null;

@@ -178,7 +178,12 @@ fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
     factor(50, 7 * DAY_MS / 2);
     let held = |stance| mork_types::usage::Held { pool: "codex".into(), stance, until_ms: None };
     s.state.stances.insert("codex".into(), held(Stance::Burn));
-    assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 0.5));
+    assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 0.2));
+    let high_pace = reading(Cli::Codex, "week", 99, s.now + 7 * DAY_MS / 2, false, s.now);
+    put(&mut s, high_pace);
+    assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 0.2));
+    let normal_pace = reading(Cli::Codex, "week", 50, s.now + 7 * DAY_MS / 2, false, s.now);
+    put(&mut s, normal_pace);
     s.state.stances.insert("codex".into(), held(Stance::Save));
     assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 2.0));
 }
@@ -232,9 +237,9 @@ fn each_live_seat_of_the_same_maker_on_the_linked_review_card_adds_a_tenth() {
     (foreman.pending, foreman.choice) = (None, Some(engine(opus, "operator")));
     let after = record(&s, &a);
     let delta = |model: &str| factor_of(&after, model) - factor_of(&before, model);
-    // Burn's 0.5 times a tenth for each seat: one moved from OpenAI's count to Anthropic's.
-    assert!((delta("claude-opus-5-5") - 0.05).abs() < 1e-9, "{before} {after}");
-    assert!((delta("gpt-6.2-sol") + 0.05).abs() < 1e-9, "{before} {after}");
+    // Burn's 0.2 times a tenth for each seat: one moved from OpenAI's count to Anthropic's.
+    assert!((delta("claude-opus-5-5") - 0.02).abs() < 1e-9, "{before} {after}");
+    assert!((delta("gpt-6.2-sol") + 0.02).abs() < 1e-9, "{before} {after}");
 }
 
 fn limit_hit(s: &mut Sim) {

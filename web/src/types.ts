@@ -28,6 +28,7 @@ export type AgentRow = {
   topic?: string;
   label: string;
   effort: string;
+  difficulty?: Difficulty;
   light: AgentLight;
   doing: Doing;
   context: [number, number] | null;
@@ -682,6 +683,8 @@ export type DetailKind =
 export type DiffAnswer = {
   diff: Array<FileDiff>;
 };
+
+export type Difficulty = string;
 
 export type Doing =
   | { is: "working" } & {

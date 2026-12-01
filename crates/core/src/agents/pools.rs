@@ -72,7 +72,7 @@ pub struct Quote {
     pub open: bool,
     /// A window it reads is reached and unexpired: a running engine choice on it is chosen again (fac-835).
     pub reached: bool,
-    /// Its pace, the share of the week left over the share of the quota left, bounded, then weighed by its stance.
+    /// Its bounded pace weighed by its stance, or fixed at 0.2 for burn.
     pub factor: f64,
     pub reserved: f64,
     pub stance: Option<Stance>,
@@ -103,7 +103,7 @@ pub fn quote(
     }
     let pace = factor(&weeks, account_points, fable_points);
     let factor = match stance {
-        Some(Stance::Burn) => pace / 2.0,
+        Some(Stance::Burn) => bench::BURN_FACTOR,
         Some(Stance::Save) => pace * 2.0,
         _ => pace,
     };

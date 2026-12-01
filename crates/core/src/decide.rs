@@ -288,7 +288,7 @@ impl Decision {
 /// Records each project's stream, auto-gives delegated cards' seat and plan asks, and requests help for engine asks.
 pub fn decide(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
     let mut d = route(state, event, ctx);
-    crate::messages::streams::record(state, &mut d, ctx.config.mork.project.as_ref(), ctx.now);
+    crate::messages::streams::record(state, &mut d, ctx);
     crate::messages::delegate::give_opened(state, &mut d, ctx.now);
     crate::messages::delegate::request_opened(state, &mut d, ctx.now);
     d

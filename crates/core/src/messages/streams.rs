@@ -1,10 +1,11 @@
 //! The orchestrators' streams (fac-119, fac-244): every message to the operator or an orchestrator and every ask opening or
-//! closing, recorded in its transaction, hooked or not, each on one project's stream: its card's, else Mork's.
+//! closing, recorded in its transaction, hooked or not, on one project's stream (its card's, else Mork's) or each recipient's.
 
 use std::collections::BTreeMap;
 
 use mork_types::ask::{Ask, AskKind};
 use mork_types::card::Card;
+use mork_types::config::Config;
 use mork_types::memory::GENERAL;
 use mork_types::orchestrator::{OrchestratorAsk, OrchestratorEvent, OrchestratorWhat, ReviewSection};
 use mork_types::reply::Intent;
@@ -16,18 +17,19 @@ use super::places;
 use crate::decide::{Ctx, Decision};
 use crate::state::{Change, State};
 
-/// Adds a line of the stream for each message to the operator or an orchestrator the decision posts, and each
-/// ask it opens or closes. Room chatter stays out: `watch` and `history` read it.
-pub fn record(state: &State, d: &mut Decision, mork: Option<&ProjectId>, now: i64) {
+/// Adds a line of the stream for each message to the operator or an orchestrator the decision posts, one per recipient
+/// of `orchestrators`, and each ask it opens or closes. Room chatter stays out: `watch` and `history` read it.
+pub fn record(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
+    let (mork, now) = (ctx.config.mork.project.as_ref(), ctx.now);
     let mut open: BTreeMap<&AskId, bool> = BTreeMap::new();
     let mut lines = Vec::new();
     for c in &d.changes {
         if let Change::AddMessage(m) = c
             && on_stream(m)
-            && let Some(project) = message_project(state, &d.changes, m, mork)
         {
             let card = card_at(state, &d.changes, &m.place).map(|c| c.id.clone());
-            lines.push((project, message(m, card)));
+            let projects = message_projects(state, &d.changes, m, ctx.config);
+            lines.extend(projects.into_iter().map(|project| (project, message(m, card.clone()))));
         } else if let Change::PutAsk(a) = c {
             let was = open.get(&a.id).copied().unwrap_or_else(|| state.asks.get(&a.id).is_some_and(|x| x.open));
             open.insert(&a.id, a.open);
@@ -58,11 +60,12 @@ pub fn record(state: &State, d: &mut Decision, mork: Option<&ProjectId>, now: i6
     }
 }
 
-/// A message's stream snapshot; seat and engine requests addressed to an orchestrator wake it.
+/// A message's stream snapshot; a request to an orchestrator from a seat, the engine or another orchestrator is flagged
+/// as one.
 pub(super) fn message(m: &Message, card: Option<CardId>) -> OrchestratorWhat {
-    let request = matches!(m.from, Sender::Agent(_) | Sender::Engine)
+    let request = matches!(m.from, Sender::Agent(_) | Sender::Engine | Sender::Orchestrator(_))
         && m.intent == Some(Intent::Request)
-        && m.to.as_deref().is_some_and(|t| t.starts_with(ORCHESTRATOR) || t == "orchestrator");
+        && m.to.as_deref().is_some_and(places::names_orchestrator);
     OrchestratorWhat::Message { place: m.place.clone(), card, from: m.from.label(), text: m.text.clone(), request }
 }
 
@@ -216,7 +219,16 @@ pub fn hooked(state: &State, project: &ProjectId, hooked: bool, now: i64) -> Dec
 }
 
 fn on_stream(m: &Message) -> bool {
-    m.to.as_deref().is_some_and(|t| matches!(t, "operator" | "orchestrator") || t.starts_with(ORCHESTRATOR))
+    m.to.as_deref().is_some_and(|t| t == "operator" || places::names_orchestrator(t))
+}
+
+// A message to `orchestrators` goes on every configured project's stream but its sender's (fac-668); any other on one
+// at most.
+fn message_projects(state: &State, changes: &[Change], m: &Message, config: &Config) -> Vec<ProjectId> {
+    if m.to.as_deref() != Some(places::ORCHESTRATORS) {
+        return message_project(state, changes, m, config.mork.project.as_ref()).into_iter().collect();
+    }
+    places::other_orchestrators(config, &m.from).cloned().collect()
 }
 
 /// The project of the card `owner` names, as the state has it.

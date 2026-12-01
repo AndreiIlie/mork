@@ -1,4 +1,4 @@
-import type { Author, BoardRow, Color, HandView, RoomRow } from "./types";
+import type { Author, BoardRow, Color, Difficulty, HandView, RoomRow } from "./types";
 
 // Show the last ten minutes and hide it once cold.
 export function coldMinutes(coldAtMs: number | undefined, nowMs: number): number | null {
@@ -78,6 +78,19 @@ export function thousands(n: number): string {
 
 export function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
+}
+
+// A difficulty is a bare rating (`3.5`) or one for each topic (`ui=2.3,backend=2.6`).
+export function highestRating(difficulty: Difficulty): string {
+  return difficulty
+    .split(",")
+    .map((part) => part.slice(part.indexOf("=") + 1))
+    .reduce((highest, rating) => (Number(rating) > Number(highest) ? rating : highest));
+}
+
+// Every rating of a difficulty as shown: `ui 2.3 · backend 2.6`, or `3.5`.
+export function wholeRating(difficulty: Difficulty): string {
+  return difficulty.replaceAll("=", " ").replaceAll(",", " · ");
 }
 
 export function authorName(from: Author): string {

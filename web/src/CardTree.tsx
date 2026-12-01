@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { HandIcon } from "./icons";
 import { ContextRing } from "./ContextRing";
 import { FindingCount } from "./FindingCount";
+import { highestRating } from "./format";
 import { SeatDot } from "./SeatChat";
 import { Dot } from "./ui/Dot";
 import type { AgentRow, CardHeader, Color, LiveRow, OverviewStage, PlaceView, StageMark } from "./types";
@@ -167,6 +168,9 @@ export function CardTree({ nodes, card, seats, review, steps, status, selected, 
                     )}
                   </span>
                   <span className="ml-auto flex min-w-0 max-w-full items-center gap-2 text-right text-gray-700">
+                    {row.difficulty !== undefined && (
+                      <span title="Difficulty" className="font-mono tabular-nums">{highestRating(row.difficulty)}</span>
+                    )}
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       {row.label}{row.effort && ` · ${row.effort}`}
                     </span>

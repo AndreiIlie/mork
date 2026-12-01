@@ -189,6 +189,43 @@ fn room_controls_parent_and_standing_decisions_follow_the_card() {
     assert_eq!(preview.url, format!("http://web-1.localhost:{port}/"));
 }
 
+#[test]
+fn room_sessions_group_children_by_lifecycle_role_then_number() {
+    let mut s = start_at_brief();
+    let template = s.state.agents[FOREMAN].clone();
+    use mork_types::reply::Role::{Baseline, Builder, Researcher, Reviewer};
+    for (name, role) in [
+        ("builder-10", Builder),
+        ("reviewer-2", Reviewer),
+        ("researcher-10", Researcher),
+        ("baseline-2", Baseline),
+        ("builder-2", Builder),
+        ("reviewer-10", Reviewer),
+        ("researcher-2", Researcher),
+        ("baseline-10", Baseline),
+    ] {
+        let mut child = template.clone();
+        child.key = format!("{CARD}/{name}").into();
+        child.role = role;
+        child.place = format!("{CARD}/{name}/dm").into();
+        child.parent = Some(FOREMAN.into());
+        s.state.agents.insert(child.key.clone(), child);
+    }
+    let seats: Vec<String> = room(&s, CARD).sessions.into_iter().map(|a| a.agent.as_str().to_owned()).collect();
+    let expected = [
+        "foreman",
+        "baseline-2",
+        "baseline-10",
+        "researcher-2",
+        "researcher-10",
+        "builder-2",
+        "builder-10",
+        "reviewer-2",
+        "reviewer-10",
+    ];
+    assert_eq!(seats, expected.map(|name| format!("{CARD}/{name}")));
+}
+
 fn board_with_cards(ids: &[&str]) -> Sim {
     let mut s = Sim::new();
     let mut others = std::collections::BTreeMap::new();

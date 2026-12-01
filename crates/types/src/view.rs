@@ -398,6 +398,9 @@ pub struct AgentRow {
     /// Its seat's label and effort (`sol`, `xhigh`).
     pub label: String,
     pub effort: String,
+    /// The rating its parent gave its seat, or the fixed one of a look-back or PR review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<crate::choice::Difficulty>,
     pub light: AgentLight,
     pub doing: Doing,
     /// Its context, used and window, when known.

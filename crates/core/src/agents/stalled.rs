@@ -200,7 +200,7 @@ fn awaited(p: &Poster<'_>, c: &Card, a: &Agent) -> Awaited {
     }
 }
 
-// The stream's rule for the one message that wakes an orchestrator (fac-286, messages::streams::record).
+// The stream's rule for a seat's request, which wakes its orchestrator (fac-286, messages::streams::record).
 fn to_orchestrator(m: &Message) -> bool {
     matches!(m.from, Sender::Agent(_))
         && m.intent == Some(Kind::Request)

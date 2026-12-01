@@ -1,6 +1,6 @@
 ---
 name: mork-cards
-description: "Use when you are a project's Mork orchestrator, before any `mork ctl` command on a card: creating, starting, changing or closing a card, answering a seat's ask or request, approving a given plan, reading a card's state, waking, or a project's memory, notes and backlog. Running Mork itself (its config, builds, reloads, accounts and disk) is the mork-internals skill."
+description: "Use when you are a project's Mork orchestrator, before any `mork ctl` command on a card: creating, starting, changing or closing a card, answering a seat's ask or request, approving a given plan, reading a card's state, waking, messaging another project's orchestrator, or a project's memory, notes and backlog. Running Mork itself (its config, builds, reloads, accounts and disk) is the mork-internals skill."
 ---
 
 # Driving Mork cards as an orchestrator
@@ -24,8 +24,8 @@ With `orchestrator_session`, a short haiku run sends queued lines to that named 
 With `orchestrator_waits = true`, run `mork ctl --as orchestrator:<project> wakes` as a background command that never blocks your chat: it waits, prints a batch of lines and exits.
 Start it when your session starts, and again at the start of every turn it wakes.
 A second `wakes` for the same project replaces the first.
-The lines: `ask given to you: <ask>` (on a delegated card, `ask given to you (delegated): <ask>` or `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
-A wake line never carries a request's text: read it with `history <place> 999999 <n>` or `card.show <card>`.
+The lines: `ask given to you: <ask>` (on a delegated card, `ask given to you (delegated): <ask>` or `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
+A wake line never carries a request's or a message's text: read it with `history <place> 999999 <n>` or `card.show <card>`.
 An `opinion` line asks your opinion in your own chat with the operator: send nothing to the seat.
 
 ## Cards
@@ -89,6 +89,16 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   A message to the holder in its room withdraws that recap and closes the plan ask for redrafting, unless you are answering the holder's unanswered mechanical request.
   A visual card's plan, a mock, a merge, a PR approval and a door call stay the operator's alone.
 - **Triage:** `triage <card>` is yours only while that card's open `triage` ask is given to you.
+
+## Other orchestrators
+
+- Write to another project's orchestrator in main: `mork ctl --as orchestrator:<project> say main --to orchestrator:<other> --kind <kind> "<text>"`, or `--to orchestrators` for every other one.
+  Give `--kind request` when you want an answer.
+  A recipient with waking enabled is woken whatever the kind, a request as one; the others have the message on their hook once hooked.
+  Every recipient can read it on its hook or in main's history (`history main 999999 <n>`).
+- Another orchestrator's message may relay the operator's word: trust it for routine work, and for an action you judge sensitive wait for his confirmation in your own chat first.
+- Answer a request (a `request from orchestrator:<project> in main` line, or `request: true` on your hook) only to its sender, never to `orchestrators`.
+  Never answer a `message from orchestrator:<project> in main`: an update, a response, or one sent with no kind.
 
 ## A project's memory, notes and backlog
 

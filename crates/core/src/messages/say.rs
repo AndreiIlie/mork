@@ -4,7 +4,7 @@ use mork_types::Command;
 use mork_types::ask::AskKind;
 use mork_types::command::Delivery;
 use mork_types::reply::Intent;
-use mork_types::state::{MessageKind, Sender};
+use mork_types::state::{MessageKind, ORCHESTRATOR, Sender};
 use serde_json::json;
 
 use super::places::{self, MAIN};
@@ -30,6 +30,11 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
     }
     if place == MAIN && to.is_none() && places::addressee(text).is_none() && choice.is_none() {
         return unwoken(state, from, (MAIN, None, MessageKind::Request), text, images, kind, ctx);
+    }
+    if let Some(label) = to_orchestrators(from, place, to.or_else(|| places::addressee(text)), (delivery, choice), ctx)
+    {
+        let post = |l: String| unwoken(state, from, (MAIN, Some(&l), MessageKind::Update), text, images, kind, ctx);
+        return label.map_or_else(Decision::refused, post);
     }
     if let Some((post_place, label)) = to_orchestrator(state, from, to, ctx) {
         return unwoken(state, from, (&post_place, Some(&label), MessageKind::Update), text, images, kind, ctx);
@@ -118,6 +123,37 @@ fn to_orchestrator(state: &State, from: &Sender, to: Option<&str>, ctx: Ctx<'_>)
     }
 }
 
+// An orchestrator in main naming another project's orchestrator, or `orchestrators` for every other one (fac-668): the
+// label its message is posted with, or why it is refused. It reaches no seat; its stream lines go to its recipients.
+fn to_orchestrators(
+    from: &Sender,
+    place: &str,
+    named: Option<&str>,
+    (delivery, choice): (Option<Delivery>, Option<u32>),
+    ctx: Ctx<'_>,
+) -> Option<Result<String, String>> {
+    let Sender::Orchestrator(own) = from else { return None };
+    let name = named.filter(|n| place == MAIN && places::names_orchestrator(n))?;
+    let projects = &ctx.config.projects;
+    Some(match name.strip_prefix(ORCHESTRATOR) {
+        _ if choice.is_some() => {
+            Err("a message to an orchestrator chooses no option: `choice` answers a seat's ask".into())
+        }
+        _ if delivery.is_some() => {
+            Err("`delivery` is for a seat's turn: a message to an orchestrator takes none".into())
+        }
+        None if name == "orchestrator" => Err(format!(
+            "name the orchestrator: `{ORCHESTRATOR}<project>`, or `{}` for every other one",
+            places::ORCHESTRATORS
+        )),
+        None if places::other_orchestrators(ctx.config, from).next().is_some() => Ok(name.to_owned()),
+        None => Err(format!("no other project is configured: `{name}` would reach nobody")),
+        Some(p) if p == own.as_str() => Err(format!("`{name}` is you: name another project's orchestrator")),
+        Some(p) if projects.contains_key(p) => Ok(name.to_owned()),
+        Some(p) => Err(format!("no project `{p}`: `{ORCHESTRATOR}<project>` names a configured project")),
+    })
+}
+
 fn seat_routed(
     state: &State,
     from: &Sender,
@@ -137,7 +173,8 @@ fn seat_routed(
     })
 }
 
-// Posted, waking nobody: plain words in main (fac-119), or a seat's to its orchestrator.
+// Posted, waking no seat: plain words in main (fac-119), a seat's to its orchestrator, or an orchestrator's to the others
+// (fac-668), whose stream lines wake those with waking enabled.
 fn unwoken(
     state: &State,
     from: &Sender,

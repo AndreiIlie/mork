@@ -312,7 +312,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
       )}
       {pools.length > 0 && (
         <p className="mt-3 text-label-12 text-gray-700">
-          Burn halves the pool&apos;s price weight and counts the pool as full for auto passes. Save doubles the pool&apos;s price weight and counts
+          Burn sets the pool&apos;s price weight to 0.2 (ignoring pace) and counts the pool as full for auto passes. Save doubles the pool&apos;s price weight and counts
           the pool as having no spare for auto passes. Skip closes the pool. Burn can open a pool without a weekly reading, subject to the other
           pool limits.
         </p>

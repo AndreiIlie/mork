@@ -13,7 +13,7 @@ use crate::state::State;
 mod spawn;
 pub(crate) use spawn::spawn;
 
-const ROLES: [Role; 4] = [Role::Researcher, Role::Reviewer, Role::Baseline, Role::Builder];
+const ROLES: [Role; 4] = [Role::Baseline, Role::Researcher, Role::Builder, Role::Reviewer];
 
 /// The role a child's name says (`reviewer-2`, `researcher-1`), if it is one.
 pub fn role_of(name: &str) -> Option<Role> {
@@ -37,7 +37,7 @@ pub fn named(state: &State, card: &CardId, name: &str) -> Option<Who> {
     places::who_of(state, &a.key)
 }
 
-/// A card's children, in the order they were spawned.
+/// A card's children, grouped by role in lifecycle order (baseline, researcher, builder, reviewer), then by number.
 pub fn of_card(state: &State, card: &CardId) -> Vec<Who> {
     let mut kids: Vec<(Role, u32, Who)> = state
         .agents
@@ -45,8 +45,12 @@ pub fn of_card(state: &State, card: &CardId) -> Vec<Who> {
         .filter(|a| is_child(a) && places::card_of(state, &a.place).as_ref() == Some(card))
         .filter_map(|a| Some((a.role, number(&a.key)?, places::who_of(state, &a.key)?)))
         .collect();
-    kids.sort_by_key(|(r, n, _)| (*n, r.as_str()));
+    kids.sort_by_key(|(r, n, _)| (role_order(*r), *n));
     kids.into_iter().map(|(_, _, w)| w).collect()
+}
+
+fn role_order(role: Role) -> usize {
+    ROLES.iter().take_while(|r| **r != role).count()
 }
 
 /// Whether an agent is a numbered child of its foreman.
