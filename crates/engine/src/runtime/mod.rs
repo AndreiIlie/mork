@@ -265,6 +265,8 @@ pub enum Input {
     DoorKilled(Box<door::Killed>),
     /// The Arena's replayable tasks, read for a waiting `arena` or `arena.start` (fac-836).
     ArenaTasks(Box<arena_reads::Tasks>),
+    /// An Arena start's task and request, read for a waiting `arena.start` (fac-836).
+    ArenaReplay(Box<arena_reads::Replayed>),
 }
 
 #[derive(Debug)]
@@ -426,6 +428,7 @@ impl Engine {
                 Ok(Input::Resources(r)) => self.resources_read(r),
                 Ok(Input::DoorKilled(k)) => self.door_killed(*k),
                 Ok(Input::ArenaTasks(t)) => self.arena_tasks_read(*t),
+                Ok(Input::ArenaReplay(r)) => self.arena_replay_read(*r),
                 Err(_) => {}
             }
             self.tick();

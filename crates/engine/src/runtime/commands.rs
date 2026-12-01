@@ -171,7 +171,7 @@ impl Engine {
             Command::Preview { card, action } => self.preview_cmd(card, action, false, from),
             Command::Demo { card } => self.preview_cmd(card, None, true, from),
             Command::ArenaStart { card: Some(card), deliverable: Some(n), pairs: Some(pairs) } => {
-                self.arena_start(&card, n, &pairs)
+                return self.arena_start(conn, id, &card, n, &pairs);
             }
             Command::ArenaStart { card: None, deliverable: None, pairs: None } => {
                 return self.arena_suggested_start(conn, id);

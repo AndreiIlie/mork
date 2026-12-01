@@ -96,18 +96,15 @@ fn rated(data: &Value) -> Option<(Topic, Rating)> {
     Some((topic, serde_json::from_value(data["given"].clone()).ok()?))
 }
 
-/// Every replayable task, newest landed first; a card whose records can't be read is left out. Each project's
-/// mirror is asked once for all its start commits.
+/// Every replayable task, newest landed first, with no request; a card whose records can't be read is left out.
+/// Each project's mirror is asked once for all its start commits.
 pub fn tasks(store: &Store, home: &Home) -> Vec<Task> {
     let cards = store.landed_full_cards().unwrap_or_default();
-    let mut by_project: BTreeMap<String, Vec<Replay>> = BTreeMap::new();
-    let mut boards: BTreeMap<String, Boards> = BTreeMap::new();
+    let mut by_project: BTreeMap<String, Vec<(Task, i64)>> = BTreeMap::new();
     for c in &cards {
-        let project = c.project.to_string();
-        let writes = boards.entry(project.clone()).or_insert_with(|| by_card(store.board_writes(Some(&c.project))));
-        by_project.entry(project).or_default().extend(candidates(store, c, writes).unwrap_or_default());
+        by_project.entry(c.project.to_string()).or_default().extend(candidates(store, c).unwrap_or_default());
     }
-    let mut out: Vec<Task> = by_project.into_iter().flat_map(|(p, all)| held(home, &p, all)).map(|r| r.task).collect();
+    let mut out: Vec<Task> = by_project.into_iter().flat_map(|(p, all)| held(home, &p, all)).map(|(t, _)| t).collect();
     out.sort_by(|a, b| b.landed_ms.cmp(&a.landed_ms).then(a.card.cmp(&b.card)).then(a.deliverable.cmp(&b.deliverable)));
     out
 }
@@ -116,35 +113,35 @@ pub fn tasks(store: &Store, home: &Home) -> Vec<Task> {
 pub fn task(store: &Store, home: &Home, card: &CardId, deliverable: u64) -> Result<Replay, String> {
     let cards = store.landed_full_cards().map_err(|e| e.to_string())?;
     let c = cards.iter().find(|c| c.id == *card).ok_or_else(|| format!("{card} is no landed full card"))?;
-    let writes = by_card(store.board_writes(Some(&c.project)));
-    let one = candidates(store, c, &writes)?.into_iter().filter(|r| r.task.deliverable == deliverable).collect();
+    let one = candidates(store, c)?.into_iter().filter(|(t, _)| t.deliverable == deliverable).collect();
     let n = c.plan.as_ref().map_or(0, |p| p.deliverables.len());
-    held(home, c.project.as_str(), one).into_iter().next().ok_or_else(|| {
+    let (task, made) = held(home, c.project.as_str(), one).into_iter().next().ok_or_else(|| {
         format!(
             "{card}'s deliverable {deliverable} of {n} isn't replayable: its builder must carry a rating and have \
              built, and the mirror must still hold the commit its build started from"
         )
-    })
-}
-
-// The replays whose start commit the project's mirror still holds; none when it can't be read.
-fn held(home: &Home, project: &str, all: Vec<Replay>) -> Vec<Replay> {
-    let starts: Vec<&str> = all.iter().map(|r| r.task.start.as_str()).collect();
-    let present = mirror::ensure(home, project).and_then(|m| mirror::present(home, &m, &starts)).unwrap_or_default();
-    all.into_iter().filter(|r| present.contains(&r.task.start)).collect()
-}
-
-// A project's board writes, by the card whose file each wrote: its own or none recorded, any card it was made for.
-type Boards = BTreeMap<String, Vec<Action>>;
-
-fn by_card(writes: crate::store::Result<Vec<Action>>) -> Boards {
-    let mut out = Boards::new();
-    for a in writes.unwrap_or_default() {
-        if let ActionWhat::ChangeBoardCard { file, .. } = &a.what {
-            out.entry(card_of_file(file)).or_default().push(a);
-        }
+    })?;
+    let ids: Vec<&CardId> = std::iter::once(&c.id).chain(c.carries.iter().map(|k| &k.id)).collect();
+    let mut notes = Notes::new();
+    for id in ids {
+        let writes = store.board_writes_naming(c.project.as_str(), id.as_str()).map_err(|e| e.to_string())?;
+        notes.insert(id.to_string(), notes_before(&of_card(writes, id.as_str()), made));
     }
-    out
+    Ok(Replay { request: request(c, &task.name, &notes), task })
+}
+
+// The tasks whose start commit the project's mirror still holds, each with when its first build turn was made; none
+// when it can't be read.
+fn held(home: &Home, project: &str, all: Vec<(Task, i64)>) -> Vec<(Task, i64)> {
+    let starts: Vec<&str> = all.iter().map(|(t, _)| t.start.as_str()).collect();
+    let present = mirror::ensure(home, project).and_then(|m| mirror::present(home, &m, &starts)).unwrap_or_default();
+    all.into_iter().filter(|(t, _)| present.contains(&t.start)).collect()
+}
+
+// The writes to a card's own board file, whatever card each was made for, as the file's name names it.
+fn of_card(writes: Vec<Action>, id: &str) -> Vec<Action> {
+    let own = |a: &Action| matches!(&a.what, ActionWhat::ChangeBoardCard { file, .. } if card_of_file(file) == id);
+    writes.into_iter().filter(own).collect()
 }
 
 // The card a board file holds, as its name starts with its id in every folder a close moves it to.
@@ -153,8 +150,9 @@ fn card_of_file(file: &str) -> String {
     name.strip_suffix(".md").unwrap_or(name).split(" - ").next().unwrap_or_default().to_lowercase()
 }
 
-// A landed card's rated builders that built, each with its start commit and request, the mirror not yet asked.
-fn candidates(store: &Store, c: &Card, boards: &Boards) -> Result<Vec<Replay>, String> {
+// A landed card's rated builders that built, each task with when its first build turn was made, the mirror not yet
+// asked.
+fn candidates(store: &Store, c: &Card) -> Result<Vec<(Task, i64)>, String> {
     let rows = store.card_replay_events(c.id.as_str()).map_err(|e| e.to_string())?;
     let Some(run) = run_of(&rows, c.run) else { return Ok(Vec::new()) };
     let actions = store.actions_of(&run.actions.iter().cloned().collect()).map_err(|e| e.to_string())?;
@@ -165,8 +163,6 @@ fn candidates(store: &Store, c: &Card, boards: &Boards) -> Result<Vec<Replay>, S
         let (Some((topic, rating)), Some(job)) = (b.rated, b.first_turn.as_deref()) else { continue };
         let Some(made) = store.job_made_ms(job).map_err(|e| e.to_string())? else { continue };
         let Some((n, d)) = deliverable(c, &b.deliverable) else { continue };
-        let ids = std::iter::once(&c.id).chain(c.carries.iter().map(|k| &k.id));
-        let notes: Notes = ids.map(|id| (id.to_string(), notes_before(boards.get(id.as_str()), made))).collect();
         let task = Task {
             project: c.project.clone(),
             card: c.id.clone(),
@@ -179,7 +175,7 @@ fn candidates(store: &Store, c: &Card, boards: &Boards) -> Result<Vec<Replay>, S
             landed_ms,
             tasks: d.tasks.clone(),
         };
-        out.push(Replay { request: request(c, &d.name, &notes), task });
+        out.push((task, made));
     }
     Ok(out)
 }
@@ -204,9 +200,9 @@ type Notes = BTreeMap<String, Vec<String>>;
 
 // A board file's notes when `made` came: those of its text after the latest done write before then, under each note
 // written there since with no text kept (one written over the file as found, or retried, keeps none).
-fn notes_before(writes: Option<&Vec<Action>>, made: i64) -> Vec<String> {
+fn notes_before(writes: &[Action], made: i64) -> Vec<String> {
     let mut before: Vec<&Action> =
-        writes.into_iter().flatten().filter(|a| a.status == ActionStatus::Done && a.created_ms < made).collect();
+        writes.iter().filter(|a| a.status == ActionStatus::Done && a.created_ms < made).collect();
     before.sort_by_key(|a| std::cmp::Reverse(a.created_ms));
     let at = before.iter().position(|a| file_text(a).is_some()).unwrap_or(before.len());
     let mut notes: Vec<String> = before[..at].iter().filter_map(|a| mork_core::board::writes::note_of(a)).collect();
@@ -264,7 +260,7 @@ mod tests {
     use mork_types::action::{Action, ActionStatus, ActionWhat, BoardEdit};
     use serde_json::{Value, json};
 
-    use super::{Notes, by_card, kept, notes_before, request, run_of, start_commit};
+    use super::{Notes, kept, notes_before, of_card, request, run_of, start_commit};
 
     fn row(kind: &str, data: Value) -> crate::store::JournalRow {
         (0, Some("fac-1".into()), kind.into(), data)
@@ -363,10 +359,12 @@ mod tests {
             // Made after the build began.
             done(&note(own, None, "Drop the filter.", ""), 60),
         ];
-        let boards = by_card(Ok(writes));
-        assert_eq!(boards.keys().collect::<Vec<_>>(), ["fac-1", "fac-2"]);
-        let notes: Notes =
-            ["fac-1", "fac-2"].iter().map(|id| (id.to_string(), notes_before(boards.get(*id), 50))).collect();
+        let own_writes = of_card(writes.clone(), "fac-1");
+        assert_eq!(own_writes.len(), 3, "the carried card's write is its own file's");
+        let notes: Notes = ["fac-1", "fac-2"]
+            .iter()
+            .map(|id| (id.to_string(), notes_before(&of_card(writes.clone(), id), 50)))
+            .collect();
         let mut c = card();
         let k = mork_types::card::Carried { id: "fac-2".into(), title: "Other".into(), ..Default::default() };
         c.carries.push(k);

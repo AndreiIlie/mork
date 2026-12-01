@@ -67,4 +67,15 @@ impl Store {
         }
         Ok((micros, unknown, jobs))
     }
+
+    /// The recorded board writes of `project` whose key names `card`, case aside: every write to its board file, by
+    /// any card or none, among them, for the caller to match exactly.
+    pub fn board_writes_naming(&self, project: &str, card: &str) -> Result<Vec<mork_types::action::Action>> {
+        let mut stmt = self.conn.prepare_cached("SELECT data FROM actions WHERE natural_key LIKE ?1")?;
+        let mut writes = Vec::new();
+        for data in stmt.query_map(params![format!("change-card:{project}:%{card}%")], |r| r.get::<_, String>(0))? {
+            writes.push(serde_json::from_str(&data?)?);
+        }
+        Ok(writes)
+    }
 }

@@ -3,18 +3,16 @@
 
 use std::path::{Path, PathBuf};
 
-use mork_core::decide::{Event, JobEnd};
-use mork_types::arena::{self, Match, Pair, Seat};
+use mork_core::decide::JobEnd;
+use mork_types::ProjectId;
+use mork_types::arena::{self, Match, Seat};
 use mork_types::job::JobKind;
-use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::work::{ArenaWork, Purpose};
-use mork_types::{CardId, ProjectId};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::Engine;
 use super::work::{Plan, finished, json_of, plan};
 use crate::jobs::work::Order;
-use crate::random;
 
 impl Engine {
     // A match's folder under Mork's home, holding its sides' clones, `a` and `b`.
@@ -24,36 +22,6 @@ impl Engine {
 
     pub(super) fn arena_match(&self, id: &str) -> Result<&Match, String> {
         self.state.matches.get(id).ok_or_else(|| format!("there is no match `{id}`"))
-    }
-
-    /// `arena.start` of a named task: its pairs drawn to A and B at random, and the match started on it.
-    pub(super) fn arena_start(
-        &mut self,
-        card: &CardId,
-        deliverable: u64,
-        pairs: &[String],
-    ) -> Result<Value, ErrorBody> {
-        let invalid = |m: String| ErrorBody::new(ErrorCode::Invalid, m);
-        let [a, b] = pairs else {
-            return Err(invalid("`--pairs` names two pairs, `<cli> <model> <effort>` each".into()));
-        };
-        self.arena_start_on(card, deliverable, Pair::parse(a).map_err(invalid)?, Pair::parse(b).map_err(invalid)?)
-    }
-
-    /// A match started on a named task and two pairs, drawn to A and B at random.
-    pub(super) fn arena_start_on(
-        &mut self,
-        card: &CardId,
-        deliverable: u64,
-        a: Pair,
-        b: Pair,
-    ) -> Result<Value, ErrorBody> {
-        let replay = crate::arena::tasks::task(&self.store, &self.opts.home, card, deliverable)
-            .map_err(|m| ErrorBody::new(ErrorCode::Refused, m))?;
-        let coin = random::bytes_exact::<1>().map_err(|e| ErrorBody::new(ErrorCode::Refused, e.to_string()))?;
-        let (a, b) = if coin[0] & 1 == 1 { (b, a) } else { (a, b) };
-        let step = mork_core::arena::Step::Start { task: replay.task, a, b, request: replay.request };
-        self.apply(&Event::Arena(Box::new(step))).answer.unwrap_or(Ok(Value::Null))
     }
 
     /// The job of an Arena side's clone, install or capture.
