@@ -767,7 +767,7 @@ Only the operator, an orchestrator, or the agent's parent seat sends one now: an
 A child can address its parent from its own DM.
 Its message posts in its parent's room and reaches that parent.
 A builder and its foreman exchange challenge messages in the builder's DM.
-The foreman receives the objections after the whole cut answers.
+The foreman receives the current builder’s objections when that builder finishes its challenge.
 
 In a card's room, a `to` (or leading `@name`) naming one of the card's children (`builder-1`, `researcher-1`, `reviewer-1`) posts in that child's DM, `<card>/<name>/dm`, and wakes it.
 Refused when its `text` is empty or only whitespace and it carries no image, or when no such agent is in the place.
