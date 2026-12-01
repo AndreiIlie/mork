@@ -22,8 +22,7 @@ pub struct Written {
 impl Written {
     /// Whether it went into this card's file, in whichever folder of the board the file then was.
     pub fn of(&self, file: &str) -> bool {
-        let name = super::writes::name(file);
-        super::writes::name(&self.file) == name || super::writes::name(&self.dest) == name
+        super::writes::wrote_to(&self.file, &self.dest, file)
     }
 
     // Whether the engine before fac-374 took it for this path's, by the path alone.
@@ -189,8 +188,13 @@ fn own_record<'a, S: AsRef<str>>(
 /// Separates the dated notes while preserving the specification's original whitespace.
 pub(crate) fn apart<'a>(state: &State, board: Option<&BoardCard>, description: &'a str) -> (Vec<String>, &'a str) {
     let written = board.map(|b| super::writes::written(state, &b.project, &b.file)).unwrap_or_default();
+    apart_by(&written, description)
+}
+
+/// A description's dated notes on top, newest first, told apart by these records, and what is under them.
+pub(crate) fn apart_by<'a>(written: &[Written], description: &'a str) -> (Vec<String>, &'a str) {
     let lines: Vec<&str> = description.lines().collect();
-    let n = split(&lines, &written);
+    let n = split(&lines, written);
     let bytes: usize = description.split_inclusive('\n').take(n.end).map(str::len).sum();
     (n.notes, &description[bytes..])
 }

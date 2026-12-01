@@ -149,8 +149,7 @@ fn held(home: &Home, project: &str, all: Vec<(Task, i64)>) -> Vec<(Task, i64)> {
 // The writes to a board file, whatever card each was made for: by its name, in the folder it was in or a close
 // moved it to, as a board card's notes are told apart.
 fn of_file(writes: Vec<Action>, file: &str) -> Vec<Action> {
-    let name = |f: &str| mork_core::board::writes::name(f).to_owned();
-    let own = |a: &Action| matches!(&a.what, ActionWhat::ChangeBoardCard { file: f, dest, .. } if name(f) == name(file) || name(dest) == name(file));
+    let own = |a: &Action| matches!(&a.what, ActionWhat::ChangeBoardCard { file: f, dest, .. } if mork_core::board::writes::wrote_to(f, dest, file));
     writes.into_iter().filter(own).collect()
 }
 

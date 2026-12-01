@@ -143,6 +143,11 @@ pub fn name(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
+/// Whether a write to `written`, which a close moved to `dest`, went into `file`, in whichever folder it then was.
+pub fn wrote_to(written: &str, dest: &str, file: &str) -> bool {
+    name(written) == name(file) || name(dest) == name(file)
+}
+
 /// The note a recorded board write put in, as [`written`] reads it: its project, and the note.
 pub fn written_note(a: &mork_types::action::Action) -> Option<(&ProjectId, Written)> {
     let ActionWhat::ChangeBoardCard { edit, project, file, dest, .. } = &a.what else { return None };
@@ -171,10 +176,7 @@ pub fn note_of(a: &mork_types::action::Action) -> Option<String> {
 /// the notes these recorded writes put into `file`.
 pub fn without_notes<'a>(writes: &[mork_types::action::Action], file: &str, description: &'a str) -> &'a str {
     let written: Vec<Written> = writes.iter().filter_map(written_note).map(|(_, w)| w).filter(|w| w.of(file)).collect();
-    let lines: Vec<&str> = description.lines().collect();
-    let n = super::notes::split(&lines, &written);
-    let bytes: usize = description.split_inclusive('\n').take(n.end).map(str::len).sum();
-    &description[bytes..]
+    super::notes::apart_by(&written, description).1
 }
 
 /// The file's text after the edit, and where it goes (a closed card moves).
