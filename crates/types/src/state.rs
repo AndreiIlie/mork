@@ -102,6 +102,15 @@ pub struct Message {
     pub choice: Option<u32>,
 }
 
+/// A quota wait can retry after a prediction later than the rejection on this pool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoolWait {
+    pub pool: String,
+    pub since_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_ms: Option<i64>,
+}
+
 /// What an agent is doing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
@@ -122,6 +131,8 @@ pub enum AgentStatus {
     /// Its turn failed on a reached usage limit: it runs again after `until` (1.4.10.2).
     Waiting {
         until: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pool: Option<PoolWait>,
     },
 }
 

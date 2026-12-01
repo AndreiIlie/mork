@@ -231,12 +231,15 @@ fn claude_account_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
 
 // A pool's stance governs its quota availability (fac-794): the operator's or an orchestrator's, like the account's.
 fn stance_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
-    if !matches!(cmd, Command::Stance { .. }) || *from == Sender::Operator || from.is_orchestrator() {
+    if !matches!(cmd, Command::Stance { .. } | Command::PoolReset { .. })
+        || *from == Sender::Operator
+        || from.is_orchestrator()
+    {
         return None;
     }
     Some(ErrorBody::new(
         ErrorCode::Buzz,
-        "A quota pool's stance is the operator's or an orchestrator's: every seat is refused.",
+        "A quota pool's stance or early reset is the operator's or an orchestrator's: every seat is refused.",
     ))
 }
 

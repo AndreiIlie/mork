@@ -1,10 +1,10 @@
 //! Quota headroom for the pools a seat can use.
 
-use super::usage::pace;
+use super::{resets, usage::pace};
 use crate::decide::Ctx;
 use crate::state::State;
 use mork_types::config::{Cli, ReviewKind, Wall, agy_bucket, bench};
-use mork_types::usage::{Held, LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name};
+use mork_types::usage::{LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name};
 use std::collections::BTreeMap;
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
@@ -15,11 +15,8 @@ pub(crate) fn walls_kept(wall: Wall, seat: &str, review: Option<ReviewKind>, cli
 }
 
 pub(crate) fn open(state: &State, ctx: Ctx<'_>, cli: Cli, model: &str) -> bool {
-    quote(&state.limits, ctx.now, ctx.claude_account, &state.stances, cli, model, &Reservations::default()).open
+    quote(state, ctx.now, ctx.claude_account, cli, model, &Reservations::default(), None).open
 }
-
-/// The stances held on pools, by [`pool_key`].
-pub type Stances = BTreeMap<String, Held>;
 
 const POLLED_MAX_AGE: i64 = 10 * 60_000;
 const UNTOUCHED_SPARE: u32 = 50;
@@ -79,18 +76,21 @@ pub struct Quote {
 }
 
 pub fn quote(
-    limits: &BTreeMap<String, Limit>,
+    state: &State,
     now: i64,
     account: Option<&str>,
-    stances: &Stances,
     cli: Cli,
     model: &str,
     reservations: &Reservations,
+    retry: Option<i64>,
 ) -> Quote {
     let (account_points, fable_points) = reservations.points(cli, model);
     let reserved = account_points.max(fable_points);
-    let Gate { mut spare, shut, gap, reached, weeks, .. } = gate(limits, now, account, cli, model);
-    let stance = stances.get(&pool(cli, model, account)).filter(|h| h.in_force(now)).map(|h| h.stance);
+    let key = pool(cli, model, account);
+    let prediction = resets::manual(state, &key, now);
+    let Gate { mut spare, shut, gap, reached, weeks, .. } =
+        gate(&state.limits, now, account, cli, model, prediction, retry);
+    let stance = state.stances.get(&key).filter(|h| h.in_force(now)).map(|h| h.stance);
     let mut open = !shut && !gap;
     match stance {
         Some(Stance::Skip) => open = false,
@@ -133,12 +133,24 @@ struct Gate {
     weeks: Vec<Week>,
 }
 
-fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: Cli, model: &str) -> Gate {
+fn gate(
+    limits: &BTreeMap<String, Limit>,
+    now: i64,
+    account: Option<&str>,
+    cli: Cli,
+    model: &str,
+    prediction: Option<i64>,
+    retry: Option<i64>,
+) -> Gate {
     let bucket = bucket(cli, model);
     let rows = limits
         .values()
         .filter(|l| l.cli == cli && (cli != Cli::Claude || l.account.as_ref().map(|a| a.id.as_str()) == account));
-    let required = |name| weekly(rows.clone().find(|l| l.bucket == bucket && short_name(&l.window) == name)?, now);
+    let old_rejection = |l: &Limit| l.reached && retry.is_some_and(|at| l.seen_ms < at);
+    let required = |name| {
+        let row = rows.clone().find(|l| l.bucket == bucket && short_name(&l.window) == name)?;
+        if old_rejection(row) { Some(Weekly { spare: 0, left: None }) } else { weekly(row, now, prediction) }
+    };
     let fable = cli == Cli::Claude && model.contains("fable");
     let mut gate = Gate {
         spare: 100,
@@ -152,8 +164,8 @@ fn gate(limits: &BTreeMap<String, Limit>, now: i64, account: Option<&str>, cli: 
     if fable {
         gate.constrain(required("fable"), true);
     }
-    for row in rows {
-        gate.read(row, now, cli, model);
+    for row in rows.filter(|l| !old_rejection(l)) {
+        gate.read(row, now, cli, model, prediction);
     }
     gate
 }
@@ -166,7 +178,7 @@ impl Gate {
         self.weeks.push(left.map_or(Week::Fresh, |(time, used)| Week::Pace { time, used, fable }));
     }
 
-    fn read(&mut self, row: &Limit, now: i64, cli: Cli, model: &str) {
+    fn read(&mut self, row: &Limit, now: i64, cli: Cli, model: &str, prediction: Option<i64>) {
         let bucket = bucket(cli, model);
         let fable = cli == Cli::Claude && model.contains("fable");
         let name = short_name(&row.window);
@@ -190,7 +202,7 @@ impl Gate {
                 self.spare = 0;
             }
             if specific && name.starts_with("week") && (!expired || cli == Cli::Claude) {
-                self.constrain(weekly(row, now), false);
+                self.constrain(weekly(row, now, prediction), false);
             }
         }
     }
@@ -214,7 +226,7 @@ enum Week {
     Fresh,
 }
 
-fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
+fn weekly(row: &Limit, now: i64, prediction: Option<i64>) -> Option<Weekly> {
     if row.cli == Cli::Claude && row.expired(now) {
         // The reset lifts the old gate, but only a new reading can show spare in the new week.
         return Some(Weekly { spare: 0, left: None });
@@ -222,15 +234,19 @@ fn weekly(row: &Limit, now: i64) -> Option<Weekly> {
     if row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE {
         return None;
     }
-    let Some(reset) = row.reset_ms().filter(|r| *r > now) else {
+    let Some(reset) = resets::effective(row.reset_ms(), prediction, now) else {
         return (row.cli != Cli::Claude && !row.reached && row.percent == Some(0))
             .then_some(Weekly { spare: UNTOUCHED_SPARE, left: None });
     };
     let length = length_ms(&row.window)?;
     let used = row.percent?;
-    let (_, end) = pace(Some(used), Some(reset), Some(length), row.seen_ms)?;
-    let (gone, _) = pace(Some(0), Some(reset), Some(length), now)?;
-    let spare = u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok()?;
+    let projection = super::usage::pace_to(row, prediction);
+    let elapsed = pace(Some(0), row.reset_ms(), Some(length), now);
+    let spare = match (projection, elapsed) {
+        (Some((_, end)), Some((gone, _))) => (100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100,
+        _ if prediction.is_some() && !row.expired(now) => 0,
+        _ => return None,
+    };
     let time = (reset - now) as f64 / length as f64;
-    Some(Weekly { spare, left: Some((time, used)) })
+    Some(Weekly { spare: u32::try_from(spare).ok()?, left: Some((time, used)) })
 }

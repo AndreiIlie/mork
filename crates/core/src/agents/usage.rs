@@ -26,6 +26,19 @@ pub fn pace(percent: Option<u32>, reset_ms: Option<i64>, length_ms: Option<i64>,
     Some((u32::try_from(gone).ok()?, u64::try_from(end).ok()?))
 }
 
+/// The observed rate through the predicted deadline, measured from the provider's window start.
+pub fn pace_to(row: &Limit, prediction: Option<i64>) -> Option<(u32, u64)> {
+    let length = mork_types::usage::length_ms(&row.window)?;
+    let reported = row.reset_ms()?;
+    let (gone, regular) = pace(row.percent, Some(reported), Some(length), row.seen_ms)?;
+    let Some(end) = prediction.filter(|end| *end < reported) else { return Some((gone, regular)) };
+    let start = reported.checked_sub(length)?;
+    let elapsed = u128::try_from(row.seen_ms.checked_sub(start)?).ok()?;
+    let span = u128::try_from(end.checked_sub(start)?).ok()?;
+    let projected = (u128::from(row.percent?) * span + elapsed / 2) / elapsed;
+    Some((gone, u64::try_from(projected).ok()?))
+}
+
 /// A read of some windows: each that differs is put, with one journal line and a stream's position (1.4.7.2). A whole
 /// read (Codex's) lifts a reached window it doesn't list; one newly reached is told to the operator (fac-119).
 pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: Option<Cli>, ctx: Ctx<'_>) -> Decision {
@@ -118,6 +131,17 @@ fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
     let main = crate::messages::places::MAIN;
     let to = Some("operator");
     p.post(main, mork_types::state::Sender::Engine, to, mork_types::state::MessageKind::Engine, "", &text);
+}
+
+pub(super) fn wait(a: &mut Agent, session: &SessionSeen, until: i64, ctx: Ctx<'_>) {
+    let pool = match a.choice.as_ref().map(|c| c.cli) {
+        Some(Cli::Codex) => Some("codex".to_owned()),
+        Some(Cli::Claude) => session.rejected_pool.clone(),
+        _ => None,
+    };
+    let pool = pool.map(|pool| mork_types::state::PoolWait { pool, since_ms: ctx.now, retry_ms: None });
+    a.not_before = Some(until);
+    a.status = mork_types::state::AgentStatus::Waiting { until, pool };
 }
 
 /// When a turn's reached limit resets, if it reached one (1.4.10.2). An agy rejection that gives no reset waits for its

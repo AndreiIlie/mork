@@ -43,11 +43,12 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
 /// with or without a usage reading, and Usage offers the flag from this same answer.
 pub fn weekly_reset(state: &State, pool: &str, now: i64) -> Option<i64> {
     let own = |bucket: &str| bucket == "account" || bucket == mork_types::config::AGY_3P_BUCKET;
-    state
+    let reported = state
         .limits
         .values()
         .filter(|l| l.pool_key() == pool && own(&l.bucket) && short_name(&l.window) == "week")
         .filter_map(|l| l.reset_ms())
         .filter(|reset| *reset > now)
-        .min()
+        .min();
+    super::resets::effective(reported, super::resets::manual(state, pool, now), now)
 }

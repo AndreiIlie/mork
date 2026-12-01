@@ -292,6 +292,10 @@ export type Command =
   | { "claude.account": {
       name: string;
     } }
+  | { "pool.reset": {
+      pool: string;
+      timestamp: string;
+    } }
   | { stance: {
       pool: string;
       stance: string;
@@ -1283,6 +1287,7 @@ export type PoolView = {
   stance?: Stance;
   until_ms?: number;
   reset_ms?: number;
+  early_reset_ms?: number;
   unread: boolean;
 };
 
@@ -1550,6 +1555,7 @@ export type Share = {
   reached: boolean;
   stale: boolean;
   reset_ms: number | null;
+  early_reset_ms?: number;
   ends_percent: number | null;
   signed_out: boolean;
   switch_account?: string;

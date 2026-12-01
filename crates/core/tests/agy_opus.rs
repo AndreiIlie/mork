@@ -67,7 +67,7 @@ fn agy_reached_notices_name_both_pools_and_resetless_wait_filters_by_group() {
     let id = s.turn_started(FOREMAN);
     let session = SessionSeen { started: true, limit_reached: true, ..SessionSeen::default() };
     s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session: session.clone() } });
-    assert_eq!(s.state.agents[FOREMAN].status, AgentStatus::Waiting { until: s.now + 60_000 });
+    assert_eq!(s.state.agents[FOREMAN].status, AgentStatus::Waiting { pool: None, until: s.now + 60_000 });
 
     // A turn in flight when the 3p group is reached waits until its reset.
     s.now += 61_000;
@@ -84,7 +84,7 @@ fn agy_reached_notices_name_both_pools_and_resetless_wait_filters_by_group() {
     assert!(main.last().unwrap().text.contains("agy 3p 5h"), "{}", main.last().unwrap().text);
 
     s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session } });
-    assert_eq!(s.state.agents[FOREMAN].status, AgentStatus::Waiting { until: third_party_reset * 1000 });
+    assert_eq!(s.state.agents[FOREMAN].status, AgentStatus::Waiting { pool: None, until: third_party_reset * 1000 });
 }
 
 #[test]

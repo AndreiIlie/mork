@@ -129,6 +129,9 @@ pub struct Share {
     /// When it resets, in epoch ms, when known.
     #[serde(default)]
     pub reset_ms: Option<i64>,
+    /// The active early reset on this weekly window, separate from the provider's timer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_reset_ms: Option<i64>,
     #[serde(default)]
     pub ends_percent: Option<u64>,
     #[serde(default)]
@@ -156,6 +159,9 @@ pub struct PoolView {
     /// The weekly reset ahead, in epoch ms, where a stance set until reset would end; none when the pool has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_ms: Option<i64>,
+    /// The pending manual prediction, including when the regular weekly reset comes first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_reset_ms: Option<i64>,
     /// No window of the pool has a reading.
     #[serde(default)]
     pub unread: bool,

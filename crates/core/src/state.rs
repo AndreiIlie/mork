@@ -35,6 +35,7 @@ pub struct State {
     pub limits: BTreeMap<String, Limit>,
     /// The stance held on each pool, by [`mork_types::usage::pool_key`] (fac-794): absent is normal.
     pub stances: BTreeMap<String, mork_types::usage::Held>,
+    pub pool_resets: BTreeMap<(String, mork_types::usage::ResetSource), i64>,
     /// Outward actions, by id (2.5).
     pub actions: BTreeMap<mork_types::ActionId, Action>,
     /// Test leases, by id (4.9), and the suite passes remembered (4.9.6).
@@ -107,6 +108,7 @@ pub enum Change {
     PutCard(Box<Card>),
     PutAsk(Ask),
     PutLimit(Limit),
+    PoolReset(mork_types::usage::PoolReset),
     /// A pool's stance, set (fac-794).
     PutStance(mork_types::usage::Held),
     /// A pool's stance, cleared.
@@ -211,9 +213,8 @@ impl State {
             Change::PutAsk(a) => {
                 self.asks.insert(a.id.clone(), a.clone());
             }
-            Change::PutLimit(l) => {
-                self.limits.insert(l.key(), l.clone());
-            }
+            Change::PutLimit(l) => self.limits.extend([(l.key(), l.clone())]),
+            Change::PoolReset(r) => self.apply_reset(r),
             Change::PutStance(h) => self.stances.extend([(h.pool.clone(), h.clone())]),
             Change::RemoveStance { pool } => self.stances.retain(|key, _| key != pool),
             Change::PutAction(a) => {
@@ -244,6 +245,15 @@ impl State {
             | Change::SetTokenRefused { .. }
             | Change::SetOpenPrs { .. }
             | Change::SetChecksFolder { .. } => self.apply_world(c),
+        }
+    }
+
+    fn apply_reset(&mut self, r: &mork_types::usage::PoolReset) {
+        let key = (r.pool.clone(), r.source);
+        if let Some(at) = r.at_ms {
+            self.pool_resets.insert(key, at);
+        } else {
+            self.pool_resets.remove(&key);
         }
     }
 

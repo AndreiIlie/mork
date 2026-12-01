@@ -85,6 +85,8 @@ pub enum Command {
     },
     #[serde(rename = "claude.account")]
     ClaudeAccount { name: String },
+    #[serde(rename = "pool.reset")]
+    PoolReset { pool: String, timestamp: String },
     #[serde(rename = "stance")]
     Stance {
         pool: String,

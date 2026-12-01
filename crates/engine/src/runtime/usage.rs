@@ -1,3 +1,4 @@
+use mork_core::agents::{resets, usage::pace_to};
 use mork_core::state::State;
 use mork_types::config::{Cli, MODEL_CATALOG, agy_bucket};
 use mork_types::usage::{Account, Limit, LimitView, pool_name};
@@ -12,6 +13,7 @@ struct Reading<'a> {
     name: String,
     window: String,
     reset_ms: Option<i64>,
+    prediction: Option<i64>,
     stale: bool,
     signed_out: bool,
     pace: Option<(u32, u64)>,
@@ -35,10 +37,11 @@ fn readings<'a>(state: &'a State, now: i64, accounts: &Accounts) -> Vec<Reading<
             let reset_ms = l.reset_ms();
             let stale = l.expired(now);
             let signed_out = l.cli == Cli::Claude && l.account.as_ref().map(|a| &a.id) != active.map(|a| &a.id);
-            let pace = (!stale)
-                .then(|| mork_core::agents::usage::pace(l.percent, reset_ms, length_ms(&l.window), l.seen_ms))
-                .flatten();
-            Reading { limit: l, name, window: short_name(&l.window), reset_ms, stale, signed_out, pace }
+            let window = short_name(&l.window);
+            let weekly = window == "fable" || window.starts_with("week");
+            let prediction = weekly.then(|| resets::manual(state, &l.pool_key(), now)).flatten();
+            let pace = (!stale).then(|| pace_to(l, prediction)).flatten();
+            Reading { limit: l, name, window, reset_ms, prediction, stale, signed_out, pace }
         })
         .collect();
     out.sort_by_key(|r| {
@@ -119,6 +122,7 @@ pub(super) fn shares(state: &State, now: i64, accounts: &Accounts) -> Vec<Share>
                 reached: r.limit.reached,
                 stale: r.stale,
                 reset_ms: r.reset_ms,
+                early_reset_ms: r.prediction,
                 ends_percent: r.pace.map(|(_, end)| end),
                 signed_out: r.signed_out,
                 switch_account: r.limit.account.as_ref().filter(|_| r.signed_out).and_then(|account| {
@@ -169,6 +173,7 @@ pub(super) fn pools(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolVie
             let held = held(&p.key);
             let reset_ms = mork_core::agents::stance::weekly_reset(state, &p.key, now);
             PoolView {
+                early_reset_ms: resets::manual(state, &p.key, now),
                 id: p.key,
                 name: p.name,
                 stance: held.map(|h| h.stance),
@@ -216,9 +221,24 @@ pub(super) fn week_pools(state: &State, now: i64, accounts: &Accounts) -> Vec<mo
         .collect()
 }
 
-pub(super) fn answer(state: &State, now: i64, accounts: &Accounts) -> (Vec<String>, Vec<LimitView>) {
+pub(super) fn answer(
+    state: &State,
+    now: i64,
+    accounts: &Accounts,
+    pools: &[PoolView],
+) -> (Vec<String>, Vec<LimitView>) {
     let readings = readings(state, now, accounts);
-    let lines = readings.iter().filter(|r| pool(r)).map(|r| line(r, now)).collect();
+    let mut lines: Vec<_> = readings.iter().filter(|r| pool(r)).map(|r| line(r, now)).collect();
+    for p in pools {
+        if let (Some(manual), Some(reset)) = (p.early_reset_ms, p.reset_ms) {
+            lines.push(format!(
+                "{}: early reset in {}, next weekly reset in {}",
+                p.name,
+                age(manual - now),
+                age(reset - now)
+            ));
+        }
+    }
     let limits = readings
         .iter()
         .map(|r| {
@@ -256,6 +276,10 @@ fn line(r: &Reading<'_>, now: i64) -> String {
         let period = if r.window == "5h" { "window" } else { "week" };
         out.push_str(&format!(", {gone}% of the {period} gone: ends near {end}%"));
     }
+    if let Some(prediction) = r.prediction {
+        let reset = resets::effective(r.reset_ms, Some(prediction), now).unwrap_or(prediction);
+        out.push_str(&format!(", resets in {}", age(reset - now)));
+    }
     if r.signed_out {
         out.push_str(&format!(" (read {} ago)", age(now.saturating_sub(r.limit.seen_ms))));
     }
@@ -268,6 +292,41 @@ mod tests {
 
     fn key(state: &State, accounts: &Accounts, name: &str) -> Result<String, String> {
         pool_key(state, 1, accounts, name)
+    }
+
+    #[test]
+    fn usage_identifies_manual_and_provider_dates_and_an_unread_prediction() {
+        use mork_types::usage::ResetSource::Manual;
+        let mut state = State::default();
+        let accounts = Accounts::default();
+        let now = 1_800_000_000_000;
+        let first = now + 3_600_000;
+        let later = first + 86_400_000;
+        state.pool_resets.insert(("codex".into(), Manual), later);
+        let (lines, _) = answer(&state, now, &accounts, &pools(&state, now, &accounts));
+        assert!(lines.iter().any(|l| l == "codex: early reset in 1d, next weekly reset in 1d"));
+        let week = Limit {
+            cli: Cli::Codex,
+            account: None,
+            bucket: ACCOUNT.into(),
+            window: "week".into(),
+            seen_ms: now,
+            percent: Some(19),
+            resets_at: Some(first),
+            reached: false,
+        };
+        state.limits.insert(week.key(), week);
+        let (lines, raw) = answer(&state, now, &accounts, &pools(&state, now, &accounts));
+        assert!(lines.iter().any(|l| l == "codex: early reset in 1d, next weekly reset in 1h"));
+        assert_eq!(raw[0].resets_at, Some(first));
+        let shares = shares(&state, now, &accounts);
+        assert_eq!((shares[0].early_reset_ms, shares[0].reset_ms), (Some(later), Some(first)));
+        assert!(
+            answer(&state, later, &accounts, &pools(&state, later, &accounts))
+                .0
+                .iter()
+                .all(|l| !l.contains("early reset"))
+        );
     }
 
     #[test]

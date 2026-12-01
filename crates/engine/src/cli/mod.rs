@@ -34,6 +34,7 @@ pub struct StreamState {
     /// A `rate_limit_event` with status `rejected` was seen: its reset, in epoch seconds, when
     /// known.
     pub limit_rejected: Option<Option<i64>>,
+    pub rejected_pool: Option<String>,
     /// The steps, in words, once each (1.4.8, Claude 8; Codex 4).
     pub steps: Vec<Step>,
     /// What the seat says it is doing until its next step (Codex's commentary).

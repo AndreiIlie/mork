@@ -104,6 +104,59 @@ fn a_cold_closing_turn_expires_while_waiting_on_a_limit() {
 }
 
 #[test]
+fn only_the_rejecting_account_can_retry_an_ordinary_or_closing_quota_wait() {
+    for closing in [false, true] {
+        let mut s = warm_report();
+        s.operator(json!({"pick":{"agent":FOREMAN,"model":"opus","cli":"claude","effort":"high"}})).unwrap();
+        for _ in 0..2 {
+            run_with_tools(&mut s, FOREMAN, reply("working", "Step"));
+            s.operator(json!({"say":{"place":CARD,"text":"Continue."}})).unwrap();
+        }
+        run_with_tools(&mut s, FOREMAN, reply("working", "Step"));
+        if closing {
+            done(&mut s);
+        } else {
+            s.operator(json!({"say":{"place":CARD,"text":"Continue."}})).unwrap();
+        }
+        let job = s.turn_started(FOREMAN);
+        let early = s.now + 60_000;
+        let session = SessionSeen {
+            limit_reached: true,
+            limit_reset: Some((early + 3_600_000) / 1000),
+            rejected_pool: Some("claude live".into()),
+            ..Default::default()
+        };
+        s.claude_account = Some("other");
+        s.apply(Event::JobEnded { id: job, end: JobEnd::Finished { reply: Err("quota".into()), session } });
+        s.operator(common::reset_command("claude other", early - 10_000)).unwrap();
+        s.operator(common::reset_command("claude live", early)).unwrap();
+        s.now = early - 10_000;
+        assert!(!s.owed(FOREMAN));
+        s.now = early;
+        assert!(!s.owed(FOREMAN));
+        s.claude_account = Some("live");
+        assert!(s.owed(FOREMAN));
+        let limit = mork_types::usage::Limit {
+            cli: Cli::Claude,
+            account: Some(mork_types::usage::Account { id: "live".into(), plan: "max".into() }),
+            bucket: "account".into(),
+            window: "week".into(),
+            percent: Some(100),
+            resets_at: Some(early + 3_600_000),
+            seen_ms: early,
+            reached: true,
+        };
+        s.apply(Event::LimitsSeen { limits: vec![limit], at: None, whole: None });
+        assert!(!s.owed(FOREMAN));
+        let next = early + 20_000;
+        s.operator(common::reset_command("claude live", next)).unwrap();
+        s.now = next - 1000;
+        s.apply(Event::Tick);
+        assert!(s.owed(FOREMAN));
+    }
+}
+
+#[test]
 fn stopping_and_resuming_a_closing_turn_never_replays_feedback() {
     for resume_before_settle in [false, true] {
         let mut s = warm_report();

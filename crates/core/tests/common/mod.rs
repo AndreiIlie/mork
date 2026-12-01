@@ -79,6 +79,12 @@ pub fn scores_with(extra: &[Value]) -> mork_types::choice::Scores {
     mork_types::choice::Scores::parse(&table.to_string()).unwrap()
 }
 
+pub fn reset_command(pool: &str, at: i64) -> Value {
+    let (year, month, day, hour, minute, second) = mork_core::state::names::civil_from_ms(at);
+    let timestamp = format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z");
+    json!({"pool.reset": {"pool": pool, "timestamp": timestamp}})
+}
+
 /// A whole reply of a role, with its outcome and its hand's headline.
 pub fn reply(outcome: &str, headline: &str) -> Value {
     json!({

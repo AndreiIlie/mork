@@ -26,7 +26,7 @@ pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
     let reserved = crate::routing::reservations::snapshot(state, ctx);
     ctx.scores
         .rows("foreman", None)
-        .filter_map(|(key, _)| match eligible(state, ctx, "foreman", None, key, &reserved) {
+        .filter_map(|(key, _)| match eligible(state, ctx, "foreman", None, key, &reserved, None) {
             Eligible::Runs { pool, quote, .. } => Some(Headroom { pool, spare: quote.spare }),
             Eligible::Barred | Eligible::Unpriced(_) | Eligible::Closed => None,
         })

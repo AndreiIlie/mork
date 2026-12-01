@@ -153,7 +153,7 @@ impl Engine {
             Command::Quality { project } => return self.quality(conn, id, project),
             Command::Usage {} => Ok(self.usage()),
             Command::ClaudeAccount { name } => self.claude_account(&name),
-            Command::Stance { pool, stance, until_reset } => self.stance(pool, stance, until_reset, from, job.as_ref()),
+            cmd @ (Command::Stance { .. } | Command::PoolReset { .. }) => self.pool_command(cmd, from, job.as_ref()),
             Command::DebugSleep { ms } => return self.debug_sleep(conn, id, ms),
             Command::Build { commit } => self.start_build(&commit, None),
             Command::Pin { commit } => self.pin_cmd(&commit, &from),
@@ -218,19 +218,17 @@ impl Engine {
     }
 
     // Core uses the same ID as the quota readings. The reply echoes the selector the caller sent.
-    fn stance(
-        &mut self,
-        selector: String,
-        stance: String,
-        until_reset: Option<bool>,
-        from: Sender,
-        job: Option<&JobId>,
-    ) -> Result<Value, ErrorBody> {
+    fn pool_command(&mut self, mut cmd: Command, from: Sender, job: Option<&JobId>) -> Result<Value, ErrorBody> {
+        let name = cmd.name();
+        let (Command::Stance { pool, .. } | Command::PoolReset { pool, .. }) = &mut cmd else {
+            return err(ErrorCode::Invalid, "expected a quota pool command");
+        };
         let accounts = &self.views_cache.claude_accounts;
-        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, &selector)
+        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, pool)
             .map_err(|why| ErrorBody::new(ErrorCode::Refused, why))?;
-        let mut answer = self.decided(Command::Stance { pool: key, stance, until_reset }, from, job)?;
-        answer["stance"]["pool"] = json!(selector);
+        let selector = std::mem::replace(pool, key);
+        let mut answer = self.decided(cmd, from, job)?;
+        answer[name]["pool"] = json!(selector);
         Ok(answer)
     }
 

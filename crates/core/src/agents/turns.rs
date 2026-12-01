@@ -22,6 +22,7 @@ pub struct SessionSeen {
     pub limit_reached: bool,
     /// That limit's reset, in epoch seconds, when the stream gave one.
     pub limit_reset: Option<i64>,
+    pub rejected_pool: Option<String>,
     /// The session's cost total the stream last gave, in millionths of a dollar (Claude 7).
     pub cost_micros: Option<u64>,
     /// The CLI, model and effort the job launched with (fac-526).
@@ -60,7 +61,7 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
     state
         .agents
         .values()
-        .filter(|a| ready_for_turn(a, now))
+        .filter(|a| ready_for_turn(state, a, now))
         .filter(|a| !super::models::waiting_on_pool(state, a, ctx))
         .filter(|a| !super::choice::held(state, a, ctx))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
@@ -114,10 +115,10 @@ pub(crate) fn real_owed(state: &State, a: &Agent) -> bool {
 }
 
 /// Whether the seat itself is ready to launch an owed turn.
-pub(crate) fn ready_for_turn(a: &Agent, now: i64) -> bool {
+pub(crate) fn ready_for_turn(state: &State, a: &Agent, now: i64) -> bool {
     a.owed.is_some()
         && !a.paused
-        && a.not_before.is_none_or(|t| t <= now)
+        && (a.not_before.is_none_or(|t| t <= now) || super::resets::retry_at(state, a, now).is_some())
         && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
 }
 

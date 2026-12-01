@@ -310,6 +310,7 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             let l: Limit = serde_json::from_str(data)?;
             s.limits.insert(l.key(), l);
         }
+        "pool-reset" => s.apply(&Change::PoolReset(serde_json::from_str(data)?)),
         "stance" => {
             let h: mork_types::usage::Held = serde_json::from_str(data)?;
             s.stances.insert(h.pool.clone(), h);
@@ -343,6 +344,16 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
     Ok(())
 }
 
+fn write_reset(tx: &rusqlite::Transaction<'_>, reset: &mork_types::usage::PoolReset) -> Result<()> {
+    let id = serde_json::to_string(&(&reset.pool, reset.source))?;
+    if reset.at_ms.is_some() {
+        put_entity(tx, "pool-reset", &id, &serde_json::to_string(reset)?)?;
+    } else {
+        tx.execute("DELETE FROM entities WHERE kind = 'pool-reset' AND id = ?1", params![id])?;
+    }
+    Ok(())
+}
+
 fn write_token(tx: &rusqlite::Transaction<'_>, project: &mork_types::ProjectId, refused: Option<&str>) -> Result<()> {
     if let Some(words) = refused {
         put_entity(tx, "forge-token", project, &serde_json::to_string(&(project, words))?)?;
@@ -372,6 +383,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         }
         Change::PutAsk(a) => put_entity(tx, "ask", &a.id, &serde_json::to_string(a)?)?,
         Change::PutLimit(l) => put_entity(tx, "limit", &l.key(), &serde_json::to_string(l)?)?,
+        Change::PoolReset(r) => write_reset(tx, r)?,
         Change::PutStance(h) => put_entity(tx, "stance", &h.pool, &serde_json::to_string(h)?)?,
         Change::RemoveStance { pool } => {
             tx.execute("DELETE FROM entities WHERE kind = 'stance' AND id = ?1", params![pool])?;
@@ -428,6 +440,27 @@ fn put_entity(tx: &rusqlite::Transaction<'_>, kind: &str, id: &str, data: &str) 
 #[cfg(test)]
 mod tests {
     use super::{Store, StoreError, schema};
+
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn pending_pool_resets_survive_reopen_and_clear_independently() {
+        use mork_core::state::Change;
+        use mork_types::usage::{PoolReset, ResetSource::Manual};
+        let db = std::env::temp_dir().join(crate::random::uuid().unwrap());
+        let reset = |pool: &str, at_ms| Change::PoolReset(PoolReset { pool: pool.into(), source: Manual, at_ms });
+        Store::open(&db, "test")
+            .unwrap()
+            .commit(&[reset("claude a", Some(88)), reset("codex", Some(99))], &[], 1)
+            .unwrap();
+        let mut store = Store::open(&db, "test").unwrap();
+        assert_eq!(store.load().unwrap().pool_resets[&("claude a".into(), Manual)], 88);
+        store.commit(&[reset("claude a", None)], &[], 2).unwrap();
+        drop(store);
+        let entries = Store::open(&db, "test").unwrap().load().unwrap().pool_resets;
+        assert_eq!(entries, [(("codex".into(), Manual), 99)].into());
+        std::fs::remove_file(db).unwrap();
+    }
 
     #[test]
     // why: a failed database operation fails this test.

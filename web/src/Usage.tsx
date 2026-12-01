@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { countdown, dollars, plural } from "./format";
 import { RefusalLine, useHandOffers } from "./offers";
-import { quotaReading } from "./quota";
+import { EarlyReset } from "./EarlyReset";
+import { effectiveReset, quotaReading } from "./quota";
 import type { DayBurn, PoolView, RecentBurn, Screen, Share, Stance } from "./types";
 import { Button } from "./ui/Button";
 import { ChartLayout } from "./ui/ChartLayout";
@@ -43,7 +44,8 @@ export function spendKpis(burn: RecentBurn | null): Kpi[] {
 function kpis(burn: RecentBurn | null, shares: Share[], nowMs: number): Kpi[] {
   const left = burn?.cards_left;
   const pool = left === undefined ? undefined : shares.find((s) => s.pool_id === left.pool_id && s.window === "week");
-  const resets = pool?.reset_ms != null && pool.reset_ms > nowMs ? ` · resets in ${countdown(pool.reset_ms - nowMs)}` : "";
+  const deadline = pool && effectiveReset(pool, nowMs);
+  const resets = deadline != null && deadline > nowMs ? ` · resets in ${countdown(deadline - nowMs)}` : "";
   return [
     ...spendKpis(burn),
     {
@@ -253,6 +255,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
         <List>
           {pools.map((p) => {
             const account = p.switchAccount;
+            const canReset = p.id === "codex" || p.id.startsWith("claude ");
             const view = held.find((v) => v.id === p.id);
             const stance = heldOn(view, nowMs);
             // The engine's own weekly reset, so the button is offered for the pools the command accepts it for.
@@ -262,8 +265,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
             return (
               <div key={p.id} className="divide-y divide-gray-400">
                 <Row
-                  actions={
-                    account !== null ? (
+                  actions={account !== null || canReset ? <>
+                    {account !== null && (
                       <Button
                         tier="secondary"
                         size="sm"
@@ -272,8 +275,13 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                       >
                         {pending[p.id] !== undefined ? "Switching…" : "Switch"}
                       </Button>
-                    ) : undefined
-                  }
+                    )}
+                    {canReset && <EarlyReset name={p.name} deadline={view?.early_reset_ms} disabled={!live || busy}
+                      nowMs={nowMs} save={(at) => press(`${p.id}\0reset`, {
+                        label: at === null ? "Clear" : "Set",
+                        command: { "pool.reset": { pool: p.id, timestamp: at === null ? "clear" : new Date(at).toISOString() } },
+                      })} />}
+                  </> : undefined}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-3">
@@ -282,6 +290,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                       {p.readAgo !== null && <span className="text-label-12 text-gray-700">read {p.readAgo} ago</span>}
                       {stance !== null && <StanceStatus held={stance} nowMs={nowMs} />}
                     </div>
+                    <RefusalLine refusal={refusals[`${p.id}\0reset`] ?? null} className="mt-1" />
                     <RefusalLine refusal={refusals[p.id] ?? null} className="mt-1" />
                     <RefusalLine refusal={refusals[`${p.id}\0stance`] ?? null} className="mt-1" />
                   </div>

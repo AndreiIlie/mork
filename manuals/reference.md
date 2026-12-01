@@ -496,16 +496,19 @@ The latest 20 historical `route` entries in Recent Router Picks give the past re
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
 `unknown` says why a window has no share.
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each catalog pool for other CLIs that gave no reading, flagged `unread`.
 A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool with no signed-in account.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
-A pool's pace is its largest weekly window's share of the week left over its share of quota left (`100` minus used weekly share minus reserved points), kept between 0.5 and 4; an unread or untouched week counts 1, and no quota left counts 4.
+A pool's pace is its largest weekly window's share of the week left over its share of quota left (`100` minus used weekly share minus reserved points), kept between 0.2 and 4; an unread or untouched week counts 1, and no quota left counts 4.
 Its quota factor, which weighs its price in the engine's choice (see `pick`), is that pace adjusted for stance: `burn` sets it to a fixed 0.2 ignoring pace, and `save` doubles pace.
 Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
 `stance` is present while a stance is in force on the pool, and `until_ms` when it ends at the weekly reset.
-`reset_ms` is the pool's weekly reset ahead, where `--until-reset` would end a stance, when it has one.
+`reset_ms` is the earlier of the pool’s upcoming weekly reset and its manual prediction.
+Either can supply the deadline alone.
+While the prediction is active, `early_reset_ms` identifies it even when the regular reset comes first.
+The weekly pace calculation uses this deadline for each applicable week, including Claude’s Fable week.
 A Claude `account` holds its `id` and plan (`team` or `max`).
 It is null for Codex and agy.
 `contexts` lists every Claude and agy seat in the state that has a reported context size, but an Arena match's, taking its live stream context first and falling back to its stored context and effective `context_cap` window after a reload.
@@ -562,6 +565,29 @@ A turn already running may move to it; from a switch on, the engine ignores usag
 
 Example: `mork ctl claude.account account-team`
 
+### pool.reset
+
+Sets or clears a predicted early quota reset for a Claude or Codex pool.
+
+`mork ctl pool.reset <pool> <timestamp|clear>` takes the same pool ID or unique display name as `stance`, including a pool with no reading.
+Supply a future RFC 3339 timestamp with `Z` or a numeric offset.
+The operator and orchestrators can use this command.
+
+In Settings › Usage, Early reset opens a popup at the pool’s button.
+Set saves the local date and time, and Clear removes the prediction.
+Cancel, Escape or an outside click discards edits.
+The button shows the countdown while the prediction is active.
+
+The manual prediction survives restart and expires at its deadline.
+Clearing or replacing it before expiry cancels the previous retry time.
+At expiry a turn waiting on that pool can retry against the provider.
+A fresh rejection blocks it again.
+The provider reports the actual usage and regular reset dates.
+
+The answer echoes the pool selector in `pool.reset.pool`, identifies the source as `manual` and gives the deadline in epoch milliseconds in `at_ms`, or null after Clear.
+
+Example: `mork ctl pool.reset codex 2026-12-03T08:30:00+02:00`
+
 ### stance
 
 Sets or clears the operator's stance on one quota pool: `mork ctl stance <pool> <burn|normal|save|skip> [--until-reset]`.
@@ -578,7 +604,7 @@ Skip closes the pool: the engine chooses no pair on it, and an operator's `pick`
 No stance lifts a reached window, a five-hour share above 88% or a Claude pool with no signed-in account.
 It applies from the engine's next choice or auto pass evaluation: running turns keep their launched pair.
 
-`--until-reset` ends the stance at the pool's weekly reset, stored when the stance is set: afterward the pool counts as normal again.
+`--until-reset` ends the stance at the effective weekly reset, stored when the stance is set: afterward the pool counts as normal again.
 Without it the stance holds until changed.
 Refused when the pool has no weekly reset ahead; `normal` ignores it, as it clears the stance and has no end to set.
 Stances are kept across restarts, one per pool.

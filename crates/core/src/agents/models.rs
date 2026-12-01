@@ -78,25 +78,22 @@ pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bo
 // A reached window holds an override, a judge's or a kept seat's existing pair until reset; any closed pool holds a
 // side's.
 pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
-    if super::closing::ending_turn(a) {
-        return false;
-    }
-    next(ctx.config, a, standing(state, a)).is_some_and(|c| {
-        // A side's pair is fixed: it waits while its pool is closed, by a Skip stance too, not only once reached.
-        if a.role == Role::Side {
-            return !pools::open(state, ctx, c.cli, &c.model);
+    let closing = super::closing::ending_turn(a);
+    let pair = if closing { a.choice.as_ref() } else { next(ctx.config, a, standing(state, a)) };
+    pair.is_some_and(|c| {
+        let retry = super::resets::retry(state, a, ctx, c.cli, &c.model);
+        if a.not_before.is_some_and(|until| ctx.now < until) && retry.is_none() {
+            return true;
         }
-        c.by != super::choice::ENGINE
-            && pools::quote(
-                &state.limits,
-                ctx.now,
-                ctx.claude_account,
-                &state.stances,
-                c.cli,
-                &c.model,
-                &pools::Reservations::default(),
-            )
-            .reached
+        let inspect = if closing { retry.is_some() } else { a.role == Role::Side || c.by != super::choice::ENGINE };
+        if !inspect {
+            return false;
+        }
+        let quote = pools::quote(state, ctx.now, ctx.claude_account, c.cli, &c.model, &Default::default(), retry);
+        if a.role == Role::Side && !closing {
+            return !quote.open;
+        }
+        quote.reached
     })
 }
 

@@ -173,7 +173,7 @@ fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
     assert!(near(factor(50, 7 * DAY_MS / 2), 1.0));
     assert!(near(factor(80, 7 * DAY_MS / 2), 2.5));
     assert!(near(factor(99, 7 * DAY_MS / 2), 4.0));
-    assert!(near(factor(10, DAY_MS), 0.5));
+    assert!(near(factor(10, DAY_MS), 0.2));
 
     factor(50, 7 * DAY_MS / 2);
     let held = |stance| mork_types::usage::Held { pool: "codex".into(), stance, until_ms: None };
@@ -248,6 +248,55 @@ fn limit_hit(s: &mut Sim) {
     s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session } });
 }
 
+#[test]
+fn replacing_or_clearing_a_prediction_restores_the_original_wait() {
+    let mut s = card("backend=3.0", SOL, "operator");
+    let first = s.now + 60_000;
+    s.operator(common::reset_command("codex", first)).unwrap();
+    limit_hit(&mut s);
+    let AgentStatus::Waiting { until, .. } = s.state.agents[BUILDER].status else { unreachable!() };
+    assert_eq!(s.state.agents[BUILDER].not_before, Some(until));
+    s.operator(json!({"pool.reset":{"pool":"codex","timestamp":"clear"}})).unwrap();
+    assert_eq!(s.state.agents[BUILDER].not_before, Some(until));
+    s.now = first;
+    assert!(!s.owed(BUILDER));
+    let first = s.now + 60_000;
+    let second = first + 60_000;
+    s.operator(common::reset_command("codex", first)).unwrap();
+    s.operator(common::reset_command("codex", second)).unwrap();
+    s.now = first;
+    assert!(!s.owed(BUILDER));
+    s.now = second - 1000;
+    s.apply(Event::Tick);
+    assert!(s.owed(BUILDER));
+    assert!(s.state.pool_resets.is_empty());
+}
+
+#[test]
+fn a_reached_window_allows_its_owed_retry_and_a_fresh_rejection_blocks_it() {
+    for by in ["operator", choice::ENGINE] {
+        let mut s = card("backend=3.0", SOL, by);
+        let at = s.now + 30_000;
+        limit_hit(&mut s);
+        let reached = reading(Cli::Codex, "week", 100, at + DAY_MS, true, s.now);
+        put(&mut s, reached.clone());
+        s.operator(common::reset_command("codex", at)).unwrap();
+        s.now = at - 1;
+        assert!(!s.owed(BUILDER));
+        s.now = at;
+        assert!(s.owed(BUILDER));
+        let id = s.turn_started(BUILDER);
+        s.apply(Event::LimitsSeen {
+            limits: vec![Limit { seen_ms: s.now, ..reached }],
+            at: None,
+            whole: Some(Cli::Codex),
+        });
+        s.apply(Event::JobEnded { id, end: JobEnd::Failed { words: "quota".into() } });
+        assert!(!s.owed(BUILDER));
+        assert_eq!(s.state.agents[BUILDER].not_before, Some(at + DAY_MS));
+    }
+}
+
 fn asked_to_pick(s: &Sim) -> bool {
     s.state.messages.iter().any(|m| m.headline.starts_with("Pick a model"))
 }
@@ -302,7 +351,7 @@ fn the_tick_chooses_a_held_seat_again_once_a_candidate_is_open() {
     let week = reading(Cli::Codex, "week", 100, s.now + DAY_MS, true, s.now);
     put(&mut s, week);
     let a = s.state.agents.get_mut(BUILDER).unwrap();
-    a.status = AgentStatus::Waiting { until: s.now + DAY_MS };
+    a.status = AgentStatus::Waiting { pool: None, until: s.now + DAY_MS };
     a.not_before = Some(s.now + DAY_MS);
     s.apply(Event::Tick);
     let a = &s.state.agents[BUILDER];

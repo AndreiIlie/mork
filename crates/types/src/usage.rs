@@ -51,6 +51,20 @@ pub fn pool_key(cli: crate::config::Cli, bucket: &str, account: Option<&str>) ->
     }
 }
 
+/// A prediction belongs to its source, so editing one source preserves the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResetSource {
+    Manual,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoolReset {
+    pub pool: String,
+    pub source: ResetSource,
+    pub at_ms: Option<i64>,
+}
+
 /// The operator’s setting for a quota pool (fac-794).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -247,8 +247,7 @@ fn again(p: &Poster<'_>, a: &mut Agent, end: &JobEnd, ctx: Ctx<'_>) -> Option<Se
 
 fn waits(p: &Poster<'_>, a: &mut Agent, words: &str, session: &SessionSeen, ctx: Ctx<'_>) -> Option<Settlement> {
     let until = super::usage::limit_reset(p.state, a, session, ctx)?;
-    a.status = AgentStatus::Waiting { until };
-    a.not_before = Some(until);
+    super::usage::wait(a, session, until, ctx);
     Some(Settlement::Failed { words: words.to_owned() })
 }
 

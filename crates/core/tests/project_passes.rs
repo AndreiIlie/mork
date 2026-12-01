@@ -417,7 +417,49 @@ fn quota_uses_the_signed_in_account_and_any_selectable_pool() {
 }
 
 fn quote(s: &Sim, cli: Cli, model: &str) -> pools::Quote {
-    pools::quote(&s.state.limits, s.now, s.claude_account, &s.state.stances, cli, model, &Default::default())
+    pools::quote(&s.state, s.now, s.claude_account, cli, model, &Default::default(), None)
+}
+
+#[test]
+fn a_prediction_supplies_missing_weekly_dates_and_bounds_each_fable_week() {
+    let mut s = pass_sim();
+    let at = s.now + DAY;
+    let cmd = common::reset_command("claude live", at);
+    s.operator(cmd).unwrap();
+    let stance = s.operator(json!({"stance":{"pool":"claude live","stance":"save","until-reset":true}})).unwrap();
+    assert_eq!(stance["stance"]["until_ms"], at);
+    s.state.stances.clear();
+    limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
+    limit(&mut s, Cli::Claude, "account", "seven_day_overage_included", Some(80), false, Some("live"));
+    let account = s.state.limits.get_mut("claude/live/account/week").unwrap();
+    account.resets_at = None;
+    assert_eq!(quote(&s, Cli::Claude, OPUS).factor, 0.2);
+    let fable = "claude-fable-5-2";
+    assert!((quote(&s, Cli::Claude, fable).factor - 1.0 / 1.4).abs() < 0.0001);
+    let own = s.state.limits.get_mut("claude/live/account/seven_day_overage_included").unwrap();
+    own.resets_at = Some(s.now + DAY / 2);
+    assert!((quote(&s, Cli::Claude, fable).factor - 0.5 / 1.4).abs() < 0.0001);
+}
+
+#[test]
+fn manual_resets_require_stance_authority_a_supported_pool_and_a_future_timestamp() {
+    let mut s = pass_sim();
+    let command = |pool: &str, timestamp: &str| {
+        let spec = mork_types::catalog::find("pool.reset", false).unwrap();
+        mork_types::words::command(spec, &[pool.into(), timestamp.into()]).unwrap()
+    };
+    let offset = "2040-02-29T03:04:05.321+03:00";
+    assert!(s.cmd(mork_types::state::Sender::Agent("worker".into()), command("codex", offset)).is_err());
+    assert!(s.operator(command("agy gemini", offset)).is_err());
+    for invalid in ["2020-01-01T00:00:00Z", "2040-02-30T00:00:00Z", "2040-02-29T00:00:00", "2040-02-29T00:00:00+30:00"]
+    {
+        assert!(s.operator(command("codex", invalid)).is_err(), "{invalid}");
+    }
+    let from = mork_types::state::Sender::Orchestrator("web".into());
+    let saved = s.cmd(from, command("codex", offset)).unwrap();
+    let utc = s.operator(command("codex", "2040-02-29T00:04:05.321Z")).unwrap();
+    assert_eq!(saved, utc);
+    assert_eq!(saved["pool.reset"]["at_ms"].as_i64().unwrap() % 1000, 321);
 }
 
 #[test]

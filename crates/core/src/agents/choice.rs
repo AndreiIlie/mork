@@ -137,6 +137,7 @@ pub(crate) fn eligible(
     at: Option<ReviewKind>,
     key: &Key,
     reserved: &Reservations,
+    retry: Option<i64>,
 ) -> Eligible {
     let offered = mork_types::config::offered(key.cli, &key.model);
     let walled = walls_kept(ctx.config.seat_wall(seat), seat, at, key.cli);
@@ -145,8 +146,7 @@ pub(crate) fn eligible(
     }
     let pool = pools::pool(key.cli, &key.model, ctx.claude_account);
     let Some(monthly) = ctx.config.pool_prices.get(&pool).copied() else { return Eligible::Unpriced(pool) };
-    let (limits, account, stances) = (&state.limits, ctx.claude_account, &state.stances);
-    let quote = pools::quote(limits, ctx.now, account, stances, key.cli, &key.model, reserved);
+    let quote = pools::quote(state, ctx.now, ctx.claude_account, key.cli, &key.model, reserved, retry);
     if quote.open { Eligible::Runs { pool, monthly, quote } } else { Eligible::Closed }
 }
 
@@ -190,7 +190,7 @@ fn field<'a>(
     let makers = makers(p, &view, to.me, to.card.as_ref());
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
-        let eligible = eligible(p.state, ctx, seat, at, key, &reserved);
+        let eligible = eligible(p.state, ctx, seat, at, key, &reserved, None);
         if !matches!(eligible, Eligible::Barred) {
             field.scored += 1;
         }
@@ -299,15 +299,15 @@ pub fn held(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     if c.by != ENGINE {
         return false;
     }
+    let retry = super::resets::retry(state, a, ctx, c.cli, &c.model);
     if a.pending.as_ref() == Some(c) || !a.session_started {
         let d = a.difficulty.as_ref().and_then(|d| d.deciding(&a.seat, ctx.scores));
         let mut rows = d.iter().flat_map(|d| ctx.scores.rows(&a.seat, d.topic));
         let key = rows.find(|(k, _)| (k.cli, k.model.as_str(), k.effort) == (c.cli, c.model.as_str(), c.effort));
-        let runs = |k: &Key| eligible(state, ctx, &a.seat, at, k, &Reservations::default());
+        let runs = |k: &Key| eligible(state, ctx, &a.seat, at, k, &Reservations::default(), retry);
         return !key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }));
     }
-    let (limits, account, stances) = (&state.limits, ctx.claude_account, &state.stances);
-    pools::quote(limits, ctx.now, account, stances, c.cli, &c.model, &Reservations::default()).reached
+    pools::quote(state, ctx.now, ctx.claude_account, c.cli, &c.model, &Reservations::default(), retry).reached
 }
 
 /// Each held seat owed a turn is chosen again at its rating, a limit's wait included; with none open it keeps waiting,
@@ -390,12 +390,12 @@ pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, repor
         return false;
     }
     let Some(c) = a.choice.as_ref().filter(|c| c.by == ENGINE && a.difficulty.is_some()) else { return false };
-    let (limits, account, stances) = (&p.state.limits, ctx.claude_account, &p.state.stances);
-    if !reported && !pools::quote(limits, ctx.now, account, stances, c.cli, &c.model, &Reservations::default()).reached
+    if !reported
+        && !pools::quote(p.state, ctx.now, ctx.claude_account, c.cli, &c.model, &Reservations::default(), None).reached
     {
         return false;
     }
-    let hit = pools::pool(c.cli, &c.model, account);
+    let hit = pools::pool(c.cli, &c.model, ctx.claude_account);
     if let Some(room) = a.key.as_str().strip_suffix("/dm") {
         return follow_room(p, a, &AgentKey::new(room), reported.then_some(hit.as_str()), ctx);
     }

@@ -330,6 +330,7 @@ fn rate_limits(st: &mut StreamState, ev: &Value) {
     let named = info.get("rateLimitType").and_then(Value::as_str);
     let mut found = limits::claude_windows(info);
     if rejected {
+        st.rejected_pool = st.account.as_ref().map(|a| format!("claude {}", a.id));
         let reset = found.iter().find(|w| Some(w.window.as_str()) == named).and_then(|w| w.resets_at);
         st.limit_rejected = Some(info.get("resetsAt").and_then(Value::as_i64).or(reset));
     }

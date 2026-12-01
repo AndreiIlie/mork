@@ -104,6 +104,7 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("config.change", Engine, &[req("change", Object)]),
     read("quality", Engine, &[opt("project", Str)]),
     cmd("claude.account", Engine, &[req("name", Str)]),
+    cmd("pool.reset", Agents, &[req("pool", Str), req("timestamp", Str)]),
     cmd("stance", Agents, &[req("pool", Str), req("stance", Str), opt("until-reset", Bool)]),
     read("projects", Views, &[]),
     cmd("lookback", Lifecycle, &[req("project", Str), opt("read", Str)]),

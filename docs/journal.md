@@ -10,11 +10,13 @@ The job's `settled_ms` written by the decision uses it too
 ([agents/ends.rs: `settle`](../crates/core/src/agents/ends.rs)), as does a new
 approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/lifecycle/brief.rs)).
 
-## Picks and stances
+## Picks, stances and early resets
 
 A `pick` records the operator's pick of a seat's pair ([agents/models.rs](../crates/core/src/agents/models.rs)).
 A `seat.choice` row, on the seat's card, records each engine choice ([agents/choice.rs](../crates/core/src/agents/choice.rs)): the `agent`, `why` (`start` or `pool closed`), its `ratings` as given, the deciding `topic` (null for a bare rating) with its `given` and `capped` rating, the `demand` at that rating, `candidates` (each open, priced pair's `cli`, `model`, `effort`, `elo`, `price`, `factor` and `score`) and the `chosen` pair.
 Older journals' `route` rows recorded automatic router candidates, hardness, scores and quota fields at selection time.
+A `pool.reset` row records the pool ID, the source (`manual`), its predicted deadline in epoch milliseconds (`at_ms`, null on Clear), and the sender in `from`. The store keeps the pending entry for each pool and source until its deadline.
+
 A `stance` row records each set or clear: the pool's key in `pool`, the new `stance` (null once cleared), `until_ms` when it ends at the weekly reset, and the sender in `from`.
 
 A board run's `card.start` records its `run`, `mode` and optional `fixes` with the earlier card and run number.

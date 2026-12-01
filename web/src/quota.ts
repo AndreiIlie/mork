@@ -30,6 +30,13 @@ export function elapsedPercent(w: Share, nowMs: number): number | null {
   return left > 0 && left < length ? ((length - left) / length) * 100 : null;
 }
 
+export function effectiveReset(w: Share, nowMs: number): number | null {
+  const reported = w.reset_ms;
+  const early = w.early_reset_ms;
+  if (early == null || early <= nowMs) return reported ?? null;
+  return reported == null || reported <= nowMs ? early : Math.min(reported, early);
+}
+
 /** Shared pace, tone, tick, and reset reading for a quota window. */
 export function quotaReading(w: Share, nowMs: number, signedOut = w.signed_out === true): QuotaReading {
   const stale = w.stale || (w.reset_ms != null && w.reset_ms <= nowMs);
@@ -41,8 +48,9 @@ export function quotaReading(w: Share, nowMs: number, signedOut = w.signed_out =
   const barPercent = reached ? 100 : (percent ?? 0);
   const tone: ProgressTone = hot ? "hot" : ends !== null && !signedOut ? "ok" : "neutral";
   const tick = stale ? null : elapsedPercent(w, nowMs);
-  const resetLeft =
-    !stale && w.window !== "fable" && w.reset_ms != null && w.reset_ms > nowMs ? countdown(w.reset_ms - nowMs) : null;
+  const reset = effectiveReset(w, nowMs);
+  const showReset = w.window !== "fable" || (w.early_reset_ms != null && w.early_reset_ms > nowMs);
+  const resetLeft = showReset && reset != null && reset > nowMs ? countdown(reset - nowMs) : null;
   return { stale, reached, percent, ends, hot, words, barPercent, tone, tick, resetLeft };
 }
 
@@ -57,7 +65,9 @@ function poolLabel(cli: string): string {
 function runsOutIn(w: Share, ends: number | null, nowMs: number): number | null {
   const length = WINDOW_MS[w.window];
   if (ends === null || ends <= 100 || length === undefined || w.reset_ms == null) return null;
-  return w.reset_ms - length * (1 - 100 / ends) - nowMs;
+  const start = w.reset_ms - length;
+  const end = effectiveReset(w, nowMs) ?? w.reset_ms;
+  return start + (end - start) * (100 / ends) - nowMs;
 }
 
 /** Ranks up to three current windows by confirmed exhaustion, forecast exhaustion time, then projected usage. */

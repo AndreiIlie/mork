@@ -49,6 +49,7 @@ pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
     crate::agents::choice::rechoose(&mut p, ctx);
     crate::lifecycle::trigger::due(&mut p, ctx);
     timed_fetches(&mut p, ctx);
+    crate::agents::resets::expire(&mut p);
     let mut d = Decision::default();
     p.finish(&mut d);
     d

@@ -18,6 +18,7 @@ pub mod prompt;
 pub mod recovery;
 pub mod reply;
 pub mod required;
+pub mod resets;
 pub mod seats;
 pub mod stalled;
 pub mod stance;
@@ -39,6 +40,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         children::spawn(state, from, cmd, ctx)
     } else if let Command::Fresh { agent } = cmd {
         fresh::fresh(state, from, agent, ctx)
+    } else if let Command::PoolReset { pool, timestamp } = cmd {
+        resets::command(state, from, pool, timestamp, ctx)
     } else if matches!(cmd, Command::Stance { .. }) {
         stance::command(state, from, cmd, ctx)
     } else if matches!(cmd, Command::Pick { .. }) {

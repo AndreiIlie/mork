@@ -11,7 +11,7 @@ pub const BURN_SPARE: u32 = 100;
 pub const SAVE_SPARE: u32 = 0;
 
 /// The bounds a pool's quota factor is kept between, before its stance (fac-835).
-pub const FACTOR_FLOOR: f64 = 0.5;
+pub const FACTOR_FLOOR: f64 = 0.2;
 pub const FACTOR_CEILING: f64 = 4.0;
 pub const BURN_FACTOR: f64 = 0.2;
 
