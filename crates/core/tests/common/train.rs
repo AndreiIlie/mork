@@ -96,8 +96,6 @@ impl Sim {
             l => panic!("{card} isn't under test: {l:?}"),
         };
         let at = Checkout { head: Some(commit.clone()), tree, tracked_clean: true, clean: true };
-        // Told its phase as the engine tells it: walled for Mork's own project alone.
-        let own = self.config.mork.project.as_ref() == Some(&self.card(card).project);
         let run = FinalRun {
             head: commit,
             before: at.clone(),
@@ -106,7 +104,7 @@ impl Sim {
             ran: true,
             exit: Some(exit),
             output: format!("SUITE-OUTPUT exit {exit}"),
-            phase: own.then(|| "walled".into()),
+            phase: Some("walled".into()),
             failing: None,
             logs: Default::default(),
         };

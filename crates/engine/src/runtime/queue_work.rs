@@ -38,8 +38,7 @@ fn train_plan(
         checks: k.as_ref().map(|k| FinalChecks { command: k.command.clone(), base: on.0.clone() }),
         // The command the job was made with, whatever a reload set since (M4.11).
         test: test.clone(),
-        // A wall-test run is owed outside every wall to the recorded tests alone, whatever the config says now.
-        phase: if *unwalled { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) },
+        phase: suite_phase(*unwalled, own),
     };
     let mut pl = plan(purpose, JobKind::Check, argv, &dir, name).rw(dir);
     pl.unwalled = *unwalled;
@@ -51,6 +50,12 @@ fn train_plan(
     }
     pl.files.insert("work.json".into(), json_of(&order)?);
     Ok(pl)
+}
+
+/// The phase a run's suite is told, a train's or an Arena side's: a run outside every wall runs the recorded wall tests
+/// alone, whatever the config says now; Mork's `own` suite otherwise runs walled; any other suite has no phase.
+pub(super) fn suite_phase(unwalled: bool, own: bool) -> Option<String> {
+    if unwalled { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) }
 }
 
 pub(super) fn suite_log(io: &Path) -> Option<Vec<u8>> {

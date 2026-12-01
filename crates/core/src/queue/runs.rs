@@ -155,7 +155,7 @@ pub(crate) fn suite(p: &mut Poster<'_>, c: Card, k: Candidate, ctx: Ctx<'_>) {
         return tested(p, c, k, None, ctx);
     };
     let mut command = vec![test.to_owned()];
-    if walls_owed(&c, ctx) {
+    if walls_owed(c.project.as_str(), ctx) {
         command.push(WALLS.to_owned());
     }
     let remembered = p.state.passes.iter().any(|x| x.project == c.project && x.tree == tree && x.command == command);
@@ -177,9 +177,7 @@ pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &
     if !run.ran {
         return tested(p, c, k, None, ctx);
     }
-    // A suite run in its walled phase skipped its wall tests, whatever the config says now.
-    let skipped = run.phase.as_deref() == Some("walled");
-    if (walls_owed(&c, ctx) || skipped) && (!unwalled || run.phase.as_deref() != Some("unwalled")) {
+    if walls_owed(c.project.as_str(), ctx) && (!unwalled || run.phase.as_deref() != Some("unwalled")) {
         // A recovered legacy run made no wall-test records: only an explicit walled pass owes host work.
         let unwalled = !unwalled && run.phase.as_deref() == Some("walled");
         let (card, commit, on, clone, test) = (card.clone(), commit.clone(), on.clone(), *clone, Some(test.clone()));
@@ -379,8 +377,8 @@ pub(crate) fn verification_gates(c: &Card, ctx: Ctx<'_>) -> &'static str {
     if configured_suite(c, ctx.config).is_some() { "review round and suite" } else { "review round" }
 }
 
-// Whether the card's suite has wall tests that need a run outside every wall: Mork's own
+// Whether a project's suite has wall tests that need a run outside every wall: Mork's own
 // project's, whose walled jobs can start no wall inside them (fac-65).
-fn walls_owed(c: &Card, ctx: Ctx<'_>) -> bool {
-    ctx.config.mork.project.as_ref() == Some(&c.project)
+pub(crate) fn walls_owed(project: &str, ctx: Ctx<'_>) -> bool {
+    ctx.config.mork.project.as_ref().is_some_and(|own| own.as_str() == project)
 }

@@ -270,7 +270,7 @@ fn train_run_on_unset_project_with_explicit_walled_phase_remembers_without_unwal
 }
 
 #[test]
-fn train_run_walled_before_the_project_was_unset_still_owes_its_wall_tests_outside_every_wall() {
+fn train_run_walled_before_the_project_was_unset_owes_no_run_outside_the_wall() {
     let mut s = sim_with_mork_project_unset();
     s.through_brief("fac-1", "mork");
     s.built("fac-1", "h1", "base1");
@@ -281,8 +281,12 @@ fn train_run_walled_before_the_project_was_unset_still_owes_its_wall_tests_outsi
     let job_id = s.open_jobs(|p| matches!(p, Purpose::TrainRun { test: Some(_), .. }))[0].clone();
     let Some(mork_types::card::Landing::Test(k)) = s.card("fac-1").landing else { panic!("expected Landing::Test") };
     let (head, tree) = (k.commit.unwrap(), k.tree.unwrap());
-    let co =
-        mork_types::work::Checkout { head: Some(head.clone()), tree: Some(tree), tracked_clean: true, clean: true };
+    let co = mork_types::work::Checkout {
+        head: Some(head.clone()),
+        tree: Some(tree.clone()),
+        tracked_clean: true,
+        clean: true,
+    };
     let run = FinalRun {
         head,
         before: co.clone(),
@@ -296,7 +300,8 @@ fn train_run_walled_before_the_project_was_unset_still_owes_its_wall_tests_outsi
         logs: Default::default(),
     };
     s.end_job(&job_id, serde_json::to_value(run).unwrap());
-    let owed = s.open_jobs(|p| matches!(p, Purpose::TrainRun { unwalled: true, checks: false, .. }));
-    assert_eq!(owed.len(), 1, "the wall tests its walled phase skipped run outside every wall");
-    assert!(s.state.passes.is_empty(), "no pass is remembered before they ran");
+    let owed = s.open_jobs(|p| matches!(p, Purpose::TrainRun { unwalled: true, .. }));
+    assert!(owed.is_empty(), "with the project unset the suite runs once, walled");
+    let remembered = |p: &mork_types::lease::Pass| p.project == "mork" && p.tree == tree && p.command == ["npm test"];
+    assert!(s.state.passes.iter().any(remembered), "its pass is remembered under the command alone");
 }

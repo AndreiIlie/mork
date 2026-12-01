@@ -156,8 +156,8 @@ fn found(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), v: 
     }
 }
 
-// What a run found, judged as the train judges a candidate's: a suite that passed in its walled phase is owed its wall
-// tests outside every wall before it counts, under its command and with the walled run's count kept for it.
+// What a run found, judged as the train judges a candidate's: Mork's own suite that passed in its walled phase is owed
+// its wall tests outside every wall before it counts, under its command and with the walled run's count kept for it.
 fn ran(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), r: &ArenaRun, ctx: Ctx<'_>) {
     let Some(m) = seats::current(p, id) else { return };
     let project = m.task.project.as_str();
@@ -172,8 +172,8 @@ fn ran(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), r: &A
         return results(p, (id, side), None, Some(suite));
     }
     let checks = checks_of(project, r.run.checks.as_ref(), ctx);
-    // A suite run in its walled phase skipped its wall tests, whatever the config says now, as the train reads it.
-    let walled = r.run.phase.as_deref() == Some("walled");
+    // Owed only for Mork's own project, as the train owes them, and only after its walled phase recorded them.
+    let walled = crate::queue::runs::walls_owed(project, ctx) && r.run.phase.as_deref() == Some("walled");
     if let (true, Suite::Ran { passed: true, tests, .. }, ArenaWork::Run { test: Some(test) }) = (walled, &suite, work)
     {
         let walls = ArenaWork::Walls { test: test.clone(), tests: *tests };

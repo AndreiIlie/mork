@@ -418,13 +418,15 @@ fn is_walls(w: &ArenaWork) -> bool {
 }
 
 #[test]
-fn wall_tests_are_owed_by_the_phase_the_suite_ran_in_whatever_the_config_says_now() {
-    // Its own project as the run was planned, no more as it ended: the wall tests its walled run skipped are owed.
+fn wall_tests_are_owed_only_while_the_project_is_morks_own_and_after_its_walled_phase() {
+    // Its own project as the run was planned, no more as it ended: nothing runs outside the wall, and the walled run
+    // counts, as verification's single walled run does for any other project.
     let mut s = sim();
     cloned_run(&mut s);
     let passed = ran("headA", Some(checks_run("headA", 0, &[])), Some(0), &[], Some(9));
     s.answer_job("run", work_of(SideName::A, is_run), walled(passed.clone()));
-    assert_eq!((s.open_jobs(work_of(SideName::A, is_walls)).len(), side(&s, SideName::A).suite), (1, None));
+    assert!(s.open_jobs(work_of(SideName::A, is_walls)).is_empty());
+    assert!(matches!(side(&s, SideName::A).suite, Some(Suite::Ran { passed: true, .. })));
 
     // Its own project only after the run was planned: its suite ran whole, with no phase, and counts.
     let mut s = sim();

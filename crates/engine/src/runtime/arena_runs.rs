@@ -54,8 +54,7 @@ impl Engine {
             install: project.install.clone().filter(|_| !walls),
             checks: checks.map(|k| FinalChecks { command: k.command.clone(), base: m.task.start.clone() }),
             test,
-            // A wall-test run is owed outside every wall to the recorded tests alone, whatever the config says now.
-            phase: if walls { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) },
+            phase: super::queue_work::suite_phase(walls, own),
         };
         let mut pl = plan(purpose, JobKind::Check, self.work_argv(), &d, name).rw(d);
         pl.unwalled = walls;
