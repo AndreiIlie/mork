@@ -315,6 +315,27 @@ fn a_side_keeps_its_pair_and_waits_while_its_pool_is_skipped_not_only_once_reach
 }
 
 #[test]
+fn a_judge_keeps_an_overrides_rule_and_waits_only_once_its_window_is_reached() {
+    let mut s = judged();
+    s.state.stances.get_mut("claude live").unwrap().stance = Stance::Skip;
+    assert!(s.owed(JUDGE), "a skipped pool doesn't hold a judge the operator invited");
+    let account = Some(mork_types::usage::Account { id: "live".into(), plan: "max".into() });
+    let reached = mork_types::usage::Limit {
+        cli: mork_types::config::Cli::Claude,
+        account,
+        bucket: "account".into(),
+        window: "week".into(),
+        percent: Some(100),
+        resets_at: Some(s.now / 1000 + 3600),
+        reached: true,
+        seen_ms: s.now,
+    };
+    s.state.limits.insert(reached.key(), reached);
+    assert!(!s.owed(JUDGE), "its reached window holds it until the reset");
+    assert_eq!(agent(&s, JUDGE).unwrap().choice.unwrap().model, "claude-opus-5-5");
+}
+
+#[test]
 fn a_second_cut_in_a_row_ends_a_side_failed_with_its_head_captured_and_a_judge_failed_raising_no_ask() {
     let mut s = cloned();
     let first = s.turn_started(A);

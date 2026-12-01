@@ -3,6 +3,7 @@
 use super::pools::{self, walls_kept};
 use mork_types::card::{Card, Mode};
 use mork_types::config::{Cli, Config, Effort, MODEL_CATALOG, ReviewKind, Seat, cli_of_model};
+use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Choice, Fresh, MessageKind, Sender};
 use mork_types::view::{ModelChoice, Setting};
 use mork_types::{AgentKey, Command};
@@ -74,14 +75,15 @@ pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bo
         .is_some_and(|c| offered(ctx.config, a, standing(state, a), c) && pools::open(state, ctx, c.cli, &c.model))
 }
 
-// A reached window holds an override or a kept seat's existing pair until reset; any closed pool holds an Arena seat's.
+// A reached window holds an override, a judge's or a kept seat's existing pair until reset; any closed pool holds a
+// side's.
 pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     if super::closing::ending_turn(a) {
         return false;
     }
     next(ctx.config, a, standing(state, a)).is_some_and(|c| {
-        // A match's pair is fixed: it waits while its pool is closed, by a Skip stance too, not only once reached.
-        if a.role.arena() {
+        // A side's pair is fixed: it waits while its pool is closed, by a Skip stance too, not only once reached.
+        if a.role == Role::Side {
             return !pools::open(state, ctx, c.cli, &c.model);
         }
         c.by != super::choice::ENGINE

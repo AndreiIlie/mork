@@ -1932,7 +1932,7 @@ Matches may run side by side.
 
 Each side is a seat, `arena/<match>/a` or `b`, on the `side` role and the `[seats.builder]` settings but always walled, with a clone under Mork's home at `arena/<match>/<a|b>` made from the start commit alone, the project's copy files and its install.
 Its one request carries the card's title and description, its approved brief, its plan with the side's deliverable named, and the decisions recorded before its build.
-Its first ended turn, `built`, `blocked` or one that failed after its retry, is its submission: its committed head is captured into the project's mirror under `refs/arena/<match>/<side>`, with what its turns cost and took.
+Its first ended turn, `built`, `blocked`, or one that failed after its retry or was cut twice in a row, is its submission: its committed head is captured into the project's mirror under `refs/arena/<match>/<side>`, with what its turns cost and took to each job's end; a cut capture runs once more, and nobody is asked.
 The project's checks, with the start commit as their base, then its suite, as verification runs it, run on that head in a fresh clone, removed after.
 A run takes a free test slot only while no card's run of its project waits for one; a cut run runs once more, and a run that ends with no result shows `couldn't run` with why.
 A side that committed nothing runs neither; one whose clone or install fails ends `failed` with nothing committed.
@@ -1952,7 +1952,8 @@ Invites a judge on a pair to a match whose sides' checks and suites have all end
 The pair is any the model catalog offers on that CLI, at an effort the model takes there, each pair once per match.
 The judge is a seat, `arena/<match>/judge-<n>`, on the `judge` role and the `[seats.reviewer]` settings but always walled, reading the match's folder, both sides' clones, and writing neither.
 Its one request carries each side's head and results and the task both sides were given.
-It replies `vote-a`, `vote-b` or `tie` with its reason, which `arena --match` shows as its state; a turn that fails after its retry shows `failed`, and the verdict or a cancel stops one still judging.
+It replies `vote-a`, `vote-b` or `tie` with its reason, which `arena --match` shows as its state; a turn that fails after its retry, or is cut twice in a row, shows `failed` and asks nobody, and the verdict or a cancel stops one still judging.
+Like a seat's override, its pair waits for its pool only while a window there is reached.
 Its vote moves nothing.
 
 Answers `{"arena.judge": {"match", "judge"}}`, journals `arena.judge`.
