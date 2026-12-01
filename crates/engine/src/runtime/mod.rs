@@ -186,6 +186,8 @@ impl Watched {
 
 pub struct Engine {
     routing: routing::Cache,
+    // Mork's shipped score table; `scores` is it with this install's own rows laid over (fac-836).
+    shipped: mork_types::choice::Scores,
     scores: mork_types::choice::Scores,
     loaded_config: String,
     bound_web_port: Option<u16>,
@@ -344,6 +346,9 @@ impl Engine {
         let ended = self.cards_ending(&d.changes);
         self.work_changed(&d.changes);
         self.state.commit(&d.changes);
+        if d.changes.iter().any(|c| matches!(c, mork_core::state::Change::PutScore(_))) {
+            self.scores = self.shipped.overlay(self.state.scores.values());
+        }
         self.drop_bundles(&used);
         self.wakes_note(&d.changes, &ended);
         if d.changes.iter().any(|c| matches!(c, mork_core::state::Change::AddOrchestratorEvent(_))) {

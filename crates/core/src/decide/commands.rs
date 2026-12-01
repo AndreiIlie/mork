@@ -25,6 +25,7 @@ pub fn decide(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Deci
         Area::Views => crate::views::command(state, cmd, ctx),
         Area::Memory => crate::memory::command(state, from, cmd, ctx),
         Area::Maintenance => crate::maintenance::command(state, cmd, ctx),
+        Area::Arena => crate::arena::command(state, cmd, ctx),
     }
 }
 

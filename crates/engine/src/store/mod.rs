@@ -1,6 +1,7 @@
 //! The store (2.1): one SQLite database, `state.db`, with one writer, the engine. WAL mode,
 //! `synchronous = FULL`, foreign keys on. The only place `rusqlite` appears (1.12.2).
 
+mod arena;
 mod history;
 mod inline_asks;
 mod journal;
@@ -326,6 +327,7 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             s.world.token_refused.insert(project, why);
         }
         "memory-file" | "memory-tally" => memory::load(s, kind, data)?,
+        "match" | "score" => arena::load(s, kind, data)?,
         "owed-work" => {
             let v: serde_json::Value = serde_json::from_str(data)?;
             if !retired::research_purpose(&v) {
@@ -401,13 +403,17 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::SetDeepSweepPulses { .. } => {}
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
         Change::PutNote(_) | Change::RemoveNote { .. } => notes::write(tx, c)?,
-        Change::AddMessage(m) => {
-            tx.execute(
-                "INSERT INTO messages (seq, place, data) VALUES (?1, ?2, ?3)",
-                params![i64::try_from(m.seq).unwrap_or(i64::MAX), m.place.as_str(), serde_json::to_string(m)?],
-            )?;
-        }
+        Change::PutMatch(_) | Change::PutScore(_) => arena::write(tx, c)?,
+        Change::AddMessage(m) => add_message(tx, m)?,
     }
+    Ok(())
+}
+
+fn add_message(tx: &rusqlite::Transaction<'_>, m: &mork_types::state::Message) -> Result<()> {
+    tx.execute(
+        "INSERT INTO messages (seq, place, data) VALUES (?1, ?2, ?3)",
+        params![i64::try_from(m.seq).unwrap_or(i64::MAX), m.place.as_str(), serde_json::to_string(m)?],
+    )?;
     Ok(())
 }
 

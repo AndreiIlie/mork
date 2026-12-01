@@ -5,8 +5,9 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 62 stores explicit model picks for seats and review submissions.
-pub const NEWEST: u32 = 62;
+/// Version 63 stores the Arena's matches and this install's own score rows, which older builds would not lay over
+/// the shipped table.
+pub const NEWEST: u32 = 63;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

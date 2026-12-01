@@ -528,6 +528,31 @@ export type Command =
       section: ReviewSection;
       target: string;
     } }
+  | { arena: {
+      match?: string;
+    } }
+  | { "arena.start": {
+      card?: CardId;
+      deliverable?: number;
+      pairs?: Array<string>;
+    } }
+  | { "arena.judge": {
+      match: string;
+      cli: string;
+      model: string;
+      effort: string;
+    } }
+  | { "arena.verdict": {
+      match: string;
+      verdict: string;
+    } }
+  | { "arena.cancel": {
+      match: string;
+    } }
+  | { "arena.diff": {
+      match: string;
+      side: string;
+    } }
   | { "debug.sleep": {
       ms: number;
     } };

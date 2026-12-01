@@ -17,7 +17,7 @@ use mork_types::{AgentKey, JobId};
 use serde::{Deserialize, Serialize};
 
 /// Everything `core` decides on.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct State {
     pub revision: u64,
     pub agents: BTreeMap<AgentKey, Agent>,
@@ -57,6 +57,10 @@ pub struct State {
     pub memory_files: BTreeMap<String, mork_types::memory::MemoryFile>,
     /// Each memory's cumulative counts, by its name.
     pub memory_tallies: BTreeMap<String, mork_types::memory::Tally>,
+    /// The Arena's matches, ended ones included, by id (fac-836).
+    pub matches: BTreeMap<String, mork_types::arena::Match>,
+    /// This install's own score rows, by key: laid over the shipped table for every choice.
+    pub scores: BTreeMap<mork_types::choice::Key, mork_types::arena::Score>,
     /// The boards' cards as last read: an index, read again from the files, never stored.
     pub board: BTreeMap<CardId, BoardCard>,
     /// What the store holds that wasn't loaded (fac-336): ended cards' records, filled at load.
@@ -84,7 +88,7 @@ pub struct World {
 }
 
 /// One change to the state. A transaction is a list of them (2.4).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "change", rename_all = "kebab-case")]
 // why: a decision's changes are few and short-lived; boxing the agent they mostly carry buys nothing.
 #[allow(clippy::large_enum_variant)]
@@ -134,6 +138,10 @@ pub enum Change {
         key: String,
     },
     PutMemoryTally(mork_types::memory::Tally),
+    /// An Arena match, as it now stands (fac-836).
+    PutMatch(Box<mork_types::arena::Match>),
+    /// This install's own score row for a pair, made or moved by a verdict.
+    PutScore(mork_types::arena::Score),
     /// A job owed (`StartJob`), stored until it is recorded.
     PutOwedWork(mork_types::work::Purpose),
     RemoveOwedWork {
@@ -231,6 +239,7 @@ impl State {
             Change::PutMemoryFile(_) | Change::RemoveMemoryFile { .. } | Change::PutMemoryTally(_) => {
                 self.apply_memory(c);
             }
+            Change::PutMatch(_) | Change::PutScore(_) => self.apply_arena(c),
             Change::SetBoard { .. }
             | Change::SetTokenRefused { .. }
             | Change::SetOpenPrs { .. }
@@ -260,6 +269,14 @@ impl State {
             self.lookbacks.entry(c.project.clone()).or_default().insert(c.read, c.clone());
         } else if let Change::SetDeepSweepPulses { project, count } = c {
             self.deep_sweep_pulses.insert(project.clone(), *count);
+        }
+    }
+
+    fn apply_arena(&mut self, c: &Change) {
+        if let Change::PutMatch(m) = c {
+            self.matches.insert(m.id.clone(), (**m).clone());
+        } else if let Change::PutScore(score) = c {
+            self.scores.insert(score.key(), score.clone());
         }
     }
 

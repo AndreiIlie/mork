@@ -188,6 +188,14 @@ result's, or, as its thread's totals leave it out, the sum of the `token_usage_r
 lines Codex's saved thread holds for the compaction's turn, each response once; with
 none read, `unknown` is true and no `tokens` are given. `total` stays the session's.
 
+## Arena
+
+Arena rows carry no card: a match replays a landed card's deliverable, and its pairs stay out of that card's history ([arena.rs](../crates/core/src/arena.rs)).
+`arena.start` records the `match`, its task's `card`, `deliverable`, `start` commit, `topic` and `rating`, and the pairs drawn as sides `a` and `b`.
+`arena.judge` records the `match` and the invited `judge` pair.
+`arena.verdict` records the `match`, the `verdict` (`a`, `b` or `tie`), the `topic`, and for each side `a` and `b` its `pair`, its score's `before` and `after` (`elo`, `price`, `matches`) and whether its cost `blended` into the price ([arena/verdict.rs](../crates/core/src/arena/verdict.rs)).
+`arena.cancel` records the cancelled `match`.
+
 ## Memory edits
 
 `memory.write` and `memory.delete` record the memory, file name, writer (`by`) and the `before` and `after` values at application time.

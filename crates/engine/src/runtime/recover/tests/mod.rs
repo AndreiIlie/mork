@@ -99,6 +99,7 @@ impl Fixture {
         let state = store.load().unwrap();
         // Recovery needs the store and job files. The app's listeners and event loop never start.
         Engine {
+            shipped: Default::default(),
             scores: Default::default(),
             loaded_config: String::new(),
             reserved_ports: Default::default(),

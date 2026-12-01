@@ -275,12 +275,15 @@ pub struct Key {
     pub effort: Effort,
 }
 
-/// A pair's score for a seat and topic: its Elo, its API dollars per task, and its place in the file, earlier winning ties.
+/// A pair's score for a seat and topic: its Elo, its API dollars per task, and its place in the file, earlier winning
+/// ties; with this install's matches of it and the Elo Mork shipped it with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Row {
     pub index: usize,
     pub elo: f64,
     pub price: f64,
+    pub matches: u32,
+    pub shipped: f64,
 }
 
 /// The score table the engine chooses from: demand per step, caps, fixed difficulties and the rows.
@@ -371,13 +374,30 @@ impl Scores {
         if self.rows.contains_key(&key) {
             return Err(format!("score {index} repeats {name}"));
         }
-        self.rows.insert(key, Row { index, elo: row.elo, price: row.price });
+        self.rows.insert(key, Row { index, elo: row.elo, price: row.price, matches: 0, shipped: row.elo });
         Ok(())
     }
 
     /// The rows of a seat and topic.
     pub fn rows(&self, seat: &str, topic: Option<Topic>) -> impl Iterator<Item = (&Key, &Row)> {
         self.rows.iter().filter(move |(k, _)| k.seat == seat && k.topic == topic)
+    }
+
+    /// The row of a key, if the table scores it.
+    pub fn row(&self, key: &Key) -> Option<&Row> {
+        self.rows.get(key)
+    }
+
+    /// This table with an install's own rows laid over it by key: each replaces its shipped row's Elo, price and
+    /// matches, file order kept; an own row whose shipped row this table lacks is left out.
+    pub fn overlay<'a>(&self, own: impl IntoIterator<Item = &'a crate::arena::Score>) -> Self {
+        let mut laid = self.clone();
+        for score in own {
+            if let Some(row) = laid.rows.get_mut(&score.key()) {
+                (row.elo, row.price, row.matches) = (score.elo, score.price, score.matches);
+            }
+        }
+        laid
     }
 
     /// A seat and topic's cap, if it has one.
