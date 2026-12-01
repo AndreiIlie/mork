@@ -161,6 +161,12 @@ pub fn written_note(a: &mork_types::action::Action) -> Option<(&ProjectId, Writt
     Some((project, Written { lines, file: file.clone(), dest: dest.clone(), made: a.created_ms }))
 }
 
+/// The note a recorded board write put in, its lines as they went in, as a parsed file's notes hold one; none for a
+/// write of fields alone.
+pub fn note_of(a: &mork_types::action::Action) -> Option<String> {
+    written_note(a).map(|(_, w)| w.lines.join("\n"))
+}
+
 /// The file's text after the edit, and where it goes (a closed card moves).
 pub fn edited(
     before: &str,

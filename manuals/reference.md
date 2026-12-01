@@ -1905,7 +1905,7 @@ Example: `mork ctl orchestrator.review notes example.com`
 The Arena: its suggested match, its matches, this install's builder scores and the replayable tasks; or, with `--match`, one match.
 
 The Arena replays a builder's deliverable of a landed full card on two pairs, blind, for the operator's verdict, which moves this install's own score rows (see `arena.verdict`).
-A replayable task is a deliverable whose builder carried a rating and built: its topic is the builder's deciding topic, its step the rating's whole number, and its start commit the head of the latest take made before that builder's first build turn, else the run's base.
+A replayable task is a deliverable whose builder carried a rating and built: its topic is the builder's deciding topic, its step the rating's whole number, and its start commit the head of the latest take made before that builder's first build turn whose head the card kept, else the run's base.
 A task whose start commit the project's mirror no longer holds isn't listed.
 The suggestion is two pairs the engine's builder choice picks on open pools at two ratings of one step, those whose less-matched pair has the fewest matches first, then the closest Elo, on the newest task at that step the two haven't replayed against each other in a match that wasn't cancelled.
 It names its topic and step alone, never its pairs.
@@ -1935,7 +1935,7 @@ The two pairs are drawn to sides A and B at random, and each is fixed for the ma
 Matches may run side by side.
 
 Each side is a seat, `arena/<match>/a` or `b`, on the `side` role and the `[seats.builder]` settings but always walled, with a clone under Mork's home at `arena/<match>/<a|b>` made from the start commit alone, the project's copy files and its install.
-Its one request carries the card's title and description, its approved brief, its plan with the side's deliverable named, and the decisions recorded before its build.
+Its one request carries the card's title and description, its approved brief, its plan with the side's deliverable named, each card the run carried, and the decisions standing on each one's board file before its build, every recorded write to that file read whatever card it was made for.
 Its first ended turn, `built`, `blocked`, or one that failed after its retry or was cut twice in a row, is its submission: its committed head is captured into the project's mirror under `refs/arena/<match>/<side>`, with what its turns cost and took, each to its job's own end (its last output when no end was recorded); a cut capture runs once more, and nobody is asked.
 The project's install, its checks, with the start commit as their base, then its suite, as verification runs it and with the command set as the run was owed in both its phases, run on that head in a fresh clone, removed after.
 A run takes a free test slot only while no card's run waits for one of its project, or for the machine's alone; a cut run runs once more from a fresh clone, and one that ends with no result, whose install failed, or whose checks folder had uncommitted changes as it was launched shows `couldn't run` with why.
