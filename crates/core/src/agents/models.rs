@@ -86,9 +86,6 @@ pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     let closing = super::closing::ending_turn(a);
     turn_pair(state, a, ctx).is_some_and(|c| {
         let retry = super::resets::retry(state, a, ctx, c.cli, &c.model);
-        if a.not_before.is_some_and(|until| ctx.now < until) && retry.is_none() {
-            return true;
-        }
         let inspect = if closing { retry.is_some() } else { a.role == Role::Side || c.by != super::choice::ENGINE };
         if !inspect {
             return false;
