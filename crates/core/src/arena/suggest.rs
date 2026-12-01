@@ -77,7 +77,8 @@ fn newest<'t>(state: &State, tasks: &'t [Task], f: &Flip<'_>) -> Option<&'t Task
     })
 }
 
-fn replays(m: &Match, t: &Task, [x, y]: &[Pair; 2]) -> bool {
+/// Whether `m` replays `t` on the two pairs, as either side, in a match that wasn't cancelled.
+pub fn replays(m: &Match, t: &Task, [x, y]: &[Pair; 2]) -> bool {
     let same = (m.a.pair == *x && m.b.pair == *y) || (m.a.pair == *y && m.b.pair == *x);
     same && m.cancelled_ms.is_none() && m.task.card == t.card && m.task.deliverable == t.deliverable
 }

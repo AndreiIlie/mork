@@ -40,6 +40,8 @@ pub struct Replayed {
     conn: Arc<Conn>,
     id: u64,
     pairs: (Pair, Pair),
+    // The suggestion's start, which a match already replaying its task on its pairs refuses.
+    suggested: bool,
     replay: Result<Replay, String>,
 }
 
@@ -86,7 +88,7 @@ impl Engine {
                 conn.answer(id, Ok(json!(ArenaAnswer { arena })));
             }
             Then::Start => match self.suggested(&tasks) {
-                Ok((card, deliverable, pairs)) => self.read_replay(&conn, id, card, deliverable, pairs),
+                Ok((card, deliverable, pairs)) => self.read_replay(&conn, id, (card, deliverable), pairs, true),
                 Err(e) => conn.answer(id, Err(e)),
             },
         }
@@ -119,28 +121,43 @@ impl Engine {
             return Some(Err(invalid("`--pairs` names two pairs, `<cli> <model> <effort>` each".into())));
         };
         match (Pair::parse(a), Pair::parse(b)) {
-            (Ok(a), Ok(b)) => self.read_replay(conn, id, card.clone(), deliverable, (a, b)),
+            (Ok(a), Ok(b)) => self.read_replay(conn, id, (card.clone(), deliverable), (a, b), false),
             (Err(e), _) | (_, Err(e)) => return Some(Err(invalid(e))),
         }
         None
     }
 
     // A start's task, its request and the mirror's hold on its start commit read on a thread, as the tasks are.
-    fn read_replay(&self, conn: &Arc<Conn>, id: u64, card: CardId, deliverable: u64, pairs: (Pair, Pair)) {
+    fn read_replay(
+        &self,
+        conn: &Arc<Conn>,
+        id: u64,
+        (card, deliverable): (CardId, u64),
+        pairs: (Pair, Pair),
+        suggested: bool,
+    ) {
         let (path, home, tx, conn) =
             (self.store.path.clone(), self.opts.home.clone(), self.tx.clone(), Arc::clone(conn));
         let files = self.state.board.iter().map(|(id, b)| (id.clone(), b.file.clone())).collect();
         std::thread::spawn(move || {
             let store = Store::open_read_only(&path).map_err(|e| e.to_string());
             let replay = store.and_then(|s| crate::arena::tasks::task(&s, &home, &card, deliverable, &files));
-            let _ = tx.send(Input::ArenaReplay(Box::new(Replayed { conn, id, pairs, replay })));
+            let _ = tx.send(Input::ArenaReplay(Box::new(Replayed { conn, id, pairs, suggested, replay })));
         });
     }
 
     /// A start's task read: its match started on it, its pairs drawn to A and B at random.
     pub(super) fn arena_replay_read(&mut self, read: Replayed) {
-        let Replayed { conn, id, pairs: (a, b), replay } = read;
-        let answer = replay.map_err(refused).and_then(|r| self.start_drawn(r, a, b));
+        let Replayed { conn, id, pairs: (a, b), suggested, replay } = read;
+        let answer = replay.map_err(refused).and_then(|r| {
+            // Overlapping clicks each read the same suggestion: the first to get here starts it.
+            let both = [a.clone(), b.clone()];
+            let started = self.state.matches.values().find(|m| suggest::replays(m, &r.task, &both));
+            match started.filter(|_| suggested) {
+                Some(m) => Err(refused(format!("The suggested match already started as {}.", m.id))),
+                None => self.start_drawn(r, a, b),
+            }
+        });
         conn.answer(id, answer);
     }
 
