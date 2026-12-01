@@ -4,7 +4,9 @@
 mod judges;
 pub(crate) mod runs;
 pub(crate) mod seats;
+pub mod suggest;
 mod verdict;
+pub mod view;
 pub(crate) mod work;
 
 use mork_types::Command;

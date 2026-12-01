@@ -13,7 +13,8 @@ use crate::messages::places::{self, MAIN};
 use crate::post::Poster;
 use crate::state::State;
 
-fn choices() -> impl Iterator<Item = ModelChoice> {
+/// The catalog's models, as every picker offers them.
+pub(crate) fn choices() -> impl Iterator<Item = ModelChoice> {
     MODEL_CATALOG.iter().map(|&(cli, model, label)| ModelChoice { cli, model: model.into(), label: label.into() })
 }
 

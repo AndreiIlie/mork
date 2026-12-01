@@ -9,7 +9,7 @@ mod common;
 use common::Sim;
 use mork_core::arena::Step;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
-use mork_types::arena::{Checks, End, Finding, Pair, SideName, Status, Submission, Suite, Task};
+use mork_types::arena::{CheckFinding, Checks, End, Pair, SideName, Status, Submission, Suite, Task};
 use mork_types::choice::{Rating, Topic};
 use mork_types::state::Sender;
 use mork_types::work::{ArenaRun, ArenaWork, CheckRun, Checkout, FinalRun, Purpose};
@@ -159,7 +159,7 @@ fn a_submitted_head_runs_its_checks_then_its_suite_in_a_fresh_clone_under_a_slot
         ran("headA", Some(checks), Some(1), &failed, None),
     );
     let a = side(&s, SideName::A);
-    let finding = Finding { at: "web/src/Usage.tsx:212".into(), words: "TS2345: not assignable".into() };
+    let finding = CheckFinding { at: "web/src/Usage.tsx:212".into(), words: "TS2345: not assignable".into() };
     assert_eq!(a.checks, Some(Checks::Ran { passed: false, findings: vec![finding] }));
     let suite = Suite::Ran { passed: false, failures: vec![failed[0].into()], tail: Vec::new(), tests: None };
     assert_eq!(a.suite, Some(suite), "the suite runs whatever the checks found");

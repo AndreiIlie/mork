@@ -1,6 +1,8 @@
 //! The Arena (fac-836): blind replay matches of a landed builder deliverable on two pairs, the operator's verdict,
 //! and this install's own score rows laid over the shipped table.
 
+pub mod answer;
+
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -90,6 +92,11 @@ pub fn seat_key(id: &str, seat: Seat) -> String {
     }
 }
 
+/// The mirror's ref holding a side's captured head: `refs/arena/<match>/<a|b>`.
+pub fn head_ref(id: &str, side: SideName) -> String {
+    format!("refs/arena/{id}/{}", side.as_str())
+}
+
 /// The match and seat a key names, if it is an Arena seat's.
 pub fn seat_of(key: &str) -> Option<(&str, Seat)> {
     let mut parts = key.split('/');
@@ -162,7 +169,7 @@ impl Submission {
 
 /// A checks finding: where it is, then what it says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Finding {
+pub struct CheckFinding {
     pub at: String,
     pub words: String,
 }
@@ -171,7 +178,7 @@ pub struct Finding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "run", rename_all = "lowercase")]
 pub enum Checks {
-    Ran { passed: bool, findings: Vec<Finding> },
+    Ran { passed: bool, findings: Vec<CheckFinding> },
     Unrun { why: String },
 }
 

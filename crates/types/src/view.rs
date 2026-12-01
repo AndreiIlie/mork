@@ -36,6 +36,9 @@ pub struct Screen {
     pub notes: Vec<crate::note::ProjectNotes>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<crate::lookback::ProjectView>,
+    /// How many Arena matches wait for the operator's verdict (fac-836).
+    #[serde(default)]
+    pub to_judge: u64,
 }
 
 /// The top line (5.5).

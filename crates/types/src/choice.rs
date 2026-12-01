@@ -3,14 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::config::{Cli, Effort};
 
 const RANGE: &str = "a number from 1.0 to 5.9 with at most one decimal";
 
 /// A difficulty rating from 1.0 to 5.9: its whole number one of five steps, its decimal how far it leans to the next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(into = "f64", try_from = "f64")]
 pub struct Rating(u8);
 
 impl Rating {
@@ -63,16 +64,17 @@ impl fmt::Display for Rating {
     }
 }
 
-impl Serialize for Rating {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_f64(self.value())
+impl From<Rating> for f64 {
+    fn from(r: Rating) -> Self {
+        r.value()
     }
 }
 
-impl<'de> Deserialize<'de> for Rating {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let x = f64::deserialize(d)?;
-        Self::of_value(x).ok_or_else(|| serde::de::Error::custom(format!("`{x}` isn't a rating: {RANGE}")))
+impl TryFrom<f64> for Rating {
+    type Error = String;
+
+    fn try_from(x: f64) -> Result<Self, String> {
+        Self::of_value(x).ok_or_else(|| format!("`{x}` isn't a rating: {RANGE}"))
     }
 }
 

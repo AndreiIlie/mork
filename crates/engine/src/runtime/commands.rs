@@ -173,6 +173,14 @@ impl Engine {
             Command::ArenaStart { card: Some(card), deliverable: Some(n), pairs: Some(pairs) } => {
                 self.arena_start(&card, n, &pairs)
             }
+            Command::ArenaStart { card: None, deliverable: None, pairs: None } => {
+                return self.arena_suggested_start(conn, id);
+            }
+            Command::ArenaStart { .. } => {
+                err(ErrorCode::Invalid, "`arena.start` names a card, its deliverable and two pairs, or none of them")
+            }
+            Command::Arena { of } => return self.arena_read(conn, id, of.as_deref()),
+            Command::ArenaDiff { of, side } => return self.arena_diff(conn, id, &of, &side),
             other => self.decided(other, from, job.as_ref()),
         })
     }

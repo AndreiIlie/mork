@@ -10,7 +10,7 @@ use common::Sim;
 use mork_core::arena::Step;
 use mork_core::decide::Event;
 use mork_types::arena::{
-    Checks, End, Finding, Judging, Match, Pair, Score, SideName, Standing, Status, Submission, Suite, Task, Vote,
+    CheckFinding, Checks, End, Judging, Match, Pair, Score, SideName, Standing, Status, Submission, Suite, Task, Vote,
 };
 use mork_types::choice::{Rating, Scores, Topic};
 use mork_types::protocol::ErrorCode;
@@ -131,7 +131,7 @@ fn sides_submit_once_then_check_then_test_until_the_match_waits_for_judges() {
     assert!(step(&mut s, Step::Submitted { id: id(), side: SideName::A, submission: built }).unwrap().is_err());
     let suite = Suite::Unrun { why: "no slot".into() };
     assert!(step(&mut s, Step::Tested { id: id(), side: SideName::A, suite }).unwrap().is_err());
-    let finding = Finding { at: "src/a.rs:3".into(), words: "an unwrap outside tests".into() };
+    let finding = CheckFinding { at: "src/a.rs:3".into(), words: "an unwrap outside tests".into() };
     let checks = Checks::Ran { passed: false, findings: vec![finding] };
     assert_eq!(step(&mut s, Step::Checked { id: id(), side: SideName::A, checks: checks.clone() }), None);
     let nothing = submission(End::Blocked, None, 0, true);

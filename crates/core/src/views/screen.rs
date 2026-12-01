@@ -34,6 +34,7 @@ pub fn screen(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Screen {
         memories: crate::memory::view(state, outside.tz_offset_min, ctx),
         notes: crate::memory::notes_view(state, ctx.config),
         projects: super::projects::projects(state, outside, ctx),
+        to_judge: crate::arena::view::to_judge(state),
     }
 }
 

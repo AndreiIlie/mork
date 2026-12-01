@@ -42,7 +42,17 @@ impl Engine {
         let [a, b] = pairs else {
             return Err(invalid("`--pairs` names two pairs, `<cli> <model> <effort>` each".into()));
         };
-        let (a, b) = (Pair::parse(a).map_err(invalid)?, Pair::parse(b).map_err(invalid)?);
+        self.arena_start_on(card, deliverable, Pair::parse(a).map_err(invalid)?, Pair::parse(b).map_err(invalid)?)
+    }
+
+    /// A match started on a named task and two pairs, drawn to A and B at random.
+    pub(super) fn arena_start_on(
+        &mut self,
+        card: &CardId,
+        deliverable: u64,
+        a: Pair,
+        b: Pair,
+    ) -> Result<Value, ErrorBody> {
         let replay = crate::arena::tasks::task(&self.store, &self.opts.home, card, deliverable)
             .map_err(|m| ErrorBody::new(ErrorCode::Refused, m))?;
         let coin = random::bytes_exact::<1>().map_err(|e| ErrorBody::new(ErrorCode::Refused, e.to_string()))?;
@@ -155,7 +165,7 @@ impl Engine {
         let Some(head) = head else { return Ok(s) };
         let home = &self.opts.home;
         let mirror = mirror::ensure(home, m.task.project.as_str())?;
-        let r = format!("refs/arena/{}/{}", m.id, side.as_str());
+        let r = arena::head_ref(&m.id, side);
         let got = mirror::bundle_in(home, &mirror, &io.join("out.bundle"), &r)?;
         if got != head {
             return Err(format!("the bundle holds {got}, not the head {head} its status named"));

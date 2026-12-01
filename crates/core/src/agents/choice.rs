@@ -128,13 +128,37 @@ pub(crate) fn eligible(
     if quote.open { Eligible::Runs { pool, monthly, quote } } else { Eligible::Closed }
 }
 
+/// A pair's score as the choice weighs it, and the parts it is made of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Scored {
+    /// Its row's API dollars per task in the operator's dollars.
+    pub price: f64,
+    pub factor: f64,
+    pub score: f64,
+}
+
+/// The one score of a scored pair on an open, priced pool: its Elo less demand times its price in the operator's
+/// dollars times its pool's quota factor, raised 10% for each of `same` live seats of its maker on the card.
+pub(crate) fn scored(key: &Key, row: &Row, (monthly, quote): (u32, &pools::Quote), demand: f64, same: u32) -> Scored {
+    // The operator's dollars: API dollars as quota points, a point a hundredth of the pool's week.
+    let point = f64::from(monthly) * 12.0 / 52.0 / 100.0;
+    let price = row.price * pools::points_per_dollar(key.cli, &key.model) * point;
+    let factor = quote.factor * (1.0 + 0.1 * f64::from(same));
+    Scored { price, factor, score: row.elo - demand * price * factor }
+}
+
+/// What the live seats, as the decision has them, hold against their pools.
+pub(crate) fn reserved(p: &Poster<'_>, view: &[&Agent], ctx: Ctx<'_>) -> Reservations {
+    let on = |o: &Agent| o.key.as_str().split_once('/').and_then(|(card, _)| p.card_ref(card));
+    crate::routing::reservations::snapshot_of(p.state, view.iter().copied(), on, ctx)
+}
+
 fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64, without: Option<&str>) -> Field<'a> {
     let seat = a.seat.as_str();
     let card = card_of(p, a);
     let at = card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
     let view: Vec<&Agent> = p.all_agents().collect();
-    let on = |o: &Agent| o.key.as_str().split_once('/').and_then(|(card, _)| p.card_ref(card));
-    let reserved = crate::routing::reservations::snapshot_of(p.state, view.iter().copied(), on, ctx);
+    let reserved = reserved(p, &view, ctx);
     let makers = makers(p, &view, a, card.as_ref());
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
@@ -153,12 +177,9 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
         if without == Some(pool.as_str()) {
             continue;
         }
-        // The operator's dollars: API dollars as quota points, a point a hundredth of the pool's week.
-        let point = f64::from(monthly) * 12.0 / 52.0 / 100.0;
-        let price = row.price * pools::points_per_dollar(key.cli, &key.model) * point;
         let same = maker(&key.model).and_then(|m| makers.get(m)).copied().unwrap_or(0);
-        let factor = quote.factor * (1.0 + 0.1 * f64::from(same));
-        field.open.push(Candidate { key, row, price, factor, score: row.elo - demand * price * factor });
+        let Scored { price, factor, score } = scored(key, row, (monthly, &quote), demand, same);
+        field.open.push(Candidate { key, row, price, factor, score });
     }
     field
 }

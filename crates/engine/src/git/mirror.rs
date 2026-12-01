@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use mork_types::arena::answer::FileDiff;
 use mork_types::review::Contents;
 
 use super::{GitError, git, git_env};
@@ -238,6 +239,39 @@ pub fn past(home: &Home, mirror: &Path, head: &str, not: &[String]) -> Result<Ve
     let mut args = vec!["log", "--format=%h %s", head, "--not"];
     args.extend(not.iter().filter(|r| rev(home, mirror, r).is_some()).map(String::as_str));
     Ok(git(home, mirror, &args, FETCH)?.lines().map(str::to_owned).collect())
+}
+
+/// Each file's change from `from` to `to`, a rename as a deletion and an addition: its path, its lines added and
+/// removed, and its hunks from the first hunk header, or git's one line for a binary file.
+pub fn file_diffs(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<FileDiff>, GitError> {
+    let numstat = git(home, mirror, &["diff", "--numstat", "-z", "--no-renames", from, to], FETCH)?;
+    let flags = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", from, to];
+    let patch = git(home, mirror, &flags, FETCH)?;
+    let mut chunks: Vec<Vec<&str>> = Vec::new();
+    for line in patch.lines() {
+        match chunks.last_mut() {
+            Some(chunk) if !line.starts_with("diff --git ") => chunk.push(line),
+            _ => chunks.push(vec![line]),
+        }
+    }
+    let stats: Vec<&str> = numstat.split('\0').filter(|s| !s.is_empty()).collect();
+    if stats.len() != chunks.len() {
+        let why = format!("git listed {} changed files but printed {} patches", stats.len(), chunks.len());
+        return Err(GitError::Refused(why));
+    }
+    stats.into_iter().zip(chunks).map(|(stat, chunk)| file_diff(stat, &chunk)).collect()
+}
+
+// One file's `--numstat -z` entry, `added<TAB>removed<TAB>path`, and its patch's lines.
+fn file_diff(stat: &str, chunk: &[&str]) -> Result<FileDiff, GitError> {
+    let mut parts = stat.splitn(3, '\t');
+    let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(GitError::Refused(format!("git's numstat line `{stat}` names no file")));
+    };
+    let from = chunk.iter().position(|l| l.starts_with("@@") || l.starts_with("Binary files "));
+    let patch = from.map(|i| chunk[i..].join("\n")).unwrap_or_default();
+    let count = |n: &str| n.parse().unwrap_or(0);
+    Ok(FileDiff { path: path.to_owned(), added: count(added), removed: count(removed), patch })
 }
 
 /// Commit messages for the submission and push checks (3.8, 3.10.6): `to`'s

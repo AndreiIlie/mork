@@ -7,6 +7,7 @@ mod act_found;
 mod act_run;
 mod actions;
 mod arena;
+mod arena_reads;
 mod arena_runs;
 mod bundles;
 mod burn;
@@ -260,6 +261,8 @@ pub enum Input {
     Resources(mork_types::view::Resources),
     /// The kill of a read's query tried again, as the same query was asked again (fac-184).
     DoorKilled(Box<door::Killed>),
+    /// The Arena's replayable tasks, read for a waiting `arena` or `arena.start` (fac-836).
+    ArenaTasks(Box<arena_reads::Tasks>),
 }
 
 #[derive(Debug)]
@@ -420,6 +423,7 @@ impl Engine {
                 Ok(Input::Outside(r)) => self.outside_read(*r),
                 Ok(Input::Resources(r)) => self.resources_read(r),
                 Ok(Input::DoorKilled(k)) => self.door_killed(*k),
+                Ok(Input::ArenaTasks(t)) => self.arena_tasks_read(*t),
                 Err(_) => {}
             }
             self.tick();

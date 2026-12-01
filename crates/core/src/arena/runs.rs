@@ -1,7 +1,7 @@
 // An Arena side's checks and suite (fac-836), run as the merge train runs a candidate's in a fresh clone of its head:
 // a card's waiting run takes a free slot first, and a cut job runs once more.
 
-use mork_types::arena::{self, Checks, Finding, Seat, SideName, Suite};
+use mork_types::arena::{self, CheckFinding, Checks, Seat, SideName, Suite};
 use mork_types::lease::{Lease, LeaseKind};
 use mork_types::work::{ArenaRun, ArenaWork, CheckRun, Purpose};
 use mork_types::{AgentKey, LeaseId};
@@ -164,7 +164,7 @@ fn checks_of(project: &str, run: Option<&CheckRun>, ctx: Ctx<'_>) -> Checks {
 }
 
 // Each finding as `<file>:<line>` and its summary.
-fn findings(run: &CheckRun) -> Vec<Finding> {
+fn findings(run: &CheckRun) -> Vec<CheckFinding> {
     let all = run.report.as_ref().and_then(|r| r.get("findings")).and_then(Value::as_array);
     let words = |f: &Value, k: &str| f.get(k).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned));
     let at = |f: &Value| {
@@ -174,7 +174,7 @@ fn findings(run: &CheckRun) -> Vec<Finding> {
             None => file,
         }
     };
-    let finding = |f: &Value| Finding { at: at(f), words: words(f, "summary").unwrap_or_default() };
+    let finding = |f: &Value| CheckFinding { at: at(f), words: words(f, "summary").unwrap_or_default() };
     all.into_iter().flatten().map(finding).collect()
 }
 
