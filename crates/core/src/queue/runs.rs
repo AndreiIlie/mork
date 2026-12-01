@@ -177,9 +177,10 @@ pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &
     if !run.ran {
         return tested(p, c, k, None, ctx);
     }
-    if walls_owed(c.project.as_str(), ctx) && (!unwalled || run.phase.as_deref() != Some("unwalled")) {
+    let owed = after_pass(c.project.as_str(), *unwalled, run.phase.as_deref(), ctx);
+    if owed != Owed::Nothing {
         // A recovered legacy run made no wall-test records: only an explicit walled pass owes host work.
-        let unwalled = !unwalled && run.phase.as_deref() == Some("walled");
+        let unwalled = owed == Owed::WallTests;
         let (card, commit, on, clone, test) = (card.clone(), commit.clone(), on.clone(), *clone, Some(test.clone()));
         return job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks: false, test, unwalled }, ctx);
     }
@@ -375,6 +376,27 @@ const WALLS: &str = "its wall tests, outside every wall (fac-65)";
 
 pub(crate) fn verification_gates(c: &Card, ctx: Ctx<'_>) -> &'static str {
     if configured_suite(c, ctx.config).is_some() { "review round and suite" } else { "review round" }
+}
+
+// What a passed suite run owes before its pass counts (fac-65): nothing, the wall tests its walled phase recorded, run
+// outside every wall, or its walled phase again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Owed {
+    Nothing,
+    WallTests,
+    Walled,
+}
+
+// Nothing while the project isn't Mork's own, or after a run outside every wall in its unwalled phase; the recorded
+// wall tests after its walled phase; else the walled phase again, as no explicit walled phase recorded them.
+pub(crate) fn after_pass(project: &str, unwalled: bool, phase: Option<&str>, ctx: Ctx<'_>) -> Owed {
+    if !walls_owed(project, ctx) || (unwalled && phase == Some("unwalled")) {
+        Owed::Nothing
+    } else if !unwalled && phase == Some("walled") {
+        Owed::WallTests
+    } else {
+        Owed::Walled
+    }
 }
 
 // Whether a project's suite has wall tests that need a run outside every wall: Mork's own

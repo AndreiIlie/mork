@@ -11,6 +11,7 @@ use super::{Step, seats};
 use crate::decide::{Ctx, Intent, JobEnd};
 use crate::post::Poster;
 use crate::queue::leases;
+use crate::queue::runs::Owed;
 use crate::state::Change;
 
 fn purpose(id: &str, side: SideName, work: ArenaWork) -> Purpose {
@@ -156,8 +157,8 @@ fn found(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), v: 
     }
 }
 
-// What a run found, judged as the train judges a candidate's: Mork's own suite that passed in its walled phase is owed
-// its wall tests outside every wall before it counts, under its command and with the walled run's count kept for it.
+// What a run found, judged as the train judges a candidate's: a passed suite owes what the train's would before it
+// counts, its wall tests under its command and with the walled run's count kept for them, or its walled phase again.
 fn ran(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), r: &ArenaRun, ctx: Ctx<'_>) {
     let Some(m) = seats::current(p, id) else { return };
     let project = m.task.project.as_str();
@@ -165,22 +166,39 @@ fn ran(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), r: &A
         return unrun(p, (id, side, work), &why);
     }
     let mut suite = suite_of(project, r, ctx);
+    let next = match &suite {
+        Suite::Ran { passed: true, .. } => {
+            let walls = matches!(work, ArenaWork::Walls { .. });
+            crate::queue::runs::after_pass(project, walls, r.run.phase.as_deref(), ctx)
+        }
+        Suite::Ran { passed: false, .. } | Suite::Unrun { .. } => Owed::Nothing,
+    };
+    match (next, work, &suite) {
+        (Owed::Walled, _, _) => return walled_again(p, (id, side), owed(work), ctx),
+        (Owed::WallTests, ArenaWork::Run { test: Some(test) }, Suite::Ran { tests, .. }) => {
+            let walls = ArenaWork::Walls { test: test.clone(), tests: *tests };
+            results(p, (id, side), Some(checks_of(project, r.run.checks.as_ref(), ctx)), None);
+            return leases::start_job(p, purpose(id, side, walls), ctx);
+        }
+        _ => {}
+    }
     if let ArenaWork::Walls { tests, .. } = work {
         if let Suite::Ran { tests: count, .. } = &mut suite {
             *count = *tests;
         }
         return results(p, (id, side), None, Some(suite));
     }
-    let checks = checks_of(project, r.run.checks.as_ref(), ctx);
-    // Owed only for Mork's own project, as the train owes them, and only after its walled phase recorded them.
-    let walled = crate::queue::runs::walls_owed(project, ctx) && r.run.phase.as_deref() == Some("walled");
-    if let (true, Suite::Ran { passed: true, tests, .. }, ArenaWork::Run { test: Some(test) }) = (walled, &suite, work)
-    {
-        let walls = ArenaWork::Walls { test: test.clone(), tests: *tests };
-        results(p, (id, side), Some(checks), None);
-        return leases::start_job(p, purpose(id, side, walls), ctx);
+    results(p, (id, side), Some(checks_of(project, r.run.checks.as_ref(), ctx)), Some(suite));
+}
+
+// Its walled phase again in the same runs' clone, before its wall tests, as the train runs it: the run before reports
+// nothing, and checks a wall-test run's walled run gave make way for the new run's.
+fn walled_again(p: &mut Poster<'_>, (id, side): (&str, SideName), test: Option<String>, ctx: Ctx<'_>) {
+    if let Some(mut m) = seats::current(p, id).filter(|m| m.side(side).checks.is_some()) {
+        m.side_mut(side).checks = None;
+        p.other.push(Change::PutMatch(Box::new(m)));
     }
-    results(p, (id, side), Some(checks), Some(suite));
+    leases::start_job(p, purpose(id, side, ArenaWork::Run { test }), ctx);
 }
 
 // Why a run tells nothing of what it owed: its checks untrusted as it was launched, so nothing ran (4.7.2), its

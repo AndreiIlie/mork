@@ -418,7 +418,7 @@ fn is_walls(w: &ArenaWork) -> bool {
 }
 
 #[test]
-fn wall_tests_are_owed_only_while_the_project_is_morks_own_and_after_its_walled_phase() {
+fn wall_tests_are_owed_only_while_the_project_is_morks_own_after_its_walled_phase_which_runs_again_if_none_ran() {
     // Its own project as the run was planned, no more as it ended: nothing runs outside the wall, and the walled run
     // counts, as verification's single walled run does for any other project.
     let mut s = sim();
@@ -428,13 +428,27 @@ fn wall_tests_are_owed_only_while_the_project_is_morks_own_and_after_its_walled_
     assert!(s.open_jobs(work_of(SideName::A, is_walls)).is_empty());
     assert!(matches!(side(&s, SideName::A).suite, Some(Suite::Ran { passed: true, .. })));
 
-    // Its own project only after the run was planned: its suite ran whole, with no phase, and counts.
+    // Its own project only after the run was planned: its suite ran whole, with no phase, which recorded no wall tests.
+    // The walled phase runs again in the same clone, as the train's does, then the wall tests.
     let mut s = sim();
     s.config.mork.project = Some(ProjectId::new("web"));
     cloned_run(&mut s);
-    s.answer_job("run", work_of(SideName::A, is_run), passed);
+    let finding = json!({"file": "web/src/a.ts", "line": 3, "summary": "lint"});
+    let first = ran("headA", Some(checks_run("headA", 1, &[finding])), Some(0), &[], Some(9));
+    s.answer_job("run", work_of(SideName::A, is_run), first);
     assert!(s.open_jobs(work_of(SideName::A, is_walls)).is_empty());
-    assert!(matches!(side(&s, SideName::A).suite, Some(Suite::Ran { passed: true, .. })));
+    assert_eq!(run_jobs(&mut s, SideName::A).len(), 1, "the walled phase again");
+    assert!(clone_jobs(&mut s, SideName::A).is_empty(), "in the same runs' clone");
+    assert_eq!((side(&s, SideName::A).checks, side(&s, SideName::A).suite), (None, None), "the first reports nothing");
+    s.answer_job("run", work_of(SideName::A, |w| *w == run_work()), walled(passed));
+    let a = side(&s, SideName::A);
+    assert_eq!((a.checks, a.suite), (Some(Checks::Ran { passed: true, findings: Vec::new() }), None));
+    let walls = |w: &ArenaWork| *w == ArenaWork::Walls { test: "npm test".into(), tests: Some(9) };
+    let mut outside = ran("headA", None, Some(0), &[], None);
+    outside["run"]["phase"] = json!("unwalled");
+    s.answer_job("walls", work_of(SideName::A, walls), outside);
+    let suite = Suite::Ran { passed: true, failures: Vec::new(), tail: Vec::new(), tests: Some(9) };
+    assert_eq!(side(&s, SideName::A).suite, Some(suite));
 }
 
 #[test]
