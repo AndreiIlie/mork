@@ -241,8 +241,7 @@ fn deliverable<'a>(c: &'a Card, name: &str) -> Option<(u64, &'a mork_types::plan
     Some((u64::try_from(i).ok()? + 1, &all[i]))
 }
 
-// The card, its approved brief, its plan with the side's deliverable named, each card the run carried, and the
-// decisions standing on each one's board file before the build began; each as its file then stood.
+// The shared brief can describe the whole card. Later standalone plans can give away the selected build.
 fn request(c: &Card, name: &str, boards: &Boards, made: i64) -> String {
     let built = |id: &CardId, title: &str, description: &str, acceptance: &[String]| {
         AsBuilt::of(boards.get(id).map_or(&[][..], Vec::as_slice), made, title, description, acceptance)
@@ -252,13 +251,21 @@ fn request(c: &Card, name: &str, boards: &Boards, made: i64) -> String {
     let _ = writeln!(out, "{}\n\n{}", own.title, own.description);
     mork_core::agents::prompt::accepts(&own.acceptance, &mut out);
     if let Some(brief) = &c.brief {
-        let _ = write!(out, "\n## The approved brief\n\n{}\n", brief.trim());
+        let _ = writeln!(out, "\n## The shared brief\n\n{brief}");
     }
-    out.push_str("\n## The plan\n\nIts deliverables, in order; yours is marked.\n");
+    out.push_str("\n## Deliverable plans\n");
     for d in c.plan.iter().flat_map(|p| &p.deliverables) {
-        let mark = if d.name == name { " (yours)" } else { "" };
+        let selected = d.name == name;
+        let mark = if selected { " (yours)" } else { "" };
         let _ = write!(out, "\n### {}{mark}\n\n", d.name);
-        out.extend(d.tasks.iter().map(|t| format!("- {t}\n")));
+        if let Some(plan) = &d.approved {
+            let _ = writeln!(out, "{}", plan.text);
+        } else {
+            out.extend(d.tasks.iter().map(|t| format!("- {t}\n")));
+        }
+        if selected {
+            break;
+        }
     }
     let standing = mork_core::agents::prompt::standing_decisions;
     out.push_str(&standing(&own.notes, "## Decisions recorded before its build"));
@@ -338,6 +345,52 @@ mod tests {
         let mut c = mork_types::card::Card::new("fac-1".into(), "fac", "Filter", mork_types::card::Mode::Full, 1, 0);
         c.plan = Some(mork_types::plan::Plan::whole_card(vec!["Add it".into()], 0));
         c
+    }
+
+    fn planned_card(brief: &str, deliverables: Value) -> mork_types::card::Card {
+        let mut c = card();
+        c.brief = Some(brief.to_owned());
+        c.plan = Some(serde_json::from_value(json!({"current": 1, "deliverables": deliverables})).unwrap());
+        c
+    }
+
+    #[test]
+    fn an_older_first_replay_keeps_the_whole_brief_and_only_its_own_task_list() {
+        let brief = "    Filter the rows.\n    Export later uses the filtered rows.\n";
+        let c = planned_card(
+            brief,
+            json!([
+                {"name": "Filter", "tasks": ["Read the query.", "Select matching rows."], "current": 1},
+                {"name": "Export", "tasks": ["Write the CSV."], "current": 0}
+            ]),
+        );
+        let first = request(&c, "Filter", &Boards::new(), 50);
+        assert!(first.contains(&format!("\n{brief}\n")), "{first}");
+        assert!(first.contains("### Filter (yours)\n\n- Read the query.\n- Select matching rows."), "{first}");
+        assert!(!first.contains("### Export") && !first.contains("Write the CSV."), "{first}");
+    }
+
+    #[test]
+    fn serial_replays_keep_the_outline_and_approved_plans_through_the_selected_one() {
+        let outline = "- Filter visible rows\n- Export matching rows";
+        let row = |name: &str, text: &str| {
+            json!({
+                "name": name, "tasks": ["Builder progress"], "current": 0,
+                "approved": {"text": text, "approval": {"by": "operator", "via": "approve", "at_ms": 1}}
+            })
+        };
+        let filter = "Read the query.\nKeep matching rows.";
+        let export = "Write the CSV.";
+        let c = planned_card(outline, json!([row("Filter", filter), row("Export", export)]));
+        let first = request(&c, "Filter", &Boards::new(), 50);
+        let last = request(&c, "Export", &Boards::new(), 80);
+        for replay in [&first, &last] {
+            assert!(replay.contains(outline) && !replay.contains("Builder progress"), "{replay}");
+        }
+        assert!(first.contains(&format!("### Filter (yours)\n\n{filter}")), "{first}");
+        assert!(!first.contains("### Export") && !first.contains(export), "{first}");
+        let (before, selected) = last.split_once("### Export (yours)\n\n").unwrap();
+        assert!(before.contains(&format!("### Filter\n\n{filter}")) && selected.starts_with(export), "{last}");
     }
 
     #[test]

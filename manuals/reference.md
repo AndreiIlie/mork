@@ -1946,7 +1946,12 @@ The two pairs are drawn to sides A and B at random, and each is fixed for the ma
 Matches may run side by side.
 
 Each side is a seat, `arena/<match>/a` or `b`, on the `side` role and the `[seats.builder]` settings but always walled, with a clone under Mork's home at `arena/<match>/<a|b>` made from the start commit alone, the project's copy files and its install.
-Its one request carries the card's title, description without its dated notes, acceptance and decisions standing before its build, its approved brief, its plan with the side's deliverable named, and each card the run carried, with the same of its own; each card is read as its recorded board writes left its file when the build began, else as the run saved it.
+Both sides receive the same request.
+It includes the saved shared brief in full, whether the outline of a serial card or an older card’s original whole-card brief.
+Deliverables appear in order through the selected one, which is marked.
+Each includes its approved plan or, if none was saved, its recorded task list.
+For the run card and each card it carried, the request also gives the title, description without dated notes, acceptance and decisions standing before the builder’s first writable turn.
+It uses the board file as recorded by then, or the card saved by the run when no whole file had been recorded.
 Its first ended turn, `built`, `blocked`, or one that failed after its retry or was cut twice in a row, is its submission: its committed head is captured into the project's mirror under `refs/arena/<match>/<side>`, with what its turns cost and took, each to its job's own end (its last output when no end was recorded); a cut capture runs once more, and nobody is asked.
 The project's install, its checks, with the start commit as their base, then its suite, as verification runs it and with the command set as its head was submitted through both its phases and any retry, run on that head in a fresh clone, removed after.
 A run takes a free test slot only while no card's run waits for one of its project, or for the machine's alone; a cut run runs once more from a fresh clone, its checks and suite again, their results replacing any it gave before, and one that ends with no result, whose install failed, or whose checks folder had uncommitted changes as it was launched shows `couldn't run` with why.
