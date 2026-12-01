@@ -9,8 +9,7 @@ use crate::decide::{Ctx, Decision};
 use crate::post::Poster;
 use crate::state::State;
 
-/// `visual <card>`, or with `off` its end: at brief it opens the baseline step or ends the mock; at build only an
-/// open mock ends and starts the build.
+/// At brief, visual mode opens the shared mock or starts its baseline. During an approved build it applies to the next plan.
 pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> Decision {
     let id = CardId::new(card.as_str().to_lowercase());
     let Some(c) = state.cards.get(&id) else {
@@ -38,13 +37,8 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> De
         super::mock::end(&mut p, c, MockStep::Skipped);
     } else if !on && was && at_brief(&c) {
         super::baseline::turned_off(&mut p, c, ctx);
-    } else if on && !was && at_brief(&c) && c.mock.is_none_or(|m| m.step == MockStep::Skipped) {
+    } else if on && !was && at_brief(&c) {
         super::baseline::turned_on(&mut p, c, ctx);
-    } else if on && !was && at_brief(&c) && c.recap && p.all_asks().any(|a| super::brief::is_given_plan(a, &id)) {
-        // A visual card's plan is the operator's alone: replace a given plan ask with a fresh ungiven one that notifies him.
-        let mut c = Card { recap: false, ..c };
-        super::brief::offer(&mut p, &mut c, ctx, None);
-        p.put_card(c);
     } else {
         p.put_card(c);
     }
@@ -64,9 +58,9 @@ fn toggle_rule(on: bool) -> (&'static str, String) {
     }
     (
         "on",
-        "Before the plan's approve, your baseline seat reproduces today's pages in the mock's folder, with any waiting \
-             recap withdrawn. Then draft the specified design, settling any open design tradeoffs or departures first. The operator approves the \
-             plan and mock together. Nothing moves on a plan already approved."
+        "At brief, update the shared mock for the current deliverable. If its baseline is missing or was skipped, \
+         have the baseline built first. During an approved build, the mock opens when planning begins again. \
+         The builder challenges the revised plan before the operator approves it with the mock."
             .to_owned(),
     )
 }

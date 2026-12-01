@@ -63,7 +63,11 @@ Each builder challenges its deliverable and receives the mock's link when it is 
 That approve is the operator's alone at every delegation level, never given; it ends the mock and asks the foreman for the build.
 After a verified handoff, the next deliverable’s planning opens the shared mock again.
 
-Visual mode turned on at brief withdraws a waiting recap and opens the baseline step; turned off there, it ends the mock and releases the baseline seat; turned on after the plan's approve, no mock opens.
+Turning visual mode on at brief withdraws any waiting recap.
+Update the shared mock for the current deliverable, building its baseline first if missing or skipped.
+The builder challenges the revised plan before the operator approves it with the mock.
+Turning visual mode off at brief ends the open mock and releases the baseline seat.
+Turning it on during an approved build takes effect when planning next begins.
 
 The operator's `mock <card>` reopens an approved mock in the same run until the card's final landing starts.
 The card's whole submission is withdrawn and it returns to build.

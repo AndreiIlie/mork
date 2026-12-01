@@ -941,7 +941,6 @@ A bundle, take or checks run of the withdrawn submission still under way ends co
 A push or PR opening of its PR still under way is recorded if it succeeds, the branch's pushed commit or the PR's number kept; if it fails, or a restart finds it never ran, it is dropped with no fix request, ask or retry.
 One a restart can't tell the outcome of is held for the operator, who marks it done or drops it: `action.retry` refuses it.
 The clone and its commits stay as they are.
-While the replacement is being drafted, the previous outline and standalone plans are available as withdrawn in the foreman’s context and in `card.show` under `previous_plan`.
 A card past build returns to build; one in the merge queue leaves it, saying so in its room.
 Running builder turns may finish.
 New builder turns wait for approval.
@@ -1680,7 +1679,9 @@ Visual mode makes the mock part of a full card’s specification.
 The foreman changes the baseline alongside the plan for one approval.
 The foreman, seated at start, has the baseline built and leaves tracked repository files untouched before the plan's approve.
 Once its checks pass, or when none are configured, a visual card goes straight to `ready` and on to verification, then the merge queue or publication on a repository with PRs, like any other full card.
-Turned on after the plan's approve, no mock opens and the card stays where it is; turned off after it, nothing moves but a reopened mock, which ends as its approve would.
+Turning visual mode on during an approved build opens the shared mock when planning next begins, after a verified handoff or on a return to brief.
+If the baseline is missing or was skipped, that planning stage begins by building it.
+Turning visual mode off during a reopened mock ends it and resumes the build.
 `/preview` and `/demo` remain the operator's commands; nothing waits on them.
 
 The engine asks the foreman to build the baseline first.
@@ -1704,7 +1705,11 @@ Each builder receives the mock link when it is served.
 The operator approves them together.
 That approve is the operator's alone (`approve`): it ends the mock and asks the foreman for the build.
 The shared mock opens again for the next deliverable’s plan.
-Turned on at brief with no mock or a skipped one, visual mode withdraws a waiting recap and opens the baseline step, asking the foreman as at start; a running turn finishes, its recap not offered.
+Turning visual mode on at brief withdraws any outstanding challenge or approval offer.
+An approved mock opens on its existing port.
+A missing or skipped baseline starts the baseline step.
+The foreman updates the shared mock and recaps from a turn that received the request.
+The builder challenges that plan before the operator can approve it with the mock.
 Turned off at brief, the mock is skipped and the baseline seat released, its jobs stopped; a holder the step held is asked to go on agreeing the specification, and a delegated card's waiting plan is re-offered without the mock link so its ask is given automatically to the orchestrator.
 The `visual-mocks` skill has how the mock runs.
 

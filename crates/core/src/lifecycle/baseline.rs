@@ -160,10 +160,14 @@ pub fn waits(state: &State, a: &Agent) -> bool {
     state.jobs.values().any(|j| j.settled.is_none() && j.purpose.is_none() && writes(&j.owner))
 }
 
-/// Visual mode turned on at brief: a waiting recap withdrawn, the mock opened at its baseline step, the foreman asked.
+/// Restoring visual mode withdraws the nonvisual draft and gives the foreman a turn with the editable mock.
 pub(super) fn turned_on(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     super::brief::redraft(p, &mut c);
-    open(p, c, ctx);
+    let id = c.id.clone();
+    planning(p, c, ctx);
+    if let Some(c) = p.card(&id).filter(mock::briefing) {
+        notify_ready(p, &c, ctx.config);
+    }
 }
 
 /// Visual mode turned off at brief: the mock skipped, its baseline seats released and stopped, a holder held by the

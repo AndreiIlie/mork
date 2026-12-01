@@ -443,31 +443,98 @@ fn paused_all_resolved_triage_restarts_gates_on_resume_and_direct_non_verificati
     assert!(!req.text.contains("Triaged by"), "{}", req.text);
 }
 
-#[test]
-fn visual_on_over_approved_mock_at_brief_replaces_given_plan_ask_with_operators() {
+// why: these transitions establish the previously approved mock for the next plan.
+#[allow(clippy::unwrap_used)]
+fn planning_with_visual_off(delegated: bool, rebrief: bool) -> Sim {
     let mut s = Sim::new();
     s.config.mork.vite = Some("vite".into());
-    start_brief(&mut s, CARD, json!({"delegated": true, "visual": true}));
+    start_brief(&mut s, CARD, json!({"delegated": delegated, "visual": true}));
+    let foreman = Sender::Agent(format!("{CARD}/foreman").into());
     s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
+    s.cmd(
+        foreman.clone(),
+        json!({"deliverables": {"card": CARD, "names": ["First | First screen", "Next | Next screen"]}}),
+    )
+    .unwrap();
     offer_plan(&mut s, CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
-    s.operator(json!({"brief": {"card": CARD}})).unwrap();
-    offer_plan(&mut s, CARD);
-    let old = open_ask(&s, AskKind::ApproveBrief);
-    assert!(old.given);
-    let old_id = old.id.clone();
+    if rebrief {
+        s.operator(json!({"brief": {"card": CARD}})).unwrap();
+        s.cmd(foreman, json!({"deliverables": {"card": CARD, "names": ["Next | Next screen"]}})).unwrap();
+    } else {
+        s.verify_deliverable(CARD);
+    }
+    assert_eq!(s.card(CARD).mock.unwrap().step, mork_types::card::MockStep::Approved);
+    s
+}
 
-    let d = s.apply(Event::Command {
-        from: Sender::Operator,
-        cmd: serde_json::from_value(json!({"visual": {"card": CARD}})).unwrap(),
-    });
-    assert!(!s.state.asks[&old_id].open, "old given plan ask must close when visual turns on");
-    let next = open_ask(&s, AskKind::ApproveBrief);
-    assert!(!next.given, "visual card's plan ask must stay the operator's alone");
-    assert!(next.notice, "visual card's plan ask must notify the operator");
-    assert!(notifies(&d, next.id.as_str()));
-    assert!(given_events(&d).is_empty());
+// why: the revised challenge must be available to its builder.
+#[allow(clippy::unwrap_used)]
+fn challenged_visual_offer(s: &mut Sim, link: &str) -> serde_json::Value {
+    let mut revised = reply("brief-ready", "Revised plan");
+    revised["hand"]["message"] = json!("Add the second screen to the shared mock.");
+    s.recap(CARD, revised);
+    assert!(s.operator(json!({"approve": {"card": CARD}})).is_err());
+    let builder = format!("{CARD}/builder-2");
+    let challenge = mork_core::agents::turns::plan(&s.state, &builder.into(), s.ctx(), false).unwrap();
+    assert!(challenge.prompt.contains("Add the second screen") && challenge.prompt.contains(link));
+    let d = s.challenge_clear(CARD);
+    let next = open_ask(s, AskKind::ApproveBrief);
+    assert!(!next.given && next.notice);
+    assert!(notifies(&d, next.id.as_str()) && given_events(&d).is_empty());
+    assert!(next.text.contains(&format!("mock: {link}")));
+    json!({"approve": {"card": CARD, "ask": next.id}})
+}
+
+#[test]
+fn visual_on_over_approved_mock_at_brief_replaces_the_offer_after_a_new_challenge() {
+    for (delegated, rebrief) in [(true, false), (false, false), (true, true), (false, true)] {
+        let mut s = planning_with_visual_off(delegated, rebrief);
+        let port = s.card(CARD).mock.unwrap().port.unwrap();
+        let link = format!("http://{CARD}.localhost:{port}/");
+        offer_plan(&mut s, CARD);
+        let old = open_ask(&s, AskKind::ApproveBrief);
+        assert_eq!(old.given, delegated);
+        let stale = json!({"approve": {"card": CARD, "ask": old.id}});
+
+        s.operator(json!({"visual": {"card": CARD}})).unwrap();
+        assert!(mork_core::lifecycle::mock::writes(&s.card(CARD)));
+        assert_eq!(s.card(CARD).mock.unwrap().port, Some(port));
+        assert!(s.card(CARD).draft.is_none());
+        assert!(!s.state.asks.values().any(|a| a.open && a.kind == AskKind::ApproveBrief));
+        assert!(s.operator(stale.clone()).is_err());
+        let request = s.engine_to(CARD, "foreman").pop().unwrap();
+        assert_eq!(request.kind, MessageKind::Request);
+        assert!(request.text.contains(&link) && request.text.contains("While planning Next, update the shared mock"));
+
+        let current = challenged_visual_offer(&mut s, &link);
+        assert!(s.operator(stale).is_err());
+        s.operator(current).unwrap();
+        assert_eq!(s.stage(CARD), Stage::Build);
+        assert_eq!(s.card(CARD).mock.unwrap().step, mork_types::card::MockStep::Approved);
+    }
+}
+
+#[test]
+fn turning_visual_on_with_a_shared_mock_withdraws_in_flight_planning_and_challenges() {
+    for challenging in [false, true] {
+        let mut s = planning_with_visual_off(false, false);
+        let old = if challenging {
+            s.recap(CARD, reply("brief-ready", "Nonvisual plan"));
+            s.turn_started(&format!("{CARD}/builder-2"))
+        } else {
+            s.turn_started(&format!("{CARD}/foreman"))
+        };
+        s.operator(json!({"visual": {"card": CARD}})).unwrap();
+        let answer = if challenging { reply("working", "Clear") } else { reply("brief-ready", "Old plan") };
+        s.apply(Event::JobEnded { id: old, end: JobEnd::Finished { reply: Ok(answer), session: Default::default() } });
+        assert!(s.card(CARD).draft.is_none() && s.card(CARD).builder_challenge.is_none());
+        assert!(s.operator(json!({"approve": {"card": CARD}})).is_err());
+        assert!(mork_core::lifecycle::mock::writes(&s.card(CARD)));
+        offer_plan(&mut s, CARD);
+        s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    }
 }
 
 #[test]

@@ -175,7 +175,7 @@ fn visual_toggle_at_brief_keeps_switch_on_waiting_recap_and_challenge() {
 }
 
 #[test]
-fn visual_toggle_at_brief_reoffers_given_plan_and_keeps_switch() {
+fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({"visual": true, "delegated": true}));
     s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline ready"));
@@ -196,7 +196,11 @@ fn visual_toggle_at_brief_reoffers_given_plan_and_keeps_switch() {
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
     let c = s.card(CARD);
     assert!(c.visual);
-    assert!(c.recap);
+    assert_eq!(c.mock.unwrap().step, MockStep::Open);
+    assert!(!c.recap && c.draft.is_none() && open_approve_asks(&s).is_empty());
+    s.recap(CARD, recap_reply());
+    s.challenge_clear(CARD);
+    assert!(s.card(CARD).recap && s.card(CARD).visual);
     let asks = open_approve_asks(&s);
     assert_eq!(asks.len(), 1);
     assert!(!asks[0].given, "visual plan ask must replace the given ask with an ungiven one");
