@@ -87,8 +87,10 @@ impl CaptureRead {
         if got != head {
             return Err(format!("the bundle holds {got}, not the head {head} its status named"));
         }
-        let (files, added, removed) = mirror::added_removed(&self.home, &mirror, &self.start, &got)?;
-        (s.files, s.added, s.removed, s.head) = (files, added, removed, Some(Sha::new(got).0));
+        let stats = mirror::numstat(&self.home, &mirror, &self.start, &got)?;
+        s.files = u64::try_from(stats.len()).unwrap_or(u64::MAX);
+        (s.added, s.removed) = (stats.iter().map(|f| f.added).sum(), stats.iter().map(|f| f.removed).sum());
+        s.head = Some(Sha::new(got).0);
         Ok(s)
     }
 }

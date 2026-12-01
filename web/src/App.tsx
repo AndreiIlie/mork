@@ -152,10 +152,10 @@ export function App() {
       />
     );
   } else if (route.page === "arena") {
-    const toJudge = state.screen.to_judge;
-    if (route.view === "list") page = <Arena live={live} nowMs={nowMs} toJudge={toJudge} />;
-    else if (route.view === "new") page = <ArenaNew live={live} nowMs={nowMs} toJudge={toJudge} />;
-    else page = <ArenaMatch key={route.id} id={route.id} side={route.side} invite={route.invite} live={live} nowMs={nowMs} toJudge={toJudge} />;
+    const changed = state.screen.arena_changes;
+    if (route.view === "list") page = <Arena live={live} nowMs={nowMs} toJudge={changed} />;
+    else if (route.view === "new") page = <ArenaNew live={live} nowMs={nowMs} toJudge={changed} />;
+    else page = <ArenaMatch key={route.id} id={route.id} side={route.side} invite={route.invite} live={live} nowMs={nowMs} toJudge={changed} />;
   } else page = <Console screen={state.screen} burnError={burnError} burn={burn} nowMs={nowMs} live={live} />;
 
   return (

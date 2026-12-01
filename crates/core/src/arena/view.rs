@@ -6,7 +6,7 @@ use std::cmp::Reverse;
 use mork_types::arena::answer::{
     ArenaView, MatchRow, MatchView, Reveal, ScoreView, SideView, Suggested, TopicScores, VerdictView,
 };
-use mork_types::arena::{Match, Pair, SEAT, SideName, Status, Task};
+use mork_types::arena::{Judging, Match, Pair, SEAT, SideName, Status, Task};
 use mork_types::choice::{Scores, topics};
 use mork_types::config::Effort;
 
@@ -114,6 +114,24 @@ fn side(m: &Match, s: SideName) -> Option<SideView> {
 pub fn to_judge(state: &State) -> u64 {
     let n = state.matches.values().filter(|m| m.status() == Status::ToJudge).count();
     u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Grows with every change the Arena pages show, and only then: a match started, a side submitted, a status reached,
+/// a judge invited or settled. Each term only grows, so no two changes cancel out, and none tells which side moved.
+pub fn changes(state: &State) -> u64 {
+    let of = |m: &Match| {
+        // Its statuses in the one order a match moves through them, a cancel from any.
+        let status = match m.status() {
+            Status::Building => 0,
+            Status::Checking => 1,
+            Status::ToJudge => 2,
+            Status::Judged => 3,
+            Status::Cancelled => 4,
+        };
+        let settled = m.judges.iter().filter(|j| j.state != Judging::Judging).count();
+        1 + m.submitted() + status + m.judges.len() + settled
+    };
+    u64::try_from(state.matches.values().map(of).sum::<usize>()).unwrap_or(u64::MAX)
 }
 
 /// What `arena.diff` reads of a side: its project, the start commit and its captured head's ref, none when it

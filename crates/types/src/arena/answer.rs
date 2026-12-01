@@ -138,7 +138,8 @@ pub struct DiffAnswer {
     pub diff: Vec<FileDiff>,
 }
 
-/// One file's change: its hunks as git prints them, from the first hunk header; git's one line for a binary file.
+/// One file's change: its mode change, then its hunks from the first header, or git's binary line; with neither, git's
+/// own lines for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileDiff {
     pub path: String,

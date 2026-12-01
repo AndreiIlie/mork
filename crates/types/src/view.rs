@@ -39,6 +39,9 @@ pub struct Screen {
     /// How many Arena matches wait for the operator's verdict (fac-836).
     #[serde(default)]
     pub to_judge: u64,
+    /// Grows with every change the Arena pages show, telling nothing of either side (fac-836).
+    #[serde(default)]
+    pub arena_changes: u64,
 }
 
 /// The top line (5.5).

@@ -76,18 +76,37 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
     let difficulty = a.difficulty.as_ref().ok_or_else(unrated)?;
     let d = difficulty.deciding(a.seat.as_str(), ctx.scores).ok_or_else(unrated)?;
     let demand = ctx.scores.demand(a.seat.as_str(), d.topic, d.capped);
-    let mut field = field(p, ctx, a, &d, demand, without);
-    field.open.sort_by_key(|c| c.row.index);
-    // Rows in file order: a later row wins only by a strictly higher score.
-    let best = field.open.iter().fold(None::<&Candidate<'_>>, |best, c| match best {
-        Some(b) if b.score >= c.score => Some(b),
-        _ => Some(c),
-    });
-    let Some(best) = best else { return Err(none_open(a, &d, field.scored, &field.unpriced)) };
+    let to = For { seat: a.seat.as_str(), card: card_of(p, a), me: Some(&a.key) };
+    let field = field(p, ctx, &to, &d, demand, without);
+    let Some(best) = best(&field.open) else { return Err(none_open(a, &d, field.scored, &field.unpriced)) };
     let choice =
         Choice { cli: best.key.cli, model: best.key.model.clone(), effort: best.key.effort, by: ENGINE.into() };
     let record = record(a, difficulty, &d, demand, &field.open, &choice, why);
     Ok(Chosen { choice, record })
+}
+
+/// The pair the engine's choice runs now for a `seat` on no card at `difficulty`, by the rule [`choose`] applies;
+/// none when no scored pair is open.
+pub(crate) fn winner<'a>(p: &Poster<'_>, ctx: Ctx<'a>, seat: &str, difficulty: &Difficulty) -> Option<&'a Key> {
+    let d = difficulty.deciding(seat, ctx.scores)?;
+    let demand = ctx.scores.demand(seat, d.topic, d.capped);
+    let field = field(p, ctx, &For { seat, card: None, me: None }, &d, demand, None);
+    best(&field.open).map(|c| c.key)
+}
+
+// Of the open candidates, in file order, the highest score: a later row wins only by a strictly higher one.
+fn best<'c, 'a>(open: &'c [Candidate<'a>]) -> Option<&'c Candidate<'a>> {
+    open.iter().fold(None::<&Candidate<'_>>, |best, c| match best {
+        Some(b) if b.score >= c.score => Some(b),
+        _ => Some(c),
+    })
+}
+
+// Whom a choice is for: its seat, its card as the decision has it, and its own key, which its makers leave out.
+struct For<'s> {
+    seat: &'s str,
+    card: Option<Card>,
+    me: Option<&'s AgentKey>,
 }
 
 // A seat's card by its key, as the decision has it: a card started in it included.
@@ -131,18 +150,17 @@ pub(crate) fn eligible(
     if quote.open { Eligible::Runs { pool, monthly, quote } } else { Eligible::Closed }
 }
 
-/// A pair's score as the choice weighs it, and the parts it is made of.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Scored {
-    /// Its row's API dollars per task in the operator's dollars.
-    pub price: f64,
-    pub factor: f64,
-    pub score: f64,
+// A pair's score as the choice weighs it, and the parts it is made of.
+struct Scored {
+    // Its row's API dollars per task in the operator's dollars.
+    price: f64,
+    factor: f64,
+    score: f64,
 }
 
-/// The one score of a scored pair on an open, priced pool: its Elo less demand times its price in the operator's
-/// dollars times its pool's quota factor, raised 10% for each of `same` live seats of its maker on the card.
-pub(crate) fn scored(key: &Key, row: &Row, (monthly, quote): (u32, &pools::Quote), demand: f64, same: u32) -> Scored {
+// A scored pair's score on an open, priced pool: its Elo less demand times its price in the operator's dollars times
+// its pool's quota factor, raised 10% for each of `same` live seats of its maker on the card.
+fn scored(key: &Key, row: &Row, (monthly, quote): (u32, &pools::Quote), demand: f64, same: u32) -> Scored {
     // The operator's dollars: API dollars as quota points, a point a hundredth of the pool's week.
     let point = f64::from(monthly) * 12.0 / 52.0 / 100.0;
     let price = row.price * pools::points_per_dollar(key.cli, &key.model) * point;
@@ -150,19 +168,26 @@ pub(crate) fn scored(key: &Key, row: &Row, (monthly, quote): (u32, &pools::Quote
     Scored { price, factor, score: row.elo - demand * price * factor }
 }
 
-/// What the live seats, as the decision has them, hold against their pools.
-pub(crate) fn reserved(p: &Poster<'_>, view: &[&Agent], ctx: Ctx<'_>) -> Reservations {
+// What the live seats, as the decision has them, hold against their pools.
+fn reserved(p: &Poster<'_>, view: &[&Agent], ctx: Ctx<'_>) -> Reservations {
     let on = |o: &Agent| o.key.as_str().split_once('/').and_then(|(card, _)| p.card_ref(card));
     crate::routing::reservations::snapshot_of(p.state, view.iter().copied(), on, ctx)
 }
 
-fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64, without: Option<&str>) -> Field<'a> {
-    let seat = a.seat.as_str();
-    let card = card_of(p, a);
-    let at = card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
+// The scored pairs a seat's choice weighs, the open ones in file order.
+fn field<'a>(
+    p: &Poster<'_>,
+    ctx: Ctx<'a>,
+    to: &For<'_>,
+    d: &Deciding,
+    demand: f64,
+    without: Option<&str>,
+) -> Field<'a> {
+    let seat = to.seat;
+    let at = to.card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
-    let makers = makers(p, &view, a, card.as_ref());
+    let makers = makers(p, &view, to.me, to.card.as_ref());
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
         let eligible = eligible(p.state, ctx, seat, at, key, &reserved);
@@ -184,16 +209,17 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
         let Scored { price, factor, score } = scored(key, row, (monthly, &quote), demand, same);
         field.open.push(Candidate { key, row, price, factor, score });
     }
+    field.open.sort_by_key(|c| c.row.index);
     field
 }
 
 // The live seats of its card and its linked review card, counted by their model's maker: itself and foreman DMs,
 // which share their room's seat, left out.
-fn makers(p: &Poster<'_>, view: &[&Agent], a: &Agent, card: Option<&Card>) -> BTreeMap<&'static str, u32> {
+fn makers(p: &Poster<'_>, view: &[&Agent], me: Option<&AgentKey>, card: Option<&Card>) -> BTreeMap<&'static str, u32> {
     let cards = linked(p, card);
     let mut out = BTreeMap::new();
     for o in view {
-        let other = o.key != a.key && o.retiring.is_none() && !o.key.as_str().ends_with("/dm");
+        let other = Some(&o.key) != me && o.retiring.is_none() && !o.key.as_str().ends_with("/dm");
         let on = o.key.as_str().split_once('/').is_some_and(|(c, _)| cards.iter().any(|id| id.as_str() == c));
         if !other || !on {
             continue;

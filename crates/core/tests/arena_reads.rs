@@ -295,3 +295,26 @@ fn the_overview_lists_matches_newest_first_and_each_topics_scores_highest_elo_fi
     assert!(v["choices"].as_array().unwrap().iter().any(|c| c["label"] == "sol"));
     assert_eq!(v["efforts"].as_array().unwrap().len(), 5);
 }
+
+#[test]
+fn the_screens_arena_value_grows_with_each_change_the_pages_show_and_not_with_one_sides_results() {
+    let mut s = sim();
+    let screen = |s: &Sim| mork_core::views::screen::screen(&s.state, &Default::default(), s.ctx()).arena_changes;
+    assert_eq!(screen(&s), 0);
+    start(&mut s);
+    let mut seen = vec![screen(&s)];
+    submit(&mut s, SideName::A, Some("headA"));
+    seen.push(screen(&s));
+    results(&mut s, SideName::A);
+    assert_eq!(screen(&s), seen[1], "one side's results show nothing until both are in");
+    submit(&mut s, SideName::B, Some("headB"));
+    seen.push(screen(&s));
+    results(&mut s, SideName::B);
+    seen.push(screen(&s));
+    s.operator(json!({"arena.judge": {"match": "match-1", "cli": "codex", "model": "gpt-6.2-sol", "effort": "high"}}))
+        .unwrap();
+    seen.push(screen(&s));
+    s.operator(json!({"arena.verdict": {"match": "match-1", "verdict": "tie"}})).unwrap();
+    seen.push(screen(&s));
+    assert!(seen.windows(2).all(|w| w[0] < w[1]), "{seen:?}");
+}

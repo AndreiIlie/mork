@@ -89,31 +89,32 @@ pub fn merge_base(home: &Home, mirror: &Path, a: &str, b: &str) -> Result<String
 
 /// The files `head` changes against `fork`, and how many lines.
 pub fn changed(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<(Vec<String>, u64), GitError> {
-    let numstat = git(home, mirror, &["diff", "--numstat", "--no-renames", fork, head], FETCH)?;
-    let mut files = Vec::new();
-    let mut lines = 0u64;
-    for l in numstat.lines() {
-        let mut parts = l.splitn(3, '\t');
-        let (a, d, f) = (parts.next().unwrap_or("0"), parts.next().unwrap_or("0"), parts.next().unwrap_or(""));
-        lines += a.parse::<u64>().unwrap_or(0) + d.parse::<u64>().unwrap_or(0);
-        if !f.is_empty() {
-            files.push(f.to_owned());
-        }
-    }
-    Ok((files, lines))
+    let stats = numstat(home, mirror, fork, head)?;
+    let lines = stats.iter().map(|s| s.added + s.removed).sum();
+    Ok((stats.into_iter().map(|s| s.path).collect(), lines))
 }
 
-/// How many files `head` changes against `fork`, and its lines added and removed (fac-836).
-pub fn added_removed(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<(u64, u64, u64), GitError> {
-    let numstat = git(home, mirror, &["diff", "--numstat", "--no-renames", fork, head], FETCH)?;
-    let (mut files, mut added, mut removed) = (0u64, 0u64, 0u64);
-    for l in numstat.lines().filter(|l| !l.is_empty()) {
-        let mut parts = l.splitn(3, '\t');
-        files += 1;
-        added += parts.next().and_then(|a| a.parse::<u64>().ok()).unwrap_or(0);
-        removed += parts.next().and_then(|d| d.parse::<u64>().ok()).unwrap_or(0);
-    }
-    Ok((files, added, removed))
+/// A file a diff changes, as git names it, unquoted, and its lines added and removed; a binary file's count none.
+pub struct Stat {
+    pub path: String,
+    pub added: u64,
+    pub removed: u64,
+}
+
+/// Each file `to` changes against `from`, a rename as a deletion and an addition, as git's numstat counts it.
+pub fn numstat(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<Stat>, GitError> {
+    let out = git(home, mirror, &["diff", "--numstat", "-z", "--no-renames", from, to], FETCH)?;
+    out.split('\0').filter(|e| !e.is_empty()).map(stat).collect()
+}
+
+// One `--numstat -z` entry, `added<TAB>removed<TAB>path`, a binary file's counts `-`.
+fn stat(entry: &str) -> Result<Stat, GitError> {
+    let mut parts = entry.splitn(3, '\t');
+    let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(GitError::Refused(format!("git's numstat entry `{entry}` names no file")));
+    };
+    let count = |n: &str| n.parse().unwrap_or(0);
+    Ok(Stat { path: path.to_owned(), added: count(added), removed: count(removed) })
 }
 
 /// The paths `to` changes against `from`, as git names them, unquoted; a rename is a deletion and
@@ -256,7 +257,7 @@ pub fn past(home: &Home, mirror: &Path, head: &str, not: &[String]) -> Result<Ve
 /// Each file's change from `from` to `to`, a rename as a deletion and an addition: its path, its lines added and
 /// removed, and its hunks from the first hunk header, or git's one line for a binary file.
 pub fn file_diffs(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<FileDiff>, GitError> {
-    let numstat = git(home, mirror, &["diff", "--numstat", "-z", "--no-renames", from, to], FETCH)?;
+    let stats = numstat(home, mirror, from, to)?;
     let flags = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", from, to];
     let patch = git(home, mirror, &flags, FETCH)?;
     let mut chunks: Vec<Vec<&str>> = Vec::new();
@@ -266,24 +267,33 @@ pub fn file_diffs(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Ve
             _ => chunks.push(vec![line]),
         }
     }
-    let stats: Vec<&str> = numstat.split('\0').filter(|s| !s.is_empty()).collect();
     if stats.len() != chunks.len() {
         let why = format!("git listed {} changed files but printed {} patches", stats.len(), chunks.len());
         return Err(GitError::Refused(why));
     }
-    stats.into_iter().zip(chunks).map(|(stat, chunk)| file_diff(stat, &chunk)).collect()
+    let diff = |(s, chunk): (Stat, Vec<&str>)| FileDiff {
+        patch: patch_of(&chunk),
+        path: s.path,
+        added: s.added,
+        removed: s.removed,
+    };
+    Ok(stats.into_iter().zip(chunks).map(diff).collect())
 }
 
-// One file's `--numstat -z` entry, `added<TAB>removed<TAB>path`, and its patch's lines.
-fn file_diff(stat: &str, chunk: &[&str]) -> Result<FileDiff, GitError> {
-    let mut parts = stat.splitn(3, '\t');
-    let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
-        return Err(GitError::Refused(format!("git's numstat line `{stat}` names no file")));
+// A file's patch as git prints it from its first hunk or binary line, after its mode change; with neither, every
+// header line but those naming the file and its blobs, so a mode change or an empty file shows what git says.
+fn patch_of(chunk: &[&str]) -> String {
+    let at = chunk.iter().position(|l| l.starts_with("@@") || l.starts_with("Binary files ")).unwrap_or(chunk.len());
+    let (header, body) = chunk.split_at(at);
+    let naming = ["diff --git ", "index ", "--- ", "+++ "];
+    let shown = |l: &&&str| {
+        if body.is_empty() {
+            !naming.iter().any(|n| l.starts_with(n))
+        } else {
+            l.starts_with("old mode ") || l.starts_with("new mode ")
+        }
     };
-    let from = chunk.iter().position(|l| l.starts_with("@@") || l.starts_with("Binary files "));
-    let patch = from.map(|i| chunk[i..].join("\n")).unwrap_or_default();
-    let count = |n: &str| n.parse().unwrap_or(0);
-    Ok(FileDiff { path: path.to_owned(), added: count(added), removed: count(removed), patch })
+    header.iter().filter(shown).chain(body).copied().collect::<Vec<_>>().join("\n")
 }
 
 /// Commit messages for the submission and push checks (3.8, 3.10.6): `to`'s
@@ -393,5 +403,38 @@ mod tests {
         let hit = added_secret(&home, &dir, &base, &head, &secrets).unwrap();
         assert_eq!(hit, Some(format!("a credential, in fixture:2 (commit {added})")));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_patch_with_no_hunk_shows_what_git_prints_for_it() {
+        let mode = ["diff --git a/run.sh b/run.sh", "old mode 100644", "new mode 100755"];
+        assert_eq!(patch_of(&mode), "old mode 100644\nnew mode 100755");
+        let empty = ["diff --git a/e b/e", "new file mode 100644", "index 0000000..e69de29"];
+        assert_eq!(patch_of(&empty), "new file mode 100644");
+        let gone = ["diff --git a/e b/e", "deleted file mode 100644", "index e69de29..0000000"];
+        assert_eq!(patch_of(&gone), "deleted file mode 100644");
+    }
+
+    #[test]
+    fn a_patch_with_hunks_starts_at_them_after_its_mode_change() {
+        let both = ["diff --git a/x b/x", "old mode 100644", "new mode 100755", "index 1..2", "--- a/x", "+++ b/x"];
+        let hunk = ["@@ -1 +1 @@", "--- removed", "+++ added"];
+        assert_eq!(
+            patch_of(&[&both[..], &hunk[..]].concat()),
+            "old mode 100644\nnew mode 100755\n@@ -1 +1 @@\n--- removed\n+++ added"
+        );
+        let new = [
+            "diff --git a/n b/n",
+            "new file mode 100644",
+            "index 0..1",
+            "--- /dev/null",
+            "+++ b/n",
+            "@@ -0,0 +1 @@",
+            "+hi",
+        ];
+        assert_eq!(patch_of(&new), "@@ -0,0 +1 @@\n+hi");
+        let binary =
+            ["diff --git a/b b/b", "new file mode 100644", "index 0..1", "Binary files /dev/null and b/b differ"];
+        assert_eq!(patch_of(&binary), "Binary files /dev/null and b/b differ");
     }
 }

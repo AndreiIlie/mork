@@ -1475,6 +1475,7 @@ export type Screen = {
   notes?: Array<ProjectNotes>;
   projects?: Array<ProjectView>;
   to_judge: number;
+  arena_changes: number;
 };
 
 export type SeatCost = {

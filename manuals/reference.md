@@ -1997,7 +1997,7 @@ Example: `mork ctl arena.cancel match-3`
 
 A side's changes from its match's start commit to its captured head, file by file, read from the project's mirror.
 
-Answers `{"diff": [{"path", "added", "removed", "patch"}]}`, `patch` the file's hunks as git prints them from its first hunk header, or git's one line for a binary file; an empty list for a side that committed nothing.
+Answers `{"diff": [{"path", "added", "removed", "patch"}]}`, `patch` the file's hunks as git prints them from its first hunk header, or git's one line for a binary file, after its mode change; for a change with neither, such as a mode change or an empty file added or deleted, git's own lines for it; an empty list for a side that committed nothing.
 The engine never runs git in a side's clone.
 Refused for a match there is none of, a side other than `a` or `b`, or a match whose sides' checks and suites haven't all ended.
 The operator's alone (buzz).

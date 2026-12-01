@@ -1,11 +1,12 @@
 //! The Arena's suggestion (fac-836): two pairs the engine's builder choice picks at two ratings of one step; fewest
 //! matches first, then the closest Elo, on the newest task at that step they haven't replayed.
 
-use mork_types::arena::{Match, Pair, SEAT, Task};
-use mork_types::choice::{Key, Rating, Row, Topic, topics};
+use std::collections::BTreeMap;
 
-use crate::agents::choice::{Eligible, eligible, reserved, scored};
-use crate::agents::pools::{Quote, Reservations};
+use mork_types::arena::{Match, Pair, SEAT, Task};
+use mork_types::choice::{Difficulty, Key, Rating, Row, Topic, topics};
+
+use crate::agents::choice;
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::State;
@@ -26,17 +27,12 @@ struct Flip<'a> {
     gap: f64,
 }
 
-// A pair the builder's choice could run now: its key, its row, its pool's monthly price and its quote.
-type Open<'a> = (&'a Key, &'a Row, u32, Quote);
-
 /// The suggestion over every builder topic's replayable tasks, or none when no unreplayed task sits at a flip.
 pub fn suggest(state: &State, ctx: Ctx<'_>, tasks: &[Task]) -> Option<Suggestion> {
     let p = Poster::for_ctx(state, ctx);
-    let view: Vec<_> = p.all_agents().collect();
-    let reserved = reserved(&p, &view, ctx);
     let mut best: Option<(Flip<'_>, &Task)> = None;
     for &topic in topics(SEAT) {
-        for flip in flips(state, ctx, topic, &reserved) {
+        for flip in flips(&p, ctx, topic) {
             let Some(task) = newest(state, tasks, &flip) else { continue };
             // Fewest matches of the less-matched pair, then the closest Elo; an earlier one keeps a tie.
             let before = |b: &Flip<'_>| (flip.fewest, flip.gap) < (b.fewest, b.gap);
@@ -48,22 +44,15 @@ pub fn suggest(state: &State, ctx: Ctx<'_>, tasks: &[Task]) -> Option<Suggestion
     best.map(|(f, task)| Suggestion { task: task.clone(), pairs: f.pairs.map(pair_of) })
 }
 
-// Every two pairs the engine picks within one step of `topic`, each step's picks in the order its ratings reach them.
-fn flips<'a>(state: &State, ctx: Ctx<'a>, topic: Topic, reserved: &Reservations) -> Vec<Flip<'a>> {
-    let mut open: Vec<Open<'a>> = ctx
-        .scores
-        .rows(SEAT, Some(topic))
-        .filter_map(|(key, row)| match eligible(state, ctx, SEAT, None, key, reserved) {
-            Eligible::Runs { monthly, quote, .. } => Some((key, row, monthly, quote)),
-            Eligible::Barred | Eligible::Unpriced(_) | Eligible::Closed => None,
-        })
-        .collect();
-    open.sort_by_key(|(_, row, ..)| row.index);
+// Every two pairs the engine's builder choice picks within one step of `topic`, in the order its ratings reach them.
+fn flips<'a>(p: &Poster<'_>, ctx: Ctx<'a>, topic: Topic) -> Vec<Flip<'a>> {
     let mut out = Vec::new();
     for step in 1..=5u8 {
         let mut picks: Vec<(&Key, &Row)> = Vec::new();
         for r in (0..10).filter_map(|tenth| Rating::of_tenths(step * 10 + tenth)) {
-            if let Some(pick) = pick(ctx, topic, r, &open).filter(|p| !picks.iter().any(|(k, _)| *k == p.0)) {
+            let rated = Difficulty::Topics(BTreeMap::from([(topic, r)]));
+            let pick = choice::winner(p, ctx, SEAT, &rated).and_then(|k| ctx.scores.row(k).map(|row| (k, row)));
+            if let Some(pick) = pick.filter(|(k, _)| !picks.iter().any(|(x, _)| x == k)) {
                 picks.push(pick);
             }
         }
@@ -75,22 +64,6 @@ fn flips<'a>(state: &State, ctx: Ctx<'a>, topic: Topic, reserved: &Reservations)
         }
     }
     out
-}
-
-// The engine's pick at `r`, as the choice makes it: the highest score, a later row winning only by a higher one.
-fn pick<'a>(ctx: Ctx<'_>, topic: Topic, r: Rating, open: &[Open<'a>]) -> Option<(&'a Key, &'a Row)> {
-    let capped = ctx.scores.cap(SEAT, Some(topic)).map_or(r, |cap| r.min(cap));
-    let demand = ctx.scores.demand(SEAT, Some(topic), capped);
-    let scored = open.iter().map(|(key, row, monthly, quote)| {
-        // A side sits on no card, so no seat of its maker raises its factor.
-        ((*key, *row), scored(key, row, (*monthly, quote), demand, 0).score)
-    });
-    scored
-        .fold(None, |best: Option<((&Key, &Row), f64)>, (c, s)| match best {
-            Some((b, bs)) if bs >= s => Some((b, bs)),
-            _ => Some((c, s)),
-        })
-        .map(|(c, _)| c)
 }
 
 // The newest task at the flip's topic and step that its two pairs haven't replayed in a match left uncancelled.
