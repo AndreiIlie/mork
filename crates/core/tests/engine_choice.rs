@@ -502,18 +502,26 @@ fn operator_override_keeps_the_pair_when_a_review_accepts_a_new_rating() {
 }
 
 #[test]
-fn each_manual_review_command_requires_a_difficulty_before_seating() {
+fn each_manual_review_command_requires_a_difficulty_and_an_open_pool_before_seating() {
     let mut s = Sim::new();
     let pr = serde_json::from_value(json!({"pr": 7, "title": "Change", "author": "colleague", "branch": "feature",
         "dest": "master", "head": common::sha("head"), "ours": false}))
     .unwrap();
     s.state.world.open_prs.insert("ex".into(), vec![pr]);
-    for command in [
-        json!({"review": {"project": "ex", "pr": 7}}),
-        json!({"review.merge": {"project": "ex", "pr": 7}}),
-        json!({"review.branch": {"project": "web", "branch": "feature"}}),
+    s.state.stances.get_mut("codex").unwrap().stance = Stance::Skip;
+    for (name, mut args) in [
+        ("review", json!({"project": "ex", "pr": 7})),
+        ("review.merge", json!({"project": "ex", "pr": 7})),
+        ("review.branch", json!({"project": "web", "branch": "feature"})),
     ] {
-        assert!(s.operator(command).unwrap_err().message.contains("difficulty"));
+        let missing = s.operator(json!({(name): args})).unwrap_err();
+        assert!(missing.message.contains("difficulty"), "{name}: {missing:?}");
+        assert!(s.state.cards.is_empty() && s.state.agents.is_empty() && s.state.actions.is_empty());
+
+        args["difficulty"] = json!("3.5");
+        let closed = s.operator(json!({(name): args})).unwrap_err();
+        assert_eq!(closed.code, mork_types::protocol::ErrorCode::Refused, "{name}: {closed:?}");
+        assert!(closed.message.contains("scored pairs is on an open, priced pool"), "{name}: {closed:?}");
         assert!(s.state.cards.is_empty() && s.state.agents.is_empty() && s.state.actions.is_empty());
     }
 }
