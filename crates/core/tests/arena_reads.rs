@@ -16,8 +16,8 @@ use mork_types::choice::{Rating, Scores, Topic};
 use mork_types::usage::{Held, Stance};
 use serde_json::{Value, json};
 
-// Codex rows cost 0.21 points a dollar, agy Gemini's 0.11; under the harness's burn stance every factor is a half.
-// Demand slides from 1000 at 2.0 to 190 at 2.9 and holds at 100 from step 3, so every flip sits in step 2.
+// Codex rows cost 0.21 points a dollar, agy Gemini's 0.11; under the harness's burn stance every factor is 0.2.
+// Demand slides from 2500 at 2.0 to 475 at 2.9 and holds at 250 from step 3, so every flip sits in step 2.
 const C: &str = "codex gpt-6.2-sol low";
 const D: &str = "agy gemini-4-neon high";
 const E: &str = "codex gpt-6.2-sol high";
@@ -41,7 +41,7 @@ fn table() -> Scores {
         row("builder.text", C, 1000.0, 1.0),
         row("builder.text", E, 1050.0, 3.0),
     ];
-    let t = json!({"demand": {"default": [1000, 1000, 100, 100, 100]},
+    let t = json!({"demand": {"default": [2500, 2500, 250, 250, 250]},
                    "fixed": {"pulse": 2.5, "deep-sweep": 3.5, "dream": 2.5, "pr-review": 3.0}, "scores": rows});
     Scores::parse(&t.to_string()).unwrap()
 }
