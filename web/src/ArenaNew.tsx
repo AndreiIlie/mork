@@ -118,6 +118,12 @@ function TaskList({ tasks, chosen, onChoose, nowMs }: { tasks: Task[]; chosen: T
   );
 }
 
+// The scored pairs the pickers can show: a model the catalog still offers, at an effort it takes there.
+function offered(rows: ScoreView[], choices: ModelChoice[], efforts: Effort[]): ScoreView[] {
+  return rows.filter(({ pair: p }) =>
+    choices.some((c) => c.cli === p.cli && c.model === p.model) && efforts.includes(p.effort) && modelTakesEffort(p.cli, p.model, p.effort));
+}
+
 // A picker keeps its pair while the task's topic scores it; otherwise it takes the highest-Elo pair the other doesn't hold.
 function picks(rows: ScoreView[], chosen: { first?: Pair; second?: Pair }): [Pair | undefined, Pair | undefined] {
   const keep = (p: Pair | undefined) => (p !== undefined && rows.some((r) => samePair(r.pair, p)) ? p : undefined);
@@ -137,7 +143,9 @@ export function ArenaNew({ live, nowMs, stamp }: { live: boolean; nowMs: number;
   const tasks = data?.tasks ?? [];
   const task = tasks.find((t) => taskKey(t) === key) ?? tasks[0];
   const topic = task?.topic ?? data?.scores[0]?.topic;
-  const rows = topic === undefined ? [] : scoresOf(data, topic);
+  const choices = data?.choices ?? [];
+  const efforts = data?.efforts ?? [];
+  const rows = topic === undefined ? [] : offered(scoresOf(data, topic), choices, efforts);
   const [first, second] = picks(rows, chosen);
   const same = first !== undefined && second !== undefined && samePair(first, second);
   const ready = task !== undefined && first !== undefined && second !== undefined && !same;
@@ -151,7 +159,7 @@ export function ArenaNew({ live, nowMs, stamp }: { live: boolean; nowMs: number;
       .finally(() => setPending(false));
   };
   const words = topic === undefined ? "" : topicWords(topic);
-  const pickerProps = { rows, topic: words, choices: data?.choices ?? [], efforts: data?.efforts ?? [] };
+  const pickerProps = { rows, topic: words, choices, efforts };
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <PageHeader
