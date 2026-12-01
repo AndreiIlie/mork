@@ -49,7 +49,7 @@ fn rooms(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Vec<RoomRow> {
         for p in state.places.keys().filter(|p| matches!(kind(state, p), PlaceKind::Dm { card, .. } if card == c.id)) {
             out.push(row(p, None, under));
         }
-        // Its foreman's subagents, nested under it, in the order they were spawned (fac-94).
+        // Its foreman's subagents, nested under it, by role in lifecycle order, then by number.
         for w in crate::agents::children::of_card(state, &c.id) {
             out.push(row(w.place.as_str(), None, under));
         }
