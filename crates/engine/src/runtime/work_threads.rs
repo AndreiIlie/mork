@@ -12,7 +12,8 @@ use super::{Engine, Input};
 #[derive(Debug, Default)]
 pub(super) struct Workers {
     preparing: BTreeMap<String, Preparation>,
-    pub settling: BTreeMap<JobId, CardId>,
+    /// Jobs whose end a worker reads, with their card; an Arena capture has none.
+    pub settling: BTreeMap<JobId, Option<CardId>>,
     waiting: Vec<Purpose>,
     removals: BTreeSet<ActionId>,
     pub sweeping: super::arena_threads::Sweeping,
@@ -67,7 +68,8 @@ pub(super) fn prepares(purpose: &Purpose) -> bool {
 
 impl Workers {
     fn uses(&self, card: &CardId) -> bool {
-        self.preparing.values().any(|p| p.purpose.card() == Some(card)) || self.settling.values().any(|c| c == card)
+        self.preparing.values().any(|p| p.purpose.card() == Some(card))
+            || self.settling.values().any(|c| c.as_ref() == Some(card))
     }
 }
 

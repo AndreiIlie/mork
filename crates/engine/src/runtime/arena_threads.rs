@@ -1,16 +1,20 @@
-// An Arena side's clones are made fresh and bundled, and a match's folders removed, off the dispatch loop as a
-// card's are (fac-836): each is a whole tree, or a bundle of a project's history.
+// An Arena side's clones are made fresh and bundled, its captured head brought into the mirror, and a match's
+// folders removed, off the dispatch loop as a card's are (fac-836): each is a whole tree, or a project's history.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mork_types::arena::SideName;
+use mork_types::Sha;
+use mork_types::arena::{self, End, Seat, SideName, Submission};
 use mork_types::job::JobKind;
+use mork_types::state::Job;
 use mork_types::work::{ArenaWork, Purpose};
 
-use super::Engine;
-use super::work::{Plan, fresh_dir, json_of, plan};
+use super::work::{Plan, failed, finished, fresh_dir, json_of, plan};
+use super::{Engine, Input};
+use crate::git::mirror;
+use crate::jobs::folder::JobDir;
 use crate::jobs::work::{BundleIn, Order};
 use crate::lock::Lock;
 use crate::paths::Home;
@@ -62,6 +66,33 @@ impl ArenaClone {
     }
 }
 
+/// A side's capture as its worker reads it: what its turns cost and took, read on the loop, and where its head goes.
+pub(super) struct CaptureRead {
+    home: Home,
+    project: String,
+    start: String,
+    head_ref: String,
+    spent: Submission,
+}
+
+impl CaptureRead {
+    // Its committed head into the mirror, under `refs/arena/<match>/<side>`, and the files and lines it changed.
+    fn read(self, io: &Path) -> Result<Submission, String> {
+        let status = super::work_end::read_report(io, "status.json").ok_or("it wrote no status.json")?;
+        let mut s = self.spent;
+        let head = status["head"].as_str().filter(|h| *h != self.start && status["bundle"] == true);
+        let Some(head) = head else { return Ok(s) };
+        let mirror = mirror::ensure(&self.home, &self.project)?;
+        let got = mirror::bundle_in(&self.home, &mirror, &io.join("out.bundle"), &self.head_ref)?;
+        if got != head {
+            return Err(format!("the bundle holds {got}, not the head {head} its status named"));
+        }
+        let (files, added, removed) = mirror::added_removed(&self.home, &mirror, &self.start, &got)?;
+        (s.files, s.added, s.removed, s.head) = (files, added, removed, Some(Sha::new(got).0));
+        Ok(s)
+    }
+}
+
 /// The Arena folders under removal, each handed to one thread at a time.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Sweeping(Arc<Lock<BTreeSet<PathBuf>>>);
@@ -98,6 +129,53 @@ impl Engine {
             into,
             exclude: project.copy,
         })
+    }
+
+    /// A side's capture ended: its head is read into the mirror on a worker, under its project's lock, as a
+    /// candidate's is; false for any other job.
+    pub(super) fn read_capture(&mut self, job: &Job, purpose: &Purpose, io: &Path) -> bool {
+        let Purpose::Arena { id, side, work: ArenaWork::Capture { end } } = purpose else { return false };
+        let read = match self.capture_read(id, *side, *end) {
+            Ok(read) => read,
+            Err(why) => {
+                self.finish_work(job, failed(why));
+                return true;
+            }
+        };
+        let lock = self.pipe.locks.of(&read.project);
+        self.pipe.work.settling.insert(job.id.clone(), None);
+        let (job, io, tx) = (job.id.clone(), io.to_path_buf(), self.tx.clone());
+        std::thread::spawn(move || {
+            let _held = lock.lock();
+            let read = read.read(&io).and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string()));
+            let end = read.map(finished).unwrap_or_else(failed);
+            let _ = tx.send(Input::WorkRead { job, end: Box::new(end) });
+        });
+        true
+    }
+
+    // What its turns cost and took, from the store, and what its worker needs to bring its head in.
+    fn capture_read(&self, id: &str, side: SideName, end: End) -> Result<CaptureRead, String> {
+        let m = self.arena_match(id)?;
+        let key = arena::seat_key(id, Seat::Side(side));
+        let (cost_micros, cost_unknown, turns) =
+            self.store.seat_spend(&key, m.started_ms).map_err(|e| e.to_string())?;
+        let ms = turns.iter().map(|(job, created, settled)| self.turn_ms(job, *created, *settled)).sum();
+        let spent = Submission { end, head: None, files: 0, added: 0, removed: 0, cost_micros, cost_unknown, ms };
+        Ok(CaptureRead {
+            home: self.opts.home.clone(),
+            project: m.task.project.to_string(),
+            start: m.task.start.clone(),
+            head_ref: arena::head_ref(id, side),
+            spent,
+        })
+    }
+
+    // A turn's run time, to its job's own end as its exit record holds it, not its later settlement; a turn whose
+    // record is gone counts to its settlement.
+    fn turn_ms(&self, job: &str, created: i64, settled: i64) -> u64 {
+        let exit = JobDir::new(self.opts.home.job(job)).exit().ok().flatten();
+        u64::try_from(exit.map_or(settled, |e| e.ended_ms).saturating_sub(created)).unwrap_or(0)
     }
 
     // Removed on a thread of their own, as a card's clone is by its action: a folder already being removed isn't

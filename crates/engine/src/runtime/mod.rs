@@ -250,7 +250,8 @@ pub enum Input {
         end: Box<mork_core::decide::JobEnd>,
     },
     WorkPrepared(Box<work_threads::Prepared>),
-    CandidateRead {
+    /// A work job's end read on its worker, kept off the engine's loop: a candidate's or an Arena capture's.
+    WorkRead {
         job: JobId,
         end: Box<mork_core::decide::JobEnd>,
     },
@@ -418,7 +419,7 @@ impl Engine {
                 Ok(Input::Event(e)) => self.event_in(&e),
                 Ok(Input::ReviewThreads { job, end }) => self.review_threads_read(&job, *end),
                 Ok(Input::WorkPrepared(p)) => self.work_prepared(*p),
-                Ok(Input::CandidateRead { job, end }) => self.candidate_read(&job, *end),
+                Ok(Input::WorkRead { job, end }) => self.work_read(&job, *end),
                 Ok(Input::TokenAsked(project)) => self.token_asked(project),
                 Ok(Input::Routing(result)) => self.routing_read(result),
                 Ok(Input::Outside(r)) => self.outside_read(*r),

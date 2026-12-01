@@ -21,7 +21,7 @@ pub(super) fn read_report(io: &Path, name: &str) -> Option<Value> {
 impl Engine {
     /// A work job ended: its result applied once, as `JobEnded`.
     pub(super) fn settle_work(&mut self, job: &Job, exit: Option<&ExitRecord>) {
-        // Even a stopped candidate must keep its bundle and clone until its worker returns (fac-537).
+        // Even a stopped candidate or capture keeps its bundle and clone until its worker returns (fac-537).
         if self.pipe.work.settling.contains_key(&job.id) {
             return;
         }
@@ -35,7 +35,10 @@ impl Engine {
         } else {
             match (exit, exit.and_then(|e| e.code)) {
                 (_, Some(code)) => {
-                    if code == 0 && self.read_candidate(job, &purpose, &dir.io()) {
+                    if code == 0
+                        && (self.read_candidate(job, &purpose, &dir.io())
+                            || self.read_capture(job, &purpose, &dir.io()))
+                    {
                         return;
                     }
                     self.work_result(job, &purpose, &dir.io(), code, &self.failure_words(&purpose, &dir, code))

@@ -4,8 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use mork_core::decide::{Event, JobEnd};
-use mork_types::Sha;
-use mork_types::arena::{self, Match, Pair, Seat, SideName, Submission};
+use mork_types::arena::{self, Match, Pair, Seat};
 use mork_types::job::JobKind;
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::work::{ArenaWork, Purpose};
@@ -14,8 +13,6 @@ use serde_json::{Value, json};
 
 use super::Engine;
 use super::work::{Plan, finished, json_of, plan};
-use crate::git::mirror;
-use crate::jobs::folder::JobDir;
 use crate::jobs::work::Order;
 use crate::random;
 
@@ -103,43 +100,11 @@ impl Engine {
                 Ok(finished(json!({})))
             }
             ArenaWork::Install => Ok(finished(json!({}))),
-            ArenaWork::Capture { end } => {
-                let s = self.captured(m, *side, *end, io)?;
-                Ok(finished(serde_json::to_value(s).map_err(|e| e.to_string())?))
-            }
+            ArenaWork::Capture { .. } => Err("a capture is read on its worker".into()),
             ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. } => {
                 self.arena_run_result(purpose, io, started)
             }
         }
-    }
-
-    // Its committed head into the mirror, under `refs/arena/<match>/<side>`, and what its turns cost and took.
-    fn captured(&self, m: &Match, side: SideName, end: arena::End, io: &Path) -> Result<Submission, String> {
-        let status = super::work_end::read_report(io, "status.json").ok_or("it wrote no status.json")?;
-        let key = arena::seat_key(&m.id, Seat::Side(side));
-        let (cost_micros, cost_unknown, turns) =
-            self.store.seat_spend(&key, m.started_ms).map_err(|e| e.to_string())?;
-        let ms = turns.iter().map(|(job, created, settled)| self.turn_ms(job, *created, *settled)).sum();
-        let mut s = Submission { end, head: None, files: 0, added: 0, removed: 0, cost_micros, cost_unknown, ms };
-        let head = status["head"].as_str().filter(|h| *h != m.task.start && status["bundle"] == true);
-        let Some(head) = head else { return Ok(s) };
-        let home = &self.opts.home;
-        let mirror = mirror::ensure(home, m.task.project.as_str())?;
-        let r = arena::head_ref(&m.id, side);
-        let got = mirror::bundle_in(home, &mirror, &io.join("out.bundle"), &r)?;
-        if got != head {
-            return Err(format!("the bundle holds {got}, not the head {head} its status named"));
-        }
-        let (files, added, removed) = mirror::added_removed(home, &mirror, &m.task.start, &got)?;
-        (s.files, s.added, s.removed, s.head) = (files, added, removed, Some(Sha::new(got).0));
-        Ok(s)
-    }
-
-    // A turn's run time, to its job's own end as its exit record holds it, not its later settlement; a turn whose
-    // record is gone counts to its settlement.
-    fn turn_ms(&self, job: &str, created: i64, settled: i64) -> u64 {
-        let exit = JobDir::new(self.opts.home.job(job)).exit().ok().flatten();
-        u64::try_from(exit.map_or(settled, |e| e.ended_ms).saturating_sub(created)).unwrap_or(0)
     }
 
     /// The project whose domains and host ports an Arena side reaches; a judge reaches none.
