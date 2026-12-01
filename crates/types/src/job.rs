@@ -111,8 +111,8 @@ pub struct JobSpec {
     /// A turn whose CLI takes messages while it works (fac-389): its supervisor feeds its stdin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live: Option<Live>,
-    /// A sealed Arena seat's toolchain folders (fac-836): its supervisor masks every git checkout under them as the
-    /// wall starts, and starts no wall when one can't be scanned.
+    /// A sealed Arena seat's toolchain folders (fac-836): its supervisor shows every git checkout under them empty as
+    /// the wall starts, and every folder there it can't read whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mask_checkouts: Vec<String>,
 }

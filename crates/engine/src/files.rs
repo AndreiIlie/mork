@@ -58,8 +58,8 @@ pub fn hidden_names(root: &Path, patterns: &[String]) -> io::Result<Vec<HiddenPa
     Ok(hidden)
 }
 
-/// Every folder at or under `root` to hide whole, none under `skip`: each git checkout (one holding `.git`) and each
-/// folder that can't be read whole, so no checkout is left visible; nothing is looked for inside one hidden.
+/// Every folder at or under `root` to hide whole: each git checkout (one holding `.git`) and each folder that can't be
+/// read whole, nothing looked for inside one hidden; none under `skip` reached from a root outside it.
 pub fn git_checkouts(root: &Path, skip: &Path) -> Vec<HiddenPath> {
     let whole = |path: PathBuf| HiddenPath { path, directory: true };
     let root = match fs::canonicalize(root) {
@@ -67,11 +67,12 @@ pub fn git_checkouts(root: &Path, skip: &Path) -> Vec<HiddenPath> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Vec::new(),
         Err(_) => return vec![whole(root.to_path_buf())],
     };
-    // Compared as the walk's own paths are, so a home reached through a link is still skipped.
-    let skip = fs::canonicalize(skip).unwrap_or_else(|_| skip.to_path_buf());
+    // Compared as the walk's own paths are, so a home reached through a link is still skipped. A root inside it is
+    // mounted after the home is hidden, so it is scanned whole.
+    let skip = Some(fs::canonicalize(skip).unwrap_or_else(|_| skip.to_path_buf())).filter(|s| !root.starts_with(s));
     let (mut found, mut pending) = (Vec::new(), vec![root]);
     while let Some(dir) = pending.pop() {
-        if dir.starts_with(&skip) {
+        if skip.as_ref().is_some_and(|s| dir.starts_with(s)) {
             continue;
         }
         // A folder the scan can't read, the seat can't either: it is shown empty, as a checkout is.
@@ -277,7 +278,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_toolchain_folders_git_checkouts_and_unreadable_folders_are_hidden_whole_in_every_subtree_but_morks_home() {
+    fn a_toolchain_folders_git_checkouts_and_unreadable_folders_are_hidden_whole_but_in_morks_home_reached_from_outside()
+     {
         let root = std::env::temp_dir().join(format!("mork-git-checkouts-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let dirs = ["repo/.git/objects", "repo/sub/.git", "a/b/worktree", "a/node_modules/dep/.git", "a/target/x/.git"];
@@ -295,6 +297,10 @@ mod tests {
         let deps = [real.join("a/node_modules/dep"), real.join("a/target/x")];
         assert_eq!(scan(), [real.join("a/b/worktree"), deps[0].clone(), deps[1].clone(), real.join("repo")]);
         assert!(git_checkouts(&root.join("missing"), &root).is_empty());
+        // A toolchain inside Mork's home is mounted after the home is hidden: its checkouts are found.
+        let inside: Vec<PathBuf> =
+            git_checkouts(&root.join("home/arena"), &root.join("home")).into_iter().map(|h| h.path).collect();
+        assert_eq!(inside, [real.join("home/arena/match-1/a")]);
         // Shut, its `.git` can't be looked for; listed only by name, its subfolders can't be found.
         let mode = |dir: &str, mode: u32| {
             fs::set_permissions(root.join(dir), std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
