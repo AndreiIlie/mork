@@ -9,6 +9,7 @@ mod actions;
 mod arena;
 mod arena_reads;
 mod arena_runs;
+mod arena_threads;
 mod bundles;
 mod burn;
 mod candidate_read;

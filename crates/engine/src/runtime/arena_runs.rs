@@ -11,15 +11,12 @@ use mork_types::work::{ArenaRun, ArenaWork, Purpose};
 use serde_json::json;
 
 use super::Engine;
-use super::work::{Plan, finished, fresh_dir, json_of, plan};
+use super::work::{Plan, finished, json_of, plan};
 use crate::jobs::runner::FinalChecks;
-use crate::jobs::work::{BundleIn, Order};
+use crate::jobs::work::Order;
 
-// Where the side's head is fetched in its runs' clone, and the branch checked out at it.
-const HEAD: &str = "refs/mork/head";
-const BRANCH: &str = "arena";
-
-fn head_of(m: &Match, side: SideName) -> Result<String, String> {
+/// The head a side submitted, its runs' clone made on it.
+pub(super) fn head_of(m: &Match, side: SideName) -> Result<String, String> {
     m.side(side).submission.as_ref().and_then(|s| s.head.clone()).ok_or_else(|| "its side committed nothing".into())
 }
 
@@ -39,23 +36,7 @@ impl Engine {
         let dir = self.run_dir(id, *side);
         let d = dir.display().to_string();
         if *work == ArenaWork::RunClone {
-            fresh_dir(&dir)?;
-            let (bundle, r) = self.arena_bundle(m, &format!("arena-{id}-{}-head", side.as_str()), &head)?;
-            let order = Order::Clone {
-                from: BundleIn { bundle: "{io}/head.bundle".into(), r#ref: r, into: HEAD.into() },
-                branch: BRANCH.into(),
-                start: HEAD.into(),
-                exclude: project.copy.clone(),
-                base: None,
-                local_base: None,
-                previous: None,
-                extra: Vec::new(),
-                rebase_previous: None,
-            };
-            let mut pl = plan(purpose, JobKind::Bundle, self.work_argv(), &d, name).rw(d);
-            pl.files.insert("work.json".into(), json_of(&order)?);
-            pl.copies.insert("head.bundle".into(), bundle);
-            return Ok(pl);
+            return self.arena_clone(purpose)?.plan(&mut Vec::new());
         }
         // Mork's own suite runs in the train's two phases: the second outside every wall, its install done (fac-65).
         let walls = matches!(work, ArenaWork::Walls { .. });
@@ -117,20 +98,5 @@ impl Engine {
         let tail = read.tail.iter().map(|l| secrets.mask(l)).collect();
         let r = ArenaRun { run, failures: read.failures, tail, tests: read.tests.filter(|_| ran) };
         Ok(finished(serde_json::to_value(r).map_err(|e| e.to_string())?))
-    }
-
-    /// Removes a running match's runs' clones whose side's results are in, once no job runs in them.
-    pub(super) fn sweep_runs(&self, m: &Match) {
-        for side in SideName::BOTH {
-            let dir = self.run_dir(&m.id, side);
-            if !m.side(side).results_in() || !dir.exists() {
-                continue;
-            }
-            let jobs = self.state.jobs.values().filter(|j| j.settled.is_none());
-            if !jobs.map(|j| Path::new(&j.spec.cwd)).any(|cwd| cwd.starts_with(&dir)) {
-                // Tried again at the next sweep when it can't be removed now.
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-        }
     }
 }

@@ -13,14 +13,11 @@ use mork_types::{CardId, ProjectId};
 use serde_json::{Value, json};
 
 use super::Engine;
-use super::work::{Plan, finished, fresh_dir, json_of, plan};
+use super::work::{Plan, finished, json_of, plan};
 use crate::git::mirror;
 use crate::jobs::folder::JobDir;
-use crate::jobs::work::{BundleIn, Order};
+use crate::jobs::work::Order;
 use crate::random;
-
-// The branch a side builds on in its clone.
-const BRANCH: &str = "arena";
 
 impl Engine {
     // A match's folder under Mork's home, holding its sides' clones, `a` and `b`.
@@ -67,30 +64,9 @@ impl Engine {
         let Purpose::Arena { id, side, work } = purpose else { return Err("not an Arena side's work".into()) };
         let m = self.arena_match(id)?;
         let project = self.project(m.task.project.as_str())?;
-        let dir = self.match_dir(id).join(side.as_str());
-        let d = dir.display().to_string();
+        let d = self.match_dir(id).join(side.as_str()).display().to_string();
         let order = match work {
-            ArenaWork::Clone => {
-                fresh_dir(&dir)?;
-                let (bundle, r) = self.start_bundle(m, *side)?;
-                let into = format!("refs/remotes/origin/{}", project.base);
-                let from = BundleIn { bundle: "{io}/start.bundle".into(), r#ref: r, into: into.clone() };
-                let order = Order::Clone {
-                    from,
-                    branch: BRANCH.into(),
-                    start: into,
-                    exclude: project.copy.clone(),
-                    base: None,
-                    local_base: None,
-                    previous: None,
-                    extra: Vec::new(),
-                    rebase_previous: None,
-                };
-                let mut pl = plan(purpose, JobKind::Bundle, self.work_argv(), &d, m.task.project.as_str()).rw(d);
-                pl.files.insert("work.json".into(), json_of(&order)?);
-                pl.copies.insert("start.bundle".into(), bundle);
-                return Ok(pl);
-            }
+            ArenaWork::Clone => return self.arena_clone(purpose)?.plan(&mut Vec::new()),
             ArenaWork::Install => {
                 let install = project.install.ok_or("the project has no install")?;
                 let argv = vec!["sh".into(), "-c".into(), install];
@@ -109,25 +85,6 @@ impl Engine {
         let mut pl = plan(purpose, JobKind::Bundle, self.work_argv(), &d, m.task.project.as_str()).rw(d);
         pl.files.insert("work.json".into(), json_of(&order)?);
         Ok(pl)
-    }
-
-    // The start commit alone, bundled beside the mirror for the clone's job to copy in.
-    fn start_bundle(&self, m: &Match, side: SideName) -> Result<(String, String), String> {
-        let name = format!("arena-{}-{}", m.id, side.as_str());
-        self.arena_bundle(m, &name, &m.task.start)
-    }
-
-    /// `commit` and its history, bundled beside the mirror as `name` for a job of the match to copy in.
-    pub(super) fn arena_bundle(&self, m: &Match, name: &str, commit: &str) -> Result<(String, String), String> {
-        let home = &self.opts.home;
-        let project = m.task.project.as_str();
-        let mirror = mirror::ensure(home, project)?;
-        let dir = home.mirrors().join(format!("{project}.bundles"));
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let salt = random::salt().map_err(|e| e.to_string())?;
-        let out = dir.join(format!("{name}-{salt}.bundle"));
-        let r = mirror::bundle_out(home, &mirror, name, commit, &out)?;
-        Ok((out.display().to_string(), r))
     }
 
     /// What an Arena side's job found: its clone's copy files put in, its captured submission, or what its run found;
@@ -204,23 +161,21 @@ impl Engine {
         Some(crate::files::HiddenPath { path, directory: true })
     }
 
-    /// Removes each ended match's folder once no job runs in it.
+    /// Removes each ended match's folder, and a running one's runs' folders once its results are in, off the loop
+    /// once no job runs in them.
     pub(super) fn sweep_arena(&mut self) {
         let root = self.opts.home.root().join(arena::SEATS);
         let Ok(entries) = std::fs::read_dir(&root) else { return };
+        let mut gone = Vec::new();
         for entry in entries.flatten() {
             let dir = entry.path();
             let id = entry.file_name().to_string_lossy().into_owned();
             if let Some(m) = self.state.matches.get(&id).filter(|m| mork_core::arena::running(m)) {
-                self.sweep_runs(m);
-                continue;
+                gone.extend(self.runs_swept(m));
+            } else if !self.runs_in(&dir) {
+                gone.push(dir);
             }
-            let jobs = self.state.jobs.values().filter(|j| j.settled.is_none());
-            if jobs.map(|j| Path::new(&j.spec.cwd)).any(|cwd| cwd.starts_with(&dir)) {
-                continue;
-            }
-            // Tried again at the next sweep when it can't be removed now.
-            let _ = std::fs::remove_dir_all(&dir);
         }
+        self.remove_off_loop(gone);
     }
 }
