@@ -45,6 +45,7 @@ It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirro
 - The running build is the `runs <commit>` of the last start line in `logs/app.log` (`tail -10`), never the `~/.local/bin/mork` link, which follows the pin.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
+- When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.
 - When a card changing `web/` lands and `[mork] web_assets` names the operator's checkout's `web/dist`, rebuild it there with `cargo xtask web`.
 
 ## Notes, manuals and disk

@@ -1,17 +1,21 @@
-// fac-702: authority checks on held landing actions and builder picks.
+// fac-702, fac-668: authority checks on held landing actions, builder picks and orchestrators' messages to each other.
 // why: test code: a failed unwrap is the test failing, which 1.12.4 leaves to tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
 use common::{Sim, sha};
+use mork_core::decide::{Decision, Event};
+use mork_core::messages::wakes;
+use mork_core::state::Change;
 use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::card::{Landing, Stage};
+use mork_types::orchestrator::{OrchestratorEvent, OrchestratorWhat};
 use mork_types::protocol::ErrorCode;
 use mork_types::state::Sender;
 use mork_types::work::ActionFailure;
-use mork_types::{ActionId, CardId};
-use serde_json::json;
+use mork_types::{ActionId, CardId, Command};
+use serde_json::{Value, json};
 
 fn put_held_action(sim: &mut Sim, id: &str, what: ActionWhat) -> ActionId {
     let aid = ActionId::new(id);
@@ -144,4 +148,81 @@ fn held_action_failure_from_landing_stays_operator_only() {
     assert_eq!(err.code, ErrorCode::Buzz);
     assert_eq!(sim.stage("web-1"), Stage::Merging);
     assert_eq!(sim.state.actions[&move_id].status, ActionStatus::Held);
+}
+
+fn said(sim: &mut Sim, from: &Sender, say: Value) -> Decision {
+    let cmd = Command::parse(&json!({ "say": say }), false).unwrap();
+    sim.apply(Event::Command { from: from.clone(), cmd })
+}
+
+fn stream(d: &Decision) -> Vec<&OrchestratorEvent> {
+    d.changes.iter().filter_map(|c| if let Change::AddOrchestratorEvent(e) = c { Some(e) } else { None }).collect()
+}
+
+fn refused(sim: &mut Sim, from: &Sender, say: Value) {
+    let d = said(sim, from, say.clone());
+    assert_eq!(d.answer.unwrap().unwrap_err().code, ErrorCode::Refused, "{from:?} {say}");
+    assert!(d.changes.is_empty(), "{from:?} {say} posts nothing");
+}
+
+#[test]
+fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does() {
+    let mut sim = Sim::new();
+    sim.through_brief("web-1", "web");
+    let os = sim.config.projects["ex"].clone();
+    sim.config.projects.insert("os".into(), os);
+    let web = Sender::Orchestrator("web".into());
+    let line = Some("message from orchestrator:web in main");
+
+    // To one: posted once in main, on that orchestrator's stream alone, its wake line who and where, never the words.
+    let before = sim.messages("main").len();
+    let to_ex = json!({"place": "main", "to": "orchestrator:ex", "text": "Pause ex-1?", "kind": "request"});
+    let d = said(&mut sim, &web, to_ex);
+    let seq = sim.messages("main").last().unwrap().seq;
+    assert_eq!(d.answer, Some(Ok(json!({"say": {"seq": seq, "to": "orchestrator:ex"}}))));
+    assert_eq!(sim.messages("main").len(), before + 1);
+    assert!(!d.changes.iter().any(|c| matches!(c, Change::PutAgent(_))), "it wakes no seat");
+    let events = stream(&d);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].project.as_str(), "ex");
+    let what = OrchestratorWhat::Message {
+        place: "main".into(),
+        card: None,
+        from: "orchestrator:web".into(),
+        text: "Pause ex-1?".into(),
+        request: false,
+    };
+    assert_eq!(events[0].what, what);
+    assert_eq!(wakes::line(&sim.state, &events[0].what).as_deref(), line);
+
+    // To every other one, named by a leading `@name`, an update waking each as a request does.
+    let d = said(&mut sim, &web, json!({"place": "main", "text": "@orchestrators Mork reloaded.", "kind": "update"}));
+    let seq = sim.messages("main").last().unwrap().seq;
+    assert_eq!(d.answer, Some(Ok(json!({"say": {"seq": seq, "to": "orchestrators"}}))));
+    let events = stream(&d);
+    assert_eq!(events.iter().map(|e| e.project.as_str()).collect::<Vec<_>>(), ["ex", "os"]);
+    assert!(events.iter().all(|e| wakes::line(&sim.state, &e.what).as_deref() == line));
+
+    // Refused, nothing posted: itself, an unknown project, a bare `orchestrator`, a choice, a delivery, a place but main,
+    // and the operator's or a seat's message to either name.
+    let seat = Sender::Agent("web-1/foreman".into());
+    let cases = [
+        (&web, json!({"place": "main", "to": "orchestrator:web", "text": "Me"})),
+        (&web, json!({"place": "main", "to": "orchestrator:nope", "text": "Who"})),
+        (&web, json!({"place": "main", "to": "orchestrator", "text": "Which"})),
+        (&web, json!({"place": "main", "to": "orchestrator:ex", "text": "Pick", "choice": 1})),
+        (&web, json!({"place": "main", "to": "orchestrator:ex", "text": "Now", "delivery": "now"})),
+        (&web, json!({"place": "web-1", "to": "orchestrator:ex", "text": "Here"})),
+        (&Sender::Operator, json!({"place": "main", "to": "orchestrator:ex", "text": "Mine"})),
+        (&Sender::Operator, json!({"place": "main", "to": "orchestrators", "text": "All mine"})),
+        (&seat, json!({"place": "main", "to": "orchestrator:ex", "text": "Seat", "kind": "request"})),
+        (&seat, json!({"place": "main", "to": "orchestrators", "text": "Seats", "kind": "request"})),
+    ];
+    for (from, say) in cases {
+        refused(&mut sim, from, say);
+    }
+
+    // With no other project configured, `orchestrators` would reach nobody.
+    sim.config.projects.retain(|p, _| p.as_str() == "web");
+    refused(&mut sim, &web, json!({"place": "main", "to": "orchestrators", "text": "Anyone?"}));
 }

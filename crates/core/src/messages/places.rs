@@ -12,6 +12,9 @@ pub use super::routes::{Route, recipients, route};
 
 pub const MAIN: &str = "main";
 
+/// Every configured project's orchestrator but the sender's: a recipient only an orchestrator names, in main (fac-668).
+pub const ORCHESTRATORS: &str = "orchestrators";
+
 /// A place, by its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceKind {
