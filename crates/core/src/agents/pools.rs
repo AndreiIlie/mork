@@ -110,8 +110,7 @@ pub fn quote(
     Quote { spare, open, reached, factor, reserved, stance }
 }
 
-// The largest window's share of the week left over its share of the quota left, reservations spent; 1 for a window
-// unread, untouched or past its reset, and with none.
+// The most constrained week's pace governs the pool after reservations. A week without a usable pace counts as 1.
 fn factor(weeks: &[Week], account: f64, fable: f64) -> f64 {
     let factor = |w: &Week| match *w {
         Week::Fresh => 1.0,
@@ -215,7 +214,7 @@ impl Gate {
 
 struct Weekly {
     spare: u32,
-    // Its share of the week left, 0 to 1, and its whole percent used; none unread, untouched or past its reset.
+    // The time left in weeks and the reported percent used determine pace independently of spare.
     left: Option<(f64, u32)>,
 }
 
@@ -234,16 +233,19 @@ fn weekly(row: &Limit, now: i64, prediction: Option<i64>) -> Option<Weekly> {
     if row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE {
         return None;
     }
-    let Some(reset) = resets::effective(row.reset_ms(), prediction, now) else {
-        return (row.cli != Cli::Claude && !row.reached && row.percent == Some(0))
-            .then_some(Weekly { spare: UNTOUCHED_SPARE, left: None });
+    let reported = row.reset_ms();
+    let untouched =
+        row.cli != Cli::Claude && !row.reached && row.percent == Some(0) && reported.is_none_or(|at| at <= now);
+    let Some(reset) = resets::effective(reported, prediction, now) else {
+        return untouched.then_some(Weekly { spare: UNTOUCHED_SPARE, left: None });
     };
     let length = length_ms(&row.window)?;
     let used = row.percent?;
     let projection = super::usage::pace_to(row, prediction);
-    let elapsed = pace(Some(0), row.reset_ms(), Some(length), now);
+    let elapsed = pace(Some(0), reported, Some(length), now);
     let spare = match (projection, elapsed) {
         (Some((_, end)), Some((gone, _))) => (100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100,
+        _ if untouched => u64::from(UNTOUCHED_SPARE),
         _ if prediction.is_some() && !row.expired(now) => 0,
         _ => return None,
     };

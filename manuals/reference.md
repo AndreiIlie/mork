@@ -501,10 +501,13 @@ Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: end
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each catalog pool for other CLIs that gave no reading, flagged `unread`.
 A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool with no signed-in account.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
-A pool's pace is its largest weekly window's share of the week left over its share of quota left (`100` minus used weekly share minus reserved points), kept between 0.2 and 4; an unread or untouched week counts 1, and no quota left counts 4.
+A pool takes the highest pace across its weekly windows, each calculated as the share of the week left divided by the share of quota left after reservations, bounded between 0.2 and 4.
+An unread week counts as 1, and no quota left counts as 4.
+A fresh, unreached Codex or agy week at 0% without an upcoming provider reset keeps 50 spare points in the normal stance.
+Its pace is 1 unless a Codex prediction supplies the deadline.
 Its quota factor, which weighs its price in the engine's choice (see `pick`), is that pace adjusted for stance: `burn` sets it to a fixed 0.2 ignoring pace, and `save` doubles pace.
 Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
-`stance` is present while a stance is in force on the pool, and `until_ms` when it ends at the weekly reset.
+`stance` is present while a stance is in force on the pool, and `until_ms` gives the deadline captured when an Until reset stance was set.
 `reset_ms` is the earlier of the pool’s upcoming weekly reset and its manual prediction.
 Either can supply the deadline alone.
 While the prediction is active, `early_reset_ms` identifies it even when the regular reset comes first.
@@ -527,20 +530,22 @@ While agy's token file exists, the engine reads both groups every 60 seconds wit
 The read starts no conversation and spends no quota.
 Each saved account's pool shows under the header configured for it in `[claude_accounts]` (for example, `claude max` for `account-max`).
 When that header is also the unsaved live account's name, the live name adds ` (live)`, then ` 2`, ` 3` and so on until unique.
-Pace uses the reading's time: used share divided by the share of its window then gone, rounded to whole percentages.
-Missing shares or reset times, or passed resets, have no pace.
-A passed reset shows as `stale`.
+Usage measures the rate from the start of the provider window to the reading, then projects use at that rate until the effective reset and rounds to a whole percent.
+A missing share or provider reset leaves the projection unknown, and a passed provider reset shows as `stale`.
+While a manual prediction is active, `by_pool` shows countdowns to both the prediction and the effective weekly reset.
 A signed-out saved Claude account keeps its figures with `(read 2d ago)`, until a new turn reads that account again.
 The live account is the one in `login-home/.claude.json`, whether or not it is a saved account.
-In Settings under Usage, Account Quotas shows each pool’s used share, projected use at reset and time left.
+In Settings under Usage, Account Quotas shows each pool’s used share, projected use and reset countdown.
+Weekly countdowns use the earlier upcoming provider reset or prediction, even when only one is known.
+The Fable row shows its own countdown while a prediction is active.
 A pool with no reading shows `no reading`.
-Under each pool's windows a stance row offers Burn, Normal, Save and Skip, and Until reset, which ends a stance at the pool's weekly reset; it sends `stance` and is disabled while no weekly reset is known.
+Under each pool's windows a stance row offers Burn, Normal, Save and Skip through `stance`.
+Until reset ends the selected stance at the effective weekly deadline and is disabled while that deadline is unknown.
 The pool's header shows the stance in force and when it ends.
 A signed-out account shows the age of its reading.
 Switch sends `claude.account` for a saved account.
 A refusal appears beside the account.
 Use `claude.account` directly for an account with no reading yet.
-Fable resets with the week and has no separate countdown.
 
 Example: `mork ctl usage`
 

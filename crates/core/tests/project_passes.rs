@@ -463,6 +463,24 @@ fn manual_resets_require_stance_authority_a_supported_pool_and_a_future_timestam
 }
 
 #[test]
+fn a_prediction_keeps_untouched_codex_weeks_open_with_their_spare() {
+    let quotes = [None, Some(-1000)].map(|offset| {
+        let mut s = pass_sim();
+        limit(&mut s, Cli::Codex, "account", "week", Some(0), false, None);
+        s.state.limits.get_mut("codex/account/week").unwrap().resets_at = offset.map(|ms| s.now + ms);
+        let before = quote(&s, Cli::Codex, SOL);
+        assert_eq!((before.open, before.spare, before.factor), (true, 50, 1.0));
+
+        let check_at = s.now + 60_000;
+        s.operator(common::reset_command("codex", check_at + 7 * DAY / 2)).unwrap();
+        s.now = check_at;
+        let after = quote(&s, Cli::Codex, SOL);
+        (after.open, after.spare, after.factor)
+    });
+    assert_eq!(quotes, [(true, 50, 0.5); 2]);
+}
+
+#[test]
 fn untouched_stale_and_measured_zero_have_distinct_quotes() {
     let mut s = pass_sim();
     auto(&mut s);
