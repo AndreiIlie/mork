@@ -214,7 +214,7 @@ pub struct UsageAnswer {
 pub struct UsageView {
     pub by_pool: Vec<String>,
     /// Every pool with its stance, those with no reading included (fac-794).
-    pub pools: Vec<crate::view::PoolView>,
+    pub pools: Vec<PoolView>,
     pub limits: Vec<LimitView>,
     pub contexts: Vec<ContextView>,
     pub recent_burn: RecentBurn,
@@ -243,4 +243,61 @@ pub struct LimitView {
     pub source: String,
     pub age_ms: i64,
     pub unknown: Option<String>,
+}
+
+/// One account pool's usage, pace and reset countdown, once it has a share or is reached.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Share {
+    pub pool_id: String,
+    pub cli: String,
+    /// `5h`, `week` or `fable`.
+    pub window: String,
+    /// Its share, when known.
+    pub percent: Option<u32>,
+    /// The CLI said the limit is reached.
+    pub reached: bool,
+    /// Its reset time passed with nothing newer read.
+    pub stale: bool,
+    /// When it resets, in epoch ms, when known.
+    #[serde(default)]
+    pub reset_ms: Option<i64>,
+    /// The active early reset on this weekly window, separate from the provider's timer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_reset_ms: Option<i64>,
+    #[serde(default)]
+    pub ends_percent: Option<u64>,
+    #[serde(default)]
+    pub signed_out: bool,
+    /// The saved Claude account this signed-out pool's header switches to, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch_account: Option<String>,
+    /// The age of the signed-out account's latest reading, for example `2d`.
+    #[serde(default)]
+    pub read_ago: Option<String>,
+}
+
+/// One quota pool as Usage names it, with the stance held on it (fac-794).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoolView {
+    pub id: String,
+    /// `claude max`, `codex`, `agy gemini`, `agy 3p`.
+    pub name: String,
+    /// The stance in force, when one is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stance: Option<Stance>,
+    /// When the stance ends, in epoch ms, when it was set until the weekly reset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<i64>,
+    /// The weekly reset ahead, in epoch ms, where a stance set until reset would end; none when the pool has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_ms: Option<i64>,
+    /// The pending manual prediction, including when the regular weekly reset comes first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_reset_ms: Option<i64>,
+    /// The pool takes an early reset: Claude's and Codex's do, agy's don't.
+    #[serde(default)]
+    pub can_reset: bool,
+    /// No window of the pool has a reading.
+    #[serde(default)]
+    pub unread: bool,
 }
