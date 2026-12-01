@@ -129,9 +129,10 @@ impl Engine {
     fn read_replay(&self, conn: &Arc<Conn>, id: u64, card: CardId, deliverable: u64, pairs: (Pair, Pair)) {
         let (path, home, tx, conn) =
             (self.store.path.clone(), self.opts.home.clone(), self.tx.clone(), Arc::clone(conn));
+        let files = self.state.board.iter().map(|(id, b)| (id.clone(), b.file.clone())).collect();
         std::thread::spawn(move || {
             let store = Store::open_read_only(&path).map_err(|e| e.to_string());
-            let replay = store.and_then(|s| crate::arena::tasks::task(&s, &home, &card, deliverable));
+            let replay = store.and_then(|s| crate::arena::tasks::task(&s, &home, &card, deliverable, &files));
             let _ = tx.send(Input::ArenaReplay(Box::new(Replayed { conn, id, pairs, replay })));
         });
     }

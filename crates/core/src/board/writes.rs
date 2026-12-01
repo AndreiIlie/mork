@@ -167,6 +167,16 @@ pub fn note_of(a: &mork_types::action::Action) -> Option<String> {
     written_note(a).map(|(_, w)| w.lines.join("\n"))
 }
 
+/// A board card's description with the dated notes on top cut off, as a blind seat's prompt cuts them: told apart by
+/// the notes these recorded writes put into `file`.
+pub fn without_notes<'a>(writes: &[mork_types::action::Action], file: &str, description: &'a str) -> &'a str {
+    let written: Vec<Written> = writes.iter().filter_map(written_note).map(|(_, w)| w).filter(|w| w.of(file)).collect();
+    let lines: Vec<&str> = description.lines().collect();
+    let n = super::notes::split(&lines, &written);
+    let bytes: usize = description.split_inclusive('\n').take(n.end).map(str::len).sum();
+    &description[bytes..]
+}
+
 /// The file's text after the edit, and where it goes (a closed card moves).
 pub fn edited(
     before: &str,
