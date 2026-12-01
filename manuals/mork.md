@@ -54,6 +54,9 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 - **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
 - **A visual card's baseline seat** (`baseline-1`) reproduces the pages the card changes, as they stand today, in the clone's `.git/mork-mock/`, the one folder it writes; the rest of the clone is its to read only.
   Its foreman spawns it at the card's baseline step, rating its difficulty, and it reports to the foreman, whose `built` ends the step and releases it.
+- **An Arena match's sides and judges** (`arena/match-1/a`, `arena/match-1/judge-1`) belong to no card.
+  In the operator's Arena, two sides each build a landed card's builder deliverable again, alone, in a clone of their own, on pairs fixed for the match; the judges he invites read both and vote, advice only.
+  They reach nobody and nobody answers them; the `side` and `judge` role manuals say what each does.
 - **The engine** (`engine`) is Mork itself.
   Its requests ask an agent for work and wake it.
   Its updates tell an agent something without waking it.
@@ -124,6 +127,12 @@ Ask your project's orchestrator for a missing domain or local port.
 An image meant for your reply goes in your seat's `io/` folder, where the reply's `images` must be; `MORK_IO` holds its path, stable for your seat's lifetime, and the engine keeps an immutable per-job copy of each published reply image.
 Seat attachments have a limit of 20 MiB per image and 50 MiB per reply or `say`, counting each source path once.
 You reach the engine with `mork ctl` and `mork test`, through a socket that knows which turn is yours, and machines outside with the door (`mork ctl door --help`; permitted reads run directly, `misc.run` asks the operator).
+
+An Arena side or judge always runs walled, whatever its seat's `wall` says, in a wall sealed from the code its match replays: it shows no card's clone and no checks checkout, and shows every git checkout inside a toolchain folder, Work's included, empty.
+A side writes its own clone and sees its project's toolchains, caches, `/data`, domains and host ports, as a builder does.
+A judge reads its match's folder, both sides' clones, writes neither, and reaches only the global `domains`.
+Of `mork ctl` they send only `search` and a command's help, and of `mork test` only `--run` and `--file`, a side's in its own clone; every other command, the door's included, is refused to them.
+A side can still fetch the landed code through the proxy from a project's public repository whose forge host its `domains` list.
 
 If you cannot do something your work needs, send your project's orchestrator a request when blocked; if it only slowed you, file a feedback note afterwards.
 This applies to every seat.
@@ -317,6 +326,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
   The reviewed card's foreman may close a finding of its linked review card with `resolve --declined` only when it reached the foreman marked Foreman decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
   A card's foreman spawns a baseline seat only at its visual card's baseline step.
   `pick` is his alone: no agent or orchestrator changes a seat's model or effort.
+  The Arena's commands, its reads included, are his alone.
   Other commands are kept for him, an orchestrator or a card's own foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
 - **Any seat** may send every other command.
   Being able to is not being asked to: do what your role and your requests ask.

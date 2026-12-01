@@ -209,7 +209,8 @@ Without `[claude_accounts]`, no saved accounts are read and `claude.account` ref
 In `mork.toml`, `[pool_prices]` maps each quota pool's ID, as `mork ctl usage` lists it in `pools` (`"codex" = 200`, `"agy gemini" = 250`), to its subscription price in whole dollars a month.
 The engine's choice weighs a pair's price in that pool's dollars (see `pick`), and a pool with no price never runs an engine choice; the operator's own `pick` needs none.
 `init` writes none.
-The score table the engine chooses from, its Elo and API dollars per task for each seat, topic and pair, its demand, caps and fixed difficulties, ships in Mork's code and changes only with a release.
+The shipped score table, its Elo and API dollars per task for each seat, topic and pair, its demand, caps and fixed difficulties, is in Mork's code and changes only with a release.
+The engine chooses from it with this install's own rows laid over its Elo and price: Arena verdicts make and move them, and no release overwrites them (see `arena.verdict`).
 
 ### tunnels
 
@@ -799,6 +800,7 @@ Whoever spawns a child rates it; the instance's guideline, a skill in the operat
 A malformed difficulty is refused, naming the seat's valid form: a bare number on a topic seat, topics on a bare seat, a topic outside the seat's, a topic rated twice, or a number out of range.
 The engine leaves out every pair the seat's wall doesn't keep: `agy` requires a walled seat (`wall != "none"`), unwalled `researcher`, `builder` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
 `baseline` is always walled (`[seats.baseline] wall = "none"` is a config error).
+An Arena side runs on `[seats.builder]`'s settings and a judge on `[seats.reviewer]`'s, both always walled whatever that table's `wall` says (see `arena.start`).
 A spawn with no open candidate is refused, saying why and naming the pools without a price.
 For builders, `--deliverable <name>` names a deliverable cut on the card's brief plan, only during a full card's brief, and `task` provides optional challenge context.
 A reviewer requires `--topic`, what it reviews in the foreman's own words.
@@ -1046,13 +1048,13 @@ Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon and Hydrogen offer `low`, `medium`, `high` and `xhigh`.
 Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.
 A pair on a closed pool is accepted, and its turn waits for that pool.
-The wall constraint still applies: `agy` requires a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
+The wall constraint still applies: `agy` requires a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`; an Arena side or judge is always walled.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
 
 **The engine's choice.**
 Every other pair is the engine's: whoever starts or spawns a seat rates its difficulty (`start`, `spawn`, the `built` reply's `review`, `review`, `review.merge`, `review.branch`, `rereview`), and look-back passes and automatic PR reviews run at their kind's fixed difficulty.
 A seat rated per topic is decided by its highest topic, each topic first held to its cap when the score table has one, ties going to the earlier topic in the seat's list.
-The candidates are the shipped score table's rows for that seat and topic whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a monthly price in `[pool_prices]`.
+The candidates are the shipped score table's rows for that seat and topic, each with this install's own Elo and price where an Arena verdict made them (see `arena.verdict`), whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a monthly price in `[pool_prices]`.
 Each scores its Elo less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
 Demand is the Elo a dollar must buy at the rating: the table's value for its step, slid toward the next step's by its decimal.
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
@@ -1068,6 +1070,7 @@ A pick sets that agent's selection while its wall, tools, credentials and author
 A running turn finishes with its launched selection.
 A pick waits as pending across restarts and applies on its next turn.
 `[seats.<name>]` configures only `tools`, `web`, `credentials`, `env`, `advisor` (used on Claude sessions alone) and `wall` (with `wall = "none"` refused on `baseline`).
+An Arena side reads `[seats.builder]` and a judge `[seats.reviewer]` for everything but `wall`: both are always walled, and `[seats.side]` and `[seats.judge]` are unknown seats.
 It carries no CLI, model, effort or routing defaults, and retired `[seats.planner]` entries are ignored.
 
 `model` is a full id, or the first word of a listed label (`sol` or `opus`, in any case) when no id matches it; a refusal names the ids when several models share that word.
@@ -1888,6 +1891,113 @@ Refused for any other section.
 The operator's alone (buzz): the orchestrators and every agent are refused.
 
 Example: `mork ctl orchestrator.review notes example.com`
+
+### arena
+
+The Arena: its suggested match, its matches, this install's builder scores and the replayable tasks; or, with `--match`, one match.
+
+The Arena replays a builder's deliverable of a landed full card on two pairs, blind, for the operator's verdict, which moves this install's own score rows (see `arena.verdict`).
+A replayable task is a deliverable whose builder carried a rating and built: its topic is the builder's deciding topic, its step the rating's whole number, and its start commit the head of the latest take made before that builder's first build turn, else the run's base.
+A task whose start commit the project's mirror no longer holds isn't listed.
+The suggestion is two pairs the engine's builder choice picks on open pools at two ratings of one step, those whose less-matched pair has the fewest matches first, then the closest Elo, on the newest task at that step the two haven't replayed against each other in a match that wasn't cancelled.
+It names its topic and step alone, never its pairs.
+
+Answers `{"arena": {"suggestion", "matches", "scores", "tasks", "choices", "efforts"}}`: `suggestion` its `topic` and `step`, null when nothing can be suggested; `matches` newest first, each its `id`, `card`, deliverable `name`, `topic`, `rating`, `status`, `submitted` (how many sides have submitted, never which), `started_ms` and `verdict`; `scores` each builder topic's `rows`, highest Elo first, each its `pair` (`cli`, `model`, `effort`), `vendor` (`anthropic`, `openai`, `google` or null), `elo` and `price` as the engine's choice reads them, `shipped` (the Elo Mork shipped) and `matches`; `tasks` newest landed first, each its `project`, `card`, `title`, `deliverable` number and `name`, `topic`, `rating`, `start`, `landed_ms` and its `tasks`; `choices` and `efforts` the catalog's, for the pickers.
+A match's `status` is `building` until both sides submit, `checking` until both sides' checks and suites end, `to-judge`, then `judged` or `cancelled`.
+
+With `--match`, answers `{"match": {"id", "task", "status", "submitted", "started_ms", "a", "b", "judges", "verdict", "cancelled_ms"}}`.
+`a` and `b` stay null until both sides' checks and suites have ended, a cancelled match's included; then each holds its `end` (`built`, `blocked`, or `failed` after its retry), `committed`, `files`, `added`, `removed`, `checks` and `suite`.
+`checks` is `{"run": "ran", "passed", "findings": [{"at", "words"}]}` or `{"run": "unrun", "why"}`; `suite` is `{"run": "ran", "passed", "failures", "tail", "tests"}`, `tail` its last lines when it failed naming no test and `tests` its count when the runner gave one, or `{"run": "unrun", "why"}`; both are null for a side that committed nothing.
+Each side's `revealed`, its `pair`, `cost_micros` (its turns' API dollars in millionths, as far as reported), `cost_unknown`, `ms` and what the verdict `moved`, is null until the verdict, and stays null after a cancel.
+`judges` each holds its `pair`, `invited_ms` and `state`: `judging`, `voted` with its `vote` and `reason`, `failed` with `why`, or `stopped`.
+`verdict` is its `vote` and `at_ms`, null before it.
+Refused for a match there is none of.
+Every Arena command, this read included, is the operator's alone (buzz): every agent and orchestrator is refused.
+A read.
+
+Examples: `mork ctl arena`, `mork ctl arena --match match-3`
+
+### arena.start
+
+Starts an Arena match: of the suggestion, or of a card's deliverable on two pairs.
+
+With no field, it starts the suggestion as it stands when the command runs, which may differ from the one `arena` showed when quotas or matches have moved since.
+Otherwise name all three: the landed `card`, its `deliverable` by number from 1, and two `pairs`, each `<cli> <model> <effort>` scored for its builder topic.
+The two pairs are drawn to sides A and B at random, and each is fixed for the match: a closed pool or a reached limit makes its side wait for that pool, never choose again.
+Matches may run side by side.
+
+Each side is a seat, `arena/<match>/a` or `b`, on the `side` role and the `[seats.builder]` settings but always walled, with a clone under Mork's home at `arena/<match>/<a|b>` made from the start commit alone, the project's copy files and its install.
+Its one request carries the card's title and description, its approved brief, its plan with the side's deliverable named, and the decisions recorded before its build.
+Its first ended turn, `built`, `blocked` or one that failed after its retry, is its submission: its committed head is captured into the project's mirror under `refs/arena/<match>/<side>`, with what its turns cost and took.
+The project's checks, with the start commit as their base, then its suite, as verification runs it, run on that head in a fresh clone, removed after.
+A run takes a free test slot only while no card's run of its project waits for one; a cut run runs once more, and a run that ends with no result shows `couldn't run` with why.
+A side that committed nothing runs neither; one whose clone or install fails ends `failed` with nothing committed.
+The `side` role manual says what a side reads and may send, and `mork.md` its wall.
+
+Answers `{"arena.start": {"match"}}`, journals `arena.start`.
+Refused for some of the three fields without the others, a pair not written `<cli> <model> <effort>` or other than two, a card that is no landed full card, a deliverable that isn't replayable, both pairs the same, or a pair with no score for the task's builder topic.
+With no field, refused when nothing can be suggested: `Nothing to suggest yet: no landed card has a rated builder.` or `No unreplayed task sits at a step where two models trade places.`
+The operator's alone (buzz).
+
+Examples: `mork ctl arena.start`, `mork ctl arena.start --card ex-120 --deliverable 2 --pairs '["codex gpt-6.2-sol xhigh","claude claude-opus-5-5 high"]'`
+
+### arena.judge
+
+Invites a judge on a pair to a match whose sides' checks and suites have all ended: advice only.
+
+The pair is any the model catalog offers on that CLI, at an effort the model takes there, each pair once per match.
+The judge is a seat, `arena/<match>/judge-<n>`, on the `judge` role and the `[seats.reviewer]` settings but always walled, reading the match's folder, both sides' clones, and writing neither.
+Its one request carries each side's head and results and the task both sides were given.
+It replies `vote-a`, `vote-b` or `tie` with its reason, which `arena --match` shows as its state; a turn that fails after its retry shows `failed`, and the verdict or a cancel stops one still judging.
+Its vote moves nothing.
+
+Answers `{"arena.judge": {"match", "judge"}}`, journals `arena.judge`.
+Refused for an unknown CLI, a model the catalog doesn't offer on it, an effort the model doesn't take there, a match there is none of, one judged or cancelled, one whose checks and suites haven't all ended, or a pair already its judge.
+The operator's alone (buzz).
+
+Example: `mork ctl arena.judge match-3 codex gpt-6.2-sol high`
+
+### arena.verdict
+
+The operator's verdict on a match whose sides' checks and suites have all ended: `a`, `b` or `tie`.
+
+Both sides' pairs move by Elo at K=32: a side at `R` against one at `R_o` expects `E = 1 / (1 + 10^((R_o - R) / 400))` and moves to `R + 32 (S - E)`, `S` 1 for a win, 0.5 for a tie and 0 for a loss.
+A side that ended `built` with every turn's cost known blends its cost into its pair's price, `0.25 × cost + 0.75 × price`; any other keeps its price.
+Each pair's `matches` rises by one.
+A pair's first verdict makes this install's own row for it from its shipped row, stored in Mork's database; the engine's choice reads that row in place of the shipped one, and no release overwrites it.
+A row whose shipped row a release drops stays stored and unused.
+The verdict stops every judge still judging, ends the match's seats with no closing turn, and removes its folder; `arena --match` then shows each side's pair, cost and time, and what moved.
+
+Answers `{"arena.verdict": {"match", "verdict"}}`, journals `arena.verdict` with both rows before and after (see docs/journal.md).
+Refused for a word other than `a`, `b` or `tie`, a match there is none of, one judged or cancelled, one whose checks and suites haven't all ended, or a side's pair whose row a release has since dropped: cancel that match.
+The operator's alone (buzz).
+
+Example: `mork ctl arena.verdict match-3 tie`
+
+### arena.cancel
+
+Cancels a match still building, checking or waiting for its verdict, moving no score.
+
+Its sides' and judges' running turns and its checks and suite runs stop, its seats end with no closing turn, and its folder is removed once no job runs there.
+Its pairs, cost and time never show; a match cancelled after both sides' checks and suites ended still shows each side's changes, checks and suite.
+
+Answers `{"arena.cancel": {"match"}}`, journals `arena.cancel`.
+Refused for a match there is none of, or one judged or cancelled.
+The operator's alone (buzz).
+
+Example: `mork ctl arena.cancel match-3`
+
+### arena.diff
+
+A side's changes from its match's start commit to its captured head, file by file, read from the project's mirror.
+
+Answers `{"diff": [{"path", "added", "removed", "patch"}]}`, `patch` the file's hunks as git prints them from its first hunk header, or git's one line for a binary file; an empty list for a side that committed nothing.
+The engine never runs git in a side's clone.
+Refused for a match there is none of, a side other than `a` or `b`, or a match whose sides' checks and suites haven't all ended.
+The operator's alone (buzz).
+A read.
+
+Example: `mork ctl arena.diff match-3 b`
 
 ## Helpers
 
