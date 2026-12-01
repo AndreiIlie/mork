@@ -3,7 +3,7 @@
 
 use mork_types::AskId;
 use mork_types::action::{Action, ActionStatus, ActionWhat};
-use mork_types::ask::{AskKind, Color};
+use mork_types::ask::{AskKind, Color, DoorCommand};
 use mork_types::door_call::{Approval, DoorCall, Phase, Verdict};
 use mork_types::state::Sender;
 use serde_json::{Value, json};
@@ -15,11 +15,17 @@ use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 use crate::state::State;
 
-pub(super) fn raise(p: &mut Poster<'_>, a: &Action, call: &DoorCall, validator: &Verdict, reason: &str) -> AskId {
-    let text = format!("{} wants {} on {}: {reason}", call.from.label(), call.op, call.target);
+pub(super) fn raise(
+    p: &mut Poster<'_>,
+    a: &Action,
+    call: &DoorCall,
+    validator: &Verdict,
+    door: Option<DoorCommand>,
+) -> AskId {
+    let text = format!("{} wants {} on {}: {}", call.from.label(), call.op, call.target, validator.reason);
     let mut r = Raise::new(call.place.as_str(), AskKind::Door, Color::Yellow, text);
     r.detail = format!(
-        "allowlist: {} — {}\nparams: {}\nruns: {}\n/door.once {{ask}} runs it once; /door.no refuses it.",
+        "allowlist: {} — {}\nparams: {}\nruns: {}",
         validator.verdict, validator.reason, call.params, call.plan
     );
     r.agent = match &call.from {
@@ -27,10 +33,11 @@ pub(super) fn raise(p: &mut Poster<'_>, a: &Action, call: &DoorCall, validator: 
         Sender::Operator | Sender::Engine | Sender::Orchestrator(_) | Sender::Pa => None,
     };
     r.action = Some(a.id.clone());
+    r.door = door;
     let id = asks::raise(p, r);
-    // The ask names itself in its own detail.
+    // The ask names itself after its arguments, which are never rewritten.
     if let Some(mut x) = p.get_ask(&id) {
-        x.detail = x.detail.replace("{ask}", &id);
+        x.detail.push_str(&format!("\n/door.once {id} runs it once; /door.no {id} refuses it."));
         p.put_ask(x);
     }
     id

@@ -7,9 +7,9 @@ mod common;
 
 use std::time::Duration;
 
-use common::door::{STAGING_ALIAS, answers, ctl_turn, door_args, remote_commands};
+use common::door::{STAGING_ALIAS, SUDO_PW, answers, ctl_turn, door_args, remote_commands};
 use common::{Client, Rig, reply, wait_until};
-use mork_types::ask::AskKind;
+use mork_types::ask::{AskKind, DoorCommand};
 use mork_types::card::Mode;
 use serde_json::{Value, json};
 
@@ -218,5 +218,71 @@ fn fac1_generic_commands_never_bypass_the_door() {
     let st = rig.state();
     assert!(st.asks.values().all(|x| !x.open || x.kind != AskKind::Door), "its ask closed");
     assert_eq!(mork_core::door::status_of(&st.actions["act-2"]), "not allowed");
+    rig.wait_turns("ex-1/foreman", 2);
+}
+
+// The screen's hand of `ask`, as a window watching it is first sent it.
+fn hand_of(rig: &Rig, ask: &str) -> Value {
+    let mut c = Client::connect(&rig.fhome().join("mork.sock"));
+    c.request(json!({"watch": {"places": ["screen"]}}));
+    loop {
+        let v = c.next();
+        let hands = v.pointer("/event/screen/hands").and_then(Value::as_array);
+        if let Some(h) = hands.and_then(|hs| hs.iter().find(|h| h["ask"] == ask)) {
+            return h.clone();
+        }
+    }
+}
+
+fn labels(hand: &Value) -> Vec<&str> {
+    hand["offers"].as_array().unwrap().iter().filter_map(|o| o["label"].as_str()).collect()
+}
+
+// fac-847: the hand shows each argument apart as it runs, the access file's secrets masked; the ask's
+// id goes in its help line alone, and once runs the arguments as asked.
+#[test]
+fn fac847_the_hand_shows_each_masked_argument_and_once_runs_them_as_asked() {
+    let mut rig = Rig::new();
+    rig.door();
+    card(&rig);
+    let argv = ["printf", "%s|%s|%s|%s", "two  spaces", "", "line\nbreak", "{ask}-kept"];
+    let secret = format!("--password=\"{SUDO_PW}\"\\");
+    let calls = [
+        door_args("staging", "misc.run", json!({"argv": argv})),
+        door_args("staging", "misc.run", json!({"argv": ["printf", "%s", secret]})),
+    ];
+    rig.scenario(json!([
+        ctl_turn("ex-1/foreman", Some("Run misc"), &calls, reply("working", "Asked", json!([]))),
+        later(),
+    ]));
+    rig.start();
+    rig.say("ex-1", "@foreman Run misc");
+    rig.wait_turns("ex-1/foreman", 1);
+    let via = format!("ssh {STAGING_ALIAS}");
+
+    let id = ask_of(&rig, "{ask}-kept");
+    let ask = rig.state().asks[id.as_str()].clone();
+    let want = DoorCommand { via: via.clone(), argv: argv.map(str::to_owned).to_vec() };
+    assert_eq!(ask.door.as_ref(), Some(&want));
+    assert_eq!(ask.text, "ex-1/foreman wants misc.run on staging: the misc door always asks the operator");
+    assert!(ask.detail.contains(r#""{ask}-kept""#), "{}", ask.detail);
+    assert!(ask.detail.ends_with(&format!("\n/door.once {id} runs it once; /door.no {id} refuses it.")));
+    let hand = hand_of(&rig, &id);
+    assert_eq!(hand["door"], json!(want));
+    assert!(labels(&hand).contains(&"once") && labels(&hand).contains(&"no"), "{hand}");
+
+    let masked = ask_of(&rig, "--password=");
+    let ask = rig.state().asks[masked.as_str()].clone();
+    let shown = vec!["printf".to_owned(), "%s".to_owned(), "--password=\"‹secret›\"\\".to_owned()];
+    assert_eq!(ask.door, Some(DoorCommand { via, argv: shown.clone() }));
+    let hand = hand_of(&rig, &masked);
+    assert_eq!(hand["door"]["argv"], json!(shown));
+    assert!(!hand.to_string().contains(SUDO_PW), "{hand}");
+    assert!(labels(&hand).contains(&"once") && labels(&hand).contains(&"no"), "{hand}");
+
+    assert!(rig.send(json!({"door.once": {"ask": id}})).get("ok").is_some());
+    wait_until("the misc call's run", LONG, || remote_commands(&rig, "{ask}-kept") == 1);
+    assert_eq!(remote_commands(&rig, "two  spaces"), 1, "the argument ran as written");
+    assert!(rig.send(json!({"door.no": {"ask": masked}})).get("ok").is_some());
     rig.wait_turns("ex-1/foreman", 2);
 }

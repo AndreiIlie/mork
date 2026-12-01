@@ -47,6 +47,8 @@ pub struct Raise {
     pub design: bool,
     /// Its hand's options and pick (fac-696).
     pub choices: Option<mork_types::ask::Choices>,
+    /// A door ask's masked command (fac-847).
+    pub door: Option<mork_types::ask::DoorCommand>,
 }
 
 impl Raise {
@@ -62,6 +64,7 @@ impl Raise {
             action: None,
             design: false,
             choices: None,
+            door: None,
         }
     }
 }
@@ -119,6 +122,7 @@ pub fn raise(p: &mut Poster<'_>, r: Raise) -> mork_types::AskId {
     a.detail = r.detail;
     a.design = r.design;
     a.choices = r.choices;
+    a.door = r.door;
     a.raised_ms = p.now;
     if p.notices {
         a.notice = true;

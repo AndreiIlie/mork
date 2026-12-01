@@ -220,6 +220,9 @@ pub struct HandView {
     /// An `approve-brief` hand's typed sketch and a visual card's mock link (fac-696).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<BriefView>,
+    /// A door hand's masked command, shown before its `once` (fac-847).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub door: Option<crate::ask::DoorCommand>,
 }
 
 /// What an `approve-brief` hand shows beside its decisions (fac-696).

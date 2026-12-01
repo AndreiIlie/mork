@@ -6,7 +6,7 @@ import { sendCommand } from "./bridge";
 import { ago, coldMinutes } from "./format";
 import { ChevronIcon, Cold } from "./icons";
 import { OfferButtons, RefusalLine, useHandOffers } from "./offers";
-import type { BriefView, HandView, TriageView } from "./types";
+import type { BriefView, DoorCommand, HandView, TriageView } from "./types";
 
 export function AskLabel({ hand, nowMs }: { hand: HandView; nowMs: number }) {
   const cold = coldMinutes(hand.cold_at_ms, nowMs);
@@ -76,9 +76,32 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
           ))}
         </div>
       )}
+      {hand.kind === "door" && hand.door !== undefined && hand.door.argv.length > 0 && <DoorCommandBlock door={hand.door} />}
       <OfferButtons offers={hand.offers} pending={busy} live={live && answering === null}
         onPress={(offer) => press(hand.ask, offer)} className="mt-2 flex flex-wrap items-center gap-2" />
       <RefusalLine refusal={answerError ?? refusal} className="mt-2" />
+    </div>
+  );
+}
+
+/** A door hand's command as `once` would run it: its route, then each argument by index, JSON-quoted so no boundary hides. */
+export function DoorCommandBlock({ door, className = "" }: { door: DoorCommand; className?: string }) {
+  const n = door.argv.length;
+  return (
+    <div className={className}>
+      <div className="flex flex-wrap items-center gap-x-2 font-mono text-label-12 tabular-nums text-gray-700">
+        <span>via {door.via}</span>
+        <span>{n} {n === 1 ? "arg" : "args"}</span>
+      </div>
+      <ol className="mt-1 divide-y divide-gray-400 border border-gray-400 bg-background-200">
+        {door.argv.map((arg, i) => (
+          <li key={i} className="flex items-start gap-3 px-3 py-1">
+            <span className="w-6 shrink-0 font-mono text-label-12 tabular-nums text-gray-700">{i}</span>
+            {/* Kept as written: runs of spaces are part of an argument. */}
+            <span className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-label-12 text-gray-1000">{JSON.stringify(arg)}</span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

@@ -9,9 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use mork_core::decide::Event;
+use mork_core::door::policy::ALLOWED;
 use mork_types::action::ActionStatus;
+use mork_types::ask::DoorCommand;
 use mork_types::door::{Op, OpError, canonical, is_read, status};
 use mork_types::door_call::{DoorCall, Verdict};
+use mork_types::door_plan::{Envelope, Plan, Route};
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::state::Sender;
 use mork_types::{ActionId, JobId};
@@ -136,7 +139,8 @@ impl Engine {
         // A call whose caller went is being stopped: a request asked again runs anew, never waits on it.
         let stopped =
             self.door.stops.iter().filter(|(_, s)| s.load(Ordering::SeqCst)).map(|(id, _)| id.clone()).collect();
-        let d = self.apply(&Event::DoorAsked { call: Box::new(call), validator, stopped });
+        let door = (validator.verdict != ALLOWED).then(|| self.door_command(&call)).flatten();
+        let d = self.apply(&Event::DoorAsked { call: Box::new(call), validator, stopped, door });
         let answer = d.answer.unwrap_or_else(|| Ok(json!({})));
         self.door_step(&from, step);
         let Ok(v) = &answer else { return Some(answer) };
@@ -318,6 +322,19 @@ impl Engine {
         for id in owed {
             self.apply(&Event::DoorDelivered { id, answered: false });
         }
+    }
+
+    // An outside run's ask shows its route and each argument with every secret the door knows masked;
+    // the call keeps its plan whole, so its start still checks the exact plan approved.
+    fn door_command(&self, call: &DoorCall) -> Option<DoorCommand> {
+        let envelope: Envelope = serde_json::from_str(&call.plan).ok()?;
+        let Plan::Run { argv } = envelope.plan else { return None };
+        let r = door::redactor(&self.opts.home, &self.settings_secrets());
+        let via = match envelope.route {
+            Route::Local { .. } => "local".to_owned(),
+            Route::Ssh { alias, .. } => format!("ssh {}", r.mask_text(&alias, false)),
+        };
+        Some(DoorCommand { via, argv: argv.iter().map(|a| r.mask_text(a, false)).collect() })
     }
 
     fn door_step(&mut self, from: &Sender, words: String) {

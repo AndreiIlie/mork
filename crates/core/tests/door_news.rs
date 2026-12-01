@@ -7,7 +7,10 @@ mod common;
 use common::Sim;
 use mork_core::decide::{Event, Intent};
 use mork_core::door::{owed_news, status_of};
+use mork_core::views::outside::Outside;
+use mork_core::views::screen::screen;
 use mork_types::action::{Action, ActionStatus};
+use mork_types::ask::DoorCommand;
 use mork_types::door::status;
 use mork_types::door_call::{DoorCall, Verdict};
 use mork_types::state::Sender;
@@ -31,7 +34,11 @@ fn call(op: &str, params: &str, plan: &str, turn: &str) -> DoorCall {
 }
 
 fn ask_door(sim: &mut Sim, call: DoorCall, verdict: Verdict) -> (ActionId, Value) {
-    let d = sim.apply(Event::DoorAsked { call: Box::new(call), validator: verdict, stopped: Vec::new() });
+    ask_door_showing(sim, call, verdict, None)
+}
+
+fn ask_door_showing(sim: &mut Sim, call: DoorCall, verdict: Verdict, door: Option<DoorCommand>) -> (ActionId, Value) {
+    let d = sim.apply(Event::DoorAsked { call: Box::new(call), validator: verdict, stopped: Vec::new(), door });
     let answer = d.answer.unwrap().unwrap();
     let id = ActionId::new(answer["door"]["action"].as_str().unwrap());
     (id, answer)
@@ -237,4 +244,43 @@ fn asked_misc_run_owes_news_for_done_refused_guard_and_held() {
     assert!(owed_news(&action(&sim, &id4)));
     sim.apply(Event::DoorDelivered { id: id4.clone(), answered: false });
     assert!(!owed_news(&action(&sim, &id4)));
+}
+
+fn hand_offers(sim: &Sim, ask: &str) -> (Option<DoorCommand>, Vec<String>) {
+    let sc = screen(&sim.state, &Outside::default(), sim.ctx());
+    let hand = sc.hands.into_iter().find(|h| h.ask == ask).unwrap();
+    (hand.door, hand.offers.into_iter().map(|o| o.label).collect())
+}
+
+// fac-847: once is offered only beside the whole masked command its hand shows, and the ask's id is
+// appended to its detail, never written into an argument.
+#[test]
+fn a_misc_run_hand_offers_once_only_with_its_shown_command() {
+    let mut sim = Sim::new();
+    sim.through_brief("web-1", "web");
+    let outside = Verdict::new("outside", "the misc door always asks the operator");
+    let shown =
+        DoorCommand { via: "ssh staging-box".into(), argv: vec!["printf".into(), "{ask} %s".into(), "".into()] };
+    let (params, plan) = (r#"{"argv":["printf","{ask} %s",""]}"#, r#"{"misc":["printf","{ask} %s",""]}"#);
+    let (_, ans) =
+        ask_door_showing(&mut sim, call("misc.run", params, plan, "turn-1"), outside.clone(), Some(shown.clone()));
+    let id = ans["door"]["ask"].as_str().unwrap().to_owned();
+    let ask = sim.state.asks.get(id.as_str()).unwrap().clone();
+    assert_eq!(ask.door.as_ref(), Some(&shown));
+    assert_eq!(ask.text, "web-1/foreman wants misc.run on replica: the misc door always asks the operator");
+    assert!(ask.detail.contains(&format!("params: {params}\nruns: {plan}\n")), "{}", ask.detail);
+    let help = format!("\n/door.once {id} runs it once; /door.no {id} refuses it.");
+    assert!(ask.detail.ends_with(&help), "{}", ask.detail);
+    let (door, labels) = hand_offers(&sim, &id);
+    assert_eq!(door.as_ref(), Some(&shown));
+    assert!(labels.contains(&"once".to_owned()) && labels.contains(&"no".to_owned()), "{labels:?}");
+
+    let unshown = [None, Some(DoorCommand { via: "local".into(), argv: Vec::new() })];
+    for (n, door) in unshown.into_iter().enumerate() {
+        let (params, plan) = (format!(r#"{{"argv":["echo","{n}"]}}"#), format!(r#"{{"misc":["echo","{n}"]}}"#));
+        let (_, ans) = ask_door_showing(&mut sim, call("misc.run", &params, &plan, "turn-1"), outside.clone(), door);
+        let id = ans["door"]["ask"].as_str().unwrap().to_owned();
+        let (_, labels) = hand_offers(&sim, &id);
+        assert!(!labels.contains(&"once".to_owned()) && labels.contains(&"no".to_owned()), "{n}: {labels:?}");
+    }
 }

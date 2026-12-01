@@ -734,6 +734,11 @@ export type Doing =
     }
   | { is: "idle" };
 
+export type DoorCommand = {
+  via: string;
+  argv: Array<string>;
+};
+
 export type Effort =
   | "low"
   | "medium"
@@ -893,6 +898,7 @@ export type HandView = {
   decisions?: Array<string>;
   choices?: Choices;
   brief?: BriefView;
+  door?: DoorCommand;
 };
 
 export type HandoffFile = {

@@ -3,6 +3,7 @@
 
 use mork_types::ActionId;
 use mork_types::action::{Action, ActionStatus, ActionWhat};
+use mork_types::ask::DoorCommand;
 use mork_types::door::{CALLER_WENT, WAITING, status};
 use mork_types::door_call::{DoorCall, DoorState, Phase, Verdict};
 use mork_types::door_plan::Session;
@@ -17,8 +18,15 @@ use crate::decide::{Ctx, Decision, Intent};
 use crate::post::Poster;
 use crate::state::State;
 
-/// A resolved request deduplicates, dispatches when allowed, or raises its approval ask.
-pub fn asked(state: &State, call: &DoorCall, validator: &Verdict, stopped: &[ActionId], ctx: Ctx<'_>) -> Decision {
+/// A resolved request deduplicates, dispatches when allowed, or raises its approval ask showing `door`.
+pub fn asked(
+    state: &State,
+    call: &DoorCall,
+    validator: &Verdict,
+    stopped: &[ActionId],
+    door: Option<&DoorCommand>,
+    ctx: Ctx<'_>,
+) -> Decision {
     if let Some((id, s)) = running(state, call, ctx.now) {
         return refused_running(call, &id, s);
     }
@@ -66,7 +74,7 @@ pub fn asked(state: &State, call: &DoorCall, validator: &Verdict, stopped: &[Act
     if allowed {
         p.intent(Intent::RunAction { id });
     } else {
-        let ask = raise(&mut p, &a, call, validator, &validator.reason);
+        let ask = raise(&mut p, &a, call, validator, door.cloned());
         if let Some(d) = a.door.as_mut() {
             d.ask = Some(ask);
         }
