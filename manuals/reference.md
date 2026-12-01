@@ -497,7 +497,8 @@ Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: end
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each catalog pool for other CLIs that gave no reading, flagged `unread`.
 A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool with no signed-in account.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
-A pool's quota factor, which weighs its price in the engine's choice (see `pick`), is its largest weekly window's share of the week left over its share of quota left (`100` minus used weekly share minus reserved points), kept between 0.5 and 4; an unread or untouched week counts 1, and no quota left counts 4.
+A pool's pace is its largest weekly window's share of the week left over its share of quota left (`100` minus used weekly share minus reserved points), kept between 0.5 and 4; an unread or untouched week counts 1, and no quota left counts 4.
+Its quota factor, which weighs its price in the engine's choice (see `pick`), is that pace adjusted for stance: `burn` sets it to a fixed 0.2 ignoring pace, and `save` doubles pace.
 Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
 `stance` is present while a stance is in force on the pool, and `until_ms` when it ends at the weekly reset.
 `reset_ms` is the pool's weekly reset ahead, where `--until-reset` would end a stance, when it has one.
