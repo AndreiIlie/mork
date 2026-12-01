@@ -5,7 +5,8 @@ description: "Use when writing a message to another agent or an orchestrator, or
 
 # Messages
 
-The rule is the Mork manual's ("Messages"): a message is words, it wakes the agent it reaches unless handed to its running turn, and it does nothing else.
+The Mork manual's “Messages” describes how a message reaches a running turn or wakes its recipient.
+A foreman's live answer to the current assignment's question also schedules a writable continuation when its builder is in a read-only turn.
 
 **Kinds.**
 `request` asks and wants a response; `response` answers one and wants nothing back; `update` informs and wants nothing back.

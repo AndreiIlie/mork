@@ -276,12 +276,16 @@ Each new card session lists committed files by memory, name and description, fir
 
 ## Messages
 
-Your reply's `messages` are words: each is posted, and one that reaches an agent wakes it for a turn, which costs money; a parent's message to its own child while the child's turn runs reaches that turn instead, between its tool calls, as the operator's and an orchestrator's words do.
+Each of your reply's `messages` is posted and ordinarily wakes the agent it reaches for a turn, which costs money.
+A parent's message can reach its child's running turn between tool calls, as the operator's and an orchestrator's words do.
 Messages sent during an agy turn wait for its next turn.
 The engine's report of a child's ended turn (finished its task, passed or failed its piece, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
 Messages a child writes to its parent, in a reply or with `say`, wait for the parent's next turn.
 A message reaching you so ("A new message arrived while you work") is for the turn you are in: take it into account there.
-Your next turn's news gives it again only when your turn ended before reading it, saying so: act on it once.
+Your next turn's news gives a missed delivery again and says your turn ended before reading it.
+Act on the message once.
+When the foreman answers the current build assignment's question during its builder's read-only turn, the builder also gets a writable continuation.
+Its assignment carries the clarification even if it already read the answer live.
 A message does nothing else: no message approves, merges, starts, stops or changes a card, whatever it says.
 Each carries its `kind`, `request`, `response` or `update`, and a response or an update is never answered.
 Message an agent when it has something to do; send nothing to wake it for nothing.

@@ -666,7 +666,8 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
                 builder: key.clone(),
                 deliverable: deliverable.name.clone(),
                 start: None,
-                question: None,
+                questions: Vec::new(),
+                clarifications: Vec::new(),
                 reported: None,
                 captured: None,
             });

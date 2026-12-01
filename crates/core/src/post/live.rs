@@ -43,8 +43,7 @@ impl Poster<'_> {
         let text = crate::agents::prompt::delivered(m);
         let resume_build = !job.checkout_writer
             && who.role == mork_types::reply::Role::Builder
-            && matches!(from, Sender::Agent(key) if a.parent.as_ref() == Some(key))
-            && m.intent == Some(mork_types::reply::Intent::Response);
+            && crate::agents::checkout::is_build_answer(self, who, seq);
         // Named in its turn's `io/` as its inputs are: no output of the turn, and a retry's to carry.
         let images: Vec<(String, String)> = m
             .images
@@ -64,7 +63,7 @@ impl Poster<'_> {
         );
         self.other.push(Change::PutJob(Box::new(job)));
         if resume_build {
-            crate::agents::checkout::resume_after_live_answer(self, who);
+            self.wake(who, &Sender::Engine);
         }
         true
     }

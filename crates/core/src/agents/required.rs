@@ -91,6 +91,9 @@ pub(crate) fn bound(c: &Card, key: &AgentKey, job: &Job) -> Option<u64> {
 /// Records a builder's DM for its foreman, withheld while its recap still has answers outstanding.
 pub(crate) fn posted(p: &mut Poster<'_>, sender: &Sender, target: &Who, seq: u64, intent: Option<Intent>) -> bool {
     let Sender::Agent(key) = sender else { return false };
+    if target.role == Role::Builder && intent == Some(Intent::Response) {
+        super::checkout::answer(p, key, target, seq);
+    }
     let Some(a) = p.agent(key).filter(|a| a.role == Role::Builder && a.parent.as_ref() == Some(&target.key)) else {
         return false;
     };
@@ -108,9 +111,11 @@ pub(crate) fn posted(p: &mut Poster<'_>, sender: &Sender, target: &Who, seq: u64
             }
             p.put_card(c);
         }
-    } else if let Some((c, writer)) = card.zip(job.filter(|j| j.checkout_writer)) {
-        super::checkout::hold_delivery(p, c, writer, seq, false, intent == Some(Intent::Request));
-    } else if super::children::builder_news(p, target, [seq]) {
+    } else if !card
+        .zip(job)
+        .is_some_and(|(c, job)| super::checkout::hold_delivery(p, c, job, seq, false, intent == Some(Intent::Request)))
+        && super::children::builder_news(p, target, [seq])
+    {
         p.wake(target, &Sender::Engine);
     }
     true

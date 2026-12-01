@@ -585,8 +585,7 @@ fn an_answer_read_live_in_a_read_only_turn_resumes_the_assigned_build_once() {
     for in_reply in [false, true] {
         let (mut s, unrelated) = read_only_turn_while_waiting_for_a_build_answer();
         let request = s.card(CARD).assignment.unwrap().request;
-        s.state.jobs.get_mut(&unrelated).unwrap().spec.live =
-            Some(mork_types::job::Live::Claude { session: "live".into() });
+        live_turn(&mut s, &unrelated);
         let answer = json!({"to":"builder-1","kind":"response","text":"Use errors.json"});
         if in_reply {
             let mut r = reply("working", "Answered");
@@ -598,25 +597,145 @@ fn an_answer_read_live_in_a_read_only_turn_resumes_the_assigned_build_once() {
             s.turn_sending(FOREMAN, &[json!({"say":say})], reply("working", "Answered"));
         }
         let job = &s.state.jobs[&unrelated];
-        let seq = s.state.messages.iter().find(|m| m.text == "Use errors.json").unwrap().seq;
-        assert_eq!(job.delivered, [seq]);
         assert!(!job.checkout_writer && job.assignment_request.is_none());
-        let session = SessionSeen { started: true, taken: vec![seq], ..Default::default() };
-        s.apply(Event::JobEnded {
-            id: unrelated.clone(),
-            end: JobEnd::Finished { reply: Ok(reply("working", "Reported tests")), session },
-        });
-        assert_eq!(s.state.jobs[&unrelated].read.as_deref(), Some([seq].as_slice()));
+        finish_reading(&mut s, unrelated, "Use errors.json");
         assert!(turns::due(&s.state, s.ctx()).contains(&FIRST.into()));
         let continued = s.turn_started(FIRST);
         assert!(s.state.jobs[&continued].checkout_writer);
         assert_eq!(s.state.jobs[&continued].assignment_request, Some(request));
-        assert!(s.card(CARD).assignment.unwrap().question.is_none());
+        assert!(s.card(CARD).assignment.unwrap().questions.is_empty());
         finish(&mut s, continued, reply("built", "Tested with errors.json"));
         s.take(CARD, "done", "base1", &["src/a.rs"]);
         verify(&mut s, "done").unwrap();
         assert!(!s.owed(FIRST));
     }
+}
+
+fn live_turn(s: &mut Sim, job: &mork_types::JobId) {
+    s.state.jobs.get_mut(job).unwrap().spec.live = Some(mork_types::job::Live::Claude { session: "live".into() });
+}
+
+fn finish_reading(s: &mut Sim, job: mork_types::JobId, text: &str) {
+    let seq = s.state.messages.iter().find(|m| m.text == text).unwrap().seq;
+    assert_eq!(s.state.jobs[&job].delivered, [seq]);
+    let session = SessionSeen { started: true, taken: vec![seq], ..Default::default() };
+    s.apply(Event::JobEnded {
+        id: job.clone(),
+        end: JobEnd::Finished { reply: Ok(reply("working", "Read")), session },
+    });
+    assert_eq!(s.state.jobs[&job].read.as_deref(), Some([seq].as_slice()));
+}
+
+fn answer_builder(s: &mut Sim, text: &str) {
+    as_foreman(s, json!({"say":{"place":CARD,"to":"builder-1","kind":"response","text":text}})).unwrap();
+}
+
+#[test]
+fn nested_status_answers_leave_the_build_waiting_for_its_clarification() {
+    for live in [false, true] {
+        let (mut s, unrelated) = read_only_turn_while_waiting_for_a_build_answer();
+        let dm = format!("{FIRST}/dm");
+        s.cmd(
+            Sender::Agent(FIRST.into()),
+            json!({"say":{"place":dm,"to":"foreman","kind":"request","text":"Which status do you need?"}}),
+        )
+        .unwrap();
+        let foreman = s.turn_started(FOREMAN);
+        if live {
+            live_turn(&mut s, &unrelated);
+            answer_builder(&mut s, "The test count");
+            finish_reading(&mut s, unrelated, "The test count");
+            assert!(!s.owed(FIRST));
+        } else {
+            finish(&mut s, unrelated, reply("working", "Asked about status"));
+            answer_builder(&mut s, "The test count");
+            let status = s.turn_started(FIRST);
+            assert!(!s.state.jobs[&status].checkout_writer);
+            assert!(s.state.jobs[&status].stdin.contains("The test count"));
+            finish(&mut s, status, reply("working", "Reported the test count"));
+        }
+        let assignment = s.card(CARD).assignment.unwrap();
+        assert!(matches!(assignment.questions.as_slice(), [Some(_)]));
+        assert!(assignment.clarifications.is_empty());
+        let answer = "Use errors.json";
+        let mut r = reply("working", "Clarified the assignment");
+        r["messages"] = json!([{"to":"builder-1","kind":"response","text":answer}]);
+        if live {
+            s.operator(json!({"say":{"place":dm,"text":"Report progress"}})).unwrap();
+            let status = s.turn_started(FIRST);
+            assert!(!s.state.jobs[&status].checkout_writer);
+            live_turn(&mut s, &status);
+            finish(&mut s, foreman, r);
+            finish_reading(&mut s, status, answer);
+        } else {
+            finish(&mut s, foreman, r);
+        }
+        let writer = s.turn_started(FIRST);
+        assert!(s.state.jobs[&writer].checkout_writer);
+        assert_eq!(s.state.jobs[&writer].assignment_request, Some(assignment.request));
+        finish(&mut s, writer, reply("working", "Used the clarification"));
+        settle_empty_bundle(&mut s);
+        s.operator(json!({"say":{"place":dm,"text":"Report progress again"}})).unwrap();
+        let status = s.turn_started(FIRST);
+        assert!(!s.state.jobs[&status].checkout_writer);
+    }
+}
+
+#[test]
+fn fresh_and_failed_writers_receive_their_task_and_clarification() {
+    for live in [false, true] {
+        let (mut s, unrelated) = read_only_turn_while_waiting_for_a_build_answer();
+        let request = s.card(CARD).assignment.unwrap().request;
+        let foreman = s.turn_started(FOREMAN);
+        if live {
+            live_turn(&mut s, &unrelated);
+            answer_builder(&mut s, "Use errors.json");
+            finish_reading(&mut s, unrelated, "Use errors.json");
+        } else {
+            finish(&mut s, unrelated, reply("working", "Reported tests"));
+            answer_builder(&mut s, "Use errors.json");
+        }
+        finish(&mut s, foreman, reply("working", "Answered"));
+        s.operator(json!({"pick":{"agent":FIRST,"cli":"agy","model":"gemini-4-neon","effort":"high"}})).unwrap();
+        for fail in [true, false] {
+            let (writer, prompt) = s.turn_started_with_argv(FIRST, &["agy"]);
+            if fail {
+                assert!(s.state.jobs[&writer].opening);
+            }
+            assert!(s.state.jobs[&writer].checkout_writer);
+            assert_eq!(s.state.jobs[&writer].assignment_request, Some(request));
+            let context = prompt.split_once("## Current build assignment").unwrap().1;
+            for expected in ["Do your part.", "Which fixture?", "Use errors.json"] {
+                assert!(context.contains(expected), "{expected} missing from the assignment");
+            }
+            if fail {
+                s.apply(Event::JobEnded { id: writer, end: JobEnd::Failed { words: "Model failed".into() } });
+                settle_empty_bundle(&mut s);
+                s.operator(json!({"resume":{"agent":FIRST}})).unwrap();
+            } else {
+                finish(&mut s, writer, reply("built", "Tested with the clarified fixture"));
+                s.take(CARD, "done", "base1", &["src/a.rs"]);
+                verify(&mut s, "done").unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_replacement_assignment_excludes_the_superseded_tasks_clarification() {
+    let (mut s, unrelated) = read_only_turn_while_waiting_for_a_build_answer();
+    live_turn(&mut s, &unrelated);
+    let foreman = s.turn_started(FOREMAN);
+    answer_builder(&mut s, "Use the old fixture");
+    finish_reading(&mut s, unrelated, "Use the old fixture");
+    as_foreman(&mut s, json!({"plan.assign":{"card":CARD,"deliverable":1,"task":"Repair the parser"}})).unwrap();
+    finish(&mut s, foreman, reply("working", "Reassigned"));
+    s.operator(json!({"pick":{"agent":FIRST,"cli":"agy","model":"gemini-4-neon","effort":"high"}})).unwrap();
+    let (writer, prompt) = s.turn_started_with_argv(FIRST, &["agy"]);
+    assert!(s.state.jobs[&writer].opening && s.state.jobs[&writer].checkout_writer);
+    assert!(prompt.contains("Repair the parser"));
+    assert!(!prompt.contains("Do your part.") && !prompt.contains("Use the old fixture"));
+    assert_eq!(s.state.jobs[&writer].assignment_request, Some(s.card(CARD).assignment.unwrap().request));
 }
 
 #[test]

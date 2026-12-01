@@ -375,6 +375,7 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
                     crate::arena::seats::replied(p, a, &r, ctx);
                 }
                 Accepted::Reply(r, routes, rating) => {
+                    super::checkout::replied(p, a, job);
                     p.put_agent(a.clone());
                     let gate = crate::lifecycle::replies::raises_gate(p, &who, &r);
                     let round = super::children::job_round(p, &who, job);

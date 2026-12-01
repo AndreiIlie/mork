@@ -43,19 +43,22 @@ pub struct Assignment {
     pub builder: crate::AgentKey,
     pub deliverable: String,
     pub start: Option<crate::Sha>,
-    /// A question from this assignment whose answer can resume the build.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub question: Option<BuildQuestion>,
+    /// Unanswered requests to the foreman, newest last. A nested request from another turn has no assignment credit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<Option<u64>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clarifications: Vec<Clarification>,
     pub reported: Option<crate::JobId>,
     pub captured: Option<crate::Sha>,
 }
 
-/// Whether the assignment still awaits the foreman's answer or needs a writable turn to act on it.
+/// The messages a writable turn needs together, retained until the assignment ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BuildQuestion {
-    Asked(u64),
-    AnsweredDuringReadOnlyTurn,
+pub struct Clarification {
+    pub question: u64,
+    pub answer: u64,
+    /// An accepted reply from the assigned writer has covered this answer.
+    pub applied: bool,
 }
 
 /// The one deliverable of a plan posted before any were cut, or saved before there were any.

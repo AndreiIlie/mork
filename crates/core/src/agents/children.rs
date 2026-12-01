@@ -233,11 +233,11 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         m.images = r.hand.images.clone();
     }
     let completion = finished && !asks;
-    if handoff {
-        if let Some(c) = p.card(&card.id) {
-            super::checkout::hold_delivery(p, c, job, seq, completion, intent == Intent::Request);
-        }
-    } else if !p.deliver_report(&recipient, &who.key, seq)
+    if who.role == Role::Builder {
+        super::checkout::hold_delivery(p, card.clone(), job, seq, completion, intent == Intent::Request);
+    }
+    if !handoff
+        && !p.deliver_report(&recipient, &who.key, seq)
         && !(completion && round.is_some_and(|n| round_has_verdict(card, n)))
     {
         wake_for_child(p, &recipient, &from, round, completion);

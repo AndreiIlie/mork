@@ -369,20 +369,39 @@ fn author(m: &Message) -> String {
 /// The images of the news an agent's next turn reads: the same messages its text does, each path once.
 pub(super) fn news_images(state: &State, a: &Agent) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
-    read(state, a).into_iter().flat_map(|m| m.images.iter()).filter(|i| seen.insert(i.as_str())).cloned().collect()
+    read(state, a)
+        .into_iter()
+        .chain(super::checkout::context(state, a))
+        .flat_map(|m| m.images.iter())
+        .filter(|i| seen.insert(i.as_str()))
+        .cloned()
+        .collect()
 }
 
 // The news of an agent's place since its last turn, one line per message.
 fn news(state: &State, a: &Agent) -> String {
     let mut out = String::from("News since your last turn:\n");
+    let context = super::checkout::context(state, a);
     for m in read(state, a) {
-        let Some(line) = news_line(a, m) else { continue };
-        let _ = writeln!(out, "{line}");
-        if a.missed.contains(&m.seq) {
-            out.push_str(MISSED);
+        if !context.iter().any(|assigned| assigned.seq == m.seq) {
+            append_news(&mut out, a, m);
+        }
+    }
+    if !context.is_empty() {
+        out.push_str("\n## Current build assignment\n\n");
+        for m in context {
+            append_news(&mut out, a, m);
         }
     }
     out
+}
+
+fn append_news(out: &mut String, a: &Agent, m: &Message) {
+    let Some(line) = news_line(a, m) else { return };
+    let _ = writeln!(out, "{line}");
+    if a.missed.contains(&m.seq) {
+        out.push_str(MISSED);
+    }
 }
 
 // What a seat's news says of a message: a foreman reads a specification's approval in one line, the plan being in its

@@ -724,7 +724,7 @@ Example: `mork ctl reload`
 
 ### say
 
-Posts a message to an agent in a place, and wakes it, or hands it to the agent's running turn.
+Posts a message in a place for its recipient to read during its current or next turn.
 
 The place is `main`, a card's room `<card>` (one of its agents with `--to <name>`), or a DM `<card>/<name>/dm`.
 A refusal for an unknown place lists these forms.
@@ -754,7 +754,10 @@ An unreadable file, blank text or a serialized request over 1 MiB exits 2 before
 `delivery` `now` (the window's Send now) cuts the agent's running turn: what it ran and edited stands, its reply is dropped, and once that turn has settled its session continues with the message, the prompt first saying the turn was interrupted and to check what already happened; the card and its other agents run on.
 An agent with no turn running, or paused, has it as an ordinary message.
 `choice`, the operator's or an orchestrator's alone, names by its number the option of the addressed agent's open `answer` ask that the message chooses (the window's option buttons send it): it is kept with the message, and a number that ask doesn't offer, a `say` with none open, or an orchestrator's on an ask not given to it, is refused.
-Without `delivery`, a message from the operator, an orchestrator, or the agent's parent seat, as a parent's reply to its child, reaches the agent's running turn between its tool calls and wakes no turn of its own: a Claude turn has it staged for its next model call, a walled Codex turn steered with it.
+Without `delivery`, a message from the operator, an orchestrator or the agent's parent reaches the running turn between tool calls, including a parent's reply message to its child.
+Claude stages the message for its next model call and walled Codex steers the turn with it.
+When the foreman answers a question from the current build assignment during its builder's read-only turn, the answer also schedules a writable continuation.
+A response to a newer, separate question answers that question first.
 The engine's report of a child's ended turn (finished its task, passed or failed its topic, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
 Messages a child writes to its parent in a reply or with `say` stay queued for the parent's next turn.
 The turn's stream says whether the model read it: read by a turn whose reply applied, it is settled; otherwise (the turn ended first, or failed, was cut, or its reply was refused) the agent is woken, its next turn's news giving the message again, marked as perhaps already in its session.
