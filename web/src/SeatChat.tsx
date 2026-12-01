@@ -4,7 +4,7 @@ import { SeatModelPanel, useSeatModel } from "./SeatModel";
 import { CommandHelp } from "./CommandHelp";
 import { usePlaceComposer } from "./chatDraft";
 import { cardPath, navigate, SETTINGS_PATH } from "./route";
-import { coldMinutes } from "./format";
+import { coldMinutes, wholeRating } from "./format";
 import { ContextRing } from "./ContextRing";
 import { Cold } from "./icons";
 import type { AgentLight, AgentRow, Color, ComposerAction, PlaceView } from "./types";
@@ -88,6 +88,11 @@ export function SeatChat({
           {seat?.topic || name}
         </h2>
         {room !== "" && <span className="text-label-12 text-gray-900">{room}</span>}
+        {seat?.difficulty !== undefined && (
+          <span className="text-label-12 text-gray-900">
+            difficulty <span className="font-mono tabular-nums">{wholeRating(seat.difficulty)}</span>
+          </span>
+        )}
         {seat !== undefined && (
           <span className="ml-auto flex shrink-0 items-center gap-3 font-mono text-label-12 tabular-nums text-gray-900">
             <ContextRing context={seat.context} />
