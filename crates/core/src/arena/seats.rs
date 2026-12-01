@@ -90,16 +90,25 @@ pub(crate) fn replied(p: &mut Poster<'_>, a: &mut Agent, r: &Reply, ctx: Ctx<'_>
     }
 }
 
-/// An Arena seat's turn settled: one that failed with no retry owed ends its side's run or its judge.
+/// An Arena seat's turn settled: one that failed, or was cut a second time in a row, with no retry owed ends its
+/// side's run, its head still captured, or its judge; neither raises an ask.
 pub(crate) fn settled(p: &mut Poster<'_>, a: &mut Agent, how: &Settlement, ctx: Ctx<'_>) {
-    let Settlement::Failed { words } = how else { return };
-    if a.owed.is_some() || !matches!(a.status, AgentStatus::Error { .. }) {
+    let why = if let Settlement::Failed { words } = how
+        && matches!(a.status, AgentStatus::Error { .. })
+    {
+        words.lines().next().unwrap_or_default().to_owned()
+    } else if matches!(how, Settlement::Cut) && matches!(a.status, AgentStatus::Cut) {
+        "its turn was cut twice in a row".to_owned()
+    } else {
+        return;
+    };
+    if a.owed.is_some() {
         return;
     }
     if a.role == Role::Side {
         side_ended(p, a, End::Failed, ctx);
     } else {
-        judge_ended(p, a, Judging::Failed { why: words.lines().next().unwrap_or_default().to_owned() });
+        judge_ended(p, a, Judging::Failed { why });
     }
 }
 

@@ -6,6 +6,9 @@ use rusqlite::{OptionalExtension, params};
 
 use super::{Result, Store};
 
+/// A settled turn's job: its id, when it was made and when it settled, in milliseconds.
+pub type TurnJob = (String, i64, i64);
+
 impl Store {
     /// The records of landed full cards: done, with their latest run's plan and brief.
     pub fn landed_full_cards(&self) -> Result<Vec<Card>> {
@@ -37,9 +40,9 @@ impl Store {
         Ok(stmt.query_row(params![id], |r| r.get::<_, Option<i64>>(0)).optional()?.flatten())
     }
 
-    /// A seat's turns since `since`: their API cost in millionths, whether any turn's cost went unreported, and their
-    /// run time in milliseconds.
-    pub fn seat_spend(&self, agent: &str, since: i64) -> Result<(u64, bool, u64)> {
+    /// A seat's turns since `since`: their API cost in millionths, whether any turn's cost went unreported, and each
+    /// settled turn's job.
+    pub fn seat_spend(&self, agent: &str, since: i64) -> Result<(u64, bool, Vec<TurnJob>)> {
         let mut costs = self.conn.prepare_cached(
             "SELECT json_extract(data, '$.delta'), json_extract(data, '$.unknown') FROM events
              WHERE kind = 'cost' AND time >= ?2 AND json_extract(data, '$.agent') = ?1",
@@ -53,13 +56,15 @@ impl Store {
             unknown |= unreported.unwrap_or(false);
         }
         let mut turns = self.conn.prepare_cached(
-            "SELECT settled_ms - json_extract(data, '$.spec.created_ms') FROM jobs
+            "SELECT id, json_extract(data, '$.spec.created_ms'), settled_ms FROM jobs
              WHERE json_extract(data, '$.owner') = ?1 AND settled_ms IS NOT NULL",
         )?;
-        let mut ms = 0u64;
-        for row in turns.query_map(params![agent], |r| r.get::<_, Option<i64>>(0))? {
-            ms = ms.saturating_add(row?.and_then(|t| u64::try_from(t).ok()).unwrap_or(0));
+        let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?, r.get(2)?));
+        let mut jobs = Vec::new();
+        for turn in turns.query_map(params![agent], row)? {
+            let (id, created, settled) = turn?;
+            jobs.push((id, created.unwrap_or(settled), settled));
         }
-        Ok((micros, unknown, ms))
+        Ok((micros, unknown, jobs))
     }
 }

@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::Engine;
 use super::work::{Plan, finished, fresh_dir, json_of, plan};
 use crate::git::mirror;
+use crate::jobs::folder::JobDir;
 use crate::jobs::work::{BundleIn, Order};
 use crate::random;
 
@@ -159,7 +160,9 @@ impl Engine {
     fn captured(&self, m: &Match, side: SideName, end: arena::End, io: &Path) -> Result<Submission, String> {
         let status = super::work_end::read_report(io, "status.json").ok_or("it wrote no status.json")?;
         let key = arena::seat_key(&m.id, Seat::Side(side));
-        let (cost_micros, cost_unknown, ms) = self.store.seat_spend(&key, m.started_ms).map_err(|e| e.to_string())?;
+        let (cost_micros, cost_unknown, turns) =
+            self.store.seat_spend(&key, m.started_ms).map_err(|e| e.to_string())?;
+        let ms = turns.iter().map(|(job, created, settled)| self.turn_ms(job, *created, *settled)).sum();
         let mut s = Submission { end, head: None, files: 0, added: 0, removed: 0, cost_micros, cost_unknown, ms };
         let head = status["head"].as_str().filter(|h| *h != m.task.start && status["bundle"] == true);
         let Some(head) = head else { return Ok(s) };
@@ -173,6 +176,13 @@ impl Engine {
         let (files, added, removed) = mirror::added_removed(home, &mirror, &m.task.start, &got)?;
         (s.files, s.added, s.removed, s.head) = (files, added, removed, Some(Sha::new(got).0));
         Ok(s)
+    }
+
+    // A turn's run time, to its job's own end as its exit record holds it, not its later settlement; a turn whose
+    // record is gone counts to its settlement.
+    fn turn_ms(&self, job: &str, created: i64, settled: i64) -> u64 {
+        let exit = JobDir::new(self.opts.home.job(job)).exit().ok().flatten();
+        u64::try_from(exit.map_or(settled, |e| e.ended_ms).saturating_sub(created)).unwrap_or(0)
     }
 
     /// The project whose domains and host ports an Arena side reaches; a judge reaches none.

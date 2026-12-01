@@ -15,6 +15,7 @@ use mork_types::config::{SeatOverride, Wall};
 use mork_types::protocol::ErrorCode;
 use mork_types::reply::Role;
 use mork_types::state::{MessageKind, Sender};
+use mork_types::usage::Stance;
 use mork_types::work::{ArenaWork, Purpose};
 use mork_types::{AgentKey, JobId, ProjectId};
 use serde_json::{Value, json};
@@ -89,6 +90,11 @@ fn cloned() -> Sim {
 fn fail(s: &mut Sim, id: &JobId, words: &str) {
     s.apply(Event::JobRunning { id: id.clone() });
     s.apply(Event::JobEnded { id: id.clone(), end: JobEnd::Failed { words: words.into() } });
+}
+
+fn cut(s: &mut Sim, id: JobId) {
+    s.apply(Event::JobRunning { id: id.clone() });
+    s.apply(Event::JobEnded { id, end: JobEnd::Cut { session: SessionSeen::default() } });
 }
 
 fn reply(outcome: &str, message: &str) -> Value {
@@ -298,3 +304,62 @@ fn no_general_read_shows_a_match_place_or_tells_its_sides_spend_apart() {
     assert_eq!(roles, [("side", 400), ("judge", 50)], "a match's sides spend under one row");
 }
 
+#[test]
+fn a_side_keeps_its_pair_and_waits_while_its_pool_is_skipped_not_only_once_reached() {
+    let mut s = cloned();
+    s.state.stances.get_mut("codex").unwrap().stance = Stance::Skip;
+    assert!(s.owed(A) && !s.owed(B), "Sol's pool is skipped: side B waits on its pair");
+    assert_eq!(agent(&s, B).unwrap().choice.unwrap().model, "gpt-6.2-sol");
+    s.state.stances.get_mut("codex").unwrap().stance = Stance::Burn;
+    assert!(s.owed(B), "its turn runs once its pool opens");
+}
+
+#[test]
+fn a_second_cut_in_a_row_ends_a_side_failed_with_its_head_captured_and_a_judge_failed_raising_no_ask() {
+    let mut s = cloned();
+    let first = s.turn_started(A);
+    cut(&mut s, first);
+    assert!(s.owed(A), "a first cut runs once more");
+    let second = s.turn_started(A);
+    cut(&mut s, second);
+    assert!(!s.owed(A) && s.state.asks.is_empty(), "{:?}", s.state.asks);
+    let job = s.open_jobs(side_work(SideName::A, capture));
+    assert_eq!(
+        s.purpose(&job[0]),
+        Purpose::Arena { id: "match-1".into(), side: SideName::A, work: ArenaWork::Capture { end: End::Failed } }
+    );
+
+    let mut s = judged();
+    for _ in 0..2 {
+        let id = s.turn_started(JUDGE);
+        cut(&mut s, id);
+    }
+    let failed = Judging::Failed { why: "its turn was cut twice in a row".into() };
+    assert_eq!(s.state.matches["match-1"].judges[0].state, failed);
+    assert!(!s.owed(JUDGE) && s.state.asks.is_empty(), "{:?}", s.state.asks);
+}
+
+#[test]
+fn a_cut_capture_runs_once_more_and_a_second_cut_in_a_row_captures_nothing() {
+    let mut s = cloned();
+    s.turn(A, reply("built", "Built and committed."));
+    let first = s.open_jobs(side_work(SideName::A, capture));
+    cut(&mut s, first[0].clone());
+    let again = s.open_jobs(side_work(SideName::A, capture));
+    assert_eq!(again.len(), 1, "a cut capture runs once more");
+    assert!(again[0] != first[0] && s.state.matches["match-1"].a.cut);
+    s.end_job(&again[0], serde_json::to_value(built("headA")).unwrap());
+    let a = &s.state.matches["match-1"].a;
+    assert_eq!((a.submission.clone(), a.cut), (Some(built("headA")), false));
+
+    let mut s = cloned();
+    s.turn(A, reply("built", "Built and committed."));
+    for _ in 0..2 {
+        let id = s.open_jobs(side_work(SideName::A, capture))[0].clone();
+        cut(&mut s, id);
+    }
+    let a = &s.state.matches["match-1"].a;
+    let got = a.submission.as_ref().map(|x| (x.end, x.head.clone()));
+    assert_eq!((got, a.cut), (Some((End::Built, None)), false), "a second cut in a row is nothing captured");
+    assert!(s.open_jobs(side_work(SideName::A, capture)).is_empty());
+}

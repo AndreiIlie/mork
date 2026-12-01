@@ -74,12 +74,16 @@ pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bo
         .is_some_and(|c| offered(ctx.config, a, standing(state, a), c) && pools::open(state, ctx, c.cli, &c.model))
 }
 
-// A reached window holds an override or a kept seat's existing pair until reset.
+// A reached window holds an override or a kept seat's existing pair until reset; any closed pool holds an Arena seat's.
 pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     if super::closing::ending_turn(a) {
         return false;
     }
     next(ctx.config, a, standing(state, a)).is_some_and(|c| {
+        // A match's pair is fixed: it waits while its pool is closed, by a Skip stance too, not only once reached.
+        if a.role.arena() {
+            return !pools::open(state, ctx, c.cli, &c.model);
+        }
         c.by != super::choice::ENGINE
             && pools::quote(
                 &state.limits,

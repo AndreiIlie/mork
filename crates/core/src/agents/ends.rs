@@ -312,6 +312,10 @@ fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job) -> Settlement {
     if a.cuts >= 2 {
         a.status = AgentStatus::Cut;
         a.owed = None;
+        // An Arena seat asks nobody: its second cut ends its run instead (`arena::seats::settled`).
+        if a.role.arena() {
+            return Settlement::Cut;
+        }
         let place = crate::messages::places::card_of(p.state, &a.place).map_or(a.place.to_string(), |c| c.to_string());
         let mut r = crate::messages::asks::Raise::new(
             &place,

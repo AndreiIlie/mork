@@ -9,7 +9,7 @@ use serde_json::json;
 use super::seats;
 use crate::decide::{Ctx, Decision, JobEnd};
 use crate::post::Poster;
-use crate::state::State;
+use crate::state::{Change, State};
 
 /// An Arena side's job ended: settled once, with what follows for its side.
 pub(crate) fn ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Decision {
@@ -41,6 +41,9 @@ fn followed(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), 
     if matches!(work, ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. }) {
         return super::runs::ended(p, (id, side, work), end, ctx);
     }
+    if matches!(work, ArenaWork::Capture { .. }) && captured_again(p, (id, side, work), end, ctx) {
+        return;
+    }
     let words = match end {
         JobEnd::Finished { reply: Ok(v), .. } => {
             return match work {
@@ -62,6 +65,26 @@ fn followed(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), 
         ArenaWork::Capture { end } => uncaptured(p, id, side, *end, words, ctx),
         ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. } => {}
     }
+}
+
+// A cut capture runs once more, as a cut run does: its committed head is still in its clone. The side's mark is kept
+// only while it runs again, so a second cut in a row counts as nothing captured.
+fn captured_again(
+    p: &mut Poster<'_>,
+    (id, side, work): (&str, SideName, &ArenaWork),
+    end: &JobEnd,
+    ctx: Ctx<'_>,
+) -> bool {
+    let Some(mut m) = seats::current(p, id) else { return false };
+    let again = matches!(end, JobEnd::Cut { .. }) && !m.side(side).cut;
+    if m.side(side).cut != again {
+        m.side_mut(side).cut = again;
+        p.other.push(Change::PutMatch(Box::new(m)));
+    }
+    if again {
+        crate::queue::leases::start_job(p, Purpose::Arena { id: id.to_owned(), side, work: work.clone() }, ctx);
+    }
+    again
 }
 
 // Its install, when its project has one; with none, its turn's wait ends with its clone.
