@@ -327,6 +327,65 @@ fn a_foremans_dm_takes_its_rooms_rating_and_pair() {
 }
 
 #[test]
+fn a_foremans_dm_never_chooses_and_holds_until_its_room_has_a_pair() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let room = s.state.agents.get_mut("web-1/foreman").unwrap();
+    (room.difficulty, room.choice, room.pending, room.owed) =
+        (Some(Difficulty::parse("3.5").unwrap()), None, None, None);
+    s.operator(json!({"dm": {"card": CARD, "role": "foreman"}})).unwrap();
+    let dm = s.state.agents.get_mut("web-1/foreman/dm").unwrap();
+    assert_eq!((dm.choice.clone(), dm.pending.clone()), (None, None));
+    (dm.owed, dm.status, dm.not_before) = (Some(Owed::Wake), AgentStatus::Idle, None);
+    // Owed a turn while its room has no pair, it holds and is scored on nothing.
+    s.apply(Event::Tick);
+    let dm = &s.state.agents["web-1/foreman/dm"];
+    assert_eq!((dm.choice.clone(), dm.pending.clone()), (None, None));
+    assert!(choices(&s).iter().all(|r| r["agent"] != "web-1/foreman/dm"), "{:?}", choices(&s));
+    // Once its room has a pair, the next tick gives it that pair and the room's rating.
+    let room = s.state.agents.get_mut("web-1/foreman").unwrap();
+    (room.pending, room.difficulty) = (Some(engine(SOL, choice::ENGINE)), Some(Difficulty::parse("4.0").unwrap()));
+    s.apply(Event::Tick);
+    let dm = &s.state.agents["web-1/foreman/dm"];
+    assert_eq!(dm.pending.as_ref().or(dm.choice.as_ref()), Some(&engine(SOL, choice::ENGINE)));
+    assert_eq!(dm.difficulty, Some(Difficulty::parse("4.0").unwrap()));
+    // A pair of its own its pool no longer runs gives way to the room's, never to one scored for it.
+    let dm = s.state.agents.get_mut("web-1/foreman/dm").unwrap();
+    (dm.choice, dm.pending, dm.session_started) = (None, Some(engine(NEON, choice::ENGINE)), false);
+    s.apply(Event::Tick);
+    let dm = &s.state.agents["web-1/foreman/dm"];
+    assert_eq!(dm.pending.as_ref().or(dm.choice.as_ref()), Some(&engine(SOL, choice::ENGINE)));
+    assert!(choices(&s).iter().all(|r| r["agent"] != "web-1/foreman/dm"), "{:?}", choices(&s));
+}
+
+#[test]
+fn passes_started_on_one_tick_count_each_others_reservations() {
+    let mut s = Sim::new();
+    s.state.stances.clear();
+    let week = reading(Cli::Codex, "week", 50, s.now + 7 * DAY_MS / 2, false, s.now);
+    put(&mut s, week);
+    let roles = [("foreman.report".to_owned(), mork_types::routing::Estimate { sum: 100.0, weight: 1.0 })].into();
+    s.reservation_costs = Some(mork_types::routing::Costs { pairs: Default::default(), roles });
+    for project in ["web", "ex"] {
+        let pass: mork_types::lookback::PassConfig =
+            serde_json::from_value(json!({"mode":"scheduled","days":2})).unwrap();
+        let read = mork_types::lookback::Read::Pulse;
+        s.config.projects.get_mut(project).unwrap().passes.insert(read, pass);
+        let ended_ms = s.now - 2 * DAY_MS;
+        let cursor =
+            mork_types::lookback::Cursor { project: project.into(), read, started_ms: None, ended_ms, commit: None };
+        s.state.lookbacks.entry(project.into()).or_default().insert(read, cursor);
+    }
+    s.apply(Event::Tick);
+    let starts = choices(&s);
+    assert_eq!(starts.len(), 2, "{starts:?}");
+    // The first sees half the week over half the quota; the second sees the first's $100 as spent: 29 points left.
+    // The tick's clock moves the week's time left by a few millionths.
+    let close = |r: &Value, f: f64| (factor_of(r, "gpt-6.2-sol") - f).abs() < 1e-4;
+    assert!(close(&starts[0], 1.0) && close(&starts[1], 0.5 / 0.29), "{starts:?}");
+}
+
+#[test]
 fn an_agy_quota_stop_closes_its_bucket_for_every_seat_until_the_reset_it_reported() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");

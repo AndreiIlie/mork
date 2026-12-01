@@ -133,7 +133,7 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
     let card = card_of(p, a);
     let at = card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
     let view = p.agents_where(|_| true);
-    let reserved = crate::routing::reservations::snapshot_of(p.state, view.iter(), ctx);
+    let reserved = crate::routing::reservations::snapshot_of(p.state, view.iter(), |o| card_of(p, o), ctx);
     let makers = makers(p, &view, a, card.as_ref());
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
@@ -267,6 +267,10 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     for key in waiting {
         // An earlier choice in this tick may have given it a pair: a foreman's DM takes its room's.
         let Some(mut a) = p.agent(&key).filter(|a| held(p.state, a, ctx)) else { continue };
+        if let Some(room) = key.as_str().strip_suffix("/dm") {
+            room_pair(p, a, &AgentKey::new(room));
+            continue;
+        }
         let why = if a.pending.is_some() || a.choice.is_some() { Why::PoolClosed } else { Why::Start };
         if assign(p, &mut a, why, None, ctx).is_ok() {
             if matches!(a.status, AgentStatus::Waiting { .. }) {
@@ -276,6 +280,22 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             super::foremen::put_picked(p, a);
         }
     }
+}
+
+// A foreman's DM never chooses for itself: it holds until its room has a pair, then takes it with the room's rating.
+fn room_pair(p: &mut Poster<'_>, mut dm: Agent, room: &AgentKey) {
+    let Some(room) = p.agent(room) else { return };
+    let Some(pair) = room.pending.or(room.choice) else { return };
+    if dm.pending.as_ref().or(dm.choice.as_ref()) == Some(&pair) {
+        return;
+    }
+    super::models::apply_pick(&mut dm, pair);
+    dm.difficulty = room.difficulty;
+    if matches!(dm.status, AgentStatus::Waiting { .. }) {
+        dm.status = AgentStatus::Idle;
+    }
+    dm.not_before = None;
+    p.put_agent(dm);
 }
 
 // Owed a turn that nothing of its own holds but its pool: a limit's wait, which an open candidate ends, included.
@@ -291,7 +311,7 @@ fn may_wait(a: &Agent, now: i64) -> bool {
 /// A turn that hit its limit, as it reported or a reached window of its own pool shows: an engine choice is made
 /// again at once, leaving out that pool.
 pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, reported: bool) -> bool {
-    if a.pending.as_ref().is_some_and(|c| c.by != ENGINE) {
+    if a.pending.as_ref().is_some_and(|c| c.by != ENGINE) || a.key.as_str().ends_with("/dm") {
         return false;
     }
     let Some(c) = a.choice.as_ref().filter(|c| c.by == ENGINE && a.difficulty.is_some()) else { return false };
