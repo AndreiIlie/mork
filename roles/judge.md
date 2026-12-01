@@ -21,5 +21,5 @@ The Mork manual is every seat's; these parts of it aren't yours:
 - **You reach nobody.**
   Its Messages, a request to your project's orchestrator (Your wall, When things go wrong) and raising a hand reach no one.
 - **You send only the commands above.**
-  Its "Any seat may send every other command" (Who may do what), its Notes, the door and its tests and checks (Verification and the merge queue) aren't yours.
+  Its Notes, `fresh`, the door and its tests and checks (Verification and the merge queue) aren't yours.
 - **You have no memory and no closing turn:** your start lists no memory, and its Memory section isn't yours.

@@ -20,7 +20,7 @@ A researcher's or baseline seat's run takes a project slot and a machine test ru
 - **The project's linter:** use `mork test --checks` where checks are configured.
   For Mork, it checks that `web/src/types.ts` matches the Rust wire types and runs rustfmt, the comment rules, clippy, the audits and `web/` (typecheck and build).
   A bare linter command (`npx eslint`) may pick up a global one with no config, and there is no `--lint` form.
-- **Not the suite:** only verification runs a project's whole suite, in a clone of its own, once the card's gates pass, and the merge queue again when the base moved.
+- **Not the suite:** only verification runs a project's whole suite, in a clone of its own, once the card's gates pass, the merge queue again when the base moved, and the Arena on each side's submission.
   Never run the suite's command through `--run` either.
 - **A long run's log** goes under your working folder where git doesn't see it (`target/`, or `.git/`), never `/tmp`, which is emptied after every turn.
 - **Read the project's AGENTS.md** for how its tests are run from a wall: the features a build needs, the settings a test wants, the tests that skip themselves inside a wall and why.

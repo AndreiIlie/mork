@@ -131,7 +131,7 @@ You reach the engine with `mork ctl` and `mork test`, through a socket that know
 An Arena side or judge always runs walled, whatever its seat's `wall` says, in a wall sealed from the code its match replays: it shows no card's clone and no checks checkout, and shows every git checkout inside a toolchain folder, Work's included, empty, as it does any folder there that can't be read whole.
 A side writes its own clone and sees its project's toolchains, caches, `/data`, domains and host ports, as a builder does.
 A judge reads its match's folder, both sides' clones, writes neither, and reaches only the global `domains`.
-Of `mork ctl` they send only `search` and a command's help, and of `mork test` only `--run` and `--file`, a side's in its own clone; every other command, the door's included, is refused to them.
+Of `mork ctl` they send only `search` and a command's help, and a side runs `mork test --run` and `--file` in its own clone; every other command, the door's and a judge's `mork test` included, is refused to them.
 A side can still fetch the landed code through the proxy from a project's public repository whose forge host its `domains` list.
 
 If you cannot do something your work needs, send your project's orchestrator a request when blocked; if it only slowed you, file a feedback note afterwards.
@@ -328,7 +328,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
   `pick` is his alone: no agent or orchestrator changes a seat's model or effort.
   The Arena's commands, its reads included, are his alone.
   Other commands are kept for him, an orchestrator or a card's own foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
-- **Any seat** may send every other command.
+- **Any seat** but an Arena side or judge may send every other command.
   Being able to is not being asked to: do what your role and your requests ask.
   Anything consequential nobody asked for is a question to the operator first.
 
@@ -336,7 +336,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
 
 What a full card's foreman may run to show its build works is in the foreman's manual, "Submitting the build".
 
-**Only verification runs the suite:** before it, an agent tests only what it touched and runs the checks gate before it hands on, with the `mork test` forms the `testing-in-a-slot` skill gives.
+**Only verification runs a card's suite** (the Arena runs one on each side's submission): before it, an agent tests only what it touched and runs the checks gate before it hands on, with the `mork test` forms the `testing-in-a-slot` skill gives.
 The `joins-and-the-train` skill has its steps, the `pull-requests` skill what a repository with PRs does.
 
 ## Turns and sessions
@@ -357,7 +357,7 @@ Your session keeps its context from turn to turn until it ends; a restart or a r
 A session's start gives you this manual, your role's, who you are, the reply contract, your card and your context; each later turn gives where the card stands, what is live, the news since your last turn and a reminder of the reply.
 A foreman's or builder's later turn repeats a standing section, its plan and the reply's reminder only when changed or after compaction: one left out still stands.
 Every turn reports the context size when known.
-Any seat can finish its work in hand and use `mork ctl fresh <your key>`.
+Any seat but an Arena side or judge can finish its work in hand and use `mork ctl fresh <your key>`.
 A full card’s foreman automatically starts fresh when taking a fix or “Join the base” request if its session has compacted or its stored usage exceeds `[mork] fresh_context_percent` of its effective window (default 70%).
 Setting the percentage to zero leaves the compaction trigger active.
 The new session receives the current card, approved plan, standing decisions and pending request.
@@ -374,6 +374,7 @@ A cut turn runs once more, checking first what it already did.
 A failed turn raises an error ask; a message or `resume` runs it again.
 When a seat's pool reaches a usage limit, or closes before the seat's session starts, the engine chooses its model and effort again at the same rating and asks nobody.
 With no open candidate it waits until one opens; a closing turn, the operator's pick and a pair launched before the engine chose wait for the reset.
+An Arena side's pair is never chosen again: it waits while its pool is closed; a judge's waits, as the operator's pick does, for the reset.
 
 You may challenge anything you see wrong, a card, a rule, Mork itself, to anyone, the operator included, an earlier decision of his among them.
 Give way to a reason, never to pressure.

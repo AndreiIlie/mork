@@ -210,7 +210,7 @@ In `mork.toml`, `[pool_prices]` maps each quota pool's ID, as `mork ctl usage` l
 The engine's choice weighs a pair's price in that pool's dollars (see `pick`), and a pool with no price never runs an engine choice; the operator's own `pick` needs none.
 `init` writes none.
 The shipped score table, its Elo and API dollars per task for each seat, topic and pair, its demand, caps and fixed difficulties, is in Mork's code and changes only with a release.
-The engine chooses from it with this install's own rows laid over its Elo and price: Arena verdicts make and move them, and no release overwrites them (see `arena.verdict`).
+The engine chooses from it with this install's own rows laid over its Elo and price, and with its own rows whose shipped row a release dropped: Arena verdicts make and move them, and no release overwrites them (see `arena.verdict`).
 
 ### tunnels
 
@@ -245,6 +245,7 @@ A place is `main`, a card's room (`ex-550`), a DM (`ex-550/foreman/dm`) or `scre
 Archived spec rooms and challenge places can be read by their original names.
 A seat watches only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
 Naming a place outside that reach, `main` and `screen` included, refuses the whole watch, as does a seat of no card.
+Naming an Arena match's place (`arena/<match>/…`) refuses it for everyone, the operator included.
 Without `tail`, a view carries the place's whole conversation, within its line; with it, only its latest `tail` messages, and the earlier ones whose ask is still open (`pinned`).
 By default a view is the conversation alone: `{"place", "revision", "messages", "earlier", "pinned"}`, with no header, agents, offers, plan, notes, sessions, outputs, `turns` or `lists`.
 With `--full` (JSON: `"full": true`) it is the whole view, described below, which can be large.
@@ -339,6 +340,7 @@ Omit `before` for the latest page and `count` for up to 100 messages.
 An explicit `before` of `0` reads none.
 A seat reads only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
 A place outside that reach, `main` included, is refused, as is a seat of no card.
+An Arena match's place (`arena/<match>/…`) is refused to everyone, the operator included.
 Messages alone by default; with `--turns` (JSON: `"turns": true`) the page also carries its `turns`, each retained turn between its messages, as the window asks for them.
 A page past its line keeps the messages nearest `before` (`earlier` counts the rest), so asking again from its oldest reaches them; messages posted since move no page.
 A read: allowed during a reload.
@@ -427,6 +429,7 @@ Answers `{"status": {"lines": ["ex-550  brief  yellow  asks 1  Its title"], "rev
 On the operator socket, `status.web` also gives `{"port": <bound port>}` when the bridge can serve the dashboard, or `{"unavailable": "<reason>"}`.
 With `--jobs` (JSON: `{"status":{"jobs":true}}`), also includes `jobs`: a list of `{"id", "kind", "settled", "settled_ms"}` records for the jobs not yet settled.
 `--all` adds the settled jobs whose folders are still kept, which build wait and `doctor` read.
+An Arena match's jobs are left out of both.
 `--card <card>` keeps the jobs of that card alone: a turn of its agents, or a work job (clone, install, bundle, check, candidate, train, suite) made for it; other cards' and Mork's own builds are left out.
 Both need `--jobs`.
 A read: allowed during a reload.
@@ -473,7 +476,7 @@ Auto delegation uses the existing `auto` command.
 ### quality
 
 Reads the Settings Quality figures for all projects, or one with `--project <name>`.
-Any seat can run `mork ctl quality`.
+Any seat but an Arena side or judge can run `mork ctl quality`.
 The answer contains `quality.builders`, `findings`, `spend` and `tools` for the last 30 days, grouped by project, role, launch model and effort.
 First-pass rate counts runs first verified in the window once per builder model and effort.
 Median rounds and average dollars use landed runs.
@@ -505,8 +508,8 @@ Reserved points multiply each live seat's expected unspent whole-seat dollars by
 `reset_ms` is the pool's weekly reset ahead, where `--until-reset` would end a stance, when it has one.
 A Claude `account` holds its `id` and plan (`team` or `max`).
 It is null for Codex and agy.
-`contexts` lists every Claude and agy seat in the state that has a reported context size, taking its live stream context first and falling back to its stored context and effective `context_cap` window after a reload.
-`recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live weekly pool (matching agy cost lines by model bucket, skipping pools with no Mork cards in their week, and reporting `0` when a pool is reached or full); optional fields are omitted when unknown.
+`contexts` lists every Claude and agy seat in the state that has a reported context size, but an Arena match's, taking its live stream context first and falling back to its stored context and effective `context_cap` window after a reload.
+`recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, an Arena match's sides counted as `side` and its judges as `judge`, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live weekly pool (matching agy cost lines by model bucket, skipping pools with no Mork cards in their week, and reporting `0` when a pool is reached or full); optional fields are omitted when unknown.
 
 `cache_by_model` lists each recorded CLI and launch model pair in that order.
 Each percentage divides the pair’s total cache reads by its total prompt tokens (uncached input, cache reads and cache writes), rounded to the nearest whole percent.
@@ -1476,6 +1479,7 @@ Example: `mork ctl action.done act-12 merged it by hand`
 Asks for a test slot: what `mork test` sends.
 Use `mork test` instead.
 A researcher's or baseline seat's run takes a project slot and a machine test run, but not its card's slot.
+An Arena side's `run` or `file` runs in its own clone, taking a project slot and a machine test run; its other kinds, and every kind for a judge, which has no clone, are refused.
 
 `kind` is `checks`, `run`, `file`, `walls` or `suite`; `command` the paths given, which `checks` ignores, the whole command, or a `walls` file and optional filter, preceded by `--no-default-features` for production tests.
 A project with no checks needs no slot, and with no slot free the answer waits: the connection is first sent `{"waiting": {"id", "why"}}`, with no `id` of its own at the top, before the answer.
@@ -1834,7 +1838,7 @@ In JSON, the `file` field takes an array of strings for a proposal and a single 
 Only a proposal takes `--title` or repeated `--file`.
 Only a smell takes `--line` or `--why`.
 Feedback and lessons take none of those fields.
-Any seat may file one; it goes to its card's project, with its card and seat recorded.
+Any seat but an Arena side or judge may file one; it goes to its card's project, with its card and seat recorded.
 When `[mork] project` is configured, a seat's feedback or lesson about Mork, or a lesson for `general`, goes to that project's notes from any project's card with `--project <Mork's project>`, its card and seat still recorded; a smell or proposal stays under the seat's own project.
 When `[mork] project` is unset, a seat cannot file cross-project notes with `--project`: every seat note goes to its card's own project.
 The operator or an orchestrator may file one outside a wall with `--project <project>`, required there; its card and seat are then null.
@@ -2095,6 +2099,7 @@ Runs the tests of what you touched, in your clone, in a test slot: it waits for 
 Its first argument chooses what: `--run <program> [arguments…]`, `--file <path>…`, `--checks` or `--walls [--no-default-features] <file> [<filter>]`, each below.
 `mork test --help` prints this.
 A researcher's or baseline seat's run takes a project slot and a machine test run, but not its card's slot.
+An Arena side's `--run` or `--file` runs in its own clone, taking a project slot and a machine test run; its other forms, and every form for a judge, which has no clone, are refused.
 
 With none of them it is refused, with arguments or none.
 The command's own output passes through; it exits with the command's code (0 a pass), 2 when it can't run (no wall, no Mork running, no clone, a suite refused, `--run` with no command, `--file` with no paths or no one-file command), 3 when the slot was lost, 126 when `--run`'s first word is a file that isn't a program (it says to put the program first), 127 when the command couldn't be started.

@@ -19,7 +19,7 @@ use crate::state::{Change, State};
 pub const RECLAIM_MS: i64 = 30_000;
 
 /// Why an agent's suite is refused, with arguments or none (fac-10, fac-65).
-pub const WHOLE_SUITE: &str = "only verification and the merge queue run the suite's command, with arguments or none, once the card's checks pass: test what you touched with `mork test --run <command>`, a narrow crate, test or filter";
+pub const WHOLE_SUITE: &str = "only verification and the merge queue, once the card's checks pass, and the Arena, on a side's submission, run the suite's command, with arguments or none: test what you touched with `mork test --run <command>`, a narrow crate, test or filter";
 
 /// The holder of the engine's own leases.
 pub const ENGINE: &str = "engine";
