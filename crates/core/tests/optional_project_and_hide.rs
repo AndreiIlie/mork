@@ -268,3 +268,35 @@ fn train_run_on_unset_project_with_explicit_walled_phase_remembers_without_unwal
     s.end_job(&job_id, serde_json::to_value(run).unwrap());
     assert!(s.state.passes.iter().any(|p| p.project == "mork" && p.tree == tree && p.command == vec!["npm test"]));
 }
+
+#[test]
+fn train_run_walled_before_the_project_was_unset_still_owes_its_wall_tests_outside_every_wall() {
+    let mut s = sim_with_mork_project_unset();
+    s.through_brief("fac-1", "mork");
+    s.built("fac-1", "h1", "base1");
+    s.checks("fac-1", 0, &[]);
+    s.candidate("fac-1");
+    s.round_asked("fac-1");
+    s.round_ends("fac-1", &[], &[]);
+    let job_id = s.open_jobs(|p| matches!(p, Purpose::TrainRun { test: Some(_), .. }))[0].clone();
+    let Some(mork_types::card::Landing::Test(k)) = s.card("fac-1").landing else { panic!("expected Landing::Test") };
+    let (head, tree) = (k.commit.unwrap(), k.tree.unwrap());
+    let co =
+        mork_types::work::Checkout { head: Some(head.clone()), tree: Some(tree), tracked_clean: true, clean: true };
+    let run = FinalRun {
+        head,
+        before: co.clone(),
+        after: co,
+        checks: None,
+        ran: true,
+        exit: Some(0),
+        output: String::new(),
+        phase: Some("walled".into()),
+        failing: None,
+        logs: Default::default(),
+    };
+    s.end_job(&job_id, serde_json::to_value(run).unwrap());
+    let owed = s.open_jobs(|p| matches!(p, Purpose::TrainRun { unwalled: true, checks: false, .. }));
+    assert_eq!(owed.len(), 1, "the wall tests its walled phase skipped run outside every wall");
+    assert!(s.state.passes.is_empty(), "no pass is remembered before they ran");
+}

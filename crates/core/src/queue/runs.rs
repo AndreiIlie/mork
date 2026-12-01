@@ -177,7 +177,9 @@ pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &
     if !run.ran {
         return tested(p, c, k, None, ctx);
     }
-    if walls_owed(&c, ctx) && (!unwalled || run.phase.as_deref() != Some("unwalled")) {
+    // A suite run in its walled phase skipped its wall tests, whatever the config says now.
+    let skipped = run.phase.as_deref() == Some("walled");
+    if (walls_owed(&c, ctx) || skipped) && (!unwalled || run.phase.as_deref() != Some("unwalled")) {
         // A recovered legacy run made no wall-test records: only an explicit walled pass owes host work.
         let unwalled = !unwalled && run.phase.as_deref() == Some("walled");
         let (card, commit, on, clone, test) = (card.clone(), commit.clone(), on.clone(), *clone, Some(test.clone()));
