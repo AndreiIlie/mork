@@ -27,7 +27,7 @@ A parent seat's message to its child lands in the child's DM.
 A child's message to its parent lands in its parent's room.
 A researcher's parent is the seat that spawned it.
 A builder and its foreman exchange messages in the builder's DM.
-Challenge objections reach the foreman together after the last builder answers.
+The current builder’s objections reach the foreman when it answers its challenge.
 The foreman holds the specification and raises open questions in its flagged hand.
 
 Your session's start says exactly whom you reach from where you are; a change comes as a Mork announcement.

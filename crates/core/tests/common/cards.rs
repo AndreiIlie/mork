@@ -26,6 +26,7 @@ impl Sim {
         self.operator(json!({"approve": {"card": card}})).unwrap();
         self.settle_actions();
         assert_eq!(self.stage(card), Stage::Build);
+        self.verify_deliverable(card);
     }
 
     /// Seats a starter builder for fixtures that exercise behavior beyond the approval.
@@ -34,22 +35,56 @@ impl Sim {
             return;
         }
         let from = Sender::Agent(format!("{card}/foreman").into());
-        self.cmd(from.clone(), json!({"deliverables": {"card": card, "names": ["Implementation"]}})).unwrap();
-        self.cmd(from, json!({"spawn": {"card": card, "role": "builder", "deliverable": "Implementation", "difficulty": "backend=3.5"}})).unwrap();
+        self.cmd(
+            from.clone(),
+            json!({"deliverables": {"card": card, "names": ["Implementation | Implement the change"]}}),
+        )
+        .unwrap();
     }
 
     pub fn recap(&mut self, card: &str, recap: Value) -> Decision {
         self.cut_builder(card);
-        self.turn(&format!("{card}/foreman"), recap)
+        let d = self.turn(&format!("{card}/foreman"), recap);
+        if self.card(card).draft.is_some() && self.card(card).builder_challenge.is_none() {
+            self.seat_builder(card);
+        }
+        d
     }
 
     pub fn challenge_clear(&mut self, card: &str) -> Decision {
+        if self.card(card).builder_challenge.is_none() {
+            self.seat_builder(card);
+        }
         let keys = self.card(card).builder_challenge.expect("recap is in challenge").pending;
         keys.keys().map(|k| self.turn(k.as_str(), reply("working", "No objection"))).last().unwrap()
     }
 
+    pub fn seat_builder(&mut self, card: &str) {
+        let deliverable = self.card(card).plan.unwrap().deliverable().unwrap().name.clone();
+        let cmd = json!({"spawn": {"card": card, "role": "builder", "deliverable": deliverable, "difficulty": "backend=3.5"}});
+        self.turn_sending(&format!("{card}/foreman"), &[cmd], reply("working", "Awaiting challenge"));
+    }
+
+    pub fn verify_deliverable(&mut self, card: &str) {
+        let plan = self.card(card).plan.unwrap();
+        if plan.deliverables.iter().all(|d| d.approved.as_ref().is_some_and(|a| a.verified.is_some())) {
+            return;
+        }
+        let from = Sender::Agent(format!("{card}/foreman").into());
+        self.cmd(
+            from.clone(),
+            json!({"plan.assign": {"card": card, "deliverable": 1, "task": "Implement the change"}}),
+        )
+        .unwrap();
+        self.turn(&format!("{card}/builder-1"), reply("built", "The change passes its checks and tests"));
+        self.take(card, "implementation", "base1", &["src/a.rs"]);
+        self.apply(Event::Tick);
+        self.cmd(from, json!({"plan.verify": {"card": card, "head": super::sha("implementation")}})).unwrap();
+    }
+
     /// The card's foreman ends `built` on head `head`, forked from `fork`.
     pub fn built(&mut self, card: &str, head: &str, fork: &str) {
+        self.verify_deliverable(card);
         self.turn(&format!("{card}/foreman"), reply("built", "Built"));
         self.take(card, head, fork, &["src/a.rs"]);
     }

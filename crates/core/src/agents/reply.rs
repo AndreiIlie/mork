@@ -31,7 +31,7 @@ pub fn schema_of(state: &State, a: &Agent, cli: Cli, with_mork: bool) -> Value {
 /// at brief (past any baseline step) or while a reopened mock is open (fac-616, fac-688).
 pub fn outcomes(state: &State, a: &Agent) -> Vec<Outcome> {
     let mut all = a.role.outcomes().to_vec();
-    if a.role == Role::Builder && crate::memory::seat_card(state, &a.key).is_some_and(|c| c.stage == Stage::Brief) {
+    if a.role == Role::Builder && !super::checkout::writes(state, a) {
         all.retain(|outcome| *outcome != Outcome::Built);
     }
     let recaps = |c: &mork_types::card::Card| {

@@ -105,7 +105,7 @@ pub(super) fn withdraw(p: &mut Poster<'_>, mut c: Card, back: Back, ctx: Ctx<'_>
     marked(&mut c, back, notes);
     p.put_card(c.clone());
     super::retired::retire(p, &id, ctx);
-    asks::close(p, id.as_str(), &[AskKind::ApprovePr, AskKind::Checks, AskKind::Mock]);
+    asks::close(p, id.as_str(), &[AskKind::ApprovePr, AskKind::Checks, AskKind::Mock, AskKind::ApproveBrief]);
     crate::reviews::end::withdrawn(p, &c, held, &back.why(&id), back == Back::Brief);
     if queued {
         let text = format!(
@@ -137,6 +137,11 @@ fn marked(c: &mut Card, back: Back, notes: usize) {
             }
         }
         Back::Brief => {
+            c.assignment = None;
+            c.plan = None;
+            if let Some(m) = c.mock.as_mut().filter(|_| c.visual) {
+                m.step = MockStep::Open;
+            }
             c.stage = Stage::Brief;
             c.recap = false;
             c.builder_challenge = None;
@@ -181,10 +186,17 @@ pub(super) fn continued(p: &mut Poster<'_>, mut c: Card, from: usize, back: Back
     } else {
         format!("The decisions recorded since {event}, newest first:\n\n{}", since.join("\n\n"))
     };
-    let plan = c.brief.as_deref().filter(|_| back == Back::Brief).map(|b| format!("\n\nThe new plan:\n\n{b}"));
+    let plan = c
+        .plan
+        .as_ref()
+        .and_then(|p| p.deliverable())
+        .and_then(|d| d.approved.as_ref())
+        .map(|a| a.text.as_str())
+        .filter(|_| back == Back::Brief)
+        .map(|b| format!("\n\nThe new plan:\n\n{b}"));
     let text = format!(
         "{settled}{}\n\n{decisions}\n\n\
-         Its earlier submission was withdrawn: submit the finished build with `built` again, from a turn that read this request. In the turn you reply `built`, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests of what it touched.",
+         Assign any work with `plan.assign` and confirm each clean handoff with `plan.verify`. Its earlier submission was withdrawn: submit the finished build with `built` again, from a turn that read this request. In the turn you reply `built`, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests of what it touched.",
         plan.unwrap_or_default()
     );
     let seq = crate::messages::requests::ask_continue(p, &id, &text);

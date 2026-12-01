@@ -202,7 +202,10 @@ fn brief(state: &State, a: &mork_types::ask::Ask, ctx: Ctx<'_>) -> Option<mork_t
     let c = a.card.as_ref().and_then(|id| state.cards.get(id)).filter(|_| a.kind == AskKind::ApproveBrief)?;
     let mock = crate::lifecycle::mock::link(c, ctx.config).filter(|_| crate::lifecycle::mock::briefing(c));
     let sketch = c.sketch.clone().unwrap_or_default();
-    (mock.is_some() || c.sketch.is_some()).then_some(mork_types::view::BriefView {
+    let detail = c.draft.as_deref().map(|plan| plan.strip_prefix(&sketch.words()).unwrap_or(plan).trim().to_owned());
+    Some(mork_types::view::BriefView {
+        deliverable: c.plan.as_ref().and_then(|p| p.deliverable()).map(|d| d.name.clone()),
+        detail,
         changes: sketch.changes,
         code_shape: sketch.code_shape,
         mock,

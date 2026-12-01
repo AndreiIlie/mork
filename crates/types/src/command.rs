@@ -8,6 +8,7 @@ use crate::reply::Role;
 use crate::{AgentKey, CardId};
 
 mod args;
+mod catalog;
 
 pub use args::{Delivery, Pick, TextList};
 
@@ -166,7 +167,11 @@ pub enum Command {
         fixes: Option<CardId>,
     },
     #[serde(rename = "approve")]
-    Approve { card: CardId },
+    Approve {
+        card: CardId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ask: Option<crate::AskId>,
+    },
     /// The operator reopens a visual card's approved mock, at any stage until its final landing starts (fac-591).
     #[serde(rename = "mock")]
     Mock { card: CardId },
@@ -268,7 +273,16 @@ pub enum Command {
         foreman: Vec<String>,
     },
     #[serde(rename = "deliverables")]
-    Deliverables { card: CardId, names: TextList },
+    Deliverables {
+        card: CardId,
+        names: TextList,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sketch: Option<String>,
+    },
+    #[serde(rename = "plan.assign")]
+    PlanAssign { card: CardId, deliverable: Pick, task: String },
+    #[serde(rename = "plan.verify")]
+    PlanVerify { card: CardId, head: crate::Sha },
     #[serde(rename = "plan")]
     Plan { card: CardId, deliverable: Pick, tasks: TextList },
     #[serde(rename = "plan.task")]
@@ -465,31 +479,4 @@ pub enum Command {
     },
     #[serde(rename = "debug.sleep")]
     DebugSleep { ms: u64 },
-}
-
-impl Command {
-    /// The command's name, as the catalog has it.
-    pub fn name(&self) -> String {
-        serde_json::to_value(self)
-            .ok()
-            .and_then(|v| v.as_object().and_then(|o| o.keys().next().cloned()))
-            .unwrap_or_default()
-    }
-
-    /// Parses a command, strictly: the catalog's check first, so every refusal names its field, then the type.
-    pub fn parse(v: &serde_json::Value, faults: bool) -> Result<Self, crate::catalog::Invalid> {
-        crate::catalog::validate(v, faults)?;
-        serde_json::from_value(v.clone())
-            .map_err(|e| crate::catalog::Invalid { field: "cmd".into(), message: e.to_string() })
-    }
-
-    /// The command's declaration in the catalog: its fields, the area that decides it, whether it is a read.
-    pub fn spec(&self) -> Option<&'static crate::catalog::CommandSpec> {
-        crate::catalog::find(&self.name(), true)
-    }
-
-    /// Whether the command acts outward, so a reload under way refuses it (1.8.6.2).
-    pub fn acts_outward(&self) -> bool {
-        !self.spec().is_some_and(|s| s.read)
-    }
 }

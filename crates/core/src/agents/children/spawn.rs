@@ -53,6 +53,11 @@ pub(crate) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -
     } else if !task_text.trim().is_empty() {
         p.post(who.place.as_str(), from.clone(), None, MessageKind::Update, "", task_text.trim());
     }
+    if *role == Role::Builder {
+        let mut card = c.clone();
+        crate::agents::required::challenge_builder(&mut p, &mut card, &who, ctx.config);
+        p.put_card(card);
+    }
     p.touch_place(who.place.as_str());
     let event = spawn_event(&who.key, *role, topic, deliverable);
     p.journal("child.spawned", Some(id.as_str()), event);
@@ -77,8 +82,8 @@ fn builder_deliverable(state: &State, card: &Card, role: Role, name: Option<&str
         return if name.is_none() { Ok(None) } else { Err("only a builder takes --deliverable".into()) };
     }
     let name = name.ok_or("a builder needs --deliverable")?;
-    if !card.plan.as_ref().is_some_and(|p| p.deliverables.iter().any(|d| d.name == name)) {
-        return Err(format!("{} has no cut deliverable `{name}`", card.id));
+    if card.draft.is_none() || !card.plan.as_ref().and_then(|p| p.deliverable()).is_some_and(|d| d.name == name) {
+        return Err(format!("{} has no current saved plan for `{name}`", card.id));
     }
     if builders(state, card).any(|a| a.deliverable.as_deref() == Some(name)) {
         return Err(format!("the deliverable `{name}` already has a builder"));

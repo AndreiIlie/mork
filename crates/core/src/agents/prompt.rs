@@ -235,12 +235,10 @@ fn under_review<'a>(state: &'a State, c: &Card) -> Option<&'a Card> {
 pub(super) fn after_compaction(state: &State, a: &Agent) -> String {
     let Some(c) = a.needs_specification.then(|| card_of(state, a)).flatten() else { return String::new() };
     let mut text = String::from("# Current card specification\n");
-    let notes = card_text(state, c, true, &mut text);
-    text.push_str(&later_decisions(&notes));
+    card(state, c, true, &mut text);
     if let Some(subject) = under_review(state, c) {
         text.push_str("\n## Under review\n");
-        let notes = card_text(state, subject, true, &mut text);
-        text.push_str(&later_decisions(&notes));
+        card(state, subject, true, &mut text);
     }
     text.push('\n');
     text
@@ -252,6 +250,11 @@ fn card(state: &State, c: &Card, blind: bool, out: &mut String) {
     let _ = write!(out, "\n{}\n", standing(c));
     if let Some(b) = &c.brief {
         let _ = write!(out, "\n## {}\n\n{}\n", brief_heading(c), b.trim());
+    }
+    for d in c.plan.iter().flat_map(|plan| &plan.deliverables) {
+        if let Some(approved) = &d.approved {
+            let _ = writeln!(out, "\n## {}\n\n{}", d.name, approved.text);
+        }
     }
     out.push_str(&later_decisions(&notes));
 }
@@ -284,7 +287,9 @@ pub fn standing_decisions(notes: &[String], heading: &str) -> String {
 
 // A brief its holder's reply settled, nothing left to clarify, was approved by nobody (fac-24).
 fn brief_heading(c: &Card) -> &'static str {
-    if crate::lifecycle::facts::clear(c) {
+    if c.plan.as_ref().is_some_and(|p| p.deliverables.iter().any(|d| !d.intent.is_empty())) {
+        "The card outline"
+    } else if crate::lifecycle::facts::clear(c) {
         "The brief\n\nThis recap settled it with nothing to clarify: the operator approved no recap."
     } else {
         "The approved brief"

@@ -57,8 +57,9 @@ fn recap_reply() -> Value {
 fn approved_agy_card() -> Sim {
     let mut s = start_agy_card();
     s.cut_builder(CARD);
-    s.operator(json!({"pick": {"agent": BUILDER, "cli":"agy", "model":"gemini-4-neon", "effort":"high"}})).unwrap();
     run_agy_turn(&mut s, FOREMAN, recap_reply(), agy_session("conv-1"));
+    s.seat_builder(CARD);
+    s.operator(json!({"pick": {"agent": BUILDER, "cli":"agy", "model":"gemini-4-neon", "effort":"high"}})).unwrap();
     s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
@@ -100,6 +101,7 @@ fn checks_fix_starts_fresh_only_above_the_configured_percentage() {
 #[test]
 fn compaction_survives_intervening_turns_until_the_join_request_is_taken() {
     let mut s = approved_agy_card();
+    s.verify_deliverable(CARD);
     s.config.mork.fresh_context_percent = 0;
     run_agy_turn(
         &mut s,

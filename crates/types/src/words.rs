@@ -110,6 +110,7 @@ fn positional_option(command: &str, field: &Field) -> bool {
         | (_, "difficulty")
         | ("start", "fixes")
         | ("spawn", "deliverable" | "topic")
+        | ("deliverables", "sketch")
         | ("close", "fault") => false,
         ("notes.add", "file") => true,
         _ => matches!(field.ty, FieldType::Str | FieldType::U64),
@@ -183,6 +184,18 @@ pub fn command(spec: &CommandSpec, args: &[String]) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deliverables_keeps_ordered_intents_with_a_named_sketch() -> Result<(), String> {
+        let spec = crate::catalog::find("deliverables", false).ok_or("missing deliverables")?;
+        let args = ["ex-1", "Read | Load the data", "Show | Render the data", "--sketch", "Use the existing view"];
+        assert_eq!(
+            command(spec, &args.map(str::to_owned))?,
+            json!({"deliverables": {"card": "ex-1", "names": "Read | Load the data\nShow | Render the data",
+                "sketch": "Use the existing view"}})
+        );
+        Ok(())
+    }
 
     #[test]
     fn start_requires_a_difficulty_flag_alongside_carried_cards() -> Result<(), String> {

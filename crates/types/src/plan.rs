@@ -17,9 +17,33 @@ pub struct Plan {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Deliverable {
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub intent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved: Option<ApprovedPlan>,
     pub tasks: Vec<String>,
     /// The current task, as its index in `tasks`.
     pub current: usize,
+}
+
+/// The plan an approval covered, and the commit through which its owner’s work was verified.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovedPlan {
+    pub text: String,
+    pub approval: crate::card::Approval,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub risks: Vec<crate::reply::Risk>,
+    pub verified: Option<crate::Sha>,
+}
+
+/// A builder’s assignment survives retries until its captured work is verified.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Assignment {
+    pub builder: crate::AgentKey,
+    pub deliverable: String,
+    pub start: Option<crate::Sha>,
+    pub reported: Option<crate::JobId>,
+    pub captured: Option<crate::Sha>,
 }
 
 /// The one deliverable of a plan posted before any were cut, or saved before there were any.
@@ -28,7 +52,10 @@ pub const WHOLE_CARD: &str = "The whole card";
 impl Plan {
     /// A plan of one deliverable, the whole card, holding these tasks.
     pub fn whole_card(tasks: Vec<String>, current: usize) -> Self {
-        Self { deliverables: vec![Deliverable { name: WHOLE_CARD.to_owned(), tasks, current }], current: 0 }
+        Self {
+            deliverables: vec![Deliverable { name: WHOLE_CARD.to_owned(), tasks, current, ..Default::default() }],
+            current: 0,
+        }
     }
 
     /// The deliverable being worked on now.

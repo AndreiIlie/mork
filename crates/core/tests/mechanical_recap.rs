@@ -141,6 +141,7 @@ fn unread_mechanical_answer_does_not_reject_recap_while_delegated_answer_does() 
         .unwrap();
     s.end_job(&job, recap_reply());
     assert!(s.card(CARD).draft.is_some(), "unread mechanical answer must not reject a recap");
+    s.seat_builder(CARD);
     assert!(s.card(CARD).builder_challenge.is_some());
 
     let mut delegated = Sim::new();

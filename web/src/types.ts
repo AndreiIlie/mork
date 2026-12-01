@@ -51,6 +51,24 @@ export type Answer =
       err: ErrorBody;
     };
 
+export type Approval = {
+  by: Sender;
+  via: ApprovedVia;
+  at_ms: number;
+};
+
+export type ApprovedPlan = {
+  text: string;
+  approval: Approval;
+  risks?: Array<Risk>;
+  verified: Sha | null;
+};
+
+export type ApprovedVia =
+  | "approve"
+  | "chat"
+  | "clear";
+
 export type ArenaAnswer = {
   arena: ArenaView;
 };
@@ -135,6 +153,8 @@ export type BoardView = {
 };
 
 export type BriefView = {
+  deliverable?: string;
+  detail?: string;
   changes?: Array<string>;
   code_shape?: Array<string>;
   mock?: string;
@@ -331,6 +351,7 @@ export type Command =
     } }
   | { approve: {
       card: CardId;
+      ask?: AskId;
     } }
   | { mock: {
       card: CardId;
@@ -419,6 +440,16 @@ export type Command =
   | { deliverables: {
       card: CardId;
       names: TextList;
+      sketch?: string;
+    } }
+  | { "plan.assign": {
+      card: CardId;
+      deliverable: Pick;
+      task: string;
+    } }
+  | { "plan.verify": {
+      card: CardId;
+      head: Sha;
     } }
   | { plan: {
       card: CardId;
@@ -660,6 +691,8 @@ export type DayBurn = {
 
 export type Deliverable = {
   name: string;
+  intent?: string;
+  approved?: ApprovedPlan;
   tasks: Array<string>;
   current: number;
 };
@@ -1419,6 +1452,12 @@ export type ReviewerRanking = {
   rows: Array<RankedReviewer>;
 };
 
+export type Risk =
+  | "money"
+  | "permissions"
+  | "schema"
+  | "security";
+
 export type Role =
   | "builder"
   | "foreman"
@@ -1485,10 +1524,19 @@ export type SeatCost = {
   tokens: Tokens;
 };
 
+export type Sender =
+  | "operator"
+  | { agent: AgentKey }
+  | "engine"
+  | { orchestrator: ProjectId }
+  | "pa";
+
 export type Setting = {
   model: ModelChoice;
   effort: Effort;
 };
+
+export type Sha = string;
 
 export type Share = {
   pool_id: string;

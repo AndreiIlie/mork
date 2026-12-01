@@ -79,6 +79,9 @@ fn foreman_scouts(sim: &mut Sim, foreman_reply: Value) -> (mork_types::JobId, mo
     let tasks = [spawn_researcher("Part A", card), spawn_researcher("Part B", card)];
     sim.cut_builder(card);
     sim.turn_sending(foreman, &tasks, foreman_reply);
+    if sim.card(card).draft.is_some() {
+        sim.seat_builder(card);
+    }
 
     let first = sim.turn_started("web-12/researcher-1");
     let second = sim.turn_started("web-12/researcher-2");

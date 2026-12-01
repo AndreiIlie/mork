@@ -225,6 +225,10 @@ pub struct HandView {
 /// What an `approve-brief` hand shows beside its decisions (fac-696).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BriefView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deliverable: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

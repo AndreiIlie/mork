@@ -372,8 +372,8 @@ pub(super) fn first(card: &Card) -> String {
          orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \
          decision nor in a recap. Once nothing needs clarifying, recap it asking nothing, with the sketch of its \
          shape in the hand's `changes` and `code_shape`, in the skill's plain line forms, the long plan in its \
-         `message`, and end `brief-ready`. Cut the deliverables and spawn one builder per deliverable before recapping. \
-         Every builder challenges its deliverable. Settle objections before recapping again. An offered plan raises an `approve-brief` \
+         `message`, and end `brief-ready`. First record the ordered titles and intents with `deliverables`. Recap only the current deliverable. \
+         After saving its plan, spawn its builder to challenge it. Settle objections before recapping again. An offered plan raises an `approve-brief` \
          ask (given to the project's orchestrator automatically on a delegated non-visual card) and waits for \
          `approve` from the operator, or from the project's orchestrator while that ask is given to it; a visual card's \
          waits for the operator's own. At approval your brief researchers are released, and the build request comes to you \

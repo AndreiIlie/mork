@@ -8,6 +8,7 @@ pub mod carried;
 pub mod facts;
 pub mod fixes;
 pub mod gates;
+pub(crate) mod handoff;
 pub mod lookback;
 pub mod mock;
 pub mod overlaps;
@@ -44,8 +45,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         start::start(state, &card, *mode, options, difficulty, ctx)
     } else if let Command::Lookback { project, read } = cmd {
         lookback::start(state, project, read.as_deref(), ctx)
-    } else if let Command::Approve { card } = cmd {
-        brief::approve(state, from, card.as_str(), ctx)
+    } else if let Command::Approve { card, ask } = cmd {
+        brief::approve(state, from, card.as_str(), ask.as_ref(), ctx)
     } else if let Command::Mock { card } = cmd {
         reopen::reopen(state, card, ctx)
     } else if let Command::Brief { card, words } = cmd {
@@ -64,10 +65,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         preview::command(state, from, card, None, true, ctx)
     } else if let Command::Visual { card, off } = cmd {
         visual::toggle(state, card, !off.unwrap_or(false), ctx)
-    } else if matches!(cmd, Command::Deliverables { .. } | Command::Plan { .. } | Command::PlanTask { .. }) {
-        plan::command(state, from, cmd, ctx)
     } else {
-        Decision::refused(format!("`{}` isn't a card's run's command", cmd.name()))
+        plan::command(state, from, cmd, ctx)
     }
 }
 

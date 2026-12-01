@@ -329,8 +329,8 @@ fn afresh(rc: &Card, n: u32) -> bool {
 // A session kept from the rounds before holds the replaced plan: the new one goes to it, and its reviewers, whole.
 fn new_plan(rc: &Card, n: u32, ours: &Card) -> String {
     match ours.brief.as_deref().map(str::trim).filter(|_| afresh(rc, n)) {
-        Some(plan) => format!(
-            "\n\n{}'s new approved plan, which replaces the one this session and its returning reviewers were given: give it whole to each returning reviewer with its task.\n\n{plan}",
+        Some(brief) => format!(
+            "\n\n{}'s new approved plan replaces the previous one. Give the outline and each approved deliverable plan below to every returning reviewer with its task.\n\n{brief}",
             ours.id
         ),
         None => String::new(),
@@ -446,12 +446,17 @@ fn checks(rc: &Card, bar: ColleagueReview) -> String {
 
 // The plan the review reads, by deliverable and in words (fac-128); the brief is in the context.
 fn plan(subject: &Card) -> String {
-    let Some(plan) = subject.plan.as_ref().filter(|p| p.deliverables.iter().any(|d| !d.tasks.is_empty())) else {
+    let Some(plan) =
+        subject.plan.as_ref().filter(|p| p.deliverables.iter().any(|d| d.approved.is_some() || !d.tasks.is_empty()))
+    else {
         return format!("\n\n{} published no plan: its brief is the plan.", subject.id);
     };
     let mut out = format!("\n\n{}'s plan, by deliverable:", subject.id);
     for d in &plan.deliverables {
         let _ = write!(out, "\n\n{}", d.name);
+        if let Some(a) = &d.approved {
+            let _ = write!(out, "\n{}", a.text);
+        }
         for t in &d.tasks {
             let _ = write!(out, "\n- {t}");
         }

@@ -38,10 +38,9 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   Anything else it says settles no specification, carrying only his words.
 - **A full card's foreman** settles its specification in its card's room and owns its submission.
   At brief it scouts, records decisions, and cuts the deliverables.
-  It spawns one builder per deliverable, then recaps.
-  Each builder challenges its deliverable.
-  The foreman settles the objections before offering the plan for approval.
-  After approval it tasks the builders one at a time.
+  It saves each standalone plan in turn, then rates and spawns that deliverable’s builder.
+  The builder challenges the plan before approval and builds it on assignment.
+  The foreman verifies the full captured diff and reported checks and tests before planning the next.
   It merges the base for joins, runs the checks gate and submits the head.
   Report and review foremen run their cards from the start.
 - **A builder** (`builder-1`) is a numbered child tied to one deliverable.
@@ -140,17 +139,23 @@ This applies to every seat.
 ## A card's life
 
 A card starts in a mode: **full** (the engine seats the foreman at start.
-It scouts, settles the specification and recaps the plan after cutting its deliverables and spawning a builder for each.
-The builders challenge the recap before it is offered.
-On a visual card the foreman's baseline seat first reproduces today's pages in the mock, the foreman changes it beside the plan, and the plan's one approve covers both.
+It agrees an ordered outline of titles and intents plus shared or unresolved rough sketches.
+One deliverable is usual.
+Split large cards and those needing different models by dependency or whole feature.
+For each deliverable it reads the base or preceding captured diff, settles questions, saves the standalone plan and seats its builder for a read-only challenge.
+On a visual card the baseline seat reproduces today’s pages once.
+The foreman changes the shared mock for each deliverable and the operator approves that stage with its plan.
 Approval releases the brief researchers.
 Each builder builds its approved deliverable in the session it used to challenge it.
 One writer holds the checkout through head capture.
-The foreman tasks the builders in sequence and submits the finished build, rating its linked review card foreman's difficulty on its `built` reply.
+The foreman checks each successful clean capture from the assignment’s starting commit against the reported commit, checks and targeted tests.
+Failures return to the same builder.
+The foreman keeps its session across handoffs and submits the finished build, rating its linked review card foreman's difficulty on its `built` reply.
 For every project with configured checks, the engine first scans the submitted commits and their final diff for known secrets.
 The same scan runs on an integration candidate when its checks run.
 A match stops checks before review and reports the kind of secret, file, line and commit.
 Once the checks pass, or when none are configured, verification starts.
+Review covers the complete change by topic because interactions between deliverables can first appear there.
 Its review card's round runs on its candidate alongside its whole suite when one is configured.
 Once verified, it enters the merge queue, which lands only what its review card approved, or, on a repository with PRs, it is published for the operator to merge on the forge by default or to approve when the project uses approval merging), **report** (a report from a read-only clone, ended by `done`, which also closes it as done on its board), or **review** (a review card: our card's branch, a pull request, or a colleague's branch).
 
@@ -168,7 +173,7 @@ A join is also asked when the base moves on the card's files or a merge conflict
 A full run may carry other board cards of its project, named after its own in its `start`: one specification, plan, room, clone, branch, review and merge covers them all, and decisions stay on the run's card.
 Its seats read each carried card after the run's, its edits are announced in the run's rooms, its standing decisions are part of the review's specification, and its board follows the run's: started with it, merged when it lands.
 
-**The code's shape,** on a full card, is part of its specification, carried in its recap: the plan the builders challenge at brief and the reviewers read the change against.
+**The code's shape,** on a full card, is part of its specification, carried in its recap: the standalone plan its builder challenges and the reviewers read the change against.
 The recap's hand carries the shape's sketch in its own fields: `changes`, then `code_shape` for the modules.
 It uses fixed forms for tables, screens, what reads or writes what, and what is removed.
 With delegation off, if no ask opened the card, the first line of `changes` says where it lands.
@@ -179,7 +184,7 @@ The foreman changes any module the agreed behaviour needs.
 A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, under the rule on additions outside the agreed behaviour.
 
 **Back to brief:** the card's foreman, or the operator, sends `brief <card> [words]` on a full card with an approved plan, from build until its final landing starts, no mock open.
-It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, its approved plan standing until replaced.
+It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, keeping commits and matching builders while agreeing its replacement outline.
 
 **Visual mode,** on a full card, makes the mock part of the specification: agreed at brief beside the plan, and approved with it.
 That approve is the operator's alone at every delegation level: never on delegation, never given, never an orchestrator's.

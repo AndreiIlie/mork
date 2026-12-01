@@ -1,4 +1,4 @@
-//! The builders of a recap answer its challenge before the engine offers it.
+//! A deliverable’s builder must challenge its current plan before the engine offers it.
 
 use std::fmt::Write as _;
 
@@ -16,17 +16,14 @@ use crate::state::State;
 
 const CHALLENGE: &str = "Challenge the plan";
 
-/// Every recap names at least one deliverable, each with its own seated builder.
-pub(crate) fn staffed(state: &State, c: &Card) -> Result<(), String> {
-    let Some(plan) = c.plan.as_ref().filter(|p| !p.deliverables.is_empty()) else {
-        return Err("cut the deliverables before recapping".into());
-    };
-    for d in &plan.deliverables {
-        if !super::children::builders(state, c).any(|a| a.deliverable.as_deref() == Some(&d.name)) {
-            return Err(format!("seat a builder for `{}` before recapping", d.name));
-        }
-    }
-    Ok(())
+/// A recap belongs to the current deliverable in the recorded outline.
+pub(crate) fn outlined(c: &Card) -> Result<(), String> {
+    c.plan
+        .as_ref()
+        .and_then(|p| p.deliverable())
+        .filter(|d| !d.intent.is_empty())
+        .map(|_| ())
+        .ok_or_else(|| "record the deliverable titles and intents before recapping".into())
 }
 
 fn in_cut(c: &Card, a: &Agent) -> bool {
@@ -44,24 +41,37 @@ pub(crate) fn may_run(state: &State, a: &Agent) -> bool {
     })
 }
 
-/// Asks every seated builder of the current cut and records the request it must answer.
+/// Challenges the retained owner, or requests a rated builder for the saved plan.
 pub fn challenge(p: &mut Poster<'_>, c: &mut Card, config: &Config) {
     crate::messages::asks::close(p, c.id.as_str(), &[mork_types::ask::AskKind::ApproveBrief]);
-    let mut current = BuilderChallenge::default();
-    for a in super::children::builders(p.state, c).filter(|a| in_cut(c, a)) {
-        let Some(who) = places::who_of(p.state, &a.key) else { continue };
-        let name = a.key.as_str().rsplit('/').next();
-        let link = crate::lifecycle::mock::link(c, config)
-            .filter(|_| crate::lifecycle::mock::briefing(c))
-            .map_or(String::new(), |link| format!(" The plan includes the mock at {link}."));
+    let name = c.plan.as_ref().and_then(|plan| plan.deliverable()).map(|d| d.name.as_str());
+    let owner = super::children::builders(p.state, c).find(|a| a.deliverable.as_deref() == name);
+    if let Some(who) = owner.and_then(|a| places::who_of(p.state, &a.key)) {
+        challenge_builder(p, c, &who, config);
+    } else {
         let text = format!(
-            "Challenge the plan for {} against the checkout. Send objections to the foreman in one request, strongest first. End `working`.{link}",
-            a.deliverable.as_deref().unwrap_or_default()
+            "The standalone plan for {} is saved. Rate and spawn its builder with `spawn --deliverable` to challenge this plan.",
+            name.unwrap_or_default()
         );
-        let seq = p.post(a.place.as_str(), Sender::Engine, name, MessageKind::Request, CHALLENGE, &text);
-        current.pending.insert(a.key.clone(), seq);
-        p.wake(&who, &Sender::Engine);
+        let target = crate::messages::requests::agent_of(&c.id, Role::Foreman);
+        crate::messages::requests::ask_agent(p, &c.id, Role::Foreman, "Seat the deliverable’s builder", &text);
+        p.wake(&target, &Sender::Engine);
     }
+}
+
+pub(super) fn challenge_builder(p: &mut Poster<'_>, c: &mut Card, who: &Who, config: &Config) {
+    let mut current = BuilderChallenge::default();
+    let deliverable = c.plan.as_ref().and_then(|plan| plan.deliverable()).map(|d| d.name.as_str()).unwrap_or_default();
+    let name = who.key.as_str().rsplit('/').next();
+    let link = crate::lifecycle::mock::link(c, config)
+        .filter(|_| crate::lifecycle::mock::briefing(c))
+        .map_or(String::new(), |link| format!(" The plan includes the mock at {link}."));
+    let text = format!(
+        "Challenge the plan for {deliverable} against the checkout. Send objections to the foreman in one request. End `working`.{link}"
+    );
+    let seq = p.post(who.place.as_str(), Sender::Engine, name, MessageKind::Request, CHALLENGE, &text);
+    current.pending.insert(who.key.clone(), seq);
+    p.wake(who, &Sender::Engine);
     p.journal("challenge.asked", Some(c.id.as_str()), serde_json::json!({"pending": current.pending}));
     c.builder_challenge = Some(current);
 }
@@ -141,7 +151,7 @@ pub(crate) fn section(state: &State, a: &Agent, (s, plan): (&mut Sections<'_>, b
     }
     let Some(c) = crate::memory::seat_card(state, &a.key) else { return };
     let _ = writeln!(out, "\nYour deliverable is {}.", a.deliverable.as_deref().unwrap_or_default());
-    if !plan || c.stage != Stage::Brief {
+    if !plan || c.stage != Stage::Brief || waiting(c, &a.key).is_none() {
         return;
     }
     let Some(draft) = c.draft.as_deref() else { return };

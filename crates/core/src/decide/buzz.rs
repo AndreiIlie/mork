@@ -107,6 +107,7 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| claude_account_buzz(from, cmd))
         .or_else(|| stance_buzz(from, cmd))
         .or_else(|| alarm_buzz(state, from, cmd))
+        .or_else(|| handoff_buzz(from, cmd))
         .or_else(|| spawn_buzz(from, cmd))
         .or_else(|| preview_buzz(from, cmd))
         .or_else(|| run_buzz(from, cmd))
@@ -252,6 +253,14 @@ fn alarm_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> 
             "Closing the alarm {ask} is the operator's, or an orchestrator's: no agent clears a card's alarm, its foreman's neither."
         ),
     ))
+}
+
+fn handoff_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
+    let (Command::PlanAssign { card, .. } | Command::PlanVerify { card, .. }) = cmd else { return None };
+    let id = CardId::new(card.as_str().to_lowercase());
+    let owner = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Foreman).key;
+    (*from != Sender::Agent(owner))
+        .then(|| ErrorBody::new(ErrorCode::Buzz, "Only the card's foreman assigns or verifies its deliverables."))
 }
 
 fn spawn_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
@@ -455,7 +464,7 @@ fn merge_buzz(
 // Delegation belongs to the open plan ask, never to a mock, a visual card's plan (fac-636) or another project's
 // orchestrator (fac-420).
 fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
-    let Command::Approve { card } = cmd else { return None };
+    let Command::Approve { card, .. } = cmd else { return None };
     if *from == Sender::Operator {
         return None;
     }

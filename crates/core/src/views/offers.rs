@@ -51,14 +51,22 @@ pub fn actions(state: &State, place: &str, ctx: Ctx<'_>) -> Vec<Offer> {
 
 fn card_actions(state: &State, card: &CardId, ctx: Ctx<'_>) -> Vec<Offer> {
     let c = || card.clone();
+    let approval = state
+        .asks
+        .values()
+        .find(|a| a.open && a.card.as_ref() == Some(card) && matches!(a.kind, AskKind::ApproveBrief | AskKind::Mock));
     let candidates = [
-        ("approve", Command::Approve { card: c() }),
+        ("approve", Command::Approve { card: c(), ask: approval.map(|a| a.id.clone()) }),
         ("mock", Command::Mock { card: c() }),
         ("merge", Command::Merge { card: c() }),
         ("done", Command::Done { card: c() }),
         ("post", Command::Post { card: c() }),
     ];
-    candidates.into_iter().filter(|(_, cmd)| accepted(state, cmd, ctx)).map(|(l, cmd)| offer(l, cmd)).collect()
+    candidates
+        .into_iter()
+        .filter(|(_, cmd)| !matches!(cmd, Command::Approve { ask: None, .. }) && accepted(state, cmd, ctx))
+        .map(|(label, cmd)| offer(label, cmd))
+        .collect()
 }
 
 /// The card's active, delegation and visual controls, with only commands the engine would accept now.
@@ -145,7 +153,7 @@ pub fn answers_with<'s>(a: &Ask, agent: impl Fn(&AgentKey) -> Option<&'s Agent>)
     let mut candidates: Vec<(&str, Command)> = Vec::new();
     match a.kind {
         AskKind::ApproveBrief | AskKind::Mock => {
-            candidates.extend(card().map(|c| ("approve", Command::Approve { card: c })));
+            candidates.extend(card().map(|c| ("approve", Command::Approve { card: c, ask: Some(a.id.clone()) })));
         }
         AskKind::Merge => candidates.extend(card().map(|c| ("merge", Command::Merge { card: c }))),
         AskKind::Done => candidates.extend(card().map(|c| ("done", Command::Done { card: c }))),

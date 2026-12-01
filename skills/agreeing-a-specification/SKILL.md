@@ -80,15 +80,21 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    His yes, agreed or next settles the decision you asked about, and only that one; a question of his settles nothing.
    The decision states plainly in full the rule settled, never just an answer: reviewers see the decision, never your ask, so a bare "yes" tells them nothing.
    When a decision is withdrawn, say in your reply which.
-5. **Recap the plan when nothing is left to clarify.**
+5. **Agree the outline, then recap one deliverable at a time.**
+   At brief settle ordered titles and intents and any unresolved or card-wide rough sketches.
+   Record them with `deliverables`.
+   Use one deliverable by default.
+   Split a large card by dependency or whole feature when its size or required models justify it.
+   Plan the first from the starting checkout.
+   Plan each later one from the preceding verified diff, bringing its questions then.
    Your hand's `changes` and `code_shape` hold the sketch of the shape, written after you read the code, and its `message` the foreman's long plan.
-   Give the change, its code shape by file, its proof, tagged risks and the named deliverables.
-   Cut them and spawn one builder per deliverable with `--deliverable` and `--difficulty`, rated per topic as the instance's guideline says, before recapping.
+   Give this deliverable’s change, code shape by file, proof and risks.
    State convention-following defaults in the sketch for `approve` to settle.
    They need no separate ask or decision note.
    The recap adds nothing outside the card's scope.
    Ask nothing and end `brief-ready`.
-   Its builders challenge the recap before the engine offers it.
+   Once the plan is saved, rate and spawn its builder with `--deliverable` and `--difficulty`.
+   The builder challenges the recap before the engine offers it.
    Nothing is built before approval.
    **The sketch is the part the operator reads and corrects.**
    Settle any tradeoff about the approach first, at step 3.
@@ -110,13 +116,12 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    With both empty the ask shows no sketch.
    When the operator corrects a sketch line, the plan is withdrawn as step 7 says, and the next recap changes the long plan to match.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
-6. **The builders challenge each recap.**
-   Each builder reads its deliverable's plan and the checkout.
-   The foreman receives their objections after every builder answers.
-   Settle them by messages in the builders' DMs.
+6. **The current builder challenges its recap.**
+   It reads its plan and the checkout.
+   Settle its objections in its DM.
    If you refuse an objection its builder still holds, raise both positions in your flagged hand, one at a time.
    Recap once settled.
-   Each builder in the cut challenges the updated recap.
+   The same builder challenges the updated recap.
 7. **Every offered plan waits for `approve`: a delegated plan never approves itself.**
    A question still open goes in your flagged hand message, ending `working`.
    The operator's message in your room withdraws a waiting draft; answer him, record any decision and recap the plan as it stands.
@@ -131,7 +136,7 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    The foreman coordinates the build and holds the specification.
    When a specification question reaches you after approval, read the card, raise any open question in your flagged hand message (never deciding alone), record each settled decision and answer whoever asked.
    Leave the stage and approval as they stand.
-   When the card's foreman or the operator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks you to agree it again: go through these steps from the approved plan, the decisions on the card and what its build and review found, and recap the new plan whole.
+   When the card's foreman or the operator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks you to agree it again: go through these steps from the approved plan, the decisions on the card and what its build and review found, and agree the replacement outline and its standalone plans in order.
    A `blocked` ask and every engine ask stay the operator's and are never auto-given; the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
 8. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the baseline step first, any design tradeoff or departure raised before the first edit, the mock left untouched while a recap is under challenge or waits for approval, and plan and mock approved together by the operator alone.
 

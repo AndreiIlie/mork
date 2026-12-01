@@ -90,9 +90,13 @@ fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
     s.challenge_clear(CARD);
     let ask = open_ask(&s, AskKind::ApproveBrief);
     let sketch = "What changes\n- where: the bills list\n- removed: the total above\n\nCode shape\n- views: drop the upper total";
-    assert_eq!(ask.text, format!("approve the plan\n\n{sketch}"));
+    assert_eq!(ask.text, format!("Approve Implementation\n\n{sketch}\n\nThe long plan."));
     assert_eq!(s.card(CARD).draft.as_deref(), Some(format!("{sketch}\n\nThe long plan.").as_str()));
-    let posted = s.messages(CARD).into_iter().rfind(|m| m.hand.is_some()).expect("the recap's hand");
+    let posted = s
+        .messages(CARD)
+        .into_iter()
+        .find(|m| m.hand.is_some() && m.text.contains("The long plan."))
+        .expect("the recap's hand");
     assert_eq!(ask.seq, Some(posted.seq));
     assert_eq!(posted.text, format!("{sketch}\n\nThe long plan."), "the room shows the sketch with the plan");
     let sc = screen(&s.state, &Outside::default(), s.ctx());
@@ -100,6 +104,8 @@ fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
     assert_eq!(brief.changes, ["where: the bills list", "removed: the total above"]);
     assert_eq!(brief.code_shape, ["views: drop the upper total"]);
     assert_eq!(brief.mock, None);
+    assert_eq!(brief.deliverable.as_deref(), Some("Implementation"));
+    assert_eq!(brief.detail.as_deref(), Some("The long plan."));
 }
 
 #[test]

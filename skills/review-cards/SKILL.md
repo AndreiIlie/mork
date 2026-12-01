@@ -8,6 +8,7 @@ description: "Use when you are a review card's foreman: a round of our card's br
 A review card is its foreman's to review: our card's branch (`branch-<project>-<branch>`), a pull request (`pr-<project>-<n>`) or a colleague's branch (`branch-<project>-<branch>`).
 The engine makes our card's branch card with its first round at the implementing card's delegation level and ends it when the card lands or closes, on a repository with PRs too, before its PR is published.
 Every review runs in its candidate's verification: its destination (a branch's base) merged in, the checks, then your round and the whole suite side by side, the results returned once both ended.
+A full card goes to review after its last verified handoff so each topic covers interactions across all deliverables.
 Nothing reviews a review card in turn.
 
 1. **Read the round.**

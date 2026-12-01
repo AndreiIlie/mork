@@ -88,8 +88,12 @@ fn names_checked(names: &[String]) -> Result<(), String> {
 
 /// `deliverables`, `plan` and `plan.task`; any other command is refused.
 pub(super) fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::Deliverables { card, names } = cmd {
-        cut(state, from, card, names, ctx)
+    if let Command::PlanAssign { card, deliverable, task } = cmd {
+        super::handoff::assign(state, from, card, deliverable, task, ctx)
+    } else if let Command::PlanVerify { card, head } = cmd {
+        super::handoff::verify(state, card, head, ctx)
+    } else if let Command::Deliverables { card, names, sketch } = cmd {
+        cut(state, from, card, names, sketch.as_deref(), ctx)
     } else if let Command::Plan { card, deliverable, tasks } = cmd {
         publish(state, from, card, deliverable, tasks, ctx)
     } else if let Command::PlanTask { card, deliverable, task } = cmd {
@@ -99,31 +103,30 @@ pub(super) fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>)
     }
 }
 
-fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, ctx: Ctx<'_>) -> Decision {
+fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Option<&str>, ctx: Ctx<'_>) -> Decision {
     let mut c = match live(state, card) {
         Ok(c) => c,
         Err(e) => return Decision::refused(e),
     };
-    let names = tasks(text);
-    if let Err(e) = names_checked(&names).and_then(|()| read(state, &c).map(|_| ())) {
+    let full = c.mode == mork_types::card::Mode::Full;
+    let items = tasks(text);
+    let deliverables = match outline(&c, &items, full) {
+        Ok(ds) => ds,
+        Err(e) => return Decision::refused(e),
+    };
+    let names: Vec<_> = deliverables.iter().map(|d| d.name.clone()).collect();
+    if let Err(e) =
+        names_checked(&names).and_then(|()| read(state, &c).map(|_| ())).and_then(|()| owns(state, from, &c.id, None))
+    {
         return Decision::refused(e);
     }
-    if let Err(e) = owns(state, from, &c.id, None) {
-        return Decision::refused(e);
+    if full && (c.stage != mork_types::card::Stage::Brief || deliverables_approved(&c)) {
+        return Decision::refused("replace an approved outline by sending the card back to brief");
     }
     let was = c.plan.take().unwrap_or_default();
-    let same_names = was.deliverables.len() == names.len() && was.deliverables.iter().all(|d| names.contains(&d.name));
-    if c.mode == mork_types::card::Mode::Full && c.stage != mork_types::card::Stage::Brief && !same_names {
-        return Decision::refused("change the deliverables at brief");
-    }
-    let deliverables = names
-        .iter()
-        .map(|n| {
-            let kept = was.deliverables.iter().find(|d| d.name == *n).cloned();
-            kept.unwrap_or_else(|| Deliverable { name: n.clone(), tasks: Vec::new(), current: 0 })
-        })
-        .collect();
-    let current = was.deliverable().and_then(|d| names.iter().position(|n| *n == d.name)).unwrap_or(0);
+    let same_names = was.deliverables == deliverables;
+    let current =
+        if full { 0 } else { was.deliverable().and_then(|d| names.iter().position(|n| *n == d.name)).unwrap_or(0) };
     let plan = Plan { deliverables, current };
     // A new current deliverable's task is the one worked on from now, or none: the journal says which.
     let now = plan.deliverable();
@@ -132,10 +135,19 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, ctx: Ctx<'_
         task.map_or(Value::Null, |(d, text)| json!({"deliverable": d.name, "task": d.current + 1, "text": text}))
     });
     c.plan = Some(plan);
-    let listed: Vec<String> = names.iter().map(|n| format!("- {n}")).collect();
-    let words = format!("deliverables: {}\n{}", names.len(), listed.join("\n"));
+
     let mut p = Poster::for_ctx(state, ctx);
-    if !same_names {
+    let outline = format!(
+        "{}{}",
+        items.iter().map(|row| format!("- {row}")).collect::<Vec<_>>().join("\n"),
+        sketch.filter(|s| !s.trim().is_empty()).map_or(String::new(), |s| format!("\n\n{s}"))
+    );
+    let words = format!("deliverables: {}\n{outline}", names.len());
+    let revised = full && c.brief.as_ref() != Some(&outline);
+    if full {
+        c.brief = Some(outline);
+    }
+    if !same_names || revised {
         super::brief::redraft(&mut p, &mut c);
     }
     let seq = p.post(c.id.as_str(), from.clone(), None, MessageKind::Update, "", &words);
@@ -153,8 +165,32 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, ctx: Ctx<'_
     d
 }
 
+fn deliverables_approved(c: &Card) -> bool {
+    c.plan.iter().flat_map(|p| &p.deliverables).any(|d| d.approved.is_some())
+}
+
+fn outline(c: &Card, items: &[String], full: bool) -> Result<Vec<Deliverable>, String> {
+    let previous = c.plan.iter().flat_map(|p| &p.deliverables);
+    items
+        .iter()
+        .map(|row| {
+            let (name, intent) = if full {
+                row.split_once(" | ")
+                    .filter(|(n, i)| !n.trim().is_empty() && !i.trim().is_empty())
+                    .ok_or("give each deliverable as 'Title | Intent'")?
+            } else {
+                (row.as_str(), "")
+            };
+            let mut d = previous.clone().find(|d| d.name == name.trim()).cloned().unwrap_or_default();
+            d.name = name.trim().to_owned();
+            d.intent = intent.trim().to_owned();
+            Ok(d)
+        })
+        .collect()
+}
+
 // Names are unique in a plan, so an exact name picks one; digits alone stay a number (fac-255).
-fn index_of(plan: &Plan, pick: &Pick) -> Result<usize, String> {
+pub(super) fn index_of(plan: &Plan, pick: &Pick) -> Result<usize, String> {
     let of = plan.deliverables.len();
     if let Some(n) = pick.number() {
         return usize::try_from(n)
@@ -227,7 +263,9 @@ fn publish(state: &State, from: &Sender, card: &CardId, n: &Pick, text: &TextLis
         Err(e) => return Decision::refused(e),
     };
     let Some(plan) = c.plan.as_mut() else { return Decision::refused(format!("{} has no plan", c.id)) };
-    plan.current = i;
+    if c.mode != mork_types::card::Mode::Full {
+        plan.current = i;
+    }
     let it = &mut plan.deliverables[i];
     if let Err(e) = owns(state, from, &c.id, Some(&it.name)) {
         return Decision::refused(e);
@@ -289,7 +327,9 @@ fn task(state: &State, from: &Sender, card: &CardId, deliverable: &Pick, pick: &
     };
     it.current = i;
     let (name, text) = (it.name.clone(), it.tasks[i].clone());
-    plan.current = at;
+    if c.mode != mork_types::card::Mode::Full {
+        plan.current = at;
+    }
     let mut d =
         Decision::ok(json!({"plan.task": {"card": c.id.as_str(), "deliverable": at + 1, "task": i + 1, "of": of}}));
     d.journal("plan.task", Some(c.id.as_str()), json!({"deliverable": name, "task": i + 1, "of": of, "text": text}));

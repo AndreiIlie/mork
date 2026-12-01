@@ -107,7 +107,7 @@ fn required_challenge_and_replied_preserve_unstaged_caller_changes() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
 
-    s.cut_builder(CARD);
+    s.recap(CARD, recap_reply());
     let mut c = s.card(CARD);
     c.visual = true;
     c.draft = Some("The plan.".into());

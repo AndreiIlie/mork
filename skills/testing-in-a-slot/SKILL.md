@@ -15,6 +15,8 @@ A researcher's or baseline seat's run takes a project slot and a machine test ru
 - **One wall-test file of a full card on `[mork] project`:** when `[mork] project` is configured, its full card's foreman or a builder in an approved writable turn may use `mork test --walls [--no-default-features] <file> [<filter>]`.
   If a disconnect, turn end, reload or restart stops the run, request it again.
 - **A JavaScript proof kept under `.git/`** runs with plain `node`, written with `node:test` or `assert`, never as a Jest test, which never looks inside `.git/`: `mork test --run node .git/mork/review-proofs/round-<n>/<proof>.js`, from the clone's root.
+- **Each deliverable’s handoff:** on the committed change run the checks and tests covering the files it touched.
+  Report the commit, commands and results for the foreman to verify against the captured diff.
 - **The checks gate, before you hand on:** `mork test --checks`, the project's checks command on your clone as it stands, uncommitted changes and new files included, so you can run it before you commit.
   The engine also scans committed history for known secrets when it checks the submission.
 - **The project's linter:** use `mork test --checks` where checks are configured.

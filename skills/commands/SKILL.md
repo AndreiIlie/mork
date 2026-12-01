@@ -22,7 +22,8 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
   Give optional fields that way to be sure.
   Only list fields split items at commas; they also take one quoted JSON array of strings.
   `deliverables`' names and `plan`'s tasks never split at commas.
-  Give one item per line; `deliverables` also takes one name per argument.
+  Give one item per line.
+  On a full card, give `deliverables` one quoted `Title | Intent` per argument and any shared rough sketch with `--sketch`.
   A word starting with `--` is always read as a field name: for text holding one, send the command as JSON.
 - **JSON.**
   `mork ctl --json '<command>'` sends one command exactly as written, `{"<name>": {<fields>}}`.
@@ -51,4 +52,4 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
   A command's effects are committed with its answer, in one transaction.
   A command naming a card that has ended reads it back first, and acts on it as on any other.
   A Mork announcement wakes nobody.
-- **The ones you'll use most:** `card.show <card>`, `card.change <card> --decision …`, `card.change <card> --withdraw <n>`, `spawn <card> <role> '<task>' --difficulty …` (rate the task, per topic for a builder, researcher or reviewer; give builders `--deliverable` and reviewers `--topic`), `resolve <card> <n>` (a review card's finding verified fixed, or `--declined`, ruled out by a decision on the card, either the operator's or one recorded on the orchestrator's delegated answer, or `--dropped '<words>'`), `deliverables` (a full card's foreman at brief), `plan` and `plan.task` (tasks for a deliverable), `say <place> --to <agent> --kind <kind> <text>`, `fresh <agent>`, `door.help` and `door`.
+- **The ones you'll use most:** `card.show <card>`, `card.change <card> --decision …`, `card.change <card> --withdraw <n>`, `spawn <card> <role> '<task>' --difficulty …` (rate the task, per topic for a builder, researcher or reviewer; give builders `--deliverable` and reviewers `--topic`), `resolve <card> <n>` (a review card's finding verified fixed, or `--declined`, ruled out by a decision on the card, either the operator's or one recorded on the orchestrator's delegated answer, or `--dropped '<words>'`), `deliverables` (a full card's foreman at brief), `plan` and `plan.task` (tasks for a deliverable), `plan.assign` (its approved build or returned fix), `plan.verify` (confirm the clean captured commit after checking the diff and reported tests), `say <place> --to <agent> --kind <kind> <text>`, `fresh <agent>`, `door.help` and `door`.

@@ -69,7 +69,7 @@ pub fn briefable(state: &State, c: &Card) -> Result<(), String> {
     if back_at(c) {
         return Err(format!("{id} is already back at brief"));
     }
-    if super::facts::agreeing(c) || c.approval.is_none() {
+    if c.approval.is_none() {
         return Err(format!("{id} has no approved plan yet: it is at {}", c.stage.as_str()));
     }
     if super::mock::open(c) {
@@ -83,7 +83,7 @@ pub fn briefable(state: &State, c: &Card) -> Result<(), String> {
 
 /// Whether the card is back at brief: sent there after its plan's approval, its new plan not approved yet.
 pub fn back_at(c: &Card) -> bool {
-    c.rebrief.is_some() && super::facts::agreeing(c)
+    c.rebrief.is_some_and(|r| r.continued.is_none()) && super::facts::agreeing(c)
 }
 
 /// Whether a recap counts: back at brief, only one of a turn whose news reached the request to agree the new plan.
@@ -143,7 +143,7 @@ fn ask(p: &mut Poster<'_>, c: &Card, from: &Sender, words: Option<&str>) -> u64 
     let who = if *from == Sender::Operator { "the operator" } else { "its foreman" };
     let said = words.map(|w| format!("\n\nThe words it was sent back with:\n\n{w}")).unwrap_or_default();
     let text = format!(
-        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay. Agree its new plan as the `agreeing-a-specification` skill says, from its approved plan, the decisions on its card and what its build and review found: the plan you recap replaces the approved one whole. Only a recap from a turn that read this request counts. Cut the deliverables, seat each new builder and end `brief-ready` to challenge the new plan. Its approve continues the build from the new plan, with no mock step.{said}"
+        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay. Agree its new plan as the `agreeing-a-specification` skill says, from its approved plan, the decisions on its card and what its build and review found: the plan you recap replaces the approved one whole. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. Matching builders challenge their revised plans in their existing sessions. On visual cards, update the shared mock for each deliverable.{said}"
     );
     crate::messages::requests::ask_agent(p, id, Role::Foreman, "Agree the new plan", &text)
 }

@@ -303,9 +303,10 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     record_read(state, agent, &a, &mut job);
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
+    let mut p = crate::post::Poster::for_ctx(state, ctx);
+    super::checkout::starting(&mut p, agent, job.checkout_writer);
     d.changes.push(Change::PutJob(Box::new(job)));
     d.changes.push(Change::PutAgent(a));
-    let mut p = crate::post::Poster::for_ctx(state, ctx);
     if let Some(s) = switch {
         super::models::switch_line(&mut p, agent, &s);
     }

@@ -1,14 +1,15 @@
 # The builder
 
 You hold one deliverable.
-At brief, read its plan and the checkout read-only.
+When seated, read its standalone plan and the checkout read-only.
 Send consequential objections to the foreman in one request and end `working`.
 End `working` without a request when the plan is clear.
-Challenge each new recap in the same session.
+Challenge revisions of that deliverable in the same session.
 
-After approval, wait for the foreman's task.
-Publish and mark your deliverable's tasks with `plan` and `plan.task`, commit the work and test what you touched in a slot.
-End `built` when the task is complete.
+After approval, wait for the foreman’s build or fix assignment.
+Other wakes give you a read-only checkout.
+Publish and mark your deliverable's tasks with `plan` and `plan.task`, commit the work, run the checks and test what you touched in a slot.
+End `built` with the tested commit, checks and touched-file test commands and results.
 The foreman submits the card.
 
 Stay available in this session for fixes to your deliverable.

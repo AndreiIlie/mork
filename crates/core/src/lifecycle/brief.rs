@@ -1,5 +1,4 @@
-//! Each recap is challenged by its builders before it is offered; its approve starts the build and ends a
-//! visual card's mock with it (fac-420, fac-558, fac-636).
+//! A deliverable’s builder challenges its plan before approval releases the build and settles its mock.
 
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Approval, ApprovedVia, Card, MockStep, Mode, Stage};
@@ -16,11 +15,23 @@ use crate::post::Poster;
 use crate::state::{Change, State};
 
 /// `approve <card>` accepts an offered plan, or an offered mock.
-pub(super) fn approve(state: &State, from: &Sender, id: &str, ctx: Ctx<'_>) -> Decision {
+pub(super) fn approve(
+    state: &State,
+    from: &Sender,
+    id: &str,
+    ask: Option<&mork_types::AskId>,
+    ctx: Ctx<'_>,
+) -> Decision {
     let c = match super::card(state, id) {
         Ok(c) => c,
         Err(d) => return d,
     };
+    let kind = if super::mock::open(&c) { AskKind::Mock } else { AskKind::ApproveBrief };
+    if ask.is_some_and(|id| {
+        !state.asks.get(id).is_some_and(|a| a.open && a.card.as_ref() == Some(&c.id) && a.kind == kind)
+    }) {
+        return Decision::refused("this approval offer has been withdrawn");
+    }
     if super::mock::open(&c) {
         return super::mock::approve(state, c, ctx);
     }
@@ -41,7 +52,21 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     let Some(draft) = c.draft.take() else { return };
     let cid = c.id.clone();
     let record = json!({"brief": draft, "by": approval.by.label(), "via": approval.via});
-    c.brief = Some(draft.clone());
+    if let Some(plan) = c.plan.as_mut()
+        && let Some(d) = plan.deliverables.get_mut(plan.current)
+    {
+        d.approved = Some(mork_types::plan::ApprovedPlan {
+            text: draft.clone(),
+            approval: approval.clone(),
+            risks: c.risks.clone(),
+            verified: None,
+        });
+    }
+    for risk in c.plan.iter().flat_map(|p| &p.deliverables).filter_map(|d| d.approved.as_ref()).flat_map(|a| &a.risks) {
+        if !c.risks.contains(risk) {
+            c.risks.push(*risk);
+        }
+    }
     c.approval = Some(approval);
     c.recap = false;
     c.builder_challenge = None;
@@ -92,11 +117,7 @@ fn build(p: &mut Poster<'_>, c: Card) {
     let cid = c.id.clone();
     p.put_card(c);
     let text = format!(
-        "Build {cid} to its approved plan and the decisions recorded on its card. Task the builders to build their approved deliverables, one at a time.\n\n\
-         Submit the finished build with `built`. In the turn \
-         you reply `built`, merge the base's tip, already in the clone as `origin/<base>` and kept current by the \
-         engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests \
-         of what it touched."
+        "Assign the approved deliverable with `plan.assign {cid} <deliverable> <task>`. After capture, verify the reported commit, checks and targeted tests against its full diff. Return a failure to the same builder, or confirm the commit with `plan.verify {cid} <head>`."
     );
     crate::messages::requests::ask_build(p, &cid, &text);
 }
@@ -186,13 +207,10 @@ pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<
 // The approve ask's words: the recap's typed sketch (fac-696), then a visual card's mock link, which the approve
 // approves with it (fac-636).
 fn approve_words(c: &Card, config: &mork_types::config::Config) -> String {
-    let sketch = c.sketch.as_ref().map(mork_types::card::Sketch::words).unwrap_or_default();
+    let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| &d.name);
     let link = super::mock::link(c, config).filter(|_| super::mock::briefing(c));
     let mock = link.map(|l| format!("\n\nmock: {l}")).unwrap_or_default();
-    match sketch.trim() {
-        "" => format!("approve the plan{mock}"),
-        sketch => format!("approve the plan\n\n{sketch}{mock}"),
-    }
+    format!("Approve {name}\n\n{}{mock}", c.draft.as_deref().unwrap_or_default())
 }
 
 // Whether a message is addressed to the agent holding the specification, by its name or its key.

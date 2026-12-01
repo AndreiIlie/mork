@@ -35,6 +35,9 @@ pub fn bundle_ended(p: &mut Poster<'_>, mut card: Card, job: &JobId, s: CloneSta
     }
     card.gates.clean = s.clean;
     let moved = read.as_ref().is_some_and(|h| card.head.as_ref() != Some(h));
+    if let Some(head) = read.as_ref().filter(|_| !moved) {
+        super::handoff::captured(p.state, &mut card, job, head);
+    }
     let submit = card.gates.built_pending && card.gates.clean && !late_head(&card);
     let id = card.id.clone();
     p.put_card(card.clone());
@@ -139,6 +142,10 @@ pub fn take_returned(p: &mut Poster<'_>, card: Card, head: &Sha, job: &JobId, t:
     }
     let fresh = !bundle_owed(p, &card.id) && card.bundled.as_ref().is_some_and(|b| last_bundle(b, job, head));
     if fresh {
+        let mut card = card;
+        if !t.rewrites_pushed {
+            super::handoff::captured(p.state, &mut card, job, head);
+        }
         taken(p, card, t, ctx);
     } else {
         p.journal("take.superseded", Some(card.id.as_str()), serde_json::json!({"head": head, "job": job}));

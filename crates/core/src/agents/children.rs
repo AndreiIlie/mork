@@ -233,9 +233,7 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
     }
     let completion = finished && !asks;
     if handoff {
-        if let Some(staged) = p.card(&card.id) {
-            super::checkout::hold_delivery(p, staged, seq, completion);
-        }
+        super::checkout::hold_report(p, card, job, seq, completion);
     } else if !p.deliver_report(&recipient, &who.key, seq)
         && !(completion && round.is_some_and(|n| round_has_verdict(card, n)))
     {

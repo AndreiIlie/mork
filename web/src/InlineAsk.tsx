@@ -94,6 +94,7 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
   const head = "mb-1 text-label-13 font-medium text-gray-1000";
   return (
     <div className="flex flex-col gap-3 text-copy-14 text-gray-1000">
+      {brief?.deliverable && <h3 className={head}>{brief.deliverable}</h3>}
       {brief === undefined && <Markdown text={keepLines(words)} className="text-gray-1000" />}
       {changes.length > 0 && (
         <section>
@@ -126,6 +127,7 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
           {open && <Markdown text={bullets(code)} className="mt-1 pl-5 text-gray-900" />}
         </section>
       )}
+      {brief?.detail && <Markdown text={brief.detail} className="text-gray-1000" />}
       {brief?.mock !== undefined && <Markdown text={`mock: ${brief.mock}`} className="text-gray-1000" />}
     </div>
   );

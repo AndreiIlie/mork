@@ -225,7 +225,7 @@ fn decisions(p: &mut Poster<'_>, card: &Card, about: &CardId, all: &[String], ad
 fn card_text(room: &CardId, b: &BoardCard, body: &str) -> String {
     let carried = if *room == b.id { String::new() } else { format!(", which {room}'s run carries,") };
     let mut text = format!(
-        "{}'s card{carried} changed on its board. This is its whole text now, replacing the one you were given: context for its work, not an approval. Its approved specification, if it has one, is still its approved brief.\n\n{}: {}\n\n{body}\n",
+        "{}'s card{carried} changed on its board. This is its whole text now, replacing the one you were given: context for its work, not an approval. Previously approved plans still apply.\n\n{}: {}\n\n{body}\n",
         b.id, b.id, b.title
     );
     if !b.acceptance.is_empty() {
@@ -237,14 +237,16 @@ fn card_text(room: &CardId, b: &BoardCard, body: &str) -> String {
     text
 }
 
-const APPROVED_NOW: &str = " This brief is its approved specification now:";
-const APPROVED_HEADLINE: &str = "'s specification is approved";
+const APPROVED_NOW: &str = " The approved deliverable plan follows:";
+const APPROVED_HEADLINE: &str = "'s deliverable plan is approved";
 
 /// Announces the approved specification whole to its places, naming who approved it.
 pub(crate) fn brief_approved(p: &mut Poster<'_>, card: &CardId, brief: &str) {
-    let Some(approval) = p.card(card).and_then(|c| c.approval) else { return };
+    let Some(c) = p.card(card) else { return };
+    let Some(approval) = c.approval else { return };
+    let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| d.name.as_str());
     let by = crate::lifecycle::brief::approval_label(&approval.by);
-    let text = format!("{by} approved {card}'s specification.{APPROVED_NOW}\n\n{}", brief.trim());
+    let text = format!("{by} approved {name} on {card}.{APPROVED_NOW}\n\n{}", brief.trim());
     to_card(p, card, &format!("{card}{APPROVED_HEADLINE}"), &text);
 }
 

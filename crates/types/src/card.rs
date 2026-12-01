@@ -83,6 +83,9 @@ pub struct Card {
     pub base_tip: Option<crate::ids::Sha>,
     #[serde(default)]
     pub initial_base: Option<crate::Sha>,
+    /// A resumed branch can start ahead of its fork before its first captured head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_head: Option<crate::Sha>,
     #[serde(default)]
     pub routing_landing: Option<crate::routing::LandingEvidence>,
     /// The latest head taken into the mirror (4.2.3), with its fork point and changes.
@@ -161,6 +164,8 @@ pub struct Card {
     /// Its deliverables and each one's tasks (fac-36, fac-128). None on a card an older build ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignment: Option<crate::plan::Assignment>,
     /// What its head makes of each file it changes past its fork (fac-95).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub contents: crate::review::Contents,

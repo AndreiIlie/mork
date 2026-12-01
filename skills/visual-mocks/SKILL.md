@@ -18,7 +18,8 @@ A project may say more on what a render loads in a preview skill of its own amon
 
 ## Visual mode
 
-On a visual card the mock is made at brief and approved with the plan.
+Build one shared mock from the baseline.
+At each deliverable, change the screens it touches and have the operator approve those changes with its plan.
 Once the clone is made, the foreman receives “Build the baseline.”
 The foreman reads the card and the code, names the pages the card changes and spawns its baseline seat (`mork ctl spawn <card> baseline '<task>' --difficulty <rating>`, one number rated as the instance's guideline says, its task the pages to reproduce, the mock's link, and "keep what the folder holds, fill what it lacks"), which reproduces each as it stands today in the clone's `.git/mork-mock/`, untracked and never committed; the foreman writes nothing there during the baseline step.
 With no existing page to reproduce, the foreman spawns nothing and ends `built` at once, saying so.
@@ -53,14 +54,14 @@ Once the baseline ends, the foreman holds the visual brief in two steps.
    Record decisions settled by answers as the mock is refined.
 
 Before each recap, render the mock once from the link exactly as the request gives it, with nothing added.
-Leave the served mock untouched while a recap is under challenge or waits for approve; edit it only once his comment withdrew the recap or its builders' objections arrived, then recap again.
+Leave the served mock untouched while a recap is under challenge or waits for approve; edit it only once his comment withdrew the recap or its builder’s objections arrived, then recap again.
 The link keeps showing what he was shown.
 After the first draft, apply each agreed refinement in place in the turn it is recorded.
 Put any new or alternative draft at a sub-path linked from it.
 A recap includes the plan and mock.
 Each builder challenges its deliverable and receives the mock's link when it is served.
 That approve is the operator's alone at every delegation level, never given; it ends the mock and asks the foreman for the build.
-No mock is made after it but on the operator's reopen.
+After a verified handoff, the next deliverable’s planning opens the shared mock again.
 
 Visual mode turned on at brief withdraws a waiting recap and opens the baseline step; turned off there, it ends the mock and releases the baseline seat; turned on after the plan's approve, no mock opens.
 

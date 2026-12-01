@@ -20,7 +20,7 @@ fn bundle(w: &Purpose, card: &CardId) -> bool {
     matches!(w, Purpose::Bundle { card: id, refresh: None, .. } if id == card)
 }
 
-fn capture_pending(state: &State, card: &CardId) -> bool {
+pub(crate) fn capture_pending(state: &State, card: &CardId) -> bool {
     state.owed_work.values().any(|w| bundle(w, card))
         || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(|w| bundle(w, card)))
         || state.actions.values().any(|a| {
@@ -60,7 +60,9 @@ pub(crate) fn launchable(state: &State, a: &Agent) -> bool {
     let Some(c) = crate::memory::seat_card(state, &a.key) else { return a.role != Role::Builder };
     match a.role {
         Role::Builder => {
-            c.stage != Stage::Build || (writes(state, a) && (retrying(state, a) || !handoff_due(state, c)))
+            c.stage != Stage::Build
+                || !assigned(c, a)
+                || (writes(state, a) && (retrying(state, a) || !handoff_due(state, c)))
         }
         Role::Foreman if crate::lifecycle::mock::open(c) => !active_writer(state, &c.id, &a.key),
         Role::Foreman if corrects_submission(c, a) => writes(state, a),
@@ -73,6 +75,7 @@ pub(crate) fn launchable(state: &State, a: &Agent) -> bool {
 // The correction of a submission needs the same write access as the reply it replaces.
 fn corrects_submission(c: &Card, a: &Agent) -> bool {
     c.mode == Mode::Full
+        && c.assignment.is_none()
         && matches!(c.stage, Stage::Build | Stage::Checks | Stage::Ready | Stage::Merging)
         && matches!(&a.owed, Some(Owed::Correction { submission: true, .. }))
 }
@@ -89,6 +92,10 @@ fn handoff_due(state: &State, c: &Card) -> bool {
     })
 }
 
+fn assigned(c: &Card, a: &Agent) -> bool {
+    c.assignment.as_ref().is_some_and(|work| work.builder == a.key && work.reported.is_none())
+}
+
 /// Whether this full-card turn receives the writable checkout mount.
 pub fn writes(state: &State, a: &Agent) -> bool {
     let Some(c) = crate::memory::seat_card(state, &a.key) else { return false };
@@ -98,10 +105,21 @@ pub fn writes(state: &State, a: &Agent) -> bool {
     c.mode == Mode::Full
         && building
         && !crate::lifecycle::mock::open(c)
-        && (a.role == Role::Builder || room_foreman)
+        && ((a.role == Role::Builder && assigned(c, a)) || (room_foreman && c.assignment.is_none()))
         && a.retiring.is_none()
         && !capture_pending(state, &c.id)
         && !other_writer(state, &c.id, &a.key)
+}
+
+pub(super) fn starting(p: &mut Poster<'_>, agent: &Agent, writer: bool) {
+    if !writer || agent.role != Role::Builder {
+        return;
+    }
+    let Some(mut c) = crate::memory::seat_card(p.state, &agent.key).and_then(|c| p.card(&c.id)) else { return };
+    if let Some(work) = c.assignment.as_mut().filter(|a| a.builder == agent.key && a.start.is_none()) {
+        work.start = c.head.clone().or_else(|| c.initial_head.clone());
+        p.put_card(c);
+    }
 }
 
 pub(super) fn notice(state: &State, a: &Agent) -> &'static str {
@@ -114,7 +132,7 @@ pub(super) fn notice(state: &State, a: &Agent) -> &'static str {
     }) {
         return "";
     }
-    "The checkout is read-only for this turn while build work is being captured. Coordinate the build and submit from a writable turn.
+    "This turn has a read-only checkout. Coordinate the assignment and verify the captured work. Submit the completed card from a writable turn.
 
 "
 }
@@ -136,6 +154,16 @@ pub(crate) fn settled(p: &mut Poster<'_>, job: &Job) {
             writer: Some(job.id.clone()),
         },
     });
+}
+
+pub(super) fn hold_report(p: &mut Poster<'_>, c: &Card, job: &Job, seq: u64, completion: bool) {
+    if let Some(mut staged) = p.card(&c.id) {
+        if completion && let Some(work) = staged.assignment.as_mut().filter(|work| work.builder == job.owner) {
+            work.reported = Some(job.id.clone());
+            work.captured = None;
+        }
+        hold_delivery(p, staged, seq, completion);
+    }
 }
 
 pub(super) fn hold_delivery(p: &mut Poster<'_>, mut c: Card, seq: u64, completion: bool) {

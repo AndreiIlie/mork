@@ -9,7 +9,7 @@ use super::held::Sections;
 use crate::state::State;
 
 const SPECIFICATION: &str = "You hold this card's specification. Raise open questions in your flagged hand under the card's delegation and record every settled decision.";
-const RECAP: &str = "Before recapping, cut the deliverables and spawn a builder for each. End `brief-ready` with the plan and sketch. The builders challenge it before it can be offered. Settle objections with their builders. Raise an objection a builder still holds after your refusal in your flagged hand with both positions.";
+const RECAP: &str = "Record the ordered outline with `deliverables`. Read the base or the preceding verified diff, settle the current deliverable’s questions and end `brief-ready` with its standalone plan, proof and sketch. Spawn its builder when asked. Settle its objections and recap revisions for the same builder. Raise an objection it still holds after your refusal in your flagged hand with both positions.";
 
 pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
     let Some(c) = card_of(state, a).filter(|c| c.mode == Mode::Full && a.role == Role::Foreman) else { return };
@@ -30,6 +30,18 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     }
     if s.sends("specification", SPECIFICATION) {
         let _ = writeln!(out, "\n## The specification\n\n{SPECIFICATION}");
+    }
+    if let Some(work) = &c.assignment {
+        let capture = match (&work.reported, &work.captured) {
+            (_, Some(head)) => format!("Verify the reported checks and touched-file tests against the diff through {head}."),
+            (Some(_), None) => "The build report has no confirmed clean capture. Check the capture result and return unresolved work to its owner.".into(),
+            (None, None) => "Await the builder’s report and clean capture.".into(),
+        };
+        let start = work.start.as_ref().map_or_else(String::new, |sha| format!(" from {sha}"));
+        let _ = writeln!(out, "\nAssigned {} to {}{start}. {capture}", work.deliverable, work.builder);
+    }
+    if let Some(current) = c.plan.as_ref().and_then(|p| p.deliverable()) {
+        let _ = writeln!(out, "\nCurrent deliverable: {}. {}", current.name, current.intent);
     }
     if !crate::lifecycle::facts::agreeing(c) {
         return;

@@ -12,12 +12,16 @@ use crate::state::State;
 fn brief(run: Option<&Card>) -> Value {
     let Some(c) = run else { return Value::Null };
     let pending = c.stage == Stage::Brief && c.draft.is_some();
-    let message = if pending { c.draft.as_ref() } else { c.brief.as_ref() };
-    let Some(message) = message else { return Value::Null };
+    let current = c.plan.as_ref().and_then(|plan| plan.deliverable());
+    let approved = current.and_then(|d| d.approved.as_ref()).map(|a| &a.text);
+    let Some(message) = (if pending { c.draft.as_ref() } else { approved.or(c.brief.as_ref()) }) else {
+        return Value::Null;
+    };
     let state = match (pending, c.recap, clear(c)) {
         (true, false, _) => "waiting for challenge",
         (true, true, _) => "waiting for approval",
         (false, _, true) => "nothing to clarify",
+        (false, _, false) if approved.is_none() && current.is_some_and(|d| !d.intent.is_empty()) => "outline",
         (false, _, false) => "approved",
     };
     json!({"state": state, "message": message})
@@ -79,6 +83,8 @@ pub(super) fn card(state: &State, card: &str) -> Decision {
         "carries": carries(state, run),
         "asks": asks,
         "brief": brief(run),
+        "outline": run.and_then(|c| c.brief.as_ref()),
+        "assignment": run.and_then(|c| c.assignment.as_ref()),
         "deliverables": deliverables(run),
         "seats": seats,
         "delegated": run.is_some_and(|c| c.delegated),
@@ -100,7 +106,7 @@ fn deliverables(run: Option<&Card>) -> Value {
     let Some(plan) = run.and_then(|c| c.plan.as_ref()) else { return json!([]) };
     let one = |(i, d): (usize, &mork_types::card::Deliverable)| {
         let task = (!d.tasks.is_empty()).then_some(d.current + 1);
-        json!({"n": i + 1, "name": d.name, "tasks": d.tasks, "task": task, "current": i == plan.current})
+        json!({"n": i + 1, "name": d.name, "intent": d.intent, "approved": d.approved, "tasks": d.tasks, "task": task, "current": i == plan.current})
     };
     plan.deliverables.iter().enumerate().map(one).collect()
 }

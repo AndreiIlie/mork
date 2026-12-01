@@ -42,7 +42,14 @@ pub fn check_outcome(
     }
     if super::brief::recaps(who, r, &card) && !super::mock::baseline(&card) && super::rebrief::read_request(&card, job)
     {
-        crate::agents::required::staffed(p.state, &card)?;
+        crate::agents::required::outlined(&card)?;
+    }
+    if r.outcome == Outcome::Built
+        && card.stage == Stage::Build
+        && !super::mock::open(&card)
+        && !super::handoff::complete(&card)
+    {
+        return Err("verify the captured deliverable before submitting the card".into());
     }
     let Some((at, expected)) = waiting_for(&card) else { return Ok(()) };
     if late(&card, who, r, job)
@@ -272,7 +279,9 @@ const BEFORE: &str = "This turn began before the engine's request to continue th
 
 // A full card submits only after its plan is approved and no mock is open.
 pub(crate) fn can_submit(card: &Card) -> bool {
-    !super::facts::agreeing(card) && !super::mock::open(card) && (card.approval.is_some() || card.mode != Mode::Full)
+    !super::facts::agreeing(card)
+        && !super::mock::open(card)
+        && (card.mode != Mode::Full || (card.approval.is_some() && super::handoff::complete(card)))
 }
 
 // Why a `built` at the brief started nothing: a card's recap starts its build, not a `built`.

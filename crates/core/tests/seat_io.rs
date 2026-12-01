@@ -65,6 +65,7 @@ fn correction_owed(s: &Sim, key: &str) -> Option<String> {
 #[test]
 fn a_seats_folder_is_kept_through_its_corrections_retries_and_fresh_sessions() {
     let (mut s, first) = building();
+    let brief_turns = turns(&s, FOREMAN).len();
     wake(&mut s);
     let id = s.turn_started(FOREMAN);
     ends(&mut s, &id, with_images(&[format!("{HOME}/io/{first}/shot.png")]));
@@ -83,7 +84,7 @@ fn a_seats_folder_is_kept_through_its_corrections_retries_and_fresh_sessions() {
     s.operator(json!({"fresh": {"agent": FOREMAN}})).unwrap();
     wake(&mut s);
     s.turn(FOREMAN, reply("working", "Fresh"));
-    assert_eq!(turns(&s, FOREMAN).len(), 8, "its brief's turn, and seven since");
+    assert_eq!(turns(&s, FOREMAN).len(), brief_turns + 7, "the seven turns following the brief");
     assert_eq!(io(&s, FOREMAN).as_deref(), Some(first.as_str()), "every turn since kept its first turn's folder");
 }
 

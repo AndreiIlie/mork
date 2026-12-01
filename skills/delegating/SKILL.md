@@ -18,7 +18,7 @@ Use the least work that answers the task.
   Name no model, effort or CLI: the engine chooses the pair from your rating, each pair's score, its price and the pools' quota, and `spawn` refuses `--model`, `--effort` and `--cli`.
   `spawn` refuses a missing or malformed rating, or one for which no pair is open, saying why.
   A visual card's `baseline` seat is the foreman's at its baseline step alone, one at a time, as the `visual-mocks` skill's "Visual mode" says.
-  At brief, spawn one builder per cut deliverable with `--deliverable '<name>'` and `--difficulty` (`task` is optional challenge context).
+  After saving the standalone plan for the current deliverable, spawn its builder with `--deliverable '<name>'` and `--difficulty` (`task` is optional challenge context).
   Whoever spawns a researcher rates it.
   For a reviewer on a review card, add `--topic '<topic>'`, quoted, what it reviews in your own words, the room's label for it (a researcher takes no `--topic`); its `--difficulty` still names the reviewer topics.
   A refused spawn makes no child.
@@ -42,7 +42,8 @@ Use the least work that answers the task.
   Send now, `mork ctl say <card>/researcher-1/dm --kind request --delivery now '<text>'`, cuts its turn and drops its reply and continues its session with your words, after it checks what already happened: for a child heading the wrong way.
   Only the command can; a reply's `messages` can't.
 - **One writer at a time.**
-  Each builder writes the working tree during its own build turn.
+  Assign a build or returned fix to its approved owner with `plan.assign`.
+  Only its assigned builder writes during that work.
   The foreman merges the base before submission and on joins.
   Researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
   A baseline seat writes the clone's `.git/mork-mock/` alone, and it and the card's mock holder (the foreman once the mock is open) take turns there.
