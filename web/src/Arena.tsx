@@ -225,7 +225,7 @@ function Scores({ view, status }: { view: ArenaView | null; status: string }) {
               <Row key={pairKey(r.pair)} columns={columns} cells={[
                 <Identity pair={r.pair} rank={i + 1} />,
                 <EloBar value={r.elo} top={top} vendor={r.vendor} />,
-                r.matches === 0 ? "" : <span className="text-gray-900">{signed(r.elo - r.shipped)}</span>,
+                r.matches === 0 || r.shipped === null ? "" : <span className="text-gray-900">{signed(r.elo - r.shipped)}</span>,
                 money(r.price),
                 <span className={r.matches === 0 ? "text-gray-700" : "text-gray-1000"}>{r.matches}</span>,
               ]} />

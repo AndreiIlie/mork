@@ -85,18 +85,19 @@ fn start(state: &State, task: &Task, (a, b): (&Pair, &Pair), request: &str, ctx:
     if a == b {
         return Decision::refused("Both sides hold the same model and effort: pick two different pairs.");
     }
-    let topic = task.topic.as_str();
-    if [a, b].iter().any(|p| ctx.scores.row(&p.key(task.topic)).is_none()) {
+    let standing = |p: &Pair| verdict::standing(ctx, &p.key(task.topic));
+    let (Some(at_a), Some(at_b)) = (standing(a), standing(b)) else {
+        let topic = task.topic.as_str();
         return Decision::refused(format!("A pair has no score for `builder.{topic}`: pick pairs scored for it."));
-    }
+    };
     let n = state.matches.keys().filter_map(|id| Match::number(id)).max().map_or(1, |n| n + 1);
     let id = Match::id_of(n);
     let m = Match {
         id: id.clone(),
         task: task.clone(),
         started_ms: ctx.now,
-        a: Side::new(a.clone()),
-        b: Side::new(b.clone()),
+        a: Side::new(a.clone(), at_a),
+        b: Side::new(b.clone(), at_b),
         judges: Vec::new(),
         verdict: None,
         cancelled_ms: None,

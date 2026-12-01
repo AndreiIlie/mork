@@ -7,12 +7,13 @@
 mod common;
 
 use common::Sim;
+use mork_core::agents::choice::{self, Why};
 use mork_core::arena::Step;
 use mork_core::decide::Event;
 use mork_types::arena::{
     CheckFinding, Checks, End, Judging, Match, Pair, Score, SideName, Standing, Status, Submission, Suite, Task, Vote,
 };
-use mork_types::choice::{Rating, Scores, Topic};
+use mork_types::choice::{Difficulty, Rating, Scores, Topic};
 use mork_types::protocol::ErrorCode;
 use mork_types::state::Sender;
 use serde_json::{Value, json};
@@ -248,14 +249,50 @@ fn a_cancel_stops_judges_and_moves_no_score_and_nothing_moves_it_after() {
     );
 }
 
+// Both sides of match `id` built for a dollar each, their checks and suites passed.
+fn both_built(s: &mut Sim, id: &str) {
+    for side in SideName::BOTH {
+        let submission = submission(End::Built, Some("head"), 1_000_000, false);
+        assert_eq!(step(s, Step::Submitted { id: id.into(), side, submission }), None);
+        let checks = Checks::Ran { passed: true, findings: Vec::new() };
+        assert_eq!(step(s, Step::Checked { id: id.into(), side, checks }), None);
+        let suite = Suite::Ran { passed: true, failures: Vec::new(), tail: Vec::new(), tests: None };
+        assert_eq!(step(s, Step::Tested { id: id.into(), side, suite }), None);
+    }
+}
+
 #[test]
-fn a_verdict_is_refused_without_naming_a_side_once_a_release_dropped_its_row() {
-    let mut s = to_judge(1000.0, 1);
+fn a_ready_verdict_on_a_pair_whose_shipped_row_is_gone_moves_its_own_row() {
+    let mut s = to_judge(1000.0, 1_000_000);
+    verdict(&mut s, "a").unwrap();
+    let first = own(&s, OPUS);
+    s.scores = s.scores.overlay(s.state.scores.values());
+    start(&mut s, OPUS, SOL).unwrap();
+    both_built(&mut s, "match-2");
+    // A release drops Opus's shipped row while match-2 waits: its own row still scores it.
+    s.scores = common::scores().overlay(s.state.scores.values());
+    assert_eq!(s.scores.row(&pair(OPUS).key(Topic::Ui)).unwrap().shipped, None);
+    s.operator(json!({"arena.verdict": {"match": "match-2", "verdict": "a"}})).unwrap();
+    let v = s.state.matches["match-2"].verdict.clone().unwrap();
+    assert_eq!((v.a.before.elo, v.a.before.matches, v.a.after.matches), (first.elo, 1, 2));
+    assert_eq!((own(&s, OPUS).elo, own(&s, OPUS).matches), (v.a.after.elo, 2));
+    assert!(v.a.after.elo > first.elo);
+}
+
+#[test]
+fn a_ready_verdict_on_a_pair_with_no_row_moves_from_its_start_standing_and_makes_its_first_row() {
+    let mut s = to_judge(1200.0, 1_000_000);
+    let at_start = Standing { elo: 1200.0, price: 2.0, matches: 0 };
+    assert_eq!((the(&s).a.start, the(&s).b.start.elo), (at_start, 1000.0));
+    // A release drops Opus's shipped row before its first verdict: no row scores it now.
     s.scores = common::scores();
-    let e = verdict(&mut s, "a").unwrap_err();
-    assert!(e.message.contains("cancel match-1") && !e.message.contains("opus"), "{}", e.message);
-    assert_eq!(the(&s).status(), Status::ToJudge);
-    s.operator(json!({"arena.cancel": {"match": "match-1"}})).unwrap();
+    verdict(&mut s, "b").unwrap();
+    let v = the(&s).verdict.clone().unwrap();
+    let elo = 1200.0 + 32.0 * (0.0 - 1.0 / (1.0 + 10f64.powf(-200.0 / 400.0)));
+    assert_eq!(v.a.before, at_start);
+    assert!((v.a.after.elo - elo).abs() < 1e-9, "{}", v.a.after.elo);
+    let opus = own(&s, OPUS);
+    assert_eq!((opus.elo, opus.price, opus.matches), (v.a.after.elo, 0.25 * 1.0 + 0.75 * 2.0, 1));
 }
 
 #[test]
@@ -280,7 +317,7 @@ fn every_arena_command_is_the_operators_alone() {
 }
 
 #[test]
-fn own_rows_replace_their_shipped_rows_by_key_and_one_without_a_shipped_row_is_left_out() {
+fn own_rows_replace_their_shipped_rows_by_key_and_one_without_a_shipped_row_follows_them() {
     let shipped = sim(1500.0).scores;
     let key = pair(OPUS).key(Topic::Ui);
     let index = shipped.row(&key).unwrap().index;
@@ -288,10 +325,28 @@ fn own_rows_replace_their_shipped_rows_by_key_and_one_without_a_shipped_row_is_l
     let dropped = row("claude claude-sonnet-5-5 high", 1900.0);
     let laid: Scores = shipped.overlay([&row(OPUS, 1600.0), &dropped]);
     let r = laid.row(&key).unwrap();
-    assert_eq!((r.elo, r.price, r.matches, r.shipped, r.index), (1600.0, 4.0, 3, 1500.0, index));
-    assert!(laid.row(&dropped.key()).is_none());
+    assert_eq!((r.elo, r.price, r.matches, r.shipped, r.index), (1600.0, 4.0, 3, Some(1500.0), index));
+    let kept = laid.row(&dropped.key()).unwrap();
+    let last = shipped.rows("builder", Some(Topic::Ui)).map(|(_, r)| r.index).max().unwrap();
+    assert_eq!((kept.elo, kept.price, kept.matches, kept.shipped), (1900.0, 4.0, 3, None));
+    assert!(kept.index > last, "{} after {last}", kept.index);
     let sol = laid.row(&pair(SOL).key(Topic::Ui)).unwrap();
-    assert_eq!((sol.elo, sol.matches, sol.shipped), (1000.0, 0, 1000.0));
-    assert_eq!(laid.rows("builder", Some(Topic::Ui)).count(), shipped.rows("builder", Some(Topic::Ui)).count());
+    assert_eq!((sol.elo, sol.matches, sol.shipped), (1000.0, 0, Some(1000.0)));
+    assert_eq!(laid.rows("builder", Some(Topic::Ui)).count(), shipped.rows("builder", Some(Topic::Ui)).count() + 1);
     assert_eq!(row(OPUS, 1.0).id(), "builder.ui claude claude-opus-5-5 high");
+}
+
+#[test]
+fn an_own_row_without_a_shipped_row_still_routes_unless_the_catalog_dropped_its_model() {
+    let mut s = Sim::new();
+    s.through_brief("web-1", "web");
+    let mut builder = s.state.agents["web-1/builder-1"].clone();
+    builder.difficulty = Some(Difficulty::parse("ui=3.5").unwrap());
+    let own = |words: &str| Score::of(&pair(words).key(Topic::Ui), Standing { elo: 5000.0, price: 0.1, matches: 4 });
+    let shipped = s.scores.clone();
+    let chosen = |s: &Sim| choice::choose(&s.state, s.ctx(), &builder, Why::Start, None).unwrap().choice.model;
+    s.scores = shipped.overlay([&own("codex gpt-6.2-astra xhigh")]);
+    assert_eq!(chosen(&s), "gpt-6.2-astra");
+    s.scores = shipped.overlay([&own("codex gpt-5-retired xhigh")]);
+    assert_eq!(chosen(&s), "gpt-6.2-sol");
 }

@@ -200,9 +200,11 @@ pub enum Suite {
 }
 
 /// One side of a match: its pair, fixed for the match, what it submitted, then its checks and suite.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Side {
     pub pair: Pair,
+    /// Its pair's score when the match started: what the verdict moves if no row scores the pair by then.
+    pub start: Standing,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submission: Option<Submission>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -218,9 +220,9 @@ pub struct Side {
 }
 
 impl Side {
-    /// A side about to build on `pair`.
-    pub fn new(pair: Pair) -> Self {
-        Self { pair, submission: None, checks: None, suite: None, waiting: None, cut: false }
+    /// A side about to build on `pair`, scored `start` as the match starts.
+    pub fn new(pair: Pair, start: Standing) -> Self {
+        Self { pair, start, submission: None, checks: None, suite: None, waiting: None, cut: false }
     }
 
     /// Whether its checks and suite have both ended; at its submission when it committed nothing, as neither runs.
@@ -385,8 +387,8 @@ impl Match {
     }
 }
 
-/// This install's own score row for a pair (entity kind `score`): made from its shipped row at its first match,
-/// and never overwritten by a release.
+/// This install's own score row for a pair (entity kind `score`): made at its first verdict from the score it had,
+/// and never overwritten by a release; it still scores the pair once a release drops its shipped row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Score {
     pub seat: String,

@@ -69,7 +69,8 @@ pub struct ScoreView {
     /// Its model's maker: `anthropic`, `openai` or `google`; none for another.
     pub vendor: Option<String>,
     pub elo: f64,
-    pub shipped: f64,
+    /// The Elo Mork shipped it with; none for an own row no shipped row scores any more.
+    pub shipped: Option<f64>,
     /// API dollars per task.
     pub price: f64,
     pub matches: u32,

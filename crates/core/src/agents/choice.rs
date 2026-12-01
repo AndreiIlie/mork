@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mork_types::card::{Card, Mode};
 use mork_types::choice::{Deciding, Difficulty, Key, Row, Topic};
-use mork_types::config::ReviewKind;
+use mork_types::config::{MODEL_CATALOG, ReviewKind};
 use mork_types::state::{Agent, AgentStatus, Choice};
 use mork_types::{AgentKey, CardId};
 use serde_json::{Value, json};
@@ -109,7 +109,8 @@ pub(crate) enum Eligible {
     },
 }
 
-/// The one rule for a scored pair: its CLI takes its effort, the seat's wall keeps the CLI, its pool is priced and open.
+/// The one rule for a scored pair: the catalog offers its model on its CLI, which takes its effort and the seat's wall
+/// keeps, and its pool is priced and open.
 pub(crate) fn eligible(
     state: &State,
     ctx: Ctx<'_>,
@@ -118,7 +119,9 @@ pub(crate) fn eligible(
     key: &Key,
     reserved: &Reservations,
 ) -> Eligible {
-    if !key.cli.takes(&key.model, key.effort) || !walls_kept(ctx.config.seat_wall(seat), seat, at, key.cli) {
+    let offered = MODEL_CATALOG.iter().any(|(cli, model, _)| *cli == key.cli && *model == key.model);
+    let walled = walls_kept(ctx.config.seat_wall(seat), seat, at, key.cli);
+    if !offered || !key.cli.takes(&key.model, key.effort) || !walled {
         return Eligible::Barred;
     }
     let pool = pools::pool(key.cli, &key.model, ctx.claude_account);

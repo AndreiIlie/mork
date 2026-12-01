@@ -1458,7 +1458,7 @@ export type ScoreView = {
   pair: Pair;
   vendor: string | null;
   elo: number;
-  shipped: number;
+  shipped: number | null;
   price: number;
   matches: number;
 };

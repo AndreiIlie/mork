@@ -37,12 +37,9 @@ pub(super) fn verdict(state: &State, id: &str, word: &str, ctx: Ctx<'_>) -> Deci
         ));
     }
     let [ka, kb] = SideName::BOTH.map(|s| m.side(s).pair.key(m.task.topic));
-    let (Some(ra), Some(rb)) = (standing(ctx, &ka), standing(ctx, &kb)) else {
-        let topic = m.task.topic.as_str();
-        return Decision::refused(format!(
-            "A side's pair has no score for `builder.{topic}` now that a release dropped its row: cancel {id}."
-        ));
-    };
+    // A pair no row scores now, its shipped row dropped while the match ran, moves from where it started.
+    let ra = standing(ctx, &ka).unwrap_or(m.a.start);
+    let rb = standing(ctx, &kb).unwrap_or(m.b.start);
     let cost = |s: SideName| m.side(s).submission.as_ref().and_then(|s| s.blendable());
     let a = moved(ra, rb.elo, vote.score(SideName::A), cost(SideName::A));
     let b = moved(rb, ra.elo, vote.score(SideName::B), cost(SideName::B));
@@ -58,8 +55,8 @@ pub(super) fn verdict(state: &State, id: &str, word: &str, ctx: Ctx<'_>) -> Deci
     super::put(m, d)
 }
 
-// A pair's score as the choice reads it: this install's row, else the shipped one.
-fn standing(ctx: Ctx<'_>, key: &Key) -> Option<Standing> {
+/// A pair's score as the choice reads it: this install's row, else the shipped one.
+pub(super) fn standing(ctx: Ctx<'_>, key: &Key) -> Option<Standing> {
     ctx.scores.row(key).map(|r| Standing { elo: r.elo, price: r.price, matches: r.matches })
 }
 

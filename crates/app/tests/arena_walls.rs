@@ -13,7 +13,7 @@ mod walled {
 
     use mork_core::messages::places::Who;
     use mork_core::state::Change;
-    use mork_types::arena::{Checks, End, Judge, Judging, Match, Pair, Side, Submission, Suite, Task};
+    use mork_types::arena::{Checks, End, Judge, Judging, Match, Pair, Side, Standing, Submission, Suite, Task};
     use mork_types::choice::{Rating, Topic};
     use mork_types::config::{Cli, Effort, SOL};
     use mork_types::reply::Role;
@@ -46,7 +46,7 @@ mod walled {
     }
 
     fn submitted(head: &str) -> Side {
-        let mut s = Side::new(pair("codex gpt-6.2-sol high"));
+        let mut s = Side::new(pair("codex gpt-6.2-sol high"), Standing { elo: 1000.0, price: 1.0, matches: 0 });
         let head = Some(head.to_owned());
         s.submission = Some(Submission {
             end: End::Built,
@@ -69,8 +69,8 @@ mod walled {
             id: "match-1".into(),
             task: task(),
             started_ms: 0,
-            a: Side::new(pair("codex gpt-6.2-sol high")),
-            b: Side::new(pair("codex gpt-6.2-sol xhigh")),
+            a: Side::new(pair("codex gpt-6.2-sol high"), Standing { elo: 1000.0, price: 1.0, matches: 0 }),
+            b: Side::new(pair("codex gpt-6.2-sol xhigh"), Standing { elo: 1000.0, price: 1.0, matches: 0 }),
             judges: Vec::new(),
             verdict: None,
             cancelled_ms: None,

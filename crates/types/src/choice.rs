@@ -278,14 +278,14 @@ pub struct Key {
 }
 
 /// A pair's score for a seat and topic: its Elo, its API dollars per task, and its place in the file, earlier winning
-/// ties; with this install's matches of it and the Elo Mork shipped it with.
+/// ties; with this install's matches of it and the Elo Mork shipped it with, none when no shipped row scores it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Row {
     pub index: usize,
     pub elo: f64,
     pub price: f64,
     pub matches: u32,
-    pub shipped: f64,
+    pub shipped: Option<f64>,
 }
 
 /// The score table the engine chooses from: demand per step, caps, fixed difficulties and the rows.
@@ -376,7 +376,7 @@ impl Scores {
         if self.rows.contains_key(&key) {
             return Err(format!("score {index} repeats {name}"));
         }
-        self.rows.insert(key, Row { index, elo: row.elo, price: row.price, matches: 0, shipped: row.elo });
+        self.rows.insert(key, Row { index, elo: row.elo, price: row.price, matches: 0, shipped: Some(row.elo) });
         Ok(())
     }
 
@@ -391,13 +391,16 @@ impl Scores {
     }
 
     /// This table with an install's own rows laid over it by key: each replaces its shipped row's Elo, price and
-    /// matches, file order kept; an own row whose shipped row this table lacks is left out.
+    /// matches, file order kept; an own row whose shipped row this table lacks follows the shipped rows, in turn.
     pub fn overlay<'a>(&self, own: impl IntoIterator<Item = &'a crate::arena::Score>) -> Self {
         let mut laid = self.clone();
+        let mut next = self.rows.values().map(|r| r.index + 1).max().unwrap_or(0);
         for score in own {
-            if let Some(row) = laid.rows.get_mut(&score.key()) {
-                (row.elo, row.price, row.matches) = (score.elo, score.price, score.matches);
-            }
+            let row = laid.rows.entry(score.key()).or_insert_with(|| {
+                next += 1;
+                Row { index: next - 1, elo: score.elo, price: score.price, matches: score.matches, shipped: None }
+            });
+            (row.elo, row.price, row.matches) = (score.elo, score.price, score.matches);
         }
         laid
     }

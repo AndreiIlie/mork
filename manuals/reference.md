@@ -1058,7 +1058,7 @@ Either model or effort may be named, or both (once the seat has a pair); what is
 **The engine's choice.**
 Every other pair is the engine's: whoever starts or spawns a seat rates its difficulty (`start`, `spawn`, the `built` reply's `review`, `review`, `review.merge`, `review.branch`, `rereview`), and look-back passes and automatic PR reviews run at their kind's fixed difficulty.
 A seat rated per topic is decided by its highest topic, each topic first held to its cap when the score table has one, ties going to the earlier topic in the seat's list.
-The candidates are the shipped score table's rows for that seat and topic, each with this install's own Elo and price where an Arena verdict made them (see `arena.verdict`), whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a monthly price in `[pool_prices]`.
+The candidates are the shipped score table's rows for that seat and topic, each with this install's own Elo and price where an Arena verdict made them, then this install's own rows whose shipped row a release dropped (see `arena.verdict`), whose model the model catalog offers on its CLI, whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a monthly price in `[pool_prices]`.
 Each scores its Elo less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
 Demand is the Elo a dollar must buy at the rating: the table's value for its step, slid toward the next step's by its decimal.
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
@@ -1906,7 +1906,7 @@ A task whose start commit the project's mirror no longer holds isn't listed.
 The suggestion is two pairs the engine's builder choice picks on open pools at two ratings of one step, those whose less-matched pair has the fewest matches first, then the closest Elo, on the newest task at that step the two haven't replayed against each other in a match that wasn't cancelled.
 It names its topic and step alone, never its pairs.
 
-Answers `{"arena": {"suggestion", "matches", "scores", "tasks", "choices", "efforts"}}`: `suggestion` its `topic` and `step`, null when nothing can be suggested; `matches` newest first, each its `id`, `card`, deliverable `name`, `topic`, `rating`, `status`, `submitted` (how many sides have submitted, never which), `started_ms` and `verdict`; `scores` each builder topic's `rows`, highest Elo first, each its `pair` (`cli`, `model`, `effort`), `vendor` (`anthropic`, `openai`, `google` or null), `elo` and `price` as the engine's choice reads them, `shipped` (the Elo Mork shipped) and `matches`; `tasks` newest landed first, each its `project`, `card`, `title`, `deliverable` number and `name`, `topic`, `rating`, `start`, `landed_ms` and its `tasks`; `choices` and `efforts` the catalog's, for the pickers.
+Answers `{"arena": {"suggestion", "matches", "scores", "tasks", "choices", "efforts"}}`: `suggestion` its `topic` and `step`, null when nothing can be suggested; `matches` newest first, each its `id`, `card`, deliverable `name`, `topic`, `rating`, `status`, `submitted` (how many sides have submitted, never which), `started_ms` and `verdict`; `scores` each builder topic's `rows`, highest Elo first, each its `pair` (`cli`, `model`, `effort`), `vendor` (`anthropic`, `openai`, `google` or null), `elo` and `price` as the engine's choice reads them, `shipped` (the Elo Mork shipped, null for an own row whose shipped row a release dropped) and `matches`; `tasks` newest landed first, each its `project`, `card`, `title`, `deliverable` number and `name`, `topic`, `rating`, `start`, `landed_ms` and its `tasks`; `choices` and `efforts` the catalog's, for the pickers.
 A match's `status` is `building` until both sides submit, `checking` until both sides' checks and suites end, `to-judge`, then `judged` or `cancelled`.
 
 With `--match`, answers `{"match": {"id", "task", "status", "submitted", "started_ms", "a", "b", "judges", "verdict", "cancelled_ms"}}`.
@@ -1968,12 +1968,13 @@ The operator's verdict on a match whose sides' checks and suites have all ended:
 Both sides' pairs move by Elo at K=32: a side at `R` against one at `R_o` expects `E = 1 / (1 + 10^((R_o - R) / 400))` and moves to `R + 32 (S - E)`, `S` 1 for a win, 0.5 for a tie and 0 for a loss.
 A side that ended `built` with every turn's cost known blends its cost into its pair's price, `0.25 × cost + 0.75 × price`; any other keeps its price.
 Each pair's `matches` rises by one.
-A pair's first verdict makes this install's own row for it from its shipped row, stored in Mork's database; the engine's choice reads that row in place of the shipped one, and no release overwrites it.
-A row whose shipped row a release drops stays stored and unused.
+A pair's first verdict makes this install's own row for it from the score it had, stored in Mork's database; the engine's choice reads that row in place of the shipped one, and no release overwrites it.
+A row whose shipped row a release drops stays stored and still scores its pair, after the shipped rows, while the model catalog offers its model.
+A pair no row scores by the verdict, its shipped row dropped while the match ran, moves from its score when the match started.
 The verdict stops every judge still judging, ends the match's seats with no closing turn, and removes its folder; `arena --match` then shows each side's pair, cost and time, and what moved.
 
 Answers `{"arena.verdict": {"match", "verdict"}}`, journals `arena.verdict` with both rows before and after (see docs/journal.md).
-Refused for a word other than `a`, `b` or `tie`, a match there is none of, one judged or cancelled, one whose checks and suites haven't all ended, or a side's pair whose row a release has since dropped: cancel that match.
+Refused for a word other than `a`, `b` or `tie`, a match there is none of, one judged or cancelled, or one whose checks and suites haven't all ended.
 The operator's alone (buzz).
 
 Example: `mork ctl arena.verdict match-3 tie`

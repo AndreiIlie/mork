@@ -54,7 +54,7 @@ mod tests {
             landed_ms: 5,
             tasks: vec!["Add it".into()],
         };
-        let mut a = Side::new(pair("claude claude-opus-5-5 high"));
+        let mut a = Side::new(pair("claude claude-opus-5-5 high"), Standing { elo: 1000.0, price: 1.0, matches: 0 });
         a.submission = Some(Submission {
             end: mork_types::arena::End::Built,
             head: Some("head1".into()),
@@ -71,7 +71,7 @@ mod tests {
             task,
             started_ms: 1,
             a,
-            b: Side::new(pair("codex gpt-6.2-sol xhigh")),
+            b: Side::new(pair("codex gpt-6.2-sol xhigh"), Standing { elo: 1000.0, price: 1.0, matches: 0 }),
             judges: vec![judge],
             verdict: None,
             cancelled_ms: None,
