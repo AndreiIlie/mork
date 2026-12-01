@@ -18,7 +18,7 @@ The same field syntax works in the window's `/` commands.
 ### project
 
 In `mork.toml`, `[mork] project` is optional (the `[mork]` table itself stays required) and names the configured project that holds Mork's own repository.
-When unset, no project is Mork's own: nothing self-builds on landing or from the base tip, the suite runs once walled with no second unwalled phase, and `build`, `pin`, every `reload` and `mork test --walls` are refused.
+When unset, no project is Mork's own: nothing self-builds on landing or from the base tip, the suite runs once walled with no second unwalled phase (a run outside every wall queued while it was set still runs, its recorded wall tests alone), and `build`, `pin`, every `reload` and `mork test --walls` are refused.
 Unset also switches off Mork project as a destination: closing turns ask `feedback` alone and refuse `mork_feedback`, cross-project `notes.add --project` is refused for every seat, finished reloads wake no orchestrator, `general` memory is written by the operator alone, and `orchestrator.review general` is refused without recording `reviewed_ms`.
 
 ### internals
@@ -1905,7 +1905,7 @@ Example: `mork ctl orchestrator.review notes example.com`
 The Arena: its suggested match, its matches, this install's builder scores and the replayable tasks; or, with `--match`, one match.
 
 The Arena replays a builder's deliverable of a landed full card on two pairs, blind, for the operator's verdict, which moves this install's own score rows (see `arena.verdict`).
-A replayable task is a deliverable whose builder carried a rating and built: its topic is the builder's deciding topic, its step the rating's whole number, and its start commit the head of the latest take made before that builder's first build turn whose head the card kept, else the run's base.
+A replayable task is a deliverable whose builder carried a rating and built: its topic is the builder's deciding topic, its step the rating's whole number, and its start commit the head of the latest take that landed before that builder's first build turn whose head the card kept, else the run's base.
 A task whose start commit the project's mirror no longer holds isn't listed.
 The suggestion is two pairs the engine's builder choice picks on open pools at two ratings of one step, those whose less-matched pair has the fewest matches first, then the closest Elo, on the newest task at that step the two haven't replayed against each other in a match that wasn't cancelled.
 It names its topic and step alone, never its pairs.
@@ -1935,7 +1935,7 @@ The two pairs are drawn to sides A and B at random, and each is fixed for the ma
 Matches may run side by side.
 
 Each side is a seat, `arena/<match>/a` or `b`, on the `side` role and the `[seats.builder]` settings but always walled, with a clone under Mork's home at `arena/<match>/<a|b>` made from the start commit alone, the project's copy files and its install.
-Its one request carries the card's title and description without its dated notes, its approved brief, its plan with the side's deliverable named, each card the run carried, and the decisions standing on each one's board file before its build, read from the recorded writes to the file of that name on the board as they landed; a card no longer on the board gives none.
+Its one request carries the card's title, description without its dated notes, acceptance and decisions standing before its build, its approved brief, its plan with the side's deliverable named, and each card the run carried, with the same of its own; each card is read as its recorded board writes left its file when the build began, else as the run saved it.
 Its first ended turn, `built`, `blocked`, or one that failed after its retry or was cut twice in a row, is its submission: its committed head is captured into the project's mirror under `refs/arena/<match>/<side>`, with what its turns cost and took, each to its job's own end (its last output when no end was recorded); a cut capture runs once more, and nobody is asked.
 The project's install, its checks, with the start commit as their base, then its suite, as verification runs it and with the command set as its head was submitted through both its phases and any retry, run on that head in a fresh clone, removed after.
 A run takes a free test slot only while no card's run waits for one of its project, or for the machine's alone; a cut run runs once more from a fresh clone, its checks and suite again, their results replacing any it gave before, and one that ends with no result, whose install failed, or whose checks folder had uncommitted changes as it was launched shows `couldn't run` with why.
