@@ -75,8 +75,12 @@ pub enum ArenaWork {
     Install,
     /// Its committed head bundled out, once its first turn ended as `end`.
     Capture { end: crate::arena::End },
-    /// A fresh clone of its captured head, from the mirror, where its checks and suite run.
-    RunClone,
+    /// A fresh clone of its captured head, from the mirror, where its checks and suite run: `test` is the suite's
+    /// command owed to its submission, the same through every retry.
+    RunClone {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        test: Option<String>,
+    },
     /// In that clone: the project's install, its checks against the start commit, then `test`, its suite's command as
     /// the run was owed, walled.
     Run {

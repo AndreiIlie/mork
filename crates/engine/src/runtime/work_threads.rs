@@ -58,7 +58,7 @@ fn scan(ctx: &crate::jobs::context::Context, project: &str, base: &Sha, head: &S
 pub(super) fn prepares(purpose: &Purpose) -> bool {
     match purpose {
         Purpose::Clone { .. } | Purpose::Candidate { .. } => true,
-        Purpose::Arena { work: ArenaWork::Clone | ArenaWork::RunClone, .. } => true,
+        Purpose::Arena { work: ArenaWork::Clone | ArenaWork::RunClone { .. }, .. } => true,
         Purpose::Bundle { base_in, recover, refresh, .. } => {
             base_in.is_some() || recover.is_some() || refresh.is_some()
         }

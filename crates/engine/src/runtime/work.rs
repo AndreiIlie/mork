@@ -247,7 +247,7 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
                 mork_types::work::ArenaWork::Clone => "clone",
                 mork_types::work::ArenaWork::Install => "install",
                 mork_types::work::ArenaWork::Capture { .. } => "capture",
-                mork_types::work::ArenaWork::RunClone => "run-clone",
+                mork_types::work::ArenaWork::RunClone { .. } => "run-clone",
                 mork_types::work::ArenaWork::Run { .. } => "run",
                 mork_types::work::ArenaWork::Walls { .. } => "walls",
             };

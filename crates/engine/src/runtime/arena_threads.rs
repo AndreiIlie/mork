@@ -111,7 +111,7 @@ impl Engine {
                 let into = format!("refs/remotes/origin/{}", project.base);
                 (self.match_dir(id).join(side.as_str()), named(""), m.task.start.clone(), "start.bundle", into)
             }
-            ArenaWork::RunClone => {
+            ArenaWork::RunClone { .. } => {
                 let head = super::arena_runs::head_of(m, *side)?;
                 (self.run_dir(id, *side), named("-head"), head, "head.bundle", HEAD.to_owned())
             }

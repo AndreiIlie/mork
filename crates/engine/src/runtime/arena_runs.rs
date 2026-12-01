@@ -35,7 +35,7 @@ impl Engine {
         let head = head_of(m, *side)?;
         let dir = self.run_dir(id, *side);
         let d = dir.display().to_string();
-        if *work == ArenaWork::RunClone {
+        if matches!(work, ArenaWork::RunClone { .. }) {
             return self.arena_clone(purpose)?.plan(&mut Vec::new());
         }
         // Mork's own suite runs in the train's two phases: the second outside every wall, its install done (fac-65).
@@ -43,7 +43,7 @@ impl Engine {
         let (walls, test) = match work {
             ArenaWork::Run { test } => (false, test.clone()),
             ArenaWork::Walls { test, .. } => (true, Some(test.clone())),
-            ArenaWork::Clone | ArenaWork::Install | ArenaWork::Capture { .. } | ArenaWork::RunClone => {
+            ArenaWork::Clone | ArenaWork::Install | ArenaWork::Capture { .. } | ArenaWork::RunClone { .. } => {
                 return Err("not an Arena side's run".into());
             }
         };
@@ -54,7 +54,8 @@ impl Engine {
             install: project.install.clone().filter(|_| !walls),
             checks: checks.map(|k| FinalChecks { command: k.command.clone(), base: m.task.start.clone() }),
             test,
-            phase: own.then(|| if walls { "unwalled" } else { "walled" }.to_owned()),
+            // A wall-test run is owed outside every wall to the recorded tests alone, whatever the config says now.
+            phase: if walls { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) },
         };
         let mut pl = plan(purpose, JobKind::Check, self.work_argv(), &d, name).rw(d);
         pl.unwalled = walls;
@@ -81,7 +82,7 @@ impl Engine {
         let name = m.task.project.as_str();
         let project = self.project(name)?;
         let dir = self.run_dir(id, *side);
-        if *work == ArenaWork::RunClone {
+        if matches!(work, ArenaWork::RunClone { .. }) {
             for f in &project.copy {
                 super::work_end::copy_in(&Path::new(&project.repo).join(f), &dir, f)
                     .map_err(|e| format!("the copy file {f}: {e}"))?;

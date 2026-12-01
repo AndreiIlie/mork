@@ -22,9 +22,21 @@ fn lease_id(id: &str, side: SideName) -> LeaseId {
     LeaseId::new(format!("{}-{}", leases::ENGINE, arena::seat_key(id, Seat::Side(side))))
 }
 
-/// A side's head captured: its runs' clone is made first, taking no slot.
+/// A side's head captured: its runs' clone is made first, taking no slot, owed the suite's command as it is now,
+/// whatever a reload sets after (M4.11).
 pub(super) fn begin(p: &mut Poster<'_>, id: &str, side: SideName, ctx: Ctx<'_>) {
-    leases::start_job(p, purpose(id, side, ArenaWork::RunClone), ctx);
+    let project = seats::current(p, id).map(|m| m.task.project).unwrap_or_default();
+    let test = ctx.config.projects.get(&project).map(|x| x.test.clone()).filter(|t| !t.trim().is_empty());
+    leases::start_job(p, purpose(id, side, ArenaWork::RunClone { test }), ctx);
+}
+
+// The suite's command a side's runs were owed.
+fn owed(work: &ArenaWork) -> Option<String> {
+    match work {
+        ArenaWork::RunClone { test } | ArenaWork::Run { test } => test.clone(),
+        ArenaWork::Walls { test, .. } => Some(test.clone()),
+        ArenaWork::Clone | ArenaWork::Install | ArenaWork::Capture { .. } => None,
+    }
 }
 
 /// A side's run takes a test slot only while no card's run waits for one of its project or the machine; else it waits
@@ -104,16 +116,24 @@ pub(super) fn released(p: &mut Poster<'_>, id: &str, ctx: Ctx<'_>) {
 pub(super) fn ended(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), end: &JobEnd, ctx: Ctx<'_>) {
     let Some(mut m) = seats::current(p, id) else { return };
     let cut = matches!(end, JobEnd::Cut { .. });
-    let again = cut && !m.side(side).cut;
+    let s = m.side_mut(side);
+    let again = cut && !s.cut;
     // Marked from a cut until its suite lands, through the fresh clone and runs between: a second cut ends it.
-    let mark = if cut { again } else { m.side(side).cut };
-    if m.side(side).cut != mark {
-        m.side_mut(side).cut = mark;
+    let mark = if cut { again } else { s.cut };
+    let changed = s.cut != mark || (again && s.checks.is_some());
+    s.cut = mark;
+    if again {
+        // Its retry runs its checks and its walled suite again: their results replace those the runs before gave.
+        s.checks = None;
+    }
+    if changed {
         p.other.push(Change::PutMatch(Box::new(m)));
     }
     let why = match end {
         JobEnd::Finished { reply: Ok(v), .. } => return found(p, (id, side, work), v, ctx),
-        JobEnd::Cut { .. } if again => return begin(p, id, side, ctx),
+        JobEnd::Cut { .. } if again => {
+            return leases::start_job(p, purpose(id, side, ArenaWork::RunClone { test: owed(work) }), ctx);
+        }
         JobEnd::Cut { .. } => "it was cut twice in a row".to_owned(),
         JobEnd::Finished { reply: Err(words), .. } | JobEnd::Failed { words } => {
             words.lines().next().unwrap_or_default().to_owned()
@@ -125,11 +145,8 @@ pub(super) fn ended(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &Aren
 
 fn found(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), v: &Value, ctx: Ctx<'_>) {
     match work {
-        ArenaWork::RunClone => {
-            // The suite's command as the run is owed, whatever a reload sets after: its second phase runs it too (M4.11).
-            let project = seats::current(p, id).map(|m| m.task.project).unwrap_or_default();
-            let test = ctx.config.projects.get(&project).map(|x| x.test.clone()).filter(|t| !t.trim().is_empty());
-            leases::start_job(p, purpose(id, side, ArenaWork::Run { test }), ctx);
+        ArenaWork::RunClone { test } => {
+            leases::start_job(p, purpose(id, side, ArenaWork::Run { test: test.clone() }), ctx);
         }
         ArenaWork::Run { .. } | ArenaWork::Walls { .. } => match serde_json::from_value::<ArenaRun>(v.clone()) {
             Ok(r) => ran(p, (id, side, work), &r, ctx),
@@ -139,8 +156,8 @@ fn found(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), v: 
     }
 }
 
-// What a run found, judged as the train judges a candidate's: Mork's own walled suite that passed is owed its wall
-// tests outside every wall before the suite counts, under its command and with the walled run's count kept for it.
+// What a run found, judged as the train judges a candidate's: a suite that passed in its walled phase is owed its wall
+// tests outside every wall before it counts, under its command and with the walled run's count kept for it.
 fn ran(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), r: &ArenaRun, ctx: Ctx<'_>) {
     let Some(m) = seats::current(p, id) else { return };
     let project = m.task.project.as_str();
@@ -155,8 +172,10 @@ fn ran(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), r: &A
         return results(p, (id, side), None, Some(suite));
     }
     let checks = checks_of(project, r.run.checks.as_ref(), ctx);
-    let own = ctx.config.mork.project.as_ref().is_some_and(|own| own.as_str() == project);
-    if let (true, Suite::Ran { passed: true, tests, .. }, ArenaWork::Run { test: Some(test) }) = (own, &suite, work) {
+    // A suite run in its walled phase skipped its wall tests, whatever the config says now, as the train reads it.
+    let walled = r.run.phase.as_deref() == Some("walled");
+    if let (true, Suite::Ran { passed: true, tests, .. }, ArenaWork::Run { test: Some(test) }) = (walled, &suite, work)
+    {
         let walls = ArenaWork::Walls { test: test.clone(), tests: *tests };
         results(p, (id, side), Some(checks), None);
         return leases::start_job(p, purpose(id, side, walls), ctx);
@@ -227,7 +246,7 @@ fn unrun(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), why
     let suite = Some(Suite::Unrun { why: why.to_owned() });
     match work {
         ArenaWork::Walls { .. } => results(p, (id, side), None, suite),
-        ArenaWork::RunClone | ArenaWork::Run { .. } => {
+        ArenaWork::RunClone { .. } | ArenaWork::Run { .. } => {
             results(p, (id, side), Some(Checks::Unrun { why: why.to_owned() }), suite);
         }
         ArenaWork::Clone | ArenaWork::Install | ArenaWork::Capture { .. } => {}

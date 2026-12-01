@@ -45,7 +45,7 @@ impl Engine {
                 local_base: None,
                 base_only: false,
             },
-            ArenaWork::RunClone | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {
+            ArenaWork::RunClone { .. } | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {
                 return self.plan_arena_run(purpose);
             }
         };
@@ -71,7 +71,7 @@ impl Engine {
             }
             ArenaWork::Install => Ok(finished(json!({}))),
             ArenaWork::Capture { .. } => Err("a capture is read on its worker".into()),
-            ArenaWork::RunClone | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {
+            ArenaWork::RunClone { .. } | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {
                 self.arena_run_result(purpose, io, started)
             }
         }
