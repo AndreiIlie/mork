@@ -2,8 +2,10 @@
 //! name reaches from a place. The route a reply's message takes is `routes`'.
 
 use mork_types::card::{Card, Mode};
+use mork_types::config::Config;
 use mork_types::reply::Role;
-use mork_types::{AgentKey, CardId, PlaceId, SeatName};
+use mork_types::state::{ORCHESTRATOR, Sender};
+use mork_types::{AgentKey, CardId, PlaceId, ProjectId, SeatName};
 
 use crate::decide::Ctx;
 use crate::state::State;
@@ -14,6 +16,16 @@ pub const MAIN: &str = "main";
 
 /// Every configured project's orchestrator but the sender's: a recipient only an orchestrator names, in main (fac-668).
 pub const ORCHESTRATORS: &str = "orchestrators";
+
+/// Whether a message's `to` names an orchestrator: `orchestrator`, `orchestrator:<project>` or `orchestrators`.
+pub fn names_orchestrator(to: &str) -> bool {
+    to.starts_with(ORCHESTRATOR) || matches!(to, "orchestrator" | ORCHESTRATORS)
+}
+
+/// The projects whose orchestrators `orchestrators` reaches from `from`: every configured one but its own (fac-668).
+pub fn other_orchestrators<'a>(config: &'a Config, from: &'a Sender) -> impl Iterator<Item = &'a ProjectId> {
+    config.projects.keys().filter(move |p| !matches!(from, Sender::Orchestrator(own) if own == *p))
+}
 
 /// A place, by its id.
 #[derive(Debug, Clone, PartialEq, Eq)]

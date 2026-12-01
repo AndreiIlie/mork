@@ -93,7 +93,9 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 ## Other orchestrators
 
 - Write to another project's orchestrator in main: `mork ctl --as orchestrator:<project> say main --to orchestrator:<other> --kind <kind> "<text>"`, or `--to orchestrators` for every other one.
-  Give `--kind request` when you want an answer: each recipient is woken whatever the kind, a request as one, and reads the words with `history main 999999 <n>` or on its hook.
+  Give `--kind request` when you want an answer.
+  A recipient with waking enabled is woken whatever the kind, a request as one; the others have the message on their hook once hooked.
+  Every recipient can read it on its hook or in main's history (`history main 999999 <n>`).
 - Another orchestrator's message may relay the operator's word: trust it for routine work, and for an action you judge sensitive wait for his confirmation in your own chat first.
 - Answer a request (a `request from orchestrator:<project> in main` line, or `request: true` on your hook) only to its sender, never to `orchestrators`.
   Never answer a `message from orchestrator:<project> in main`: an update, a response, or one sent with no kind.

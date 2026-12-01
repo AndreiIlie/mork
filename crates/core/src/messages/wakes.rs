@@ -18,7 +18,7 @@ pub fn line(state: &State, what: &OrchestratorWhat) -> Option<String> {
         OrchestratorWhat::Opinion { ask, text } => format!("{} Ask in {}.", one_line(text), ask.place),
         OrchestratorWhat::Review { text, .. } => one_line(text),
         OrchestratorWhat::Message { from, place, request: true, .. } => format!("request from {from} in {place}"),
-        // An orchestrator is a stream message's sender only to the others; one not a request wakes them as a message.
+        // An orchestrator is a stream message's sender only to the others; one not a request gives its `message from` line.
         OrchestratorWhat::Message { from, place, .. } if from.starts_with(ORCHESTRATOR) => {
             format!("message from {from} in {place}")
         }

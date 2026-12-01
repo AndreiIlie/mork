@@ -27,7 +27,8 @@ pub enum OrchestratorWhat {
         card: Option<CardId>,
         from: String,
         text: String,
-        /// A request to an orchestrator from a seat, the engine (fac-474) or another orchestrator (fac-668): wakes it as one.
+        /// A request to an orchestrator from a seat, the engine (fac-474) or another orchestrator (fac-668): its wake line
+        /// says `request from`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         request: bool,
     },

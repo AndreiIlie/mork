@@ -124,7 +124,7 @@ fn to_orchestrator(state: &State, from: &Sender, to: Option<&str>, ctx: Ctx<'_>)
 }
 
 // An orchestrator in main naming another project's orchestrator, or `orchestrators` for every other one (fac-668): the
-// label its message is posted with, or why it is refused. Its stream lines wake its recipients; it reaches no seat.
+// label its message is posted with, or why it is refused. It reaches no seat; its stream lines go to its recipients.
 fn to_orchestrators(
     from: &Sender,
     place: &str,
@@ -133,9 +133,7 @@ fn to_orchestrators(
     ctx: Ctx<'_>,
 ) -> Option<Result<String, String>> {
     let Sender::Orchestrator(own) = from else { return None };
-    let name = named.filter(|n| {
-        place == MAIN && (*n == "orchestrator" || *n == places::ORCHESTRATORS || n.starts_with(ORCHESTRATOR))
-    })?;
+    let name = named.filter(|n| place == MAIN && places::names_orchestrator(n))?;
     let projects = &ctx.config.projects;
     Some(match name.strip_prefix(ORCHESTRATOR) {
         _ if choice.is_some() => {
@@ -148,7 +146,7 @@ fn to_orchestrators(
             "name the orchestrator: `{ORCHESTRATOR}<project>`, or `{}` for every other one",
             places::ORCHESTRATORS
         )),
-        None if projects.keys().any(|p| p != own) => Ok(name.to_owned()),
+        None if places::other_orchestrators(ctx.config, from).next().is_some() => Ok(name.to_owned()),
         None => Err(format!("no other project is configured: `{name}` would reach nobody")),
         Some(p) if p == own.as_str() => Err(format!("`{name}` is you: name another project's orchestrator")),
         Some(p) if projects.contains_key(p) => Ok(name.to_owned()),
@@ -176,7 +174,7 @@ fn seat_routed(
 }
 
 // Posted, waking no seat: plain words in main (fac-119), a seat's to its orchestrator, or an orchestrator's to the others
-// (fac-668), whose stream lines wake them.
+// (fac-668), whose stream lines wake those with waking enabled.
 fn unwoken(
     state: &State,
     from: &Sender,

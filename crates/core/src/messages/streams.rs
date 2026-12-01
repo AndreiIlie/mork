@@ -60,13 +60,12 @@ pub fn record(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
     }
 }
 
-/// A message's stream snapshot; a request to an orchestrator from a seat, the engine or another orchestrator wakes it as
-/// one.
+/// A message's stream snapshot; a request to an orchestrator from a seat, the engine or another orchestrator is flagged
+/// as one.
 pub(super) fn message(m: &Message, card: Option<CardId>) -> OrchestratorWhat {
-    let to_orchestrator = |t: &str| t.starts_with(ORCHESTRATOR) || matches!(t, "orchestrator" | places::ORCHESTRATORS);
     let request = matches!(m.from, Sender::Agent(_) | Sender::Engine | Sender::Orchestrator(_))
         && m.intent == Some(Intent::Request)
-        && m.to.as_deref().is_some_and(to_orchestrator);
+        && m.to.as_deref().is_some_and(places::names_orchestrator);
     OrchestratorWhat::Message { place: m.place.clone(), card, from: m.from.label(), text: m.text.clone(), request }
 }
 
@@ -220,9 +219,7 @@ pub fn hooked(state: &State, project: &ProjectId, hooked: bool, now: i64) -> Dec
 }
 
 fn on_stream(m: &Message) -> bool {
-    m.to.as_deref().is_some_and(|t| {
-        matches!(t, "operator" | "orchestrator" | places::ORCHESTRATORS) || t.starts_with(ORCHESTRATOR)
-    })
+    m.to.as_deref().is_some_and(|t| t == "operator" || places::names_orchestrator(t))
 }
 
 // A message to `orchestrators` goes on every configured project's stream but its sender's (fac-668); any other on one
@@ -231,8 +228,7 @@ fn message_projects(state: &State, changes: &[Change], m: &Message, config: &Con
     if m.to.as_deref() != Some(places::ORCHESTRATORS) {
         return message_project(state, changes, m, config.mork.project.as_ref()).into_iter().collect();
     }
-    let sender = |p: &ProjectId| matches!(&m.from, Sender::Orchestrator(own) if own == p);
-    config.projects.keys().filter(|p| !sender(p)).cloned().collect()
+    places::other_orchestrators(config, &m.from).cloned().collect()
 }
 
 /// The project of the card `owner` names, as the state has it.
