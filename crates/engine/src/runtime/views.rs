@@ -312,6 +312,10 @@ fn bounded_screen(mut s: Screen) -> Screen {
     if size(&s) > LINE_BUDGET {
         for h in &mut s.hands {
             h.words = cut_to(&h.words, 256).0;
+            // A door hand that can't show its whole command offers no once (fac-847).
+            if h.door.take().is_some() {
+                h.offers.retain(|o| !matches!(o.command, mork_types::Command::DoorOnce { .. }));
+            }
         }
     }
     while size(&s) > LINE_BUDGET && s.hands.pop().is_some() {}

@@ -168,8 +168,10 @@ pub fn answers_with<'s>(a: &Ask, agent: impl Fn(&AgentKey) -> Option<&'s Agent>)
                 candidates.push(("drop", Command::ActionDrop { action: id.clone() }));
             }
         }
+        // Once runs only what its hand shows whole: no masked command, no button (fac-847).
         AskKind::Door => {
-            candidates.push(("once", Command::DoorOnce { ask: ask.into() }));
+            let shown = a.door.as_ref().filter(|d| !d.argv.is_empty());
+            candidates.extend(shown.map(|_| ("once", Command::DoorOnce { ask: ask.into() })));
             candidates.push(("no", Command::DoorNo { ask: ask.into() }));
         }
         AskKind::Answer | AskKind::Token | AskKind::NewPr | AskKind::ApprovePr | AskKind::Triage => {}

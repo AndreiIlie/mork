@@ -192,6 +192,7 @@ fn hands(state: &State, ctx: Ctx<'_>) -> Vec<HandView> {
                     .unwrap_or_default(),
                 choices: a.choices.clone(),
                 brief: brief(state, a, ctx),
+                door: a.door.clone(),
             })
         })
         .collect()

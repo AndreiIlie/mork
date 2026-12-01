@@ -36,7 +36,7 @@ struct Outgoing {
 pub struct Conn {
     pub id: u64,
     pub origin: Origin,
-    pub peer_pid: i32,
+    pub peer: Option<mork_sys::PeerCred>,
     queue: Lock<Option<SyncSender<Outgoing>>>,
     stream: UnixStream,
     open: AtomicBool,
@@ -47,13 +47,13 @@ pub struct Conn {
 }
 
 impl Conn {
-    fn new(id: u64, origin: Origin, peer_pid: i32, stream: UnixStream) -> io::Result<Arc<Self>> {
+    fn new(id: u64, origin: Origin, peer: Option<mork_sys::PeerCred>, stream: UnixStream) -> io::Result<Arc<Self>> {
         let (tx, rx) = mpsc::sync_channel::<Outgoing>(QUEUE);
         let writer = stream.try_clone()?;
         let conn = Arc::new(Self {
             id,
             origin,
-            peer_pid,
+            peer,
             queue: Lock::new(Some(tx)),
             stream,
             open: AtomicBool::new(true),
@@ -210,14 +210,41 @@ impl Shared {
     }
 }
 
-/// Binds a socket at `path`, mode 0600, replacing a stale one (the app lock is held).
+/// Binds a socket at `path`, mode 0600 from the moment it appears there, replacing a stale one (the
+/// app lock is held). It is first bound in a `.b` folder beside `path`, removed again however it ends.
 pub fn bind(path: &Path) -> io::Result<UnixListener> {
-    if path.exists() {
-        std::fs::remove_file(path)?;
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = path.with_file_name(".b");
+    remove_stale(&dir)?;
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    let bound = bind_in(&dir, path);
+    let _ = std::fs::remove_dir_all(&dir);
+    bound
+}
+
+// Bound where only the owner can reach it and made 0600 before it is moved into place whole: another
+// user never catches it at `path` with the umask's mode.
+fn bind_in(dir: &Path, path: &Path) -> io::Result<UnixListener> {
+    let at = dir.join("s");
+    let listener = UnixListener::bind(&at)?;
+    mork_sys::chmod(&at, 0o600)?;
+    std::fs::rename(&at, path)?;
+    Ok(listener)
+}
+
+// A crash can leave the folder, or anything else by its name; a link is removed itself, never followed.
+fn remove_stale(dir: &Path) -> io::Result<()> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(dir),
+        Ok(_) => std::fs::remove_file(dir),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
-    let l = UnixListener::bind(path)?;
-    mork_sys::chmod(path, 0o600)?;
-    Ok(l)
+}
+
+/// Whether a peer of `mork.sock` may speak there: only one the kernel says runs as the app's own user.
+pub fn operator_peer_allowed(peer: Option<mork_sys::PeerCred>, owner_uid: u32) -> bool {
+    peer.is_some_and(|c| c.uid == owner_uid)
 }
 
 /// Accepts connections on a thread of its own.
@@ -233,9 +260,13 @@ pub fn serve(listener: UnixListener, origin: Origin, shared: Arc<Shared>, tx: mp
 }
 
 fn connection(stream: UnixStream, origin: Origin, shared: &Shared, tx: &mpsc::Sender<Incoming>) {
-    let peer_pid = mork_sys::peer_pid(&stream).unwrap_or(0);
+    let peer = mork_sys::peer_cred(&stream).ok();
+    // Another user's connection, or one whose user is unknown, is closed before its hello.
+    if origin == Origin::Operator && !operator_peer_allowed(peer, mork_sys::effective_uid()) {
+        return;
+    }
     let Ok(reader) = stream.try_clone() else { return };
-    let Ok(conn) = Conn::new(shared.next_conn.fetch_add(1, Ordering::SeqCst), origin, peer_pid, stream) else { return };
+    let Ok(conn) = Conn::new(shared.next_conn.fetch_add(1, Ordering::SeqCst), origin, peer, stream) else { return };
     conn.send_line(&shared.hello());
     let mut reader = BufReader::new(reader);
     let mut sender: Option<Option<(Sender, Option<mork_types::JobId>)>> = None;
@@ -274,20 +305,24 @@ fn handle_line(
         conn.answer(req.id, Err(ErrorBody::new(ErrorCode::Recovering, "Mork is recovering")));
         return;
     }
-    // The sender, known once per connection: the socket says the operator unless the peer runs in an
-    // unwalled job, or the wall says which agent (looked up here, never on the engine's thread).
-    let who = sender
-        .get_or_insert_with(|| match conn.origin {
-            Origin::Operator => Some(
-                crate::jobs::identity::of_unwalled_peer(&shared.jobs_dir, conn.peer_pid)
-                    .map_or((Sender::Operator, None), |(agent, job)| (Sender::Agent(agent), Some(job))),
-            ),
-            Origin::Agent => crate::jobs::identity::of_peer(&shared.jobs_dir, conn.peer_pid)
-                .map(|(agent, job)| (Sender::Agent(agent), Some(job))),
-        })
-        .clone();
+    let who = sender.get_or_insert_with(|| identify(conn, &shared.jobs_dir)).clone();
     let (sender, job) = who.map_or((None, None), |(s, j)| (Some(s), j));
     let _ = tx.send(Incoming::Request { conn: Arc::clone(conn), req, sender, job });
+}
+
+// The sender, known once per connection: the socket says the operator unless the peer runs in an
+// unwalled job, or the wall says which agent (looked up here, never on the engine's thread).
+fn identify(conn: &Conn, jobs_dir: &Path) -> Option<(Sender, Option<mork_types::JobId>)> {
+    let pid = conn.peer?.pid;
+    match conn.origin {
+        Origin::Operator => Some(
+            crate::jobs::identity::of_unwalled_peer(jobs_dir, pid)
+                .map_or((Sender::Operator, None), |(agent, job)| (Sender::Agent(agent), Some(job))),
+        ),
+        Origin::Agent => {
+            crate::jobs::identity::of_peer(jobs_dir, pid).map(|(agent, job)| (Sender::Agent(agent), Some(job)))
+        }
+    }
 }
 
 enum Line {
@@ -324,5 +359,70 @@ fn read_line<R: BufRead>(r: &mut R) -> io::Result<Option<Line>> {
     match String::from_utf8(buf) {
         Ok(text) => Ok(Some(Line::Text(text.trim_end_matches(['\n', '\r']).to_owned()))),
         Err(_) => Ok(Some(Line::NotUtf8)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+
+    use super::*;
+
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sock-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn bind_makes_an_owner_only_socket_that_accepts_and_leaves_no_folder() {
+        let dir = scratch("bind");
+        let path = dir.join("mork.sock");
+        let listener = bind(&path).unwrap();
+        let meta = std::fs::symlink_metadata(&path).unwrap();
+        assert!(meta.file_type().is_socket());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert!(std::fs::symlink_metadata(dir.join(".b")).is_err());
+        let _client = UnixStream::connect(&path).unwrap();
+        let (accepted, _) = listener.accept().unwrap();
+        let peer = mork_sys::peer_cred(&accepted).unwrap();
+        assert_eq!(peer, mork_sys::PeerCred { pid: mork_sys::getpid(), uid: mork_sys::effective_uid() });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bind_replaces_a_stale_socket_and_anything_named_like_its_folder() {
+        let dir = scratch("stale");
+        let path = dir.join("agent.sock");
+        let kept = dir.join("kept");
+        std::fs::create_dir(&kept).unwrap();
+        std::fs::write(kept.join("f"), "x").unwrap();
+        drop(UnixListener::bind(&path).unwrap());
+        let plants: [&dyn Fn(&Path); 3] = [
+            &|b| {
+                std::fs::create_dir(b).unwrap();
+                std::fs::write(b.join("s"), "x").unwrap();
+            },
+            &|b| std::fs::write(b, "x").unwrap(),
+            &|b| std::os::unix::fs::symlink(&kept, b).unwrap(),
+        ];
+        for plant in plants {
+            plant(&dir.join(".b"));
+            let listener = bind(&path).unwrap();
+            assert!(std::fs::symlink_metadata(dir.join(".b")).is_err());
+            let _client = UnixStream::connect(&path).unwrap();
+            listener.accept().unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(kept.join("f")).unwrap(), "x");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_peer_running_as_the_owner_may_be_the_operator() {
+        let peer = |uid| Some(mork_sys::PeerCred { pid: 7, uid });
+        assert!(operator_peer_allowed(peer(1000), 1000));
+        assert!(!operator_peer_allowed(peer(1001), 1000));
+        assert!(!operator_peer_allowed(None, 1000));
     }
 }

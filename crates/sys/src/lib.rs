@@ -70,15 +70,35 @@ pub fn getpid() -> i32 {
     std::process::id().cast_signed()
 }
 
-/// Peer credentials of a connected unix socket (`SO_PEERCRED`): the peer's pid.
-pub fn peer_pid(sock: &impl AsRawFd) -> io::Result<i32> {
+/// A connected unix socket's peer, as the kernel recorded it when the peer connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerCred {
+    pub pid: i32,
+    pub uid: u32,
+}
+
+/// Peer credentials of a connected unix socket (`SO_PEERCRED`); an answer of any other size is an error.
+pub fn peer_cred(sock: &impl AsRawFd) -> io::Result<PeerCred> {
     let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let mut len = size;
     // SAFETY: getsockopt writes at most `len` bytes into `cred`, which is that size.
     let r = unsafe {
         libc::getsockopt(sock.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &raw mut len)
     };
-    if r == 0 { Ok(cred.pid) } else { Err(io::Error::last_os_error()) }
+    if r != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if len != size {
+        return Err(io::Error::other(format!("SO_PEERCRED answered {len} bytes, not {size}")));
+    }
+    Ok(PeerCred { pid: cred.pid, uid: cred.uid })
+}
+
+/// This process's effective user id.
+pub fn effective_uid() -> u32 {
+    // SAFETY: geteuid takes no arguments, touches no memory and always succeeds.
+    unsafe { libc::geteuid() }
 }
 
 /// Sets the mode bits of a path (sockets are made 0600).
@@ -135,10 +155,13 @@ pub fn file_from_fd(fd: std::os::fd::RawFd) -> io::Result<std::fs::File> {
 }
 
 /// Opens a file for reading without following a symlink at its last component (`O_NOFOLLOW`):
-/// a file a wall could have replaced is read as itself or not at all (M1.1).
+/// a file a wall could have replaced is read as itself or not at all (M1.1). A FIFO doesn't block.
 pub fn open_no_follow(path: &std::path::Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)
 }
 
 /// Creates (or truncates) a file for writing without following a symlink at its last

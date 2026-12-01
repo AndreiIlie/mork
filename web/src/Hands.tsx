@@ -1,5 +1,6 @@
 import { ago, coldMinutes, wherePlace } from "./format";
 import { Cold } from "./icons";
+import { DoorCommandBlock } from "./InlineAsk";
 import { OfferButtons, RefusalLine, useHandOffers } from "./offers";
 import { cardPath } from "./route";
 import type { HandView } from "./types";
@@ -48,6 +49,9 @@ export function RaisedHands({ hands, nowMs, live }: { hands: HandView[]; nowMs: 
                   <span className="font-mono tabular-nums">{ago(nowMs - h.raised_ms)}</span>
                   {cold !== null && <Cold minutes={cold} />}
                 </div>
+                {card === null && h.kind === "door" && h.door !== undefined && h.door.argv.length > 0 && (
+                  <DoorCommandBlock door={h.door} className="mt-2" />
+                )}
                 <RefusalLine refusal={refusals[h.ask] ?? null} className="mt-1" />
               </div>
             </Row>

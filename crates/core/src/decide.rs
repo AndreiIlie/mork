@@ -184,6 +184,8 @@ pub enum Event {
         validator: mork_types::door_call::Verdict,
         /// The calls under way that are being stopped, their caller gone: none is matched.
         stopped: Vec<mork_types::ActionId>,
+        /// An outside call's command as its ask shows it, masked by the engine; without it no `once` is offered.
+        door: Option<mork_types::ask::DoorCommand>,
     },
     /// A door request no adapter may run, or no operation: journaled and answered.
     DoorRefused {
@@ -310,8 +312,8 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::EngineSays { place, text, key } => crate::messages::engine_says(state, place, text, key.as_deref(), ctx),
         Event::JobRecorded { job } => turns::recorded(state, job),
         Event::LimitsSeen { limits, at, whole } => usage::seen(state, limits, at.as_ref(), *whole, ctx),
-        Event::DoorAsked { call, validator, stopped } => {
-            crate::door::asking::asked(state, call, validator, stopped, ctx)
+        Event::DoorAsked { call, validator, stopped, door } => {
+            crate::door::asking::asked(state, call, validator, stopped, door.as_ref(), ctx)
         }
         Event::DoorRefused { from, target, op, status, why } => {
             crate::door::asking::refused(from, target, op, status, why)

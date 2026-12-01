@@ -71,6 +71,17 @@ pub struct Ask {
     /// Its hand's options and pick (fac-696); `text` holds them composed for readers of words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choices: Option<Choices>,
+    /// A `misc.run` door ask's resolved command, its credentials masked: `once` is offered only with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub door: Option<DoorCommand>,
+}
+
+/// What a door call would run, as the operator approves it: where, and each argument apart.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoorCommand {
+    /// `local`, or `ssh <alias>`.
+    pub via: String,
+    pub argv: Vec<String>,
 }
 
 /// An ask's numbered options and the seat's pick (fac-696), as its hand gave them.
@@ -128,6 +139,7 @@ impl Ask {
             given: false,
             design: false,
             choices: None,
+            door: None,
         }
     }
 

@@ -23,6 +23,8 @@ A board run's `card.start` records its `run`, `mode` and optional `fixes` with t
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
 `card.closed.fault` identifies explicit foreman, builder or review fault, defaulting to `none`.
 `suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite.
+Its `phases` names the phases the result covers: `["walled", "unwalled"]` for a pass of both, `["walled"]` for a walled or single run's pass or failure, and `["unwalled"]` for a failure outside every wall.
+`walled_only` is `true` when an outside PR or branch review's suite passed walled alone, its host wall tests skipped; rows predating `phases` have neither key.
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
 
 A turn's `cost` records `ran` when its stream shows model activity and `by` for the choice applied to that job.

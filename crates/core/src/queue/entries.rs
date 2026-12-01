@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::reviews::cards::to_operator;
+use crate::reviews::results::SuiteOutcome;
 
 /// A fetch read an entry's base and head: it enters the back of its project's train as our cards do, or
 /// keeps its place. A run's findings are its own; earlier ones stay open with their raisers until verified.
@@ -188,13 +189,15 @@ pub fn finish(p: &mut Poster<'_>, mut c: Card, k: Candidate, failure: Option<Str
             None => to_operator(p, &c.id, &text),
         }
         return if c.pr.is_some() {
-            crate::reviews::results::report(p, c, false, None, &[], ctx)
+            let suite = SuiteOutcome { walled_only: k.walled_only, ..SuiteOutcome::default() };
+            crate::reviews::results::report(p, c, false, suite, ctx)
         } else {
             crate::reviews::results::done_once_posted(p, &c.id, ctx)
         };
     }
     let unmet = failure.as_ref().map(|_| format!("its run on {at} failed"));
-    crate::reviews::results::report(p, c.clone(), reviewed, unmet, &k.failing, ctx);
+    let suite = SuiteOutcome { unmet, failing: &k.failing, walled_only: k.walled_only };
+    crate::reviews::results::report(p, c.clone(), reviewed, suite, ctx);
     fix_request(p, &c, at, failure.as_deref(), ctx);
 }
 
