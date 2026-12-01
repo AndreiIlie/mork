@@ -89,7 +89,7 @@ export function SeatChat({
         </h2>
         {room !== "" && <span className="text-label-12 text-gray-900">{room}</span>}
         {seat?.difficulty !== undefined && (
-          <span className="text-label-12 text-gray-900">
+          <span title={wholeRating(seat.difficulty)} className="min-w-0 max-w-fit flex-1 truncate text-label-12 text-gray-900">
             difficulty <span className="font-mono tabular-nums">{wholeRating(seat.difficulty)}</span>
           </span>
         )}
