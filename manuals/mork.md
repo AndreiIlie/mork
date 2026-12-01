@@ -372,6 +372,7 @@ A topic reviewer's first valid `review-fail` with empty `findings` gets one conf
 The reviewer adds the findings or repeats the empty failure to confirm it.
 A cut turn runs once more, checking first what it already did.
 A failed turn raises an error ask; a message or `resume` runs it again.
+An Arena side's or judge's failed turn, or its second cut in a row, raises no ask and ends it: a side submits what it committed, a judge shows `failed`.
 When a seat's pool reaches a usage limit, or closes before the seat's session starts, the engine chooses its model and effort again at the same rating and asks nobody.
 With no open candidate it waits until one opens; a closing turn, the operator's pick and a pair launched before the engine chose wait for the reset.
 An Arena side's pair is never chosen again: it waits while its pool is closed; a judge's waits, as the operator's pick does, for the reset.
