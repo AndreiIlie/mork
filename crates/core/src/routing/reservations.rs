@@ -7,15 +7,15 @@ use mork_types::{cost::Selection, routing::Arm, state::Agent};
 use std::collections::BTreeMap;
 
 pub(crate) fn snapshot(state: &State, ctx: Ctx<'_>) -> Reservations {
-    snapshot_of(state, state.agents.values(), |a| crate::memory::seat_card(state, &a.key).cloned(), ctx)
+    snapshot_of(state, state.agents.values(), |a| crate::memory::seat_card(state, &a.key), ctx)
 }
 
 /// The reservations of `agents` on the cards `card_of` finds, a decision's pending view of both, against the state's
 /// jobs: a decision makes no turn's job.
-pub(crate) fn snapshot_of<'a>(
+pub(crate) fn snapshot_of<'a, 'c>(
     state: &State,
     agents: impl Iterator<Item = &'a Agent>,
-    card_of: impl Fn(&Agent) -> Option<mork_types::card::Card>,
+    card_of: impl Fn(&Agent) -> Option<&'c mork_types::card::Card>,
     ctx: Ctx<'_>,
 ) -> Reservations {
     let jobs = state

@@ -132,8 +132,9 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
     let seat = a.seat.as_str();
     let card = card_of(p, a);
     let at = card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
-    let view = p.agents_where(|_| true);
-    let reserved = crate::routing::reservations::snapshot_of(p.state, view.iter(), |o| card_of(p, o), ctx);
+    let view: Vec<&Agent> = p.all_agents().collect();
+    let on = |o: &Agent| o.key.as_str().split_once('/').and_then(|(card, _)| p.card_ref(card));
+    let reserved = crate::routing::reservations::snapshot_of(p.state, view.iter().copied(), on, ctx);
     let makers = makers(p, &view, a, card.as_ref());
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
@@ -164,7 +165,7 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
 
 // The live seats of its card and its linked review card, counted by their model's maker: itself and foreman DMs,
 // which share their room's seat, left out.
-fn makers(p: &Poster<'_>, view: &[Agent], a: &Agent, card: Option<&Card>) -> BTreeMap<&'static str, u32> {
+fn makers(p: &Poster<'_>, view: &[&Agent], a: &Agent, card: Option<&Card>) -> BTreeMap<&'static str, u32> {
     let cards = linked(p, card);
     let mut out = BTreeMap::new();
     for o in view {
@@ -268,7 +269,13 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
         // An earlier choice in this tick may have given it a pair: a foreman's DM takes its room's.
         let Some(mut a) = p.agent(&key).filter(|a| held(p.state, a, ctx)) else { continue };
         if let Some(room) = key.as_str().strip_suffix("/dm") {
-            room_pair(p, a, &AgentKey::new(room));
+            if follow_room(p, &mut a, &AgentKey::new(room), ctx) {
+                if matches!(a.status, AgentStatus::Waiting { .. }) {
+                    a.status = AgentStatus::Idle;
+                }
+                a.not_before = None;
+                p.put_agent(a);
+            }
             continue;
         }
         let why = if a.pending.is_some() || a.choice.is_some() { Why::PoolClosed } else { Why::Start };
@@ -282,20 +289,31 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     }
 }
 
-// A foreman's DM never chooses for itself: it holds until its room has a pair, then takes it with the room's rating.
-fn room_pair(p: &mut Poster<'_>, mut dm: Agent, room: &AgentKey) {
-    let Some(room) = p.agent(room) else { return };
-    let Some(pair) = room.pending.or(room.choice) else { return };
-    if dm.pending.as_ref().or(dm.choice.as_ref()) == Some(&pair) {
-        return;
+// A foreman's DM never chooses for itself: it takes its room's pair and rating. When it holds that pair already, closed
+// under it, a room not mid-turn is chosen again without its pool; with nothing open, both hold.
+fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, ctx: Ctx<'_>) -> bool {
+    let Some(mut room) = p.agent(room) else { return false };
+    let Some(mut pair) = super::foremen::rooms_pair(&room) else { return false };
+    let same = |c: &Choice| (c.cli, &c.model, c.effort) == (pair.cli, &pair.model, pair.effort);
+    if dm.pending.as_ref().or(dm.choice.as_ref()).is_some_and(same) {
+        let idle = !matches!(room.status, AgentStatus::Working { .. }) && room.retiring.is_none();
+        if !idle || pair.by != ENGINE || room.difficulty.is_none() {
+            return false;
+        }
+        let hit = pools::pool(pair.cli, &pair.model, ctx.claude_account);
+        if assign(p, &mut room, Why::PoolClosed, Some(&hit), ctx).is_err() {
+            return false;
+        }
+        if matches!(room.status, AgentStatus::Waiting { .. }) {
+            (room.status, room.not_before) = (AgentStatus::Idle, None);
+        }
+        let Some(next) = super::foremen::rooms_pair(&room) else { return false };
+        pair = next;
+        p.put_agent(room.clone());
     }
-    super::models::apply_pick(&mut dm, pair);
+    super::models::apply_pick(dm, pair);
     dm.difficulty = room.difficulty;
-    if matches!(dm.status, AgentStatus::Waiting { .. }) {
-        dm.status = AgentStatus::Idle;
-    }
-    dm.not_before = None;
-    p.put_agent(dm);
+    true
 }
 
 // Owed a turn that nothing of its own holds but its pool: a limit's wait, which an open candidate ends, included.
@@ -311,7 +329,7 @@ fn may_wait(a: &Agent, now: i64) -> bool {
 /// A turn that hit its limit, as it reported or a reached window of its own pool shows: an engine choice is made
 /// again at once, leaving out that pool.
 pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, reported: bool) -> bool {
-    if a.pending.as_ref().is_some_and(|c| c.by != ENGINE) || a.key.as_str().ends_with("/dm") {
+    if a.pending.as_ref().is_some_and(|c| c.by != ENGINE) {
         return false;
     }
     let Some(c) = a.choice.as_ref().filter(|c| c.by == ENGINE && a.difficulty.is_some()) else { return false };
@@ -319,6 +337,9 @@ pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, repor
     if !reported && !pools::quote(limits, ctx.now, account, stances, c.cli, &c.model, &Reservations::default()).reached
     {
         return false;
+    }
+    if let Some(room) = a.key.as_str().strip_suffix("/dm") {
+        return follow_room(p, a, &AgentKey::new(room), ctx);
     }
     let hit = pools::pool(c.cli, &c.model, account);
     assign(p, a, Why::PoolClosed, Some(&hit), ctx).is_ok()

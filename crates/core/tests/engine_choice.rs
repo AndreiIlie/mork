@@ -319,7 +319,8 @@ fn a_foremans_dm_takes_its_rooms_rating_and_pair() {
     s.through_brief(CARD, "web");
     let room = s.state.agents.get_mut("web-1/foreman").unwrap();
     room.difficulty = Some(Difficulty::parse("3.5").unwrap());
-    room.choice = Some(engine(SOL, choice::ENGINE));
+    // Its room's next pair: the queued one before the one it runs.
+    (room.choice, room.pending) = (Some(engine(NEON, choice::ENGINE)), Some(engine(SOL, choice::ENGINE)));
     s.operator(json!({"dm": {"card": CARD, "role": "foreman"}})).unwrap();
     let dm = &s.state.agents["web-1/foreman/dm"];
     assert_eq!(dm.difficulty, Some(Difficulty::parse("3.5").unwrap()));
@@ -344,7 +345,8 @@ fn a_foremans_dm_never_chooses_and_holds_until_its_room_has_a_pair() {
     assert!(choices(&s).iter().all(|r| r["agent"] != "web-1/foreman/dm"), "{:?}", choices(&s));
     // Once its room has a pair, the next tick gives it that pair and the room's rating.
     let room = s.state.agents.get_mut("web-1/foreman").unwrap();
-    (room.pending, room.difficulty) = (Some(engine(SOL, choice::ENGINE)), Some(Difficulty::parse("4.0").unwrap()));
+    let (next, running) = (Some(engine(SOL, choice::ENGINE)), Some(engine(NEON, choice::ENGINE)));
+    (room.pending, room.choice, room.difficulty) = (next, running, Some(Difficulty::parse("4.0").unwrap()));
     s.apply(Event::Tick);
     let dm = &s.state.agents["web-1/foreman/dm"];
     assert_eq!(dm.pending.as_ref().or(dm.choice.as_ref()), Some(&engine(SOL, choice::ENGINE)));
@@ -383,6 +385,73 @@ fn passes_started_on_one_tick_count_each_others_reservations() {
     // The tick's clock moves the week's time left by a few millionths.
     let close = |r: &Value, f: f64| (factor_of(r, "gpt-6.2-sol") - f).abs() < 1e-4;
     assert!(close(&starts[0], 1.0) && close(&starts[1], 0.5 / 0.29), "{starts:?}");
+}
+
+const ROOM: &str = "web-1/foreman";
+const DM: &str = "web-1/foreman/dm";
+
+// A card through brief whose idle foreman runs an engine choice of SOL, and its DM, on the same pair, owed a turn.
+fn dm_on_sol(rows: &[ScoreRow<'_>]) -> Sim {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.scores = table(rows, json!({}));
+    let room = s.state.agents.get_mut(ROOM).unwrap();
+    (room.difficulty, room.choice, room.pending) =
+        (Some(Difficulty::parse("3.5").unwrap()), Some(engine(SOL, choice::ENGINE)), None);
+    (room.owed, room.status, room.session_started) = (None, AgentStatus::Idle, true);
+    s.operator(json!({"dm": {"card": CARD, "role": "foreman"}})).unwrap();
+    let dm = s.state.agents.get_mut(DM).unwrap();
+    (dm.owed, dm.status, dm.not_before) = (Some(Owed::Wake), AgentStatus::Idle, None);
+    s.journal.clear();
+    s
+}
+
+fn dm_limit_hit(s: &mut Sim) {
+    let id = s.turn_started(DM);
+    let session = SessionSeen { limit_reached: true, limit_reset: Some(s.now / 1000 + 3600), ..Default::default() };
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session } });
+}
+
+fn next_of(s: &Sim, key: &str) -> Option<Choice> {
+    let a = &s.state.agents[key];
+    a.pending.clone().or_else(|| a.choice.clone())
+}
+
+#[test]
+fn a_dms_closed_pair_chooses_its_idle_room_again_and_the_dm_takes_the_rooms_new_pair() {
+    let both = [("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)];
+    let mut s = dm_on_sol(&both);
+    dm_limit_hit(&mut s);
+    // The room is chosen again without the closed pool, at its own rating, and the DM takes its new pair at once.
+    let made = choices(&s);
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!((made[0]["agent"].clone(), made[0]["why"].clone()), (json!(ROOM), json!("pool closed")));
+    assert_eq!((chosen(&made[0]), made[0]["ratings"].clone()), (named(NEON), json!("3.5")));
+    assert_eq!((next_of(&s, ROOM), next_of(&s, DM)), (Some(engine(NEON, choice::ENGINE)), next_of(&s, ROOM)));
+    let dm = &s.state.agents[DM];
+    assert!(matches!(dm.status, AgentStatus::Idle) && dm.not_before.is_none(), "{:?}", dm.status);
+    assert!(!asked_to_pick(&s));
+}
+
+#[test]
+fn with_nothing_open_a_dm_and_its_room_hold_until_the_tick_finds_the_room_a_pair() {
+    let both = [("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)];
+    // With nothing else open, both hold on their pair and the DM waits for the reset.
+    let mut s = dm_on_sol(&both[..1]);
+    dm_limit_hit(&mut s);
+    assert!(choices(&s).is_empty());
+    assert_eq!((next_of(&s, ROOM), next_of(&s, DM)), (Some(engine(SOL, choice::ENGINE)), next_of(&s, ROOM)));
+    assert!(matches!(s.state.agents[DM].status, AgentStatus::Waiting { .. }));
+    // Once another pair opens, the tick chooses the idle room again, though it owes nothing, and frees the DM.
+    s.scores = table(&both, json!({}));
+    let week = reading(Cli::Codex, "week", 100, s.now + DAY_MS, true, s.now);
+    put(&mut s, week);
+    s.apply(Event::Tick);
+    assert_eq!((next_of(&s, ROOM), next_of(&s, DM)), (Some(engine(NEON, choice::ENGINE)), next_of(&s, ROOM)));
+    assert!(choices(&s).iter().all(|r| r["agent"] == ROOM && r["why"] == "pool closed"), "{:?}", choices(&s));
+    let dm = &s.state.agents[DM];
+    assert!(!matches!(dm.status, AgentStatus::Waiting { .. }) && dm.not_before.is_none(), "{:?}", dm.status);
 }
 
 #[test]

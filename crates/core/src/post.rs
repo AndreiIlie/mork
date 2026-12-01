@@ -81,6 +81,11 @@ impl<'a> Poster<'a> {
         self.cards.get(id).cloned().or_else(|| self.state.cards.get(id).cloned())
     }
 
+    /// A card as this decision has it so far, borrowed.
+    pub(crate) fn card_ref(&self, id: &str) -> Option<&Card> {
+        self.cards.get(id).or_else(|| self.state.cards.get(id))
+    }
+
     /// The first card, as this decision has it so far, that `f` accepts.
     pub fn card_where(&self, f: impl Fn(&Card) -> bool) -> Option<Card> {
         let kept = self.state.cards.iter().filter(|(id, _)| !self.cards.contains_key(*id)).map(|(_, c)| c);
