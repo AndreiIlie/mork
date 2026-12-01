@@ -1311,7 +1311,9 @@ export type Role =
   | "reviewer"
   | "researcher"
   | "baseline"
-  | "echo";
+  | "echo"
+  | "side"
+  | "judge";
 
 export type RoleBurn = {
   role: string;

@@ -49,7 +49,7 @@ fn task() -> Task {
 }
 
 fn start(s: &mut Sim, a: &str, b: &str) -> Result<Value, mork_types::protocol::ErrorBody> {
-    let step = Step::Start { task: task(), a: pair(a), b: pair(b) };
+    let step = Step::Start { task: task(), a: pair(a), b: pair(b), request: "Build the project filter.".into() };
     s.apply(Event::Arena(Box::new(step))).answer.unwrap()
 }
 

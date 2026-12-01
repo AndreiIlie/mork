@@ -31,6 +31,9 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     if let Some(e) = door_buzz(state, from, cmd) {
         return Some(e);
     }
+    if let Some(e) = crate::arena::seats::sealed(state, from, cmd) {
+        return Some(e);
+    }
     // Every message an agent sends carries its kind, a `say` as a reply's (fac-18); the operator's needs none.
     if let (Command::Say { kind: None, .. }, Sender::Agent(_)) = (cmd, from) {
         return Some(ErrorBody::new(

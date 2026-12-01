@@ -68,6 +68,8 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         .filter(|a| {
             !awaiting_clone(state, a) && super::required::may_run(state, a) && super::checkout::launchable(state, a)
         })
+        // An Arena side starts once its clone and install are made (fac-836).
+        .filter(|a| !crate::arena::seats::waits(state, a))
         .filter(|a| super::closing::may_run(state, a))
         .filter(|a| !super::closing::ending_turn(a) || super::cache::warm(config, a, false, now))
         // Nobody edits a clone the merge queue is incorporating or testing (fac-10, decision 5).
@@ -367,7 +369,14 @@ fn review_head(state: &State, a: &Agent) -> Option<mork_types::Sha> {
         Role::Foreman | Role::Reviewer if card.mode == Mode::Review => {
             card.review.as_deref()?.open().filter(|o| o.asked.is_some()).map(|o| o.commit.clone())
         }
-        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => None,
+        Role::Builder
+        | Role::Foreman
+        | Role::Reviewer
+        | Role::Researcher
+        | Role::Baseline
+        | Role::Echo
+        | Role::Side
+        | Role::Judge => None,
     }
 }
 

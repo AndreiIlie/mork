@@ -60,6 +60,20 @@ pub enum Purpose {
     Suite { card: CardId, head: Sha },
     /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22).
     Build { commit: Sha },
+    /// An Arena match side's work (fac-836): its clone, its install, the capture of what it submitted.
+    Arena { id: String, side: crate::arena::SideName, work: ArenaWork },
+}
+
+/// What an Arena side's job does, in its own clone under Mork's home.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "work", rename_all = "kebab-case")]
+pub enum ArenaWork {
+    /// Its clone, of the task's start commit alone.
+    Clone,
+    /// The project's `install` in it.
+    Install,
+    /// Its committed head bundled out, once its first turn ended as `end`.
+    Capture { end: crate::arena::End },
 }
 
 impl Purpose {
@@ -81,7 +95,7 @@ impl Purpose {
             | Self::TrainRun { card, .. }
             | Self::WallTests { card, .. }
             | Self::Suite { card, .. } => Some(card),
-            Self::Build { .. } => None,
+            Self::Build { .. } | Self::Arena { .. } => None,
         }
     }
 }

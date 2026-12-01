@@ -22,11 +22,23 @@ pub enum Role {
     /// A visual card's baseline seat (fac-636): the foreman's child reproducing today's pages in the mock's folder.
     Baseline,
     Echo,
+    /// An Arena match's side (fac-836): it builds a landed deliverable again, alone, in its own clone.
+    Side,
+    /// An Arena match's judge: it reads both sides' clones and votes, advice only.
+    Judge,
 }
 
 impl Role {
-    pub const ALL: [Self; 6] =
-        [Self::Builder, Self::Foreman, Self::Reviewer, Self::Researcher, Self::Baseline, Self::Echo];
+    pub const ALL: [Self; 8] = [
+        Self::Builder,
+        Self::Foreman,
+        Self::Reviewer,
+        Self::Researcher,
+        Self::Baseline,
+        Self::Echo,
+        Self::Side,
+        Self::Judge,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -36,7 +48,14 @@ impl Role {
             Self::Researcher => "researcher",
             Self::Baseline => "baseline",
             Self::Echo => "echo",
+            Self::Side => "side",
+            Self::Judge => "judge",
         }
+    }
+
+    /// An Arena seat: always walled, reaching nobody, with no closing turn (fac-836).
+    pub fn arena(self) -> bool {
+        matches!(self, Self::Side | Self::Judge)
     }
 
     /// The role's outcomes (3.5.1).
@@ -55,6 +74,8 @@ impl Role {
             Self::Reviewer => &[Outcome::ReviewPass, Outcome::ReviewFail, Outcome::Blocked],
             Self::Researcher => &[Outcome::Reported, Outcome::Blocked],
             Self::Echo => &[Outcome::None],
+            Self::Side => &[Outcome::Built, Outcome::Blocked],
+            Self::Judge => &[Outcome::VoteA, Outcome::VoteB, Outcome::Tie],
         }
     }
 }
@@ -78,6 +99,10 @@ pub enum Outcome {
     Built,
     Reported,
     None,
+    /// A judge's vote for side A (fac-836).
+    VoteA,
+    VoteB,
+    Tie,
 }
 
 impl Outcome {
@@ -92,6 +117,9 @@ impl Outcome {
             Self::Built => "built",
             Self::Reported => "reported",
             Self::None => "none",
+            Self::VoteA => "vote-a",
+            Self::VoteB => "vote-b",
+            Self::Tie => "tie",
         }
     }
 }

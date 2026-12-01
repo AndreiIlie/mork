@@ -40,6 +40,7 @@ fn what(purpose: &Purpose) -> String {
         }
         Purpose::Build { commit } => format!("the build of {}", commit.short()),
         Purpose::WallTests { card, .. } => format!("the wall tests in {card}"),
+        Purpose::Arena { id, side, .. } => format!("the work of {id}'s side {}", side.as_str()),
     }
 }
 
@@ -48,6 +49,9 @@ pub(crate) fn job_ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) ->
     let Some(purpose) = job.purpose.clone() else { return Decision::default() };
     if let Purpose::WallTests { lease, .. } = &purpose {
         return crate::queue::wall_runs::ended(state, job, lease.as_str(), end, ctx);
+    }
+    if let Purpose::Arena { .. } = &purpose {
+        return crate::arena::work::ended(state, job, end, ctx);
     }
     let mut p = Poster::for_ctx(state, ctx);
     p.ending = Some(job.id.clone());
@@ -197,7 +201,7 @@ fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_ty
             Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
         },
         // A build settles as `BuildEnded` (1.8), never here; wall tests settle above.
-        Purpose::Build { .. } | Purpose::WallTests { .. } => {}
+        Purpose::Build { .. } | Purpose::WallTests { .. } | Purpose::Arena { .. } => {}
     }
 }
 

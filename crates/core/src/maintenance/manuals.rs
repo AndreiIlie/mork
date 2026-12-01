@@ -63,7 +63,8 @@ pub fn mork_for(role: Role) -> String {
 }
 
 // The roles with a manual, in the order they are listed.
-const ROLES: [Role; 5] = [Role::Builder, Role::Foreman, Role::Reviewer, Role::Researcher, Role::Baseline];
+const ROLES: [Role; 7] =
+    [Role::Builder, Role::Foreman, Role::Reviewer, Role::Researcher, Role::Baseline, Role::Side, Role::Judge];
 
 /// A role's manual (3.2), built into every build.
 pub fn role_file(role: Role) -> &'static str {
@@ -73,6 +74,8 @@ pub fn role_file(role: Role) -> &'static str {
         Role::Reviewer => include_str!("../../../../roles/reviewer.md"),
         Role::Researcher => include_str!("../../../../roles/researcher.md"),
         Role::Baseline => include_str!("../../../../roles/baseline.md"),
+        Role::Side => include_str!("../../../../roles/side.md"),
+        Role::Judge => include_str!("../../../../roles/judge.md"),
         Role::Echo => "",
     }
 }

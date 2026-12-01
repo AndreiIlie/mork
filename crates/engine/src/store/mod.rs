@@ -2,6 +2,7 @@
 //! `synchronous = FULL`, foreign keys on. The only place `rusqlite` appears (1.12.2).
 
 mod arena;
+mod arena_tasks;
 mod history;
 mod inline_asks;
 mod journal;

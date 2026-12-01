@@ -170,6 +170,9 @@ impl Engine {
             Command::DoorHelp { target } => self.door_help(target.as_deref()),
             Command::Preview { card, action } => self.preview_cmd(card, action, false, from),
             Command::Demo { card } => self.preview_cmd(card, None, true, from),
+            Command::ArenaStart { card: Some(card), deliverable: Some(n), pairs: Some(pairs) } => {
+                self.arena_start(&card, n, &pairs)
+            }
             other => self.decided(other, from, job.as_ref()),
         })
     }

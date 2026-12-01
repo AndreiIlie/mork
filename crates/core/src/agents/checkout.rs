@@ -64,7 +64,9 @@ pub(crate) fn launchable(state: &State, a: &Agent) -> bool {
         }
         Role::Foreman if crate::lifecycle::mock::open(c) => !active_writer(state, &c.id, &a.key),
         Role::Foreman if corrects_submission(c, a) => writes(state, a),
-        Role::Foreman | Role::Researcher | Role::Baseline | Role::Reviewer | Role::Echo => true,
+        Role::Foreman | Role::Researcher | Role::Baseline | Role::Reviewer | Role::Echo | Role::Side | Role::Judge => {
+            true
+        }
     }
 }
 

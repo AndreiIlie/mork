@@ -58,6 +58,34 @@ pub fn hidden_names(root: &Path, patterns: &[String]) -> io::Result<Vec<HiddenPa
     Ok(hidden)
 }
 
+/// Every git checkout at or under `root`, a folder holding `.git` (a folder, or a worktree's file), as a folder to
+/// hide whole; none under `skip`, and none looked for inside a checkout, `node_modules` or `target` (fac-836).
+pub fn git_checkouts(root: &Path, skip: &Path) -> io::Result<Vec<HiddenPath>> {
+    let mut found = Vec::new();
+    let Some(root) = unless_missing(fs::canonicalize(root))? else { return Ok(found) };
+    // Compared as the walk's own paths are, so a home reached through a link is still skipped.
+    let skip = fs::canonicalize(skip).unwrap_or_else(|_| skip.to_path_buf());
+    let mut pending = vec![root];
+    while let Some(dir) = pending.pop() {
+        if dir.starts_with(&skip) {
+            continue;
+        }
+        if unless_missing(fs::symlink_metadata(dir.join(".git")))?.is_some() {
+            found.push(HiddenPath { path: dir, directory: true });
+            continue;
+        }
+        let Some(entries) = unless_missing(fs::read_dir(&dir))? else { continue };
+        for entry in entries {
+            let Some(entry) = unless_missing(entry)? else { continue };
+            let Some(kind) = unless_missing(entry.file_type())? else { continue };
+            if kind.is_dir() && !["node_modules", "target"].iter().any(|n| entry.file_name() == *n) {
+                pending.push(entry.path());
+            }
+        }
+    }
+    Ok(found)
+}
+
 fn unless_missing<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
@@ -229,4 +257,27 @@ pub fn rotate(path: &Path, max: u64, keep: u32) {
         let _ = fs::rename(path, dir.join(format!("{name}.1")));
     }
     let _ = lock.unlock();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_toolchain_folders_git_checkouts_are_found_whole_and_morks_home_is_skipped() {
+        let root = std::env::temp_dir().join(format!("mork-git-checkouts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dirs = ["repo/.git/objects", "repo/sub/.git", "a/b/worktree", "a/node_modules/dep/.git", "a/target/x/.git"];
+        for dir in dirs.iter().chain(&["home/arena/match-1/a/.git", "plain"]) {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::write(root.join("a/b/worktree/.git"), "gitdir: /elsewhere/.git/worktrees/w").unwrap();
+        let found = git_checkouts(&root, &root.join("home")).unwrap();
+        let mut found: Vec<PathBuf> = found.into_iter().map(|h| h.path).collect();
+        found.sort();
+        let real = fs::canonicalize(&root).unwrap();
+        assert_eq!(found, [real.join("a/b/worktree"), real.join("repo")]);
+        assert!(git_checkouts(&root.join("missing"), &root).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
 }

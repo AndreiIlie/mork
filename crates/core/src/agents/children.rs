@@ -109,7 +109,7 @@ pub(super) fn spawnable(card: &Card, role: Role) -> Result<(), String> {
         )),
         Role::Builder if card.mode == Mode::Full && card.stage == Stage::Brief => Ok(()),
         Role::Builder => Err(format!("{id}: only a full card at brief can spawn builders")),
-        Role::Foreman | Role::Echo => {
+        Role::Foreman | Role::Echo | Role::Side | Role::Judge => {
             Err(format!("a foreman spawns a researcher, reviewer, baseline seat or builder, not a {}", role.as_str()))
         }
     }
@@ -122,7 +122,9 @@ fn one_seat(state: &State, card: &Card, role: Role) -> Result<(), String> {
         Role::Baseline => seated(state, &card.id, Role::Baseline).map_or(Ok(()), |b| {
             Err(format!("{} already has its baseline seat `{}`: send it on by name", card.id, name(b)))
         }),
-        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo => Ok(()),
+        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo | Role::Side | Role::Judge => {
+            Ok(())
+        }
     }
 }
 
@@ -189,8 +191,24 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         Outcome::ReviewPass => "passed its topic",
         Outcome::ReviewFail => "failed its topic",
         Outcome::Blocked => "is blocked",
-        Outcome::Working | Outcome::BriefReady | Outcome::ReportReady | Outcome::None if asks => "is at its task",
-        Outcome::Working | Outcome::BriefReady | Outcome::ReportReady | Outcome::None => return true,
+        Outcome::Working
+        | Outcome::BriefReady
+        | Outcome::ReportReady
+        | Outcome::None
+        | Outcome::VoteA
+        | Outcome::VoteB
+        | Outcome::Tie
+            if asks =>
+        {
+            "is at its task"
+        }
+        Outcome::Working
+        | Outcome::BriefReady
+        | Outcome::ReportReady
+        | Outcome::None
+        | Outcome::VoteA
+        | Outcome::VoteB
+        | Outcome::Tie => return true,
     };
     let Some(recipient) = places::who_of(p.state, &parent) else { return true };
     let name = who.key.as_str().rsplit('/').next().unwrap_or_default().to_owned();
@@ -392,7 +410,7 @@ pub(super) fn line(a: &Agent) -> Option<String> {
                 a.deliverable.as_deref().unwrap_or_default()
             ),
         ),
-        Role::Foreman | Role::Echo => return None,
+        Role::Foreman | Role::Echo | Role::Side | Role::Judge => return None,
     };
     Some(format!(
         "You work for `{parent}` alone: your {ends} reports to it, in {room}, and submits nothing. It gives you later tasks here, by your name. {folder}"

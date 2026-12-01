@@ -109,6 +109,7 @@ impl Engine {
             Purpose::Candidate { .. } => Err("a candidate is read on its worker".into()),
             Purpose::TrainRun { .. } => self.train_result(job.id.as_str(), purpose, io, job.checks_at.as_deref()),
             Purpose::Build { .. } => Ok(done()),
+            Purpose::Arena { .. } => self.arena_result(purpose, io),
         };
         r.unwrap_or_else(failed)
     }

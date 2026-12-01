@@ -90,6 +90,19 @@ pub fn changed(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<(Ve
     Ok((files, lines))
 }
 
+/// How many files `head` changes against `fork`, and its lines added and removed (fac-836).
+pub fn added_removed(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<(u64, u64, u64), GitError> {
+    let numstat = git(home, mirror, &["diff", "--numstat", "--no-renames", fork, head], FETCH)?;
+    let (mut files, mut added, mut removed) = (0u64, 0u64, 0u64);
+    for l in numstat.lines().filter(|l| !l.is_empty()) {
+        let mut parts = l.splitn(3, '\t');
+        files += 1;
+        added += parts.next().and_then(|a| a.parse::<u64>().ok()).unwrap_or(0);
+        removed += parts.next().and_then(|d| d.parse::<u64>().ok()).unwrap_or(0);
+    }
+    Ok((files, added, removed))
+}
+
 /// The paths `to` changes against `from`, as git names them, unquoted; a rename is a deletion and
 /// an addition (fac-159).
 pub fn paths_changed(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<String>, GitError> {

@@ -2,7 +2,9 @@
 //! results to the operator's verdict or cancel. Nothing here names a side's pair to anyone before the verdict.
 
 mod judges;
+pub(crate) mod seats;
 mod verdict;
+pub(crate) mod work;
 
 use mork_types::Command;
 use mork_types::arena::{Checks, Judging, Match, Pair, Side, SideName, Status, Submission, Suite, Task};
@@ -16,8 +18,8 @@ use crate::state::{Change, State};
 /// What the engine feeds a match: its resolved start, each side's submission and results, and a judge's end.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    /// `arena.start`, resolved by the engine: the task, and the two pairs as drawn, A first.
-    Start { task: Task, a: Pair, b: Pair },
+    /// `arena.start`, resolved by the engine: the task, the two pairs as drawn, A first, and the request both get.
+    Start { task: Task, a: Pair, b: Pair, request: String },
     /// A side's first ended turn, its head captured.
     Submitted { id: String, side: SideName, submission: Submission },
     /// A side's checks ended, or couldn't run.
@@ -31,7 +33,7 @@ pub enum Step {
 /// Decides one step of a match.
 pub fn step(state: &State, step: &Step, ctx: Ctx<'_>) -> Decision {
     let decided = match step {
-        Step::Start { task, a, b } => return start(state, task, a, b, ctx),
+        Step::Start { task, a, b, request } => return start(state, task, (a, b), request, ctx),
         Step::Submitted { id, side, submission } => submitted(state, id, *side, submission),
         Step::Checked { id, side, checks } => checked(state, id, *side, checks),
         Step::Tested { id, side, suite } => tested(state, id, *side, suite),
@@ -43,11 +45,11 @@ pub fn step(state: &State, step: &Step, ctx: Ctx<'_>) -> Decision {
 /// Decides an operator's `arena.judge`, `arena.verdict` or `arena.cancel`; the engine answers the Arena's others.
 pub fn command(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     if let Command::ArenaJudge { of, cli, model, effort } = cmd {
-        judges::invite(state, of, (cli, model, effort), ctx.now)
+        judges::invite(state, of, (cli, model, effort), ctx)
     } else if let Command::ArenaVerdict { of, verdict } = cmd {
         verdict::verdict(state, of, verdict, ctx)
     } else if let Command::ArenaCancel { of } = cmd {
-        cancel(state, of, ctx.now)
+        cancel(state, of, ctx)
     } else {
         Decision::refused(format!("`{}` isn't decided here", cmd.name()))
     }
@@ -55,7 +57,7 @@ pub fn command(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
 
 // A new match, numbered after every match there has been; neither pair is named in a refusal, as the suggestion's
 // pairs stay hidden.
-fn start(state: &State, task: &Task, a: &Pair, b: &Pair, ctx: Ctx<'_>) -> Decision {
+fn start(state: &State, task: &Task, (a, b): (&Pair, &Pair), request: &str, ctx: Ctx<'_>) -> Decision {
     if a == b {
         return Decision::refused("Both sides hold the same model and effort: pick two different pairs.");
     }
@@ -79,6 +81,9 @@ fn start(state: &State, task: &Task, a: &Pair, b: &Pair, ctx: Ctx<'_>) -> Decisi
     let what = json!({"match": id, "card": task.card, "deliverable": task.deliverable, "start": task.start,
                       "topic": task.topic, "rating": task.rating, "a": a, "b": b});
     d.journal("arena.start", None, what);
+    let mut p = crate::post::Poster::for_ctx(state, ctx);
+    seats::sides(&mut p, &m, request, ctx);
+    p.finish(&mut d);
     put(m, d)
 }
 
@@ -111,16 +116,24 @@ fn tested(state: &State, id: &str, side: SideName, suite: &Suite) -> Result<Matc
     Ok(m)
 }
 
-fn cancel(state: &State, id: &str, now: i64) -> Decision {
+fn cancel(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let mut m = match live(state, id) {
         Ok(m) => m,
         Err(refused) => return refused,
     };
-    m.cancelled_ms = Some(now);
+    m.cancelled_ms = Some(ctx.now);
     judges::stop(&mut m);
     let mut d = Decision::ok(json!({"arena.cancel": {"match": id}}));
     d.journal("arena.cancel", None, json!({"match": id}));
+    let mut p = crate::post::Poster::for_ctx(state, ctx);
+    seats::release(&mut p, id);
+    p.finish(&mut d);
     put(m, d)
+}
+
+/// Whether a match still runs: neither judged nor cancelled, so its seats and clones stay.
+pub fn running(m: &Match) -> bool {
+    seats::live(m)
 }
 
 // The match of `id`, unless it has ended: judged or cancelled.

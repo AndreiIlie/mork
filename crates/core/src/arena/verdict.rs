@@ -52,6 +52,9 @@ pub(super) fn verdict(state: &State, id: &str, word: &str, ctx: Ctx<'_>) -> Deci
     d.changes.push(Change::PutScore(mork_types::arena::Score::of(&ka, a.after)));
     d.changes.push(Change::PutScore(mork_types::arena::Score::of(&kb, b.after)));
     d.journal("arena.verdict", None, row(&m, vote, a, b));
+    let mut p = crate::post::Poster::for_ctx(state, ctx);
+    super::seats::release(&mut p, id);
+    p.finish(&mut d);
     super::put(m, d)
 }
 

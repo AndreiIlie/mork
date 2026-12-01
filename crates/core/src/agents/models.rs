@@ -32,13 +32,18 @@ pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice
     offers(config, a, standing(state, a))
 }
 
+// An Arena seat is always walled, whatever its seat's settings say (fac-836).
+fn wall_of(config: &Config, a: &Agent) -> mork_types::config::Wall {
+    if a.role.arena() { mork_types::config::Wall::Full } else { config.seat_wall(&a.seat) }
+}
+
 fn offers(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<ModelChoice> {
-    let wall = config.seat_wall(&a.seat);
+    let wall = wall_of(config, a);
     choices().filter(|m| walls_kept(wall, &a.seat, at, m.cli)).collect()
 }
 
 pub(crate) fn offered(config: &Config, a: &Agent, at: Option<ReviewKind>, c: &Choice) -> bool {
-    c.cli.takes(&c.model, c.effort) && walls_kept(config.seat_wall(&a.seat), &a.seat, at, c.cli)
+    c.cli.takes(&c.model, c.effort) && walls_kept(wall_of(config, a), &a.seat, at, c.cli)
 }
 
 // The session view and closing turn still use the pair the session launched with.
@@ -47,7 +52,9 @@ fn with(config: &Config, a: &Agent, c: Option<&Choice>) -> Option<Seat> {
     let label = choices().find(|m| m.cli == c.cli && m.model == c.model);
     let label = label.map_or_else(|| c.model.clone(), |m| m.label);
     // The advisor is Claude Code's alone (fac-5).
-    Some(config.seat(&a.seat, c.cli, c.model.clone(), label, c.effort))
+    let mut seat = config.seat(&a.seat, c.cli, c.model.clone(), label, c.effort);
+    seat.wall = wall_of(config, a);
+    Some(seat)
 }
 
 /// The session's seat with its launched selection, including one the configuration has since dropped.

@@ -72,6 +72,38 @@ impl SideName {
     }
 }
 
+/// The first segment of every Arena seat's key and place, and of its match's folder under Mork's home: no card id.
+pub const SEATS: &str = "arena";
+
+/// An Arena seat: one side of a match, or its `n`th judge, from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seat {
+    Side(SideName),
+    Judge(usize),
+}
+
+/// An Arena seat's key, also its place: `arena/<match>/<a|b>` or `arena/<match>/judge-<n>`.
+pub fn seat_key(id: &str, seat: Seat) -> String {
+    match seat {
+        Seat::Side(s) => format!("{SEATS}/{id}/{}", s.as_str()),
+        Seat::Judge(n) => format!("{SEATS}/{id}/judge-{n}"),
+    }
+}
+
+/// The match and seat a key names, if it is an Arena seat's.
+pub fn seat_of(key: &str) -> Option<(&str, Seat)> {
+    let mut parts = key.split('/');
+    let (Some(SEATS), Some(id), Some(seat), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        return None;
+    };
+    Match::number(id)?;
+    let seat = match seat.strip_prefix("judge-") {
+        Some(n) => Seat::Judge(n.parse().ok().filter(|n| *n > 0)?),
+        None => Seat::Side(SideName::parse(seat)?),
+    };
+    Some((id, seat))
+}
+
 /// A landed full card's builder deliverable, replayed from the commit its build started at.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {

@@ -101,7 +101,10 @@ fn effective(p: &Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job) -> bo
         | Outcome::Working
         | Outcome::Blocked
         | Outcome::Reported
-        | Outcome::None => false,
+        | Outcome::None
+        | Outcome::VoteA
+        | Outcome::VoteB
+        | Outcome::Tie => false,
     }
 }
 

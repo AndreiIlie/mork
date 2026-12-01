@@ -4,11 +4,11 @@ use mork_types::arena::{Judge, Judging, Match, Pair, Status};
 use mork_types::config::{Cli, Effort, MODEL_CATALOG};
 use serde_json::json;
 
-use crate::decide::Decision;
+use crate::decide::{Ctx, Decision};
 use crate::state::State;
 
 /// The operator's `arena.judge`: a judge on `pair` for match `id`.
-pub(super) fn invite(state: &State, id: &str, (cli, model, effort): (&str, &str, &str), now: i64) -> Decision {
+pub(super) fn invite(state: &State, id: &str, (cli, model, effort): (&str, &str, &str), ctx: Ctx<'_>) -> Decision {
     let pair = match catalog_pair(cli, model, effort) {
         Ok(pair) => pair,
         Err(why) => return Decision::invalid(why),
@@ -25,9 +25,12 @@ pub(super) fn invite(state: &State, id: &str, (cli, model, effort): (&str, &str,
     if m.judges.iter().any(|j| j.pair == pair) {
         return Decision::refused(format!("{pair} is already a judge of {id}: invite each pair once."));
     }
-    m.judges.push(Judge { pair: pair.clone(), invited_ms: now, state: Judging::Judging });
+    m.judges.push(Judge { pair: pair.clone(), invited_ms: ctx.now, state: Judging::Judging });
     let mut d = Decision::ok(json!({"arena.judge": {"match": id, "judge": pair}}));
     d.journal("arena.judge", None, json!({"match": id, "judge": pair}));
+    let mut p = crate::post::Poster::for_ctx(state, ctx);
+    super::seats::judge(&mut p, &m, m.judges.len());
+    p.finish(&mut d);
     super::put(m, d)
 }
 

@@ -61,7 +61,8 @@ impl Engine {
             | Purpose::TrainRun { .. }
             | Purpose::WallTests { .. }
             | Purpose::Suite { .. }
-            | Purpose::Build { .. } => return None,
+            | Purpose::Build { .. }
+            | Purpose::Arena { .. } => return None,
         };
         let (folder_commit, dirty) = self.checks_folder(card);
         if !dirty {
@@ -183,6 +184,7 @@ impl Engine {
             }
             Purpose::TrainRun { .. } => self.plan_train_run(purpose),
             Purpose::Build { .. } => Err("a build is made by its own path (1.8)".into()),
+            Purpose::Arena { .. } => self.plan_arena(purpose),
         }
     }
 
@@ -232,6 +234,15 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::Suite { card, .. } => (card.as_str().to_owned(), "suite"),
         Purpose::Build { .. } => ("mork".to_owned(), "build"),
         Purpose::WallTests { card, .. } => (card.as_str().to_owned(), "walls"),
+        // Under its match's seats, but never one of them: a seat's key has three parts.
+        Purpose::Arena { id, side, work } => {
+            let what = match work {
+                mork_types::work::ArenaWork::Clone => "clone",
+                mork_types::work::ArenaWork::Install => "install",
+                mork_types::work::ArenaWork::Capture { .. } => "capture",
+            };
+            (format!("{}/{id}/{}", mork_types::arena::SEATS, side.as_str()), what)
+        }
     };
     AgentKey::new(format!("{who}/{what}"))
 }

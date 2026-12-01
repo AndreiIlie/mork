@@ -195,6 +195,10 @@ Arena rows carry no card: a match replays a landed card's deliverable, and its p
 `arena.judge` records the `match` and the invited `judge` pair.
 `arena.verdict` records the `match`, the `verdict` (`a`, `b` or `tie`), the `topic`, and for each side `a` and `b` its `pair`, its score's `before` and `after` (`elo`, `price`, `matches`) and whether its cost `blended` into the price ([arena/verdict.rs](../crates/core/src/arena/verdict.rs)).
 `arena.cancel` records the cancelled `match`.
+`arena.submitted` records the `match` and the `side` whose submission landed: its captured head, or nothing committed when its clone or install failed ([arena/seats.rs](../crates/core/src/arena/seats.rs)).
+`arena.unmade` records the `match`, the `side` and `why` its clone or install failed: it ends `failed`, with nothing committed.
+`arena.uncaptured` records the `match`, the `side` and `why` its head couldn't be captured: it counts as nothing committed, its cost unknown ([arena/work.rs](../crates/core/src/arena/work.rs)).
+`arena.judged` records the `match`, the judge's number `judge` from 1, and its `state`: its vote and reason, or why its turn failed.
 
 ## Memory edits
 

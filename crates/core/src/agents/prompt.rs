@@ -70,7 +70,10 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         }
     }
     let project = card_of(state, a).map(|c| c.project.as_str());
-    out.push_str(&crate::memory::index(state, project, ctx.config.mork.project.as_ref()));
+    // An Arena seat reads no memory: a lesson there may come from the card it replays (fac-836).
+    if !a.role.arena() {
+        out.push_str(&crate::memory::index(state, project, ctx.config.mork.project.as_ref()));
+    }
     live(state, a, ctx, s, &mut out);
     let outcomes: Vec<&str> = super::reply::outcomes(state, a).iter().map(|o| o.as_str()).collect();
     let _ = write!(
@@ -180,6 +183,9 @@ fn card_of<'a>(state: &'a State, a: &Agent) -> Option<&'a Card> {
 
 // Whom the agent's messages reach, from the router's own table, and that nobody else does, the operator included.
 fn recipient_line(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
+    if a.role.arena() {
+        return "Your messages reach nobody, and a raised hand asks nobody: nobody answers you.".to_owned();
+    }
     let who = places::Who { key: a.key.clone(), seat: a.seat.clone(), role: a.role, place: a.place.clone() };
     let names = places::recipients(state, &who, ctx);
     let reach = match names.split_last() {
@@ -301,9 +307,13 @@ fn eligible(a: &Agent, m: &Message, addressed_only: bool) -> bool {
     let announced = announce::is(m);
     match a.role {
         Role::Echo => true,
-        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline => {
-            !announced || (resumes(a) && manual.is_none_or(|role| role == a.role))
-        }
+        Role::Builder
+        | Role::Foreman
+        | Role::Reviewer
+        | Role::Researcher
+        | Role::Baseline
+        | Role::Side
+        | Role::Judge => !announced || (resumes(a) && manual.is_none_or(|role| role == a.role)),
     }
 }
 
