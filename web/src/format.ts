@@ -7,9 +7,11 @@ export function coldMinutes(coldAtMs: number | undefined, nowMs: number): number
   return m <= 10 ? m : null;
 }
 
+// An elapsed time: seconds under a minute, then minutes, then hours and minutes.
 export function duration(ms: number): string {
-  const m = Math.max(0, Math.floor(ms / 60_000));
-  if (m < 1) return "just now";
+  const secs = Math.max(0, Math.floor(ms / 1000));
+  if (secs < 60) return secs === 0 ? "<1s" : `${secs}s`;
+  const m = Math.floor(secs / 60);
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
   const rem = m % 60;
@@ -17,8 +19,7 @@ export function duration(ms: number): string {
 }
 
 export function ago(ms: number): string {
-  const d = duration(ms);
-  return d === "just now" ? d : `${d} ago`;
+  return ms < 60_000 ? "just now" : `${duration(ms)} ago`;
 }
 
 export function shortAge(ms: number): string {

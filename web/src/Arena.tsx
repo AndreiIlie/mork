@@ -121,22 +121,27 @@ function Suggested({ view, status, live }: { view: ArenaView | null; status: str
   );
 }
 
+// From `xl` the row keeps one line of five columns; narrower, topic and status move under the task so it keeps its width.
 function MatchLine({ m, nowMs }: { m: MatchRow; nowMs: number }) {
   const status = statusOf(m.status, m.submitted, m.verdict);
   return (
     <Row to={matchPath(m.id)}>
-      <span className="w-[96px] shrink-0 font-mono text-label-13 font-medium text-gray-1000">{m.id}</span>
-      <span className="min-w-0 flex-1 truncate">
-        <span className="font-mono text-label-13 text-gray-900">{m.card}</span>
-        <span className="text-gray-700"> · </span>
-        <span className="text-gray-1000">{m.name}</span>
+      <span className="grid min-w-0 flex-1 grid-cols-[96px_minmax(0,1fr)_72px] items-center gap-x-3 gap-y-1 xl:grid-cols-[96px_minmax(0,1fr)_140px_220px_72px]">
+        <span className="font-mono text-label-13 font-medium text-gray-1000">{m.id}</span>
+        <span className="min-w-0 truncate">
+          <span className="font-mono text-label-13 text-gray-900">{m.card}</span>
+          <span className="text-gray-700"> · </span>
+          <span className="text-gray-1000">{m.name}</span>
+        </span>
+        <span className="col-start-2 flex min-w-0 items-center gap-3 xl:contents">
+          <span className="shrink-0 text-label-13 text-gray-900">{topicStep(m.topic, m.rating)}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <Dot color={status.color} pulse={status.pulse} />
+            <span className={`truncate font-mono text-label-12 ${status.open ? "text-gray-1000" : "text-gray-900"}`}>{status.words}</span>
+          </span>
+        </span>
+        <span className="col-start-3 row-start-1 text-right font-mono text-label-12 tabular-nums text-gray-700 xl:col-start-5">{shortAge(nowMs - m.started_ms)}</span>
       </span>
-      <span className="w-[140px] shrink-0 text-label-13 text-gray-900">{topicStep(m.topic, m.rating)}</span>
-      <span className="flex w-[220px] shrink-0 items-center gap-2">
-        <Dot color={status.color} pulse={status.pulse} />
-        <span className={`truncate font-mono text-label-12 ${status.open ? "text-gray-1000" : "text-gray-900"}`}>{status.words}</span>
-      </span>
-      <span className="w-[72px] shrink-0 text-right font-mono text-label-12 tabular-nums text-gray-700">{shortAge(nowMs - m.started_ms)}</span>
     </Row>
   );
 }
@@ -241,8 +246,8 @@ function Scores({ view, status }: { view: ArenaView | null; status: string }) {
 }
 
 /** The Arena's front page: the suggested match, every match, and this install's model scores. */
-export function Arena({ live, nowMs, toJudge }: { live: boolean; nowMs: number; toJudge: number }) {
-  const { data, error } = useArena(live, toJudge);
+export function Arena({ live, nowMs, stamp }: { live: boolean; nowMs: number; stamp: number }) {
+  const { data, error } = useArena(live, stamp);
   const status = readStatus(live, error);
   return (
     <main className="flex min-w-0 flex-1 flex-col">

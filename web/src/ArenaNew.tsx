@@ -128,8 +128,8 @@ function picks(rows: ScoreView[], chosen: { first?: Pair; second?: Pair }): [Pai
 }
 
 /** Set a match by hand: a landed deliverable and two pairs scored for its topic. */
-export function ArenaNew({ live, nowMs, toJudge }: { live: boolean; nowMs: number; toJudge: number }) {
-  const { data, error } = useArena(live, toJudge);
+export function ArenaNew({ live, nowMs, stamp }: { live: boolean; nowMs: number; stamp: number }) {
+  const { data, error } = useArena(live, stamp);
   const [key, setKey] = useState<string | null>(null);
   const [chosen, setChosen] = useState<{ first?: Pair; second?: Pair }>({});
   const [pending, setPending] = useState(false);

@@ -431,7 +431,7 @@ function YourVerdict({ match, live, onChanged }: { match: MatchView; live: boole
   const disabled = !live || command.pending !== null;
   return (
     <section className="mb-8">
-      <SectionHead title="Your Verdict" note="moves both Elo by K=32 and blends a built side's cost into its price" />
+      <SectionHead title="Your Verdict" note="moves both Elo by K=32 and blends a built side's cost into its price when every turn's cost is known" />
       <div className="flex flex-wrap items-center gap-2">
         <Button tier="secondary" disabled={disabled} onClick={() => give("a")}>A is better</Button>
         <Button tier="secondary" disabled={disabled} onClick={() => give("tie")}>Tie</Button>
@@ -452,10 +452,10 @@ function Missing({ children }: { children: ReactNode }) {
 }
 
 /** One match: its result once judged, its task, its sides, their changes, checks and suites, its judges and your verdict. */
-export function ArenaMatch({ id, side, invite, live, nowMs, toJudge }: {
-  id: string; side: SideName; invite: boolean; live: boolean; nowMs: number; toJudge: number;
+export function ArenaMatch({ id, side, invite, live, nowMs, stamp }: {
+  id: string; side: SideName; invite: boolean; live: boolean; nowMs: number; stamp: number;
 }) {
-  const { data: match, error, reload } = useMatch(live, id, toJudge);
+  const { data: match, error, reload } = useMatch(live, id, stamp);
   const cancel = useCommand(reload);
   if (match === null) {
     if (error !== null) return <Missing><p role="alert" className="text-label-13 text-red-900">{error}</p></Missing>;
