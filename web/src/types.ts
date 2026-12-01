@@ -697,6 +697,10 @@ export type Deliverable = {
   current: number;
 };
 
+export type DeliverableView = {
+  done: number;
+} & Deliverable;
+
 export type Delivery =
   | "queued"
   | "now";
@@ -1257,7 +1261,7 @@ export type PlaceView = {
   pinned?: Array<MessageView>;
   offers: Array<Offer>;
   input_to: string;
-  plan?: Plan;
+  plan?: PlanView;
   notes?: Array<string>;
   sessions?: Array<AgentRow>;
   outputs?: Array<OutputFile>;
@@ -1268,9 +1272,9 @@ export type PlaceView = {
   overview?: OverviewView;
 };
 
-export type Plan = {
-  deliverables: Array<Deliverable>;
+export type PlanView = {
   current: number;
+  deliverables: Array<DeliverableView>;
 };
 
 export type PoolView = {

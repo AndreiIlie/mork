@@ -90,6 +90,15 @@ fn follow_up(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> St
     let mut out = String::new();
     if let Some(c) = card_of(state, a) {
         let _ = write!(out, "## Where {} stands\n\n{}\n", c.id, standing(c));
+        if !a.needs_specification
+            && c.review.as_ref().is_some_and(|r| {
+                r.afresh.is_some() && r.current().find_map(|r| r.asked).is_some_and(|asked| a.seen <= asked)
+            })
+            && let Some(subject) = under_review(state, c)
+        {
+            out.push_str("\n## Under review\n\nThe replacement specification for this review:\n");
+            card(state, subject, true, &mut out);
+        }
     }
     live(state, a, ctx, s, &mut out);
     reply_reminder(state, a, s, &mut out);
@@ -299,7 +308,7 @@ fn brief_heading(c: &Card) -> &'static str {
 
 // A turn's messages: none of its own but its own request; a review card's reviewer its DM's alone (fac-95); a
 // new session no announcement, its start being newer; a role manual's change, its role's seats alone (fac-621).
-fn eligible(a: &Agent, m: &Message, addressed_only: bool) -> bool {
+pub(super) fn eligible(a: &Agent, m: &Message, addressed_only: bool) -> bool {
     // One its last turn read while it ran is in its session already (fac-389).
     if m.seq < a.seen || a.taken.contains(&m.seq) {
         return false;

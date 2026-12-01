@@ -96,13 +96,24 @@ fn assignment(state: &State, c: &Card, a: &Agent) -> Option<u64> {
     let work = c.assignment.as_ref().filter(|w| w.builder == a.key && w.reported.is_none())?;
     let previous = || super::seats::last_job(state, &a.key);
     let seq = match a.owed.as_ref()? {
-        Owed::Wake if a.seen <= work.request => Some(work.request),
+        Owed::Wake if a.seen <= work.request || work.question.is_some_and(|q| answered(state, a, q)) => {
+            Some(work.request)
+        }
         Owed::Wake => previous().filter(|j| owed_retry(a, j)).and_then(|j| j.assignment_request),
         Owed::Retry { .. } => previous().and_then(|j| j.assignment_request),
         Owed::Correction { of, .. } => state.jobs.get(of).and_then(|j| j.assignment_request),
         Owed::Survey | Owed::Lesson => None,
     };
     seq.filter(|seq| *seq == work.request)
+}
+
+fn answered(state: &State, a: &Agent, question: u64) -> bool {
+    state.messages.iter().rev().take_while(|m| m.seq > question && m.seq >= a.seen).any(|m| {
+        m.place == a.place
+            && matches!(&m.from, Sender::Agent(key) if Some(key) == a.parent.as_ref())
+            && m.intent == Some(mork_types::reply::Intent::Response)
+            && super::prompt::eligible(a, m, true)
+    })
 }
 
 /// Whether this full-card turn receives the writable checkout mount.
@@ -126,8 +137,13 @@ pub(super) fn starting(p: &mut Poster<'_>, agent: &Agent, job: &mut Job) {
     }
     let Some(mut c) = crate::memory::seat_card(p.state, &agent.key).and_then(|c| p.card(&c.id)) else { return };
     job.assignment_request = assignment(p.state, &c, agent);
-    if let Some(work) = c.assignment.as_mut().filter(|a| a.start.is_none()) {
-        work.start.clone_from(&job.checkout_start);
+    if let Some(work) = c.assignment.as_mut() {
+        if work.start.is_none() {
+            work.start.clone_from(&job.checkout_start);
+        }
+        if matches!(agent.owed, Some(Owed::Wake)) && work.question.is_some_and(|q| answered(p.state, agent, q)) {
+            work.question = None;
+        }
         p.put_card(c);
     }
 }
@@ -166,22 +182,17 @@ pub(crate) fn settled(p: &mut Poster<'_>, job: &Job) {
     });
 }
 
-pub(super) fn hold_report(p: &mut Poster<'_>, c: &Card, job: &Job, seq: u64, completion: bool) {
-    if let Some(mut staged) = p.card(&c.id) {
-        if completion
-            && let Some(work) = staged
-                .assignment
-                .as_mut()
-                .filter(|work| Some(work.request) == job.assignment_request && work.builder == job.owner)
-        {
+pub(super) fn hold_delivery(p: &mut Poster<'_>, mut c: Card, job: &Job, seq: u64, completion: bool, question: bool) {
+    if let Some(work) =
+        c.assignment.as_mut().filter(|w| Some(w.request) == job.assignment_request && w.builder == job.owner)
+    {
+        if completion {
             work.reported = Some(job.id.clone());
             work.captured = None;
+        } else if question {
+            work.question = Some(seq);
         }
-        hold_delivery(p, staged, seq, completion);
     }
-}
-
-pub(super) fn hold_delivery(p: &mut Poster<'_>, mut c: Card, seq: u64, completion: bool) {
     c.builder_handoff.push(BuilderDelivery { seq, completion });
     p.put_card(c);
 }

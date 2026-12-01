@@ -325,6 +325,7 @@ fn seed_all_statuses_and_superseded(sim: &mut Sim, rc: &str) {
     rev.raised[2].answer = Some(ActionId::new("act-ans"));
     let mut r2 = rev.rounds[0].clone();
     r2.n = 2;
+    r2.asked = None;
     r2.commit = sha("h-sup");
     r2.head = Some(sha("pr-head-2"));
     r2.verdict = Some(Verdict::Superseded);
@@ -395,9 +396,9 @@ fn finding_statuses_withdrawn_dropped_answered_superseded_afresh_and_resumed_clo
 
     replan_and_ask_next_round(&mut sim, "web-2", "h2");
     let next_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;
-    assert_eq!(next_req.matches("New plan.").count(), 1);
-    assert!(next_req.contains("Implementation | Implement the change"));
-    assert!(!next_req.contains("Builder progress only"));
+    let foreman = format!("{rc}/foreman");
+    let prompt = mork_core::agents::turns::plan(&sim.state, &foreman.into(), sim.ctx(), false).unwrap().prompt;
+    assert_replacement_spec(&prompt);
     let expected = format!(
         "reviewer-1 (correctness and tests): last reviewed round 2 (commit `{}`, base `{}`, head `{}`, superseded): failed, 4 finding(s) reported",
         sha("h-sup").short(),
@@ -405,6 +406,31 @@ fn finding_statuses_withdrawn_dropped_answered_superseded_afresh_and_resumed_clo
         sha("pr-head-2").short()
     );
     assert!(next_req.contains(&expected), "expected `{expected}` in:\n{next_req}");
+}
+
+fn assert_replacement_spec(prompt: &str) {
+    assert_eq!(prompt.matches("New plan.").count(), 1);
+    assert!(prompt.contains("Implementation | Implement the change"));
+    assert!(!prompt.contains("Builder progress only"));
+}
+
+#[test]
+fn reviewer_reads_the_replacement_plan_when_it_returns_after_skipping_a_round() {
+    let mut s = Sim::new();
+    let card = "web-2";
+    let rc = setup_withdrawn_round(&mut s, card);
+    replan_and_ask_next_round(&mut s, card, "h2");
+    let foreman = format!("{rc}/foreman");
+    s.operator(json!({"fresh":{"agent":foreman}})).unwrap();
+    assert_replacement_spec(
+        &mork_core::agents::turns::plan(&s.state, &foreman.clone().into(), s.ctx(), false).unwrap().prompt,
+    );
+    s.round_ends(card, &[], &[finding("src/a.rs", 5, "round two")]);
+    resubmit_after_triage(&mut s, card, "h3", &["5"], &[]);
+    s.turn_sending(&foreman, &[say_cmd(&rc, "reviewer-1", "Check the latest change")], reply("working", "Tasked"));
+    let (job, prompt) = s.turn_started_with_argv(&format!("{rc}/reviewer-1"), &["codex"]);
+    assert!(!s.state.jobs[&job].opening);
+    assert_replacement_spec(&prompt);
 }
 
 #[test]

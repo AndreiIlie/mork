@@ -28,10 +28,10 @@ pub(super) fn wanted(c: &Card) -> bool {
 /// Reuses a shared mock for the next plan or requests its baseline when visual mode was enabled during build.
 pub(super) fn planning(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     if c.visual {
-        if let Some(m) = c.mock.as_mut().filter(|m| m.step != MockStep::Skipped) {
-            m.step = MockStep::Open;
-        } else {
-            return open(p, c, ctx);
+        match c.mock.as_mut() {
+            Some(m) if m.step == MockStep::Approved => m.step = MockStep::Open,
+            None | Some(Mock { step: MockStep::Skipped, .. }) => return open(p, c, ctx),
+            Some(_) => {}
         }
     }
     p.put_card(c);

@@ -63,6 +63,7 @@ pub(super) fn assign(state: &State, from: &Sender, id: &CardId, pick: &Pick, tas
         builder: owner.key.clone(),
         deliverable: name.clone(),
         start,
+        question: None,
         reported: None,
         captured: None,
     });

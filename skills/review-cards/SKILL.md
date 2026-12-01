@@ -112,7 +112,7 @@ Nothing reviews a review card in turn.
    In the first round after our card went back to brief, earlier approvals count for nothing.
    Reviewers on current topics read the whole change against the new plan and trace the round's changes.
    Earlier findings keep their dispositions.
-   That request gives the new plan whole: it replaces the one your session and your returning reviewers were given, so give it whole to each returning reviewer with its task.
+   The foreman and each returning reviewer receive the replacement specification under “Under review” when their sessions next read the new round, even if a reviewer skipped a round.
    A later round's request lists each kept reviewer's topic and last reviewed round, and Mork gives each returning reviewer its own earlier verdicts and findings; to read a reviewer's original spawning task in full after your context compacts, use `mork ctl history <card>/<reviewer>/dm 999999 <count>`, paging back from the oldest message shown until that request.
    Spawn a reviewer only for a topic nobody holds, with the first-pass task in step 3.
 

@@ -3,7 +3,7 @@ import { Markdown } from "./Markdown";
 import { FindingCount } from "./FindingCount";
 import { clockTime, plural, took } from "./format";
 import { ChevronIcon } from "./icons";
-import type { Color, FindingView, LiveRow, Plan, SuiteProgress } from "./types";
+import type { Color, FindingView, LiveRow, PlanView, SuiteProgress } from "./types";
 import { Dot } from "./ui/Dot";
 import { PaneList, Row } from "./ui/List";
 import { ProgressBar } from "./ui/ProgressBar";
@@ -18,28 +18,26 @@ function minutes(ms: number): string {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-function taskAt(plan: Plan, d: number, t: number): "done" | "current" | "to-come" {
+function taskAt(plan: PlanView, d: number, t: number): "done" | "current" | "to-come" {
   const deliverable = plan.deliverables[d];
-  if (deliverable.approved?.verified || (!deliverable.intent && d < plan.current)) return "done";
-  if (d === plan.current && t < deliverable.current) return "done";
+  if (t < deliverable.done) return "done";
   if (d === plan.current && t === deliverable.current) return "current";
   return "to-come";
 }
 
-function PlanRows({ plan }: { plan: Plan }) {
+function PlanRows({ plan }: { plan: PlanView }) {
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   return (
     <PaneList>
       {plan.deliverables.map((d, i) => {
         const open = folds[d.name] ?? i === plan.current;
-        const done = d.tasks.filter((_, t) => taskAt(plan, i, t) === "done").length;
         return (
           <div key={d.name}>
             <Row pane expanded={open} onClick={() => setFolds((p) => ({ ...p, [d.name]: !open }))}>
               <ChevronIcon open={open} className="text-gray-700" />
               <span className={`min-w-0 flex-1 truncate ${i === plan.current ? "font-medium text-gray-1000" : "text-gray-900"}`}>{d.name}</span>
               <span className="shrink-0 font-mono text-label-12 tabular-nums text-gray-700">
-                {done}/{d.tasks.length}
+                {d.done}/{d.tasks.length}
               </span>
             </Row>
             {open && (
@@ -161,7 +159,7 @@ export function StageDetail({
   status: Color;
   decisions: string[];
   triageRound?: number;
-  plan: Plan | undefined;
+  plan: PlanView | undefined;
   steps: LiveRow[];
   tzOffsetMin: number;
   nowMs: number;

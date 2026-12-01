@@ -62,7 +62,7 @@ pub fn place(state: &State, place: &str, tail: Option<u64>, outside: &Outside, c
         pinned,
         offers: super::offers::actions(state, place, ctx),
         input_to: input_to(state, place, &kind),
-        plan: card.and_then(|c| c.plan.clone()),
+        plan: card.and_then(|c| c.plan.as_ref()).map(super::pipeline::plan_view),
         notes: card.map(|c| notes(state, c)).unwrap_or_default(),
         sessions: card.map(|c| sessions(state, c, outside, ctx)).unwrap_or_default(),
         outputs: card.and_then(|c| outside.outputs.get(&c.id).cloned()).unwrap_or_default(),

@@ -666,6 +666,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
                 builder: key.clone(),
                 deliverable: deliverable.name.clone(),
                 start: None,
+                question: None,
                 reported: None,
                 captured: None,
             });
@@ -674,12 +675,42 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         rig.put_cards(vec![card]);
     }
 
+    fn builder_for_probe(who: &mork_core::messages::places::Who, assigned: bool) -> mork_types::state::Agent {
+        use mork_types::config::{Cli, Effort, SOL};
+        use mork_types::state::Choice;
+
+        let mut a = mork_core::post::new_agent(who);
+        a.parent = Some("ex-1/foreman".into());
+        a.deliverable = Some(mork_types::card::WHOLE_CARD.to_owned());
+        a.choice = Some(Choice { cli: Cli::Codex, model: SOL.into(), effort: Effort::High, by: "operator".into() });
+        if assigned {
+            // The queued assignment arrives when the CLI switch turns the old read-only retry into a fresh wake.
+            a.pending = a.choice.take();
+            a.choice = Some(Choice {
+                cli: Cli::Claude,
+                model: mork_types::config::OPUS.into(),
+                effort: Effort::High,
+                by: "operator".into(),
+            });
+            a.session = Some("old-session".into());
+            a.session_started = true;
+            a.owed = Some(mork_types::state::Owed::Retry {
+                prompt: "Answer an earlier question".into(),
+                resume: true,
+                corrects: None,
+                head: None,
+                seen: Some(0),
+                request: None,
+            });
+        }
+        a
+    }
+
     fn builder_wall(stage: mork_types::card::Stage, assigned: bool, expected: &str) {
         use mork_core::messages::places::Who;
         use mork_core::state::Change;
-        use mork_types::config::{Cli, Effort, SOL};
         use mork_types::reply::Role;
-        use mork_types::state::{Choice, Place};
+        use mork_types::state::Place;
 
         let mut rig = Rig::new();
         let who = Who {
@@ -688,10 +719,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             role: Role::Builder,
             place: "ex-1/builder-1/dm".into(),
         };
-        let mut a = mork_core::post::new_agent(&who);
-        a.parent = Some("ex-1/foreman".into());
-        a.deliverable = Some(mork_types::card::WHOLE_CARD.to_owned());
-        a.choice = Some(Choice { cli: Cli::Codex, model: SOL.into(), effort: Effort::High, by: "operator".into() });
+        let a = builder_for_probe(&who, assigned);
         put_builder_card(&rig, &a.key, stage, assigned);
         rig.put(vec![Change::PutAgent(a), Change::PutPlace(Place { id: who.place.clone(), next_number: 1 })]);
         let clone = rig.fhome().join("clones/ex-1");
@@ -713,7 +741,9 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         steps.extend([json!({"do": "probe", "spec": spec}), json!({"do": "hang"})]);
         rig.scenario(json!([{"agent": who.key.as_str(), "steps": steps}]));
         rig.start();
-        rig.say(who.place.as_str(), "Probe.");
+        if !assigned {
+            rig.say(who.place.as_str(), "Probe.");
+        }
         let line = || {
             let job = rig.jobs(who.key.as_str()).into_iter().next()?;
             rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
@@ -723,7 +753,12 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         assert_eq!(result["read"][source.display().to_string()], "READ the source");
         assert_eq!(result["writable"][path], expected, "{stage:?}, assigned={assigned}");
         if assigned {
-            let start = rig.state().cards["ex-1"].assignment.clone().unwrap().start.unwrap();
+            let assignment = rig.state().cards["ex-1"].assignment.clone().unwrap();
+            let job = rig.jobs(who.key.as_str()).pop().unwrap();
+            let schema = serde_json::from_str(&job.io_files["schema.json"]).unwrap();
+            assert!(mork_types::reply::offers(&schema, mork_types::reply::Outcome::Built));
+            assert_eq!(job.assignment_request, Some(assignment.request));
+            let start = assignment.start.unwrap();
             assert_eq!(common::builds::git(&clone, &["diff", "--name-only", start.as_str(), "HEAD"]), "file.txt");
             assert!(common::builds::git(&clone, &["diff", "--name-only", "HEAD~2", "HEAD"]).is_empty());
         }

@@ -158,11 +158,11 @@ impl Engine {
     }
 
     fn turn_job(&self, plan: &TurnPlan) -> Result<(Job, Option<String>), String> {
-        let a = self.state.agents.get(&plan.agent).ok_or("no such agent")?;
-        let seat = self.seat_of(&plan.agent)?;
+        let a = &plan.agent;
+        let seat = self.seat_of(&a.key)?;
         cli::agy::walled(&seat, self.ctx.wall_of(&seat))?;
         let now = clock::now_ms();
-        let id = random::job_id(now, &plan.agent).map_err(|e| e.to_string())?;
+        let id = random::job_id(now, &a.key).map_err(|e| e.to_string())?;
         let io = TurnIo::new(&self.opts.home, a.io.as_deref(), &id);
         let (io_s, job_io) = (io.seat.display().to_string(), io.job.display().to_string());
         let schema =
@@ -190,7 +190,7 @@ impl Engine {
             }
             Cli::Agy => (cli::agy::argv(&seat, plan.session.as_deref().filter(|_| plan.resume), &job_io), None, None),
         };
-        let mut env = self.ctx.env(&id, &plan.agent, Some(&seat), &place.toolchains, &io.seat);
+        let mut env = self.ctx.env(&id, &a.key, Some(&seat), &place.toolchains, &io.seat);
         crate::seat_homes::env(&self.opts.home, &io.home, &mut env);
         env.extend(std::mem::take(&mut place.env));
         let mut places = self.turn_places(&io, &mut place, &seat)?;
@@ -199,7 +199,7 @@ impl Engine {
         let moved = if carried.as_deref() == Some(io.seat.as_path()) { &[][..] } else { shown.as_slice() };
         let short = self.short_retry(plan, seat.cli, &env, &place.cwd, moved);
         let mut spec =
-            self.ctx.spec(&id, mork_types::job::JobKind::Turn, &plan.agent, argv, &place.cwd, &places, env, None, now);
+            self.ctx.spec(&id, mork_types::job::JobKind::Turn, &a.key, argv, &place.cwd, &places, env, None, now);
         spec.wall = self.ctx.wall_of(&seat);
         spec.net = (spec.wall != WallMode::None).then(|| self.turn_net(a));
         if place.sealed && spec.wall != WallMode::None {
@@ -310,7 +310,7 @@ impl Engine {
         shown: &[String],
     ) -> (Vec<String>, Option<mork_types::job::Live>) {
         let thread = if plan.resume { plan.session.as_deref() } else { None };
-        let style = self.state.agents.get(&plan.agent).and_then(|a| self.style(a));
+        let style = self.style(&plan.agent);
         let agents = home.join(".codex");
         let users = [agents.as_path(), self.ctx.app_codex_home.as_path()];
         let mcp = cli::codex::project_mcp_servers(Path::new(cwd), &users);

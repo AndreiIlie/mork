@@ -108,8 +108,8 @@ pub(crate) fn posted(p: &mut Poster<'_>, sender: &Sender, target: &Who, seq: u64
             }
             p.put_card(c);
         }
-    } else if let Some(c) = card.filter(|_| job.is_some_and(|j| j.checkout_writer)) {
-        super::checkout::hold_delivery(p, c, seq, false);
+    } else if let Some((c, writer)) = card.zip(job.filter(|j| j.checkout_writer)) {
+        super::checkout::hold_delivery(p, c, writer, seq, false, intent == Some(Intent::Request));
     } else if super::children::builder_news(p, target, [seq]) {
         p.wake(target, &Sender::Engine);
     }

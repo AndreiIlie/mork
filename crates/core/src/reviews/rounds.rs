@@ -88,7 +88,6 @@ pub(super) fn request(
     earlier_bases(&mut out, rc, n);
     out.push_str(&super::history::kept_reviewers(state, rc, n));
     out.push_str(&returned(rc, n, projected));
-    out.push_str(&new_plan(rc, n, ours.unwrap_or(subject)));
     out.push_str(&ruled(rc, &cloned.resolved));
     if super::gate::entry(rc) {
         entry_instructions(&mut out, rc, ours, forge, ctx);
@@ -323,18 +322,6 @@ fn afresh(rc: &Card, n: u32) -> bool {
     let Some(r) = rc.review.as_deref() else { return false };
     let read = |x: &Round| x.n < n && matches!(x.verdict, Some(Verdict::Passed | Verdict::Failed));
     r.afresh.is_some_and(|from| from <= n && !r.current().any(read) && r.rounds.iter().any(|x| x.n < from))
-}
-
-// A session kept from the rounds before holds the replaced plan: the new one goes to it, and its reviewers, whole.
-fn new_plan(rc: &Card, n: u32, ours: &Card) -> String {
-    match ours.brief.as_deref().map(str::trim).filter(|_| afresh(rc, n)) {
-        Some(brief) => format!(
-            "\n\n{}'s new approved plan replaces the previous one. Give the outline and each approved deliverable plan below to every returning reviewer with its task.\n\n{brief}{}",
-            ours.id,
-            ours.plan.as_ref().map(|p| p.approved_words()).unwrap_or_default()
-        ),
-        None => String::new(),
-    }
 }
 
 // The reviewed card's risk tags, which its brief named: the round weighs them (fac-652).

@@ -67,7 +67,9 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
             c.risks.push(*risk);
         }
     }
-    c.previous_plan = None;
+    if c.plan.as_ref().is_some_and(|p| p.deliverables.iter().all(|d| d.approved.is_some())) {
+        c.previous_plan = None;
+    }
     c.approval = Some(approval);
     c.recap = false;
     c.builder_challenge = None;

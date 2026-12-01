@@ -976,7 +976,8 @@ Matching builders keep their sessions and challenge their revised plans when the
 Only a recap from a turn that read that request counts.
 Once the current builder finishes its challenge without objections, the recap is offered under the card's delegation level.
 Its approval asks the foreman to continue the build from the new plan and the decisions recorded since, and only a `built` from a turn that read that request submits.
-The card's review card reads the whole change again against the new plan, its next round's request giving that plan whole for the reviewers kept from before: the rounds before approve nothing more and count for no all-declined pass, and their findings and dispositions stay.
+The card's review card reads the whole change again against the new plan, and each returning reviewer receives the replacement specification when it next works on the review.
+The rounds before approve nothing more and count for no all-declined pass, and their findings and dispositions stay.
 The strip shows `brief` again.
 Answers `{"brief": {"card"}}`.
 Refused for a card not in the state, not full, ended, without an approved plan or already back at brief, with its mock open, and once its final landing has started, as for `mock`.

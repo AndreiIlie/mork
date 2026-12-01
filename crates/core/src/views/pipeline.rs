@@ -369,21 +369,28 @@ pub(super) fn plan_progress(card: &Card) -> Option<(usize, usize)> {
     if total == 0 {
         return None;
     }
-    let done: usize = plan
-        .deliverables
-        .iter()
-        .enumerate()
-        .map(|(i, d)| {
+    let done = task_counts(plan).map(|(_, done)| done).sum();
+    Some((done, total))
+}
+
+pub(super) fn plan_view(plan: &mork_types::plan::Plan) -> mork_types::view::PlanView {
+    let deliverables =
+        task_counts(plan).map(|(d, done)| mork_types::view::DeliverableView { deliverable: d.clone(), done }).collect();
+    mork_types::view::PlanView { current: plan.current, deliverables }
+}
+
+fn task_counts(plan: &mork_types::plan::Plan) -> impl Iterator<Item = (&mork_types::plan::Deliverable, usize)> {
+    plan.deliverables.iter().enumerate().map(|(i, d)| {
+        let done =
             if d.approved.as_ref().is_some_and(|a| a.verified.is_some()) || (d.intent.is_empty() && i < plan.current) {
                 d.tasks.len()
             } else if i == plan.current {
                 d.current.min(d.tasks.len())
             } else {
                 0
-            }
-        })
-        .sum();
-    Some((done, total))
+            };
+        (d, done)
+    })
 }
 
 fn reviewer_counts(state: &State, rc: &Card, outside: &Outside) -> (usize, usize) {

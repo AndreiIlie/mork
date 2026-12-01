@@ -308,6 +308,19 @@ pub struct LiveMarks {
     pub progress: u8,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanView {
+    pub current: usize,
+    pub deliverables: Vec<DeliverableView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliverableView {
+    #[serde(flatten)]
+    pub deliverable: crate::plan::Deliverable,
+    pub done: usize,
+}
+
 /// One place, as the window shows it (5.7, 5.8.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceView {
@@ -340,7 +353,7 @@ pub struct PlaceView {
     pub input_to: String,
     /// The card's plan, in its room and its DMs (fac-36).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan: Option<crate::card::Plan>,
+    pub plan: Option<PlanView>,
     /// The card's dated notes, newest first, in its room and its DMs: the operator's decisions among
     /// them, the card being its agents' memory (fac-94).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

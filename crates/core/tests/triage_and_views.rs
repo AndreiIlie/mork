@@ -586,6 +586,38 @@ fn board_live_row_progress_tracks_steps_plan_suite_and_triage() {
 }
 
 #[test]
+fn build_rows_and_board_share_completed_task_counts_for_verified_fixes_and_legacy_plans() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let mut verified = s.card(CARD).plan.unwrap().deliverables.remove(0);
+    verified.tasks = vec!["Second screen".into()];
+    let legacy = json!({"current":1,"deliverables":[
+        {"name":"First","tasks":["A","B"],"current":0},{"name":"Second","tasks":["C","D"],"current":1}
+    ]});
+    let mut plan: mork_types::plan::Plan = serde_json::from_value(legacy).unwrap();
+    s.state.cards.get_mut(CARD).unwrap().plan = Some(plan.clone());
+    assert_build_counts(&s, &[2, 1], "Build 3/4");
+    plan.deliverables[1] = verified.clone();
+    verified.approved.as_mut().unwrap().verified = None;
+    verified.current = 1;
+    verified.tasks = vec!["Fix".into(), "Test".into()];
+    plan.current = 0;
+    plan.deliverables[0] = verified;
+    s.state.cards.get_mut(CARD).unwrap().plan = Some(plan);
+    assert_build_counts(&s, &[1, 1], "Build 2/3");
+}
+
+fn assert_build_counts(s: &Sim, done: &[usize], stage: &str) {
+    let outside = Outside::default();
+    let plan = place(&s.state, CARD, None, &outside, s.ctx()).plan.unwrap();
+    assert_eq!(plan.deliverables.iter().map(|d| d.done).collect::<Vec<_>>(), done);
+    let sc = screen(&s.state, &outside, s.ctx());
+    let board = sc.boards.iter().find(|b| b.project.as_str() == "web").unwrap();
+    let live = board.live.cards.iter().find(|r| r.id.as_str() == CARD).unwrap().live.as_ref().unwrap();
+    assert_eq!(live.stage, stage);
+}
+
+#[test]
 fn triage_deduplicates_finding_numbers_across_verdict_items_and_views() {
     use mork_types::review::TriageItem;
 

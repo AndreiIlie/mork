@@ -28,10 +28,10 @@ impl Engine {
         let held = &self.state.jobs.get(of)?.stdin;
         // Said by job and reason alone: a session's text never reaches the log.
         if let Err(why) = cli::history::holds(cli, env, cwd, session.as_str(), held) {
-            self.log(&format!("{}: its retry of {of} is sent whole: {why}", plan.agent));
+            self.log(&format!("{}: its retry of {of} is sent whole: {why}", plan.agent.key));
             return None;
         }
-        self.log(&format!("{}: its retry of {of} is sent short, its session holding that prompt", plan.agent));
+        self.log(&format!("{}: its retry of {of} is sent short, its session holding that prompt", plan.agent.key));
         let (mut prompt, staged) = short.clone();
         if !shown.is_empty() {
             prompt.push_str("\n\nThat request's images are now at these paths; view each with Read:\n");

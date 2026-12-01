@@ -43,6 +43,9 @@ pub struct Assignment {
     pub builder: crate::AgentKey,
     pub deliverable: String,
     pub start: Option<crate::Sha>,
+    /// A question from this assignment whose answer can resume the build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<u64>,
     pub reported: Option<crate::JobId>,
     pub captured: Option<crate::Sha>,
 }

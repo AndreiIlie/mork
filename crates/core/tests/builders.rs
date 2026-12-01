@@ -514,22 +514,65 @@ fn a_delayed_click_cannot_approve_a_replacement_or_the_next_mock_stage() {
 
 #[test]
 fn retry_of_an_unrelated_turn_stays_read_only_until_it_receives_the_fix() {
+    for switch in [false, true] {
+        let mut s = Sim::new();
+        s.through_brief(CARD, "web");
+        let assigning = s.turn_started(FOREMAN);
+        s.operator(json!({"say":{"place":format!("{FIRST}/dm"),"text":"What passed?"}})).unwrap();
+        let unrelated = s.turn_started(FIRST);
+        assert!(!s.state.jobs[&unrelated].checkout_writer);
+        assign(&mut s, 1);
+        finish(&mut s, assigning, reply("working", "Assigned the fix"));
+        settle_empty_bundle(&mut s);
+        s.apply(Event::JobEnded { id: unrelated, end: JobEnd::Cut { session: SessionSeen::default() } });
+        if switch {
+            s.operator(json!({"pick":{"agent":FIRST,"cli":"agy","model":"gemini-4-neon","effort":"high"}})).unwrap();
+        } else {
+            let retry = s.turn_started(FIRST);
+            assert!(!s.state.jobs[&retry].checkout_writer);
+            finish(&mut s, retry, reply("working", "Answered the question"));
+        }
+        let start = common::sha("physical");
+        s.checkout_head = Some(start.clone());
+        let fix = s.turn_started(FIRST);
+        assert!(s.state.jobs[&fix].checkout_writer);
+        assert!(s.state.jobs[&fix].stdin.contains("Do your part."));
+        assert_eq!(s.state.jobs[&fix].opening, switch);
+        let assignment = s.card(CARD).assignment.unwrap();
+        assert_eq!(assignment.start, Some(start));
+        assert_eq!(s.state.jobs[&fix].assignment_request, Some(assignment.request));
+        finish(&mut s, fix, reply("built", "Fixed and tested"));
+        s.take(CARD, "fixed", "base1", &["src/a.rs"]);
+        verify(&mut s, "fixed").unwrap();
+    }
+}
+
+#[test]
+fn an_unrelated_wake_between_a_build_question_and_its_answer_cannot_write() {
     let mut s = Sim::new();
-    s.through_brief(CARD, "web");
-    let assigning = s.turn_started(FOREMAN);
-    s.operator(json!({"say":{"place":format!("{FIRST}/dm"),"text":"What passed?"}})).unwrap();
+    s.through_approval(CARD, "web");
+    assign(&mut s, 1);
+    let mut ask = reply("working", "Which fixture?");
+    ask["hand"]["ask"] = json!(true);
+    s.turn(FIRST, ask);
+    settle_empty_bundle(&mut s);
+    s.apply(Event::Tick);
+    let dm = format!("{FIRST}/dm");
+    s.operator(json!({"say":{"place":dm, "text":"What tests have passed?"}})).unwrap();
     let unrelated = s.turn_started(FIRST);
     assert!(!s.state.jobs[&unrelated].checkout_writer);
-    assign(&mut s, 1);
-    finish(&mut s, assigning, reply("working", "Assigned the fix"));
-    settle_empty_bundle(&mut s);
-    s.apply(Event::JobEnded { id: unrelated, end: JobEnd::Cut { session: SessionSeen::default() } });
-    let retry = s.turn_started(FIRST);
-    assert!(!s.state.jobs[&retry].checkout_writer);
-    finish(&mut s, retry, reply("working", "Answered the question"));
-    let fix = s.turn_started(FIRST);
-    assert!(s.state.jobs[&fix].checkout_writer);
-    assert!(s.state.jobs[&fix].stdin.contains("Do your part."));
+    finish(&mut s, unrelated, reply("working", "Reported"));
+    s.turn_sending(
+        FOREMAN,
+        &[json!({"say":{"place":CARD,"to":"builder-1","kind":"response","text":"Use errors.json"}})],
+        reply("working", "Answered"),
+    );
+    let continued = s.turn_started(FIRST);
+    assert!(s.state.jobs[&continued].checkout_writer);
+    assert!(s.state.jobs[&continued].stdin.contains("Use errors.json"));
+    finish(&mut s, continued, reply("built", "Tested"));
+    s.take(CARD, "done", "base1", &["src/a.rs"]);
+    verify(&mut s, "done").unwrap();
 }
 
 #[test]
@@ -567,13 +610,13 @@ fn rebrief_keeps_withdrawn_plans_and_starts_replacement_work_at_the_physical_che
     let view = s.operator(json!({"card.show": {"card": CARD}})).unwrap();
     let view = &view["card.show"];
     assert_eq!(view["brief"]["state"], "outline");
-    let previous = view["previous_plan"].as_str().unwrap();
+    let previous = view["previous_plan"].as_str().unwrap().to_owned();
     assert!(previous.contains("Window | Implement Window"));
     assert!(previous.contains("Build the approved deliverables."));
     assert!(view["deliverables"][0]["approved"].is_null() && view["assignment"].is_null());
     s.operator(json!({"fresh": {"agent": FOREMAN}})).unwrap();
     let (foreman, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
-    assert!(prompt.contains("Previous outline and plans (withdrawn)") && prompt.contains(previous));
+    assert!(prompt.contains("Previous outline and plans (withdrawn)") && prompt.contains(&previous));
     finish(&mut s, foreman, draft());
     s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
@@ -584,6 +627,11 @@ fn rebrief_keeps_withdrawn_plans_and_starts_replacement_work_at_the_physical_che
     verify(&mut s, "h2").unwrap();
     let request = s.engine_to(CARD, "foreman").pop().unwrap().text;
     assert!(request.contains(&format!("from {actual} through {}", common::sha("h2"))));
+    let view = s.operator(json!({"card.show": {"card": CARD}})).unwrap();
+    assert_eq!(view["card.show"]["previous_plan"], previous);
+    s.operator(json!({"fresh":{"agent":FOREMAN}})).unwrap();
+    let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(prompt.contains("Previous outline and plans (withdrawn)") && prompt.contains(&previous));
 }
 
 #[test]
@@ -613,13 +661,13 @@ fn a_failed_capture_after_a_foreman_join_does_not_change_the_fix_start() {
 
 #[test]
 fn visual_mode_enabled_during_build_starts_the_baseline_at_the_next_plan() {
-    for rebrief in [false, true] {
+    for (before, during) in [(false, false), (true, false), (false, true)] {
         let mut s = Sim::new();
         s.config.mork.vite = Some("vite".into());
         approved(&mut s);
         s.operator(json!({"visual": {"card": CARD}})).unwrap();
         assert!(s.card(CARD).mock.is_none());
-        if rebrief {
+        if before {
             s.operator(json!({"brief": {"card": CARD}})).unwrap();
             cut(&mut s, &["Window"]);
         } else {
@@ -627,6 +675,12 @@ fn visual_mode_enabled_during_build_starts_the_baseline_at_the_next_plan() {
             s.turn(FIRST, reply("built", "Engine ready"));
             s.take(CARD, "h1", "base1", &["engine"]);
             verify(&mut s, "h1").unwrap();
+        }
+        if during {
+            let baseline = s.card(CARD).mock.unwrap();
+            s.operator(json!({"brief":{"card":CARD}})).unwrap();
+            assert_eq!(s.card(CARD).mock.unwrap(), baseline);
+            cut(&mut s, &["Window"]);
         }
         let baseline = s.card(CARD).mock.unwrap();
         assert_eq!(baseline.step, mork_types::card::MockStep::Baseline);

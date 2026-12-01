@@ -61,13 +61,10 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         .agents
         .values()
         .filter(|a| ready_for_turn(a, now))
-        .filter(|a| super::closing::ending_turn(a) || super::models::launching(state, config, a).is_some())
         .filter(|a| !super::models::waiting_on_pool(state, a, ctx))
         .filter(|a| !super::choice::held(state, a, ctx))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
-        .filter(|a| {
-            !awaiting_clone(state, a) && super::required::may_run(state, a) && super::checkout::launchable(state, a)
-        })
+        .filter(|a| !awaiting_clone(state, a) && super::required::may_run(state, a) && checkout_ready(state, a, ctx))
         // An Arena side starts once its clone and install are made (fac-836).
         .filter(|a| !crate::arena::seats::waits(state, a))
         .filter(|a| super::closing::may_run(state, a))
@@ -86,6 +83,19 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         })
         .map(|a| a.key.clone())
         .collect()
+}
+
+// A same-CLI turn keeps the checkout permissions of its owed request.
+fn checkout_ready(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
+    if super::closing::ending_turn(a) {
+        return true;
+    }
+    let Some(seat) = super::models::launching(state, ctx.config, a) else { return false };
+    if a.choice.as_ref().is_some_and(|choice| choice.cli != seat.cli) {
+        launchable(state, a, ctx).is_some()
+    } else {
+        super::checkout::launchable(state, a)
+    }
 }
 
 pub(crate) fn real_running(state: &State) -> bool {
@@ -123,7 +133,7 @@ fn awaiting_clone(state: &State, a: &Agent) -> bool {
 /// What a due agent's next turn is: its prompt, and whether it resumes its session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnPlan {
-    pub agent: AgentKey,
+    pub agent: Agent,
     pub prompt: String,
     /// The prefix shared by the full and short prompts, kept apart from the request on replay.
     pub specification_bytes: usize,
@@ -145,24 +155,21 @@ pub struct TurnPlan {
     pub staged: BTreeMap<String, String>,
 }
 
-// The prompt and the recorded launch must agree on the session. A closing turn uses its original one.
-fn launch_session(state: &State, a: &mut Agent, ctx: Ctx<'_>) -> Option<super::models::Switch> {
-    if a.retiring.is_some() {
-        return None;
+// A CLI switch can turn a retry into a wake which reads a newly queued assignment.
+fn launchable(state: &State, stored: &Agent, ctx: Ctx<'_>) -> Option<(Agent, Option<super::models::Switch>)> {
+    let mut a = stored.clone();
+    let mut switch = None;
+    if a.retiring.is_none() {
+        switch = super::models::launch(state, ctx.config, &mut a, ctx.now);
+        super::fresh::at_boundary(state, &mut a, ctx);
     }
-    let switch = super::models::launch(state, ctx.config, a, ctx.now);
-    super::fresh::at_boundary(state, a, ctx);
-    switch
+    super::checkout::launchable(state, &a).then_some((a, switch))
 }
 
 /// The plan of a due agent's turn. A `codex_exec` launch, an unwalled `codex exec`, cannot track compaction.
 pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Option<TurnPlan> {
-    let mut a = state.agents.get(key)?.clone();
-    if !super::checkout::launchable(state, &a) {
-        return None;
-    }
-    launch_session(state, &mut a, ctx);
-    let a = &a;
+    let (launched, _) = launchable(state, state.agents.get(key)?, ctx)?;
+    let a = &launched;
     // An opening request's retry is read against its own reply contract, whatever ran since (fac-626).
     let request = opening_retry(state, a);
     let ((mut prompt, staged), resume, corrects) = asked(state, a, ctx, codex_exec, request)?;
@@ -181,7 +188,6 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
         text.insert_str(0, &standing);
     }
     Some(TurnPlan {
-        agent: key.clone(),
         specification_bytes: specification.len(),
         prompt,
         resume,
@@ -192,6 +198,7 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
         session: a.session.clone(),
         short,
         staged,
+        agent: launched,
     })
 }
 
@@ -264,14 +271,11 @@ fn retried(state: &State, key: &AgentKey, prompt: &str) -> Option<JobId> {
 
 /// The job of an owed turn is recorded, `launching` (1.4.3.1).
 pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -> Decision {
-    let Some(stored) =
-        state.agents.get(&job.owner).filter(|a| a.owed.is_some() && super::checkout::launchable(state, a))
+    let Some((switched, switch)) =
+        state.agents.get(&job.owner).filter(|a| a.owed.is_some()).and_then(|a| launchable(state, a, ctx))
     else {
         return Decision::default();
     };
-    // As its plan had it: the pick launches, a switch's fresh session in place (fac-96).
-    let mut switched = stored.clone();
-    let switch = launch_session(state, &mut switched, ctx);
     let agent = &switched;
     let mut a = agent.clone();
     if matches!(a.owed, Some(Owed::Wake)) {
