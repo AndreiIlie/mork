@@ -435,6 +435,41 @@ fn a_dms_closed_pair_chooses_its_idle_room_again_and_the_dm_takes_the_rooms_new_
 }
 
 #[test]
+fn a_dm_on_its_working_rooms_reached_pair_queues_the_rooms_new_pair_and_takes_it_at_once() {
+    let mut s = dm_on_sol(&[("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)]);
+    let id = s.turn_started(DM);
+    s.state.agents.get_mut(ROOM).unwrap().owed = Some(Owed::Wake);
+    s.turn_started(ROOM);
+    let week = reading(Cli::Codex, "week", 100, s.now + DAY_MS, true, s.now);
+    put(&mut s, week);
+    let session = SessionSeen { limit_reached: true, limit_reset: Some(s.now / 1000 + 3600), ..Default::default() };
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session } });
+    // The room's turn runs on; its next turn runs the new pair, which the DM takes now.
+    let room = &s.state.agents[ROOM];
+    assert!(matches!(room.status, AgentStatus::Working { .. }), "{:?}", room.status);
+    let pairs = (room.choice.clone(), room.pending.clone());
+    assert_eq!(pairs, (Some(engine(SOL, choice::ENGINE)), Some(engine(NEON, choice::ENGINE))));
+    assert_eq!(next_of(&s, DM), Some(engine(NEON, choice::ENGINE)));
+    let dm = &s.state.agents[DM];
+    assert!(matches!(dm.status, AgentStatus::Idle) && dm.not_before.is_none(), "{:?}", dm.status);
+    let made = choices(&s);
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!((made[0]["agent"].clone(), made[0]["why"].clone()), (json!(ROOM), json!("pool closed")));
+}
+
+#[test]
+fn an_unlaunched_dm_past_a_ceiling_leaves_its_launched_room_on_its_pair() {
+    let mut s = dm_on_sol(&[("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)]);
+    assert!(!s.state.agents[DM].session_started);
+    // Past the five-hour ceiling, unreached: the launched room stays, and the DM's copy holds.
+    let short = reading(Cli::Codex, "5h", 95, s.now + 3600 * 1000, false, s.now);
+    put(&mut s, short);
+    s.apply(Event::Tick);
+    assert_eq!((next_of(&s, ROOM), next_of(&s, DM)), (Some(engine(SOL, choice::ENGINE)), next_of(&s, ROOM)));
+    assert!(choices(&s).is_empty(), "{:?}", choices(&s));
+}
+
+#[test]
 fn with_nothing_open_a_dm_and_its_room_hold_until_the_tick_finds_the_room_a_pair() {
     let both = [("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)];
     // With nothing else open, both hold on their pair and the DM waits for the reset.

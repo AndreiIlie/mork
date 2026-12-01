@@ -269,7 +269,7 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
         // An earlier choice in this tick may have given it a pair: a foreman's DM takes its room's.
         let Some(mut a) = p.agent(&key).filter(|a| held(p.state, a, ctx)) else { continue };
         if let Some(room) = key.as_str().strip_suffix("/dm") {
-            if follow_room(p, &mut a, &AgentKey::new(room), ctx) {
+            if follow_room(p, &mut a, &AgentKey::new(room), None, ctx) {
                 if matches!(a.status, AgentStatus::Waiting { .. }) {
                     a.status = AgentStatus::Idle;
                 }
@@ -289,18 +289,18 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     }
 }
 
-// A foreman's DM never chooses for itself: it takes its room's pair and rating. When it holds that pair already, closed
-// under it, a room not mid-turn is chosen again without its pool; with nothing open, both hold.
-fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, ctx: Ctx<'_>) -> bool {
+// A foreman's DM never chooses for itself: it takes its room's pair and rating. On that same pair, closed under it, it
+// moves the room, mid-turn or not, only when the room's own rule would; else both hold.
+fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Option<&str>, ctx: Ctx<'_>) -> bool {
     let Some(mut room) = p.agent(room) else { return false };
     let Some(mut pair) = super::foremen::rooms_pair(&room) else { return false };
     let same = |c: &Choice| (c.cli, &c.model, c.effort) == (pair.cli, &pair.model, pair.effort);
     if dm.pending.as_ref().or(dm.choice.as_ref()).is_some_and(same) {
-        let idle = !matches!(room.status, AgentStatus::Working { .. }) && room.retiring.is_none();
-        if !idle || pair.by != ENGINE || room.difficulty.is_none() {
+        let hit = pools::pool(pair.cli, &pair.model, ctx.claude_account);
+        if !room_moves(p.state, &room, &pair, reported == Some(hit.as_str()), ctx) {
             return false;
         }
-        let hit = pools::pool(pair.cli, &pair.model, ctx.claude_account);
+        // A working room keeps its turn's pair and runs the new one, queued, from its next turn.
         if assign(p, &mut room, Why::PoolClosed, Some(&hit), ctx).is_err() {
             return false;
         }
@@ -314,6 +314,13 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, ctx: Ctx<'_>
     super::models::apply_pick(dm, pair);
     dm.difficulty = room.difficulty;
     true
+}
+
+// The room's own rule: a launched pair moves only for a reached window of its pool, which the DM's turn reporting it
+// shows too; an unlaunched one for any closed pool.
+fn room_moves(state: &State, room: &Agent, pair: &Choice, reported: bool, ctx: Ctx<'_>) -> bool {
+    let rated = pair.by == ENGINE && room.difficulty.is_some();
+    room.retiring.is_none() && (held(state, room, ctx) || rated && reported)
 }
 
 // Owed a turn that nothing of its own holds but its pool: a limit's wait, which an open candidate ends, included.
@@ -338,9 +345,9 @@ pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, repor
     {
         return false;
     }
-    if let Some(room) = a.key.as_str().strip_suffix("/dm") {
-        return follow_room(p, a, &AgentKey::new(room), ctx);
-    }
     let hit = pools::pool(c.cli, &c.model, account);
+    if let Some(room) = a.key.as_str().strip_suffix("/dm") {
+        return follow_room(p, a, &AgentKey::new(room), reported.then_some(hit.as_str()), ctx);
+    }
     assign(p, a, Why::PoolClosed, Some(&hit), ctx).is_ok()
 }
