@@ -28,6 +28,7 @@ export type AgentRow = {
   topic?: string;
   label: string;
   effort: string;
+  difficulty?: Difficulty;
   light: AgentLight;
   doing: Doing;
   context: [number, number] | null;
@@ -626,6 +627,8 @@ export type Detail = {
 export type DetailKind =
   | "text"
   | "thinking";
+
+export type Difficulty = string;
 
 export type Doing =
   | { is: "working" } & {

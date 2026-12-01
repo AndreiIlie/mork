@@ -4,7 +4,7 @@ import { SeatModelPanel, useSeatModel } from "./SeatModel";
 import { CommandHelp } from "./CommandHelp";
 import { usePlaceComposer } from "./chatDraft";
 import { cardPath, navigate, SETTINGS_PATH } from "./route";
-import { coldMinutes } from "./format";
+import { coldMinutes, wholeRating } from "./format";
 import { ContextRing } from "./ContextRing";
 import { Cold } from "./icons";
 import type { AgentLight, AgentRow, Color, ComposerAction, PlaceView } from "./types";
@@ -82,12 +82,19 @@ export function SeatChat({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-b border-gray-400 px-gutter py-3">
-        {seat !== undefined && <SeatDot light={seat.light} />}
-        <h2 className={`min-w-0 text-label-14 font-medium text-gray-1000 ${seat?.topic ? "[overflow-wrap:anywhere]" : "font-mono"}`}>
-          {seat?.topic || name}
-        </h2>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-400 px-gutter py-3">
+        <span className="flex min-w-0 items-center gap-3">
+          {seat !== undefined && <SeatDot light={seat.light} />}
+          <h2 className={`min-w-0 text-label-14 font-medium text-gray-1000 ${seat?.topic ? "[overflow-wrap:anywhere]" : "font-mono"}`}>
+            {seat?.topic || name}
+          </h2>
+        </span>
         {room !== "" && <span className="text-label-12 text-gray-900">{room}</span>}
+        {seat?.difficulty !== undefined && (
+          <span className="text-label-12 text-gray-900">
+            difficulty <span className="font-mono tabular-nums">{wholeRating(seat.difficulty)}</span>
+          </span>
+        )}
         {seat !== undefined && (
           <span className="ml-auto flex shrink-0 items-center gap-3 font-mono text-label-12 tabular-nums text-gray-900">
             <ContextRing context={seat.context} />

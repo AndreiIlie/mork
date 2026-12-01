@@ -129,6 +129,7 @@ fn row(state: &State, a: &Agent, outside: &Outside, ctx: Ctx<'_>) -> AgentRow {
         topic: a.topic.clone(),
         label: setting.as_ref().map(|s| s.model.label.clone()).unwrap_or_else(|| a.seat.to_string()),
         effort: setting.as_ref().map(|s| s.effort.as_str().to_owned()).unwrap_or_default(),
+        difficulty: a.difficulty.clone(),
         light: agent_light(state, &a.key, outside),
         doing: doing(state, &a.key, outside),
         context: outside.agents.get(&a.key).and_then(|s| s.context).or_else(|| {
