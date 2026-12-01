@@ -39,14 +39,21 @@ impl Engine {
             return self.arena_clone(purpose)?.plan(&mut Vec::new());
         }
         // Mork's own suite runs in the train's two phases: the second outside every wall, its install done (fac-65).
-        let walls = matches!(work, ArenaWork::Walls { .. });
+        // Each runs the command its work was owed with, whatever a reload set since (M4.11).
+        let (walls, test) = match work {
+            ArenaWork::Run { test } => (false, test.clone()),
+            ArenaWork::Walls { test, .. } => (true, Some(test.clone())),
+            ArenaWork::Clone | ArenaWork::Install | ArenaWork::Capture { .. } | ArenaWork::RunClone => {
+                return Err("not an Arena side's run".into());
+            }
+        };
         let own = self.ctx.config.mork.project.as_ref().is_some_and(|p| p.as_str() == name);
         let checks = project.checks.as_ref().filter(|_| !walls);
         let order = Order::Final {
             expect: head,
             install: project.install.clone().filter(|_| !walls),
             checks: checks.map(|k| FinalChecks { command: k.command.clone(), base: m.task.start.clone() }),
-            test: Some(project.test.clone()).filter(|t| !t.trim().is_empty()),
+            test,
             phase: own.then(|| if walls { "unwalled" } else { "walled" }.to_owned()),
         };
         let mut pl = plan(purpose, JobKind::Check, self.work_argv(), &d, name).rw(d);
@@ -89,14 +96,29 @@ impl Engine {
             self.keep_checks_failure(&mut run, j["checks_output"].as_str().unwrap_or_default());
             run
         });
-        let run = super::queue_work::run_result(&head, &j, checks)?;
-        let (ran, failed) = (run.ran, run.ran && run.exit != Some(0));
-        let log = super::queue_work::suite_log(io).map(|b| String::from_utf8_lossy(&b).into_owned());
-        let whole = log.unwrap_or_else(|| run.output.clone());
-        let read = crate::arena::suite::read(&whole, &super::queue_work::packages(&dir), failed);
+        let mut run = super::queue_work::run_result(&head, &j, checks)?;
         let secrets = self.settings_secrets();
+        let install_failed = j["install_failed"] == true;
+        // The runner heads a failed install's words with a line of its own: the why core gives says it.
+        let output = if install_failed { run.output.split_once('\n').map_or("", |(_, w)| w) } else { &run.output };
+        run.output = secrets.mask(output);
+        let (ran, failed) = (run.ran && !install_failed, run.ran && run.exit != Some(0) && !install_failed);
+        let log = super::queue_work::suite_log(io).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let whole = if ran { log.unwrap_or_else(|| run.output.clone()) } else { String::new() };
+        let read = crate::arena::suite::read(&whole, &super::queue_work::packages(&dir), failed);
         let tail = read.tail.iter().map(|l| secrets.mask(l)).collect();
-        let r = ArenaRun { run, failures: read.failures, tail, tests: read.tests.filter(|_| ran) };
+        let r = ArenaRun { run, failures: read.failures, tail, tests: read.tests.filter(|_| ran), install_failed };
         Ok(finished(serde_json::to_value(r).map_err(|e| e.to_string())?))
+    }
+
+    /// A side's run with its project's checks folder dirty: its end at once, nothing run and its checks untrusted, as
+    /// a card's run's at its launch (4.7.2); none when the folder is clean.
+    pub(super) fn dirty_arena(&self, id: &str, side: SideName) -> Option<JobEnd> {
+        let m = self.arena_match(id).ok()?;
+        let (folder_commit, dirty) = self.project_checks_folder(m.task.project.as_str());
+        let head = head_of(m, side).ok().filter(|_| dirty)?;
+        let run = super::queue_work::untrusted_run(&Sha::new(head), folder_commit);
+        let r = ArenaRun { run, failures: Vec::new(), tail: Vec::new(), tests: None, install_failed: false };
+        Some(finished(serde_json::to_value(r).unwrap_or_default()))
     }
 }

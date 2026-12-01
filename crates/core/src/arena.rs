@@ -135,6 +135,8 @@ fn tested(mut m: Match, id: &str, side: SideName, suite: &Suite) -> Result<Match
         return Err(Decision::refused(format!("{id}'s side {} has no head waiting for its suite", side.as_str())));
     }
     s.suite = Some(suite.clone());
+    // Its runs are over: a cut among them counts no more.
+    s.cut = false;
     Ok(m)
 }
 

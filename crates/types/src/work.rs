@@ -77,11 +77,16 @@ pub enum ArenaWork {
     Capture { end: crate::arena::End },
     /// A fresh clone of its captured head, from the mirror, where its checks and suite run.
     RunClone,
-    /// In that clone: the project's install, its checks against the start commit, then its suite, walled.
-    Run,
-    /// Mork's own suite's wall tests the walled run skipped, outside every wall in the same clone; `tests` is the
-    /// walled run's count.
+    /// In that clone: the project's install, its checks against the start commit, then `test`, its suite's command as
+    /// the run was owed, walled.
+    Run {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        test: Option<String>,
+    },
+    /// Mork's own suite's wall tests the walled run skipped, outside every wall in the same clone: `test` is the walled
+    /// run's command, never read again, and `tests` its count.
     Walls {
+        test: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tests: Option<u64>,
     },
@@ -98,6 +103,9 @@ pub struct ArenaRun {
     pub tail: Vec<String>,
     #[serde(default)]
     pub tests: Option<u64>,
+    /// Whether the project's install failed, so neither its checks nor its suite ran: the run's exit is the install's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub install_failed: bool,
 }
 
 impl Purpose {

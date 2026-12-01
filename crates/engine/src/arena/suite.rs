@@ -1,5 +1,5 @@
-//! An Arena side's suite output, read for its match (fac-836): its test count when the runner gave one, its failing
-//! tests as `file · test` rows, and its last lines when it failed naming none.
+//! An Arena side's suite output, read for its match (fac-836): its test count wherever the runner gave one, its
+//! failing tests as `file · test` rows, and its last lines when it failed naming none.
 
 use std::collections::BTreeMap;
 
@@ -23,7 +23,7 @@ pub fn read(whole: &str, packages: &BTreeMap<String, String>, failed: bool) -> R
     for line in whole.lines() {
         counted.line(line);
     }
-    let tests = counted.progress().and_then(|p| p.total).map(u64::from);
+    let tests = counted.progress().and_then(|p| p.total).map(u64::from).or_else(|| jest_total(whole));
     if !failed {
         return Read { tests, ..Read::default() };
     }
@@ -31,6 +31,17 @@ pub fn read(whole: &str, packages: &BTreeMap<String, String>, failed: bool) -> R
     let failures: Vec<String> = named.iter().map(|f| format!("{} · {}", f.file, f.test)).collect();
     let tail = if failures.is_empty() { last_lines(whole) } else { Vec::new() };
     Read { failures, tail, tests }
+}
+
+// Jest's own count, from the last of its `Tests: … <n> total` lines; none in xtask's output, whose count is its own
+// passes' even when one of them runs Jest.
+fn jest_total(whole: &str) -> Option<u64> {
+    let plain = failing::unstyled(whole);
+    if plain.lines().any(|l| l.starts_with(failing::XTASK)) {
+        return None;
+    }
+    let line = plain.lines().rev().find_map(|l| l.trim().strip_prefix("Tests:"))?;
+    line.split(',').find_map(|part| part.trim().strip_suffix(" total")?.trim().parse().ok())
 }
 
 // Its last lines that say something, without terminal colours.
@@ -77,11 +88,13 @@ mod tests {
     }
 
     #[test]
-    fn a_jest_suite_names_its_failing_tests_and_gives_no_count() {
+    fn a_jest_suite_names_its_failing_tests_with_the_count_it_gives() {
         let out = "FAIL web/src/Usage.test.ts\n  \u{25cf} Usage \u{203a} filters by project\n\n\
-                   Tests: 1 failed, 9 passed, 10 total\nTest Suites: 1 failed, 1 total\n";
+                   Test Suites: 1 failed, 1 total\n\u{1b}[1mTests:\u{1b}[22m       1 failed, 9 passed, 10 total\n";
         let r = read(out, &BTreeMap::new(), true);
         assert_eq!(r.failures, vec!["web/src/Usage.test.ts · Usage \u{203a} filters by project".to_owned()]);
-        assert_eq!(r.tests, None);
+        assert_eq!(r.tests, Some(10));
+        let passed = "PASS web/src/Usage.test.ts\nTests:       12 passed, 12 total\nTime: 1.2 s\n";
+        assert_eq!(read(passed, &BTreeMap::new(), false).tests, Some(12));
     }
 }

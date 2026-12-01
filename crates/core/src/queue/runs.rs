@@ -328,7 +328,7 @@ fn remember(p: &mut Poster<'_>, c: &Card, tree: &str, command: Vec<String>) {
 }
 
 // The suite's last lines, joined, for a red ask.
-fn tail(output: &str) -> String {
+pub(crate) fn tail(output: &str) -> String {
     let last: Vec<&str> = output.lines().rev().take(5).collect();
     last.into_iter().rev().collect::<Vec<_>>().join(" / ")
 }

@@ -1,5 +1,5 @@
 // An Arena side's checks and suite (fac-836), run as the merge train runs a candidate's in a fresh clone of its head:
-// a card's waiting run takes a free slot first, and a cut job runs once more.
+// a card's waiting run takes a free slot first, and a cut job runs once more from a fresh clone.
 
 use mork_types::arena::{self, CheckFinding, Checks, Seat, SideName, Suite};
 use mork_types::lease::{Lease, LeaseKind};
@@ -27,13 +27,14 @@ pub(super) fn begin(p: &mut Poster<'_>, id: &str, side: SideName, ctx: Ctx<'_>) 
     leases::start_job(p, purpose(id, side, ArenaWork::RunClone), ctx);
 }
 
-/// A side's run takes a test slot only while no card's run of its project waits for one; else it waits on its side.
+/// A side's run takes a test slot only while no card's run waits for one of its project or the machine; else it waits
+/// on its side.
 pub(crate) fn slot(p: &mut Poster<'_>, id: &str, side: SideName, work: &ArenaWork, ctx: Ctx<'_>) {
     let Some(mut m) = seats::current(p, id).filter(seats::live) else { return };
     let project = m.task.project.clone();
     let lease = lease_id(id, side);
     let held = leases::live(p).contains_key(&lease);
-    let waits = !held && (leases::no_slot(p, project.as_str(), None, ctx).is_some() || cards_wait(p, &project));
+    let waits = !held && (leases::no_slot(p, project.as_str(), None, ctx).is_some() || cards_wait(p, &project, ctx));
     let waiting = waits.then(|| work.clone());
     if m.side(side).waiting != waiting {
         m.side_mut(side).waiting = waiting;
@@ -50,10 +51,15 @@ pub(crate) fn slot(p: &mut Poster<'_>, id: &str, side: SideName, work: &ArenaWor
     p.intent(Intent::StartJob { purpose: purpose(id, side, work.clone()) });
 }
 
-// A live card of the project whose engine run waits for a slot: it goes first.
-fn cards_wait(p: &Poster<'_>, project: &mork_types::ProjectId) -> bool {
-    let ids = p.state.cards.values().filter(|c| c.project == *project).map(|c| c.id.clone());
-    ids.filter_map(|id| p.card(&id)).any(|c| c.stage.is_live() && !c.paused && c.gates.slot_wait.is_some())
+// A live card whose engine run waits for a slot it goes first to: one of the project, or one of another project held
+// back by the machine's runs alone, which a side's run would take.
+fn cards_wait(p: &Poster<'_>, project: &mork_types::ProjectId, ctx: Ctx<'_>) -> bool {
+    let ids: Vec<_> = p.state.cards.keys().cloned().collect();
+    let waiting = ids.iter().filter_map(|id| p.card(id)).filter(|c| c.stage.is_live() && !c.paused);
+    waiting.filter(|c| c.gates.slot_wait.is_some()).any(|c| {
+        c.project == *project
+            || matches!(leases::no_slot(p, c.project.as_str(), Some(&c.id), ctx), None | Some(leases::MACHINE_TAKEN))
+    })
 }
 
 /// After the cards' waiting runs, each live match's waiting run asks for a slot again.
@@ -82,7 +88,10 @@ pub(super) fn freed(p: &mut Poster<'_>, id: &str, side: SideName, ctx: Ctx<'_>) 
 /// A match ended: a lease no running job of its sides holds goes now; a stopped job's goes as it ends.
 pub(super) fn released(p: &mut Poster<'_>, id: &str, ctx: Ctx<'_>) {
     for side in SideName::BOTH {
-        let runs = |x: &Purpose| matches!(x, Purpose::Arena { id: i, side: s, work: ArenaWork::Run | ArenaWork::Walls { .. } } if i == id && *s == side);
+        let runs = |x: &Purpose| {
+            matches!(x, Purpose::Arena { id: i, side: s, work: ArenaWork::Run { .. } | ArenaWork::Walls { .. } }
+                if i == id && *s == side)
+        };
         let running = p.state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(runs));
         if !running {
             freed(p, id, side, ctx);
@@ -90,19 +99,21 @@ pub(super) fn released(p: &mut Poster<'_>, id: &str, ctx: Ctx<'_>) {
     }
 }
 
-/// A run's job ended: what it found goes onto its side and the next run starts; a cut job runs once more; any other
-/// end without a result is why its sections couldn't run.
+/// A run's job ended: what it found goes onto its side and the next run starts; a cut job runs once more from a fresh
+/// clone, as what it left there could hold its retry; any other end without a result is why its sections couldn't run.
 pub(super) fn ended(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), end: &JobEnd, ctx: Ctx<'_>) {
     let Some(mut m) = seats::current(p, id) else { return };
-    // Marked only while the cut job runs again.
-    let again = matches!(end, JobEnd::Cut { .. }) && !m.side(side).cut;
-    if m.side(side).cut != again {
-        m.side_mut(side).cut = again;
+    let cut = matches!(end, JobEnd::Cut { .. });
+    let again = cut && !m.side(side).cut;
+    // Marked from a cut until its suite lands, through the fresh clone and runs between: a second cut ends it.
+    let mark = if cut { again } else { m.side(side).cut };
+    if m.side(side).cut != mark {
+        m.side_mut(side).cut = mark;
         p.other.push(Change::PutMatch(Box::new(m)));
     }
     let why = match end {
         JobEnd::Finished { reply: Ok(v), .. } => return found(p, (id, side, work), v, ctx),
-        JobEnd::Cut { .. } if again => return leases::start_job(p, purpose(id, side, work.clone()), ctx),
+        JobEnd::Cut { .. } if again => return begin(p, id, side, ctx),
         JobEnd::Cut { .. } => "it was cut twice in a row".to_owned(),
         JobEnd::Finished { reply: Err(words), .. } | JobEnd::Failed { words } => {
             words.lines().next().unwrap_or_default().to_owned()
@@ -114,8 +125,13 @@ pub(super) fn ended(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &Aren
 
 fn found(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), v: &Value, ctx: Ctx<'_>) {
     match work {
-        ArenaWork::RunClone => leases::start_job(p, purpose(id, side, ArenaWork::Run), ctx),
-        ArenaWork::Run | ArenaWork::Walls { .. } => match serde_json::from_value::<ArenaRun>(v.clone()) {
+        ArenaWork::RunClone => {
+            // The suite's command as the run is owed, whatever a reload sets after: its second phase runs it too (M4.11).
+            let project = seats::current(p, id).map(|m| m.task.project).unwrap_or_default();
+            let test = ctx.config.projects.get(&project).map(|x| x.test.clone()).filter(|t| !t.trim().is_empty());
+            leases::start_job(p, purpose(id, side, ArenaWork::Run { test }), ctx);
+        }
+        ArenaWork::Run { .. } | ArenaWork::Walls { .. } => match serde_json::from_value::<ArenaRun>(v.clone()) {
             Ok(r) => ran(p, (id, side, work), &r, ctx),
             Err(e) => unrun(p, (id, side, work), &format!("its result isn't valid: {e}")),
         },
@@ -124,16 +140,15 @@ fn found(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), v: 
 }
 
 // What a run found, judged as the train judges a candidate's: Mork's own walled suite that passed is owed its wall
-// tests outside every wall before the suite counts, the walled run's count kept for it.
+// tests outside every wall before the suite counts, under its command and with the walled run's count kept for it.
 fn ran(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), r: &ArenaRun, ctx: Ctx<'_>) {
     let Some(m) = seats::current(p, id) else { return };
     let project = m.task.project.as_str();
-    let tree = r.run.before.tree.as_deref().unwrap_or_default();
-    if let Err(why) = crate::queue::runs::unchanged(&r.run, &r.run.head, tree) {
-        return unrun(p, (id, side, work), &format!("its run's result is discarded: {why}"));
+    if let Some(why) = discarded(r) {
+        return unrun(p, (id, side, work), &why);
     }
     let mut suite = suite_of(project, r, ctx);
-    if let ArenaWork::Walls { tests } = work {
+    if let ArenaWork::Walls { tests, .. } = work {
         if let Suite::Ran { tests: count, .. } = &mut suite {
             *count = *tests;
         }
@@ -141,19 +156,35 @@ fn ran(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), r: &A
     }
     let checks = checks_of(project, r.run.checks.as_ref(), ctx);
     let own = ctx.config.mork.project.as_ref().is_some_and(|own| own.as_str() == project);
-    if let (true, Suite::Ran { passed: true, tests, .. }) = (own, &suite) {
-        let walls = ArenaWork::Walls { tests: *tests };
+    if let (true, Suite::Ran { passed: true, tests, .. }, ArenaWork::Run { test: Some(test) }) = (own, &suite, work) {
+        let walls = ArenaWork::Walls { test: test.clone(), tests: *tests };
         results(p, (id, side), Some(checks), None);
         return leases::start_job(p, purpose(id, side, walls), ctx);
     }
     results(p, (id, side), Some(checks), Some(suite));
 }
 
+// Why a run tells nothing of what it owed: its checks untrusted as it was launched, so nothing ran (4.7.2), its
+// install failed, or its clone wasn't its head's alone around it.
+fn discarded(r: &ArenaRun) -> Option<String> {
+    let launched = r.run.before.head.is_some();
+    if let (false, Some(Err(why))) = (launched, r.run.checks.as_ref().map(crate::lifecycle::gates::verdict)) {
+        return Some(format!("nothing ran, as its checks can't be trusted: {why}"));
+    }
+    if r.install_failed {
+        let exit = r.run.exit.map_or("a signal ended it".to_owned(), |e| format!("exit {e}"));
+        return Some(format!("the install failed ({exit}): {}", crate::queue::runs::tail(&r.run.output)));
+    }
+    let tree = r.run.before.tree.as_deref().unwrap_or_default();
+    let unchanged = crate::queue::runs::unchanged(&r.run, &r.run.head, tree);
+    unchanged.err().map(|why| format!("its run's result is discarded: {why}"))
+}
+
 // The checks by the gate's rules (4.7.5): passed, their located findings, or why they can't be trusted.
 fn checks_of(project: &str, run: Option<&CheckRun>, ctx: Ctx<'_>) -> Checks {
     let Some(run) = run else {
         let has = ctx.config.projects.get(project).is_some_and(|p| p.checks.is_some());
-        let why = if has { "the install failed".to_owned() } else { format!("{project} has no checks") };
+        let why = if has { "they didn't run".to_owned() } else { format!("{project} has no checks") };
         return Checks::Unrun { why };
     };
     match crate::lifecycle::gates::verdict(run) {
@@ -196,7 +227,7 @@ fn unrun(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), why
     let suite = Some(Suite::Unrun { why: why.to_owned() });
     match work {
         ArenaWork::Walls { .. } => results(p, (id, side), None, suite),
-        ArenaWork::RunClone | ArenaWork::Run => {
+        ArenaWork::RunClone | ArenaWork::Run { .. } => {
             results(p, (id, side), Some(Checks::Unrun { why: why.to_owned() }), suite);
         }
         ArenaWork::Clone | ArenaWork::Install | ArenaWork::Capture { .. } => {}

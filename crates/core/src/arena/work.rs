@@ -25,7 +25,7 @@ pub(crate) fn ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Dec
         JobEnd::Stopped => Settlement::Stopped,
         JobEnd::Cut { .. } => Settlement::Cut,
     };
-    if matches!(work, ArenaWork::Run | ArenaWork::Walls { .. }) {
+    if matches!(work, ArenaWork::Run { .. } | ArenaWork::Walls { .. }) {
         super::runs::freed(&mut p, &id, side, ctx);
     }
     if seats::current(&p, &id).is_some_and(|m| seats::live(&m)) {
@@ -38,7 +38,7 @@ pub(crate) fn ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Dec
 }
 
 fn followed(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), end: &JobEnd, ctx: Ctx<'_>) {
-    if matches!(work, ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. }) {
+    if matches!(work, ArenaWork::RunClone | ArenaWork::Run { .. } | ArenaWork::Walls { .. }) {
         return super::runs::ended(p, (id, side, work), end, ctx);
     }
     if matches!(work, ArenaWork::Capture { .. }) && captured_again(p, (id, side, work), end, ctx) {
@@ -53,7 +53,7 @@ fn followed(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), 
                     Ok(s) => seats::submit(p, id, side, s, ctx),
                     Err(e) => uncaptured(p, id, side, *end, &format!("its result isn't valid: {e}"), ctx),
                 },
-                ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. } => {}
+                ArenaWork::RunClone | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {}
             };
         }
         JobEnd::Finished { reply: Err(words), .. } | JobEnd::Failed { words } => words.as_str(),
@@ -63,7 +63,7 @@ fn followed(p: &mut Poster<'_>, (id, side, work): (&str, SideName, &ArenaWork), 
     match work {
         ArenaWork::Clone | ArenaWork::Install => seats::unmade(p, id, side, words, ctx),
         ArenaWork::Capture { end } => uncaptured(p, id, side, *end, words, ctx),
-        ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. } => {}
+        ArenaWork::RunClone | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {}
     }
 }
 

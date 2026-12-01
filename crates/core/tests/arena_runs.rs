@@ -1,5 +1,5 @@
 // fac-836: an Arena side's checks and suite in memory: its runs' clone, the walled run, Mork's wall tests after, a
-// card's waiting run first, a cut job once more, and what couldn't run said so.
+// card's waiting run first, a cut job once more from a fresh clone, and what couldn't run said so.
 
 // why: test code: a failed unwrap is the test failing.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -117,11 +117,24 @@ fn ran(head: &str, checks: Option<CheckRun>, exit: Option<i32>, failures: &[&str
         logs: std::collections::BTreeMap::new(),
     };
     let failures = failures.iter().map(|f| (*f).to_owned()).collect();
-    serde_json::to_value(ArenaRun { run, failures, tail: Vec::new(), tests }).unwrap()
+    serde_json::to_value(ArenaRun { run, failures, tail: Vec::new(), tests, install_failed: false }).unwrap()
+}
+
+// A side's walled run, owed with the project's suite command.
+fn run_work() -> ArenaWork {
+    ArenaWork::Run { test: Some("npm test".into()) }
+}
+
+fn is_run(w: &ArenaWork) -> bool {
+    matches!(w, ArenaWork::Run { .. })
 }
 
 fn run_jobs(s: &mut Sim, side: SideName) -> Vec<JobId> {
-    s.open_jobs(work_of(side, |w| *w == ArenaWork::Run))
+    s.open_jobs(work_of(side, is_run))
+}
+
+fn clone_jobs(s: &mut Sim, side: SideName) -> Vec<JobId> {
+    s.open_jobs(work_of(side, |w| *w == ArenaWork::RunClone))
 }
 
 fn side(s: &Sim, side: SideName) -> mork_types::arena::Side {
@@ -153,11 +166,7 @@ fn a_submitted_head_runs_its_checks_then_its_suite_in_a_fresh_clone_under_a_slot
     let finding = json!({"file": "web/src/Usage.tsx", "line": 212, "summary": "TS2345: not assignable"});
     let checks = checks_run("headA", 1, std::slice::from_ref(&finding));
     let failed = ["web/src/Usage.test.ts · filters by project"];
-    s.answer_job(
-        "run",
-        work_of(SideName::A, |w| *w == ArenaWork::Run),
-        ran("headA", Some(checks), Some(1), &failed, None),
-    );
+    s.answer_job("run", work_of(SideName::A, is_run), ran("headA", Some(checks), Some(1), &failed, None));
     let a = side(&s, SideName::A);
     let finding = CheckFinding { at: "web/src/Usage.tsx:212".into(), words: "TS2345: not assignable".into() };
     assert_eq!(a.checks, Some(Checks::Ran { passed: false, findings: vec![finding] }));
@@ -182,7 +191,7 @@ fn a_cards_waiting_run_takes_a_free_slot_before_a_sides_run() {
 
     cloned_run(&mut s);
     assert!(run_jobs(&mut s, SideName::A).is_empty(), "a slot is free, but the card's run waits for one");
-    assert_eq!(side(&s, SideName::A).waiting, Some(ArenaWork::Run));
+    assert_eq!(side(&s, SideName::A).waiting, Some(run_work()));
 
     let id = lease["lease"]["id"].as_str().unwrap();
     s.cmd(builder, json!({"test.done": {"lease": id, "exit": 0}})).unwrap();
@@ -195,7 +204,7 @@ fn a_sides_run_waits_while_its_projects_slots_are_taken_and_starts_on_a_tick_onc
     let mut s = sim();
     s.config.projects.get_mut(&ProjectId::new("web")).unwrap().slots = 0;
     cloned_run(&mut s);
-    assert_eq!(side(&s, SideName::A).waiting, Some(ArenaWork::Run));
+    assert_eq!(side(&s, SideName::A).waiting, Some(run_work()));
     assert!(run_jobs(&mut s, SideName::A).is_empty());
     s.config.projects.get_mut(&ProjectId::new("web")).unwrap().slots = 2;
     s.apply(Event::Tick);
@@ -212,8 +221,11 @@ fn a_cut_run_runs_once_more_and_a_second_cut_is_why_neither_section_ran() {
         s.apply(Event::JobEnded { id, end: JobEnd::Cut { session: SessionSeen::default() } });
     };
     cut(&mut s);
-    assert_eq!(run_jobs(&mut s, SideName::A).len(), 1, "a cut run runs once more");
-    assert!(side(&s, SideName::A).cut);
+    assert!(run_jobs(&mut s, SideName::A).is_empty(), "what the cut run left in its clone can't hold its retry");
+    assert_eq!(clone_jobs(&mut s, SideName::A).len(), 1, "a cut run runs once more, from a fresh clone");
+    s.answer_job("run clone", work_of(SideName::A, |w| *w == ArenaWork::RunClone), json!({}));
+    assert!(side(&s, SideName::A).cut, "the fresh clone's making keeps the mark");
+    assert_eq!(run_jobs(&mut s, SideName::A).len(), 1);
     cut(&mut s);
     let a = side(&s, SideName::A);
     let why = "it was cut twice in a row".to_owned();
@@ -237,11 +249,7 @@ fn a_run_without_a_result_or_that_couldnt_run_says_why_with_no_ask() {
     cloned_run(&mut s);
     let mut dirty = checks_run("headA", 0, &[]);
     dirty.folder_dirty = true;
-    s.answer_job(
-        "run",
-        work_of(SideName::A, |w| *w == ArenaWork::Run),
-        ran("headA", Some(dirty), Some(127), &[], None),
-    );
+    s.answer_job("run", work_of(SideName::A, is_run), ran("headA", Some(dirty), Some(127), &[], None));
     let a = side(&s, SideName::A);
     let checks = Checks::Unrun { why: "they can't be trusted: the checks folder has uncommitted changes".into() };
     assert_eq!(a.checks, Some(checks));
@@ -258,10 +266,10 @@ fn morks_own_walled_suite_that_passed_owes_its_wall_tests_outside_every_wall_wit
     s.config.mork.project = Some(ProjectId::new("web"));
     cloned_run(&mut s);
     let passed = ran("headA", Some(checks_run("headA", 0, &[])), Some(0), &[], Some(1284));
-    s.answer_job("run", work_of(SideName::A, |w| *w == ArenaWork::Run), passed);
+    s.answer_job("run", work_of(SideName::A, is_run), passed);
     let a = side(&s, SideName::A);
     assert_eq!((a.checks, a.suite), (Some(Checks::Ran { passed: true, findings: Vec::new() }), None));
-    let walls = |w: &ArenaWork| *w == ArenaWork::Walls { tests: Some(1284) };
+    let walls = |w: &ArenaWork| *w == ArenaWork::Walls { test: "npm test".into(), tests: Some(1284) };
     assert_eq!(s.open_jobs(work_of(SideName::A, walls)).len(), 1);
     assert!(held(&s, "a"));
 
@@ -284,10 +292,117 @@ fn a_cancel_frees_a_slot_no_job_holds_yet_and_starts_no_waiting_run_of_its_own()
     for id in clones.iter().rev() {
         s.end_job(id, json!({}));
     }
-    assert_eq!(side(&s, SideName::A).waiting, Some(ArenaWork::Run), "side B's run holds the one slot");
+    assert_eq!(side(&s, SideName::A).waiting, Some(run_work()), "side B's run holds the one slot");
     assert!(held(&s, "b"));
     s.operator(json!({"arena.cancel": {"match": "match-1"}})).unwrap();
     assert!(!held(&s, "b") && !held(&s, "a"), "the slot it freed went to no run of its own");
     assert!(s.state.owed_work.values().all(|p| !matches!(p, Purpose::Arena { .. })));
     assert_eq!(side(&s, SideName::B).checks, None, "a cancelled match takes no more results");
+}
+
+#[test]
+fn a_card_of_another_project_held_back_by_the_machines_runs_alone_takes_a_freed_machine_slot_first() {
+    let mut s = sim();
+    s.config.mork.max_test_runs = 1;
+    s.config.projects.insert("other".into(), s.config.projects["web"].clone());
+    s.through_brief("web-1", "web");
+    s.through_brief("other-1", "other");
+    let builder = Sender::Agent(AgentKey::new("web-1/builder-1"));
+    s.cmd(builder, json!({"test.lease": {"kind": "run", "command": ["npm", "test"]}})).unwrap();
+    s.built("other-1", "h1", "base1");
+    assert!(s.card("other-1").gates.slot_wait.is_some(), "the builder's run holds the machine's one slot");
+
+    started(&mut s);
+    submit(&mut s, SideName::A, A, Some("headA"));
+    s.config.mork.max_test_runs = 2;
+    s.answer_job("run clone", work_of(SideName::A, |w| *w == ArenaWork::RunClone), json!({}));
+    assert!(run_jobs(&mut s, SideName::A).is_empty(), "the machine's new slot is the waiting card's");
+    s.apply(Event::Tick);
+    assert!(s.card("other-1").gates.slot_wait.is_none(), "the card's checks took it");
+    assert_eq!(side(&s, SideName::A).waiting, Some(run_work()));
+}
+
+#[test]
+fn a_cards_run_waiting_on_its_own_projects_slots_leaves_the_machines_free_slot_to_a_side() {
+    let mut s = sim();
+    s.config.projects.insert("other".into(), s.config.projects["web"].clone());
+    s.config.projects.get_mut(&ProjectId::new("other")).unwrap().slots = 0;
+    s.through_brief("other-1", "other");
+    s.built("other-1", "h1", "base1");
+    assert!(s.card("other-1").gates.slot_wait.is_some(), "its project has no slot");
+    cloned_run(&mut s);
+    assert_eq!(run_jobs(&mut s, SideName::A).len(), 1, "no slot of its run's would go to the card");
+}
+
+#[test]
+fn a_run_launched_on_a_dirty_checks_folder_ran_nothing_and_says_so() {
+    let mut s = sim();
+    cloned_run(&mut s);
+    let none = Checkout { head: None, tree: None, tracked_clean: false, clean: false };
+    let mut checks = checks_run("headA", 0, &[]);
+    (checks.exit, checks.report, checks.folder_dirty) = (None, None, true);
+    let run = FinalRun {
+        head: Sha::new("headA"),
+        before: none.clone(),
+        after: none,
+        checks: Some(checks),
+        ran: false,
+        exit: None,
+        output: String::new(),
+        phase: None,
+        failing: None,
+        logs: std::collections::BTreeMap::new(),
+    };
+    let r = ArenaRun { run, failures: Vec::new(), tail: Vec::new(), tests: None, install_failed: false };
+    s.answer_job("run", work_of(SideName::A, is_run), serde_json::to_value(r).unwrap());
+    let a = side(&s, SideName::A);
+    let why = "nothing ran, as its checks can't be trusted: the checks folder has uncommitted changes".to_owned();
+    assert_eq!((a.checks, a.suite), (Some(Checks::Unrun { why: why.clone() }), Some(Suite::Unrun { why })));
+}
+
+#[test]
+fn a_failed_install_is_why_neither_section_ran_never_a_failed_suite() {
+    let mut s = sim();
+    cloned_run(&mut s);
+    let mut v = ran("headA", None, Some(1), &[], None);
+    (v["run"]["output"], v["install_failed"]) = (json!("npm ERR! missing script\nnpm ERR! exit 1"), json!(true));
+    s.answer_job("run", work_of(SideName::A, is_run), v);
+    let a = side(&s, SideName::A);
+    let why = "the install failed (exit 1): npm ERR! missing script / npm ERR! exit 1".to_owned();
+    assert_eq!((a.checks, a.suite), (Some(Checks::Unrun { why: why.clone() }), Some(Suite::Unrun { why })));
+}
+
+#[test]
+fn morks_wall_tests_run_the_command_their_walled_run_was_owed_whatever_a_reload_set_since() {
+    let mut s = sim();
+    s.config.mork.project = Some(ProjectId::new("web"));
+    cloned_run(&mut s);
+    assert_eq!(s.open_jobs(work_of(SideName::A, |w| *w == run_work())).len(), 1, "owed with the suite's command");
+    s.config.projects.get_mut(&ProjectId::new("web")).unwrap().test = "npm run other".into();
+    let passed = ran("headA", Some(checks_run("headA", 0, &[])), Some(0), &[], Some(9));
+    s.answer_job("run", work_of(SideName::A, is_run), passed);
+    let walls = |w: &ArenaWork| *w == ArenaWork::Walls { test: "npm test".into(), tests: Some(9) };
+    assert_eq!(s.open_jobs(work_of(SideName::A, walls)).len(), 1);
+}
+
+#[test]
+fn morks_wall_tests_cut_run_again_from_a_fresh_clone_and_a_second_cut_ends_them() {
+    let mut s = sim();
+    s.config.mork.project = Some(ProjectId::new("web"));
+    cloned_run(&mut s);
+    let walls = |w: &ArenaWork| matches!(w, ArenaWork::Walls { .. });
+    let pass_and_cut = |s: &mut Sim| {
+        let passed = ran("headA", Some(checks_run("headA", 0, &[])), Some(0), &[], Some(9));
+        s.answer_job("run", work_of(SideName::A, is_run), passed);
+        let id = s.open_jobs(work_of(SideName::A, walls))[0].clone();
+        s.apply(Event::JobRunning { id: id.clone() });
+        s.apply(Event::JobEnded { id, end: JobEnd::Cut { session: SessionSeen::default() } });
+    };
+    pass_and_cut(&mut s);
+    assert_eq!(clone_jobs(&mut s, SideName::A).len(), 1, "its install is in no fresh clone: the walled run goes again");
+    s.answer_job("run clone", work_of(SideName::A, |w| *w == ArenaWork::RunClone), json!({}));
+    pass_and_cut(&mut s);
+    let a = side(&s, SideName::A);
+    assert_eq!(a.suite, Some(Suite::Unrun { why: "it was cut twice in a row".into() }), "a passed walled run between");
+    assert!(!a.cut && clone_jobs(&mut s, SideName::A).is_empty());
 }

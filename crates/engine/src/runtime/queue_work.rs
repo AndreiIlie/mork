@@ -201,29 +201,33 @@ impl Engine {
         if !dirty {
             return None;
         }
-        let none = Checkout { head: None, tree: None, tracked_clean: false, clean: false };
-        let checks = CheckRun {
-            head: head.clone(),
-            exit: None,
-            report: None,
-            failure_output: None,
-            folder_commit,
-            folder_dirty: true,
-            located: Vec::new(),
-            folder_moved: false,
-        };
-        let run = FinalRun {
-            head: head.clone(),
-            before: none.clone(),
-            after: none,
-            checks: Some(checks),
-            ran: false,
-            exit: None,
-            output: String::new(),
-            phase: None,
-            failing: None,
-            logs: BTreeMap::new(),
-        };
-        Some(finished(serde_json::to_value(run).unwrap_or_default()))
+        Some(finished(serde_json::to_value(untrusted_run(head, folder_commit)).unwrap_or_default()))
+    }
+}
+
+/// A run never launched, as its checks folder had uncommitted changes: nothing ran, its checks untrusted (4.7.2).
+pub(super) fn untrusted_run(head: &Sha, folder_commit: String) -> FinalRun {
+    let none = Checkout { head: None, tree: None, tracked_clean: false, clean: false };
+    let checks = CheckRun {
+        head: head.clone(),
+        exit: None,
+        report: None,
+        failure_output: None,
+        folder_commit,
+        folder_dirty: true,
+        located: Vec::new(),
+        folder_moved: false,
+    };
+    FinalRun {
+        head: head.clone(),
+        before: none.clone(),
+        after: none,
+        checks: Some(checks),
+        ran: false,
+        exit: None,
+        output: String::new(),
+        phase: None,
+        failing: None,
+        logs: BTreeMap::new(),
     }
 }

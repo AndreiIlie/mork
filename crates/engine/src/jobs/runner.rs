@@ -163,12 +163,13 @@ pub fn final_run(dir: &Path, io: &Path, expect: &str, run: &RunOrder<'_>) -> Res
     let (mut checks_exit, mut ran, mut exit, mut output) = (None, false, None, String::new());
     let mut checks_output = String::new();
     // The project's install first, in a clone just made: a failure is the run's, its exit read as
-    // the suite's would be.
+    // the suite's would be by the train, and marked for a reader that tells the two apart.
     if let Some(i) = install.filter(|_| ready) {
         let (code, words) = suite(dir, io, i, None)?;
         if code != Some(0) {
             let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": true,
-                           "exit": code, "output": format!("The install failed.\n{words}")});
+                           "exit": code, "output": format!("The install failed.\n{words}"),
+                           "install_failed": true});
             return write(io, "final.json", &j);
         }
     }

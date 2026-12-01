@@ -77,7 +77,9 @@ impl Engine {
                 local_base: None,
                 base_only: false,
             },
-            ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. } => return self.plan_arena_run(purpose),
+            ArenaWork::RunClone | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {
+                return self.plan_arena_run(purpose);
+            }
         };
         let mut pl = plan(purpose, JobKind::Bundle, self.work_argv(), &d, m.task.project.as_str()).rw(d);
         pl.files.insert("work.json".into(), json_of(&order)?);
@@ -101,7 +103,7 @@ impl Engine {
             }
             ArenaWork::Install => Ok(finished(json!({}))),
             ArenaWork::Capture { .. } => Err("a capture is read on its worker".into()),
-            ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. } => {
+            ArenaWork::RunClone | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {
                 self.arena_run_result(purpose, io, started)
             }
         }

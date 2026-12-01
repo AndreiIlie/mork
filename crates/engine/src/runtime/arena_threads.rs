@@ -113,7 +113,7 @@ impl Engine {
                 let head = super::arena_runs::head_of(m, *side)?;
                 (self.run_dir(id, *side), named("-head"), head, "head.bundle", HEAD.to_owned())
             }
-            ArenaWork::Install | ArenaWork::Capture { .. } | ArenaWork::Run | ArenaWork::Walls { .. } => {
+            ArenaWork::Install | ArenaWork::Capture { .. } | ArenaWork::Run { .. } | ArenaWork::Walls { .. } => {
                 return Err("not an Arena clone".into());
             }
         };

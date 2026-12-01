@@ -24,6 +24,9 @@ pub const WHOLE_SUITE: &str = "only verification and the merge queue run the sui
 /// The holder of the engine's own leases.
 pub const ENGINE: &str = "engine";
 
+/// Why a run waits when the machine's test runs are all taken.
+pub(crate) const MACHINE_TAKEN: &str = "the machine's test runs are taken";
+
 pub(crate) fn live(p: &Poster<'_>) -> BTreeMap<mork_types::LeaseId, Lease> {
     let mut all = p.state.leases.clone();
     for c in &p.other {
@@ -46,7 +49,7 @@ pub(crate) fn no_slot(p: &Poster<'_>, project: &str, card: Option<&CardId>, ctx:
     } else if of_project.len() as u64 >= slots {
         Some("its project's slots are taken")
     } else if all.len() as u64 >= ctx.config.mork.max_test_runs {
-        Some("the machine's test runs are taken")
+        Some(MACHINE_TAKEN)
     } else if card.is_some()
         && all
             .values()
@@ -372,7 +375,7 @@ pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
         }
         Purpose::TrainRun { card, .. } => (card.clone(), LeaseKind::Suite),
         // An Arena side's checks and suite wait while a card's run waits (fac-836).
-        Purpose::Arena { id, side, work: work @ (ArenaWork::Run | ArenaWork::Walls { .. }) } => {
+        Purpose::Arena { id, side, work: work @ (ArenaWork::Run { .. } | ArenaWork::Walls { .. }) } => {
             return crate::arena::runs::slot(p, id, *side, work, ctx);
         }
         Purpose::Clone { .. }
