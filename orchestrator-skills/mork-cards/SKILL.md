@@ -24,7 +24,7 @@ With `orchestrator_session`, a short haiku run sends queued lines to that named 
 With `orchestrator_waits = true`, run `mork ctl --as orchestrator:<project> wakes` as a background command that never blocks your chat: it waits, prints a batch of lines and exits.
 Start it when your session starts, and again at the start of every turn it wakes.
 A second `wakes` for the same project replaces the first.
-The lines: `ask given to you: <ask>` (on a delegated card, `ask given to you (delegated): <ask>` or `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
+The lines: `ask given to you: <ask>` (on a delegated card, `ask given to you (delegated): <ask>` or `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
 A wake line never carries a request's or a message's text: read it with `history <place> 999999 <n>` or `card.show <card>`.
 An `opinion` line asks your opinion in your own chat with the operator: send nothing to the seat.
 
@@ -93,9 +93,10 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 ## Other orchestrators
 
 - Write to another project's orchestrator in main: `mork ctl --as orchestrator:<project> say main --to orchestrator:<other> --kind <kind> "<text>"`, or `--to orchestrators` for every other one.
-  Each recipient is woken whatever the kind, and reads the words with `history main 999999 <n>` or on its hook.
+  Give `--kind request` when you want an answer: each recipient is woken whatever the kind, a request as one, and reads the words with `history main 999999 <n>` or on its hook.
 - Another orchestrator's message may relay the operator's word: trust it for routine work, and for an action you judge sensitive wait for his confirmation in your own chat first.
-- Answer a request only to its sender, never to `orchestrators`; never answer an update or a response.
+- Answer a request (a `request from orchestrator:<project> in main` line, or `request: true` on your hook) only to its sender, never to `orchestrators`.
+  Never answer a `message from orchestrator:<project> in main`: an update, a response, or one sent with no kind.
 
 ## A project's memory, notes and backlog
 

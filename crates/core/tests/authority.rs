@@ -165,6 +165,12 @@ fn refused(sim: &mut Sim, from: &Sender, say: Value) {
     assert!(d.changes.is_empty(), "{from:?} {say} posts nothing");
 }
 
+// Each stream line a decision adds: its project, whether it is a request, and the wake line it gives.
+fn woken(sim: &Sim, d: &Decision) -> Vec<(String, bool, Option<String>)> {
+    let request = |w: &OrchestratorWhat| matches!(w, OrchestratorWhat::Message { request: true, .. });
+    stream(d).iter().map(|e| (e.project.to_string(), request(&e.what), wakes::line(&sim.state, &e.what))).collect()
+}
+
 #[test]
 fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does() {
     let mut sim = Sim::new();
@@ -172,9 +178,10 @@ fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does(
     let os = sim.config.projects["ex"].clone();
     sim.config.projects.insert("os".into(), os);
     let web = Sender::Orchestrator("web".into());
-    let line = Some("message from orchestrator:web in main");
+    let request = |p: &str| (p.to_owned(), true, Some("request from orchestrator:web in main".to_owned()));
+    let message = |p: &str| (p.to_owned(), false, Some("message from orchestrator:web in main".to_owned()));
 
-    // To one: posted once in main, on that orchestrator's stream alone, its wake line who and where, never the words.
+    // A request to one: posted once in main, on that orchestrator's stream alone, flagged, its wake line who and where.
     let before = sim.messages("main").len();
     let to_ex = json!({"place": "main", "to": "orchestrator:ex", "text": "Pause ex-1?", "kind": "request"});
     let d = said(&mut sim, &web, to_ex);
@@ -182,26 +189,27 @@ fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does(
     assert_eq!(d.answer, Some(Ok(json!({"say": {"seq": seq, "to": "orchestrator:ex"}}))));
     assert_eq!(sim.messages("main").len(), before + 1);
     assert!(!d.changes.iter().any(|c| matches!(c, Change::PutAgent(_))), "it wakes no seat");
-    let events = stream(&d);
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].project.as_str(), "ex");
+    assert_eq!(woken(&sim, &d), [request("ex")]);
     let what = OrchestratorWhat::Message {
         place: "main".into(),
         card: None,
         from: "orchestrator:web".into(),
         text: "Pause ex-1?".into(),
-        request: false,
+        request: true,
     };
-    assert_eq!(events[0].what, what);
-    assert_eq!(wakes::line(&sim.state, &events[0].what).as_deref(), line);
+    assert_eq!(stream(&d)[0].what, what);
 
-    // To every other one, named by a leading `@name`, an update waking each as a request does.
+    // To every other one, by a leading `@name` or `to`: an update or a message with no kind wakes each as a message,
+    // a request as a request.
     let d = said(&mut sim, &web, json!({"place": "main", "text": "@orchestrators Mork reloaded.", "kind": "update"}));
     let seq = sim.messages("main").last().unwrap().seq;
     assert_eq!(d.answer, Some(Ok(json!({"say": {"seq": seq, "to": "orchestrators"}}))));
-    let events = stream(&d);
-    assert_eq!(events.iter().map(|e| e.project.as_str()).collect::<Vec<_>>(), ["ex", "os"]);
-    assert!(events.iter().all(|e| wakes::line(&sim.state, &e.what).as_deref() == line));
+    assert_eq!(woken(&sim, &d), [message("ex"), message("os")]);
+    let d = said(&mut sim, &web, json!({"place": "main", "to": "orchestrators", "text": "Reloaded again."}));
+    assert_eq!(woken(&sim, &d), [message("ex"), message("os")]);
+    let all = json!({"place": "main", "to": "orchestrators", "text": "Who runs ex-1?", "kind": "request"});
+    let d = said(&mut sim, &web, all);
+    assert_eq!(woken(&sim, &d), [request("ex"), request("os")]);
 
     // Refused, nothing posted: itself, an unknown project, a bare `orchestrator`, a choice, a delivery, a place but main,
     // and the operator's or a seat's message to either name.

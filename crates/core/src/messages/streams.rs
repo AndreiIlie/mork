@@ -60,11 +60,13 @@ pub fn record(state: &State, d: &mut Decision, ctx: Ctx<'_>) {
     }
 }
 
-/// A message's stream snapshot; seat and engine requests addressed to an orchestrator wake it.
+/// A message's stream snapshot; a request to an orchestrator from a seat, the engine or another orchestrator wakes it as
+/// one.
 pub(super) fn message(m: &Message, card: Option<CardId>) -> OrchestratorWhat {
-    let request = matches!(m.from, Sender::Agent(_) | Sender::Engine)
+    let to_orchestrator = |t: &str| t.starts_with(ORCHESTRATOR) || matches!(t, "orchestrator" | places::ORCHESTRATORS);
+    let request = matches!(m.from, Sender::Agent(_) | Sender::Engine | Sender::Orchestrator(_))
         && m.intent == Some(Intent::Request)
-        && m.to.as_deref().is_some_and(|t| t.starts_with(ORCHESTRATOR) || t == "orchestrator");
+        && m.to.as_deref().is_some_and(to_orchestrator);
     OrchestratorWhat::Message { place: m.place.clone(), card, from: m.from.label(), text: m.text.clone(), request }
 }
 

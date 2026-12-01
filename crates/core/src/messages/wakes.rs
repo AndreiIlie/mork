@@ -11,14 +11,14 @@ use mork_types::state::ORCHESTRATOR;
 use crate::state::State;
 
 /// The line for `what`, in engine text alone, or none: an ask given to the orchestrators (with its card's delegation
-/// level when on), an `opinion`, a review, a seat's or engine's request (fac-474) or an orchestrator's message (fac-668).
+/// level when on), an `opinion`, a review, a request (fac-474) and any other message from an orchestrator (fac-668).
 pub fn line(state: &State, what: &OrchestratorWhat) -> Option<String> {
     Some(match what {
         OrchestratorWhat::Given(a) => given_line(state, a),
         OrchestratorWhat::Opinion { ask, text } => format!("{} Ask in {}.", one_line(text), ask.place),
         OrchestratorWhat::Review { text, .. } => one_line(text),
         OrchestratorWhat::Message { from, place, request: true, .. } => format!("request from {from} in {place}"),
-        // An orchestrator sends a stream's message only to the other orchestrators, and it wakes whatever its kind.
+        // An orchestrator is a stream message's sender only to the others; one not a request wakes them as a message.
         OrchestratorWhat::Message { from, place, .. } if from.starts_with(ORCHESTRATOR) => {
             format!("message from {from} in {place}")
         }
