@@ -141,7 +141,7 @@ impl Fixture {
     }
 
     fn deliver(&self, engine: &mut Engine, text: &str) -> u64 {
-        let mut posted = Poster::new(&engine.state, 2);
+        let mut posted = Poster::for_ctx(&engine.state, engine.decision_ctx(2));
         let seq = posted.post("main", Sender::Operator, Some("echo"), MessageKind::Request, "", text);
         assert!(posted.deliver(&self.who, &Sender::Operator, seq));
         let mut decision = Decision::default();

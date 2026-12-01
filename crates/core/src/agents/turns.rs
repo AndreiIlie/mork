@@ -61,7 +61,7 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
     state
         .agents
         .values()
-        .filter(|a| ready_for_turn(state, a, now))
+        .filter(|a| ready_for_turn(state, a, ctx))
         .filter(|a| !super::models::waiting_on_pool(state, a, ctx))
         .filter(|a| !super::choice::held(state, a, ctx))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
@@ -115,10 +115,10 @@ pub(crate) fn real_owed(state: &State, a: &Agent) -> bool {
 }
 
 /// Whether the seat itself is ready to launch an owed turn.
-pub(crate) fn ready_for_turn(state: &State, a: &Agent, now: i64) -> bool {
+pub(crate) fn ready_for_turn(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     a.owed.is_some()
         && !a.paused
-        && (a.not_before.is_none_or(|t| t <= now) || super::resets::retry_at(state, a, now).is_some())
+        && (a.not_before.is_none_or(|t| t <= ctx.now) || super::resets::seat_retry(state, a, ctx).is_some())
         && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
 }
 

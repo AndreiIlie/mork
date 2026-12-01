@@ -496,7 +496,7 @@ The latest 20 historical `route` entries in Recent Router Picks give the past re
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "can_reset", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
 `unknown` says why a window has no share.
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each catalog pool for other CLIs that gave no reading, flagged `unread`.
 A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool with no signed-in account.
@@ -511,6 +511,7 @@ Reserved points multiply each live seat's expected unspent whole-seat dollars by
 `reset_ms` is the earlier of the pool’s upcoming weekly reset and its manual prediction.
 Either can supply the deadline alone.
 While the prediction is active, `early_reset_ms` identifies it even when the regular reset comes first.
+`can_reset` is true for the Claude and Codex pools `pool.reset` accepts, false for agy's.
 The weekly pace calculation uses this deadline for each applicable week, including Claude’s Fable week.
 A Claude `account` holds its `id` and plan (`team` or `max`).
 It is null for Codex and agy.

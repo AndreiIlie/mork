@@ -16,9 +16,14 @@ pub fn effective(reported: Option<i64>, predicted: Option<i64>, now: i64) -> Opt
     reported.into_iter().chain(predicted).filter(|at| *at > now).min()
 }
 
+/// Whether the pool takes an early reset: Codex's, or a signed-in Claude account's (`claude <id>`); agy's never.
+pub fn supported(pool: &str) -> bool {
+    pool == "codex" || pool.starts_with("claude ")
+}
+
 pub(super) fn command(state: &State, from: &Sender, pool: &str, timestamp: &str, ctx: Ctx<'_>) -> Decision {
     let now = ctx.now;
-    if pool != "codex" && !pool.starts_with("claude ") {
+    if !supported(pool) {
         return Decision::refused("early resets are supported only for Claude and Codex pools");
     }
     let at = if timestamp == "clear" {
@@ -43,7 +48,7 @@ pub(super) fn command(state: &State, from: &Sender, pool: &str, timestamp: &str,
 }
 
 // A consumed prediction follows only the owed turn that encountered the limit before that deadline.
-pub(super) fn retry_at<'a>(state: &State, a: &'a Agent, now: i64) -> Option<(&'a str, i64)> {
+fn retry_at<'a>(state: &State, a: &'a Agent, now: i64) -> Option<(&'a str, i64)> {
     let AgentStatus::Waiting { pool: Some(wait), .. } = &a.status else { return None };
     let pending = state.pool_resets.get(&(wait.pool.clone(), ResetSource::Manual)).copied();
     let at = wait.retry_ms.max(pending.filter(|at| wait.since_ms < *at && *at <= now))?;
@@ -53,6 +58,12 @@ pub(super) fn retry_at<'a>(state: &State, a: &'a Agent, now: i64) -> Option<(&'a
 pub(super) fn retry(state: &State, a: &Agent, ctx: Ctx<'_>, cli: mork_types::config::Cli, model: &str) -> Option<i64> {
     let (pool, at) = retry_at(state, a, ctx.now)?;
     (pool == super::pools::pool(cli, model, ctx.claude_account)).then_some(at)
+}
+
+// A retry counts only on the pool the seat's own next turn would run on, as the scheduler reads it.
+pub(super) fn seat_retry(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<i64> {
+    let c = super::models::turn_pair(state, a, ctx)?;
+    retry(state, a, ctx, c.cli, &c.model)
 }
 
 pub(crate) fn expire(p: &mut Poster<'_>) {

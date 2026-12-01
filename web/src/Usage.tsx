@@ -255,8 +255,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
         <List>
           {pools.map((p) => {
             const account = p.switchAccount;
-            const canReset = p.id === "codex" || p.id.startsWith("claude ");
             const view = held.find((v) => v.id === p.id);
+            const canReset = view?.can_reset === true;
             const stance = heldOn(view, nowMs);
             // The engine's own weekly reset, so the button is offered for the pools the command accepts it for.
             const resetKnown = view?.reset_ms != null && view.reset_ms > nowMs;

@@ -174,6 +174,7 @@ pub(super) fn pools(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolVie
             let reset_ms = mork_core::agents::stance::weekly_reset(state, &p.key, now);
             PoolView {
                 early_reset_ms: resets::manual(state, &p.key, now),
+                can_reset: resets::supported(&p.key),
                 id: p.key,
                 name: p.name,
                 stance: held.map(|h| h.stance),
@@ -355,6 +356,16 @@ mod tests {
         assert_eq!(unknown, "no pool named `other`; Usage shows: codex, claude max, claude team, agy gemini, agy 3p");
         accounts.saved.insert("old".into(), Account { id: "a3".into(), plan: "max".into() });
         assert!(key(&state, &accounts, "claude max").unwrap_err().contains("more than one pool"));
+    }
+
+    #[test]
+    fn only_claude_and_codex_pools_offer_an_early_reset() {
+        let mut accounts = Accounts::default();
+        accounts.live = Some(Account { id: "a1".into(), plan: "max".into() });
+        let offered: std::collections::BTreeMap<String, bool> =
+            pools(&State::default(), 1, &accounts).into_iter().map(|p| (p.id, p.can_reset)).collect();
+        let expected = [("claude a1", true), ("codex", true), ("agy gemini", false), ("agy 3p", false)];
+        assert_eq!(offered, expected.map(|(id, can)| (id.to_owned(), can)).into());
     }
 
     #[test]

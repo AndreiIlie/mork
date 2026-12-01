@@ -162,6 +162,9 @@ pub struct PoolView {
     /// The pending manual prediction, including when the regular weekly reset comes first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub early_reset_ms: Option<i64>,
+    /// The pool takes an early reset: Claude's and Codex's do, agy's don't.
+    #[serde(default)]
+    pub can_reset: bool,
     /// No window of the pool has a reading.
     #[serde(default)]
     pub unread: bool,

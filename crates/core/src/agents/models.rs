@@ -75,12 +75,16 @@ pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bo
         .is_some_and(|c| offered(ctx.config, a, standing(state, a), c) && pools::open(state, ctx, c.cli, &c.model))
 }
 
+// The pair the seat's next turn runs on: a closing turn keeps the one its session launched with.
+pub(super) fn turn_pair<'a>(state: &State, a: &'a Agent, ctx: Ctx<'_>) -> Option<&'a Choice> {
+    if super::closing::ending_turn(a) { a.choice.as_ref() } else { next(ctx.config, a, standing(state, a)) }
+}
+
 // A reached window holds an override, a judge's or a kept seat's existing pair until reset; any closed pool holds a
 // side's.
 pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     let closing = super::closing::ending_turn(a);
-    let pair = if closing { a.choice.as_ref() } else { next(ctx.config, a, standing(state, a)) };
-    pair.is_some_and(|c| {
+    turn_pair(state, a, ctx).is_some_and(|c| {
         let retry = super::resets::retry(state, a, ctx, c.cli, &c.model);
         if a.not_before.is_some_and(|until| ctx.now < until) && retry.is_none() {
             return true;

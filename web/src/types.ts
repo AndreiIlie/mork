@@ -1288,6 +1288,7 @@ export type PoolView = {
   until_ms?: number;
   reset_ms?: number;
   early_reset_ms?: number;
+  can_reset: boolean;
   unread: boolean;
 };
 

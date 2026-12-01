@@ -73,7 +73,7 @@ fn at_work(p: &Poster<'_>, a: &Agent) -> bool {
     if matches!(a.status, AgentStatus::Working { .. }) || super::closing::running(p, &a.key) {
         !super::closing::asked(a)
     } else {
-        a.retiring.is_none() && super::turns::ready_for_turn(p.state, a, p.now)
+        a.retiring.is_none() && super::turns::ready_for_turn(p.state, a, p.ctx)
     }
 }
 

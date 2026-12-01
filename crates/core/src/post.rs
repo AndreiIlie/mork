@@ -24,6 +24,8 @@ use crate::state::{Change, State};
 pub struct Poster<'a> {
     pub state: &'a State,
     pub now: i64,
+    /// The decision's context: its config, clock and signed-in Claude account.
+    pub ctx: crate::decide::Ctx<'a>,
     pub(crate) next_seq: u64,
     messages: Vec<Message>,
     places: BTreeMap<mork_types::PlaceId, Place>,
@@ -46,10 +48,12 @@ pub struct Poster<'a> {
 }
 
 impl<'a> Poster<'a> {
-    pub fn new(state: &'a State, now: i64) -> Self {
+    /// A pending decision, with the config's word on notices.
+    pub fn for_ctx(state: &'a State, ctx: crate::decide::Ctx<'a>) -> Self {
         Self {
             state,
-            now,
+            now: ctx.now,
+            ctx,
             next_seq: state.next_seq,
             messages: Vec::new(),
             places: BTreeMap::new(),
@@ -61,19 +65,11 @@ impl<'a> Poster<'a> {
             journal: Vec::new(),
             removed: Vec::new(),
             other: Vec::new(),
-            notices: true,
-            mork_project: None,
+            notices: ctx.config.mork.notifications,
+            mork_project: ctx.config.mork.project.clone(),
             ending: None,
             train: false,
         }
-    }
-
-    /// A pending decision, with the config's word on notices.
-    pub fn for_ctx(state: &'a State, ctx: crate::decide::Ctx<'_>) -> Self {
-        let mut p = Self::new(state, ctx.now);
-        p.notices = ctx.config.mork.notifications;
-        p.mork_project = ctx.config.mork.project.clone();
-        p
     }
 
     /// A card as this decision has it so far.

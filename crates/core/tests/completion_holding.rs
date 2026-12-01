@@ -337,3 +337,54 @@ fn settling_child_with_wake_after_or_newer_job_holds_parent() {
     finish_turn(&mut sim, j2, reply("review-pass", "Newer part"));
     assert!(sim.owed(&foreman), "finishing the newer job releases held reports");
 }
+
+// Reviewer-1 hits the live Claude account's week while reviewer-2 reviews; an early reset then expires on that pool.
+fn rejected_reviewer_left_its_pool(switch_account: bool) -> (Sim, String, mork_types::JobId) {
+    let mut sim = Sim::new();
+    let card = "web-13";
+    sim.through_brief(card, "web");
+    sim.built(card, "h1", "base1");
+    sim.checks(card, 0, &[]);
+    sim.candidate(card);
+    sim.round_asked(card);
+    let rc = sim.review_card(card);
+    let foreman = format!("{rc}/foreman");
+    let spawns = [spawn_reviewer(&rc, "api"), spawn_reviewer(&rc, "tests")];
+    sim.turn_sending(&foreman, &spawns, reply("working", "Spawned"));
+    let (r1, r2) = (format!("{rc}/reviewer-1"), format!("{rc}/reviewer-2"));
+    sim.operator(json!({"pick": {"agent": r1, "cli": "claude", "model": "opus", "effort": "high"}})).unwrap();
+    let j1 = sim.turn_started(&r1);
+    let j2 = sim.turn_started(&r2);
+    let session = SessionSeen {
+        started: true,
+        limit_reached: true,
+        limit_reset: Some((sim.now + 7 * 86_400_000) / 1000),
+        rejected_pool: Some("claude live".into()),
+        ..SessionSeen::default()
+    };
+    sim.apply(Event::JobEnded { id: j1, end: JobEnd::Finished { reply: Err("quota".into()), session } });
+    let early = sim.now + 60_000;
+    sim.operator(common::reset_command("claude live", early)).unwrap();
+    if switch_account {
+        sim.claude_account = Some("other");
+    } else {
+        sim.operator(json!({"stance": {"pool": "codex", "stance": "skip"}})).unwrap();
+        sim.operator(json!({"pick": {"agent": r1, "cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
+            .unwrap();
+    }
+    sim.now = early;
+    sim.apply(Event::Tick);
+    assert!(!sim.owed(&r1), "reviewer-1's own seat waits for its provider reset");
+    (sim, foreman, j2)
+}
+
+#[test]
+fn an_expired_early_reset_the_waiting_seat_cannot_use_holds_no_sibling_report() {
+    for switch_account in [true, false] {
+        let (mut sim, foreman, j2) = rejected_reviewer_left_its_pool(switch_account);
+        finish_turn(&mut sim, j2, reply("review-pass", "Tests clean"));
+        let held = sim.state.agents[foreman.as_str()].held_reports;
+        assert!(held.is_none(), "switched account {switch_account}: the verdict is held: {held:?}");
+        assert!(sim.owed(&foreman), "switched account {switch_account}: the verdict wakes the foreman");
+    }
+}

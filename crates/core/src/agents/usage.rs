@@ -134,11 +134,11 @@ fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
 }
 
 pub(super) fn wait(a: &mut Agent, session: &SessionSeen, until: i64, ctx: Ctx<'_>) {
-    let pool = match a.choice.as_ref().map(|c| c.cli) {
-        Some(Cli::Codex) => Some("codex".to_owned()),
-        Some(Cli::Claude) => session.rejected_pool.clone(),
+    let pool = a.choice.as_ref().and_then(|c| match c.cli {
+        Cli::Codex => Some(super::pools::pool(c.cli, &c.model, None)),
+        Cli::Claude => session.rejected_pool.clone(),
         _ => None,
-    };
+    });
     let pool = pool.map(|pool| mork_types::state::PoolWait { pool, since_ms: ctx.now, retry_ms: None });
     a.not_before = Some(until);
     a.status = mork_types::state::AgentStatus::Waiting { until, pool };
