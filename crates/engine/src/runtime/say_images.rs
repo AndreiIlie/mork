@@ -19,6 +19,11 @@ impl Engine {
         if let Command::MessageSendNow { place, seq } = &cmd {
             self.refresh_recipient(place, *seq);
         }
+        if matches!(cmd, Command::Say { kind: Some(mork_types::reply::Intent::Response), .. })
+            && let Some(job) = job
+        {
+            self.refresh_sender_reads(job);
+        }
         let copies = self.say_copies(&mut cmd, &from, job)?;
         let answer = self.apply(&Event::Command { from, cmd }).answer.unwrap_or_else(|| Ok(json!({})));
         if answer.is_err() {

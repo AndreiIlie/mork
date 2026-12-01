@@ -631,6 +631,84 @@ fn answer_builder(s: &mut Sim, text: &str) {
 }
 
 #[test]
+fn a_foreman_response_matches_the_newest_question_it_has_read() {
+    for (reply_message, read_status) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (mut s, unrelated) = read_only_turn_while_waiting_for_a_build_answer();
+        let (foreman, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+        assert!(prompt.contains("Which fixture?"));
+        let build = s.card(CARD).assignment.unwrap().questions[0];
+        live_turn(&mut s, &foreman);
+        let mut status = reply("working", "Which status report?");
+        status["hand"]["ask"] = json!(true);
+        finish(&mut s, unrelated, status);
+        let pending = s.card(CARD).assignment.unwrap().questions;
+        let status = pending[1];
+        assert!(!status.assigned);
+        assert_eq!(s.state.jobs[&foreman].delivered, [status.seq]);
+        let taken: Vec<_> = read_status.then_some(status.seq).into_iter().collect();
+        if reply_message {
+            let mut r = reply("working", "Answered");
+            r["messages"] = json!([{"to":"builder-1","kind":"response","text":"Use the existing fixture"}]);
+            let session = SessionSeen { started: true, taken, ..Default::default() };
+            s.apply(Event::JobEnded { id: foreman, end: JobEnd::Finished { reply: Ok(r), session } });
+        } else {
+            s.state.world.live_reads.insert(foreman, taken);
+            answer_builder(&mut s, "Use the existing fixture");
+        }
+        let work = s.card(CARD).assignment.unwrap();
+        if read_status {
+            assert_eq!(work.questions, [build]);
+            assert!(work.clarifications.is_empty());
+        } else {
+            assert_eq!(work.questions, [status]);
+            assert_eq!(work.clarifications[0].question, build.seq);
+        }
+    }
+}
+
+#[test]
+fn held_and_queued_questions_wait_until_the_foreman_receives_them() {
+    let mut s = Sim::new();
+    s.through_approval(CARD, "web");
+    assign(&mut s, 1);
+    let mut ask = reply("working", "Which build fixture?");
+    ask["hand"]["ask"] = json!(true);
+    s.turn(FIRST, ask);
+    let build = s.card(CARD).assignment.unwrap().questions[0];
+    let (foreman, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(!prompt.contains("Which build fixture?"));
+    assert!(s.state.agents[FOREMAN].seen > build.seq);
+    assert!(s.card(CARD).builder_handoff.iter().any(|m| m.seq == build.seq));
+    let dm = format!("{FIRST}/dm");
+    s.operator(json!({"say":{"place":dm,"text":"Report progress"}})).unwrap();
+    s.turn_sending(
+        FIRST,
+        &[json!({"say":{"place":dm,"to":"foreman","kind":"request","text":"Which status report?"}})],
+        reply("working", "Asked about progress"),
+    );
+    let pending = s.card(CARD).assignment.unwrap().questions;
+    assert_eq!(pending.len(), 2);
+    answer_builder(&mut s, "Responded to an earlier message");
+    assert_eq!(s.card(CARD).assignment.unwrap().questions, pending);
+    settle_empty_bundle(&mut s);
+    s.apply(Event::Tick);
+    assert!(s.card(CARD).builder_handoff.is_empty());
+    assert!(s.state.agents[FOREMAN].builder_news.contains(&build.seq));
+    let mut r = reply("working", "Responded again");
+    r["messages"] = json!([{"to":"builder-1","kind":"response","text":"Another ordinary response"}]);
+    finish(&mut s, foreman, r);
+    let work = s.card(CARD).assignment.unwrap();
+    assert_eq!(work.questions, pending);
+    assert!(work.clarifications.is_empty());
+    let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["codex"]);
+    assert!(prompt.contains("Which build fixture?") && prompt.contains("Which status report?"));
+    answer_builder(&mut s, "The test count");
+    assert_eq!(s.card(CARD).assignment.unwrap().questions, [build]);
+    answer_builder(&mut s, "Use errors.json");
+    assert_eq!(s.card(CARD).assignment.unwrap().clarifications[0].question, build.seq);
+}
+
+#[test]
 fn nested_status_answers_leave_the_build_waiting_for_its_clarification() {
     for live in [false, true] {
         let (mut s, unrelated) = read_only_turn_while_waiting_for_a_build_answer();
@@ -655,7 +733,8 @@ fn nested_status_answers_leave_the_build_waiting_for_its_clarification() {
             finish(&mut s, status, reply("working", "Reported the test count"));
         }
         let assignment = s.card(CARD).assignment.unwrap();
-        assert!(matches!(assignment.questions.as_slice(), [Some(_)]));
+        assert_eq!(assignment.questions.len(), 1);
+        assert!(assignment.questions[0].assigned);
         assert!(assignment.clarifications.is_empty());
         let answer = "Use errors.json";
         let mut r = reply("working", "Clarified the assignment");

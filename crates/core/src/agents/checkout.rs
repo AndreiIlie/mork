@@ -2,7 +2,7 @@
 
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{BuilderDelivery, Card, Mode, Stage};
-use mork_types::plan::{Assignment, Clarification};
+use mork_types::plan::{Assignment, BuilderQuestion, Clarification};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, Job, Message, Owed, Sender};
 use mork_types::work::Purpose;
@@ -113,9 +113,19 @@ pub(super) fn answer(p: &mut Poster<'_>, parent: &AgentKey, who: &Who, seq: u64)
     }
     let Some(mut c) = places::card_of(p.state, &who.place).and_then(|id| p.card(&id)) else { return };
     let Some(work) = c.assignment.as_mut().filter(|w| w.builder == who.key && w.reported.is_none()) else { return };
-    let Some(latest) = work.questions.pop() else { return };
-    if let Some(question) = latest {
-        work.clarifications.push(Clarification { question, answer: seq, applied: false });
+    let Some(foreman) = p.agent(parent) else { return };
+    let taken = crate::messages::receipts::acknowledged(p.state, &foreman);
+    // The global news cursor can pass a question still held for capture or queued for the foreman's next prompt.
+    let received = |q: &BuilderQuestion| {
+        taken.contains(&q.seq)
+            || (q.seq < foreman.seen
+                && !c.builder_handoff.iter().any(|m| m.seq == q.seq)
+                && !foreman.builder_news.contains(&q.seq))
+    };
+    let Some(latest) = work.questions.iter().rposition(received) else { return };
+    let question = work.questions.remove(latest);
+    if question.assigned {
+        work.clarifications.push(Clarification { question: question.seq, answer: seq, applied: false });
     }
     p.put_card(c);
 }
@@ -223,7 +233,7 @@ pub(super) fn hold_delivery(
             work.reported = Some(job.id.clone());
             work.captured = None;
         } else if question && (assigned || !work.questions.is_empty()) {
-            work.questions.push(assigned.then_some(seq));
+            work.questions.push(BuilderQuestion { seq, assigned });
         }
     }
     if job.checkout_writer {

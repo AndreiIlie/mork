@@ -45,11 +45,18 @@ pub struct Assignment {
     pub start: Option<crate::Sha>,
     /// Unanswered requests to the foreman, newest last. A nested request from another turn has no assignment credit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub questions: Vec<Option<u64>>,
+    pub questions: Vec<BuilderQuestion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clarifications: Vec<Clarification>,
     pub reported: Option<crate::JobId>,
     pub captured: Option<crate::Sha>,
+}
+
+/// A pending question and whether its answer belongs to the current assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuilderQuestion {
+    pub seq: u64,
+    pub assigned: bool,
 }
 
 /// The messages a writable turn needs together, retained until the assignment ends.

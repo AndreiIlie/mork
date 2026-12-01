@@ -757,7 +757,7 @@ An agent with no turn running, or paused, has it as an ordinary message.
 Without `delivery`, a message from the operator, an orchestrator or the agent's parent reaches the running turn between tool calls, including a parent's reply message to its child.
 Claude stages the message for its next model call and walled Codex steers the turn with it.
 When the foreman answers a question from the current build assignment during its builder's read-only turn, the answer also schedules a writable continuation.
-A response to a newer, separate question answers that question first.
+The foreman’s response answers the newest pending question it has read from that builder.
 The engine's report of a child's ended turn (finished its task, passed or failed its topic, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
 Messages a child writes to its parent in a reply or with `say` stay queued for the parent's next turn.
 The turn's stream says whether the model read it: read by a turn whose reply applied, it is settled; otherwise (the turn ended first, or failed, was cut, or its reply was refused) the agent is woken, its next turn's news giving the message again, marked as perhaps already in its session.
