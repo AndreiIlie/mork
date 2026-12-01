@@ -45,9 +45,17 @@ pub struct Assignment {
     pub start: Option<crate::Sha>,
     /// A question from this assignment whose answer can resume the build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub question: Option<u64>,
+    pub question: Option<BuildQuestion>,
     pub reported: Option<crate::JobId>,
     pub captured: Option<crate::Sha>,
+}
+
+/// Whether the assignment still awaits the foreman's answer or needs a writable turn to act on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildQuestion {
+    Asked(u64),
+    AnsweredDuringReadOnlyTurn,
 }
 
 /// The one deliverable of a plan posted before any were cut, or saved before there were any.

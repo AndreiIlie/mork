@@ -547,8 +547,7 @@ fn retry_of_an_unrelated_turn_stays_read_only_until_it_receives_the_fix() {
     }
 }
 
-#[test]
-fn an_unrelated_wake_between_a_build_question_and_its_answer_cannot_write() {
+fn read_only_turn_while_waiting_for_a_build_answer() -> (Sim, mork_types::JobId) {
     let mut s = Sim::new();
     s.through_approval(CARD, "web");
     assign(&mut s, 1);
@@ -561,6 +560,12 @@ fn an_unrelated_wake_between_a_build_question_and_its_answer_cannot_write() {
     s.operator(json!({"say":{"place":dm, "text":"What tests have passed?"}})).unwrap();
     let unrelated = s.turn_started(FIRST);
     assert!(!s.state.jobs[&unrelated].checkout_writer);
+    (s, unrelated)
+}
+
+#[test]
+fn an_unrelated_wake_between_a_build_question_and_its_answer_cannot_write() {
+    let (mut s, unrelated) = read_only_turn_while_waiting_for_a_build_answer();
     finish(&mut s, unrelated, reply("working", "Reported"));
     s.turn_sending(
         FOREMAN,
@@ -573,6 +578,45 @@ fn an_unrelated_wake_between_a_build_question_and_its_answer_cannot_write() {
     finish(&mut s, continued, reply("built", "Tested"));
     s.take(CARD, "done", "base1", &["src/a.rs"]);
     verify(&mut s, "done").unwrap();
+}
+
+#[test]
+fn an_answer_read_live_in_a_read_only_turn_resumes_the_assigned_build_once() {
+    for in_reply in [false, true] {
+        let (mut s, unrelated) = read_only_turn_while_waiting_for_a_build_answer();
+        let request = s.card(CARD).assignment.unwrap().request;
+        s.state.jobs.get_mut(&unrelated).unwrap().spec.live =
+            Some(mork_types::job::Live::Claude { session: "live".into() });
+        let answer = json!({"to":"builder-1","kind":"response","text":"Use errors.json"});
+        if in_reply {
+            let mut r = reply("working", "Answered");
+            r["messages"] = json!([answer]);
+            s.turn(FOREMAN, r);
+        } else {
+            let mut say = answer;
+            say["place"] = json!(CARD);
+            s.turn_sending(FOREMAN, &[json!({"say":say})], reply("working", "Answered"));
+        }
+        let job = &s.state.jobs[&unrelated];
+        let seq = s.state.messages.iter().find(|m| m.text == "Use errors.json").unwrap().seq;
+        assert_eq!(job.delivered, [seq]);
+        assert!(!job.checkout_writer && job.assignment_request.is_none());
+        let session = SessionSeen { started: true, taken: vec![seq], ..Default::default() };
+        s.apply(Event::JobEnded {
+            id: unrelated.clone(),
+            end: JobEnd::Finished { reply: Ok(reply("working", "Reported tests")), session },
+        });
+        assert_eq!(s.state.jobs[&unrelated].read.as_deref(), Some([seq].as_slice()));
+        assert!(turns::due(&s.state, s.ctx()).contains(&FIRST.into()));
+        let continued = s.turn_started(FIRST);
+        assert!(s.state.jobs[&continued].checkout_writer);
+        assert_eq!(s.state.jobs[&continued].assignment_request, Some(request));
+        assert!(s.card(CARD).assignment.unwrap().question.is_none());
+        finish(&mut s, continued, reply("built", "Tested with errors.json"));
+        s.take(CARD, "done", "base1", &["src/a.rs"]);
+        verify(&mut s, "done").unwrap();
+        assert!(!s.owed(FIRST));
+    }
 }
 
 #[test]

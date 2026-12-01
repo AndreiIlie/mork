@@ -2,6 +2,7 @@
 
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{BuilderDelivery, Card, Mode, Stage};
+use mork_types::plan::BuildQuestion;
 use mork_types::reply::Role;
 use mork_types::state::{Agent, Job, Owed, Sender};
 use mork_types::work::Purpose;
@@ -107,13 +108,24 @@ fn assignment(state: &State, c: &Card, a: &Agent) -> Option<u64> {
     seq.filter(|seq| *seq == work.request)
 }
 
-fn answered(state: &State, a: &Agent, question: u64) -> bool {
+fn answered(state: &State, a: &Agent, question: BuildQuestion) -> bool {
+    let BuildQuestion::Asked(question) = question else { return true };
     state.messages.iter().rev().take_while(|m| m.seq > question && m.seq >= a.seen).any(|m| {
         m.place == a.place
             && matches!(&m.from, Sender::Agent(key) if Some(key) == a.parent.as_ref())
             && m.intent == Some(mork_types::reply::Intent::Response)
             && super::prompt::eligible(a, m, true)
     })
+}
+
+pub(crate) fn resume_after_live_answer(p: &mut Poster<'_>, who: &crate::messages::places::Who) {
+    let Some(mut c) = crate::messages::places::card_of(p.state, &who.place).and_then(|id| p.card(&id)) else { return };
+    let Some(work) = c.assignment.as_mut().filter(|w| w.builder == who.key && w.reported.is_none()) else { return };
+    if matches!(work.question, Some(BuildQuestion::Asked(_))) {
+        work.question = Some(BuildQuestion::AnsweredDuringReadOnlyTurn);
+        p.put_card(c);
+        p.wake(who, &Sender::Engine);
+    }
 }
 
 /// Whether this full-card turn receives the writable checkout mount.
@@ -190,7 +202,7 @@ pub(super) fn hold_delivery(p: &mut Poster<'_>, mut c: Card, job: &Job, seq: u64
             work.reported = Some(job.id.clone());
             work.captured = None;
         } else if question {
-            work.question = Some(seq);
+            work.question = Some(BuildQuestion::Asked(seq));
         }
     }
     c.builder_handoff.push(BuilderDelivery { seq, completion });
