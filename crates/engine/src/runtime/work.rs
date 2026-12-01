@@ -127,6 +127,10 @@ impl Engine {
         if let Purpose::Check { card, .. } | Purpose::TrainRun { card, checks: true, .. } = purpose {
             job.checks_at = Some(self.checks_folder(card).0);
         }
+        if let Purpose::Arena { id, work: mork_types::work::ArenaWork::Run, .. } = purpose {
+            let project = self.arena_match(id).map(|m| m.task.project.to_string()).unwrap_or_default();
+            job.checks_at = Some(self.project_checks_folder(&project).0);
+        }
         self.apply(&Event::JobRecorded { job: Box::new(job) });
         if self.state.jobs.contains_key(&id) {
             self.launch(&id);
@@ -240,6 +244,9 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
                 mork_types::work::ArenaWork::Clone => "clone",
                 mork_types::work::ArenaWork::Install => "install",
                 mork_types::work::ArenaWork::Capture { .. } => "capture",
+                mork_types::work::ArenaWork::RunClone => "run-clone",
+                mork_types::work::ArenaWork::Run => "run",
+                mork_types::work::ArenaWork::Walls { .. } => "walls",
             };
             (format!("{}/{id}/{}", mork_types::arena::SEATS, side.as_str()), what)
         }

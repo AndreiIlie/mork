@@ -93,6 +93,7 @@ impl Engine {
                 local_base: None,
                 base_only: false,
             },
+            ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. } => return self.plan_arena_run(purpose),
         };
         let mut pl = plan(purpose, JobKind::Bundle, self.work_argv(), &d, m.task.project.as_str()).rw(d);
         pl.files.insert("work.json".into(), json_of(&order)?);
@@ -101,20 +102,26 @@ impl Engine {
 
     // The start commit alone, bundled beside the mirror for the clone's job to copy in.
     fn start_bundle(&self, m: &Match, side: SideName) -> Result<(String, String), String> {
+        let name = format!("arena-{}-{}", m.id, side.as_str());
+        self.arena_bundle(m, &name, &m.task.start)
+    }
+
+    /// `commit` and its history, bundled beside the mirror as `name` for a job of the match to copy in.
+    pub(super) fn arena_bundle(&self, m: &Match, name: &str, commit: &str) -> Result<(String, String), String> {
         let home = &self.opts.home;
         let project = m.task.project.as_str();
         let mirror = mirror::ensure(home, project)?;
         let dir = home.mirrors().join(format!("{project}.bundles"));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let salt = random::salt().map_err(|e| e.to_string())?;
-        let name = format!("arena-{}-{}", m.id, side.as_str());
         let out = dir.join(format!("{name}-{salt}.bundle"));
-        let r = mirror::bundle_out(home, &mirror, &name, &m.task.start, &out)?;
+        let r = mirror::bundle_out(home, &mirror, name, commit, &out)?;
         Ok((out.display().to_string(), r))
     }
 
-    /// What an Arena side's job found: its clone's copy files put in, or its captured submission.
-    pub(super) fn arena_result(&self, purpose: &Purpose, io: &Path) -> Result<JobEnd, String> {
+    /// What an Arena side's job found: its clone's copy files put in, its captured submission, or what its run found;
+    /// `started` is the checks folder's commit as a run started.
+    pub(super) fn arena_result(&self, purpose: &Purpose, io: &Path, started: Option<&str>) -> Result<JobEnd, String> {
         let Purpose::Arena { id, side, work } = purpose else { return Err("not an Arena side's work".into()) };
         let m = self.arena_match(id)?;
         match work {
@@ -131,6 +138,9 @@ impl Engine {
             ArenaWork::Capture { end } => {
                 let s = self.captured(m, *side, *end, io)?;
                 Ok(finished(serde_json::to_value(s).map_err(|e| e.to_string())?))
+            }
+            ArenaWork::RunClone | ArenaWork::Run | ArenaWork::Walls { .. } => {
+                self.arena_run_result(purpose, io, started)
             }
         }
     }
@@ -176,7 +186,8 @@ impl Engine {
         for entry in entries.flatten() {
             let dir = entry.path();
             let id = entry.file_name().to_string_lossy().into_owned();
-            if self.state.matches.get(&id).is_some_and(mork_core::arena::running) {
+            if let Some(m) = self.state.matches.get(&id).filter(|m| mork_core::arena::running(m)) {
+                self.sweep_runs(m);
                 continue;
             }
             let jobs = self.state.jobs.values().filter(|j| j.settled.is_none());

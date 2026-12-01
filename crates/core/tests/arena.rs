@@ -68,7 +68,7 @@ fn finish(s: &mut Sim, side: SideName, submitted: Submission) {
     assert_eq!(step(s, Step::Submitted { id: id.clone(), side, submission: submitted }), None);
     let checks = Checks::Ran { passed: true, findings: Vec::new() };
     assert_eq!(step(s, Step::Checked { id: id.clone(), side, checks }), None);
-    let suite = Suite::Ran { passed: true, failures: Vec::new(), tests: Some(12) };
+    let suite = Suite::Ran { passed: true, failures: Vec::new(), tail: Vec::new(), tests: Some(12) };
     assert_eq!(step(s, Step::Tested { id, side, suite }), None);
 }
 
@@ -138,7 +138,8 @@ fn sides_submit_once_then_check_then_test_until_the_match_waits_for_judges() {
     assert_eq!(step(&mut s, Step::Submitted { id: id(), side: SideName::B, submission: nothing }), None);
     assert_eq!((the(&s).status(), the(&s).submitted()), (Status::Checking, 2));
     assert!(step(&mut s, Step::Checked { id: id(), side: SideName::B, checks }).unwrap().is_err());
-    let suite = Suite::Ran { passed: false, failures: vec!["tests/a.rs · filters".into()], tests: None };
+    let suite =
+        Suite::Ran { passed: false, failures: vec!["tests/a.rs · filters".into()], tail: Vec::new(), tests: None };
     assert_eq!(step(&mut s, Step::Tested { id: id(), side: SideName::A, suite: suite.clone() }), None);
     assert_eq!((the(&s).status(), the(&s).a.suite.clone()), (Status::ToJudge, Some(suite)));
 }

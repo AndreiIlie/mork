@@ -46,8 +46,7 @@ fn catalog_pair(cli: &str, model: &str, effort: &str) -> Result<Pair, String> {
 }
 
 /// A judge's turn ended: its vote, or why it failed.
-pub(super) fn judged(state: &State, id: &str, pair: &Pair, end: &Judging) -> Result<Match, Decision> {
-    let mut m = super::live(state, id)?;
+pub(super) fn judged(mut m: Match, id: &str, pair: &Pair, end: &Judging) -> Result<Match, Decision> {
     let judge = m.judges.iter_mut().find(|j| j.pair == *pair && j.state == Judging::Judging);
     let judge = judge.ok_or_else(|| Decision::refused(format!("{id} has no judge {pair} judging")))?;
     judge.state = end.clone();

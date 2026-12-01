@@ -125,7 +125,8 @@ fn judged() -> Sim {
         s.apply(Event::Arena(Box::new(Step::Submitted { id: id(), side, submission: built(head) })));
         let checks = Checks::Ran { passed: true, findings: Vec::new() };
         s.apply(Event::Arena(Box::new(Step::Checked { id: id(), side, checks })));
-        let suite = Suite::Ran { passed: false, failures: vec!["usage::filters".into()], tests: Some(3) };
+        let suite =
+            Suite::Ran { passed: false, failures: vec!["usage::filters".into()], tail: Vec::new(), tests: Some(3) };
         s.apply(Event::Arena(Box::new(Step::Tested { id: id(), side, suite })));
     }
     let invite =

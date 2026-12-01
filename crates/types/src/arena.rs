@@ -175,13 +175,21 @@ pub enum Checks {
     Unrun { why: String },
 }
 
-/// A side's suite on its head: its failed tests as plain rows and its count when the runner gave one; or why it
-/// couldn't run.
+/// A side's suite on its head: its failed tests as plain rows, its last lines when it failed naming none, and its
+/// count when the runner gave one; or why it couldn't run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "run", rename_all = "lowercase")]
 pub enum Suite {
-    Ran { passed: bool, failures: Vec<String>, tests: Option<u64> },
-    Unrun { why: String },
+    Ran {
+        passed: bool,
+        failures: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tail: Vec<String>,
+        tests: Option<u64>,
+    },
+    Unrun {
+        why: String,
+    },
 }
 
 /// One side of a match: its pair, fixed for the match, what it submitted, then its checks and suite.
@@ -194,12 +202,18 @@ pub struct Side {
     pub checks: Option<Checks>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suite: Option<Suite>,
+    /// Its next run, waiting for a test slot: a card's waiting run goes first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<crate::work::ArenaWork>,
+    /// Its last job was cut and runs once more: a second cut in a row means it couldn't run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 impl Side {
     /// A side about to build on `pair`.
     pub fn new(pair: Pair) -> Self {
-        Self { pair, submission: None, checks: None, suite: None }
+        Self { pair, submission: None, checks: None, suite: None, waiting: None, cut: false }
     }
 
     /// Whether its checks and suite have both ended; at its submission when it committed nothing, as neither runs.

@@ -59,7 +59,7 @@ mod walled {
             ms: 1,
         });
         s.checks = Some(Checks::Ran { passed: true, findings: Vec::new() });
-        s.suite = Some(Suite::Ran { passed: true, failures: Vec::new(), tests: Some(1) });
+        s.suite = Some(Suite::Ran { passed: true, failures: Vec::new(), tail: Vec::new(), tests: Some(1) });
         s
     }
 

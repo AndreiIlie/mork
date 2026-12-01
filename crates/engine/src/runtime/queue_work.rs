@@ -52,13 +52,13 @@ fn train_plan(
     Ok(pl)
 }
 
-fn suite_log(io: &Path) -> Option<Vec<u8>> {
+pub(super) fn suite_log(io: &Path) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     crate::files::regular_file_beneath(io, Path::new("suite.out")).ok()?.read_to_end(&mut bytes).ok()?;
     Some(bytes)
 }
 
-fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<FinalRun, String> {
+pub(super) fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<FinalRun, String> {
     let checkout = |k: &str| serde_json::from_value::<Checkout>(j[k].clone()).map_err(|e| format!("{k}: {e}"));
     Ok(FinalRun {
         head: commit.clone(),
@@ -76,7 +76,7 @@ fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<Final
 
 // Each Rust package's folder in the candidate's clone, by its name, from its workspace's members:
 // xtask names a binary's source from its package's folder (fac-164).
-fn packages(dir: &Path) -> BTreeMap<String, String> {
+pub(super) fn packages(dir: &Path) -> BTreeMap<String, String> {
     let name = |folder: &str| -> Option<String> {
         let rel = Path::new(folder).join("Cargo.toml");
         let text = crate::files::read_to_string_beneath(dir, &rel).ok()?;
@@ -130,7 +130,8 @@ impl Engine {
         let dir = self.train_dir(card, *clone);
         let checks = j["checks_exit"].as_i64().and_then(|c| i32::try_from(c).ok()).map(|code| {
             let report = read_report(io, "final-checks.json");
-            let mut run = self.final_checks(card, commit, &dir, code, report, started);
+            let project = self.card(card).map(|c| c.project).unwrap_or_default();
+            let mut run = self.final_checks(project.as_str(), commit, &dir, code, report, started);
             self.keep_checks_failure(&mut run, j["checks_output"].as_str().unwrap_or_default());
             run
         });
@@ -155,7 +156,7 @@ impl Engine {
     // candidate's clone, the folder's commit read at the launch and refused when it moved since (M3.12).
     pub(super) fn final_checks(
         &self,
-        card: &CardId,
+        project: &str,
         head: &Sha,
         clone: &Path,
         code: i32,
@@ -173,7 +174,7 @@ impl Engine {
                 fs.iter().map(at).collect()
             })
             .unwrap_or_default();
-        let (now, folder_dirty) = self.checks_folder(card);
+        let (now, folder_dirty) = self.project_checks_folder(project);
         let folder_commit = started.map_or_else(|| now.clone(), str::to_owned);
         CheckRun {
             head: head.clone(),

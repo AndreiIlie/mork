@@ -7,7 +7,7 @@ use mork_types::config::ProjectConfig;
 use mork_types::lease::{Lease, LeaseKind};
 use mork_types::reply::Role;
 use mork_types::state::Sender;
-use mork_types::work::Purpose;
+use mork_types::work::{ArenaWork, Purpose};
 use mork_types::{AgentKey, CardId, JobId};
 use serde_json::json;
 
@@ -371,6 +371,10 @@ pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
             return;
         }
         Purpose::TrainRun { card, .. } => (card.clone(), LeaseKind::Suite),
+        // An Arena side's checks and suite wait while a card's run waits (fac-836).
+        Purpose::Arena { id, side, work: work @ (ArenaWork::Run | ArenaWork::Walls { .. }) } => {
+            return crate::arena::runs::slot(p, id, *side, work, ctx);
+        }
         Purpose::Clone { .. }
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }
@@ -433,6 +437,7 @@ fn start_waiting(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             start_job(p, purpose, ctx);
         }
     }
+    crate::arena::runs::start_waiting(p, ctx);
 }
 
 /// A recorded or owed job ended: its lease goes with it, unless another run of the card holds it

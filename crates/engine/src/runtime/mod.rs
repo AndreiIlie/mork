@@ -7,6 +7,7 @@ mod act_found;
 mod act_run;
 mod actions;
 mod arena;
+mod arena_runs;
 mod bundles;
 mod burn;
 mod candidate_read;

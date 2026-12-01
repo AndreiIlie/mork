@@ -2,6 +2,7 @@
 //! results to the operator's verdict or cancel. Nothing here names a side's pair to anyone before the verdict.
 
 mod judges;
+pub(crate) mod runs;
 pub(crate) mod seats;
 mod verdict;
 pub(crate) mod work;
@@ -32,14 +33,35 @@ pub enum Step {
 
 /// Decides one step of a match.
 pub fn step(state: &State, step: &Step, ctx: Ctx<'_>) -> Decision {
-    let decided = match step {
-        Step::Start { task, a, b, request } => return start(state, task, (a, b), request, ctx),
-        Step::Submitted { id, side, submission } => submitted(state, id, *side, submission),
-        Step::Checked { id, side, checks } => checked(state, id, *side, checks),
-        Step::Tested { id, side, suite } => tested(state, id, *side, suite),
-        Step::Judged { id, judge, state: judging } => judges::judged(state, id, judge, judging),
-    };
-    decided.map_or_else(|refused| refused, |m| put(m, Decision::default()))
+    if let Step::Start { task, a, b, request } = step {
+        return start(state, task, (a, b), request, ctx);
+    }
+    let m = step.id().and_then(|id| state.matches.get(id));
+    on(m, step).map_or_else(|refused| refused, |m| put(m, Decision::default()))
+}
+
+impl Step {
+    /// The match it is a step of; none for a start, whose match is still to be numbered.
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Self::Start { .. } => None,
+            Self::Submitted { id, .. }
+            | Self::Checked { id, .. }
+            | Self::Tested { id, .. }
+            | Self::Judged { id, .. } => Some(id),
+        }
+    }
+}
+
+// A step of the match as it now stands, `m`: a later step in the same decision reads what an earlier one put.
+pub(crate) fn on(m: Option<&Match>, step: &Step) -> Result<Match, Decision> {
+    match step {
+        Step::Start { .. } => Err(Decision::refused("a match starts by its own step")),
+        Step::Submitted { id, side, submission } => submitted(live_match(m, id)?, id, *side, submission),
+        Step::Checked { id, side, checks } => checked(live_match(m, id)?, id, *side, checks),
+        Step::Tested { id, side, suite } => tested(live_match(m, id)?, id, *side, suite),
+        Step::Judged { id, judge, state: judging } => judges::judged(live_match(m, id)?, id, judge, judging),
+    }
 }
 
 /// Decides an operator's `arena.judge`, `arena.verdict` or `arena.cancel`; the engine answers the Arena's others.
@@ -87,8 +109,7 @@ fn start(state: &State, task: &Task, (a, b): (&Pair, &Pair), request: &str, ctx:
     put(m, d)
 }
 
-fn submitted(state: &State, id: &str, side: SideName, submission: &Submission) -> Result<Match, Decision> {
-    let mut m = live(state, id)?;
+fn submitted(mut m: Match, id: &str, side: SideName, submission: &Submission) -> Result<Match, Decision> {
     if m.side(side).submission.is_some() {
         return Err(Decision::refused(format!("{id}'s side {} has already submitted", side.as_str())));
     }
@@ -96,8 +117,7 @@ fn submitted(state: &State, id: &str, side: SideName, submission: &Submission) -
     Ok(m)
 }
 
-fn checked(state: &State, id: &str, side: SideName, checks: &Checks) -> Result<Match, Decision> {
-    let mut m = live(state, id)?;
+fn checked(mut m: Match, id: &str, side: SideName, checks: &Checks) -> Result<Match, Decision> {
     let s = m.side_mut(side);
     if s.submission.as_ref().is_none_or(|s| s.head.is_none()) || s.checks.is_some() {
         return Err(Decision::refused(format!("{id}'s side {} has no head waiting for checks", side.as_str())));
@@ -106,8 +126,7 @@ fn checked(state: &State, id: &str, side: SideName, checks: &Checks) -> Result<M
     Ok(m)
 }
 
-fn tested(state: &State, id: &str, side: SideName, suite: &Suite) -> Result<Match, Decision> {
-    let mut m = live(state, id)?;
+fn tested(mut m: Match, id: &str, side: SideName, suite: &Suite) -> Result<Match, Decision> {
     let s = m.side_mut(side);
     if s.checks.is_none() || s.suite.is_some() {
         return Err(Decision::refused(format!("{id}'s side {} has no head waiting for its suite", side.as_str())));
@@ -126,9 +145,11 @@ fn cancel(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let mut d = Decision::ok(json!({"arena.cancel": {"match": id}}));
     d.journal("arena.cancel", None, json!({"match": id}));
     let mut p = crate::post::Poster::for_ctx(state, ctx);
-    seats::release(&mut p, id);
+    // Put first: a slot its release frees goes to no waiting run of its own.
+    p.other.push(Change::PutMatch(Box::new(m)));
+    seats::release(&mut p, id, ctx);
     p.finish(&mut d);
-    put(m, d)
+    d
 }
 
 /// Whether a match still runs: neither judged nor cancelled, so its seats and clones stay.
@@ -138,7 +159,11 @@ pub fn running(m: &Match) -> bool {
 
 // The match of `id`, unless it has ended: judged or cancelled.
 fn live(state: &State, id: &str) -> Result<Match, Decision> {
-    let m = state.matches.get(id).ok_or_else(|| Decision::refused(format!("There is no match `{id}`.")))?;
+    live_match(state.matches.get(id), id)
+}
+
+fn live_match(m: Option<&Match>, id: &str) -> Result<Match, Decision> {
+    let m = m.ok_or_else(|| Decision::refused(format!("There is no match `{id}`.")))?;
     match m.status() {
         Status::Judged => Err(Decision::refused(format!("{id} is judged."))),
         Status::Cancelled => Err(Decision::refused(format!("{id} was cancelled."))),

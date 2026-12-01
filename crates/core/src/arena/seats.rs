@@ -86,7 +86,7 @@ pub(crate) fn replied(p: &mut Poster<'_>, a: &mut Agent, r: &Reply, ctx: Ctx<'_>
     };
     match end {
         Ok(end) => side_ended(p, a, end, ctx),
-        Err(vote) => judge_ended(p, a, Judging::Voted { vote, reason: r.hand.message.trim().to_owned() }, ctx),
+        Err(vote) => judge_ended(p, a, Judging::Voted { vote, reason: r.hand.message.trim().to_owned() }),
     }
 }
 
@@ -99,7 +99,7 @@ pub(crate) fn settled(p: &mut Poster<'_>, a: &mut Agent, how: &Settlement, ctx: 
     if a.role == Role::Side {
         side_ended(p, a, End::Failed, ctx);
     } else {
-        judge_ended(p, a, Judging::Failed { why: words.lines().next().unwrap_or_default().to_owned() }, ctx);
+        judge_ended(p, a, Judging::Failed { why: words.lines().next().unwrap_or_default().to_owned() });
     }
 }
 
@@ -120,20 +120,20 @@ fn side_ended(p: &mut Poster<'_>, a: &mut Agent, end: End, ctx: Ctx<'_>) {
 }
 
 // Its vote, or why it failed, as `Step::Judged` puts it: a pair is a match's judge once, so its seat names it.
-fn judge_ended(p: &mut Poster<'_>, a: &mut Agent, judging: Judging, ctx: Ctx<'_>) {
+fn judge_ended(p: &mut Poster<'_>, a: &mut Agent, judging: Judging) {
     a.owed = None;
     a.wake_after = false;
     let Some((id, Seat::Judge(n))) = arena::seat_of(a.key.as_str()) else { return };
     let judge = p.state.matches.get(id).and_then(|m| m.judges.get(n.checked_sub(1)?)).map(|j| j.pair.clone());
     let Some(judge) = judge else { return };
     let row = json!({"match": id, "judge": n, "state": judging});
-    if stepped(p, &super::Step::Judged { id: id.to_owned(), judge, state: judging }, ctx) {
+    if stepped(p, &super::Step::Judged { id: id.to_owned(), judge, state: judging }) {
         p.journal("arena.judged", None, row);
     }
 }
 
 /// A match ended: its seats leave with no closing turn, their running turns and owed work stopped.
-pub(crate) fn release(p: &mut Poster<'_>, id: &str) {
+pub(crate) fn release(p: &mut Poster<'_>, id: &str, ctx: Ctx<'_>) {
     let prefix = format!("{}/{id}/", arena::SEATS);
     let of_match = |owner: &str, purpose: Option<&Purpose>| {
         owner.starts_with(&prefix) || matches!(purpose, Some(Purpose::Arena { id: i, .. }) if i == id)
@@ -150,6 +150,7 @@ pub(crate) fn release(p: &mut Poster<'_>, id: &str) {
     for key in owed {
         p.other.push(Change::RemoveOwedWork { key });
     }
+    super::runs::released(p, id, ctx);
     let seats: Vec<AgentKey> = p.state.agents.keys().filter(|k| k.as_str().starts_with(&prefix)).cloned().collect();
     for key in seats {
         p.remove_agent(&key);
@@ -206,23 +207,28 @@ pub(crate) fn unmade(p: &mut Poster<'_>, id: &str, side: SideName, why: &str, ct
     p.journal("arena.unmade", None, json!({"match": id, "side": side, "why": why}));
 }
 
-/// A side's submission onto its match, as `Step::Submitted` puts it: once, while the match runs.
+/// A side's submission onto its match, as `Step::Submitted` puts it: once, while the match runs. A committed head's
+/// checks and suite start on it; with nothing committed neither runs.
 pub(crate) fn submit(p: &mut Poster<'_>, id: &str, side: SideName, submission: Submission, ctx: Ctx<'_>) {
-    if stepped(p, &super::Step::Submitted { id: id.to_owned(), side, submission }, ctx) {
+    let head = submission.head.is_some();
+    if stepped(p, &super::Step::Submitted { id: id.to_owned(), side, submission }) {
         p.journal("arena.submitted", None, json!({"match": id, "side": side}));
+        if head {
+            super::runs::begin(p, id, side, ctx);
+        }
     }
 }
 
-// A match's step decided as the engine's would be and carried into this decision; false when the match refused it.
-fn stepped(p: &mut Poster<'_>, step: &super::Step, ctx: Ctx<'_>) -> bool {
-    let d = super::step(p.state, step, ctx);
-    if d.answer.as_ref().is_some_and(Result::is_err) {
-        return false;
+/// A match's step decided on the match as this decision has it, and put; false when the match refused it.
+pub(crate) fn stepped(p: &mut Poster<'_>, step: &super::Step) -> bool {
+    let Some(id) = step.id() else { return false };
+    match super::on(current(p, id).as_ref(), step) {
+        Ok(m) => {
+            p.other.push(Change::PutMatch(Box::new(m)));
+            true
+        }
+        Err(_) => false,
     }
-    p.other.extend(d.changes);
-    p.intents.extend(d.intents);
-    p.journal.extend(d.journal);
-    true
 }
 
 // What a judge reads: where each side's clone is, what it submitted and its results, then the task both were given.
@@ -266,9 +272,12 @@ fn results(s: &Side) -> String {
     }
     match &s.suite {
         Some(Suite::Ran { passed: true, .. }) => out.push_str("Suite: passed.\n"),
-        Some(Suite::Ran { failures, .. }) => {
+        Some(Suite::Ran { failures, tail, .. }) => {
             out.push_str("Suite: failed.\n");
             out.extend(failures.iter().map(|f| format!("- {f}\n")));
+            if !tail.is_empty() {
+                let _ = writeln!(out, "Its last lines, as it named no failing test:\n```\n{}\n```", tail.join("\n"));
+            }
         }
         Some(Suite::Unrun { why }) => {
             let _ = writeln!(out, "Suite: couldn't run: {why}");

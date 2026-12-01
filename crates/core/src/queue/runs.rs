@@ -335,7 +335,7 @@ fn tail(output: &str) -> String {
 
 // Why a run's suite couldn't run, when it couldn't: a runtime missing, a signal, or an exit the
 // project calls its infrastructure's, which is no defect of the code (decision 14).
-fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<String> {
+pub(crate) fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<String> {
     let listed = ctx.config.projects.get(project).map(|x| x.infra_exits.as_slice()).unwrap_or_default();
     match (run.ran, run.exit) {
         (false, _) | (true, Some(0)) => None,
@@ -351,7 +351,7 @@ fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<String> {
 }
 
 // The commit and the tracked files were the candidate's before the run, and still are after.
-fn unchanged(run: &FinalRun, head: &Sha, tree: &str) -> Result<(), String> {
+pub(crate) fn unchanged(run: &FinalRun, head: &Sha, tree: &str) -> Result<(), String> {
     let (b, a) = (&run.before, &run.after);
     let at = |h: &Option<Sha>| h.as_ref().map_or("no commit".to_owned(), |x| x.short().to_owned());
     if b.head.as_ref() != Some(head) {

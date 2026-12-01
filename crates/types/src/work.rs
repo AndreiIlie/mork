@@ -60,7 +60,8 @@ pub enum Purpose {
     Suite { card: CardId, head: Sha },
     /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22).
     Build { commit: Sha },
-    /// An Arena match side's work (fac-836): its clone, its install, the capture of what it submitted.
+    /// An Arena match side's work (fac-836): its clone, its install, the capture of what it submitted, and the runs
+    /// of its checks and suite on that head.
     Arena { id: String, side: crate::arena::SideName, work: ArenaWork },
 }
 
@@ -74,6 +75,29 @@ pub enum ArenaWork {
     Install,
     /// Its committed head bundled out, once its first turn ended as `end`.
     Capture { end: crate::arena::End },
+    /// A fresh clone of its captured head, from the mirror, where its checks and suite run.
+    RunClone,
+    /// In that clone: the project's install, its checks against the start commit, then its suite, walled.
+    Run,
+    /// Mork's own suite's wall tests the walled run skipped, outside every wall in the same clone; `tests` is the
+    /// walled run's count.
+    Walls {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tests: Option<u64>,
+    },
+}
+
+/// What an Arena side's run found (fac-836): the run as the merge train reads one, its suite's failing tests as
+/// `file · test` rows, its last lines when it failed naming none, and its test count when its output gave one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArenaRun {
+    pub run: FinalRun,
+    #[serde(default)]
+    pub failures: Vec<String>,
+    #[serde(default)]
+    pub tail: Vec<String>,
+    #[serde(default)]
+    pub tests: Option<u64>,
 }
 
 impl Purpose {

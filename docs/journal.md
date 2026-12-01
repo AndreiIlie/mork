@@ -199,6 +199,7 @@ Arena rows carry no card: a match replays a landed card's deliverable, and its p
 `arena.unmade` records the `match`, the `side` and `why` its clone or install failed: it ends `failed`, with nothing committed.
 `arena.uncaptured` records the `match`, the `side` and `why` its head couldn't be captured: it counts as nothing committed, its cost unknown ([arena/work.rs](../crates/core/src/arena/work.rs)).
 `arena.judged` records the `match`, the judge's number `judge` from 1, and its `state`: its vote and reason, or why its turn failed.
+`arena.checked` and `arena.tested` record the `match`, the `side`, and whether its checks or its suite `passed`, or `why` they couldn't run ([arena/runs.rs](../crates/core/src/arena/runs.rs)).
 
 ## Memory edits
 
