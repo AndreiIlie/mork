@@ -130,7 +130,7 @@ fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
         spec.bwrap = wall::BWRAP.into();
     }
     if walled {
-        mask_checkouts(job, &mut spec)?;
+        mask_checkouts(job, &mut spec);
     }
     let spec = &spec;
     let argv = if walled { wall::argv(spec, false) } else { spec.argv.clone() };
@@ -159,22 +159,16 @@ fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
     start_walled(job, cmd, bridge)
 }
 
-// A sealed seat's toolchain folders scanned here, not on the engine's loop: each git checkout shown empty, and no
-// wall started while a folder can't be scanned.
-fn mask_checkouts(job: &JobDir, spec: &mut JobSpec) -> io::Result<()> {
+// A sealed seat's toolchain folders scanned here, not on the engine's loop: each git checkout and each folder the
+// scan can't read shown empty. Only a mask bwrap can't mount keeps the wall from starting.
+fn mask_checkouts(job: &JobDir, spec: &mut JobSpec) {
     if spec.mask_checkouts.is_empty() {
-        return Ok(());
+        return;
     }
     let home = job.dir.parent().and_then(Path::parent).unwrap_or(Path::new("/"));
-    let mut found = Vec::new();
-    for root in &spec.mask_checkouts {
-        let scanned = files::git_checkouts(Path::new(root), home);
-        found.extend(scanned.map_err(|e| {
-            io::Error::other(format!("the wall didn't start: cannot scan {root} for git checkouts: {e}"))
-        })?);
-    }
+    let found: Vec<_> =
+        spec.mask_checkouts.iter().flat_map(|root| files::git_checkouts(Path::new(root), home)).collect();
     spec.mounts = wall::with_folders_masked(std::mem::take(&mut spec.mounts), &found);
-    Ok(())
 }
 
 struct Proxy(Child);

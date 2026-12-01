@@ -249,30 +249,35 @@ mod walled {
     }
 
     #[test]
-    fn a_toolchain_folder_that_cant_be_scanned_starts_no_sealed_wall() {
-        if common::wall_test("fac-836 scan") {
+    fn a_toolchain_folder_that_cant_be_read_is_shown_empty_and_the_wall_starts() {
+        if common::wall_test("fac-836 unreadable") {
             return;
         }
         let mut rig = Rig::new();
         let tools = plant(&rig);
-        let shut = tools.join("plain/shut");
+        // One the scan can enter but not list, its checkout reachable by name if it were shown, and one shut whole.
+        let (unlisted, shut) = (tools.join("plain/unlisted"), tools.join("plain/shut"));
+        std::fs::create_dir_all(unlisted.join("repo/.git")).unwrap();
+        std::fs::write(unlisted.join("repo/landed.rs"), "the landed code").unwrap();
         std::fs::create_dir_all(&shut).unwrap();
-        std::fs::set_permissions(&shut, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+        std::fs::write(shut.join("landed.rs"), "the landed code").unwrap();
+        let mode = |dir: &Path, mode: u32| {
+            std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+        };
+        mode(&unlisted, 0o100);
+        mode(&shut, 0o000);
         let mut changes = vec![Change::PutMatch(Box::new(a_match(false)))];
         changes.extend(seat(SIDE, "builder", Role::Side));
         rig.put(changes);
-        rig.scenario(json!([{"agent": SIDE, "steps": [{"do": "probe", "spec": {"read": []}}, {"do": "hang"}]}]));
-        rig.start();
-        let first = || rig.jobs(SIDE).into_iter().next().filter(|j| j.settled.is_some());
-        wait_until("the side's turn to end", LONG, || first().is_some());
-        std::fs::set_permissions(&shut, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let job = first().unwrap();
-        let words = match &job.settled {
-            Some(mork_types::state::Settlement::Failed { words }) => words.clone(),
-            other => panic!("the turn settled {other:?}"),
-        };
-        assert!(words.contains("cannot scan") && words.contains("plain/shut"), "{words}");
-        assert!(rig.out_lines(&job).iter().all(|v| v["type"] != "probe"), "no wall started");
-        rig.send(json!({"arena.cancel": {"match": "match-1"}}));
+        let hidden = [path(&unlisted.join("repo/landed.rs")), path(&shut.join("landed.rs"))];
+        let spec = json!({"read": [path(&tools.join("plain/tool"))], "exists": hidden});
+        let out = turn(&mut rig, SIDE, json!([{"do": "probe", "spec": spec}]), &["probe"]);
+        mode(&unlisted, 0o755);
+        mode(&shut, 0o755);
+        let r = out.iter().find(|v| v["type"] == "probe").unwrap();
+        for file in &hidden {
+            assert_eq!(r["exists"][file], false, "{file}: {r}");
+        }
+        assert_eq!(r["read"][path(&tools.join("plain/tool"))], "READ whole", "{r}");
     }
 }
