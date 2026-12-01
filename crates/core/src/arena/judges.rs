@@ -1,7 +1,7 @@
 // A match's judges: invited by the operator once every result is in, each pair once; advice only.
 
 use mork_types::arena::{Judge, Judging, Match, Pair, Status};
-use mork_types::config::{Cli, Effort, MODEL_CATALOG};
+use mork_types::config::{Cli, Effort, offered};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision};
@@ -37,7 +37,7 @@ pub(super) fn invite(state: &State, id: &str, (cli, model, effort): (&str, &str,
 // A pair the model catalog offers on its CLI, at an effort that model takes there.
 fn catalog_pair(cli: &str, model: &str, effort: &str) -> Result<Pair, String> {
     let c = Cli::parse(cli).ok_or_else(|| format!("`{cli}` isn't a CLI: claude, codex or agy"))?;
-    if !MODEL_CATALOG.iter().any(|(on, m, _)| *on == c && *m == model) {
+    if !offered(c, model) {
         return Err(format!("`{model}` isn't a model the catalog offers on {cli}"));
     }
     let e = Effort::parse(effort).filter(|e| c.takes(model, *e));

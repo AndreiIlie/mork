@@ -176,6 +176,11 @@ pub enum ReviewKind {
     Outside,
 }
 
+/// Whether the model catalog offers `model` on `cli`: a pair it no longer offers never runs.
+pub fn offered(cli: Cli, model: &str) -> bool {
+    MODEL_CATALOG.iter().any(|(on, m, _)| *on == cli && *m == model)
+}
+
 /// The CLI a configured model runs on, where its id tells.
 pub fn cli_of_model(model: &str) -> Option<Cli> {
     MODEL_CATALOG

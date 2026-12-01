@@ -12,7 +12,7 @@ pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
 pub use seats::{
     AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES,
-    SOL, Seat, SeatOverride, Wall, agy_bucket, cli_of_model, foreman_seat,
+    SOL, Seat, SeatOverride, Wall, agy_bucket, cli_of_model, foreman_seat, offered,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

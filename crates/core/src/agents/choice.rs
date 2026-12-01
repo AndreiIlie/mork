@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mork_types::card::{Card, Mode};
 use mork_types::choice::{Deciding, Difficulty, Key, Row, Topic};
-use mork_types::config::{MODEL_CATALOG, ReviewKind};
+use mork_types::config::ReviewKind;
 use mork_types::state::{Agent, AgentStatus, Choice};
 use mork_types::{AgentKey, CardId};
 use serde_json::{Value, json};
@@ -138,7 +138,7 @@ pub(crate) fn eligible(
     key: &Key,
     reserved: &Reservations,
 ) -> Eligible {
-    let offered = MODEL_CATALOG.iter().any(|(cli, model, _)| *cli == key.cli && *model == key.model);
+    let offered = mork_types::config::offered(key.cli, &key.model);
     let walled = walls_kept(ctx.config.seat_wall(seat), seat, at, key.cli);
     if !offered || !key.cli.takes(&key.model, key.effort) || !walled {
         return Eligible::Barred;

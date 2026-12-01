@@ -1943,7 +1943,7 @@ A side that committed nothing runs neither; one whose clone or install fails end
 The `side` role manual says what a side reads and may send, and `mork.md` its wall.
 
 Answers `{"arena.start": {"match"}}`, journals `arena.start`.
-Refused for some of the three fields without the others, a pair not written `<cli> <model> <effort>` or other than two, a card that is no landed full card, a deliverable that isn't replayable, both pairs the same, or a pair with no score for the task's builder topic.
+Refused for some of the three fields without the others, a pair not written `<cli> <model> <effort>` or other than two, a card that is no landed full card, a deliverable that isn't replayable, both pairs the same, a pair whose model the model catalog no longer offers on its CLI, or a pair with no score for the task's builder topic.
 With no field, refused when nothing can be suggested: `Nothing to suggest yet: no landed card has a rated builder.` or `No unreplayed task sits at a step where two models trade places.`
 The operator's alone (buzz).
 

@@ -85,6 +85,9 @@ fn start(state: &State, task: &Task, (a, b): (&Pair, &Pair), request: &str, ctx:
     if a == b {
         return Decision::refused("Both sides hold the same model and effort: pick two different pairs.");
     }
+    if [a, b].iter().any(|p| !mork_types::config::offered(p.cli, &p.model)) {
+        return Decision::refused("A pair's model is one the model catalog no longer offers on its CLI: pick another.");
+    }
     let standing = |p: &Pair| verdict::standing(ctx, &p.key(task.topic));
     let (Some(at_a), Some(at_b)) = (standing(a), standing(b)) else {
         let topic = task.topic.as_str();

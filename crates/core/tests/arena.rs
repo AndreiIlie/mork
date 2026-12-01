@@ -120,6 +120,22 @@ fn a_start_numbers_its_match_and_builds_both_sides_hidden_in_its_answer() {
 }
 
 #[test]
+fn a_start_refuses_a_model_the_catalog_dropped_though_its_own_row_still_scores_it() {
+    let mut s = sim(1000.0);
+    let retired = "codex gpt-5-retired xhigh";
+    let earned = Score::of(&pair(retired).key(Topic::Ui), Standing { elo: 2000.0, price: 0.5, matches: 6 });
+    s.scores = s.scores.overlay([&earned]);
+    assert!(s.scores.row(&pair(retired).key(Topic::Ui)).is_some());
+    for (a, b) in [(retired, OPUS), (OPUS, retired)] {
+        let e = start(&mut s, a, b).unwrap_err();
+        assert!(e.message.contains("no longer offers on its CLI"), "{}", e.message);
+        assert!(!e.message.contains("retired") && !e.message.contains("opus"), "{}", e.message);
+    }
+    assert!(s.state.matches.is_empty() && !s.journal.iter().any(|(_, kind, _, _)| kind == "arena.start"));
+    assert_eq!(start(&mut s, OPUS, SOL).unwrap()["arena.start"]["match"], "match-1");
+}
+
+#[test]
 fn sides_submit_once_then_check_then_test_until_the_match_waits_for_judges() {
     let mut s = sim(1000.0);
     start(&mut s, OPUS, SOL).unwrap();
