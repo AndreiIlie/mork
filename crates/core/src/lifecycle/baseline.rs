@@ -85,7 +85,7 @@ fn notify_ready(p: &mut Poster<'_>, c: &Card, config: &Config) {
          request isn't offered. Go on agreeing the specification.",
         c.id,
         mock::served(c, config),
-        mock::at_brief_rule()
+        mock::at_brief_rule(c)
     );
     if asked_agree(p, c) {
         ask_agent(p, &c.id, Role::Foreman, READY, &ready_text);

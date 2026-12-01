@@ -62,7 +62,7 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
         let _ = writeln!(out, "\n{draft}");
     }
     if crate::lifecycle::mock::briefing(c) {
-        crate::lifecycle::mock::at_brief(s, out);
+        crate::lifecycle::mock::at_brief(c, s, out);
     }
 }
 

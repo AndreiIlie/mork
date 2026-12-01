@@ -225,21 +225,24 @@ pub(crate) fn standing(c: &Card, s: &mut Sections<'_>, out: &mut String) {
 }
 
 /// The brief-time mock's rule for its specification holder, in its requests and its standing section.
-pub(super) fn at_brief_rule() -> String {
+pub(super) fn at_brief_rule(c: &Card) -> String {
+    let deliverable = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the current deliverable", |d| &d.name);
     format!(
-        "Render and inspect the existing baseline, then draft the design the card specifies. Only raise a design ask \
+        "Render and inspect the shared mock, starting from the baseline. \
+         While planning {deliverable}, update the shared mock for the screens it changes. Only raise a design ask \
          for a real tradeoff or proposed departure in direction, hierarchy or concrete changes. Settle it before editing. \
          On a delegated card, say it needs the operator's own answer. On a self-sustained card the orchestrator answers. \
          Follow the `visual-mocks` skill and the project's written rules for its look. Confine mock \
          edits to `{FOLDER}/` and leave tracked files untouched before approval. Record answered decisions \
-         and render the mock from its link in the wall's headless Chromium before each recap. The recap is the plan \
-         and the mock together. Leave it untouched during a challenge and while the plan waits for approval. Only the operator approves them. After approval, edit the mock only on his reopen."
+         and render the mock from its link in the wall's headless Chromium before each recap. The operator approves \
+         the deliverable's plan and mock changes together. Leave the mock untouched during its challenge and while \
+         the plan waits for approval. During the approved build, edit the mock only if the operator reopens it."
     )
 }
 
 /// The brief-time mock's standing section for its specification holder, sent when changed.
-pub(crate) fn at_brief(s: &mut Sections<'_>, out: &mut String) {
-    let text = format!("\n## The mock\n\n{}\n", at_brief_rule());
+pub(crate) fn at_brief(c: &Card, s: &mut Sections<'_>, out: &mut String) {
+    let text = format!("\n## The mock\n\n{}\n", at_brief_rule(c));
     if s.sends("mock", &text) {
         out.push_str(&text);
     }

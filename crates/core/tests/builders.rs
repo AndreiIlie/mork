@@ -469,10 +469,16 @@ fn a_delayed_click_cannot_approve_a_replacement_or_the_next_mock_stage() {
         s.take(CARD, "h1", "base1", &["src/a.rs"]);
         s.apply(Event::Tick);
         verify(&mut s, "h1").unwrap();
+        let planning = s.turn_started(FOREMAN);
         if visual {
             assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Open);
+            assert!(
+                s.state.jobs[&planning]
+                    .stdin
+                    .contains("While planning Window, update the shared mock for the screens it changes.")
+            );
         }
-        s.turn(FOREMAN, draft());
+        finish(&mut s, planning, draft());
         s.seat_builder(CARD);
         s.challenge_clear(CARD);
         assert!(offered(&s).text.contains("Window"));
