@@ -33,6 +33,16 @@ impl Store {
         )
     }
 
+    /// One card's rows an Arena task is read from: its runs' bases, builders, choices, costs, actions and the takes
+    /// it withdrew, oldest first (fac-836).
+    pub fn card_replay_events(&self, card: &str) -> Result<Vec<JournalRow>> {
+        self.journal_rows(
+            "WHERE card = ?1 AND kind IN ('card.base', 'child.spawned', 'seat.choice', 'cost', 'action', \
+             'take.retired', 'take.superseded')",
+            [card],
+        )
+    }
+
     /// The parent card id (`review.of`) stored on each unloaded review card in `cards`.
     pub fn review_parents(&self, cards: &[String]) -> Result<BTreeMap<String, String>> {
         let mut out = BTreeMap::new();

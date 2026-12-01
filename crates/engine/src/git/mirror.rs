@@ -34,6 +34,18 @@ pub fn rev(home: &Home, mirror: &Path, r: &str) -> Option<String> {
     git(home, mirror, &["rev-parse", "--verify", "-q", &spec], FETCH).ok().filter(|s| s.len() == 40)
 }
 
+/// Which of `commits` the mirror holds, read by one git process however many there are (fac-836).
+pub fn present(home: &Home, mirror: &Path, commits: &[&str]) -> Result<std::collections::BTreeSet<String>, GitError> {
+    if commits.is_empty() {
+        return Ok(std::collections::BTreeSet::new());
+    }
+    let mut args = vec!["rev-list", "--no-walk", "--ignore-missing"];
+    args.extend(commits.iter().filter(|c| !c.starts_with('-')));
+    let held: Vec<String> = git(home, mirror, &args, FETCH)?.lines().map(str::to_owned).collect();
+    let held_one = |c: &&&str| !c.is_empty() && held.iter().any(|h| h.starts_with(**c));
+    Ok(commits.iter().filter(held_one).map(|c| (*c).to_owned()).collect())
+}
+
 /// A branch of the mirror, as one read of them all lists it.
 pub struct Head {
     /// Its name as `git` shortens it.
