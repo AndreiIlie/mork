@@ -5,7 +5,10 @@ export type Route =
   | { page: "console" }
   | { page: "project"; project: string }
   | { page: "settings"; tab: SettingsTab; project?: string }
-  | { page: "card"; id: string; hand: string | null };
+  | { page: "card"; id: string; hand: string | null }
+  | { page: "arena"; view: "list" }
+  | { page: "arena"; view: "new" }
+  | { page: "arena"; view: "match"; id: string; side: "a" | "b"; invite: boolean };
 
 export function parseRoute(pathname: string, search = ""): Route {
   const path = pathname.replace(/\/$/, "");
@@ -13,12 +16,18 @@ export function parseRoute(pathname: string, search = ""): Route {
   for (const tab of Object.keys(SETTINGS_PATH) as SettingsTab[]) {
     if (path === SETTINGS_PATH[tab]) return { page: "settings", tab };
   }
-  const match = /^\/(cards|projects|settings\/projects)\/([^/]+)\/?$/.exec(pathname);
+  if (path === "/arena") return { page: "arena", view: "list" };
+  if (path === "/arena/new") return { page: "arena", view: "new" };
+  const match = /^\/(cards|projects|settings\/projects|arena)\/([^/]+)\/?$/.exec(pathname);
   if (!match) return { page: "console" };
   try {
     const id = decodeURIComponent(match[2]);
     if (match[1] === "settings/projects") return { page: "settings", tab: "projects", project: id };
     if (match[1] === "projects") return { page: "project", project: id };
+    if (match[1] === "arena") {
+      const query = new URLSearchParams(search);
+      return { page: "arena", view: "match", id, side: query.get("side") === "b" ? "b" : "a", invite: query.has("invite") };
+    }
     const rawHand = new URLSearchParams(search).get("hand");
     const hand = rawHand !== null && rawHand !== "" ? rawHand : null;
     return { page: "card", id, hand };
@@ -47,6 +56,12 @@ export const SETTINGS_PATH: Record<SettingsTab, string> = {
 export function cardPath(id: string, hand?: string | null): string {
   const base = `/cards/${encodeURIComponent(id)}`;
   return hand !== undefined && hand !== null && hand !== "" ? `${base}?hand=${encodeURIComponent(hand)}` : base;
+}
+
+/** A match's page, showing side B's changes or the judge picker when asked. */
+export function matchPath(id: string, side: "a" | "b" = "a", invite = false): string {
+  const query = [side === "b" ? "side=b" : "", invite ? "invite" : ""].filter(Boolean).join("&");
+  return `/arena/${encodeURIComponent(id)}${query === "" ? "" : `?${query}`}`;
 }
 
 /** Moves to `path` in this tab's history; App re-reads the route on `popstate`. */

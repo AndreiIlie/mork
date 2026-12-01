@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { ownHands } from "./alerts";
 import type { Link } from "./bridge";
 import { cardTarget, workingSeats } from "./format";
-import { BackIcon, ChevronIcon, HandIcon, MorkMark, SettingsIcon } from "./icons";
+import { ArenaIcon, BackIcon, ChevronIcon, HandIcon, MorkMark, SettingsIcon } from "./icons";
 import { closestQuotas } from "./quota";
 import { type Route, PageLink, SETTINGS_PATH, cardPath, projectPath, settingsProjectPath } from "./route";
 import type { BoardView, Screen, Share } from "./types";
@@ -98,6 +98,23 @@ function NavGroup({ label, children }: { label: string; children: ReactNode }) {
   return <div className="pb-3"><div className="px-edge pb-1 pt-3 text-label-12 text-gray-700">{label}</div>{children}</div>;
 }
 
+function ArenaLink({ on, toJudge }: { on: boolean; toJudge: number }) {
+  return (
+    <PageLink to="/arena" current={on} className={`flex h-10 shrink-0 items-center gap-[10px] border-b border-gray-400 px-edge text-label-14 transition-colors ${
+      on ? "bg-gray-200 font-medium text-gray-1000" : "text-gray-900 hover:bg-gray-100 hover:text-gray-1000"
+    }`}>
+      <ArenaIcon />
+      <span>Arena</span>
+      {toJudge > 0 && (
+        <span className="ml-auto flex items-center gap-2">
+          <Dot color="yellow" />
+          <span className="font-mono text-label-12 font-normal tabular-nums text-gray-900">{toJudge} to judge</span>
+        </span>
+      )}
+    </PageLink>
+  );
+}
+
 function SettingsNav({ route, projects }: { route: Extract<Route, { page: "settings" }>; projects: string[] }) {
   const { tab, project } = route;
   return (
@@ -162,6 +179,7 @@ export function Sidebar({ screen, link, build, route, returnPath, reload, nowMs,
             <span className="text-heading-14 text-gray-1000">Mork</span>
             {handsMark}
           </PageLink>
+          <ArenaLink on={route.page === "arena"} toJudge={screen?.to_judge ?? 0} />
           <div className="min-h-0 flex-1 overflow-y-auto">
             {screen?.boards.map((b) => (
               <ProjectTree key={b.project} board={b} screen={screen} route={route} />

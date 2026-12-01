@@ -4,19 +4,22 @@ import { agentSeatName, modelTakesEffort } from "./format";
 import { RefusalLine } from "./offers";
 import type { AgentRow, ModelChoice } from "./types";
 
-const VENDOR: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "agy" };
-const SEGMENTS = "inline-flex flex-wrap divide-x divide-gray-400 border border-gray-400";
-const LEFT = "w-[64px] shrink-0 text-label-12 text-gray-700";
+export const VENDOR: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "agy" };
+export const SEGMENTS = "inline-flex flex-wrap divide-x divide-gray-400 border border-gray-400";
+export const LEFT = "w-[64px] shrink-0 text-label-12 text-gray-700";
 
-function Segment({
+/** One segment of a model or effort row; `title` says why a disabled one can't be picked. */
+export function Segment({
   on,
   label,
   disabled,
+  title,
   onPick,
 }: {
   on: boolean;
   label: string;
   disabled: boolean;
+  title?: string;
   onPick: () => void;
 }) {
   return (
@@ -24,6 +27,7 @@ function Segment({
       type="button"
       aria-pressed={on}
       disabled={disabled}
+      title={title}
       onClick={onPick}
       className={`h-[calc(var(--spacing-control)-2px)] cursor-pointer whitespace-nowrap px-3 text-label-13 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
         on ? "bg-gray-100 text-gray-1000" : "text-gray-900 hover:text-gray-1000"
