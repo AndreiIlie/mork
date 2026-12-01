@@ -117,6 +117,8 @@ mod walled {
             std::fs::write(tools.join(dir).join("landed.rs"), "the landed code").unwrap();
         }
         std::fs::write(tools.join("plain/tool"), "whole").unwrap();
+        let cli = rig.t.home().join("cli");
+        std::fs::write(&cli, "standalone CLI").unwrap();
         // The checks run from a folder below their checkout's root, which holds the landed code beside it.
         let checks = checks_checkout(rig);
         std::fs::create_dir_all(checks.join("tools")).unwrap();
@@ -125,7 +127,7 @@ mod walled {
         let checks = format!("checks = {{ command = \"checks\", folder = \"{}\" }}", checks.join("tools").display());
         let cfg = rig.config(&checks).replacen(
             "toolchains = [",
-            &format!("toolchains = [{{ path = \"{}\" }}, ", tools.display()),
+            &format!("toolchains = [{{ path = \"{}\" }}, {{ path = \"{}\" }}, ", tools.display(), cli.display()),
             1,
         );
         rig.write_config(&cfg);
@@ -174,6 +176,7 @@ mod walled {
             assert_eq!(r["exists"][&code], false, "{code}: {r}");
         }
         assert_eq!(r["read"][path(&tools.join("plain/tool"))], "READ whole", "{r}");
+        assert_eq!(r["read"][path(&rig.t.home().join("cli"))], "READ standalone CLI", "{r}");
     }
 
     #[test]
@@ -191,7 +194,7 @@ mod walled {
         let mut exists = vec![path(&other.join("source")), path(&f.join("clones/other-card/visible"))];
         exists.extend(landed(&rig, &tools));
         let spec = json!({
-            "read": [path(&own.join("source")), path(&tools.join("plain/tool"))],
+            "read": [path(&own.join("source")), path(&tools.join("plain/tool")), path(&rig.t.home().join("cli"))],
             "exists": exists, "writable": [path(&own)],
         });
         let refused = [
@@ -233,7 +236,10 @@ mod walled {
         let mut exists = vec![path(&f.join("clones/other-card/visible"))];
         exists.extend(landed(&rig, &tools));
         let spec = json!({
-            "read": [path(&a.join("source")), path(&b.join("source")), path(&tools.join("plain/tool"))],
+            "read": [
+                path(&a.join("source")), path(&b.join("source")), path(&tools.join("plain/tool")),
+                path(&rig.t.home().join("cli")),
+            ],
             "exists": exists, "writable": [path(&a), path(&b), path(&f.join("arena/match-1"))],
         });
         let out = turn(&mut rig, JUDGE, json!([{"do": "probe", "spec": spec}]), &["probe"]);

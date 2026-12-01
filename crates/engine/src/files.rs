@@ -63,6 +63,7 @@ pub fn hidden_names(root: &Path, patterns: &[String]) -> io::Result<Vec<HiddenPa
 pub fn git_checkouts(root: &Path, skip: &Path) -> Vec<HiddenPath> {
     let whole = |path: PathBuf| HiddenPath { path, directory: true };
     let root = match fs::canonicalize(root) {
+        Ok(root) if root.is_file() => return Vec::new(),
         Ok(root) => root,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Vec::new(),
         Err(_) => return vec![whole(root.to_path_buf())],
