@@ -6,8 +6,8 @@ use rusqlite::{OptionalExtension, params};
 
 use super::{Result, Store};
 
-/// A settled turn's job: its id, when it was made and when it settled, in milliseconds.
-pub type TurnJob = (String, i64, i64);
+/// A settled turn's job: its id and when it was made, in milliseconds.
+pub type TurnJob = (String, i64);
 
 impl Store {
     /// The records of landed full cards: done, with their latest run's plan and brief.
@@ -62,8 +62,8 @@ impl Store {
         let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?, r.get(2)?));
         let mut jobs = Vec::new();
         for turn in turns.query_map(params![agent], row)? {
-            let (id, created, settled) = turn?;
-            jobs.push((id, created.unwrap_or(settled), settled));
+            let (id, created, settled): (String, Option<i64>, i64) = turn?;
+            jobs.push((id, created.unwrap_or(settled)));
         }
         Ok((micros, unknown, jobs))
     }

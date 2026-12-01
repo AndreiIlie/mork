@@ -162,7 +162,7 @@ impl Engine {
         let key = arena::seat_key(id, Seat::Side(side));
         let (cost_micros, cost_unknown, turns) =
             self.store.seat_spend(&key, m.started_ms).map_err(|e| e.to_string())?;
-        let ms = turns.iter().map(|(job, created, settled)| self.turn_ms(job, *created, *settled)).sum();
+        let ms = turns.iter().map(|(job, created)| turn_ms(&self.opts.home, job, *created)).sum();
         let spent = Submission { end, head: None, files: 0, added: 0, removed: 0, cost_micros, cost_unknown, ms };
         Ok(CaptureRead {
             home: self.opts.home.clone(),
@@ -171,13 +171,6 @@ impl Engine {
             head_ref: arena::head_ref(id, side),
             spent,
         })
-    }
-
-    // A turn's run time, to its job's own end as its exit record holds it, not its later settlement; a turn whose
-    // record is gone counts to its settlement.
-    fn turn_ms(&self, job: &str, created: i64, settled: i64) -> u64 {
-        let exit = JobDir::new(self.opts.home.job(job)).exit().ok().flatten();
-        u64::try_from(exit.map_or(settled, |e| e.ended_ms).saturating_sub(created)).unwrap_or(0)
     }
 
     // Removed on a thread of their own, as a card's clone is by its action: a folder already being removed isn't
@@ -214,4 +207,20 @@ impl Engine {
         let jobs = self.state.jobs.values().filter(|j| j.settled.is_none());
         jobs.map(|j| std::path::Path::new(&j.spec.cwd)).any(|cwd| cwd.starts_with(dir))
     }
+}
+
+// A turn's run time, to its job's own end as its exit record holds it; one with no record ran until its output's
+// last write, never to a settlement a restart may have made long after.
+fn turn_ms(home: &Home, job: &str, created: i64) -> u64 {
+    let dir = JobDir::new(home.job(job));
+    let ended = match dir.exit() {
+        Ok(Some(exit)) => Some(exit.ended_ms),
+        Ok(None) | Err(_) => [dir.out(), dir.err()].into_iter().filter_map(|f| last_write(&f)).max(),
+    };
+    u64::try_from(ended.unwrap_or(created).saturating_sub(created)).unwrap_or(0)
+}
+
+fn last_write(file: &Path) -> Option<i64> {
+    let at = std::fs::metadata(file).and_then(|m| m.modified()).ok()?;
+    i64::try_from(at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
 }
