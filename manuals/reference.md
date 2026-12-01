@@ -567,7 +567,7 @@ An exact ID takes precedence over a displayed name.
 A Claude pool is its account's, so a switch of accounts never carries a stance across, and a signed-out saved account can hold one for when it is live.
 
 Normal clears the stance.
-Burn halves the pool's quota factor, so its price weighs half in the engine's choice, counts the pool's weekly spare as 100 for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
+Burn sets the pool's quota factor to a fixed 0.2 (ignoring weekly pace), counts the pool's weekly spare as 100 for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
 Save doubles the pool's quota factor, so its price weighs double, and counts the pool's weekly spare as 0 for auto passes, while leaving the pool open.
 Skip closes the pool: the engine chooses no pair on it, and an operator's `pick` on it waits.
 No stance lifts a reached window, a five-hour share above 88% or a Claude pool with no signed-in account.
@@ -1059,7 +1059,7 @@ The candidates are the shipped score table's rows for that seat and topic whose 
 Each scores its Elo less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
 Demand is the Elo a dollar must buy at the rating: the table's value for its step, slid toward the next step's by its decimal.
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
-The quota factor is the pool's (as `usage` says), halved by `burn` and doubled by `save`, then raised 10% for each other live seat of the card or its linked review card whose model has the same maker (`claude-*`, `gpt-*` or `gemini-*`).
+The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring weekly pace) and doubled by `save`, then raised 10% for each other live seat of the card or its linked review card whose model has the same maker (`claude-*`, `gpt-*` or `gemini-*`).
 Each choice journals `seat.choice` on the seat's card (see `history.journal` and docs/journal.md).
 A seat with no open candidate is refused at the command; an engine-started one waits, asking nobody, and the engine chooses once a candidate opens.
 Only the engine's choice is ever made again: when a turn reaches a usage limit, or a reached window closes its pool, the engine chooses again at the same rating, leaving out the pool that turn hit; with no other open candidate it waits for the reset.
