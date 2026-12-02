@@ -349,10 +349,11 @@ pub(super) fn pick(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     let Some(agent) = state.agents.get(&key) else { return Decision::refused(format!("no agent `{key}`")) };
     let at = standing(state, agent);
     let (model, effort, cli, account) = (model.as_deref(), effort.as_deref(), cli.as_deref(), account.as_deref());
-    let (Setting { model: m, effort, .. }, account) = match selection(ctx.config, agent, at, model, effort, cli, account) {
-        Ok(s) => s,
-        Err(e) => return Decision::refused(e),
-    };
+    let (Setting { model: m, effort, .. }, account) =
+        match selection(ctx.config, agent, at, model, effort, cli, account) {
+            Ok(s) => s,
+            Err(e) => return Decision::refused(e),
+        };
     let picked_pool = pools::pool(m.cli, &m.model, account.as_deref());
     let open = pools::open(state, ctx, m.cli, account.as_deref(), &m.model);
     let mut a = agent.clone();
