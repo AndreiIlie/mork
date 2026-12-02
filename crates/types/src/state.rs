@@ -1,6 +1,6 @@
 //! The state's records (section 2): what the store keeps, and `core` decides on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -281,6 +281,10 @@ pub struct Agent {
     /// A pick its next turn takes (fac-96): a turn running finishes with what it launched with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<Choice>,
+    /// The makers of every model a full card's builder launched on (fac-860), its earlier deliverables' included:
+    /// its reviewers are penalized for sharing one. Empty for other seats.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub makers: BTreeSet<String>,
     /// The difficulty used when the engine chooses the seat’s model and effort.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<crate::choice::Difficulty>,

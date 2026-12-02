@@ -1094,10 +1094,11 @@ Every other pair is the engine's: whoever starts or spawns a seat rates its diff
 A full card's builder is rated per topic over `ui`, `backend`, `data`, `text` and `reasoning`, as `start` says, and its `built` that finishes a deliverable rates the next one, as `next_difficulty`; a report or look-back foreman reads the table's `builder.reasoning` rows.
 A seat rated per topic is decided by its highest topic, each topic first held to its cap when the score table has one, ties going to the earlier topic in the seat's list.
 The candidates are the shipped score table's rows for that seat and topic whose model the model catalog offers on its CLI, whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a monthly price in `[pool_prices]`.
-Each scores its Elo less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
+Each scores its Elo less its penalty and less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
 Demand is the Elo a dollar must buy at the rating: the table's value for its step, slid toward the next step's by its decimal.
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
-The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring weekly pace) and doubled by `save`, then raised 10% for each other live seat of the card or its linked review card whose model has the same maker (`claude-*`, `gpt-*` or `gemini-*`).
+The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring weekly pace) and doubled by `save`.
+The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*` or `gemini-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
 Each choice journals `seat.choice` on the seat's card (see `history.journal` and docs/journal.md).
 A seat with no open candidate is refused at the command; an engine-started one waits, asking nobody, and the engine chooses once a candidate opens.
 Only the engine's choice is ever made again: when a turn reaches a usage limit, or a reached window closes its pool, the engine chooses again at the same rating, leaving out the pool that turn hit; with no other open candidate it waits for the reset.

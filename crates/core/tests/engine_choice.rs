@@ -10,7 +10,8 @@ use mork_core::agents::choice::{self, Why};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::choice::{Difficulty, Scores};
 use mork_types::config::{Cli, Effort};
-use mork_types::state::{Agent, AgentStatus, Choice, Owed};
+use mork_types::reply::Role;
+use mork_types::state::{Agent, AgentStatus, Choice, Owed, Retiring, Sender};
 use mork_types::usage::{LIMIT_WINDOW, Limit, Stance};
 use serde_json::{Value, json};
 
@@ -18,6 +19,8 @@ const CARD: &str = "web-1";
 const BUILDER: &str = "web-1/builder";
 const SOL: (&str, &str, &str) = ("codex", "gpt-6.2-sol", "xhigh");
 const NEON: (&str, &str, &str) = ("agy", "gemini-4-neon", "high");
+const OPUS: (&str, &str, &str) = ("claude", "claude-opus-5-5", "high");
+const AGY_OPUS: (&str, &str, &str) = ("agy", "claude-opus-5-5", "high");
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
 // A score row: its seat key, its CLI, model and effort, its Elo and its API dollars per task.
@@ -207,39 +210,207 @@ fn a_live_seats_reservation_counts_as_spent_in_the_quota_factor() {
     (other.owed, other.choice, other.pending) = (Some(Owed::Wake), Some(engine(SOL, choice::ENGINE)), None);
     other.costs.clear();
     s.state.agents.insert(other.key.clone(), other);
-    // Half the week over half the quota, and the other OpenAI seat's tenth.
-    assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 1.1));
+    // Half the week over half the quota: the other OpenAI seat raises no factor.
+    assert!(near(factor_of(&record(&s, &a), "gpt-6.2-sol"), 1.0));
     // Its $100 expected, at 0.21 points a dollar, leaves 29 of the 50 points.
     let roles = [("builder".to_owned(), mork_types::routing::Estimate { sum: 100.0, weight: 1.0 })].into();
     s.reservation_costs = Some(mork_types::routing::Costs { pairs: Default::default(), roles });
     let f = factor_of(&record(&s, &a), "gpt-6.2-sol");
-    assert!(near(f, 1.1 * 0.5 / 0.29), "{f}");
+    assert!(near(f, 0.5 / 0.29), "{f}");
 }
 
-#[test]
-fn each_live_seat_of_the_same_maker_on_the_linked_review_card_adds_a_tenth() {
+// fac-860: a reviewer's pair loses 35 Elo when its maker built the reviewed card, and 15 for each other live reviewer
+// of its maker on the review card.
+
+// Our card built on SOL, its linked review's round asked, every pool priced, the score table `rows`.
+fn in_review(rows: &[ScoreRow<'_>]) -> Sim {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     s.built(CARD, "new-head", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
     s.round_asked(CARD);
-    s.config.pool_prices.insert("claude live".into(), 200);
-    let opus = ("claude", "claude-opus-5-5", "high");
-    s.scores = table(&[("builder.backend", opus, 1000.0, 1.0), ("builder.backend", SOL, 1000.0, 1.0)], json!({}));
-    let a = rated(&s, "backend=3.0");
-    let before = record(&s, &a);
+    for pool in ["claude live", "agy gemini", "agy 3p"] {
+        s.config.pool_prices.insert(pool.into(), 200);
+    }
+    s.scores = table(rows, json!({}));
+    s
+}
 
-    let review = format!("{}/foreman", s.review_card(CARD));
-    let foreman = s.state.agents.get_mut(review.as_str()).unwrap();
-    let next = foreman.pending.as_ref().or(foreman.choice.as_ref());
-    assert_eq!(next.map(|c| c.model.as_str()), Some("gpt-6.2-sol"));
-    (foreman.pending, foreman.choice) = (None, Some(engine(opus, "operator")));
-    let after = record(&s, &a);
-    let delta = |model: &str| factor_of(&after, model) - factor_of(&before, model);
-    // Burn's 0.2 times a tenth for each seat: one moved from OpenAI's count to Anthropic's.
-    assert!((delta("claude-opus-5-5") - 0.02).abs() < 1e-9, "{before} {after}");
-    assert!((delta("gpt-6.2-sol") + 0.02).abs() < 1e-9, "{before} {after}");
+// A seat `name` of `role` on the review card, rated `words`, on `pair` once chosen.
+fn seat_on(s: &Sim, name: &str, role: Role, words: &str, pair: Option<(&str, &str, &str)>) -> Agent {
+    let rc = s.review_card(CARD);
+    let mut a = s.state.agents[format!("{rc}/foreman").as_str()].clone();
+    (a.key, a.place) = (format!("{rc}/{name}").into(), format!("{rc}/{name}/dm").into());
+    (a.role, a.seat) = (role, role.as_str().into());
+    a.difficulty = Some(Difficulty::parse(words).unwrap());
+    (a.choice, a.pending, a.owed) = (pair.map(|p| engine(p, choice::ENGINE)), None, None);
+    a
+}
+
+fn reviewer(s: &Sim, n: u32, pair: Option<(&str, &str, &str)>) -> Agent {
+    seat_on(s, &format!("reviewer-{n}"), Role::Reviewer, "correctness=3.0", pair)
+}
+
+fn seated(s: &mut Sim, a: Agent) {
+    s.state.agents.insert(a.key.clone(), a);
+}
+
+fn candidate<'r>(r: &'r Value, (cli, model, _): (&str, &str, &str)) -> &'r Value {
+    let candidates = r["candidates"].as_array().unwrap();
+    candidates.iter().find(|c| c["cli"] == cli && c["model"] == model).expect("a candidate of the pair")
+}
+
+fn penalty_of(r: &Value, pair: (&str, &str, &str)) -> f64 {
+    candidate(r, pair)["penalty"].as_f64().unwrap()
+}
+
+fn reviewer_rows(sol: f64, other: (&'static str, &'static str, &'static str), elo: f64) -> Vec<ScoreRow<'static>> {
+    vec![("reviewer.correctness", SOL, sol, 0.0), ("reviewer.correctness", other, elo, 0.0)]
+}
+
+#[test]
+fn a_reviewer_loses_35_elo_on_a_pair_of_its_reviewed_cards_builders_maker() {
+    let rows = [("reviewer.correctness", SOL, 1000.0, 1.0), ("reviewer.correctness", OPUS, 990.0, 1.0)];
+    let mut s = in_review(&rows);
+    assert_eq!(s.state.agents[BUILDER].makers, ["openai".to_owned()].into());
+    // The builder's DM shares its room's seat: whatever its pair, it builds nothing of its own.
+    let mut dm = s.state.agents[BUILDER].clone();
+    (dm.key, dm.place) = ("web-1/builder/dm".into(), "web-1/builder/dm".into());
+    (dm.choice, dm.makers) = (Some(engine(OPUS, choice::ENGINE)), ["anthropic".to_owned()].into());
+    seated(&mut s, dm);
+
+    let r = record(&s, &reviewer(&s, 1, None));
+    let (sol, opus) = (candidate(&r, SOL), candidate(&r, OPUS));
+    assert_eq!((penalty_of(&r, SOL), penalty_of(&r, OPUS)), (35.0, 0.0), "{r}");
+    let demand = r["demand"].as_f64().unwrap();
+    for c in [sol, opus] {
+        let f = |k: &str| c[k].as_f64().unwrap();
+        assert!(near(f("factor"), 0.2), "{c}");
+        assert!(near(f("score"), f("elo") - f("penalty") - demand * f("price") * f("factor")), "{c}");
+    }
+    // Unpenalized, SOL would run: the 35 decides.
+    assert!(sol["score"].as_f64().unwrap() + 35.0 > opus["score"].as_f64().unwrap(), "{r}");
+    assert_eq!(chosen(&r), named(OPUS));
+}
+
+#[test]
+fn a_reviewer_on_agy_claude_shares_its_maker_with_a_builder_on_claude() {
+    let mut s = in_review(&reviewer_rows(990.0, AGY_OPUS, 1000.0));
+    // A builder whose makers were never recorded counts its current pair.
+    let b = s.state.agents.get_mut(BUILDER).unwrap();
+    (b.choice, b.makers) = (Some(engine(OPUS, choice::ENGINE)), Default::default());
+    let r = record(&s, &reviewer(&s, 1, None));
+    assert_eq!((penalty_of(&r, AGY_OPUS), penalty_of(&r, SOL), chosen(&r)), (35.0, 0.0, named(SOL)), "{r}");
+}
+
+#[test]
+fn a_pr_review_of_our_live_card_counts_its_builder_and_a_colleagues_review_does_not() {
+    let mut s = in_review(&reviewer_rows(1000.0, OPUS, 990.0));
+    let rc = s.review_card(CARD);
+    s.state.cards.get_mut(CARD).unwrap().pr = Some(7);
+    let review = s.state.cards.get_mut(rc.as_str()).unwrap();
+    (review.review.as_mut().unwrap().of, review.pr) = (None, Some(7));
+    let a = reviewer(&s, 1, None);
+    let r = record(&s, &a);
+    assert_eq!((penalty_of(&r, SOL), chosen(&r)), (35.0, named(OPUS)), "{r}");
+    // A colleague's PR, then a colleague's branch: no builder of ours.
+    for pr in [Some(8), None] {
+        s.state.cards.get_mut(rc.as_str()).unwrap().pr = pr;
+        let r = record(&s, &a);
+        assert_eq!((penalty_of(&r, SOL), chosen(&r)), (0.0, named(SOL)), "{pr:?}: {r}");
+    }
+}
+
+#[test]
+fn each_other_live_reviewer_of_a_pairs_maker_costs_it_15_elo_more() {
+    let mut s = in_review(&reviewer_rows(1000.0, OPUS, 990.0));
+    let rc = s.review_card(CARD);
+    let foreman = Sender::Agent(format!("{rc}/foreman").into());
+    let spawn = json!({"spawn": {"card": rc, "role": "reviewer", "task": "Review", "difficulty": "correctness=3.0",
+                                 "topic": "correctness"}});
+    // Each spawn sees the reviewers before it: SOL's builder's 35, then 15 for each reviewer of a maker.
+    let expected = [
+        (35.0, 0.0, OPUS),
+        (35.0, 15.0, OPUS),
+        (35.0, 30.0, SOL),
+        (50.0, 30.0, OPUS),
+        (50.0, 45.0, SOL),
+        (65.0, 45.0, OPUS),
+    ];
+    for (sol, opus, pair) in expected {
+        let out = s.cmd(foreman.clone(), spawn.clone()).unwrap();
+        let r = choices(&s).pop().unwrap();
+        assert_eq!(r["agent"], out["spawn"]["agent"]);
+        assert_eq!((penalty_of(&r, SOL), penalty_of(&r, OPUS), chosen(&r)), (sol, opus, named(pair)), "{r}");
+    }
+}
+
+#[test]
+fn only_other_live_reviewers_count_on_a_colleagues_review() {
+    let mut s = in_review(&reviewer_rows(1000.0, OPUS, 1000.0));
+    let rc = s.review_card(CARD);
+    s.state.cards.get_mut(rc.as_str()).unwrap().review.as_mut().unwrap().of = None;
+    // Its foreman, a researcher and a baseline seat on SOL, and a retiring reviewer: none is another live reviewer.
+    let mut retiring = reviewer(&s, 1, Some(SOL));
+    retiring.retiring = Some(Retiring { remove: true, asked: false, resumed: false });
+    seated(&mut s, retiring);
+    let researcher = seat_on(&s, "researcher-1", Role::Researcher, "code=3.0", Some(SOL));
+    seated(&mut s, researcher);
+    let baseline = seat_on(&s, "baseline-1", Role::Baseline, "3.0", Some(SOL));
+    seated(&mut s, baseline);
+    let me = reviewer(&s, 2, Some(SOL));
+    seated(&mut s, me.clone());
+    let again = |s: &Sim| choice::choose(&s.state, s.ctx(), &me, Why::PoolClosed, None).unwrap().record;
+    // Chosen again on its pool's close, it leaves itself out; a tie goes to the earlier row.
+    let r = again(&s);
+    assert_eq!((penalty_of(&r, SOL), penalty_of(&r, OPUS), chosen(&r)), (0.0, 0.0, named(SOL)), "{r}");
+    let other = reviewer(&s, 3, Some(SOL));
+    seated(&mut s, other);
+    let r = again(&s);
+    assert_eq!((penalty_of(&r, SOL), penalty_of(&r, OPUS), chosen(&r)), (15.0, 0.0, named(OPUS)), "{r}");
+}
+
+#[test]
+fn no_other_seat_is_penalized_and_no_seats_factor_counts_its_makers() {
+    let seats = ["builder.backend", "review-foreman", "researcher.code", "baseline"];
+    let rows: Vec<ScoreRow<'_>> =
+        seats.iter().flat_map(|seat| [(*seat, SOL, 1000.0, 1.0), (*seat, OPUS, 1000.0, 1.0)]).collect();
+    let mut s = in_review(&rows);
+    let other = reviewer(&s, 1, Some(SOL));
+    seated(&mut s, other);
+    let rc = s.review_card(CARD);
+    let mut foreman = s.state.agents[format!("{rc}/foreman").as_str()].clone();
+    foreman.difficulty = Some(Difficulty::parse("3.0").unwrap());
+    let researcher = seat_on(&s, "researcher-1", Role::Researcher, "code=3.0", None);
+    let baseline = seat_on(&s, "baseline-1", Role::Baseline, "3.0", None);
+    for a in [rated(&s, "backend=3.0"), foreman, researcher, baseline] {
+        let r = record(&s, &a);
+        let candidates = r["candidates"].as_array().unwrap();
+        assert!(!candidates.is_empty(), "{r}");
+        // Burn's fixed 0.2, raised by none of the same-maker seats on the card or its review card.
+        assert!(candidates.iter().all(|c| c["penalty"] == 0.0 && c["factor"] == 0.2), "{r}");
+    }
+}
+
+#[test]
+fn a_reviewer_counts_every_maker_its_cards_builder_launched_on_and_never_a_queued_pick() {
+    let mut rows = reviewer_rows(1000.0, OPUS, 1000.0);
+    rows.extend([("builder.reasoning", SOL, 1000.0, 1.0), ("builder.reasoning", OPUS, 1000.0, 1.0)]);
+    let mut s = in_review(&rows);
+    // The builder chosen again on OPUS, its pool closed under it, has not launched OPUS yet.
+    s.state.agents.get_mut(BUILDER).unwrap().pending = Some(engine(OPUS, choice::ENGINE));
+    let a = reviewer(&s, 1, None);
+    let r = record(&s, &a);
+    assert_eq!((penalty_of(&r, SOL), penalty_of(&r, OPUS)), (35.0, 0.0), "{r}");
+    // Its next turn launches OPUS: SOL, which built the earlier work, still counts.
+    s.operator(json!({"say": {"place": CARD, "text": "Go on."}})).unwrap();
+    s.turn_started(BUILDER);
+    let b = &s.state.agents[BUILDER];
+    assert_eq!(b.choice, Some(engine(OPUS, choice::ENGINE)));
+    assert_eq!(b.makers, ["anthropic".to_owned(), "openai".to_owned()].into());
+    let r = record(&s, &a);
+    assert_eq!((penalty_of(&r, SOL), penalty_of(&r, OPUS)), (35.0, 35.0), "{r}");
 }
 
 fn limit_hit(s: &mut Sim) {

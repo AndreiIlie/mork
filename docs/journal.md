@@ -13,7 +13,8 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 ## Picks, stances and early resets
 
 A `pick` records the operator's pick of a seat's pair ([agents/models.rs](../crates/core/src/agents/models.rs)).
-A `seat.choice` row, on the seat's card, records each engine choice ([agents/choice.rs](../crates/core/src/agents/choice.rs)): the `agent`, `why` (`start` or `pool closed`), its `ratings` as given, the deciding `topic` (null for a bare rating) with its `given` and `capped` rating, the `demand` at that rating, `candidates` (each open, priced pair's `cli`, `model`, `effort`, `elo`, `price`, `factor` and `score`) and the `chosen` pair.
+A `seat.choice` row, on the seat's card, records each engine choice ([agents/choice.rs](../crates/core/src/agents/choice.rs)): the `agent`, `why` (`start` or `pool closed`), its `ratings` as given, the deciding `topic` (null for a bare rating) with its `given` and `capped` rating, the `demand` at that rating, `candidates` (each open, priced pair's `cli`, `model`, `effort`, `elo`, `price`, `factor`, `penalty` and `score`) and the `chosen` pair.
+A candidate's `penalty` is the reviewer same-maker Elo subtracted from its `elo` (`0` when none), so its `score` is `elo - penalty - demand * price * factor`.
 Older journals' `route` rows recorded automatic router candidates, hardness, scores and quota fields at selection time.
 A `pool.reset` row records the pool ID, the source (`manual`), its predicted deadline in epoch milliseconds (`at_ms`, null on Clear), and the sender in `from`. The store keeps the pending entry for each pool and source until its deadline.
 

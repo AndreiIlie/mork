@@ -42,6 +42,7 @@ pub fn new_agent(who: &Who) -> Agent {
             by: "operator".into(),
         }),
         pending: None,
+        makers: std::collections::BTreeSet::new(),
         difficulty: None,
         retiring: None,
         ran: Default::default(),

@@ -1,11 +1,12 @@
 //! The engine's choice of a seat's model and effort (fac-835): each open, priced pair scored for the seat's deciding
-//! topic scores its Elo less demand times its price times its pool's quota factor, and the highest runs.
+//! topic scores its Elo less a reviewer's same-maker penalty and demand times price times quota factor; the best runs.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mork_types::card::{Card, Mode};
+use mork_types::card::Card;
 use mork_types::choice::{Deciding, Difficulty, Key, Row, Topic};
 use mork_types::config::ReviewKind;
+use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Choice};
 use mork_types::{AgentKey, CardId};
 use serde_json::{Value, json};
@@ -17,6 +18,11 @@ use crate::state::State;
 
 /// The `by` of a choice the engine made: only such a choice is ever made again.
 pub const ENGINE: &str = "engine";
+
+// The Elo a reviewer's pair loses when a model of its maker built the reviewed card (fac-860).
+const BUILDER_MAKER_PENALTY: f64 = 35.0;
+// The Elo it loses for each other live reviewer of its maker on its review card.
+const REVIEWER_MAKER_PENALTY: f64 = 15.0;
 
 /// Why the engine chose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +53,7 @@ struct Candidate<'a> {
     row: &'a Row,
     price: f64,
     factor: f64,
+    penalty: f64,
     score: f64,
 }
 
@@ -76,7 +83,7 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
     let difficulty = a.difficulty.as_ref().ok_or_else(unrated)?;
     let d = difficulty.deciding(a.seat.as_str(), ctx.scores).ok_or_else(unrated)?;
     let demand = ctx.scores.demand(a.seat.as_str(), d.topic, d.capped);
-    let to = For { seat: a.seat.as_str(), card: card_of(p, a), me: Some(&a.key) };
+    let to = For { seat: a.seat.as_str(), role: a.role, card: card_of(p, a), me: Some(&a.key) };
     let field = field(p, ctx, &to, &d, demand, without);
     let Some(best) = best(&field.open) else { return Err(none_open(a, &d, field.scored, &field.unpriced)) };
     let choice =
@@ -93,9 +100,10 @@ fn best<'c, 'a>(open: &'c [Candidate<'a>]) -> Option<&'c Candidate<'a>> {
     })
 }
 
-// Whom a choice is for: its seat, its card as the decision has it, and its own key, which its makers leave out.
+// Whom a choice is for: its seat and role, its card as the decision has it, and its own key, its penalties' exception.
 struct For<'s> {
     seat: &'s str,
+    role: Role,
     card: Option<Card>,
     me: Option<&'s AgentKey>,
 }
@@ -146,17 +154,18 @@ struct Scored {
     // Its row's API dollars per task in the operator's dollars.
     price: f64,
     factor: f64,
+    penalty: f64,
     score: f64,
 }
 
-// A scored pair's score on an open, priced pool: its Elo less demand times its price in the operator's dollars times
-// its pool's quota factor, raised 10% for each of `same` live seats of its maker on the card.
-fn scored(key: &Key, row: &Row, (monthly, quote): (u32, &pools::Quote), demand: f64, same: u32) -> Scored {
+// A scored pair's score on an open, priced pool: its Elo less its penalty and less demand times its price in the
+// operator's dollars times its pool's quota factor.
+fn scored(key: &Key, row: &Row, (monthly, quote): (u32, &pools::Quote), demand: f64, penalty: f64) -> Scored {
     // The operator's dollars: API dollars as quota points, a point a hundredth of the pool's week.
     let point = f64::from(monthly) * 12.0 / 52.0 / 100.0;
     let price = row.price * pools::points_per_dollar(key.cli, &key.model) * point;
-    let factor = quote.factor * (1.0 + 0.1 * f64::from(same));
-    Scored { price, factor, score: row.elo - demand * price * factor }
+    let factor = quote.factor;
+    Scored { price, factor, penalty, score: row.elo - penalty - demand * price * factor }
 }
 
 // What the live seats, as the decision has them, hold against their pools.
@@ -178,7 +187,7 @@ fn field<'a>(
     let at = to.card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
-    let makers = makers(p, &view, to.me, to.card.as_ref());
+    let penalties = penalties(p, &view, to);
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
         let eligible = eligible(p.state, ctx, seat, at, key, &reserved, None);
@@ -196,43 +205,67 @@ fn field<'a>(
         if without == Some(pool.as_str()) {
             continue;
         }
-        let same = maker(&key.model).and_then(|m| makers.get(m)).copied().unwrap_or(0);
-        let Scored { price, factor, score } = scored(key, row, (monthly, &quote), demand, same);
-        field.open.push(Candidate { key, row, price, factor, score });
+        let Scored { price, factor, penalty, score } =
+            scored(key, row, (monthly, &quote), demand, penalties.of(&key.model));
+        field.open.push(Candidate { key, row, price, factor, penalty, score });
     }
     field.open.sort_by_key(|c| c.row.index);
     field
 }
 
-// The live seats of its card and its linked review card, counted by their model's maker: itself and foreman DMs,
-// which share their room's seat, left out.
-fn makers(p: &Poster<'_>, view: &[&Agent], me: Option<&AgentKey>, card: Option<&Card>) -> BTreeMap<&'static str, u32> {
-    let cards = linked(p, card);
+// The makers a reviewer's choice penalizes: those its reviewed card's builder ran on, and its review card's other live
+// reviewers', counted.
+#[derive(Default)]
+struct Penalties<'a> {
+    builders: BTreeSet<&'a str>,
+    reviewers: BTreeMap<&'static str, u32>,
+}
+
+impl Penalties<'_> {
+    // The Elo a pair of `model` loses: once for a builder of its maker, and again for each such other reviewer.
+    fn of(&self, model: &str) -> f64 {
+        let Some(m) = maker(model) else { return 0.0 };
+        let built = if self.builders.contains(m) { BUILDER_MAKER_PENALTY } else { 0.0 };
+        built + REVIEWER_MAKER_PENALTY * f64::from(self.reviewers.get(m).copied().unwrap_or(0))
+    }
+}
+
+// A reviewer's penalties, as the decision has its seats: none for any other seat, nor a builder's on a colleague's
+// card or one no longer live.
+fn penalties<'a>(p: &Poster<'_>, view: &[&'a Agent], to: &For<'_>) -> Penalties<'a> {
+    let Some(rc) = to.card.as_ref().filter(|_| to.role == Role::Reviewer) else { return Penalties::default() };
+    let live = |id: &&CardId| p.card(id).is_some_and(|c| c.stage.is_live());
+    let reviewed = crate::reviews::gate::reviewed_card_id(p.state, rc).filter(live);
+    Penalties { builders: builders(view, reviewed), reviewers: reviewers(view, to.me, &rc.id) }
+}
+
+fn on_card(a: &Agent, card: &CardId) -> bool {
+    a.key.as_str().split_once('/').is_some_and(|(c, _)| c == card.as_str())
+}
+
+// Every maker the card's live builder ran on, and its current pair's: a pick it has not launched yet is no maker of it.
+fn builders<'a>(view: &[&'a Agent], card: Option<&CardId>) -> BTreeSet<&'a str> {
+    let Some(card) = card else { return BTreeSet::new() };
+    let seat = |o: &&&'a Agent| {
+        o.role == Role::Builder && o.retiring.is_none() && !o.key.as_str().ends_with("/dm") && on_card(o, card)
+    };
+    let makers = |o: &&'a Agent| {
+        let now: Option<&'a str> = o.choice.as_ref().or(o.pending.as_ref()).and_then(|c| maker(&c.model));
+        o.makers.iter().map(String::as_str).chain(now)
+    };
+    view.iter().filter(seat).flat_map(makers).collect()
+}
+
+// The review card's other live reviewers, counted by the maker of the pair each runs next.
+fn reviewers(view: &[&Agent], me: Option<&AgentKey>, card: &CardId) -> BTreeMap<&'static str, u32> {
     let mut out = BTreeMap::new();
     for o in view {
-        let other = Some(&o.key) != me && o.retiring.is_none() && !o.key.as_str().ends_with("/dm");
-        let on = o.key.as_str().split_once('/').is_some_and(|(c, _)| cards.iter().any(|id| id.as_str() == c));
-        if !other || !on {
-            continue;
-        }
-        if let Some(m) = o.pending.as_ref().or(o.choice.as_ref()).and_then(|c| maker(&c.model)) {
+        let other = o.role == Role::Reviewer && Some(&o.key) != me && o.retiring.is_none() && on_card(o, card);
+        if let Some(m) = o.pending.as_ref().or(o.choice.as_ref()).and_then(|c| maker(&c.model)).filter(|_| other) {
             *out.entry(m).or_insert(0) += 1;
         }
     }
     out
-}
-
-// The card and its live linked review card, an adopted PR's included, or the review card's live subject.
-fn linked(p: &Poster<'_>, card: Option<&Card>) -> Vec<CardId> {
-    let Some(c) = card.filter(|c| c.stage.is_live()) else { return Vec::new() };
-    let other = match c.mode {
-        Mode::Full => crate::reviews::gate::card_for(p, c).map(|r| r.id),
-        Mode::Review => {
-            crate::reviews::gate::subject_of(c).filter(|s| p.card(s).is_some_and(|s| s.stage.is_live())).cloned()
-        }
-        Mode::Light | Mode::Report => None,
-    };
-    std::iter::once(c.id.clone()).chain(other).collect()
 }
 
 fn none_open(a: &Agent, d: &Deciding, scored: usize, unpriced: &BTreeSet<String>) -> String {
@@ -261,7 +294,7 @@ fn record(
         .iter()
         .map(|c| {
             json!({"cli": c.key.cli.as_str(), "model": c.key.model, "effort": c.key.effort.as_str(), "elo": c.row.elo,
-                   "price": c.price, "factor": c.factor, "score": c.score})
+                   "price": c.price, "factor": c.factor, "penalty": c.penalty, "score": c.score})
         })
         .collect();
     json!({"agent": a.key.as_str(), "why": why.as_str(), "ratings": difficulty.to_string(),

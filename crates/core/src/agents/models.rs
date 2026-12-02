@@ -122,6 +122,10 @@ pub(super) fn launch(state: &State, config: &Config, a: &mut Agent, now: i64) ->
     let by = next(config, a, at)?.by.clone();
     a.pending = None;
     a.choice = Some(Choice { cli: to.cli, model: to.model.clone(), effort: to.effort, by: by.clone() });
+    // A full card's builder keeps every maker it ran on, across rollovers and pool switches, for its reviewers' choice.
+    if a.role == mork_types::reply::Role::Builder && !a.key.as_str().ends_with("/dm") {
+        a.makers.extend(super::choice::maker(&to.model).map(str::to_owned));
+    }
     let from = from?;
     if a.session.is_some() || a.session_started {
         let replaces = a.session.clone().or_else(|| a.fresh.as_ref().and_then(|f| f.replaces.clone()));
