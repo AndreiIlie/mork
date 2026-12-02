@@ -262,13 +262,19 @@ impl Context {
     }
 
     /// Shows a card's `clone` where every wall of its `project` does (fac-875), unless jobs run unwalled here;
-    /// `cwd` as the job will see it.
-    pub fn show_clone(&self, places: &mut WallPlaces, clone: &str, project: &str, cwd: &str) -> String {
+    /// `cwd` as the job will see it. Refused when a folder `places` binds sits at, inside or above that place.
+    pub fn show_clone(&self, places: &mut WallPlaces, clone: &str, project: &str, cwd: &str) -> Result<String, String> {
         if self.mode == WallMode::None {
-            return cwd.to_owned();
+            return Ok(cwd.to_owned());
         }
-        places.show_clone(clone.to_owned(), wall::clone_at(project));
-        places.shown(cwd)
+        let at = wall::clone_at(project);
+        places.show_clone(clone.to_owned(), at.clone());
+        if let Some(folder) = wall::overlap(places) {
+            return Err(format!(
+                "no wall: {folder} is bound at, inside or above {at}, where walls show the card's clone"
+            ));
+        }
+        Ok(places.shown(cwd))
     }
 
     fn hidden_folders(&self) -> Vec<String> {

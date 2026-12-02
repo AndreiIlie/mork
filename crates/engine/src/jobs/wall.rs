@@ -321,12 +321,35 @@ fn masks(p: &WallPlaces, mounts: &[Mount]) -> Vec<Mount> {
     masks
 }
 
+/// The first folder `p` binds at, inside or above where its wall shows its card clone, the clone's own aside
+/// (fac-875): there the two would hide each other, so its job must not start.
+pub fn overlap(p: &WallPlaces) -> Option<String> {
+    let (host, at) = p.clone_at.as_ref()?;
+    let at = Path::new(at);
+    folders(p).iter().filter_map(source_dest).find_map(|(src, dest)| {
+        let near = Path::new(dest).starts_with(at) || at.starts_with(dest);
+        (near && !Path::new(src).starts_with(host)).then(|| src.to_owned())
+    })
+}
+
 /// The host entries, private folders, binds and secret masks, with writable child binds preserved.
 pub fn mounts(p: &WallPlaces) -> Vec<Mount> {
     let mut m = p.system.clone();
     let hidden = hidden_folders(p);
     m.extend(hidden.iter().map(|path| Mount::Tmpfs { path: path.clone() }));
-    m.extend(binds(p));
+    m.extend(folders(p));
+    m.extend(masks(p, &m));
+    if let Some(e) = &p.empty {
+        m.extend([Mount::Tmpfs { path: e.clone() }, Mount::RemountRo { path: e.clone() }]);
+    }
+    m.extend(hidden.into_iter().map(|path| Mount::RemountRo { path }));
+    m.push(Mount::RemountRo { path: "/".into() });
+    m
+}
+
+// Every folder and file bound into the wall, in the order they are mounted.
+fn folders(p: &WallPlaces) -> Vec<Mount> {
+    let mut m = binds(p);
     m.extend(p.caches.iter().map(|(src, dest)| Mount::RwAt { src: src.clone(), dest: dest.clone() }));
     m.extend(p.browsers.iter().map(|b| Mount::RoTry { path: b.clone() }));
     // The skills must be mounted after the seat's home so the CLI sees them.
@@ -346,11 +369,5 @@ pub fn mounts(p: &WallPlaces) -> Vec<Mount> {
     if let Some(k) = &p.sockets {
         m.push(Mount::RoTryAt { src: k.clone(), dest: k.clone() });
     }
-    m.extend(masks(p, &m));
-    if let Some(e) = &p.empty {
-        m.extend([Mount::Tmpfs { path: e.clone() }, Mount::RemountRo { path: e.clone() }]);
-    }
-    m.extend(hidden.into_iter().map(|path| Mount::RemountRo { path }));
-    m.push(Mount::RemountRo { path: "/".into() });
     m
 }

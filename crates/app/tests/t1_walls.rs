@@ -558,6 +558,31 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         rig.wait_settled(LONG);
     }
 
+    // fac-875: a folder bound at, inside or above where walls show a card's clone and that clone would hide each
+    // other, so no turn starts there, and its seat's error names the folder.
+    #[test]
+    fn a_folder_overlapping_the_clones_wall_folder_refuses_the_wall() {
+        if common::wall_test("fac-875") {
+            return;
+        }
+        for folder in [in_wall(""), in_wall("tools"), "/work".to_owned()] {
+            let mut rig = Rig::new();
+            let cfg =
+                rig.config("").replacen("toolchains = [", &format!(r#"toolchains = [{{ path = "{folder}" }}, "#), 1);
+            rig.write_config(&cfg);
+            rig.put_cards(vec![rig.card("ex-1", mork_types::card::Mode::Full)]);
+            rig.start();
+            rig.say("ex-1", "Go.");
+            let refused = format!("no wall: {folder} is bound at, inside or above {}", in_wall(""));
+            wait_until("the builder to show why", LONG, || {
+                rig.store().load().unwrap().agents.values().any(|a| {
+                    matches!(&a.status, mork_types::state::AgentStatus::Error { words } if words.contains(&refused))
+                })
+            });
+            assert!(rig.jobs("ex-1/builder").is_empty(), "{folder}: a turn started");
+        }
+    }
+
     // T1.33, fac-323: a report card's foreman writes its handoff folder, nothing else of the clone.
     #[test]
     fn t1_33_a_report_foreman_writes_only_its_handoff() {

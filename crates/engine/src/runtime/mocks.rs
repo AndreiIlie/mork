@@ -93,7 +93,7 @@ impl Engine {
         let mut places =
             self.ctx.places(&clone.join(HOST), vec![host.clone(), vite.to_owned()], Vec::new(), None, &toolchains)?;
         // The mock's `/@fs/` imports name the clone at its project's wall folder, walled seat or not (fac-875).
-        let cwd = self.ctx.show_clone(&mut places, &host, c.project.as_str(), &host);
+        let cwd = self.ctx.show_clone(&mut places, &host, c.project.as_str(), &host)?;
         let config = host_config(clone, Path::new(&cwd), vite)?;
         // Bundling writes into the read-only clone's node_modules; this plain .mjs needs no transform (fac-499).
         let command = format!(

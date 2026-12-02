@@ -137,14 +137,19 @@ impl Engine {
 }
 
 // A walled turn sees its card's clone where every wall of its project does (fac-875): its folder, its closing
-// turn's empty one and `MORK_CLONE` move with it.
-pub(super) fn show_clone(ctx: &crate::jobs::context::Context, places: &mut WallPlaces, place: &mut TurnPlace) {
-    let (Some(clone), Some(project)) = (place.clone.take(), place.project.as_ref()) else { return };
-    place.cwd = ctx.show_clone(places, &clone, project.as_str(), &place.cwd);
+// turn's empty one and `MORK_CLONE` move with it. Its folders must all be listed first.
+pub(super) fn show_clone(
+    ctx: &crate::jobs::context::Context,
+    places: &mut WallPlaces,
+    place: &mut TurnPlace,
+) -> Result<(), String> {
+    let (Some(clone), Some(project)) = (place.clone.take(), place.project.as_ref()) else { return Ok(()) };
+    place.cwd = ctx.show_clone(places, &clone, project.as_str(), &place.cwd)?;
     places.empty = places.empty.take().map(|e| places.shown(&e));
     if let Some(var) = place.env.get_mut("MORK_CLONE") {
         *var = places.shown(var);
     }
+    Ok(())
 }
 
 // Made beneath the clone through no link, so the wall mounts a real folder and `.git` is never made.

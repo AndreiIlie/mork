@@ -266,7 +266,7 @@ fn job_of_plan(ctx: &Context, purpose: &Purpose, plan: Plan, id: &JobId, io: &Pa
         ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?
     };
     let cwd = match plan.clone.zip(plan.project.as_deref()).filter(|_| !plan.unwalled) {
-        Some((clone, project)) => ctx.show_clone(&mut places, &clone, project, &cwd),
+        Some((clone, project)) => ctx.show_clone(&mut places, &clone, project, &cwd)?,
         None => cwd,
     };
     let ports = ctx.work_ports(plan.kind, plan.project.as_deref());

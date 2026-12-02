@@ -275,7 +275,7 @@ impl Engine {
         places.empty = place.empty.take().filter(|_| walled);
         places.data = place.data.take();
         if walled {
-            place::show_clone(&self.ctx, &mut places, place);
+            place::show_clone(&self.ctx, &mut places, place)?;
         }
         Ok(places)
     }
