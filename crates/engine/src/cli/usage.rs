@@ -30,8 +30,21 @@ pub(super) fn codex_record(usage: &Value) -> Option<Tokens> {
 
 pub(super) fn codex_app_server(st: &mut StreamState, params: &Value) {
     let Some(thread) = params.get("threadId").and_then(Value::as_str) else { return };
+    if st.thread.as_deref() == Some(thread) {
+        codex_context(st, params);
+    }
     let Some(tokens) = params.pointer("/tokenUsage/total").and_then(|u| counts(u, APP_SERVER_COUNTS)) else { return };
     st.token_totals.insert(thread.to_owned(), disjoint(tokens));
+}
+
+// The root thread's latest call is what its window holds now; a child thread's never is (fac-874).
+fn codex_context(st: &mut StreamState, params: &Value) {
+    let Some(used) = params.pointer("/tokenUsage/last/totalTokens").and_then(Value::as_u64) else { return };
+    let window = params.pointer("/tokenUsage/modelContextWindow").and_then(Value::as_u64);
+    if let (Some(model), Some(w)) = (&st.model, window) {
+        st.windows.insert(model.clone(), w);
+    }
+    st.context = Some(super::ContextReport { used, window, model: st.model.clone() });
 }
 
 fn counts(v: &Value, fields: [&str; 4]) -> Option<Tokens> {
@@ -45,4 +58,34 @@ fn counts(v: &Value, fields: [&str; 4]) -> Option<Tokens> {
 
 fn disjoint(tokens: Tokens) -> Tokens {
     Tokens { input: tokens.input.saturating_sub(tokens.cache_read).saturating_sub(tokens.cache_write), ..tokens }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::{StreamState, appserver, window_of};
+
+    fn usage(thread: &str, last: u64, window: Option<u64>) -> String {
+        let counts = json!({"totalTokens": last, "inputTokens": last - 10, "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0, "outputTokens": 10, "reasoningOutputTokens": 0});
+        let usage = json!({"total": counts, "last": counts, "modelContextWindow": window});
+        json!({"method": "thread/tokenUsage/updated", "params": {"threadId": thread, "turnId": "u", "tokenUsage": usage}})
+            .to_string()
+    }
+
+    #[test]
+    fn the_root_threads_last_call_and_window_are_the_context_and_a_childs_never() {
+        let mut st = StreamState::default();
+        appserver::read_line(&mut st, &json!({"id": 2, "result": {"thread": {"id": "t1"}, "model": "m"}}).to_string());
+        appserver::read_line(&mut st, &usage("t1", 150_000, Some(272_000)));
+        appserver::read_line(&mut st, &usage("c1", 9_000, Some(1_000)));
+        let context = st.context.as_ref().map(|c| (c.used, c.window, c.model.as_deref()));
+        assert_eq!(context, Some((150_000, Some(272_000), Some("m"))));
+        assert_eq!(window_of(&st), Some(("m".to_owned(), 272_000)));
+        assert_eq!(st.token_totals.keys().collect::<Vec<_>>(), ["c1", "t1"]);
+        appserver::read_line(&mut st, &usage("t1", 160_000, None));
+        assert_eq!(st.context.as_ref().map(|c| (c.used, c.window)), Some((160_000, None)));
+        assert_eq!(window_of(&st), Some(("m".to_owned(), 272_000)), "a report without a window keeps the known one");
+    }
 }

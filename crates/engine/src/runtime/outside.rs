@@ -137,10 +137,11 @@ impl Engine {
         };
         for (key, seen) in &self.seen {
             // Shown when both used and effective window are known (5.7.4, fac-681).
+            let cli = mork_core::agents::costs::window_cli(&self.ctx.config, self.state.agents.get(key));
             let context = seen
                 .context
                 .as_ref()
-                .and_then(|x| self.ctx.config.mork.effective_window(x.window).map(|w| (x.used, w)));
+                .and_then(|x| self.ctx.config.mork.effective_window(cli, x.window).map(|w| (x.used, w)));
             let (steps, doing, turn) = (seen.steps.clone(), seen.doing.clone(), seen.turn.clone());
             o.agents.insert(key.clone(), AgentSeen { steps, doing, context, turn, list: seen.list.clone() });
         }

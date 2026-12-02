@@ -68,6 +68,7 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
             out.push_str("\n## Under review\n\nThe card this review card gates, as its specification was agreed:\n");
             card(state, s, true, &mut out);
         }
+        out.push_str(&crate::reviews::history::first_task(state, a));
     }
     let project = card_of(state, a).map(|c| c.project.as_str());
     out.push_str(&crate::memory::index(state, project, ctx.config.mork.project.as_ref()));
@@ -165,12 +166,6 @@ pub(crate) fn delegation_rule(c: &Card) -> &'static str {
 }
 
 fn context_line(a: &Agent, ctx: Ctx<'_>) -> String {
-    if super::models::seat(ctx.config, a).map(|s| s.cli) == Some(mork_types::config::Cli::Codex) {
-        return format!(
-            "Unknown: {} reports no context size.",
-            super::models::cli_name(mork_types::config::Cli::Codex)
-        );
-    }
     match super::costs::stored_context(ctx.config, a) {
         Some(super::costs::StoredContext { used, window: Some(w), .. }) => {
             format!("{used} of {w} tokens ({}%), at your last turn's end.", used * 100 / w)

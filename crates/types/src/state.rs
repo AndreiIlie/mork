@@ -328,6 +328,10 @@ pub struct Ran {
     /// `turns` when its latest closing turn was answered (fac-670).
     #[serde(default)]
     pub closed: u32,
+    /// A builder's session has taken a fix or join (fac-874): it is no longer the one only the last deliverable's
+    /// rollover started.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub took_fix_or_join: bool,
 }
 
 impl Ran {

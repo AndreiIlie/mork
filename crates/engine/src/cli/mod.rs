@@ -41,9 +41,9 @@ pub struct StreamState {
     pub steps: Vec<Step>,
     /// What the seat says it is doing until its next step (Codex's commentary).
     pub doing: Option<String>,
-    /// What the context window holds now (Claude 9, fac-681); unknown for Codex.
+    /// What the context window holds now (Claude 9, fac-681; Codex's app-server, fac-874); unknown for `codex exec`.
     pub context: Option<ContextReport>,
-    /// The model reported by agy's `init` event, attached to its context reports (fac-681).
+    /// The model agy's `init` event or Codex's thread answer reported, attached to its context reports (fac-681).
     pub model: Option<String>,
     /// The usage-limit windows the stream reported, latest first per window.
     pub limits: Vec<limits::Window>,
@@ -52,7 +52,7 @@ pub struct StreamState {
     pub home: String,
     /// Claude's latest main-thread call: its message id, its count and its prompt part.
     pub last_call: Option<(String, u64, u64)>,
-    /// Each model's context window, from a result's `modelUsage`.
+    /// Each model's context window, from a Claude result's `modelUsage` or Codex's token usage.
     pub windows: std::collections::BTreeMap<String, u64>,
     /// Text and thinking waiting for the next step of their thread: the turn's own (none), or a
     /// subagent's, by the tool call that ran it (fac-96).

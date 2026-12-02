@@ -276,6 +276,61 @@ fn returning_reviewer_sees_verdict_reported_and_kept_findings_and_foreman_sees_k
     assert!(p2_r3.contains("- #2 (from round 1, open) src/b.rs:22: Still broken in round 2"), "{p2_r3}");
 }
 
+fn resumes(sim: &Sim, key: &str) -> bool {
+    mork_core::agents::turns::plan(&sim.state, &AgentKey::new(key), sim.ctx(), false).unwrap().resume
+}
+
+// The time `key`'s prompt cache goes cold, from its last turn's end.
+fn cold_at(sim: &Sim, key: &str) -> i64 {
+    mork_core::agents::cache::cold_at(&sim.config, &sim.state.agents[key]).unwrap()
+}
+
+#[test]
+fn review_seats_start_fresh_at_a_later_round_only_when_their_session_is_stale() {
+    let mut sim = Sim::new();
+    let rc = run_round_one_with_three_reviewers(&mut sim, "web-1");
+    let (foreman, r1) = (format!("{rc}/foreman"), format!("{rc}/reviewer-1"));
+    let now = sim.now;
+    assert!(resumes(&sim, &foreman), "a warm foreman keeps its session for round 2");
+    sim.now = cold_at(&sim, &foreman);
+    assert!(!resumes(&sim, &foreman), "a cold foreman starts fresh");
+    sim.now = now;
+    sim.state.agents.get_mut(foreman.as_str()).unwrap().ran.compacted = true;
+    assert!(!resumes(&sim, &foreman), "a compacted foreman starts fresh");
+    sim.state.agents.get_mut(foreman.as_str()).unwrap().ran.compacted = false;
+    sim.turn_sending(&foreman, &[say_cmd(&rc, "reviewer-1", "Check round 2")], reply("working", "Tasked"));
+
+    assert!(resumes(&sim, &r1), "a warm returning reviewer keeps its session");
+    sim.now = cold_at(&sim, &r1);
+    let (_, prompt) = sim.turn_started_with_argv(&r1, &["x"]);
+    assert!(sim.state.jobs.values().any(|j| j.owner.as_str() == r1 && j.settled.is_none() && j.opening));
+    assert_contains_all(
+        &prompt,
+        &[
+            "This session is fresh",
+            "## Under review",
+            "## Your first task",
+            "Check correctness",
+            "## Your earlier rounds",
+            "1. src/a.rs:10: shared bug in a",
+            "Check round 2",
+        ],
+    );
+}
+
+#[test]
+fn a_reviewer_past_its_first_turn_of_a_round_keeps_even_a_cold_session() {
+    let mut sim = Sim::new();
+    let rc = run_round_one_with_three_reviewers(&mut sim, "web-1");
+    let (foreman, r1) = (format!("{rc}/foreman"), format!("{rc}/reviewer-1"));
+    sim.turn_sending(&foreman, &[say_cmd(&rc, "reviewer-1", "Check round 2")], reply("working", "Tasked"));
+    let first = run_turn(&mut sim, &r1, &[], verdict_reply("review-pass", "Clean", vec![]));
+    assert!(!first.contains("## Your first task"), "a resumed session already holds its first task");
+    sim.turn_sending(&foreman, &[say_cmd(&rc, "reviewer-1", "One more look")], reply("working", "Asked again"));
+    sim.now = cold_at(&sim, &r1);
+    assert!(resumes(&sim, &r1), "only a round's first turn is a boundary");
+}
+
 fn setup_withdrawn_round(sim: &mut Sim, card: &str) -> String {
     let rc = start_round_one(sim, card, "h1");
     let foreman = format!("{rc}/foreman");

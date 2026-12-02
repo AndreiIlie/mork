@@ -154,16 +154,19 @@ An `Origin` header, when present, must be `http://` on `localhost`, `127.0.0.1` 
 In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude and agy seats, defaulting to `200000`.
 Valid values are `0` (disables the cap, omitting `--autocompact` on Claude and `AGY_CLI_AUTO_COMPACT_OVERRIDE` on agy) or `100000` through `1000000` inclusive.
 When active, the cap is passed to Claude via `--autocompact` and to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and is used as the effective context window denominator (`min(model_window, context_cap)` on Claude, `context_cap` on agy) in seat indicators, `/usage` contexts and prompt `Context size` lines.
+Codex is passed no cap: its denominator is the window its app-server reports (`modelContextWindow`).
 
 ### fresh_context_percent
 
 In `mork.toml`, `[mork] fresh_context_percent` accepts whole percentages from `0` through `100` and defaults to `70`.
-A full card’s builder starts a fresh session when it takes a fix or “Join the base” request and its stored usage exceeds that percentage of the effective window shown under “Context size”.
+A seat starts a fresh session at a boundary when its stored usage exceeds that percentage of the effective window shown under “Context size”.
+A boundary is a full card’s builder taking a fix or “Join the base” request, a review card's foreman taking its first turn of a round after the first, or a returning reviewer taking its first turn of such a round.
 At 70% of 200,000 tokens, 140,000 keeps the current session and 140,001 starts a fresh one.
 Zero disables the percentage trigger.
-Reported compaction independently triggers a fresh session at the next such request, even after intervening turns.
+Reported compaction independently triggers a fresh session at the next boundary, even after intervening turns, as does a prompt cache already cold there (Claude 60 minutes, Codex 30, agy 20 after the session's last turn; a session with no recorded last turn counts as cold).
+On a card of several deliverables, the builder's session also starts fresh at its first fix or join; a warm session past one keeps its later ones.
 A `built` that finishes a deliverable another follows starts one whatever the percentage, as `start` says.
-Claude and agy support the percentage check when both usage and window are known.
+Claude, agy and Codex's app-server support the percentage check when both usage and window are known; `codex exec` reports no usage.
 Claude, agy and walled Codex report compaction.
 
 ### codex_resets_url

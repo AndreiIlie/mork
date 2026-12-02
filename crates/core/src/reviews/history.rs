@@ -7,7 +7,7 @@ use mork_types::CardId;
 use mork_types::card::{Card, Mode};
 use mork_types::reply::{Outcome, Reply, Role};
 use mork_types::review::{FindingState, Raised, ReportedFinding, Review, ReviewerVerdict, Round, Verdict};
-use mork_types::state::Agent;
+use mork_types::state::{Agent, MessageKind, Sender};
 
 use super::findings::at;
 use crate::post::Poster;
@@ -56,6 +56,21 @@ pub(crate) fn for_reviewer(rc: &Card, a: &Agent) -> String {
         write_round(&mut out, review, r, v, &kept);
     }
     out
+}
+
+/// A reviewer's new session is told the task its parent first gave it, when an earlier session read it: a later
+/// round's news holds only that round's task.
+pub(crate) fn first_task(state: &State, a: &Agent) -> String {
+    let Some(parent) = a.parent.as_ref().filter(|_| a.role == Role::Reviewer) else { return String::new() };
+    let from = Sender::Agent(parent.clone());
+    let first = state.messages_in(&a.place).find(|m| m.kind == MessageKind::Request && m.from == from);
+    match first {
+        Some(m) if m.seq < a.seen => format!(
+            "\n## Your first task\n\nThe task `{parent}` gave you when it spawned you, which still stands beside each later round's:\n\n{}\n",
+            m.text.trim()
+        ),
+        _ => String::new(),
+    }
 }
 
 // Single blindness filter: only findings kept under `name` belong in that reviewer's view.
