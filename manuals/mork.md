@@ -351,8 +351,10 @@ A session's start gives you this manual, your role's, who you are, the reply con
 A foreman's or builder's later turn repeats a standing section, its plan and the reply's reminder only when changed or after compaction: one left out still stands.
 Every turn reports the context size when known.
 Any seat can finish its work in hand and use `mork ctl fresh <your key>`.
-A full card’s builder automatically starts fresh when taking a fix or “Join the base” request if its session has compacted or its stored usage exceeds `[mork] fresh_context_percent` of its effective window (default 70%).
-Setting the percentage to zero leaves the compaction trigger active.
+A full card’s builder taking a fix or “Join the base” request, a review card's foreman taking a later round, and a returning reviewer taking its first turn of a later round automatically start fresh if the session's prompt cache is cold, it has compacted, or its stored usage exceeds `[mork] fresh_context_percent` of its effective window (default 70%); otherwise they keep it.
+A builder on a card of several deliverables also starts fresh at its first fix or join, its session having built only the last one.
+Setting the percentage to zero leaves the other triggers active.
+A returning reviewer's new session is also given the first task its foreman gave it.
 The new session receives the current card, approved plan, standing decisions and pending request.
 A deliverable's rollover also starts one, at the rating its `built` gave, with the finished deliverables' handoffs.
 

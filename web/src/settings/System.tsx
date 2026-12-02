@@ -5,7 +5,7 @@ import { Entries, Field, Section, Setting } from "./Fields";
 const limits = [
   ["max_test_runs", "Test runs at once", "Test and check runs across every project."],
   ["context_cap", "Context cap", "Claude and agy sessions compact at this many tokens. 0 turns the cap off."],
-  ["fresh_context_percent", "Fresh session at", "A builder taking a fix or a join starts fresh past this percent of its context. 0 turns it off."],
+  ["fresh_context_percent", "Fresh session at", "A builder taking a fix or a join, or a review seat a later round, starts fresh past this percent of its context. 0 turns it off."],
 ] as const;
 const resources = [
   ["cpu_weight", "CPU weight", "The jobs' share of the CPU against the desktop's 100. 1 to 10000."],

@@ -200,6 +200,15 @@ impl Sim {
 
     /// Starts an agent's due turn with `argv`, returning its job id and planned prompt.
     pub fn turn_started_with_argv(&mut self, key: &str, argv: &[&str]) -> (JobId, String) {
+        let (job, session, prompt) = self.turn_planned(key, argv);
+        let id = job.id.clone();
+        self.apply(Event::TurnPrepared { job: Box::new(job), session });
+        self.apply(Event::JobRunning { id: id.clone() });
+        (id, prompt)
+    }
+
+    /// An agent's due turn planned as the engine plans it, its job and session not yet recorded.
+    pub fn turn_planned(&mut self, key: &str, argv: &[&str]) -> (mork_types::state::Job, Option<String>, String) {
         let k = AgentKey::new(key);
         let due = mork_core::agents::turns::due(&self.state, self.ctx());
         assert!(self.owed(key), "{key} isn't owed a turn; due: {due:?}");
@@ -223,11 +232,8 @@ impl Sim {
         let io = format!("{HOME}/io/{}", named.unwrap_or_else(|| job.id.as_str().to_owned()));
         job.spec.env.insert("MORK_IO".into(), io.clone());
         job.spec.mounts.push(Mount::Rw { path: io });
-        let id = job.id.clone();
         let session = (argv.first() != Some(&"agy")).then(|| format!("session-{key}"));
-        self.apply(Event::TurnPrepared { job: Box::new(job), session });
-        self.apply(Event::JobRunning { id: id.clone() });
-        (id, plan.prompt)
+        (job, session, plan.prompt)
     }
 
     // The cards whose head holds the base's tip, as a fetch reads them: those whose take read it.

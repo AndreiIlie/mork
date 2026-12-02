@@ -128,20 +128,25 @@ pub struct TurnPlan {
 }
 
 // The owed turn as it would launch, its pending pair switched in and any fresh-session boundary applied, if its
-// checkout lets it start.
-fn launchable(state: &State, stored: &Agent, ctx: Ctx<'_>) -> Option<(Agent, Option<super::models::Switch>)> {
+// checkout lets it start. A prepared job's choice, resumed or new session, stands whatever the clock reads since.
+fn launchable(
+    state: &State,
+    stored: &Agent,
+    ctx: Ctx<'_>,
+    prepared: Option<&Job>,
+) -> Option<(Agent, Option<super::models::Switch>)> {
     let mut a = stored.clone();
     let mut switch = None;
     if a.retiring.is_none() {
         switch = super::models::launch(state, ctx.config, &mut a, ctx.now);
-        super::fresh::at_boundary(state, &mut a, ctx);
+        super::fresh::at_boundary(state, &mut a, ctx, prepared.map(|j| !j.opening));
     }
     super::checkout::launchable(state, &a).then_some((a, switch))
 }
 
 /// The plan of a due agent's turn. A `codex_exec` launch, an unwalled `codex exec`, cannot track compaction.
 pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Option<TurnPlan> {
-    let (launched, _) = launchable(state, state.agents.get(key)?, ctx)?;
+    let (launched, _) = launchable(state, state.agents.get(key)?, ctx, None)?;
     let a = &launched;
     // An opening request's retry is read against its own reply contract, whatever ran since (fac-626).
     let request = opening_retry(state, a);
@@ -244,7 +249,7 @@ fn retried(state: &State, key: &AgentKey, prompt: &str) -> Option<JobId> {
 /// The job of an owed turn is recorded, `launching` (1.4.3.1).
 pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -> Decision {
     let Some((switched, switch)) =
-        state.agents.get(&job.owner).filter(|a| a.owed.is_some()).and_then(|a| launchable(state, a, ctx))
+        state.agents.get(&job.owner).filter(|a| a.owed.is_some()).and_then(|a| launchable(state, a, ctx, Some(job)))
     else {
         return Decision::default();
     };

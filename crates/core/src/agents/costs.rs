@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::decide::{JobEnd, SessionSeen};
 
-/// Stored context usage, effective window, and window model for a Claude or agy seat.
+/// Stored context usage, effective window, and window model for a seat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoredContext<'a> {
     pub used: u64,
@@ -18,17 +18,20 @@ pub struct StoredContext<'a> {
     pub model: Option<&'a str>,
 }
 
-/// Stored context used, effective window and window model for a Claude or agy seat; none for Codex or before a report.
+/// Stored context used, effective window and window model for a seat; none before a report.
 pub fn stored_context<'a>(config: &Config, a: &'a Agent) -> Option<StoredContext<'a>> {
-    let cli = super::models::seat(config, a).map(|s| s.cli);
-    if cli == Some(Cli::Codex) {
-        return None;
-    }
+    let cli = window_cli(config, Some(a));
     let used = a.context?;
-    // agy reports no window; ignore any stale Claude window kept across a CLI switch.
-    let own = a.window.as_ref().filter(|_| cli != Some(Cli::Agy));
+    // agy reports no window; ignore any stale window kept across a CLI switch.
+    let own = a.window.as_ref().filter(|_| cli != Cli::Agy);
     let reported = own.map(|(_, w)| *w).filter(|w| *w > 0);
-    Some(StoredContext { used, window: config.mork.effective_window(reported), model: own.map(|(m, _)| m.as_str()) })
+    let window = config.mork.effective_window(cli, reported);
+    Some(StoredContext { used, window, model: own.map(|(m, _)| m.as_str()) })
+}
+
+/// The CLI whose window rule applies to a seat's context: its session's, else Claude's capped one.
+pub fn window_cli(config: &Config, a: Option<&Agent>) -> Cli {
+    a.and_then(|a| super::models::seat(config, a)).map_or(Cli::Claude, |s| s.cli)
 }
 
 /// Records a job's cost once, with its share of the running token and dollar totals (fac-526).

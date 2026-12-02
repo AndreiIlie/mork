@@ -112,7 +112,8 @@ fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations()
     assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.account.as_deref(), Some("max"));
     s.config.pools.get_mut("max").unwrap().monthly = Some(200);
 
-    // A live seat holding reservations on `team` raises only `team`'s factor, routing the next seat to `max`.
+    // A live seat's $1,300 reservation on `team` leaves it 15% of its week: its pace, 1.38, clears the floor of 1 that
+    // both pools hold, raising only `team`'s factor and routing the next seat to `max`.
     s.config.pool_order = vec!["codex".into(), "team".into(), "max".into()];
     let other = s.state.agents.get_mut("web-2/builder").unwrap();
     other.choice = Some(Choice {
@@ -127,10 +128,12 @@ fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations()
     other.owed = Some(Owed::Wake);
     s.reservation_costs = Some(mork_types::routing::Costs {
         pairs: BTreeMap::new(),
-        roles: [("builder".into(), mork_types::routing::Estimate { sum: 500.0, weight: 1.0 })].into(),
+        roles: [("builder".into(), mork_types::routing::Estimate { sum: 1300.0, weight: 1.0 })].into(),
     });
     let balanced = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
     assert_eq!(balanced.choice.account.as_deref(), Some("max"));
+    let team = balanced.record["candidates"].as_array().unwrap().iter().find(|c| c["account"] == "team").unwrap();
+    assert!((team["factor"].as_f64().unwrap() - 1.38).abs() < 0.01, "{team}");
 
     // Per-pool Skip closes `max` while leaving `team` open.
     s.operator(json!({"stance": {"pool": "claude max", "stance": "skip"}})).unwrap();

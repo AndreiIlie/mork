@@ -154,16 +154,19 @@ An `Origin` header, when present, must be `http://` on `localhost`, `127.0.0.1` 
 In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude and agy seats, defaulting to `200000`.
 Valid values are `0` (disables the cap, omitting `--autocompact` on Claude and `AGY_CLI_AUTO_COMPACT_OVERRIDE` on agy) or `100000` through `1000000` inclusive.
 When active, the cap is passed to Claude via `--autocompact` and to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and is used as the effective context window denominator (`min(model_window, context_cap)` on Claude, `context_cap` on agy) in seat indicators, `/usage` contexts and prompt `Context size` lines.
+Codex is passed no cap: its denominator is the window its app-server reports (`modelContextWindow`).
 
 ### fresh_context_percent
 
 In `mork.toml`, `[mork] fresh_context_percent` accepts whole percentages from `0` through `100` and defaults to `70`.
-A full card’s builder starts a fresh session when it takes a fix or “Join the base” request and its stored usage exceeds that percentage of the effective window shown under “Context size”.
+A seat starts a fresh session at a boundary when its stored usage exceeds that percentage of the effective window shown under “Context size”.
+A boundary is a full card’s builder taking a fix or “Join the base” request, a review card's foreman taking its first turn of a round after the first, or a returning reviewer taking its first turn of such a round.
 At 70% of 200,000 tokens, 140,000 keeps the current session and 140,001 starts a fresh one.
 Zero disables the percentage trigger.
-Reported compaction independently triggers a fresh session at the next such request, even after intervening turns.
+Reported compaction independently triggers a fresh session at the next boundary, even after intervening turns, as does a prompt cache already cold there (Claude 60 minutes, Codex 30, agy 20 after the session's last turn; a session with no recorded last turn counts as cold).
+On a card of several deliverables, the builder's session also starts fresh at its first fix or join; a warm session past one keeps its later ones.
 A `built` that finishes a deliverable another follows starts one whatever the percentage, as `start` says.
-Claude and agy support the percentage check when both usage and window are known.
+Claude, agy and Codex's app-server support the percentage check when both usage and window are known; `codex exec` reports no usage.
 Claude, agy and walled Codex report compaction.
 
 ### codex_resets_url
@@ -547,7 +550,8 @@ A pool is closed when its current window is reached, its five-hour use exceeds 8
 A signed-in Claude pool with a price and no weekly reading opens at pace 1 with no spare for auto passes; its Fable week still needs a reading or `burn`.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
 A pool takes the highest pace across its weekly windows, bounded between 0.2 and 4.
-Each window's pace is its burn rate divided by the rate its quota left after reservations allows until its deadline.
+Each window's pace is its burn rate divided by the rate its quota left after reservations allows until its deadline, never below its floor.
+The floor is 1 while twice normal weekly pace could spend that quota left by the deadline; past that it is twice the time left over the quota left, both in weeks, so stranded quota ramps the pace toward 0.2.
 The burn rate is the window's use since the provider's window start at the reading, with two hours at normal weekly pace (2/168 of the week) added to both use and time.
 Without a provider window running at the decision that holds the reading, the burn rate is normal weekly pace.
 An unread week counts as 1, and no quota left counts as 4.
@@ -564,7 +568,7 @@ While the announced reset from `codex_resets_url` is active, `feed_reset` gives 
 The weekly pace calculation uses this deadline for each applicable week, including Claude’s Fable week.
 A Claude `account` holds its `id`, the pool's name in `[pools]`, and plan (`team` or `max`, empty when unknown).
 It is null for Codex and agy.
-`contexts` lists every Claude and agy seat in the state that has a reported context size, taking its live stream context first and falling back to its stored context and effective `context_cap` window after a reload.
+`contexts` lists every seat in the state that has a reported context size (Claude, agy, and Codex through its app-server), taking its live stream context first and falling back to its stored context and effective window after a reload: the smaller of its reported window and `context_cap` on Claude, `context_cap` on agy, the reported one on Codex and, with the cap off, on every CLI.
 `recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live weekly pool (matching agy cost lines by model bucket, skipping pools with no Mork cards in their week, and reporting `0` when a pool is reached or full); optional fields are omitted when unknown.
 
 `cache_by_model` lists each recorded CLI and launch model pair in that order.

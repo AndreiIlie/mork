@@ -1,6 +1,8 @@
 //! `fresh` (fac-25): an agent's session ended and a new one started in its stead, at its next
 //! turn, with the startup's material and a line naming the session it replaces.
 
+use mork_types::card::Mode;
+use mork_types::reply::Role;
 use mork_types::state::{Agent, Fresh, Owed, Sender};
 use mork_types::{AgentKey, SessionId};
 use serde_json::json;
@@ -10,20 +12,26 @@ use crate::messages::places::{self, MAIN};
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// Consumes a fix or join only on the wake that reads it, after any in-flight turn settles.
-pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>) {
+/// A boundary wake (a builder's fix or join, a review seat's later round) starts fresh from a stale session, or as
+/// `planned`, its prepared job's choice (true: resumes), says. Only the wake reading a fix or join consumes it.
+pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>, planned: Option<bool>) {
     if !matches!(a.owed, Some(Owed::Wake)) {
         return;
     }
-    let Some(seq) = a.fix_or_join.take() else { return };
-    if seq < a.seen || !super::prompt::resumes(a) {
-        return;
-    }
-    let Some(card) = state.cards.get(a.place.as_str()) else { return };
-    if card.mode != mork_types::card::Mode::Full {
-        return;
-    }
-    if a.ran.compacted || above_threshold(ctx.config, a) {
+    let fix_or_join = a.fix_or_join.take();
+    let builder = match a.role {
+        Role::Builder => {
+            let Some(card) = fix_taken(state, a, fix_or_join) else { return };
+            Some(card)
+        }
+        Role::Foreman | Role::Reviewer if later_round(state, a) => None,
+        Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => return,
+    };
+    // The session the last deliverable's rollover started saw none of the earlier ones.
+    let partial =
+        builder.is_some_and(|c| c.plan.as_ref().is_some_and(|p| p.deliverables.len() > 1) && !a.ran.took_fix_or_join);
+    let new_session = planned.map_or_else(|| partial || stale(ctx, a), |resumed| !resumed);
+    if super::prompt::resumes(a) && new_session {
         let fresh = Fresh {
             replaces: a.session.clone(),
             by: Sender::Engine.label(),
@@ -33,6 +41,33 @@ pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>) {
         };
         replace(state, a, fresh);
     }
+    // Whichever session takes the fix or join, resumed or new, has seen the whole change.
+    if builder.is_some() {
+        a.ran.took_fix_or_join = true;
+    }
+}
+
+// A full card whose builder's wake reads the fix or join it was asked.
+fn fix_taken<'a>(state: &'a State, a: &Agent, fix_or_join: Option<u64>) -> Option<&'a mork_types::card::Card> {
+    let card = state.cards.get(a.place.as_str()).filter(|c| c.mode == Mode::Full)?;
+    fix_or_join.filter(|seq| *seq >= a.seen).map(|_| card)
+}
+
+// A review card's room foreman or reviewer whose wake is its first since a later round was asked.
+fn later_round(state: &State, a: &Agent) -> bool {
+    let reviewer = a.role == Role::Reviewer && super::children::is_child(a);
+    let foreman = a.role == Role::Foreman && a.parent.is_none() && state.cards.contains_key(a.place.as_str());
+    if !reviewer && !foreman {
+        return false;
+    }
+    let Some(card) = places::card_of(state, &a.place).and_then(|id| state.cards.get(&id)) else { return false };
+    let open = card.review.as_deref().filter(|_| card.mode == Mode::Review).and_then(|r| r.open());
+    open.is_some_and(|r| r.n > 1 && r.asked.is_some_and(|asked| asked >= a.seen))
+}
+
+// Its prompt cache is cold (no recorded last turn counts as cold), it compacted, or it is past the percentage.
+fn stale(ctx: Ctx<'_>, a: &Agent) -> bool {
+    !super::cache::warm(ctx.config, a, false, ctx.now) || a.ran.compacted || above_threshold(ctx.config, a)
 }
 
 fn above_threshold(config: &mork_types::config::Config, a: &Agent) -> bool {

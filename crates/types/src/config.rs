@@ -114,9 +114,11 @@ impl MorkConfig {
         (self.context_cap > 0).then_some(self.context_cap)
     }
 
-    /// Displayed context window denominator: the cap on agy, or `min(reported, cap)` on Claude (fac-681).
-    pub fn effective_window(&self, reported: Option<u64>) -> Option<u64> {
-        match (reported, self.context_cap()) {
+    /// Displayed context window denominator: the cap on agy, `min(reported, cap)` on Claude (fac-681), and the
+    /// reported window on Codex, which Mork passes no cap (fac-874).
+    pub fn effective_window(&self, cli: Cli, reported: Option<u64>) -> Option<u64> {
+        let cap = self.context_cap().filter(|_| cli != Cli::Codex);
+        match (reported, cap) {
             (Some(w), Some(cap)) => Some(w.min(cap)),
             (None, Some(cap)) => Some(cap),
             (reported, None) => reported,

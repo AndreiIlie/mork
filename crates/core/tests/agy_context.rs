@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Sim, reply};
-use mork_core::agents::turns;
+use mork_core::agents::{cache, turns};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::ask::AskKind;
 use mork_types::config::{Cli, Effort};
@@ -95,6 +95,89 @@ fn checks_fix_starts_fresh_only_above_the_configured_percentage() {
     assert!(!prompt.contains("Discarded discussion."));
 }
 
+// fac-874: an agy builder at its checks fix, as each case below starts it.
+fn agy_fix() -> Sim {
+    let mut s = approved_agy_card();
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 1, &[json!({"file": "src/a.rs", "line": 1, "summary": "Bad value", "proof": "Mismatch"})]);
+    s
+}
+
+// A Claude builder at the same checks fix.
+fn claude_fix() -> Sim {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "claude-opus-5-5", "effort": "high"}}))
+        .unwrap();
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 1, &[json!({"file": "src/a.rs", "line": 1, "summary": "Bad value", "proof": "Mismatch"})]);
+    s
+}
+
+#[test]
+fn a_fix_keeps_a_warm_session_and_starts_fresh_once_its_cache_is_cold() {
+    for (mut s, cli, lifetime) in [(agy_fix(), Cli::Agy, cache::AGY_MS), (claude_fix(), Cli::Claude, cache::CLAUDE_MS)]
+    {
+        let resume = |s: &Sim| turns::plan(&s.state, &AgentKey::new(BUILDER), s.ctx(), false).unwrap().resume;
+        assert_eq!(s.state.agents[BUILDER].choice.as_ref().map(|c| c.cli), Some(cli));
+        let last = s.state.agents[BUILDER].last_turn_ms.unwrap();
+        assert_eq!(cache::cold_at(&s.config, &s.state.agents[BUILDER]), Some(last + lifetime));
+        s.now = last + lifetime - 1;
+        assert!(resume(&s), "a warm {cli:?} session is kept");
+        s.now = last + lifetime;
+        assert!(!resume(&s), "a cold {cli:?} session starts fresh");
+        s.now = last;
+        s.state.agents.get_mut(BUILDER).unwrap().last_turn_ms = None;
+        assert!(!resume(&s), "no recorded last turn counts as cold");
+    }
+}
+
+#[test]
+fn a_job_planned_to_resume_keeps_its_session_when_the_cache_expires_before_it_is_recorded() {
+    let mut s = claude_fix();
+    let last = s.state.agents[BUILDER].last_turn_ms.unwrap();
+    let session = s.state.agents[BUILDER].session.clone();
+    s.now = last + cache::CLAUDE_MS - 1;
+    let (job, named, _) = s.turn_planned(BUILDER, &["x"]);
+    assert!(!job.opening, "planned while warm, the turn resumes");
+    s.now = last + cache::CLAUDE_MS;
+    s.apply(Event::TurnPrepared { job: Box::new(job), session: named });
+    let a = &s.state.agents[BUILDER];
+    assert_eq!(a.session, session, "the recorded seat keeps the session its job resumes");
+    assert!(a.fresh.is_none() && a.ran.turns > 0, "nothing of the resumed session was cleared");
+}
+
+#[test]
+fn a_job_planned_fresh_starts_fresh_when_the_clock_reads_warm_at_recording() {
+    let mut s = claude_fix();
+    let last = s.state.agents[BUILDER].last_turn_ms.unwrap();
+    s.now = last + cache::CLAUDE_MS;
+    let (job, named, _) = s.turn_planned(BUILDER, &["x"]);
+    assert!(job.opening, "planned once cold, the turn opens a new session");
+    // `apply` moves the clock a second on: the recording reads it a millisecond before the expiry.
+    s.now = last + cache::CLAUDE_MS - 1_001;
+    s.apply(Event::TurnPrepared { job: Box::new(job), session: named.clone() });
+    let a = &s.state.agents[BUILDER];
+    assert!(!a.session_started && a.fresh.is_some(), "the recorded seat leaves the session its job leaves");
+    assert_eq!(a.session.as_ref().map(|s| s.as_str()), named.as_deref(), "it takes the job's new session");
+}
+
+#[test]
+fn a_codex_builder_past_the_percentage_of_its_uncapped_window_starts_fresh_at_a_fix() {
+    let mut s = agy_fix();
+    s.config.mork.context_cap = 200_000;
+    let a = s.state.agents.get_mut(BUILDER).unwrap();
+    let choice = a.choice.as_mut().unwrap();
+    (choice.cli, choice.model) = (Cli::Codex, "gpt-6.2-sol".into());
+    a.window = Some(("gpt-6.2-sol".into(), 272_000));
+    // 70% of Codex's own 272,000 tokens, not of the 200,000 cap it is never passed.
+    for (used, resume) in [(190_400, true), (190_401, false)] {
+        s.state.agents.get_mut(BUILDER).unwrap().context = Some(used);
+        let plan = turns::plan(&s.state, &AgentKey::new(BUILDER), s.ctx(), false).unwrap();
+        assert_eq!(plan.resume, resume, "{used} tokens");
+    }
+}
+
 #[test]
 fn compaction_survives_intervening_turns_until_the_join_request_is_taken() {
     let mut s = approved_agy_card();
@@ -173,7 +256,7 @@ fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
 }
 
 #[test]
-fn context_line_uses_effective_cap_for_agy_and_claude_and_keeps_codex_unknown() {
+fn context_line_uses_effective_cap_for_agy_and_claude_and_the_reported_window_for_codex() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     let key = AgentKey::new(BUILDER);
@@ -212,12 +295,16 @@ fn context_line_uses_effective_cap_for_agy_and_claude_and_keeps_codex_unknown() 
     let agy_capped = turns::plan(&s.state, &key, s.ctx(), false).unwrap().prompt;
     assert!(agy_capped.contains("150000 of 300000 tokens (50%), at your last turn's end."), "{agy_capped}");
 
-    // Codex stays unknown.
+    // Codex is passed no cap: its reported window stands, below or above the cap.
     let a = s.state.agents.get_mut(BUILDER).unwrap();
     a.choice.as_mut().unwrap().cli = Cli::Codex;
     a.choice.as_mut().unwrap().model = "gpt-6.2-sol".into();
+    a.window = Some(("gpt-6.2-sol".into(), 272_000));
     let codex = turns::plan(&s.state, &key, s.ctx(), false).unwrap().prompt;
-    assert!(codex.contains("Unknown: Codex reports no context size."), "{codex}");
+    assert!(codex.contains("150000 of 272000 tokens (55%), at your last turn's end."), "{codex}");
+    s.config.mork.context_cap = 200_000;
+    let codex_capped = turns::plan(&s.state, &key, s.ctx(), false).unwrap().prompt;
+    assert!(codex_capped.contains("150000 of 272000 tokens (55%), at your last turn's end."), "{codex_capped}");
 }
 
 #[test]

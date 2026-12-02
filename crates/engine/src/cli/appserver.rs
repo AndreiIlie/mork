@@ -44,6 +44,10 @@ fn answered(st: &mut StreamState, ev: &Value) {
         failed(st, codex::error_words(ev));
         return;
     }
+    // The thread's model keys the context window its usage reports (fac-874).
+    if let Some(m) = ev.pointer("/result/model").and_then(Value::as_str) {
+        st.model = Some(m.to_owned());
+    }
     if let Some(t) = ev.pointer("/result/thread/id").and_then(Value::as_str) {
         st.session_started = true;
         turn::started(st);

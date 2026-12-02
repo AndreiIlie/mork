@@ -399,7 +399,8 @@ impl Engine {
             .values()
             .filter_map(|a| {
                 if let Some(c) = self.seen.get(&a.key).and_then(|s| s.context.as_ref()) {
-                    let window = self.ctx.config.mork.effective_window(c.window);
+                    let cli = mork_core::agents::costs::window_cli(&self.ctx.config, Some(a));
+                    let window = self.ctx.config.mork.effective_window(cli, c.window);
                     return Some(ContextView { agent: a.key.clone(), used: c.used, window, model: c.model.clone() });
                 }
                 let stored = mork_core::agents::costs::stored_context(&self.ctx.config, a)?;

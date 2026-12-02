@@ -1,13 +1,14 @@
-//! Assumed prompt-cache lifetimes per CLI and seat warmth checks (fac-670).
+//! Assumed prompt-cache lifetimes per CLI and seat warmth checks (fac-670), as fac-857's resumed turns measured them
+//! (fac-874).
 
 use mork_types::config::{Cli, Config};
 use mork_types::state::Agent;
 
 const MINUTE_MS: i64 = 60_000;
 /// Assumed Claude prompt-cache lifetime in ms.
-pub const CLAUDE_MS: i64 = 20 * MINUTE_MS;
+pub const CLAUDE_MS: i64 = 60 * MINUTE_MS;
 /// Assumed Codex prompt-cache lifetime in ms.
-pub const CODEX_MS: i64 = 60 * MINUTE_MS;
+pub const CODEX_MS: i64 = 30 * MINUTE_MS;
 /// Assumed agy prompt-cache lifetime in ms.
 pub const AGY_MS: i64 = 20 * MINUTE_MS;
 
