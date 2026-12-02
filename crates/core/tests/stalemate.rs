@@ -41,7 +41,6 @@ fn start_delegated_build(s: &mut Sim, extra: Value) {
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
     s.recap(CARD, recap);
-    s.challenge_clear(CARD);
     s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
 }
@@ -107,7 +106,7 @@ fn delegated_and_self_sustained_escalate_on_repeated_unresolved_findings() {
         s.imported(CARD);
 
         let reqs_before =
-            s.engine_to(CARD, "foreman").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count();
+            s.engine_to(CARD, "builder").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count();
         let d = run_failed_round(&mut s, "h2", &[f("src/a.rs", 5, "#1 Missing null guard", "proof 1b")], 0);
         let pending = s.card(CARD).triage.expect("round 2 repeat must open stalemate triage");
         assert!(pending.stalemate && pending.round == 2);
@@ -117,9 +116,9 @@ fn delegated_and_self_sustained_escalate_on_repeated_unresolved_findings() {
         assert!(!ask.given && ask.notice && notifies(&d, ask.id.as_str()));
         assert!(given_events(&d).is_empty());
         assert!(ask.text.contains("stalled") && ask.text.contains("round 1"), "{}", ask.text);
-        assert!(!s.owed(&format!("{CARD}/foreman")));
+        assert!(!s.owed(&format!("{CARD}/builder")));
         assert_eq!(
-            s.engine_to(CARD, "foreman").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count(),
+            s.engine_to(CARD, "builder").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count(),
             reqs_before
         );
 
@@ -136,7 +135,7 @@ fn delegated_and_self_sustained_escalate_on_repeated_unresolved_findings() {
         s.operator(json!({"triage": {"card": CARD, "decline": ["1"]}})).unwrap();
         assert!(s.card(CARD).triage.is_none());
         assert_eq!(
-            s.engine_to(CARD, "foreman").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count(),
+            s.engine_to(CARD, "builder").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count(),
             reqs_before
         );
         assert_eq!(s.stage(CARD), Stage::Merging);
@@ -172,7 +171,7 @@ fn zero_progress_with_new_finding_stalls_while_partial_progress_continues() {
     run_failed_round(&mut p, "h1", &[f("src/a.rs", 3, "Bug 1", "p1"), f("src/b.rs", 9, "Bug 2", "p2")], 0);
     p.imported(CARD);
     let rc = p.review_card(CARD);
-    p.cmd(Sender::Agent(format!("{CARD}/foreman").into()), json!({"resolve": {"card": rc, "n": 1, "declined": true}}))
+    p.cmd(Sender::Agent(format!("{CARD}/builder").into()), json!({"resolve": {"card": rc, "n": 1, "declined": true}}))
         .unwrap();
     run_failed_round(&mut p, "h2", &[f("src/b.rs", 9, "#2 Bug 2", "p2")], 0);
     assert!(p.card(CARD).triage.is_none(), "resolving #1 is progress and must not stall on round 2");
@@ -209,7 +208,6 @@ fn superseded_rounds_keep_stalemate_and_brief_resets_it() {
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nUpdated plan.");
     s.recap(CARD, recap);
-    s.challenge_clear(CARD);
     s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
 
@@ -232,11 +230,11 @@ fn stalemate_carries_suite_failure_re_escalates_and_covers_direct_path() {
     run_failed_round(&mut s, "h2", &[f("src/a.rs", 3, "#1 Bug 1", "p1")], 1);
     let pending = s.card(CARD).triage.expect("stalemate with suite failure must open triage");
     assert!(pending.stalemate && pending.suite_failure.is_some());
-    assert!(!s.owed(&format!("{CARD}/foreman")));
+    assert!(!s.owed(&format!("{CARD}/builder")));
 
     s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.imported(CARD);
-    let req = s.engine_to(CARD, "foreman").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
+    let req = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
     assert!(req.text.contains("[fix]") && req.text.contains("The suite failed (exit 1)"), "{}", req.text);
 
     // If round 3 still repeats #1 without progress, stalemate escalates again against round 2.

@@ -35,18 +35,18 @@ fn journal_read_holds_the_seats_project_limit() {
     );
     let calls = [["history.journal", "ex-2", "1", "--at", "42", "--kinds", "card.stage"].map(str::to_owned).to_vec()];
     rig.scenario(json!([
-        ctl_turn("ex-1/foreman", Some("Read the journal"), &calls, reply("working", "Checked", json!([]))),
-        ctl_turn("fac-1/foreman", Some("Read the journal"), &calls, reply("working", "Read", json!([]))),
+        ctl_turn("ex-1/builder", Some("Read the journal"), &calls, reply("working", "Checked", json!([]))),
+        ctl_turn("fac-1/builder", Some("Read the journal"), &calls, reply("working", "Read", json!([]))),
     ]));
     rig.start();
-    rig.say("ex-1", "@foreman Read the journal");
-    rig.wait_turns("ex-1/foreman", 1);
-    let refused = answers(&rig, &rig.jobs("ex-1/foreman").remove(0));
+    rig.say("ex-1", "@builder Read the journal");
+    rig.wait_turns("ex-1/builder", 1);
+    let refused = answers(&rig, &rig.jobs("ex-1/builder").remove(0));
     assert_eq!(refused.len(), 1, "{refused:#?}");
     assert_eq!(refused[0]["err"]["code"], "refused", "{refused:#?}");
-    rig.say("fac-1", "@foreman Read the journal");
-    rig.wait_turns("fac-1/foreman", 1);
-    let allowed = answers(&rig, &rig.jobs("fac-1/foreman").remove(0));
+    rig.say("fac-1", "@builder Read the journal");
+    rig.wait_turns("fac-1/builder", 1);
+    let allowed = answers(&rig, &rig.jobs("fac-1/builder").remove(0));
     assert_eq!(allowed.len(), 1, "{allowed:#?}");
     assert_eq!(allowed[0]["history.journal"]["rows"][0]["data"], data, "{allowed:#?}");
 }

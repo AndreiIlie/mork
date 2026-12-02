@@ -1,5 +1,5 @@
 //! `brief <card> [words]` (fac-638): an approved full card sent back to brief in the same run by the operator or its own
-//! foreman, its whole submission withdrawn and its build held until its new plan's approve.
+//! builder, its whole submission withdrawn and its build held until its new plan's approve.
 
 use mork_types::CardId;
 use mork_types::card::{Card, Mode};
@@ -22,28 +22,11 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     }
     let mut p = Poster::for_ctx(state, ctx);
     let was = c.stage;
-    let mut c = super::reopen::withdraw(&mut p, c, Back::Brief, ctx);
-    c.builder_handoff.clear();
+    let c = super::reopen::withdraw(&mut p, c, Back::Brief, ctx);
     p.put_card(c.clone());
     let boundary = p.next_seq;
-    let foreman = crate::messages::requests::agent_of(&id, Role::Foreman);
-    drop_old_work(&mut p, &foreman.key, boundary);
-    if let Some(mut a) = p.agent(&foreman.key) {
-        a.builder_news.clear();
-        a.builder_news_before.clear();
-        p.put_agent(a);
-    }
-    let builders: Vec<_> = crate::agents::children::builders(state, &c).map(|a| a.key.clone()).collect();
-    for key in builders {
-        super::brief::stop_brief_turns(&mut p, &key);
-        if let Some(mut a) = p.agent(&key) {
-            discard(state, &mut a);
-            a.owed = None;
-            a.seen = boundary;
-            a.status = AgentStatus::Idle;
-            p.put_agent(a);
-        }
-    }
+    let builder = crate::messages::requests::agent_of(&id, Role::Builder);
+    drop_old_work(&mut p, &builder.key, boundary);
     let asked = ask(&mut p, &c, from, words.map(str::trim).filter(|w| !w.is_empty()));
     if let Some(mut c) = p.card(&id) {
         c.rebrief.iter_mut().for_each(|r| r.asked = Some(asked));
@@ -114,11 +97,11 @@ fn before(asked: u64, seen: Option<u64>) -> bool {
 
 /// An old build may finish, but its retry must give way to the new brief's requests.
 pub fn ended_stale(state: &State, a: &mut Agent, job: &Job) {
-    if !matches!(a.role, Role::Foreman | Role::Builder) || a.retiring.is_some() {
+    if a.role != Role::Builder || a.retiring.is_some() {
         return;
     }
     let card = crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id));
-    let Some(c) = card.filter(|c| a.role == Role::Builder || a.place.as_str() == c.id.as_str()) else { return };
+    let Some(c) = card.filter(|c| a.place.as_str() == c.id.as_str()) else { return };
     if c.rebrief.and_then(|r| r.asked).is_some_and(|asked| before(asked, job.seen)) {
         discard(state, a);
     }
@@ -137,13 +120,13 @@ fn discard(state: &State, a: &mut Agent) {
     }
 }
 
-// The foreman replaces the approved plan in its own room.
+// The builder replaces the approved plan in its own room.
 fn ask(p: &mut Poster<'_>, c: &Card, from: &Sender, words: Option<&str>) -> u64 {
     let id = &c.id;
-    let who = if *from == Sender::Operator { "the operator" } else { "its foreman" };
+    let who = if *from == Sender::Operator { "the operator" } else { "its builder" };
     let said = words.map(|w| format!("\n\nThe words it was sent back with:\n\n{w}")).unwrap_or_default();
     let text = format!(
-        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. Matching builders challenge their revised plans in their existing sessions. On visual cards, update the shared mock for each deliverable.{said}"
+        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. On visual cards, update the shared mock for each deliverable.{said}"
     );
-    crate::messages::requests::ask_agent(p, id, Role::Foreman, "Agree the new plan", &text)
+    crate::messages::requests::ask_agent(p, id, Role::Builder, "Agree the new plan", &text)
 }

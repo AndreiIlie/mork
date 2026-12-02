@@ -3,7 +3,6 @@
 
 use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::ask::{AskKind, Color};
-use mork_types::reply::Role;
 use mork_types::work::{ActionFailure, Found, Taken};
 use mork_types::{ActionId, CardId};
 use serde_json::{Value, json};
@@ -329,7 +328,8 @@ fn sent_back(p: &mut Poster<'_>, mut a: Action, words: &str, ctx: Ctx<'_>) {
     }
     if let ActionWhat::Comment { card, .. } = &what {
         let text = format!("A comment was refused: {words}. Reword the finding, then post it again.");
-        ask_agent(p, card, Role::Foreman, "Reword a comment", &text);
+        let seat = crate::messages::requests::primary(p, card);
+        ask_agent(p, card, seat, "Reword a comment", &text);
     }
 }
 

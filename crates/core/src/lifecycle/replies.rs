@@ -1,18 +1,18 @@
 //! What a card agent's reply moves (4.4.2): the specification's recap, the reviews, the report,
-//! `blocked`, and the foreman's head.
+//! `blocked`, and the full card builder's head.
 
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, Mode, Stage};
-use mork_types::choice::Rating;
 use mork_types::reply::{Intent, Outcome, Reply, Role};
 use mork_types::state::{Agent, Job, ORCHESTRATOR};
 
+use super::submission::Submission;
 use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
 use crate::messages::places::{self, Route, Who};
 use crate::post::Poster;
 
-/// Refuses an ineffective foreman outcome only where the card waits on it and nothing brings another turn.
+/// Refuses an ineffective outcome of a card's own seat only where the card waits on it and nothing brings another turn.
 pub fn check_outcome(
     p: &Poster<'_>,
     who: &Who,
@@ -26,7 +26,9 @@ pub fn check_outcome(
     }
     let card = places::card_of(p.state, &who.place).and_then(|c| p.card(&c));
     let Some(card) = card.filter(|c| {
-        who.place.as_str() == c.id.as_str() && who.role == Role::Foreman && matches!(c.mode, Mode::Full | Mode::Report)
+        who.place.as_str() == c.id.as_str()
+            && who.role == places::primary_role(c.mode)
+            && matches!(c.mode, Mode::Full | Mode::Report)
     }) else {
         return Ok(());
     };
@@ -42,14 +44,7 @@ pub fn check_outcome(
     }
     if super::brief::recaps(who, r, &card) && !super::mock::baseline(&card) && super::rebrief::read_request(&card, job)
     {
-        crate::agents::required::outlined(&card)?;
-    }
-    if r.outcome == Outcome::Built
-        && card.stage == Stage::Build
-        && !super::mock::open(&card)
-        && !super::handoff::complete(&card)
-    {
-        return Err("verify the captured deliverable before submitting the card".into());
+        super::brief::outlined(&card)?;
     }
     let Some((at, expected)) = waiting_for(&card) else { return Ok(()) };
     if late(&card, who, r, job)
@@ -160,13 +155,9 @@ pub fn carried_on(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 }
 
 /// What an accepted reply of a card's agent moves.
-pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, rating: Option<Rating>, ctx: Ctx<'_>) {
-    let Some(mut card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
+pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent: Submission, ctx: Ctx<'_>) {
+    let Some(card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
     let dm = who.key.as_str().ends_with("/dm");
-    if crate::agents::required::replied(p, &mut card, who, r, job, ctx) {
-        p.put_card(card);
-        return;
-    }
     if super::mock::replied(p, &card, who, r, job)
         || crate::agents::children::replied(p, &card, who, r, job)
         || super::baseline::built(p, &card, (who, r, job), ctx)
@@ -196,7 +187,7 @@ pub fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, rating: Opti
         _ => {}
     }
     if makes(who, &card, r) && (job.checkout_writer || r.outcome == Outcome::Built) {
-        foreman_replied(p, &card, who, r, job, rating);
+        builder_replied(p, &card, who, r, job, sent);
     }
 }
 
@@ -231,7 +222,7 @@ fn blocked(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 }
 
 fn makes(who: &Who, card: &Card, r: &Reply) -> bool {
-    who.role == Role::Foreman
+    who.role == Role::Builder
         && who.place.as_str() == card.id.as_str()
         && card.mode == Mode::Full
         && (r.outcome == Outcome::Built || card.stage == Stage::Build)
@@ -239,7 +230,7 @@ fn makes(who: &Who, card: &Card, r: &Reply) -> bool {
 
 // Only replies after the plan's approval and the mock can submit a build (fac-413); after a reopened mock, only
 // those of a turn that read the request to continue it (fac-591).
-fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job, rating: Option<Rating>) {
+fn builder_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job, sent: Submission) {
     if !can_submit(card) {
         if r.outcome == Outcome::Built {
             crate::messages::requests::tell_agent(
@@ -266,7 +257,7 @@ fn foreman_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &
     if submits {
         p.journal("build.requested", Some(card.id.as_str()), serde_json::json!({"job": job.id}));
         c.gates.built_pending = true;
-        c.gates.review_difficulty = rating;
+        (c.gates.review_difficulty, c.gates.rollover) = (sent.review, sent.rollover);
         crate::reviews::triage::withdraw(p, &mut c);
     }
     p.put_card(c);
@@ -276,9 +267,7 @@ const BEFORE: &str = "This turn began before the engine's request to continue th
 
 // A full card submits only after its plan is approved and no mock is open.
 pub(crate) fn can_submit(card: &Card) -> bool {
-    !super::facts::agreeing(card)
-        && !super::mock::open(card)
-        && (card.mode != Mode::Full || (card.approval.is_some() && super::handoff::complete(card)))
+    !super::facts::agreeing(card) && !super::mock::open(card) && (card.mode != Mode::Full || card.approval.is_some())
 }
 
 // Why a `built` at the brief started nothing: a card's recap starts its build, not a `built`.

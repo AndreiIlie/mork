@@ -161,8 +161,6 @@ pub struct Card {
     /// Its deliverables and each one's tasks (fac-36, fac-128). None on a card an older build ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<Plan>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assignment: Option<crate::plan::Assignment>,
     /// Withdrawn outline and standalone plans while the foreman prepares their replacement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_plan: Option<String>,
@@ -192,10 +190,6 @@ pub struct Card {
     /// Its foreman or the operator sent it back to brief after its plan's approval (fac-638): this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebrief: Option<Rebrief>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub builder_challenge: Option<BuilderChallenge>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub builder_handoff: Vec<BuilderDelivery>,
     /// The seqs of the hands kept as recaps of the plan in brief, the latest last (fac-618): a foreman's news shortens
     /// only these. Emptied at approval.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -347,10 +341,20 @@ pub struct Gates {
     /// The review foreman difficulty waiting for the reply’s checkout capture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_difficulty: Option<crate::choice::Rating>,
+    /// A non-final deliverable's `built`, waiting for its checkout capture to roll the seat into the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollover: Option<PendingRollover>,
     /// The checks wait for a test slot (4.9.7).
     pub slot_wait: Option<crate::work::Purpose>,
     /// The clone's tree was clean at its last bundle.
     pub clean: bool,
+}
+
+/// What a non-final deliverable's `built` hands the next deliverable's fresh session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingRollover {
+    pub next_difficulty: crate::choice::Difficulty,
+    pub handoff: String,
 }
 
 /// A run's bundle recorded last (fac-97).
@@ -463,20 +467,4 @@ impl Card {
             ..Self::default()
         }
     }
-}
-
-/// The requests and withheld objections of one recap.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BuilderChallenge {
-    pub pending: std::collections::BTreeMap<crate::AgentKey, u64>,
-    pub objections: Vec<u64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub news: Vec<u64>,
-}
-
-/// A builder DM message held for its writer's head capture.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BuilderDelivery {
-    pub seq: u64,
-    pub completion: bool,
 }

@@ -4,7 +4,6 @@
 use mork_types::action::{Action, ActionStatus};
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, FixImport, Landing, Stage};
-use mork_types::reply::Role;
 use mork_types::state::{MessageKind, Sender};
 use mork_types::suites::Told;
 use mork_types::work::Purpose;
@@ -90,10 +89,11 @@ pub fn enter(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     say(p, &id, VERIFICATION_STARTED, &text);
     // Asked now, the wording is there before the PR opens, so the opening isn't held (fac-296).
     if p.card(&id).is_some_and(|c| crate::board::tickets::unworded(p.state, &c, ctx.config).is_some()) {
+        let seat = crate::messages::requests::primary(p, &id);
         crate::messages::requests::ask_agent(
             p,
             &id,
-            Role::Foreman,
+            seat,
             "Write the PR wording",
             &crate::board::tickets::wording_request(
                 ctx.config.projects.get(&project).map_or("forge", |p| p.forge.skill()),
@@ -258,7 +258,7 @@ pub(crate) fn send_return_request(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>
             card: id.clone(),
             fix: FixImport { tip, base: super::joins::base(c, ctx), headline, text: ask },
         },
-        None => Told::Agent { card: id.clone(), role: Role::Foreman, headline, text: ask },
+        None => Told::Agent { card: id.clone(), role: crate::messages::requests::primary(p, &id), headline, text: ask },
     };
     super::suite_news::send(p, &id, told);
 }
@@ -267,7 +267,7 @@ pub(crate) fn send_return_request(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>
 pub fn leave(p: &mut Poster<'_>, mut c: Card, why: &str, text: &str, ctx: Ctx<'_>) {
     let (id, project) = (c.id.clone(), c.project.clone());
     let tip = exit_verification(p, &mut c, why);
-    say(p, &id, "returned to its foreman", &format!("{id} returned to its foreman: {why}."));
+    say(p, &id, "returned to its builder", &format!("{id} returned to its builder: {why}."));
     p.put_card(c.clone());
     send_return_request(p, &c, tip, text, ctx);
     maintain(p, &project, ctx);

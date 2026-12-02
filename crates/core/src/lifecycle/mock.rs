@@ -1,4 +1,4 @@
-//! A visual card's foreman makes its mock in the spec conversation, on the baseline step's pages, and the plan's approve
+//! A visual card's builder makes its mock in the spec conversation, on the baseline step's pages, and the plan's approve
 //! ends it; the operator's reopen after it is a step of its own (fac-499, fac-591, fac-633, fac-636).
 
 use mork_types::ask::{AskKind, Color};
@@ -21,7 +21,7 @@ pub const FOLDER: &str = ".git/mork-mock";
 pub const LOG: &str = ".git/mork-mock-host/host.log";
 /// The host's own files, its Vite configuration and cache, beside the mock and apart from it.
 pub const HOST: &str = ".git/mork-mock-host";
-/// The engine's request to the foreman to make the mock: an offer counts only from a turn that read the latest.
+/// The engine's request to the builder to make the mock: an offer counts only from a turn that read the latest.
 pub(super) const HEADLINE: &str = "Mock the approved plan";
 
 /// Whether a card's mock is open at build: the operator's reopen.
@@ -29,7 +29,7 @@ pub fn open(c: &Card) -> bool {
     c.stage == Stage::Build && c.mock.is_some_and(|m| m.step == MockStep::Open)
 }
 
-/// Whether a card's mock is at its baseline step, before the foreman starts the visual brief.
+/// Whether a card's mock is at its baseline step, before the builder starts the visual brief.
 pub fn baseline(c: &Card) -> bool {
     c.mock.is_some_and(|m| m.step == MockStep::Baseline)
 }
@@ -39,14 +39,14 @@ pub fn briefing(c: &Card) -> bool {
     c.stage == Stage::Brief && c.mock.is_some_and(|m| m.step == MockStep::Open)
 }
 
-/// Whether its foreman writes the card's mock: open at brief beside the plan, or at build on a reopen.
+/// Whether its builder writes the card's mock: open at brief beside the plan, or at build on a reopen.
 pub fn writes(c: &Card) -> bool {
     open(c) || briefing(c)
 }
 
 /// Build seats wait for the reopened mock to be approved.
 pub fn holds(state: &State, a: &Agent) -> bool {
-    matches!(a.role, Role::Foreman | Role::Builder)
+    a.role == Role::Builder
         && crate::messages::places::card_of(state, &a.place)
             .and_then(|id| state.cards.get(&id))
             .is_some_and(|c| open(c) && a.place.as_str() != c.id.as_str())
@@ -59,7 +59,7 @@ fn offered(c: &Card) -> bool {
 /// Withdraws the open mock's offer when its holder starts a turn.
 pub(crate) fn starting(p: &mut Poster<'_>, a: &Agent) {
     let card = crate::messages::places::card_of(p.state, &a.place).and_then(|id| p.card(&id));
-    let Some(mut c) = card.filter(|c| offered(c) && a.role == Role::Foreman && a.place.as_str() == c.id.as_str())
+    let Some(mut c) = card.filter(|c| offered(c) && a.role == Role::Builder && a.place.as_str() == c.id.as_str())
     else {
         return;
     };
@@ -117,7 +117,7 @@ pub(super) fn approve(state: &State, c: Card, ctx: Ctx<'_>) -> Decision {
     let id = c.id.clone();
     if !offered(&c) {
         return Decision::refused(format!(
-            "{id}'s mock waits for no approval yet: its foreman offers it with its link, asking nothing"
+            "{id}'s mock waits for no approval yet: its builder offers it with its link, asking nothing"
         ));
     }
     end(&mut p, c, MockStep::Approved);
@@ -126,7 +126,7 @@ pub(super) fn approve(state: &State, c: Card, ctx: Ctx<'_>) -> Decision {
     d
 }
 
-/// Ends a reopened mock at build with approval or visual mode off, and asks the foreman to continue the build.
+/// Ends a reopened mock at build with approval or visual mode off, and asks the builder to continue the build.
 pub(super) fn end(p: &mut Poster<'_>, mut c: Card, step: MockStep) {
     let id = c.id.clone();
     if let Some(m) = c.mock.as_mut() {
@@ -143,7 +143,7 @@ pub(super) fn end(p: &mut Poster<'_>, mut c: Card, step: MockStep) {
     super::reopen::continued(p, c, notes, super::reopen::Back::Mock);
 }
 
-/// Takes the foreman's clear mock offer, withholding one with unread messages: whether its reply offered.
+/// Takes the builder's clear mock offer, withholding one with unread messages: whether its reply offered.
 pub(super) fn replied(p: &mut Poster<'_>, c: &Card, who: &Who, r: &Reply, job: &Job) -> bool {
     if !clear_offer(p, c, who, r, job) {
         return false;
@@ -175,7 +175,7 @@ pub(super) fn replied(p: &mut Poster<'_>, c: &Card, who: &Who, r: &Reply, job: &
 
 /// Whether `r` is a valid clear reopened-mock offer from the card's mock holder in its room.
 pub(super) fn clear_offer(p: &Poster<'_>, c: &Card, who: &Who, r: &Reply, job: &Job) -> bool {
-    who.role == Role::Foreman
+    who.role == Role::Builder
         && who.place.as_str() == c.id.as_str()
         && r.outcome == Outcome::BriefReady
         && open(c)
@@ -208,7 +208,7 @@ pub(super) fn read_request(p: &Poster<'_>, place: &str, headline: &str, from: u6
 // The approved plan stays fixed; decisions requested at the mock augment it without another brief.
 const STEP: &str = "## The mock\n\nThe plan is approved. Mock only the surfaces it names, following the project's written rules for its look, in the mock's folder: edit no tracked repository files while the mock is open, and `built` is refused until it ends. Offer the mock with its link, asking nothing, by ending `brief-ready`. Every turn of yours takes the offer down and closes its approve ask. Your next clear `brief-ready` raises a new ask and notifies the operator again, unless a message to you was left unread: that message already owes you another turn. Approve is refused while the offer is down. Record changes the operator asks for as decisions on the card and make them in the mock. Never return to brief or recap the plan again. Only the operator's approve ends the mock, or visual mode turned off; either asks you to continue the build, with no final recap.";
 
-/// The open mock's context for its holder, or a waiting foreman seat, sent when changed.
+/// The open mock's context for its holder, or a waiting builder seat, sent when changed.
 pub(crate) fn standing(c: &Card, s: &mut Sections<'_>, out: &mut String) {
     // The previous offer is the holder's own words, which its session holds once it wrote them (fac-623).
     let now = match c.draft.as_deref().map(str::trim) {
@@ -235,8 +235,8 @@ pub(super) fn at_brief_rule(c: &Card) -> String {
          Follow the `visual-mocks` skill and the project's written rules for its look. Confine mock \
          edits to `{FOLDER}/` and leave tracked files untouched before approval. Record answered decisions \
          and render the mock from its link in the wall's headless Chromium before each recap. The operator approves \
-         the deliverable's plan and mock changes together. Leave the mock untouched during its challenge and while \
-         the plan waits for approval. During the approved build, edit the mock only if the operator reopens it."
+         the deliverable's plan and mock changes together. Leave the mock untouched while the plan waits for \
+         approval. During the approved build, edit the mock only if the operator reopens it."
     )
 }
 
@@ -258,7 +258,7 @@ pub fn line(state: &State, a: &Agent, config: &Config) -> Option<String> {
         (None, false) => "serves nothing: Mork has no Vite host set (mork.toml's `[mork] vite`)".to_owned(),
     };
     Some(format!(
-        "{id} is a visual card: at brief its foreman drafts the specified design after inspecting the baseline and settling any open design tradeoffs or departures. The plan's approve includes the mock. The mock is kept in the clone's `{FOLDER}/`, untracked and never committed; an earlier run's mock is put back there when a later run's clone is made, and its baseline seat keeps it. The engine {served}. No seat starts or stops its host."
+        "{id} is a visual card: at brief its builder drafts the specified design after inspecting the baseline and settling any open design tradeoffs or departures. The plan's approve includes the mock. The mock is kept in the clone's `{FOLDER}/`, untracked and never committed; an earlier run's mock is put back there when a later run's clone is made, and its baseline seat keeps it. The engine {served}. No seat starts or stops its host."
     ))
 }
 

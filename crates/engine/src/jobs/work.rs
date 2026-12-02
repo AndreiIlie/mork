@@ -454,7 +454,7 @@ mod tests {
         let ins: Vec<&BundleIn> = extra.iter().chain([&from]).collect();
         let at = Start { branch: "card", start: "refs/remotes/origin/card", local_base: None };
         clone(&dst, &io, &ins, &at, &[], &extra, None).unwrap();
-        assert_eq!(crate::git::clone_head(&dst).unwrap().as_str(), c2);
+        assert_eq!(git(&dst, &["rev-parse", "HEAD"]).unwrap().trim(), c2);
         assert_eq!(git(&dst, &["for-each-ref", "refs/mork/"]).unwrap(), "");
         let base_diff = git(&dst, &["diff", "--name-only", &b1, &b2]).unwrap();
         assert!(base_diff.contains("base_only.txt"), "missing base diff: {base_diff}");

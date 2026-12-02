@@ -148,7 +148,7 @@ Older builds' rows stay as they were: their plan's approval opened the mock, wit
 
 The strip reads `brief.planned` as the first specification plan's start, not the
 deliverable task lists' `plan` rows. It stays under plan through corrections and the
-one challenge, until `brief.approved`. Older waiting plans start at their
+older builds' one challenge, until `brief.approved`. Older waiting plans start at their
 `approve-brief` ask's opening, so withdrawing the offer keeps the strip under plan.
 `mock.opened` and `mock.ended` delimit mock, but a `mock.opened` with
 `baseline: true`, whose mock is made at brief, which marks nothing; older builds'
@@ -156,13 +156,12 @@ one challenge, until `brief.approved`. Older waiting plans start at their
 Checks' stage time counts under review, without changing the engine's checks order
 ([views/timeline.rs: `points`, `totals`](../crates/core/src/views/timeline.rs)).
 
-`challenge.asked` records each builder's challenge request sequence.
-`challenge.answered` records the sequence answered.
-Older rows recorded a single foreman challenge.
-A builder’s `child.spawned` records its `deliverable` (and older builds' rows retain `axes`).
+Older journals retain the retired builder challenge's `challenge.asked` and `challenge.answered` rows, their
+`required` rows, and a builder child's `child.spawned` with its `deliverable` (older builds' rows retain `axes`).
+A full card's one builder finishing a deliverable another follows records `deliverable.completed` with the
+deliverable, its captured head and the commit its work started from
+([lifecycle/handoff.rs: `rollover`](../crates/core/src/lifecycle/handoff.rs)).
 A `cost` row marks whether its turn held the checkout for writing.
-Older journals retain their `required` rows
-([agents/required.rs](../crates/core/src/agents/required.rs)).
 The retired journal writer recovery no longer selects review vendors; reviews
 read their inside or outside settings from configuration.
 

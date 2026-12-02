@@ -3,10 +3,9 @@
 use std::collections::BTreeSet;
 
 use mork_types::CardId;
-use mork_types::reply::Role;
 
 use crate::decide::Ctx;
-use crate::messages::requests::tell_agent;
+use crate::messages::requests::{primary, tell_agent};
 use crate::post::Poster;
 
 fn named(files: &[String]) -> String {
@@ -43,8 +42,9 @@ pub(super) fn compare(p: &mut Poster<'_>, id: &CardId, _ctx: Ctx<'_>) {
         p.put_card(o);
         if before.as_ref() != Some(&shared) {
             let text = |with: &CardId| format!("{with} changes the same files: {}", named(&shared));
-            tell_agent(p, id, Role::Foreman, "Overlap", &text(&other));
-            tell_agent(p, &other, Role::Foreman, "Overlap", &text(id));
+            let (mine, theirs) = (primary(p, id), primary(p, &other));
+            tell_agent(p, id, mine, "Overlap", &text(&other));
+            tell_agent(p, &other, theirs, "Overlap", &text(id));
         }
     }
     p.put_card(card);

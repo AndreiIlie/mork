@@ -1,10 +1,10 @@
 //! The views (1.5.2, section 5): what is true, worked out from the state and the engine's reads; the window draws them
 //! and derives nothing. The screen is every room, hand, board, memory and note; a place's own view is `place`'s.
 
+use mork_types::PlaceId;
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, Mode};
 use mork_types::view::{HandView, PlaceKind, RoomRow, Screen, TopLine, Under};
-use mork_types::{AgentKey, PlaceId};
 
 use super::findings::folded_parent;
 use super::order::{by_number, live_cards};
@@ -158,7 +158,11 @@ fn hands(state: &State, ctx: Ctx<'_>) -> Vec<HandView> {
                 .map(|id| state.cards.get(id).and_then(|c| folded_parent(state, c)).unwrap_or_else(|| id.clone()));
             let cache_key = a.agent.clone().or_else(|| {
                 (a.kind == AskKind::Triage)
-                    .then(|| card.as_ref().map(|c| AgentKey::new(format!("{c}/foreman"))))
+                    .then(|| {
+                        card.as_ref().map(|c| {
+                            crate::messages::requests::agent_of(c, crate::messages::places::room_role(state, c)).key
+                        })
+                    })
                     .flatten()
             });
             Some(HandView {

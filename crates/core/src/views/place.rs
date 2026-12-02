@@ -221,7 +221,7 @@ fn input_to(state: &State, place: &str, kind: &PlaceKind) -> String {
     match kind {
         // Plain words in main reach nobody (fac-119).
         PlaceKind::Main => String::new(),
-        PlaceKind::Card { .. } => Role::Foreman.as_str().into(),
+        PlaceKind::Card { .. } => crate::messages::places::room_role(state, &CardId::new(place)).as_str().into(),
         PlaceKind::Spec { .. } => "planner".into(),
         // Nobody says anything in a challenge place (fac-633).
         PlaceKind::Challenge { .. } => String::new(),

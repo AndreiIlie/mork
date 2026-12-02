@@ -41,9 +41,6 @@ impl Poster<'_> {
         self.answered(who, from);
         let Some(m) = self.messages.iter().find(|m| m.seq == seq) else { return true };
         let text = crate::agents::prompt::delivered(m);
-        let resume_build = !job.checkout_writer
-            && who.role == mork_types::reply::Role::Builder
-            && crate::agents::checkout::is_build_answer(self, who, seq);
         // Named in its turn's `io/` as its inputs are: no output of the turn, and a retry's to carry.
         let images: Vec<(String, String)> = m
             .images
@@ -62,9 +59,6 @@ impl Poster<'_> {
             serde_json::json!({"agent": who.key.as_str(), "job": job.id.as_str(), "seq": seq}),
         );
         self.other.push(Change::PutJob(Box::new(job)));
-        if resume_build {
-            self.wake(who, &Sender::Engine);
-        }
         true
     }
 

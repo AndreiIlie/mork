@@ -186,7 +186,7 @@ pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, decli
     let Some(mut c) = state.cards.get(&id).cloned().filter(|c| c.mode == Mode::Review && c.review.is_some()) else {
         return Decision::refused(format!("`resolve` resolves a review card's finding; {id} isn't one"));
     };
-    let any_time = declined && reviewed_foreman(from, &c);
+    let any_time = declined && reviewed_builder(from, &c);
     if let Err(words) = current(state, from, &c).or_else(|e| if any_time { Ok(()) } else { Err(e) }) {
         return Decision::refused(words);
     }
@@ -234,19 +234,19 @@ pub(super) fn current(state: &State, from: &Sender, rc: &Card) -> Result<(), Str
     ))
 }
 
-// The foreman of our card a linked review card reviews declines its findings on the operator's word at any time (fac-638).
-fn reviewed_foreman(from: &Sender, rc: &Card) -> bool {
+// The builder of our card a linked review card reviews declines its findings on the operator's word at any time (fac-638).
+fn reviewed_builder(from: &Sender, rc: &Card) -> bool {
     let of = rc.review.as_ref().and_then(|r| r.of.as_ref());
-    matches!(from, Sender::Agent(key) if of.is_some_and(|of| key.as_str() == format!("{of}/foreman")))
+    matches!(from, Sender::Agent(key) if of.is_some_and(|of| key.as_str() == format!("{of}/builder")))
 }
 
 /// Whether `resolve` is buzzed: only the raiser of a finding verifies its fix and resolves it, the
-/// review's foreman its own; the operator may resolve any, and the reviewed card's foreman decline any.
+/// review's foreman its own; the operator may resolve any, and the reviewed card's builder decline any.
 pub fn buzz(state: &State, from: &Sender, card: &CardId, n: u64, declines: bool) -> Option<ErrorBody> {
     let id = CardId::new(card.as_str().to_lowercase());
     let rc = state.cards.get(&id)?;
     let x = rc.review.as_ref()?.raised.iter().find(|x| u64::from(x.n) == n)?;
-    if declines && reviewed_foreman(from, rc) {
+    if declines && reviewed_builder(from, rc) {
         return None;
     }
     let name = match from {
@@ -258,7 +258,7 @@ pub fn buzz(state: &State, from: &Sender, card: &CardId, n: u64, declines: bool)
         return None;
     }
     let words = format!(
-        "#{n} is {}'s finding: only the reviewer that raised a finding verifies its fix, resolves it or drops it; the operator may resolve any, and the reviewed card's foreman decline any with `--declined`.",
+        "#{n} is {}'s finding: only the reviewer that raised a finding verifies its fix, resolves it or drops it; the operator may resolve any, and the reviewed card's builder decline any with `--declined`.",
         x.by
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))

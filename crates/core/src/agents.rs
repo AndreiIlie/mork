@@ -17,7 +17,6 @@ pub mod pools;
 pub mod prompt;
 pub mod recovery;
 pub mod reply;
-pub mod required;
 pub mod resets;
 pub mod seats;
 pub mod stalled;

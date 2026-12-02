@@ -12,6 +12,16 @@ pub(crate) fn foreman(id: &CardId, review: bool) -> Agent {
     crate::post::new_agent(&who)
 }
 
+/// A card's own seat as its start makes it: a full card's builder, else its foreman.
+pub(crate) fn seat(id: &CardId, mode: mork_types::card::Mode) -> Agent {
+    match mode {
+        mork_types::card::Mode::Full => crate::post::new_agent(&crate::messages::requests::agent_of(id, Role::Builder)),
+        mork_types::card::Mode::Light | mork_types::card::Mode::Report | mork_types::card::Mode::Review => {
+            foreman(id, false)
+        }
+    }
+}
+
 pub(crate) fn start_foreman(p: &mut Poster<'_>, card: &Card, mut a: Agent) {
     a.seen = card.first_seq;
     a.seen_before = a.seen;
@@ -27,7 +37,7 @@ pub(crate) fn new_dm(p: &Poster<'_>, who: &Who) -> Agent {
     a
 }
 
-/// The pair a foreman's DM inherits: its room's next pair, a queued one before the one it runs.
+/// The pair a card seat's DM inherits: its room's next pair, a queued one before the one it runs.
 pub(crate) fn rooms_pair(room: &Agent) -> Option<Choice> {
     room.pending.clone().or_else(|| room.choice.clone())
 }

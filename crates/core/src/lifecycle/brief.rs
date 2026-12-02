@@ -1,4 +1,5 @@
-//! A deliverable’s builder challenges its plan before approval releases the build and settles its mock.
+//! A full card's builder recaps each deliverable's plan at brief; approval makes its checkout writable and settles
+//! its mock.
 
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Approval, ApprovedVia, Card, MockStep, Mode, Stage};
@@ -47,7 +48,7 @@ pub(super) fn approve(
     d
 }
 
-// The approval and foreman's build request commit together.
+// The approval and the builder's build request commit together.
 fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     let Some(draft) = c.draft.take() else { return };
     let cid = c.id.clone();
@@ -72,7 +73,6 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     }
     c.approval = Some(approval);
     c.recap = false;
-    c.builder_challenge = None;
     c.recaps.clear();
     c.stage = Stage::Build;
     let mocked = end_mock(&mut c);
@@ -106,7 +106,7 @@ fn end_mock(c: &mut Card) -> bool {
 
 fn hand_over(p: &mut Poster<'_>, c: &Card, config: &Config) {
     if c.mode == Mode::Full {
-        let key = crate::messages::requests::agent_of(&c.id, Role::Foreman).key;
+        let key = crate::messages::requests::agent_of(&c.id, Role::Builder).key;
         crate::agents::children::release_researchers(p, &key, config);
         if let Some(mut a) = p.agent(&key) {
             a.held_reports = None;
@@ -115,14 +115,32 @@ fn hand_over(p: &mut Poster<'_>, c: &Card, config: &Config) {
     }
 }
 
-// Asks for the approved plan's build after its approval, without another recap or hand-on.
+// Asks the same session to build the approved plan, its checkout now writable, without another recap.
 fn build(p: &mut Poster<'_>, c: Card) {
     let cid = c.id.clone();
+    let text = build_words(&c);
     p.put_card(c);
-    let text = format!(
-        "Assign the approved deliverable with `plan.assign {cid} <deliverable> <task>`. After capture, verify the reported commit, checks and targeted tests against its full diff. Return a failure to the same builder, or confirm the commit with `plan.verify {cid} <head>`."
-    );
     crate::messages::requests::ask_build(p, &cid, &text);
+}
+
+// What the request to build the current deliverable asks, ending with the `built` that finishes it.
+fn build_words(c: &Card) -> String {
+    let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the approved deliverable", |d| d.name.as_str());
+    format!(
+        "Your checkout is writable now. Implement {name} as approved, publish and mark its tasks with `plan` and \
+         `plan.task`, commit it, run the checks gate and the tests of what you touched, then {}.",
+        finish_words(c)
+    )
+}
+
+/// The `built` that finishes the current deliverable: the card's submission after its last, else its rollover.
+pub(super) fn finish_words(c: &Card) -> &'static str {
+    if super::submission::rolls_over(c) {
+        "answer `built` with the next deliverable's difficulty per topic in `next_difficulty` and what its fresh \
+         session must know in `handoff`: files changed, helpers and invariants, gotchas"
+    } else {
+        "answer `built` with the review foreman's difficulty in `review`: it submits the combined change"
+    }
 }
 
 /// The approver's name and any delegation.
@@ -145,7 +163,17 @@ pub(super) fn recaps(who: &Who, r: &Reply, card: &Card) -> bool {
 
 /// Whether this seat can recap its card's brief: its holder, in its own room.
 pub(super) fn holds_spec(who: &Who, card: &Card) -> bool {
-    card.stage == Stage::Brief && who.role == Role::Foreman && who.place.as_str() == card.id.as_str()
+    card.stage == Stage::Brief && who.role == Role::Builder && who.place.as_str() == card.id.as_str()
+}
+
+/// A recap belongs to the current deliverable in the recorded outline.
+pub(super) fn outlined(c: &Card) -> Result<(), String> {
+    c.plan
+        .as_ref()
+        .and_then(|p| p.deliverable())
+        .filter(|d| !d.intent.is_empty())
+        .map(|_| ())
+        .ok_or_else(|| "record the deliverable titles and intents before recapping".into())
 }
 
 /// An `answer` ask its holder newly raised withdraws its waiting recap, so an approve can't take
@@ -159,7 +187,7 @@ pub fn hand_raised(p: &mut Poster<'_>, who: &Who) {
     }
 }
 
-/// Keeps a clear plan for its builders' challenge once the foreman has read corrections.
+/// Keeps a clear plan and offers it for approval once its builder has read corrections.
 pub(super) fn recapped(p: &mut Poster<'_>, mut card: Card, (who, job): (&Who, &Job), r: &Reply, ctx: Ctx<'_>) {
     if outdated(p, who, &card) {
         let id = card.id.clone();
@@ -187,14 +215,15 @@ pub(super) fn recapped(p: &mut Poster<'_>, mut card: Card, (who, job): (&Who, &J
         p.put_agent(a);
     }
     p.journal("brief.planned", Some(id.as_str()), json!({}));
-    crate::agents::required::challenge(p, &mut card, ctx.config);
+    let seq = card.recaps.last().copied();
+    offer(p, &mut card, ctx, seq);
     p.put_card(card);
 }
 
-/// Offers the standing plan once no challenge of it waits; mutates `c` in place for its caller to stage.
+/// Offers the standing plan for approval; mutates `c` in place for its caller to stage.
 pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<u64>) {
     // A visual card's plan, its mock included, is the operator's alone to approve: an offered one stays as it is (fac-636).
-    if c.stage != Stage::Brief || c.draft.is_none() || c.builder_challenge.is_some() || (c.visual && c.recap) {
+    if c.stage != Stage::Brief || c.draft.is_none() || (c.visual && c.recap) {
         return;
     }
     let words = approve_words(c, ctx.config);
@@ -203,7 +232,7 @@ pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<
     asks::close(p, room, &[AskKind::ApproveBrief]);
     let mut raise = Raise::new(room, AskKind::ApproveBrief, Color::Yellow, words);
     raise.seq = seq;
-    raise.agent = Some(crate::messages::requests::agent_of(&c.id, Role::Foreman).key);
+    raise.agent = Some(crate::messages::requests::agent_of(&c.id, Role::Builder).key);
     asks::raise(p, raise);
 }
 
@@ -259,7 +288,7 @@ pub(crate) fn close_given_plan(
 ) -> Vec<mork_types::AskId> {
     let Some(id) = places::card_of(p.state, &who.place) else { return Vec::new() };
     let Some(c) = p.card(&id) else { return Vec::new() };
-    if who.role != Role::Foreman
+    if who.role != Role::Builder
         || who.place.as_str() != id.as_str()
         || !given_plan_holder(p.state, from, &c)
         || answering_request(p.state, &c, who, from, intent)
@@ -297,10 +326,9 @@ pub fn redraft(p: &mut Poster<'_>, c: &mut Card) -> bool {
         return false;
     }
     asks::close(p, c.id.as_str(), &[AskKind::ApproveBrief]);
-    if c.draft.is_some() || c.recap || c.builder_challenge.is_some() {
+    if c.draft.is_some() || c.recap {
         c.draft = None;
         c.recap = false;
-        c.builder_challenge = None;
         return true;
     }
     false

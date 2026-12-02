@@ -69,7 +69,7 @@ fn unset_project_refuses_walls_cross_project_notes_and_general_review() {
     // `mork test --walls` is refused even on a full card of project `mork` when `[mork] project` is unset.
     let err = s
         .cmd(
-            Sender::Agent(AgentKey::new("fac-1/foreman")),
+            Sender::Agent(AgentKey::new("fac-1/builder")),
             json!({"test.lease": {"kind": "walls", "command": ["t1_walls"]}}),
         )
         .unwrap_err();
@@ -78,7 +78,7 @@ fn unset_project_refuses_walls_cross_project_notes_and_general_review() {
     // Cross-project `notes.add --project` to `mork` is refused without naming a Mork project.
     let err = s
         .cmd(
-            Sender::Agent(AgentKey::new("web-1/foreman")),
+            Sender::Agent(AgentKey::new("web-1/builder")),
             json!({"notes.add": {"kind": "feedback", "text": "Bug.", "project": "mork"}}),
         )
         .unwrap_err();

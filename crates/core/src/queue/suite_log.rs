@@ -5,7 +5,7 @@ use mork_types::work::Failing;
 
 use super::failing::{XTASK, live_result};
 
-// A run with many failures must still fit a foreman's message: the full log has the rest.
+// A run with many failures must still fit a builder's message: the full log has the rest.
 const BLOCK: usize = 20;
 const MOST: usize = 120;
 

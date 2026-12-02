@@ -15,7 +15,7 @@ use mork_types::usage::{LIMIT_WINDOW, Limit, Stance};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
-const BUILDER: &str = "web-1/builder-1";
+const BUILDER: &str = "web-1/builder";
 const SOL: (&str, &str, &str) = ("codex", "gpt-6.2-sol", "xhigh");
 const NEON: (&str, &str, &str) = ("agy", "gemini-4-neon", "high");
 const DAY_MS: i64 = 24 * 3600 * 1000;
@@ -126,7 +126,7 @@ fn an_unscored_pair_never_runs_and_an_unpriced_pool_is_out() {
     let a = rated(&s, "data=3.0");
     s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
     let e = refusal(&s, &a);
-    assert!(e.contains("`web-1/builder-1` at data 3.0: no model and effort has a score for it"), "{e}");
+    assert!(e.contains("`web-1/builder` at data 3.0: no model and effort has a score for it"), "{e}");
 
     let opus = ("claude", "claude-opus-5-5", "high");
     s.scores = table(&[("builder.data", opus, 2000.0, 1.0), ("builder.data", SOL, 1000.0, 1.0)], json!({}));
@@ -162,7 +162,6 @@ fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
     s.through_brief(CARD, "web");
     s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
     let a = rated(&s, "backend=3.0");
-    s.state.agents.remove("web-1/foreman");
     s.state.stances.remove("codex");
     let mut factor = |used: u32, left: i64| {
         let l = reading(Cli::Codex, "week", used, s.now + left, false, s.now);
@@ -198,10 +197,11 @@ fn a_live_seats_reservation_counts_as_spent_in_the_quota_factor() {
     s.through_brief(CARD, "web");
     s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
     let a = rated(&s, "backend=3.0");
-    s.state.agents.remove("web-1/foreman");
     s.state.stances.remove("codex");
     let week = reading(Cli::Codex, "week", 50, s.now + 7 * DAY_MS / 2, false, s.now);
     put(&mut s, week);
+    // The rated seat owes no turn of its own here: only the other seat's reservation counts.
+    s.state.agents.get_mut(BUILDER).unwrap().owed = None;
     let mut other = s.state.agents[BUILDER].clone();
     (other.key, other.place) = ("web-1/builder-2".into(), "web-1/builder-2/dm".into());
     (other.owed, other.choice, other.pending) = (Some(Owed::Wake), Some(engine(SOL, choice::ENGINE)), None);
@@ -246,6 +246,14 @@ fn limit_hit(s: &mut Sim) {
     let id = s.turn_started(BUILDER);
     let session = SessionSeen { limit_reached: true, limit_reset: Some(s.now / 1000 + 3600), ..Default::default() };
     s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session } });
+    capture_settles(s);
+}
+
+// The builder's writable turn is captured before its next turn may start.
+fn capture_settles(s: &mut Sim) {
+    let job = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Bundle { .. }))[0].clone();
+    s.end_job(&job, json!({"branch": CARD, "clean": true, "dirty": [], "bundle": false}));
+    s.settle_actions();
 }
 
 #[test]
@@ -368,50 +376,50 @@ fn the_tick_chooses_a_held_seat_again_once_a_candidate_is_open() {
 }
 
 #[test]
-fn a_foremans_dm_takes_its_rooms_rating_and_pair() {
+fn a_builders_dm_takes_its_rooms_rating_and_pair() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    let room = s.state.agents.get_mut("web-1/foreman").unwrap();
-    room.difficulty = Some(Difficulty::parse("3.5").unwrap());
+    let room = s.state.agents.get_mut("web-1/builder").unwrap();
+    room.difficulty = Some(Difficulty::parse("reasoning=3.5").unwrap());
     // Its room's next pair: the queued one before the one it runs.
     (room.choice, room.pending) = (Some(engine(NEON, choice::ENGINE)), Some(engine(SOL, choice::ENGINE)));
-    s.operator(json!({"dm": {"card": CARD, "role": "foreman"}})).unwrap();
-    let dm = &s.state.agents["web-1/foreman/dm"];
-    assert_eq!(dm.difficulty, Some(Difficulty::parse("3.5").unwrap()));
+    s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
+    let dm = &s.state.agents["web-1/builder/dm"];
+    assert_eq!(dm.difficulty, Some(Difficulty::parse("reasoning=3.5").unwrap()));
     assert_eq!(dm.choice, Some(engine(SOL, choice::ENGINE)));
 }
 
 #[test]
-fn a_foremans_dm_never_chooses_and_holds_until_its_room_has_a_pair() {
+fn a_builders_dm_never_chooses_and_holds_until_its_room_has_a_pair() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    let room = s.state.agents.get_mut("web-1/foreman").unwrap();
+    let room = s.state.agents.get_mut("web-1/builder").unwrap();
     (room.difficulty, room.choice, room.pending, room.owed) =
-        (Some(Difficulty::parse("3.5").unwrap()), None, None, None);
-    s.operator(json!({"dm": {"card": CARD, "role": "foreman"}})).unwrap();
-    let dm = s.state.agents.get_mut("web-1/foreman/dm").unwrap();
+        (Some(Difficulty::parse("reasoning=3.5").unwrap()), None, None, None);
+    s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
+    let dm = s.state.agents.get_mut("web-1/builder/dm").unwrap();
     assert_eq!((dm.choice.clone(), dm.pending.clone()), (None, None));
     (dm.owed, dm.status, dm.not_before) = (Some(Owed::Wake), AgentStatus::Idle, None);
     // Owed a turn while its room has no pair, it holds and is scored on nothing.
     s.apply(Event::Tick);
-    let dm = &s.state.agents["web-1/foreman/dm"];
+    let dm = &s.state.agents["web-1/builder/dm"];
     assert_eq!((dm.choice.clone(), dm.pending.clone()), (None, None));
-    assert!(choices(&s).iter().all(|r| r["agent"] != "web-1/foreman/dm"), "{:?}", choices(&s));
+    assert!(choices(&s).iter().all(|r| r["agent"] != "web-1/builder/dm"), "{:?}", choices(&s));
     // Once its room has a pair, the next tick gives it that pair and the room's rating.
-    let room = s.state.agents.get_mut("web-1/foreman").unwrap();
+    let room = s.state.agents.get_mut("web-1/builder").unwrap();
     let (next, running) = (Some(engine(SOL, choice::ENGINE)), Some(engine(NEON, choice::ENGINE)));
-    (room.pending, room.choice, room.difficulty) = (next, running, Some(Difficulty::parse("4.0").unwrap()));
+    (room.pending, room.choice, room.difficulty) = (next, running, Some(Difficulty::parse("reasoning=4.0").unwrap()));
     s.apply(Event::Tick);
-    let dm = &s.state.agents["web-1/foreman/dm"];
+    let dm = &s.state.agents["web-1/builder/dm"];
     assert_eq!(dm.pending.as_ref().or(dm.choice.as_ref()), Some(&engine(SOL, choice::ENGINE)));
-    assert_eq!(dm.difficulty, Some(Difficulty::parse("4.0").unwrap()));
+    assert_eq!(dm.difficulty, Some(Difficulty::parse("reasoning=4.0").unwrap()));
     // A pair of its own its pool no longer runs gives way to the room's, never to one scored for it.
-    let dm = s.state.agents.get_mut("web-1/foreman/dm").unwrap();
+    let dm = s.state.agents.get_mut("web-1/builder/dm").unwrap();
     (dm.choice, dm.pending, dm.session_started) = (None, Some(engine(NEON, choice::ENGINE)), false);
     s.apply(Event::Tick);
-    let dm = &s.state.agents["web-1/foreman/dm"];
+    let dm = &s.state.agents["web-1/builder/dm"];
     assert_eq!(dm.pending.as_ref().or(dm.choice.as_ref()), Some(&engine(SOL, choice::ENGINE)));
-    assert!(choices(&s).iter().all(|r| r["agent"] != "web-1/foreman/dm"), "{:?}", choices(&s));
+    assert!(choices(&s).iter().all(|r| r["agent"] != "web-1/builder/dm"), "{:?}", choices(&s));
 }
 
 #[test]
@@ -441,10 +449,10 @@ fn passes_started_on_one_tick_count_each_others_reservations() {
     assert!(close(&starts[0], 1.0) && close(&starts[1], 0.5 / 0.29), "{starts:?}");
 }
 
-const ROOM: &str = "web-1/foreman";
-const DM: &str = "web-1/foreman/dm";
+const ROOM: &str = "web-1/builder";
+const DM: &str = "web-1/builder/dm";
 
-// A card through brief whose idle foreman runs an engine choice of SOL, and its DM, on the same pair, owed a turn.
+// A card through brief whose idle builder runs an engine choice of SOL, and its DM, on the same pair, owed a turn.
 fn dm_on_sol(rows: &[ScoreRow<'_>]) -> Sim {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
@@ -452,9 +460,9 @@ fn dm_on_sol(rows: &[ScoreRow<'_>]) -> Sim {
     s.scores = table(rows, json!({}));
     let room = s.state.agents.get_mut(ROOM).unwrap();
     (room.difficulty, room.choice, room.pending) =
-        (Some(Difficulty::parse("3.5").unwrap()), Some(engine(SOL, choice::ENGINE)), None);
+        (Some(Difficulty::parse("reasoning=3.5").unwrap()), Some(engine(SOL, choice::ENGINE)), None);
     (room.owed, room.status, room.session_started) = (None, AgentStatus::Idle, true);
-    s.operator(json!({"dm": {"card": CARD, "role": "foreman"}})).unwrap();
+    s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
     let dm = s.state.agents.get_mut(DM).unwrap();
     (dm.owed, dm.status, dm.not_before) = (Some(Owed::Wake), AgentStatus::Idle, None);
     s.journal.clear();
@@ -474,14 +482,14 @@ fn next_of(s: &Sim, key: &str) -> Option<Choice> {
 
 #[test]
 fn a_dms_closed_pair_chooses_its_idle_room_again_and_the_dm_takes_the_rooms_new_pair() {
-    let both = [("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)];
+    let both = [("builder.reasoning", SOL, 1000.0, 1.0), ("builder.reasoning", NEON, 990.0, 1.0)];
     let mut s = dm_on_sol(&both);
     dm_limit_hit(&mut s);
     // The room is chosen again without the closed pool, at its own rating, and the DM takes its new pair at once.
     let made = choices(&s);
     assert_eq!(made.len(), 1, "{made:?}");
     assert_eq!((made[0]["agent"].clone(), made[0]["why"].clone()), (json!(ROOM), json!("pool closed")));
-    assert_eq!((chosen(&made[0]), made[0]["ratings"].clone()), (named(NEON), json!("3.5")));
+    assert_eq!((chosen(&made[0]), made[0]["ratings"].clone()), (named(NEON), json!("reasoning=3.5")));
     assert_eq!((next_of(&s, ROOM), next_of(&s, DM)), (Some(engine(NEON, choice::ENGINE)), next_of(&s, ROOM)));
     let dm = &s.state.agents[DM];
     assert!(matches!(dm.status, AgentStatus::Idle) && dm.not_before.is_none(), "{:?}", dm.status);
@@ -490,7 +498,7 @@ fn a_dms_closed_pair_chooses_its_idle_room_again_and_the_dm_takes_the_rooms_new_
 
 #[test]
 fn a_dm_on_its_working_rooms_reached_pair_queues_the_rooms_new_pair_and_takes_it_at_once() {
-    let mut s = dm_on_sol(&[("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)]);
+    let mut s = dm_on_sol(&[("builder.reasoning", SOL, 1000.0, 1.0), ("builder.reasoning", NEON, 990.0, 1.0)]);
     let id = s.turn_started(DM);
     s.state.agents.get_mut(ROOM).unwrap().owed = Some(Owed::Wake);
     s.turn_started(ROOM);
@@ -513,7 +521,7 @@ fn a_dm_on_its_working_rooms_reached_pair_queues_the_rooms_new_pair_and_takes_it
 
 #[test]
 fn an_unlaunched_dm_past_a_ceiling_leaves_its_launched_room_on_its_pair() {
-    let mut s = dm_on_sol(&[("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)]);
+    let mut s = dm_on_sol(&[("builder.reasoning", SOL, 1000.0, 1.0), ("builder.reasoning", NEON, 990.0, 1.0)]);
     assert!(!s.state.agents[DM].session_started);
     // Past the five-hour ceiling, unreached: the launched room stays, and the DM's copy holds.
     let short = reading(Cli::Codex, "5h", 95, s.now + 3600 * 1000, false, s.now);
@@ -525,7 +533,7 @@ fn an_unlaunched_dm_past_a_ceiling_leaves_its_launched_room_on_its_pair() {
 
 #[test]
 fn with_nothing_open_a_dm_and_its_room_hold_until_the_tick_finds_the_room_a_pair() {
-    let both = [("foreman", SOL, 1000.0, 1.0), ("foreman", NEON, 990.0, 1.0)];
+    let both = [("builder.reasoning", SOL, 1000.0, 1.0), ("builder.reasoning", NEON, 990.0, 1.0)];
     // With nothing else open, both hold on their pair and the DM waits for the reset.
     let mut s = dm_on_sol(&both[..1]);
     dm_limit_hit(&mut s);
@@ -593,7 +601,7 @@ fn start_and_spawn_require_a_valid_difficulty_and_an_open_scored_pair() {
 
     let mut s = Sim::new();
     s.board(CARD, "web");
-    for start in [json!({"card": CARD}), json!({"card": CARD, "difficulty": "backend=3.5"})] {
+    for start in [json!({"card": CARD}), json!({"card": CARD, "difficulty": "code=3.5"})] {
         assert!(s.operator(json!({"start": start})).unwrap_err().message.contains("difficulty"));
         assert!(!s.state.cards.contains_key(CARD));
     }
@@ -604,7 +612,7 @@ fn start_and_spawn_require_a_valid_difficulty_and_an_open_scored_pair() {
     s.config.pool_prices = prices;
     s.through_brief(CARD, "web");
 
-    let from = Sender::Agent("web-1/foreman".into());
+    let from = Sender::Agent("web-1/builder".into());
     let mut spawn = json!({"spawn": {"card": CARD, "role": "researcher", "task": "Read"}});
     assert!(s.cmd(from.clone(), spawn.clone()).unwrap_err().message.contains("difficulty"));
     spawn["spawn"]["difficulty"] = json!("ui=4.5");
@@ -690,7 +698,7 @@ fn a_full_build_submission_requires_the_linked_review_rating() {
     s.through_brief(CARD, "web");
     let mut built = common::reply("built", "Ready");
     built["review"] = Value::Null;
-    let refused = s.turn("web-1/foreman", built);
+    let refused = s.turn("web-1/builder", built);
     assert!(refused.journal.iter().any(|j| {
         j.kind == "reply.refused"
             && j.data["reason"].as_str().is_some_and(|r| r.contains("review foreman's difficulty"))
@@ -717,7 +725,7 @@ fn resubmitting_rates_the_linked_review_foreman_without_switching_its_open_pair(
     s.operator(json!({"say": {"place": CARD, "text": "Resubmit with the fixes."}})).unwrap();
     let mut built = common::reply("built", "Ready again");
     built["review"] = json!(4.5);
-    s.turn("web-1/foreman", built);
+    s.turn("web-1/builder", built);
     let rows = choices(&s).len();
     s.take(CARD, "new-fix", "base1", &["src/a.rs"]);
 

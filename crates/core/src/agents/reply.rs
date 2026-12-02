@@ -27,31 +27,35 @@ pub fn schema_of(state: &State, a: &Agent, cli: Cli, with_mork: bool) -> Value {
     mork_types::reply::schema_offering(a.role, super::children::is_child(a), cli, &outcomes(state, a))
 }
 
-/// The outcomes an agent's turn may end with now: its role's, and `brief-ready` for a full card's room foreman
-/// at brief (past any baseline step) or while a reopened mock is open (fac-616, fac-688).
+/// The outcomes an agent's turn may end with now: its role's, a builder's `built` only at its baseline step or in a
+/// writing turn, and its `brief-ready` at brief past the baseline or while a reopened mock is open (fac-616, fac-688).
 pub fn outcomes(state: &State, a: &Agent) -> Vec<Outcome> {
     let mut all = a.role.outcomes().to_vec();
-    if a.role == Role::Builder && !super::checkout::writes(state, a) {
+    let room = state.cards.get(a.place.as_str()).filter(|c| a.role == Role::Builder && c.mode == Mode::Full);
+    let baseline = room.is_some_and(|c| c.stage == Stage::Brief && crate::lifecycle::mock::baseline(c));
+    if a.role == Role::Builder && !baseline && !super::checkout::writes(state, a) {
         all.retain(|outcome| *outcome != Outcome::Built);
     }
-    let recaps = |c: &mork_types::card::Card| {
-        c.mode == Mode::Full
-            && ((c.stage == Stage::Brief && !crate::lifecycle::mock::baseline(c)) || crate::lifecycle::mock::open(c))
+    let recaps = |c: &&mork_types::card::Card| {
+        (c.stage == Stage::Brief && !crate::lifecycle::mock::baseline(c)) || crate::lifecycle::mock::open(c)
     };
-    if a.role == Role::Foreman && a.parent.is_none() && state.cards.get(a.place.as_str()).is_some_and(recaps) {
+    if room.filter(recaps).is_some() {
         all.insert(1, Outcome::BriefReady);
     }
     all
 }
 
-// The turn may end with `brief-ready` only if its saved schema offered it: the card may have left brief since.
+// The turn may end with `built` or `brief-ready` only as its saved schema offered: the card may have moved since.
 fn allowed(role: Role, job: &Job) -> Vec<Outcome> {
     let mut all = role.outcomes().to_vec();
     let saved = job.io_files.get("schema.json").and_then(|s| serde_json::from_str::<Value>(s).ok());
-    if role == Role::Builder && saved.as_ref().is_some_and(|s| !mork_types::reply::offers(s, Outcome::Built)) {
+    if role != Role::Builder {
+        return all;
+    }
+    if saved.as_ref().is_some_and(|s| !mork_types::reply::offers(s, Outcome::Built)) {
         all.retain(|outcome| *outcome != Outcome::Built);
     }
-    if role == Role::Foreman && saved.is_some_and(|s| mork_types::reply::offers(&s, Outcome::BriefReady)) {
+    if saved.is_some_and(|s| mork_types::reply::offers(&s, Outcome::BriefReady)) {
         all.insert(1, Outcome::BriefReady);
     }
     all
@@ -110,6 +114,9 @@ fn clean(r: &mut Reply) {
         *s = scrub(s);
     }
     for s in h.options.iter_mut().chain(&mut h.changes).chain(&mut h.code_shape) {
+        *s = scrub(s);
+    }
+    for s in r.next_difficulty.iter_mut().chain(&mut r.handoff) {
         *s = scrub(s);
     }
     for m in &mut r.messages {

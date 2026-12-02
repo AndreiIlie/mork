@@ -372,8 +372,11 @@ impl Rig {
                 id: c.id.as_str().into(),
                 next_number: 1,
             }));
-            let mut who = mork_core::messages::requests::agent_of(&c.id, mork_types::reply::Role::Foreman);
-            who.seat = mork_types::config::foreman_seat(c.mode == mork_types::card::Mode::Review).into();
+            let role = mork_core::messages::places::primary_role(c.mode);
+            let mut who = mork_core::messages::requests::agent_of(&c.id, role);
+            if role == mork_types::reply::Role::Foreman {
+                who.seat = mork_types::config::foreman_seat(c.mode == mork_types::card::Mode::Review).into();
+            }
             let mut agent = mork_core::post::new_agent(&who);
             agent.choice = Some(mork_types::state::Choice {
                 cli: mork_types::config::Cli::Codex,

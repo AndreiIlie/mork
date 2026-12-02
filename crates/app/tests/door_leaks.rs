@@ -20,11 +20,11 @@ fn run_calls(rig: &mut Rig, calls: &[Vec<String>]) -> Vec<Value> {
     let c = rig.card("ex-1", Mode::Full);
     rig.put_cards(vec![c]);
     common::builds::mork_repo(rig, 1);
-    rig.scenario(json!([ctl_turn("ex-1/foreman", None, calls, reply("working", "Done", json!([]))),]));
+    rig.scenario(json!([ctl_turn("ex-1/builder", None, calls, reply("working", "Done", json!([]))),]));
     rig.start();
-    rig.say("ex-1", "@foreman Call the door");
-    rig.wait_turns("ex-1/foreman", 1);
-    answers(rig, &rig.jobs("ex-1/foreman").remove(0))
+    rig.say("ex-1", "@builder Call the door");
+    rig.wait_turns("ex-1/builder", 1);
+    answers(rig, &rig.jobs("ex-1/builder").remove(0))
 }
 
 #[test]

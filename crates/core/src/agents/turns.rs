@@ -65,14 +65,14 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         .filter(|a| !super::models::waiting_on_pool(state, a, ctx))
         .filter(|a| !super::choice::held(state, a, ctx))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
-        .filter(|a| !awaiting_clone(state, a) && super::required::may_run(state, a) && checkout_ready(state, a, ctx))
+        .filter(|a| !awaiting_clone(state, a) && checkout_ready(state, a, ctx))
         .filter(|a| super::closing::may_run(state, a))
         .filter(|a| !super::closing::ending_turn(a) || super::cache::warm(config, a, false, now))
         // Nobody edits a clone the merge queue is incorporating or testing (fac-10, decision 5).
         .filter(|a| a.retiring.is_some() || !crate::queue::holds::held(state, a))
         // The build waits for a reopened mock's approve; running turns finish (fac-591, decision 1).
         .filter(|a| a.retiring.is_some() || !crate::lifecycle::mock::holds(state, a))
-        // A visual card's mock folder has one writer: the baseline seat first, then the foreman (fac-636).
+        // A visual card's mock folder has one writer: the baseline seat first, then the builder (fac-636).
         .filter(|a| !crate::lifecycle::baseline::waits(state, a))
         .filter(|a| {
             let auto = crate::memory::seat_card(state, &a.key)
@@ -122,7 +122,7 @@ pub(crate) fn ready_for_turn(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
 
 // Messages at Starting wait for the same clone preparation as the first brief request (fac-616, fac-633).
 fn awaiting_clone(state: &State, a: &Agent) -> bool {
-    let holds = a.role == Role::Foreman && a.parent.is_none();
+    let holds = matches!(a.role, Role::Foreman | Role::Builder) && a.parent.is_none();
     holds
         && crate::messages::places::card_of(state, &a.place)
             .and_then(|id| state.cards.get(&id))
@@ -181,10 +181,9 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     let resume = resume && a.session_started;
     let mut short = request.filter(|_| resume).map(|r| short(state, a, (r, codex_exec)));
     let specification = super::prompt::after_compaction(state, a);
-    let standing = format!("{specification}{}", super::checkout::notice(state, a));
-    prompt.insert_str(0, &standing);
+    prompt.insert_str(0, &specification);
     if let Some((text, _)) = &mut short {
-        text.insert_str(0, &standing);
+        text.insert_str(0, &specification);
     }
     Some(TurnPlan {
         specification_bytes: specification.len(),
@@ -303,11 +302,10 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     job.chosen_by = a.choice.as_ref().map(|c| c.by.clone());
     job.head = asked_head(state, agent, &a);
     job.checkout_writer = super::checkout::writes(state, agent);
-    record_read(state, agent, &a, &mut job);
+    job.seen = news_reached(state, agent, &a);
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
     let mut p = crate::post::Poster::for_ctx(state, ctx);
-    super::checkout::starting(&mut p, agent, &mut job);
     d.changes.push(Change::PutJob(Box::new(job)));
     d.changes.push(Change::PutAgent(a));
     if let Some(s) = switch {
@@ -318,18 +316,6 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     d
 }
 
-fn record_read(state: &State, owed: &Agent, a: &Agent, job: &mut Job) {
-    job.seen = news_reached(state, owed, a);
-    job.challenge_request = match owed.owed.as_ref() {
-        Some(Owed::Wake) => {
-            crate::memory::seat_card(state, &a.key).and_then(|c| super::required::bound(c, &a.key, job))
-        }
-        Some(Owed::Retry { .. }) => super::seats::last_job(state, &a.key).and_then(|j| j.challenge_request),
-        Some(Owed::Correction { of, .. }) => state.jobs.get(of).and_then(|j| j.challenge_request),
-        Some(Owed::Survey | Owed::Lesson) | None => None,
-    };
-}
-
 fn consume_news(a: &mut Agent, next_seq: u64) {
     a.seen_before = a.seen;
     a.seen = next_seq;
@@ -337,13 +323,11 @@ fn consume_news(a: &mut Agent, next_seq: u64) {
     a.taken.retain(|s| *s >= a.seen_before);
     a.missed.retain(|s| *s >= a.seen_before);
     a.held_reports = None;
-    a.builder_news_before = std::mem::take(&mut a.builder_news);
 }
 
-/// Returns the last wake's news, including builder messages released after they were posted.
+/// Returns the last wake's news.
 pub(crate) fn rewind_news(a: &mut Agent) {
     a.seen = a.seen.min(a.seen_before);
-    a.builder_news.append(&mut a.builder_news_before);
 }
 
 // A correction or a retry is asked about its turn's head, never a newer one (M4.2).

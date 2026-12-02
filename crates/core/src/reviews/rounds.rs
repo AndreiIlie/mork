@@ -258,7 +258,7 @@ fn entry_instructions(out: &mut String, rc: &Card, ours: Option<&Card>, forge: &
 fn own_pr(rc: &Card, ours: &Card, forge: &str, landing: &str) -> String {
     let dest = rc.review.as_ref().and_then(|r| r.dest.as_deref()).unwrap_or("its base");
     let posting = format!(
-        "Every run reports once its round and its suite both ended: your proven findings go back to its foreman to fix on its branch, never to {forge}, and a clean run posts only a comment saying No findings. on the PR. The review keeps its reviewers and open findings for the next head."
+        "Every run reports once its round and its suite both ended: your proven findings go back to its builder to fix on its branch, never to {forge}, and a clean run posts only a comment saying No findings. on the PR. The review keeps its reviewers and open findings for the next head."
     );
     let mut out = format!(
         "\n\nThis is our card's PR {}, into {dest}, reviewed against {}'s specification and the repository's AGENTS.md like our branch card. {posting} {landing}",
@@ -309,7 +309,7 @@ fn since(rc: &Card, n: u32, id: &CardId) -> String {
             )
         }
         Some((m, Verdict::Failed)) => format!(
-            " Round {m} failed, and its findings went back to {id}'s foreman. The list covers files changed since a round read them, including its fix and leaving out files changed only by merging the base.{TRACE}"
+            " Round {m} failed, and its findings went back to {id}'s builder. The list covers files changed since a round read them, including its fix and leaving out files changed only by merging the base.{TRACE}"
         ),
         Some((m, Verdict::Superseded)) => format!(
             " {id}'s head moved during round {m}. The list covers files no round approved or read as they stand, leaving out files changed only by merging the base.{TRACE}"

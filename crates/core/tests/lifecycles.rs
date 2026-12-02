@@ -1,5 +1,5 @@
 // fac-653: cards walked from start to done through `decide` alone, in memory: the two ways a card lands, and each
-// way back to its foreman before it lands.
+// way back to its builder before it lands.
 
 mod common;
 
@@ -23,7 +23,7 @@ const PR: &str = "ex-1";
 #[test]
 fn only_an_orchestrator_can_wait_for_wakes() {
     let mut sim = Sim::new();
-    for sender in [Sender::Operator, Sender::Agent("web-1/foreman".into())] {
+    for sender in [Sender::Operator, Sender::Agent("web-1/builder".into())] {
         let result = sim.cmd(sender, json!({"wakes": {}}));
         assert!(matches!(result, Err(e) if e.code == ErrorCode::Buzz && e.message.contains("`wakes`")));
     }
@@ -35,13 +35,13 @@ fn finding() -> Value {
     json!({"file": "src/a.rs", "line": 3, "summary": "src/a.rs is wrong", "proof": "a proof"})
 }
 
-// The card's foreman is owed a turn for the engine's latest request to it in the card's room, which says `words`.
-fn foreman_asked(s: &Sim, card: &str, words: &str) {
-    let requests: Vec<_> =
-        s.engine_to(card, "foreman").into_iter().filter(|m| m.kind == MessageKind::Request).collect();
+// The card's own seat is owed a turn for the engine's latest request to it in the card's room, which says `words`.
+fn seat_asked(s: &Sim, card: &str, words: &str) {
+    let seat = mork_core::messages::places::room_role(&s.state, &mork_types::CardId::new(card)).as_str();
+    let requests: Vec<_> = s.engine_to(card, seat).into_iter().filter(|m| m.kind == MessageKind::Request).collect();
     let last = requests.last().map(|m| m.text.as_str()).unwrap_or_default();
-    assert!(last.contains(words), "the foreman's last request isn't about {words:?}: {last}");
-    assert!(s.owed(&format!("{card}/foreman")), "{card}'s foreman isn't woken");
+    assert!(last.contains(words), "the {seat}'s last request isn't about {words:?}: {last}");
+    assert!(s.owed(&format!("{card}/{seat}")), "{card}'s {seat} isn't woken");
 }
 
 // The submitted head passes its checks and, containing the base, is verification's candidate itself: no checks run
@@ -80,7 +80,7 @@ fn pass_and_land(s: &mut Sim, card: &str, fixed: &[u64]) {
     assert_eq!(s.stage(card), Stage::Done);
 }
 
-// The card's foreman fixes what came back with head `head`, forked from `fork`, and the fix lands, its round
+// The card's builder fixes what came back with head `head`, forked from `fork`, and the fix lands, its round
 // verifying the fixes of the findings numbered `fixed`.
 fn fix_lands(s: &mut Sim, card: &str, head: &str, fork: &str, fixed: &[u64]) {
     s.built(card, head, fork);
@@ -209,14 +209,14 @@ fn manual_pr_lands_after_the_operator_merges_it() {
 }
 
 #[test]
-fn failed_checks_go_back_to_the_foreman() {
+fn failed_checks_go_back_to_the_builder() {
     let mut s = Sim::new();
     s.through_brief(LOCAL, "web");
     s.built(LOCAL, "h1", "base1");
     assert_eq!(s.stage(LOCAL), Stage::Checks);
     s.checks(LOCAL, 1, &[finding()]);
     assert_eq!(s.stage(LOCAL), Stage::Build);
-    foreman_asked(&s, LOCAL, "Fix the checks' findings");
+    seat_asked(&s, LOCAL, "Fix the checks' findings");
     fix_lands(&mut s, LOCAL, "h2", "base1", &[]);
 }
 
@@ -241,14 +241,14 @@ fn empty_lint_failure_stays_untrusted_and_reports_the_reason() {
 }
 
 #[test]
-fn a_failed_round_goes_back_to_the_foreman() {
+fn a_failed_round_goes_back_to_the_builder() {
     let mut s = Sim::new();
     s.through_brief(LOCAL, "web");
     s.built(LOCAL, "h1", "base1");
     verifying(&mut s, LOCAL);
     s.round_asked(LOCAL);
     let review = s.review_card(LOCAL);
-    foreman_asked(&s, &review, "Use the `review-cards` skill to select topics from the current round's changed files");
+    seat_asked(&s, &review, "Use the `review-cards` skill to select topics from the current round's changed files");
     let unlisted = json!({"file": "src/caller.rs", "line": 3, "summary": "The caller breaks", "proof": "a proof"});
     s.round_ends(LOCAL, &[], &[finding(), unlisted]);
     assert_eq!(s.stage(LOCAL), Stage::Merging);
@@ -256,25 +256,25 @@ fn a_failed_round_goes_back_to_the_foreman() {
     assert_eq!(s.stage(LOCAL), Stage::Merging, "the round's failure waits for the suite");
     s.suite(LOCAL, 0);
     assert_eq!(s.stage(LOCAL), Stage::Build);
-    assert!(!s.owed(&format!("{LOCAL}/foreman")), "failed round with findings must wait for triage");
+    assert!(!s.owed(&format!("{LOCAL}/builder")), "failed round with findings must wait for triage");
     assert!(s.card(LOCAL).triage.is_some());
     s.operator(json!({"triage": {"card": LOCAL, "fix": ["1", "2"]}})).unwrap();
-    assert!(!s.owed(&format!("{LOCAL}/foreman")), "the fix request didn't wait for the base's import");
+    assert!(!s.owed(&format!("{LOCAL}/builder")), "the fix request didn't wait for the base's import");
     s.imported(LOCAL);
-    foreman_asked(&s, LOCAL, "src/a.rs is wrong");
-    foreman_asked(&s, LOCAL, "The caller breaks");
+    seat_asked(&s, LOCAL, "src/a.rs is wrong");
+    seat_asked(&s, LOCAL, "The caller breaks");
     s.built(LOCAL, "h2", "base1");
     verifying(&mut s, LOCAL);
     s.suite(LOCAL, 0);
     s.round_asked(LOCAL);
-    foreman_asked(&s, &review, &format!("git diff refs/rounds/1 {}", common::sha("h2")));
-    foreman_asked(&s, &review, &format!("- Round 1: `{}`", common::sha("base1")));
-    foreman_asked(&s, &review, "Findings on unlisted files count like any other");
+    seat_asked(&s, &review, &format!("git diff refs/rounds/1 {}", common::sha("h2")));
+    seat_asked(&s, &review, &format!("- Round 1: `{}`", common::sha("base1")));
+    seat_asked(&s, &review, "Findings on unlisted files count like any other");
     pass_and_land(&mut s, LOCAL, &[1, 2]);
 }
 
 #[test]
-fn a_failed_suite_goes_back_to_the_foreman() {
+fn a_failed_suite_goes_back_to_the_builder() {
     let mut s = Sim::new();
     s.through_brief(LOCAL, "web");
     s.built(LOCAL, "h1", "base1");
@@ -284,9 +284,9 @@ fn a_failed_suite_goes_back_to_the_foreman() {
     s.round_asked(LOCAL);
     s.round_ends(LOCAL, &[], &[]);
     assert_eq!(s.stage(LOCAL), Stage::Build);
-    assert!(!s.owed(&format!("{LOCAL}/foreman")), "the fix request didn't wait for the base's import");
+    assert!(!s.owed(&format!("{LOCAL}/builder")), "the fix request didn't wait for the base's import");
     s.imported(LOCAL);
-    foreman_asked(&s, LOCAL, "The suite failed (exit 1)");
+    seat_asked(&s, LOCAL, "The suite failed (exit 1)");
     fix_lands(&mut s, LOCAL, "h2", "base1", &[]);
 }
 
@@ -299,17 +299,17 @@ fn a_moved_base_is_joined_before_the_checks() {
     assert_eq!(s.stage(LOCAL), Stage::Build, "a head missing the base went to its checks");
     s.imported(LOCAL);
     assert_eq!(s.stage(LOCAL), Stage::Build);
-    foreman_asked(&s, LOCAL, "The base moved past this head's fork");
+    seat_asked(&s, LOCAL, "The base moved past this head's fork");
     fix_lands(&mut s, LOCAL, "h2", "base2", &[]);
 }
 
 #[test]
-fn rebrief_drops_old_build_retries_and_wakes_the_foreman_for_its_specification() {
+fn rebrief_drops_old_build_retries_and_wakes_the_builder_for_its_specification() {
     use common::reply;
     use mork_core::decide::{Event, JobEnd, SessionSeen};
     use mork_types::state::Owed;
 
-    let foreman = format!("{LOCAL}/foreman");
+    let builder = format!("{LOCAL}/builder");
     for cut_before_brief in [true, false] {
         let mut s = Sim::new();
         s.board(LOCAL, "web");
@@ -321,21 +321,20 @@ fn rebrief_drops_old_build_retries_and_wakes_the_foreman_for_its_specification()
         let mut recap = reply("brief-ready", "The plan");
         recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
         s.recap(LOCAL, recap);
-        s.challenge_clear(LOCAL);
         s.operator(json!({"approve": {"card": LOCAL}})).unwrap();
 
-        let id = s.turn_started(&foreman);
+        let id = s.turn_started(&builder);
         let cut = Event::JobEnded { id, end: JobEnd::Cut { session: SessionSeen::default() } };
         if cut_before_brief {
             s.apply(cut.clone());
-            assert!(matches!(s.state.agents[foreman.as_str()].owed, Some(Owed::Retry { .. })));
+            assert!(matches!(s.state.agents[builder.as_str()].owed, Some(Owed::Retry { .. })));
         }
         s.operator(json!({"brief": {"card": LOCAL}})).unwrap();
         if !cut_before_brief {
             s.apply(cut);
         }
-        assert!(matches!(s.state.agents[foreman.as_str()].owed, Some(Owed::Wake)));
-        let next = s.turn_started(&foreman);
+        assert!(matches!(s.state.agents[builder.as_str()].owed, Some(Owed::Wake)));
+        let next = s.turn_started(&builder);
         assert!(s.state.jobs[&next].stdin.contains("is back at brief"));
     }
 }
@@ -547,7 +546,7 @@ fn a_passing_checks_report_sends_test_changes_to_the_round() {
     s.settle_actions();
     s.candidate(LOCAL);
     s.round_asked(LOCAL);
-    foreman_asked(&s, &s.review_card(LOCAL), flag);
+    seat_asked(&s, &s.review_card(LOCAL), flag);
 }
 
 #[test]
@@ -560,7 +559,7 @@ fn a_secret_in_the_submitted_history_stops_verification() {
     assert_eq!(s.stage(LOCAL), Stage::Build);
     assert!(s.card(LOCAL).gates.checking.is_none());
     assert!(s.open_jobs(|p| matches!(p, Purpose::Candidate { .. })).is_empty());
-    foreman_asked(&s, LOCAL, hit);
+    seat_asked(&s, LOCAL, hit);
 }
 
 #[test]
@@ -571,14 +570,14 @@ fn forbidden_commit_wording_returns_a_submission_before_checks_or_verification()
             s.config.projects.get_mut("web").unwrap().checks = None;
         }
         s.through_brief(LOCAL, "web");
-        let foreman = format!("{LOCAL}/foreman");
-        s.turn(&foreman, reply("working", "Checkpoint"));
+        let builder = format!("{LOCAL}/builder");
+        s.turn(&builder, reply("working", "Checkpoint"));
         s.take_with_internals(LOCAL, "h1", "base1", &["src/a.rs"], Some("`Generated with`"));
         assert_eq!(s.card(LOCAL).revisions, 0);
         assert_eq!(s.card(LOCAL).head, Some(sha("h1")));
 
         s.operator(json!({"say": {"place": LOCAL, "text": "Submit the build."}})).unwrap();
-        s.turn(&foreman, reply("built", "Built"));
+        s.turn(&builder, reply("built", "Built"));
         s.take_with_internals(LOCAL, "h1", "base1", &["src/a.rs"], Some("`Generated with`"));
         let card = s.card(LOCAL);
         assert_eq!(card.stage, Stage::Build);
@@ -587,7 +586,7 @@ fn forbidden_commit_wording_returns_a_submission_before_checks_or_verification()
         assert!(card.gates.checking.is_none());
         assert!(s.open_jobs(|p| matches!(p, Purpose::Check { .. } | Purpose::Candidate { .. })).is_empty());
         assert!(!s.journal.iter().any(|(_, kind, _, _)| kind == "build.submitted"));
-        foreman_asked(&s, LOCAL, "`Generated with` in a commit message");
+        seat_asked(&s, LOCAL, "`Generated with` in a commit message");
 
         s.built(LOCAL, "h2", "base1");
         assert_eq!(s.stage(LOCAL), if checks { Stage::Checks } else { Stage::Merging });

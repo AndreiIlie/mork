@@ -63,11 +63,10 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
         m.choice = choice;
     }
     // His words are only ever a message: no engine question is answered by reading them (fac-335).
-    let held = crate::agents::required::posted(&mut p, from, &who, seq, kind);
-    if !held && (delivery.is_some() || !p.deliver(&who, from, seq)) {
+    if delivery.is_some() || !p.deliver(&who, from, seq) {
         p.wake(&who, from);
     }
-    if !held && delivery == Some(Delivery::Now) {
+    if delivery == Some(Delivery::Now) {
         super::interrupts::cut(&mut p, &who.key);
     }
     heard(&mut p, from, &who, kind);
@@ -163,13 +162,14 @@ fn seat_routed(
 ) -> Option<Result<(String, places::Who), String>> {
     let Sender::Agent(key) = from else { return None };
     let me = places::who_of(state, key)?;
-    if !matches!(places::kind(state, place), places::PlaceKind::Child(_, k) if k == *key) || to != Some("foreman") {
+    let to = to.filter(|n| matches!(*n, "foreman" | "builder"))?;
+    if !matches!(places::kind(state, place), places::PlaceKind::Child(_, k) if k == *key) {
         return None;
     }
-    Some(match places::route(state, &me, "foreman", ctx) {
+    Some(match places::route(state, &me, to, ctx) {
         places::Route::Agent { place, who, .. } => Ok((place, who)),
         places::Route::Unplaced { why, .. } => Err(why),
-        places::Route::Post { .. } => Err("the message has no foreman to reach".into()),
+        places::Route::Post { .. } => Err("the message has no parent seat to reach".into()),
     })
 }
 
@@ -202,7 +202,7 @@ fn heard(p: &mut Poster<'_>, from: &Sender, who: &places::Who, kind: Option<Inte
     // Words in a separate DM leave the room’s recap standing (fac-633).
     if who.place.as_str() == card.as_str()
         && let Some(mut c) = p.card(&card).filter(|c| {
-            who.role == mork_types::reply::Role::Foreman
+            who.role == mork_types::reply::Role::Builder
                 && crate::lifecycle::brief::withdraws(p.state, c, who, from, kind)
         })
         && crate::lifecycle::brief::redraft(p, &mut c)

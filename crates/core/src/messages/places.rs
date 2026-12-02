@@ -31,7 +31,7 @@ pub fn other_orchestrators<'a>(config: &'a Config, from: &'a Sender) -> impl Ite
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceKind {
     Main,
-    /// `<card>`: its build room, the operator's and its foreman's.
+    /// `<card>`: its build room, the operator's and its seat's: a full card's builder, another card's foreman.
     Room(CardId),
     /// `<card>/spec`: a retired spec room, kept for history.
     Spec(CardId),
@@ -46,7 +46,20 @@ pub enum PlaceKind {
 }
 
 /// A card's roles that have agents in its room (3.3.2).
-pub const CARD_ROLES: [Role; 2] = [Role::Foreman, Role::Reviewer];
+pub const CARD_ROLES: [Role; 3] = [Role::Builder, Role::Foreman, Role::Reviewer];
+
+/// The role of a card's own seat in its room: a full card's builder, or a report or review card's foreman.
+pub fn primary_role(mode: Mode) -> Role {
+    match mode {
+        Mode::Full => Role::Builder,
+        Mode::Light | Mode::Report | Mode::Review => Role::Foreman,
+    }
+}
+
+/// The role of a card's own seat in its room, by the card's mode; a foreman for a card no longer in the state.
+pub fn room_role(state: &State, card: &CardId) -> Role {
+    state.cards.get(card).map_or(Role::Foreman, |c| primary_role(c.mode))
+}
 
 fn card_role(name: &str) -> Option<Role> {
     CARD_ROLES.iter().copied().find(|r| r.as_str() == name)
@@ -71,9 +84,7 @@ pub fn kind(state: &State, place: &str) -> PlaceKind {
         }
         [card, role, "dm"] if known(card) => match card_role(role) {
             Some(r) => PlaceKind::Dm(CardId::new(*card), r),
-            None if crate::agents::children::child_name(role)
-                || (*role == "builder" && state.places.contains_key(place)) =>
-            {
+            None if crate::agents::children::child_name(role) => {
                 PlaceKind::Child(CardId::new(*card), AgentKey::new(format!("{card}/{role}")))
             }
             None => PlaceKind::Other(place.to_owned()),
@@ -125,12 +136,7 @@ pub fn ended(state: &State, place: &str) -> bool {
 }
 
 fn card_has(card: &Card, role: Role) -> Result<(), String> {
-    match role {
-        Role::Foreman => Ok(()),
-        Role::Builder | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => {
-            Err(format!("{} has no {}", card.id, role.as_str()))
-        }
-    }
+    if role == primary_role(card.mode) { Ok(()) } else { Err(format!("{} has no {}", card.id, role.as_str())) }
 }
 
 /// A card's seat in a role, in its own room.
@@ -202,7 +208,8 @@ pub(super) fn addressed(state: &State, place: &str, to: Option<&str>, text: &str
 }
 
 fn in_room(state: &State, card: &CardId, named: Option<&str>) -> Result<Who, String> {
-    let n = named.unwrap_or("foreman");
+    let own = room_role(state, card);
+    let n = named.unwrap_or(own.as_str());
     let n = n.strip_prefix(card.as_str()).and_then(|s| s.strip_prefix('/')).unwrap_or(n);
     match card_role(n) {
         Some(role) => card_agent(state, card, role),
@@ -216,7 +223,7 @@ const TO_OPERATOR: [&str; 4] = ["operator", "room", "runner", "mork"];
 /// Why an agent's words for the operator go nowhere: where its flagged hand message takes them instead (fac-390).
 pub fn hand_only(child: bool) -> String {
     if child {
-        "you never reach the operator: your flagged hand message reaches your foreman as a request, and it carries what needs him"
+        "you never reach the operator: your flagged hand message reaches the seat that tasked you as a request, and it carries what needs him"
             .into()
     } else {
         "an agent reaches the operator only by raising its hand: put it in your flagged hand message, end your turn and wait for his answer".into()

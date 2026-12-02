@@ -12,7 +12,7 @@ use mork_types::state::{Retiring, Sender};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
-const BUILDER: &str = "web-1/builder-1";
+const BUILDER: &str = "web-1/builder";
 
 fn seat(key: &str) -> Sender {
     Sender::Agent(key.into())
@@ -133,6 +133,8 @@ fn committed_index_and_blind_reviewer_reads_exclude_held_lessons_until_landing()
     closing(&mut s, BUILDER);
     let edit = write("web", "withheld", "Withheld detail", "Withheld body");
     assert_eq!(s.cmd(seat(BUILDER), edit).unwrap()["memory.write"]["staged"], true);
+    // The seat that staged the lesson builds on; only its staged edit waits for the landing.
+    s.state.agents.get_mut(BUILDER).unwrap().retiring = None;
     s.built(CARD, "head", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
@@ -243,7 +245,7 @@ fn first_cards_commit_marks_the_other_cards_pending_edit() {
     let mut s = Sim::new();
     for card in [CARD, "web-2"] {
         s.through_brief(card, "web");
-        let key = format!("{card}/builder-1");
+        let key = format!("{card}/builder");
         closing(&mut s, &key);
         s.cmd(seat(&key), write("web", "shared", "From card", card)).unwrap();
     }

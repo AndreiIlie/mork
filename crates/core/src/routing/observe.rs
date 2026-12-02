@@ -111,7 +111,7 @@ fn verified(
 fn approved(rows: &[Event]) -> Option<Arm> {
     let approval = rows.iter().rposition(|r| r.kind == "brief.approved")?;
     let suffix = if builders::has_seats(rows) { "/foreman" } else { "/planner" };
-    let planner = |e: &Event| e.text("agent").is_some_and(|a| a.ends_with(suffix));
+    let planner = |e: &Event| e.text("agent").is_some_and(|a| a.ends_with(suffix) || a.ends_with("/builder"));
     let recap = rows[..approval]
         .iter()
         .rposition(|e| e.kind == "reply" && e.text("outcome") == Some("brief-ready") && planner(e))?;

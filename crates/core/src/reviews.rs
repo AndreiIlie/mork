@@ -44,8 +44,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         responses::respond(state, from, card, (*n, text, false), ctx)
     } else if let Command::Rereview { card, difficulty } = cmd {
         cards::rereview(state, card, difficulty.as_deref(), ctx)
-    } else if let Command::Triage { card, fix, decline, foreman } = cmd {
-        triage::answer(state, from, card, fix, decline, foreman, ctx)
+    } else if let Command::Triage { card, fix, decline, builder } = cmd {
+        triage::answer(state, from, card, fix, decline, builder, ctx)
     } else {
         Decision::refused(format!("`{}` isn't a review's command", cmd.name()))
     }

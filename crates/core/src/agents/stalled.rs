@@ -68,7 +68,7 @@ pub fn wake(p: &mut Poster<'_>) {
         if !stalled(p, &card, Aside::Nothing) {
             continue;
         }
-        let who = waited_on(p, &card);
+        let who = waited_on(&card);
         let text = text(p, &card, &who.key);
         let to = who.key.as_str().rsplit('/').next();
         let seq = p.post(who.place.as_str(), Sender::Engine, to, MessageKind::Request, "Stalled card", &text);
@@ -113,18 +113,13 @@ fn nudged(p: &Poster<'_>, c: &Card, seq: u64) -> Option<AgentKey> {
     Some(AgentKey::new(format!("{}/{name}", c.id)))
 }
 
-fn waited_on(p: &Poster<'_>, c: &Card) -> crate::messages::places::Who {
-    c.builder_challenge
-        .as_ref()
-        .and_then(|challenge| challenge.pending.keys().find_map(|key| crate::messages::places::who_of(p.state, key)))
-        .unwrap_or_else(|| agent_of(&c.id, Role::Foreman))
+fn waited_on(c: &Card) -> crate::messages::places::Who {
+    agent_of(&c.id, crate::messages::places::primary_role(c.mode))
 }
 
-/// Whether the card would wait on this reply alone, excluding its ending turn and the foreman's last outcome.
+/// Whether the card would wait on this reply alone, excluding its ending turn and its own seat's last outcome.
 pub(crate) fn waits_after(p: &Poster<'_>, c: &Card, a: &Agent, job: &Job) -> bool {
-    waited_on(p, c).key == a.key
-        && job.delivered.iter().all(|s| a.taken.contains(s))
-        && stalled(p, c, Aside::Ending(job))
+    waited_on(c).key == a.key && job.delivered.iter().all(|s| a.taken.contains(s)) && stalled(p, c, Aside::Ending(job))
 }
 
 fn seats(p: &Poster<'_>, c: &Card) -> Vec<Agent> {
@@ -133,7 +128,7 @@ fn seats(p: &Poster<'_>, c: &Card) -> Vec<Agent> {
         .keys()
         .filter_map(|k| p.agent(k))
         .filter(|a| crate::messages::places::card_of(p.state, &a.place).as_ref() == Some(&c.id))
-        .filter(|a| !crate::lifecycle::mock::holds(p.state, a) && super::required::may_run(p.state, a))
+        .filter(|a| !crate::lifecycle::mock::holds(p.state, a))
         .collect()
 }
 
@@ -142,7 +137,7 @@ fn stalled(p: &Poster<'_>, c: &Card, aside: Aside<'_>) -> bool {
         return false;
     }
     let seats = seats(p, c);
-    let waited = waited_on(p, c).key;
+    let waited = waited_on(c).key;
     if !seats.iter().any(|a| a.key == waited) {
         return false;
     }
@@ -153,14 +148,14 @@ fn stalled(p: &Poster<'_>, c: &Card, aside: Aside<'_>) -> bool {
         && !seats.iter().any(|a| matches!(awaited(p, c, a), Awaited::Waiting))
 }
 
-// A child's finished or blocked reply already woke its foreman (fac-380). An open pass can still need its final report.
+// A child's finished or blocked reply already woke its parent (fac-380). An open pass can still need its final report.
 fn replied(c: &Card, a: &Agent) -> bool {
     match a.replied {
         Some(Outcome::Working) => true,
         Some(Outcome::ReportReady) => {
             a.role == Role::Foreman && c.stage == Stage::Report && crate::lifecycle::lookback::self_finishes(c)
         }
-        Some(Outcome::BriefReady) => a.role == Role::Foreman && c.stage == Stage::Brief && !c.recap,
+        Some(Outcome::BriefReady) => a.role == Role::Builder && c.stage == Stage::Brief && !c.recap,
         Some(Outcome::Built | Outcome::Reported | Outcome::ReviewPass | Outcome::ReviewFail | Outcome::Blocked) => {
             super::children::is_child(a)
         }

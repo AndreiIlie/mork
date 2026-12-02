@@ -6,14 +6,11 @@
 mod common;
 
 use common::{Sim, reply};
-use mork_core::agents::required;
 use mork_core::decide::Decision;
 use mork_core::lifecycle::brief;
-use mork_core::messages::places::Who;
 use mork_core::post::Poster;
 use mork_types::ask::AskKind;
 use mork_types::card::{MockStep, Stage};
-use mork_types::reply::{Reply, Role};
 use mork_types::work::Purpose;
 use serde_json::{Value, json};
 
@@ -54,20 +51,20 @@ fn specification_prompt_distinguishes_open_answered_and_withdrawn_asks() {
 
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
-    let foreman = "web-1/foreman";
+    let builder = "web-1/builder";
     let mut question = reply("working", "Question");
     question["hand"]["ask"] = json!(true);
     question["hand"]["message"] = json!("Ship the change?");
-    s.turn(foreman, question.clone());
+    s.turn(builder, question.clone());
 
-    let plan = |s: &Sim| mork_core::agents::turns::plan(&s.state, &foreman.into(), s.ctx(), false).unwrap().prompt;
+    let plan = |s: &Sim| mork_core::agents::turns::plan(&s.state, &builder.into(), s.ctx(), false).unwrap().prompt;
     let wake = json!({"say": {"place": "web-1", "text": "Check again"}});
     s.operator(json!({"say": {"place": "web-1", "text": "Yes"}})).unwrap();
     assert!(plan(&s).contains("Your latest ask is answered: Ship the change?"));
-    s.turn(foreman, question);
+    s.turn(builder, question);
 
-    s.state.agents.get_mut(foreman).unwrap().owed = Some(mork_types::state::Owed::Wake);
-    let (id, prompt) = s.turn_started_with_argv(foreman, &["x"]);
+    s.state.agents.get_mut(builder).unwrap().owed = Some(mork_types::state::Owed::Wake);
+    let (id, prompt) = s.turn_started_with_argv(builder, &["x"]);
     assert!(prompt.contains("Your latest ask is open: Ship the change?"));
     let mut withdrawal = reply("working", "Withdrawn");
     withdrawal["hand"]["withdraw_ask"] = json!(true);
@@ -81,7 +78,6 @@ fn brief_redraft_preserves_unstaged_caller_changes() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
     s.recap(CARD, recap_reply());
-    s.challenge_clear(CARD);
     assert!(s.card(CARD).recap);
     assert_eq!(open_approve_asks(&s).len(), 1);
 
@@ -90,7 +86,7 @@ fn brief_redraft_preserves_unstaged_caller_changes() {
     let mut p = Poster::for_ctx(&s.state, s.ctx());
     assert!(brief::redraft(&mut p, &mut c));
     assert!(c.visual, "redraft must keep unstaged caller changes on the card");
-    assert!(c.draft.is_none() && !c.recap && c.builder_challenge.is_none());
+    assert!(c.draft.is_none() && !c.recap);
     assert!(!p.card(&c.id).unwrap().visual, "redraft must not stage a reloaded stale card");
     p.put_card(c);
 
@@ -103,74 +99,27 @@ fn brief_redraft_preserves_unstaged_caller_changes() {
 }
 
 #[test]
-fn required_challenge_and_replied_preserve_unstaged_caller_changes() {
-    let mut s = Sim::new();
-    start_brief(&mut s, json!({}));
-
-    s.recap(CARD, recap_reply());
-    let mut c = s.card(CARD);
-    c.visual = true;
-    c.draft = Some("The plan.".into());
-    let mut p = Poster::for_ctx(&s.state, s.ctx());
-    required::challenge(&mut p, &mut c, &s.config);
-    assert!(c.visual && c.builder_challenge.is_some());
-    assert!(!p.card(&c.id).unwrap().visual, "challenge must not stage a reloaded stale card");
-    p.put_card(c);
-    let mut d = Decision::default();
-    p.finish(&mut d);
-    s.state.commit(&d.changes);
-
-    let builder = format!("{CARD}/builder-1");
-    let job_id = s.turn_started(&builder);
-    let job = s.state.jobs[&job_id].clone();
-    let who = Who {
-        key: builder.clone().into(),
-        seat: "builder".into(),
-        role: Role::Builder,
-        place: format!("{builder}/dm").into(),
-    };
-    let r: Reply = serde_json::from_value(reply("working", "No objection")).unwrap();
-
-    let mut c = s.card(CARD);
-    c.visual = false;
-    let mut p = Poster::for_ctx(&s.state, s.ctx());
-    assert!(required::replied(&mut p, &mut c, &who, &r, &job, s.ctx()));
-    assert!(!c.visual, "replied and brief::offer must keep unstaged caller changes");
-    assert!(c.builder_challenge.is_none() && c.recap);
-    assert!(p.card(&c.id).unwrap().visual, "replied and offer must not stage a reloaded stale card");
-    p.put_card(c);
-    let mut d = Decision::default();
-    p.finish(&mut d);
-    s.state.commit(&d.changes);
-
-    assert!(!s.card(CARD).visual);
-    assert!(s.card(CARD).recap);
-    assert_eq!(open_approve_asks(&s).len(), 1);
-}
-
-#[test]
-fn visual_toggle_at_brief_keeps_switch_on_waiting_recap_and_challenge() {
+fn visual_toggle_at_brief_keeps_switch_on_waiting_recap() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
     s.recap(CARD, recap_reply());
-    s.challenge_clear(CARD);
     assert!(s.card(CARD).recap);
 
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
     let c = s.card(CARD);
     assert!(c.visual, "turning visual on at brief must keep the switch");
-    assert!(c.draft.is_none() && !c.recap && c.builder_challenge.is_none());
+    assert!(c.draft.is_none() && !c.recap);
     assert_eq!(c.mock.unwrap().step, MockStep::Baseline);
     assert!(open_approve_asks(&s).is_empty());
 
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
     s.recap(CARD, recap_reply());
-    assert!(s.card(CARD).builder_challenge.is_some());
+    assert!(s.card(CARD).recap);
 
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
     let c = s.card(CARD);
     assert!(c.visual);
-    assert!(c.draft.is_none() && !c.recap && c.builder_challenge.is_none());
+    assert!(c.draft.is_none() && !c.recap);
     assert_eq!(c.mock.unwrap().step, MockStep::Baseline);
 }
 
@@ -178,9 +127,10 @@ fn visual_toggle_at_brief_keeps_switch_on_waiting_recap_and_challenge() {
 fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({"visual": true, "delegated": true}));
-    s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline ready"));
+    let mut baseline = reply("built", "Baseline ready");
+    baseline["review"] = Value::Null;
+    s.turn(&format!("{CARD}/builder"), baseline);
     s.recap(CARD, recap_reply());
-    s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Approved);
 
@@ -188,7 +138,6 @@ fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
     s.operator(json!({"brief": {"card": CARD, "words": "Revisit the plan"}})).unwrap();
     s.recap(CARD, recap_reply());
-    s.challenge_clear(CARD);
     let given = open_approve_asks(&s);
     assert_eq!(given.len(), 1);
     assert!(given[0].given);
@@ -199,7 +148,6 @@ fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     assert_eq!(c.mock.unwrap().step, MockStep::Open);
     assert!(!c.recap && c.draft.is_none() && open_approve_asks(&s).is_empty());
     s.recap(CARD, recap_reply());
-    s.challenge_clear(CARD);
     assert!(s.card(CARD).recap && s.card(CARD).visual);
     let asks = open_approve_asks(&s);
     assert_eq!(asks.len(), 1);

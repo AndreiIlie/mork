@@ -37,7 +37,8 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, self_sustained: boo
             next.delegation(),
             crate::agents::prompt::delegation_rule(&next)
         );
-        super::requests::tell_agent(&mut p, &id, mork_types::reply::Role::Foreman, "Delegation changed", &text);
+        let seat = super::requests::primary(&p, &id);
+        super::requests::tell_agent(&mut p, &id, seat, "Delegation changed", &text);
     }
     let rewake = c.delegated && !c.self_sustained && on && self_sustained;
     if on {

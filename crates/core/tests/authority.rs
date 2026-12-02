@@ -86,8 +86,8 @@ fn non_operators_are_buzzed_on_held_merge_and_move_base_done_or_dropped() {
     let orphan_merge_id = put_held_merge(&mut sim, "act-orphan", "ex-999", 99);
 
     let unauthorized = [
-        Sender::Agent("web-1/foreman".into()),
-        Sender::Agent("ex-1/foreman".into()),
+        Sender::Agent("web-1/builder".into()),
+        Sender::Agent("ex-1/builder".into()),
         Sender::Orchestrator("web".into()),
         Sender::Orchestrator("ex".into()),
         Sender::Orchestrator("mork".into()),
@@ -141,7 +141,7 @@ fn held_action_failure_from_landing_stays_operator_only() {
 
     let err = sim
         .cmd(
-            Sender::Agent("web-1/foreman".into()),
+            Sender::Agent("web-1/builder".into()),
             json!({"action.done": {"action": move_id.as_str(), "note": "bypass"}}),
         )
         .unwrap_err();
@@ -213,7 +213,7 @@ fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does(
 
     // Refused, nothing posted: itself, an unknown project, a bare `orchestrator`, a choice, a delivery, a place but main,
     // and the operator's or a seat's message to either name.
-    let seat = Sender::Agent("web-1/foreman".into());
+    let seat = Sender::Agent("web-1/builder".into());
     let cases = [
         (&web, json!({"place": "main", "to": "orchestrator:web", "text": "Me"})),
         (&web, json!({"place": "main", "to": "orchestrator:nope", "text": "Who"})),

@@ -40,11 +40,10 @@ fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, St
             "orchestrator" => post(&from.place, name),
             n => Err(format!("a DM's messages go to `orchestrator`, not `{n}`")),
         },
-        // A child reaches its parent in the parent's room (fac-94).
+        // A child reaches its parent in the parent's room, by the parent's role (fac-94).
         PlaceKind::Child(_, _) => match name {
             "orchestrator" => post(&from.place, name),
-            "foreman" => child_parent(state, from),
-            n => Err(format!("a child's messages go to its parent or `orchestrator`, not `{n}`")),
+            n => child_parent(state, from, n),
         },
         PlaceKind::Room(card) => match name {
             "orchestrator" => post(&from.place, name),
@@ -53,8 +52,8 @@ fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, St
         PlaceKind::Spec(_) | PlaceKind::Challenge(_) => Err("historical places are read-only".into()),
         PlaceKind::Main => match name {
             "orchestrator" => post(MAIN, name),
-            n => match foreman_of_card(state, n) {
-                Some(other) => other_foreman(state, &other, n),
+            n => match seat_of_card(state, n) {
+                Some((other, role)) => other_seat(state, &other, role, n),
                 None => places::main_agent(n, ctx)
                     .map(|who| Route::Agent { place: MAIN.into(), to: n.into(), who })
                     .map_err(|e| format!("`{to}` isn't a recipient in main: {e}")),
@@ -71,8 +70,8 @@ fn in_card(state: &State, card: &CardId, n: &str) -> Result<Route, String> {
     if let Some(role) = places::CARD_ROLES.into_iter().find(|r| r.as_str() == n) {
         return card_agent(state, card, role).map(room_route);
     }
-    if let Some(other) = foreman_of_card(state, n) {
-        return other_foreman(state, &other, n);
+    if let Some((other, role)) = seat_of_card(state, n) {
+        return other_seat(state, &other, role, n);
     }
     let who = crate::agents::children::named(state, card, n)
         .ok_or_else(|| format!("`{n}` isn't a recipient in a card room"))?;
@@ -83,15 +82,16 @@ fn room_route(who: Who) -> Route {
     Route::Agent { place: who.place.to_string(), to: who.role.as_str().into(), who }
 }
 
-fn child_parent(state: &State, from: &Who) -> Result<Route, String> {
+fn child_parent(state: &State, from: &Who, n: &str) -> Result<Route, String> {
     let parent = state
         .agents
         .get(&from.key)
         .and_then(|a| a.parent.as_ref())
         .and_then(|k| places::who_of(state, k))
-        .ok_or_else(|| format!("{} has no foreman to reach", from.key))?;
-    if from.role == Role::Builder {
-        return Ok(Route::Agent { place: from.place.to_string(), to: parent.key.to_string(), who: parent });
+        .ok_or_else(|| format!("{} has no parent seat to reach", from.key))?;
+    if parent.role.as_str() != n {
+        let own = parent.role.as_str();
+        return Err(format!("a child's messages go to its parent `{own}` or `orchestrator`, not `{n}`"));
     }
     Ok(room_route(parent))
 }
@@ -112,12 +112,12 @@ fn names(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
         );
     }
     let live = state.cards.values().filter(|c| c.stage.is_live() && Some(&c.id) != own.as_ref());
-    out.extend(live.map(|c| format!("{}/foreman", c.id)));
+    out.extend(live.map(|c| format!("{}/{}", c.id, places::primary_role(c.mode).as_str())));
     out
 }
 
 /// Whom an agent's messages reach from where it is, as `route` places them: the line its prompt shows. Each name says
-/// the others that reach the same and whether it is the agent itself; `<card>/foreman` for any other card closes it.
+/// the others that reach the same and whether it is the agent itself; another card's seat by role closes it.
 pub fn recipients(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
     let own = card_of(state, &from.place);
     let reached = |n: &str| match route(state, from, n, ctx) {
@@ -129,8 +129,8 @@ pub fn recipients(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
     for n in names(state, from, ctx) {
         let Some(target) = reached(&n) else { continue };
         let mut also: Vec<String> = Vec::new();
-        if let Some(c) = own.as_ref().filter(|_| n == "foreman") {
-            also.extend(Some(format!("{c}/foreman")).filter(|f| reached(f).is_some()));
+        if let Some(c) = own.as_ref().filter(|_| n == "foreman" || n == "builder") {
+            also.extend(Some(format!("{c}/{n}")).filter(|f| reached(f).is_some()));
         }
         if let Some(c) = own.as_ref().filter(|_| n == "orchestrator").and_then(|c| state.cards.get(c)) {
             also.push(format!("orchestrator:{}", c.project));
@@ -144,21 +144,25 @@ pub fn recipients(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
         }
         out.push(if notes.is_empty() { format!("`{n}`") } else { format!("`{n}` ({})", notes.join("; ")) });
     }
-    let other = state.cards.keys().filter(|c| Some(*c) != own.as_ref());
-    if other.map(|c| format!("{c}/foreman")).any(|f| reached(&f).is_some()) {
-        out.push("`<card>/foreman` for any other card".into());
+    let other: Vec<&mork_types::card::Card> = state.cards.values().filter(|c| Some(&c.id) != own.as_ref()).collect();
+    for (role, cards) in [(Role::Builder, "full card"), (Role::Foreman, "report or review card")] {
+        let seat = |c: &&mork_types::card::Card| format!("{}/{}", c.id, role.as_str());
+        if other.iter().map(seat).any(|f| reached(&f).is_some()) {
+            out.push(format!("`<card>/{}` for any other {cards}", role.as_str()));
+        }
     }
     out
 }
 
-fn foreman_of_card(state: &State, name: &str) -> Option<CardId> {
-    let card = name.strip_suffix("/foreman")?;
+fn seat_of_card(state: &State, name: &str) -> Option<(CardId, Role)> {
+    let (card, role) = name.rsplit_once('/')?;
+    let role = [Role::Builder, Role::Foreman].into_iter().find(|r| r.as_str() == role)?;
     let id = CardId::new(card);
-    state.cards.contains_key(&id).then_some(id)
+    state.cards.contains_key(&id).then_some((id, role))
 }
 
-// Another card's foreman hears it in that card's build room.
-fn other_foreman(state: &State, card: &CardId, name: &str) -> Result<Route, String> {
-    let who = card_agent(state, card, Role::Foreman)?;
+// Another card's seat hears it in that card's build room.
+fn other_seat(state: &State, card: &CardId, role: Role, name: &str) -> Result<Route, String> {
+    let who = card_agent(state, card, role)?;
     Ok(Route::Agent { place: card.as_str().to_owned(), to: name.to_owned(), who })
 }

@@ -114,9 +114,9 @@ fn seat_foreman(p: &mut Poster<'_>, card: &Card, rating: Option<Rating>, ctx: Ct
         retiring.remove = false;
     }
     if let Some(rating) = rating {
-        super::picks::rate(p, &mut a, rating, ctx)?;
+        super::picks::rate(p, &mut a, mork_types::choice::Difficulty::Bare(rating), ctx)?;
     } else if let Some(rating) = ctx.scores.fixed(mork_types::choice::Unrated::PrReview) {
-        let _ = super::picks::rate(p, &mut a, rating, ctx);
+        let _ = super::picks::rate(p, &mut a, mork_types::choice::Difficulty::Bare(rating), ctx);
     }
     foremen::put_picked(p, a);
     Ok(())

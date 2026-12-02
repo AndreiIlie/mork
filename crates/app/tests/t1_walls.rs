@@ -467,7 +467,7 @@ token = "{}"
             r#"#!/usr/bin/python3
 import os, sys
 args = sys.argv[1:]
-if "ex-1/foreman" in args:
+if "ex-1/builder" in args:
     peer = os.environ["PEER_CLONE"]
     assert peer in args, "peer clone missing from planned mounts"
     os.rmdir(peer)
@@ -502,11 +502,11 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             "exists": [finished, f.join("clones/other-card"), roots[0].join("ACCESS-private/hidden"), roots[1].join("ACCESS-private/hidden")],
             "writable": [clone.clone(), f.join("agent-home"), f.join("clones/other-card"), roots[1].clone()],
         });
-        rig.scenario(json!([{"agent": "ex-1/foreman", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]}]));
+        rig.scenario(json!([{"agent": "ex-1/builder", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]}]));
         rig.start();
         rig.say("ex-1", "Go.");
         let line = || {
-            let job = rig.jobs("ex-1/foreman").into_iter().next()?;
+            let job = rig.jobs("ex-1/builder").into_iter().next()?;
             rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
         };
         wait_until("the probe", LONG, || line().is_some());
@@ -567,19 +567,19 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         rig.wait_settled(LONG);
     }
 
-    // fac-591, fac-636: the foreman, its card's mock open at brief or reopened at build, writes its handoff and the
+    // fac-591, fac-636: the builder, its card's mock open at brief or reopened at build, writes its handoff and the
     // mock, nothing else of the clone.
     #[test]
-    fn t1_33_a_foreman_writes_only_its_handoff_and_open_mock() {
+    fn t1_33_a_builder_writes_only_its_handoff_and_open_mock() {
         if common::wall_test("T1.33 mock") {
             return;
         }
         for stage in [mork_types::card::Stage::Brief, mork_types::card::Stage::Build] {
-            foreman_mock_wall(stage);
+            builder_mock_wall(stage);
         }
     }
 
-    fn foreman_mock_wall(stage: mork_types::card::Stage) {
+    fn builder_mock_wall(stage: mork_types::card::Stage) {
         let mut rig = Rig::new();
         let clone = rig.fhome().join("clones/ex-1");
         std::fs::create_dir_all(clone.join(".git/mork-mock-host")).unwrap();
@@ -606,14 +606,14 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
                 at(".git/mork-mock-host"),
             ],
         });
-        rig.scenario(json!([{"agent": "ex-1/foreman", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]}]));
+        rig.scenario(json!([{"agent": "ex-1/builder", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]}]));
         rig.start();
         rig.say("ex-1", "Go.");
         let line = || {
-            let job = rig.jobs("ex-1/foreman").into_iter().next()?;
+            let job = rig.jobs("ex-1/builder").into_iter().next()?;
             rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
         };
-        wait_until("the foreman's wall probe", LONG, || line().is_some());
+        wait_until("the builder's wall probe", LONG, || line().is_some());
         let r = line().unwrap();
         assert_eq!(r["read"][at("source")], "READ the source", "{stage:?}: {r}");
         for rel in [".git/mork/handoff", ".git/mork-mock"] {
@@ -626,21 +626,21 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         rig.wait_settled(LONG);
     }
 
+    // fac-863: the card's one builder reads its checkout while it plans, and writes it once the plan is approved.
     #[test]
-    fn t1_33_a_builder_writes_the_checkout_only_for_its_assigned_build() {
+    fn t1_33_the_builder_writes_the_checkout_only_once_its_plan_is_approved() {
         use mork_types::card::Stage;
 
         if common::wall_test("T1.33 builder") {
             return;
         }
-        builder_wall(Stage::Brief, false, "EROFS");
-        builder_wall(Stage::Build, false, "EROFS");
-        builder_wall(Stage::Build, true, "WROTE");
+        builder_wall(Stage::Brief, "EROFS");
+        builder_wall(Stage::Build, "WROTE");
     }
 
-    fn put_builder_card(rig: &Rig, key: &mork_types::AgentKey, stage: mork_types::card::Stage, assigned: bool) {
-        use mork_types::card::{BuilderChallenge, Mode, Plan, Stage};
-        use mork_types::plan::{ApprovedPlan, Assignment};
+    fn put_builder_card(rig: &Rig, stage: mork_types::card::Stage) {
+        use mork_types::card::{Mode, Plan, Stage};
+        use mork_types::plan::ApprovedPlan;
 
         let mut card = rig.card("ex-1", Mode::Full);
         card.stage = stage;
@@ -649,9 +649,6 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         deliverable.intent = "Update the source".into();
         if stage == Stage::Brief {
             card.approval = None;
-            card.draft = Some("Update the source".into());
-            card.builder_challenge =
-                Some(BuilderChallenge { pending: [(key.clone(), 0)].into(), ..BuilderChallenge::default() });
         } else {
             deliverable.approved = Some(ApprovedPlan {
                 text: "Update the source".into(),
@@ -660,115 +657,41 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
                 verified: None,
             });
         }
-        if assigned {
-            card.assignment = Some(Assignment {
-                request: 0,
-                builder: key.clone(),
-                deliverable: deliverable.name.clone(),
-                start: None,
-                questions: Vec::new(),
-                clarifications: Vec::new(),
-                reported: None,
-                captured: None,
-            });
-        }
         card.plan = Some(plan);
         rig.put_cards(vec![card]);
     }
 
-    fn builder_for_probe(who: &mork_core::messages::places::Who, assigned: bool) -> mork_types::state::Agent {
-        use mork_types::config::{Cli, Effort, SOL};
-        use mork_types::state::Choice;
-
-        let mut a = mork_core::post::new_agent(who);
-        a.parent = Some("ex-1/foreman".into());
-        a.deliverable = Some(mork_types::card::WHOLE_CARD.to_owned());
-        a.choice = Some(Choice { cli: Cli::Codex, model: SOL.into(), effort: Effort::High, by: "operator".into() });
-        if assigned {
-            // The queued assignment arrives when the CLI switch turns the old read-only retry into a fresh wake.
-            a.pending = a.choice.take();
-            a.choice = Some(Choice {
-                cli: Cli::Claude,
-                model: mork_types::config::OPUS.into(),
-                effort: Effort::High,
-                by: "operator".into(),
-            });
-            a.session = Some("old-session".into());
-            a.session_started = true;
-            a.owed = Some(mork_types::state::Owed::Retry {
-                prompt: "Answer an earlier question".into(),
-                resume: true,
-                corrects: None,
-                head: None,
-                seen: Some(0),
-                request: None,
-            });
-        }
-        a
-    }
-
-    fn builder_wall(stage: mork_types::card::Stage, assigned: bool, expected: &str) {
-        use mork_core::messages::places::Who;
-        use mork_core::state::Change;
-        use mork_types::reply::Role;
-        use mork_types::state::Place;
-
+    fn builder_wall(stage: mork_types::card::Stage, expected: &str) {
         let mut rig = Rig::new();
-        let who = Who {
-            key: "ex-1/builder-1".into(),
-            seat: "builder".into(),
-            role: Role::Builder,
-            place: "ex-1/builder-1/dm".into(),
-        };
-        let a = builder_for_probe(&who, assigned);
-        put_builder_card(&rig, &a.key, stage, assigned);
-        rig.put(vec![Change::PutAgent(a), Change::PutPlace(Place { id: who.place.clone(), next_number: 1 })]);
+        put_builder_card(&rig, stage);
         let clone = rig.fhome().join("clones/ex-1");
-        let mut steps = Vec::new();
-        if assigned {
-            let history = common::builds::mork_repo(&rig, 2);
-            let origin = rig.t.root.join("mork-repo");
-            common::builds::git(&clone, &["clone", "-q", origin.to_str().unwrap(), "."]);
-            common::builds::git(&clone, &["pack-refs", "--all"]);
-            assert_eq!(common::builds::git(&clone, &["rev-parse", "HEAD"]), history[1]);
-            steps.push(
-                json!({"do":"sh", "script":"git -c user.name=T -c user.email=t@example.invalid revert --no-edit HEAD"}),
-            );
-        }
         let source = clone.join("source");
         std::fs::write(&source, "the source").unwrap();
         let path = clone.display().to_string();
         let spec = json!({"read": [source.display().to_string()], "writable": [&path]});
-        steps.extend([json!({"do": "probe", "spec": spec}), json!({"do": "hang"})]);
-        rig.scenario(json!([{"agent": who.key.as_str(), "steps": steps}]));
+        let steps = [json!({"do": "probe", "spec": spec}), json!({"do": "hang"})];
+        rig.scenario(json!([{"agent": "ex-1/builder", "steps": steps}]));
         rig.start();
-        if !assigned {
-            rig.say(who.place.as_str(), "Probe.");
-        }
+        rig.say("ex-1", "Probe.");
         let line = || {
-            let job = rig.jobs(who.key.as_str()).into_iter().next()?;
+            let job = rig.jobs("ex-1/builder").into_iter().next()?;
             rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
         };
         wait_until("the builder's wall probe", LONG, || line().is_some());
         let result = line().unwrap();
         assert_eq!(result["read"][source.display().to_string()], "READ the source");
-        assert_eq!(result["writable"][path], expected, "{stage:?}, assigned={assigned}");
-        if assigned {
-            let assignment = rig.state().cards["ex-1"].assignment.clone().unwrap();
-            let job = rig.jobs(who.key.as_str()).pop().unwrap();
-            let schema = serde_json::from_str(&job.io_files["schema.json"]).unwrap();
-            assert!(mork_types::reply::offers(&schema, mork_types::reply::Outcome::Built));
-            assert_eq!(job.assignment_request, Some(assignment.request));
-            let start = assignment.start.unwrap();
-            assert_eq!(common::builds::git(&clone, &["diff", "--name-only", start.as_str(), "HEAD"]), "file.txt");
-            assert!(common::builds::git(&clone, &["diff", "--name-only", "HEAD~2", "HEAD"]).is_empty());
-        }
+        assert_eq!(result["writable"][path], expected, "{stage:?}");
+        let job = rig.jobs("ex-1/builder").pop().unwrap();
+        let schema = serde_json::from_str(&job.io_files["schema.json"]).unwrap();
+        let writes = expected == "WROTE";
+        assert_eq!(mork_types::reply::offers(&schema, mork_types::reply::Outcome::Built), writes, "{stage:?}");
+        assert_eq!(job.checkout_writer, writes, "{stage:?}");
         rig.send(json!({"stop": {"card": "ex-1"}}));
         rig.wait_settled(LONG);
     }
 
-    // fac-636: a visual card's baseline seat, its foreman's child at the baseline step, writes the mock and nothing
-    // else of the clone, its foreman's handoff included.
+    // fac-636: a visual card's baseline seat, its builder's child at the baseline step, writes the mock and nothing
+    // else of the clone, its builder's handoff included.
     #[test]
     fn t1_33_a_baseline_seat_writes_only_the_mock() {
         if common::wall_test("T1.33 baseline") {
@@ -794,7 +717,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         });
         let spawn = json!({"do": "ctl", "args": ["spawn", "ex-1", "baseline", "Reproduce today's pages.", "--difficulty", "3.5"]});
         rig.scenario(json!([
-            {"agent": "ex-1/foreman", "steps": [spawn, {"do": "hang"}]},
+            {"agent": "ex-1/builder", "steps": [spawn, {"do": "hang"}]},
             {"agent": "ex-1/baseline-1", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]},
         ]));
         rig.start();
@@ -1425,10 +1348,10 @@ exit:
     }
 
     fn card_probe(rig: &Rig, spec: Value) -> Value {
-        rig.scenario(json!([{"agent":"ex-1/foreman","steps":[{"do":"probe","spec":spec},{"do":"hang"}]}]));
+        rig.scenario(json!([{"agent":"ex-1/builder","steps":[{"do":"probe","spec":spec},{"do":"hang"}]}]));
         rig.say("ex-1", "Probe.");
         let line = || {
-            let job = rig.jobs("ex-1/foreman").into_iter().next()?;
+            let job = rig.jobs("ex-1/builder").into_iter().next()?;
             rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
         };
         wait_until("the card's wall probe", LONG, || line().is_some());

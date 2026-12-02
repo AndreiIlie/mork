@@ -11,7 +11,6 @@ use super::{Sim, reply};
 impl Sim {
     pub fn through_brief(&mut self, card: &str, project: &str) {
         self.through_approval(card, project);
-        self.verify_deliverable(card);
     }
 
     pub fn through_approval(&mut self, card: &str, project: &str) {
@@ -25,69 +24,30 @@ impl Sim {
         let mut recap = reply("brief-ready", "The plan");
         recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
         self.recap(card, recap);
-        self.challenge_clear(card);
         self.operator(json!({"approve": {"card": card}})).unwrap();
         self.settle_actions();
         assert_eq!(self.stage(card), Stage::Build);
     }
 
-    /// Seats a starter builder for fixtures that exercise behavior beyond the approval.
-    pub fn cut_builder(&mut self, card: &str) {
+    /// Outlines one deliverable for fixtures whose recap needs a plan.
+    pub fn outline(&mut self, card: &str) {
         if self.card(card).plan.is_some() {
             return;
         }
-        let from = Sender::Agent(format!("{card}/foreman").into());
-        self.cmd(
-            from.clone(),
-            json!({"deliverables": {"card": card, "names": ["Implementation | Implement the change"]}}),
-        )
-        .unwrap();
+        let from = Sender::Agent(format!("{card}/builder").into());
+        self.cmd(from, json!({"deliverables": {"card": card, "names": ["Implementation | Implement the change"]}}))
+            .unwrap();
     }
 
+    /// The card's builder recaps its current deliverable, outlining one first where the card has none.
     pub fn recap(&mut self, card: &str, recap: Value) -> Decision {
-        self.cut_builder(card);
-        let d = self.turn(&format!("{card}/foreman"), recap);
-        if self.card(card).draft.is_some() && self.card(card).builder_challenge.is_none() {
-            self.seat_builder(card);
-        }
-        d
+        self.outline(card);
+        self.turn(&format!("{card}/builder"), recap)
     }
 
-    pub fn challenge_clear(&mut self, card: &str) -> Decision {
-        if self.card(card).builder_challenge.is_none() {
-            self.seat_builder(card);
-        }
-        let keys = self.card(card).builder_challenge.expect("recap is in challenge").pending;
-        keys.keys().map(|k| self.turn(k.as_str(), reply("working", "No objection"))).last().unwrap()
-    }
-
-    pub fn seat_builder(&mut self, card: &str) {
-        let deliverable = self.card(card).plan.unwrap().deliverable().unwrap().name.clone();
-        let cmd = json!({"spawn": {"card": card, "role": "builder", "deliverable": deliverable, "difficulty": "backend=3.5"}});
-        self.turn_sending(&format!("{card}/foreman"), &[cmd], reply("working", "Awaiting challenge"));
-    }
-
-    pub fn verify_deliverable(&mut self, card: &str) {
-        let plan = self.card(card).plan.unwrap();
-        if plan.deliverables.iter().all(|d| d.approved.as_ref().is_some_and(|a| a.verified.is_some())) {
-            return;
-        }
-        let from = Sender::Agent(format!("{card}/foreman").into());
-        self.cmd(
-            from.clone(),
-            json!({"plan.assign": {"card": card, "deliverable": 1, "task": "Implement the change"}}),
-        )
-        .unwrap();
-        self.turn(&format!("{card}/builder-1"), reply("built", "The change passes its checks and tests"));
-        self.take(card, "implementation", "base1", &["src/a.rs"]);
-        self.apply(Event::Tick);
-        self.cmd(from, json!({"plan.verify": {"card": card, "head": super::sha("implementation")}})).unwrap();
-    }
-
-    /// The card's foreman ends `built` on head `head`, forked from `fork`.
+    /// The card's builder ends `built` on head `head`, forked from `fork`.
     pub fn built(&mut self, card: &str, head: &str, fork: &str) {
-        self.verify_deliverable(card);
-        self.turn(&format!("{card}/foreman"), reply("built", "Built"));
+        self.turn(&format!("{card}/builder"), reply("built", "Built"));
         self.take(card, head, fork, &["src/a.rs"]);
     }
 

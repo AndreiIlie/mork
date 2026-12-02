@@ -172,7 +172,7 @@ pub(crate) fn conflict(purpose: &Purpose, into: &str, on: &Sha, m: &Made) -> Str
     format!("{merge} conflicts in {}", list(&m.conflicts))
 }
 
-/// A candidate made: an entry's conflict ends its run, our card's leaves for its join through its foreman; a commit
+/// A candidate made: an entry's conflict ends its run, our card's leaves for its join through its builder; a commit
 /// runs its checks.
 pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ctx<'_>) {
     if stale(p, &c, purpose) {

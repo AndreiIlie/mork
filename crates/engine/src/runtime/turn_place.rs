@@ -39,7 +39,7 @@ impl Engine {
         let (mut read_only, read_write) = if researches {
             crate::seat_homes::mkdir(&self.opts.home.work(), Path::new(a.key.as_str())).map_err(|e| e.to_string())?;
             (vec![clone_s.clone()], Vec::new())
-        } else if a.role == mork_types::reply::Role::Foreman
+        } else if a.role == mork_types::reply::Role::Builder
             && a.place.as_str() == card.id.as_str()
             && mork_core::lifecycle::mock::writes(card)
         {
@@ -50,7 +50,7 @@ impl Engine {
         } else if card.mode == mork_types::card::Mode::Report && a.role == mork_types::reply::Role::Foreman {
             (vec![clone_s.clone()], vec![handoff_dir(&clone)?])
         } else if card.mode == mork_types::card::Mode::Full
-            && matches!(a.role, mork_types::reply::Role::Foreman | mork_types::reply::Role::Builder)
+            && a.role == mork_types::reply::Role::Builder
             && !mork_core::agents::checkout::writes(&self.state, a)
         {
             (vec![clone_s.clone()], Vec::new())

@@ -55,7 +55,7 @@ pub fn scores() -> mork_types::choice::Scores {
 
 pub fn scores_with(extra: &[Value]) -> mork_types::choice::Scores {
     let keys = [
-        "foreman",
+        "builder.reasoning",
         "review-foreman",
         "baseline",
         "builder.ui",
@@ -115,7 +115,6 @@ pub struct Sim {
     pub journal: Vec<(i64, String, Option<String>, Value)>,
     /// The base's tip as the mirror has it: what a fetch and a take read.
     pub tip: &'static str,
-    pub checkout_head: Option<Sha>,
     next: u32,
 }
 
@@ -146,7 +145,6 @@ impl Sim {
             intents: Vec::new(),
             journal: Vec::new(),
             tip: "base1",
-            checkout_head: None,
             next: 0,
         }
     }

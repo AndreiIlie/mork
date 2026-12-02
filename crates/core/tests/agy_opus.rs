@@ -11,9 +11,11 @@ use mork_types::PlaceId;
 use mork_types::config::{AGY_3P_BUCKET, Cli, Effort, OPUS};
 use mork_types::state::AgentStatus;
 use mork_types::usage::Limit;
+use mork_types::work::Purpose;
 use serde_json::json;
 
 const CARD: &str = "web-1";
+const BUILDER: &str = "web-1/builder";
 const FOREMAN: &str = "web-1/foreman";
 
 fn limit(bucket: &str, window: &str, resets_at: i64, reached: bool, seen_ms: i64) -> Limit {
@@ -29,21 +31,27 @@ fn limit(bucket: &str, window: &str, resets_at: i64, reached: bool, seen_ms: i64
     }
 }
 
+fn capture_settles(s: &mut Sim) {
+    let job = s.open_jobs(|p| matches!(p, Purpose::Bundle { .. }))[0].clone();
+    s.end_job(&job, json!({"branch": CARD, "clean": true, "dirty": [], "bundle": false}));
+    s.settle_actions();
+}
+
 #[test]
 fn agy_opus_picks_at_high_refuses_xhigh_and_unnamed_cli_stays_claude() {
     let mut s = Sim::new();
     s.board(CARD, "web");
     s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
-    s.operator(json!({"pick": {"agent": FOREMAN, "model": "opus", "effort": "high"}})).unwrap();
-    let picked = s.state.agents[FOREMAN].pending.as_ref().expect("foreman pick pending");
+    s.operator(json!({"pick": {"agent": BUILDER, "model": "opus", "effort": "high"}})).unwrap();
+    let picked = s.state.agents[BUILDER].pending.as_ref().expect("builder pick pending");
     assert_eq!((picked.cli, picked.model.as_str(), picked.effort), (Cli::Claude, OPUS, Effort::High));
 
-    s.operator(json!({"pick": {"agent": FOREMAN, "cli": "agy", "model": OPUS, "effort": "high"}})).unwrap();
-    let agy = s.state.agents[FOREMAN].pending.as_ref().expect("agy pick pending");
+    s.operator(json!({"pick": {"agent": BUILDER, "cli": "agy", "model": OPUS, "effort": "high"}})).unwrap();
+    let agy = s.state.agents[BUILDER].pending.as_ref().expect("agy pick pending");
     assert_eq!((agy.cli, agy.model.as_str(), agy.effort), (Cli::Agy, OPUS, Effort::High));
 
     let err =
-        s.operator(json!({"pick": {"agent": FOREMAN, "cli": "agy", "model": OPUS, "effort": "xhigh"}})).unwrap_err();
+        s.operator(json!({"pick": {"agent": BUILDER, "cli": "agy", "model": OPUS, "effort": "xhigh"}})).unwrap_err();
     assert!(err.message.contains("takes no `xhigh`") && err.message.contains("low, medium or high"), "{}", err.message);
 }
 
@@ -51,7 +59,7 @@ fn agy_opus_picks_at_high_refuses_xhigh_and_unnamed_cli_stays_claude() {
 fn agy_reached_notices_name_both_pools_and_resetless_wait_filters_by_group() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    s.operator(json!({"pick": {"agent": FOREMAN, "cli": "agy", "model": OPUS, "effort": "high"}})).unwrap();
+    s.operator(json!({"pick": {"agent": BUILDER, "cli": "agy", "model": OPUS, "effort": "high"}})).unwrap();
     let gemini_reset = s.now / 1000 + 3600;
     let third_party_reset = s.now / 1000 + 7200;
 
@@ -64,14 +72,16 @@ fn agy_reached_notices_name_both_pools_and_resetless_wait_filters_by_group() {
     assert!(main.last().unwrap().text.contains("agy gemini 5h"), "{}", main.last().unwrap().text);
 
     // An Opus seat rejected without a reset ignores the reached Gemini window and falls back to +60s.
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     let session = SessionSeen { started: true, limit_reached: true, ..SessionSeen::default() };
     s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session: session.clone() } });
-    assert_eq!(s.state.agents[FOREMAN].status, AgentStatus::Waiting { pool: None, until: s.now + 60_000 });
+    assert_eq!(s.state.agents[BUILDER].status, AgentStatus::Waiting { pool: None, until: s.now + 60_000 });
+    // The builder's writable turn is captured before its next turn may start.
+    capture_settles(&mut s);
 
     // A turn in flight when the 3p group is reached waits until its reset.
     s.now += 61_000;
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     s.apply(Event::LimitsSeen {
         limits: vec![
             limit("account", "5h", gemini_reset, true, s.now),
@@ -84,7 +94,7 @@ fn agy_reached_notices_name_both_pools_and_resetless_wait_filters_by_group() {
     assert!(main.last().unwrap().text.contains("agy 3p 5h"), "{}", main.last().unwrap().text);
 
     s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("quota".into()), session } });
-    assert_eq!(s.state.agents[FOREMAN].status, AgentStatus::Waiting { pool: None, until: third_party_reset * 1000 });
+    assert_eq!(s.state.agents[BUILDER].status, AgentStatus::Waiting { pool: None, until: third_party_reset * 1000 });
 }
 
 #[test]

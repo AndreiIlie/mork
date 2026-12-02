@@ -1,9 +1,9 @@
-//! A card's plan (fac-36, fac-128): `deliverables` cuts it and `plan.task` marks its current task, waking nobody;
-//! `plan` posts one deliverable's tasks to the foreman, waking it only for the operator or an orchestrator (fac-577).
+//! A card's plan (fac-36, fac-128): `deliverables` cuts it, `plan.task` marks its current task, and `plan` posts one
+//! deliverable's tasks to the card's own seat, waking it only for the operator or an orchestrator (fac-577).
 
 use mork_types::card::{Card, Deliverable, Plan};
 use mork_types::command::{Pick, TextList};
-use mork_types::reply::{Intent, Role};
+use mork_types::reply::Intent;
 use mork_types::state::{MessageKind, Sender};
 use mork_types::{CardId, Command};
 use serde_json::{Value, json};
@@ -29,9 +29,9 @@ fn live(state: &State, card: &CardId) -> Result<Card, String> {
     }
 }
 
-// A card whose plan is read: with a foreman to read it.
+// A card whose plan is read: with its own seat to read it.
 fn read(state: &State, c: &Card) -> Result<Who, String> {
-    places::card_agent(state, &c.id, Role::Foreman)
+    places::card_agent(state, &c.id, places::primary_role(c.mode))
 }
 
 // Both wire forms keep the same task boundaries and list-marker handling (fac-417).
@@ -88,11 +88,7 @@ fn names_checked(names: &[String]) -> Result<(), String> {
 
 /// `deliverables`, `plan` and `plan.task`; any other command is refused.
 pub(super) fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::PlanAssign { card, deliverable, task } = cmd {
-        super::handoff::assign(state, from, card, deliverable, task, ctx)
-    } else if let Command::PlanVerify { card, head } = cmd {
-        super::handoff::verify(state, card, head, ctx)
-    } else if let Command::Deliverables { card, names, sketch } = cmd {
+    if let Command::Deliverables { card, names, sketch } = cmd {
         cut(state, from, card, names, sketch.as_deref(), ctx)
     } else if let Command::Plan { card, deliverable, tasks } = cmd {
         publish(state, from, card, deliverable, tasks, ctx)
@@ -115,9 +111,7 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Opt
         Err(e) => return Decision::refused(e),
     };
     let names: Vec<_> = deliverables.iter().map(|d| d.name.clone()).collect();
-    if let Err(e) =
-        names_checked(&names).and_then(|()| read(state, &c).map(|_| ())).and_then(|()| owns(state, from, &c.id, None))
-    {
+    if let Err(e) = names_checked(&names).and_then(|()| read(state, &c)).and_then(|seat| owns(from, &seat)) {
         return Decision::refused(e);
     }
     if full && (c.stage != mork_types::card::Stage::Brief || deliverables_approved(&c)) {
@@ -247,14 +241,14 @@ fn task_of(name: &str, tasks: &[String], pick: &Pick) -> Result<usize, String> {
 }
 
 // `plan <card> <deliverable> <tasks>`: its tasks replaced, its first current and itself current, posted in the card's
-// room to the foreman: an agent's for its next news (fac-577), the operator's or an orchestrator's waking it as their words do.
+// room to its own seat: an agent's for its next news (fac-577), the operator's or an orchestrator's waking it as their words do.
 fn publish(state: &State, from: &Sender, card: &CardId, n: &Pick, text: &TextList, ctx: Ctx<'_>) -> Decision {
     let mut c = match live(state, card) {
         Ok(c) => c,
         Err(e) => return Decision::refused(e),
     };
     let tasks = tasks(text);
-    let foreman = match checked(&tasks).and_then(|()| read(state, &c)) {
+    let seat = match checked(&tasks).and_then(|()| read(state, &c)) {
         Ok(w) => w,
         Err(e) => return Decision::refused(e),
     };
@@ -266,10 +260,10 @@ fn publish(state: &State, from: &Sender, card: &CardId, n: &Pick, text: &TextLis
     if c.mode != mork_types::card::Mode::Full {
         plan.current = i;
     }
-    let it = &mut plan.deliverables[i];
-    if let Err(e) = owns(state, from, &c.id, Some(&it.name)) {
+    if let Err(e) = owns(from, &seat) {
         return Decision::refused(e);
     }
+    let it = &mut plan.deliverables[i];
     it.tasks = tasks;
     it.current = 0;
     let (name, steps) = (it.name.clone(), it.tasks.clone());
@@ -279,13 +273,13 @@ fn publish(state: &State, from: &Sender, card: &CardId, n: &Pick, text: &TextLis
     let wakes = !matches!(from, Sender::Agent(_));
     let kind = if wakes { MessageKind::Request } else { MessageKind::Update };
     let mut p = Poster::for_ctx(state, ctx);
-    let seq = p.post(c.id.as_str(), from.clone(), Some("foreman"), kind, "", &words);
+    let seq = p.post(c.id.as_str(), from.clone(), Some(seat.role.as_str()), kind, "", &words);
     // A plan informs and wants nothing back (fac-18): an agent's is an update, the operator's has no kind.
     if let (Some(m), Sender::Agent(_)) = (p.last_message(), from) {
         m.intent = Some(Intent::Update);
     }
     if wakes {
-        p.wake(&foreman, from);
+        p.wake(&seat, from);
     }
     p.put_card(c.clone());
     p.journal(
@@ -313,10 +307,10 @@ fn task(state: &State, from: &Sender, card: &CardId, deliverable: &Pick, pick: &
         Ok(at) => at,
         Err(e) => return Decision::refused(e),
     };
-    let it = &mut plan.deliverables[at];
-    if let Err(e) = owns(state, from, &c.id, Some(&it.name)) {
+    if let Err(e) = owns(from, &crate::messages::requests::agent_of(&c.id, places::primary_role(c.mode))) {
         return Decision::refused(e);
     }
+    let it = &mut plan.deliverables[at];
     let of = it.tasks.len();
     if of == 0 {
         return Decision::refused(format!("\"{}\" has no tasks: publish them with `plan`", it.name));
@@ -337,18 +331,11 @@ fn task(state: &State, from: &Sender, card: &CardId, deliverable: &Pick, pick: &
     d
 }
 
-fn owns(state: &State, from: &Sender, card: &CardId, deliverable: Option<&str>) -> Result<(), String> {
-    let Sender::Agent(key) = from else { return Ok(()) };
-    let foreman = crate::messages::requests::agent_of(card, mork_types::reply::Role::Foreman).key;
-    if *key == foreman
-        || state.agents.get(key).is_some_and(|a| {
-            a.role == mork_types::reply::Role::Builder
-                && a.parent.as_ref() == Some(&foreman)
-                && deliverable.is_some()
-                && a.deliverable.as_deref() == deliverable
-        })
+fn owns(from: &Sender, seat: &Who) -> Result<(), String> {
+    if let Sender::Agent(key) = from
+        && *key != seat.key
     {
-        return Ok(());
+        return Err(format!("the card's own `{}` sets its tasks", seat.role.as_str()));
     }
-    Err("the card's foreman or the deliverable's own builder sets its tasks".into())
+    Ok(())
 }

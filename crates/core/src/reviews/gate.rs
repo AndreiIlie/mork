@@ -352,7 +352,7 @@ fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: C
     foreman.seen_before = c.first_seq;
     p.put_card(c.clone());
     if let Some(rating) = subject.review_difficulty {
-        let _ = super::picks::rate(p, &mut foreman, rating, ctx);
+        let _ = super::picks::rate(p, &mut foreman, mork_types::choice::Difficulty::Bare(rating), ctx);
     }
     p.put_agent(foreman);
     p.touch_place(id.as_str());

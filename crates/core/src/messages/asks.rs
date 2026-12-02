@@ -69,10 +69,13 @@ impl Raise {
     }
 }
 
-/// Whether a foreman's own hand marks its ask a design question (fac-233).
+/// Whether a card's room seat's own hand marks its ask a design question (fac-233).
 pub fn marked(state: &State, who: &super::places::Who, r: &mork_types::reply::Reply) -> bool {
     let child = state.agents.get(&who.key).is_some_and(crate::agents::children::is_child);
-    r.hand.ask && r.hand.design && who.role == mork_types::reply::Role::Foreman && !child
+    r.hand.ask
+        && r.hand.design
+        && matches!(who.role, mork_types::reply::Role::Foreman | mork_types::reply::Role::Builder)
+        && !child
 }
 
 /// Reuses an open headline, matching the action too for door approvals; otherwise notifies once.

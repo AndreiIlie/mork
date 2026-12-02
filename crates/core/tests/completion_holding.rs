@@ -48,11 +48,13 @@ fn spawn_researcher(t: &str, card: &str) -> Value {
 
 fn start_research(sim: &mut Sim, card: &str) -> (String, String, mork_types::JobId) {
     sim.through_brief(card, "web");
-    let foreman = format!("{card}/foreman");
-    sim.turn_sending(&foreman, &[spawn_researcher("Inspect module", card)], reply("working", "Delegated"));
+    let builder = format!("{card}/builder");
+    sim.turn_sending(&builder, &[spawn_researcher("Inspect module", card)], reply("working", "Delegated"));
+    // A writable turn's end captures the checkout, which holds the builder's next turn until it settles.
+    sim.take(card, "h0", "base1", &["src/a.rs"]);
     let researcher = format!("{card}/researcher-1");
     let id = sim.turn_started(&researcher);
-    (foreman, researcher, id)
+    (builder, researcher, id)
 }
 
 fn finish_turn(sim: &mut Sim, id: mork_types::JobId, reply: Value) {
@@ -65,11 +67,11 @@ fn reports_from(sim: &Sim, place: &str, sender: &str) -> Vec<Message> {
     sim.messages(place).into_iter().filter(|m| m.from == from).collect()
 }
 
-fn foreman_scouts(sim: &mut Sim, foreman_reply: Value) -> (mork_types::JobId, mork_types::JobId) {
+fn builder_scouts(sim: &mut Sim, builder_reply: Value) -> (mork_types::JobId, mork_types::JobId) {
     use mork_types::work::Purpose;
 
     let card = "web-12";
-    let foreman = "web-12/foreman";
+    let builder = "web-12/builder";
     sim.board(card, "web");
     sim.operator(json!({"start": {"card": card, "difficulty": "3.5"}})).unwrap();
     sim.settle_actions();
@@ -77,26 +79,22 @@ fn foreman_scouts(sim: &mut Sim, foreman_reply: Value) -> (mork_types::JobId, mo
     sim.end_job(&clone, json!({}));
     sim.settle_actions();
     let tasks = [spawn_researcher("Part A", card), spawn_researcher("Part B", card)];
-    sim.cut_builder(card);
-    sim.turn_sending(foreman, &tasks, foreman_reply);
-    if sim.card(card).draft.is_some() {
-        sim.seat_builder(card);
-    }
-
+    sim.outline(card);
+    sim.turn_sending(builder, &tasks, builder_reply);
     let first = sim.turn_started("web-12/researcher-1");
     let second = sim.turn_started("web-12/researcher-2");
     (first, second)
 }
 
 #[test]
-fn foreman_scout_reports_wake_once_after_the_others_stop() {
+fn builder_scout_reports_wake_once_after_the_others_stop() {
     let mut sim = Sim::new();
-    let foreman = "web-12/foreman";
-    let (first, second) = foreman_scouts(&mut sim, reply("working", "Scouting"));
+    let builder = "web-12/builder";
+    let (first, second) = builder_scouts(&mut sim, reply("working", "Scouting"));
     finish_turn(&mut sim, first, reply("reported", "Part A checked"));
-    assert!(!sim.owed(foreman));
+    assert!(!sim.owed(builder));
     finish_turn(&mut sim, second, reply("reported", "Part B checked"));
-    let (_, prompt) = sim.turn_started_with_argv(foreman, &["x"]);
+    let (_, prompt) = sim.turn_started_with_argv(builder, &["x"]);
     assert!(prompt.contains("Part A checked") && prompt.contains("Part B checked"));
 }
 
@@ -105,17 +103,16 @@ fn planning_approval_discards_held_scout_reports() {
     let mut sim = Sim::new();
     let mut recap = reply("brief-ready", "Plan ready");
     recap["hand"]["message"] = json!("The plan.");
-    let (first, _) = foreman_scouts(&mut sim, recap);
+    let (first, _) = builder_scouts(&mut sim, recap);
     finish_turn(&mut sim, first, reply("reported", "Part A checked"));
-    let foreman = "web-12/foreman";
-    assert!(sim.state.agents[foreman].held_reports.is_some());
-    sim.challenge_clear("web-12");
+    let builder = "web-12/builder";
+    assert!(sim.state.agents[builder].held_reports.is_some());
     sim.operator(json!({"approve": {"card": "web-12"}})).unwrap();
 
     assert_eq!(sim.stage("web-12"), mork_types::card::Stage::Build);
-    let foreman = &sim.state.agents[foreman];
-    assert!(foreman.held_reports.is_none());
-    assert!(foreman.build_wake);
+    let builder = &sim.state.agents[builder];
+    assert!(builder.held_reports.is_none());
+    assert!(builder.build_wake);
 }
 
 #[test]
@@ -208,19 +205,20 @@ fn empty_ask_red_verdict_is_labelled_as_answer_while_asked_and_other_red_hands_a
     // A non-verdict red hand (`reported`) still labels as a request and wakes at once, even with a sibling running.
     let mut sim = Sim::new();
     sim.through_brief("web-12", "web");
-    let foreman = "web-12/foreman".to_owned();
+    let builder = "web-12/builder".to_owned();
     sim.turn_sending(
-        &foreman,
+        &builder,
         &[spawn_researcher("Part A", "web-12"), spawn_researcher("Part B", "web-12")],
         reply("working", "Delegated"),
     );
+    sim.take("web-12", "h0", "base1", &["src/a.rs"]);
     let j1 = sim.turn_started("web-12/researcher-1");
     let _j2 = sim.turn_started("web-12/researcher-2");
     let mut red_reported = reply("reported", "Unexpected state");
     red_reported["hand"]["color"] = json!("red");
     finish_turn(&mut sim, j1, red_reported);
 
-    assert!(sim.owed(&foreman));
+    assert!(sim.owed(&builder));
     let sent = reports_from(&sim, "web-12", "web-12/researcher-1");
     assert_eq!(sent[0].intent, Some(Intent::Request));
 }
@@ -269,10 +267,7 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
         head: None,
         checks_at: None,
         seen: None,
-        challenge_request: None,
         checkout_writer: false,
-        assignment_request: None,
-        checkout_start: None,
         delivered: Vec::new(),
         read: None,
         staged: BTreeMap::new(),
@@ -282,44 +277,44 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
 #[test]
 fn settling_child_with_missed_or_owed_turn_holds_parent() {
     let mut sim = Sim::new();
-    let (foreman, researcher, j1) = start_research(&mut sim, "web-20");
+    let (parent, researcher, j1) = start_research(&mut sim, "web-20");
     sim.state.jobs.get_mut(&j1).unwrap().spec.live = Some(Live::Claude { session: "live".into() });
     sim.cmd(
-        Sender::Agent(AgentKey::new(&foreman)),
+        Sender::Agent(AgentKey::new(&parent)),
         json!({"say": {"place": "web-20", "to": "researcher-1", "text": "Also check caller", "kind": "request"}}),
     )
     .unwrap();
     finish_turn(&mut sim, j1, reply("reported", "First part done"));
     assert!(sim.owed(&researcher), "missed delivery must owe child another turn");
-    assert!(!sim.owed(&foreman), "foreman stays held while settling child owes a newer turn");
-    assert!(sim.state.agents[foreman.as_str()].held_reports.is_some());
+    assert!(!sim.owed(&parent), "parent stays held while settling child owes a newer turn");
+    assert!(sim.state.agents[parent.as_str()].held_reports.is_some());
     sim.turn(&researcher, reply("reported", "Caller checked"));
-    assert!(sim.owed(&foreman), "foreman wakes once child's newer turn finishes");
+    assert!(sim.owed(&parent), "parent wakes once child's newer turn finishes");
 
     let mut sim = Sim::new();
-    let (foreman, researcher, j1) = start_research(&mut sim, "web-21");
+    let (parent, researcher, j1) = start_research(&mut sim, "web-21");
     sim.operator(json!({"say": {"place": format!("{researcher}/dm"), "text": "Include config", "kind": "request"}}))
         .unwrap();
     finish_turn(&mut sim, j1, reply("reported", "Initial findings"));
     assert!(sim.owed(&researcher));
-    assert!(!sim.owed(&foreman), "already-owed settling child must hold foreman wake");
+    assert!(!sim.owed(&parent), "already-owed settling child must hold parent wake");
     sim.turn(&researcher, reply("reported", "Config included"));
-    assert!(sim.owed(&foreman));
+    assert!(sim.owed(&parent));
 }
 
 #[test]
 fn settling_child_with_wake_after_or_newer_job_holds_parent() {
     let mut sim = Sim::new();
-    let (foreman, researcher, j1) = start_research(&mut sim, "web-22");
+    let (builder, researcher, j1) = start_research(&mut sim, "web-22");
     finish_turn(&mut sim, j1, Value::Null);
     sim.operator(json!({"say": {"place": format!("{researcher}/dm"), "text": "Check tests too", "kind": "request"}}))
         .unwrap();
     assert!(sim.state.agents[researcher.as_str()].wake_after);
     sim.turn(&researcher, reply("reported", "First part"));
     assert!(sim.owed(&researcher), "pending wake_after promotes to next turn");
-    assert!(!sim.owed(&foreman), "foreman waits for child's wake_after turn");
+    assert!(!sim.owed(&builder), "builder waits for child's wake_after turn");
     sim.turn(&researcher, reply("reported", "Tests checked"));
-    assert!(sim.owed(&foreman));
+    assert!(sim.owed(&builder));
 
     let mut sim = Sim::new();
     let (_, foreman, jobs) = start_review(&mut sim, "web-23", &["api"]);

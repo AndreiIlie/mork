@@ -414,7 +414,7 @@ fn setup_linked_round_two(sim: &mut Sim, card: &str, c2: &Sha) -> (String, JobId
     sim.round_ends(card, &[], &[finding("src/a.rs", 10, "[reviewer-1] bug in a")]);
     sim.proofs_copied();
     sim.suite(card, 0);
-    sim.operator(json!({"triage": {"card": card, "fix": ["1"], "decline": [], "foreman": []}})).unwrap();
+    sim.operator(json!({"triage": {"card": card, "fix": ["1"], "decline": [], "builder": []}})).unwrap();
     sim.settle_actions();
     sim.imported(card);
 
@@ -452,7 +452,7 @@ fn linked_branch_round_not_superseded_by_own_commit_and_resolve_succeeds() {
 
     // Taking round 2's own candidate commit c2 as head keeps verification and round 2 intact without replacement checks.
     let superseded_before = sim.journal.iter().filter(|(_, k, _, _)| k == "review.superseded").count();
-    sim.operator(json!({"say": {"place": card, "to": "foreman", "text": "ping", "kind": "request"}})).unwrap();
+    sim.operator(json!({"say": {"place": card, "to": "builder", "text": "ping", "kind": "request"}})).unwrap();
     sim.built(card, "c2", "base1");
     assert_eq!(sim.journal.iter().filter(|(_, k, _, _)| k == "review.superseded").count(), superseded_before);
     assert_eq!(sim.card(card).stage, Stage::Merging);
@@ -473,7 +473,7 @@ fn linked_branch_round_not_superseded_by_own_commit_and_resolve_succeeds() {
     finish_turn(&mut sim, r2_job, reply("review-pass", "Fixed"));
 
     // A genuinely different head h3 still supersedes round 2.
-    sim.operator(json!({"say": {"place": card, "to": "foreman", "text": "fix", "kind": "request"}})).unwrap();
+    sim.operator(json!({"say": {"place": card, "to": "builder", "text": "fix", "kind": "request"}})).unwrap();
     sim.built(card, "h3", "base1");
     assert_eq!(sim.journal.iter().filter(|(_, k, _, _)| k == "review.superseded").count(), superseded_before + 1);
     assert_eq!(sim.card(&rc).review.unwrap().rounds[1].verdict, Some(Verdict::Superseded));

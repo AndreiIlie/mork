@@ -337,9 +337,9 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
             crate::messages::images::reply_allowed(job, &r)?;
             let routes = crate::messages::replies::routes(state, &who, &r, ctx);
             crate::lifecycle::replies::check_outcome(p, &who, &r, job, a, &routes)?;
-            let rating = crate::reviews::picks::for_submission(p, &who, &r, job)
+            let sent = crate::lifecycle::submission::fields(p, &who, &r, job)
                 .map_err(|reason| Refusal { reason, submission: job.checkout_writer })?;
-            Ok(Accepted::Reply(Box::new(r), routes, rating))
+            Ok(Accepted::Reply(Box::new(r), routes, sent))
         })
     };
     match checked {
@@ -360,8 +360,7 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
                 Accepted::Echo(text) => {
                     p.post(&a.place, Sender::Agent(a.key.clone()), None, MessageKind::Update, "", &text);
                 }
-                Accepted::Reply(r, routes, rating) => {
-                    super::checkout::replied(p, a, job);
+                Accepted::Reply(r, routes, sent) => {
                     p.put_agent(a.clone());
                     let gate = crate::lifecycle::replies::raises_gate(p, &who, &r);
                     let round = super::children::job_round(p, &who, job);
@@ -369,7 +368,7 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
                     sync_reply_wakes(p, a, job);
                     p.put_agent(a.clone());
                     crate::lifecycle::replies::carried_on(p, &who, &r);
-                    crate::lifecycle::replies::outcome(p, &who, &r, job, rating, ctx);
+                    crate::lifecycle::replies::outcome(p, &who, &r, job, sent, ctx);
                     if let Some(after) = p.agent(&a.key) {
                         *a = after;
                     }
@@ -399,7 +398,7 @@ fn sync_reply_wakes(p: &Poster<'_>, a: &mut Agent, job: &Job) {
 
 enum Accepted {
     Echo(String),
-    Reply(Box<mork_types::reply::Reply>, Vec<crate::messages::places::Route>, Option<mork_types::choice::Rating>),
+    Reply(Box<mork_types::reply::Reply>, Vec<crate::messages::places::Route>, crate::lifecycle::submission::Submission),
 }
 
 struct Refusal {

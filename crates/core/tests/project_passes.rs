@@ -29,9 +29,9 @@ fn pass_sim() -> Sim {
     sim.state.stances.clear();
     sim.config.pool_prices.extend([("claude live".into(), 200), ("agy gemini".into(), 200), ("agy 3p".into(), 200)]);
     sim.scores = common::scores_with(&[
-        json!({"seat":"foreman", "cli":"claude", "model":OPUS, "effort":"xhigh", "elo":1000, "price":1}),
-        json!({"seat":"foreman", "cli":"agy", "model":"gemini-4-neon", "effort":"high", "elo":1000, "price":1}),
-        json!({"seat":"foreman", "cli":"agy", "model":OPUS, "effort":"high", "elo":1000, "price":1}),
+        json!({"seat":"builder.reasoning", "cli":"claude", "model":OPUS, "effort":"xhigh", "elo":1000, "price":1}),
+        json!({"seat":"builder.reasoning", "cli":"agy", "model":"gemini-4-neon", "effort":"high", "elo":1000, "price":1}),
+        json!({"seat":"builder.reasoning", "cli":"agy", "model":OPUS, "effort":"high", "elo":1000, "price":1}),
     ]);
     sim
 }
@@ -585,7 +585,7 @@ fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
     limit(&mut s, Cli::Codex, "account", "week", Some(10), false, None);
     limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
-    let real = "web-1/foreman";
+    let real = "web-1/builder";
     tick(&mut s);
     assert!(!running(&s));
     let job = s.turn_started(real);
@@ -969,13 +969,13 @@ fn stalled_wake_in_same_tick_blocks_auto_pass() {
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
-    s.turn("web-1/foreman", reply("working", "Working"));
+    s.turn("web-1/builder", reply("working", "Working"));
     let clean = json!({"branch": "web-1", "head": null, "clean": true, "dirty": [], "bundle": false});
     for id in s.open_jobs(|p| matches!(p, Purpose::Bundle { card: c, .. } if c.as_str() == "web-1")) {
         s.end_job(&id, clean.clone());
     }
-    assert!(s.state.agents["web-1/foreman"].owed.is_none());
+    assert!(s.state.agents["web-1/builder"].owed.is_none());
     tick(&mut s);
-    assert!(s.state.agents["web-1/foreman"].owed.is_some());
+    assert!(s.state.agents["web-1/builder"].owed.is_some());
     assert!(!running(&s), "stalled wake in the same tick must keep auto pass idle");
 }

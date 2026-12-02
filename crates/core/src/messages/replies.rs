@@ -72,10 +72,7 @@ fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMess
         Route::Agent { place, to, who: target } => {
             let seq =
                 super::posted(p, (place, from.clone(), Some(to)), MessageKind::Request, &m.text, (&m.images, m.kind));
-            if !crate::agents::required::posted(p, &from, target, seq, m.kind)
-                && !companion(p, who, reply, m, target)
-                && !p.deliver(target, &from, seq)
-            {
+            if !companion(p, who, reply, m, target) && !p.deliver(target, &from, seq) {
                 p.wake(target, &from);
             }
         }

@@ -26,12 +26,13 @@ pub(crate) fn command(
         return Err("`mork test --walls` is only for a full card".into());
     }
     if !state.agents.get(key).is_some_and(|a| {
-        (a.role == Role::Foreman && c.stage != mork_types::card::Stage::Build)
-            || (matches!(a.role, Role::Foreman | Role::Builder)
-                && state.jobs.values().any(|j| j.owner == a.key && j.checkout_writer && j.settled.is_none())
-                && !crate::lifecycle::mock::open(c))
+        a.role == Role::Builder
+            && a.place.as_str() == c.id.as_str()
+            && (c.stage == mork_types::card::Stage::Brief
+                || state.jobs.values().any(|j| j.owner == a.key && j.checkout_writer && j.settled.is_none())
+                    && !crate::lifecycle::mock::open(c))
     }) {
-        return Err("`mork test --walls` is for the foreman or an approved builder in a writable turn".into());
+        return Err("`mork test --walls` is for the card's builder at brief or in a writable turn".into());
     }
     if !ctx.config.projects.contains_key(&c.project) {
         return Err("the card's project is not configured".into());

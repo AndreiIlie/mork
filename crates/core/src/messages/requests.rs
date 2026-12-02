@@ -1,5 +1,5 @@
 //! The engine's requests and updates to a card's agents, in each one's room: a request wakes its agent,
-//! but for a foreman whose recap waits on the operator (fac-228).
+//! but for a builder whose recap waits on the operator (fac-228).
 
 use mork_types::card::Stage;
 use mork_types::reply::Role;
@@ -19,29 +19,35 @@ pub fn agent_of(card: &CardId, role: Role) -> Who {
     }
 }
 
+/// The role of a card's own seat, as the decision has the card: a full card's builder, else its foreman.
+pub fn primary(p: &Poster<'_>, card: &CardId) -> Role {
+    super::places::room_role(p.state, card)
+}
+
 /// The engine's request to a card's agent: posted in its room, waking it. Its message's seq.
 pub fn ask_agent(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, text: &str) -> u64 {
     ask(p, card, role, headline, text, false)
 }
 
-/// A full card's foreman can start fresh when its next turn takes this request.
+/// A full card's builder can start fresh when its next turn takes this request.
 pub(crate) fn ask_fix_or_join(p: &mut Poster<'_>, card: &CardId, headline: &str, text: &str) {
-    let seq = ask_agent(p, card, Role::Foreman, headline, text);
-    if let Some(mut foreman) = p.agent(&agent_of(card, Role::Foreman).key) {
-        foreman.fix_or_join = Some(seq);
-        p.put_agent(foreman);
+    let role = primary(p, card);
+    let seq = ask_agent(p, card, role, headline, text);
+    if let Some(mut seat) = p.agent(&agent_of(card, role).key) {
+        seat.fix_or_join = Some(seq);
+        p.put_agent(seat);
     }
 }
 
 /// `ask_agent` for the "Build it" request (fac-328): its wake is dropped once the card leaves build or the agent's
 /// `built` is accepted.
 pub(crate) fn ask_build(p: &mut Poster<'_>, card: &CardId, text: &str) -> u64 {
-    ask(p, card, Role::Foreman, "Build it", text, true)
+    ask(p, card, Role::Builder, "Build it", text, true)
 }
 
 /// `ask_build` for the request to continue the build after a reopened mock (fac-591).
 pub(crate) fn ask_continue(p: &mut Poster<'_>, card: &CardId, text: &str) -> u64 {
-    ask(p, card, Role::Foreman, "Continue the build", text, true)
+    ask(p, card, Role::Builder, "Continue the build", text, true)
 }
 
 fn ask(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, text: &str, build: bool) -> u64 {
@@ -57,11 +63,11 @@ fn ask(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, text: &str
     seq
 }
 
-// A foreman woken while its recap or checked specification waits would withdraw it (fac-228):
+// A builder woken while its recap or checked specification waits would withdraw it (fac-228):
 // the request stays in the room for the turn the operator's answer brings.
 fn recap_waits(p: &Poster<'_>, card: &CardId, role: Role) -> bool {
     p.card(card).is_some_and(|c| {
-        role == Role::Foreman
+        role == Role::Builder
             && matches!(c.stage, Stage::Starting | Stage::Brief)
             && c.draft.is_some()
             && !crate::lifecycle::mock::open(&c)

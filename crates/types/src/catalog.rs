@@ -127,14 +127,7 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd(
         "spawn",
         Agents,
-        &[
-            req("card", Str),
-            req("role", Str),
-            opt("task", Str),
-            req("difficulty", Str),
-            opt("topic", Str),
-            opt("deliverable", Str),
-        ],
+        &[req("card", Str), req("role", Str), opt("task", Str), req("difficulty", Str), opt("topic", Str)],
     ),
     cmd("ack", Messages, &[req("ask", Str)]),
     cmd(
@@ -171,10 +164,8 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("resolve", Reviews, &[req("card", Str), req("n", U64), opt("declined", Bool), opt("dropped", Str)]),
     cmd("answer", Reviews, &[req("card", Str), req("n", U64), req("text", Str)]),
     cmd("rereview", Reviews, &[req("card", Str), opt("difficulty", Str)]),
-    cmd("triage", Reviews, &[req("card", Str), opt("fix", StrList), opt("decline", StrList), opt("foreman", StrList)]),
+    cmd("triage", Reviews, &[req("card", Str), opt("fix", StrList), opt("decline", StrList), opt("builder", StrList)]),
     cmd("deliverables", Lifecycle, &[req("card", Str), req("names", StrOrList), opt("sketch", Str)]),
-    cmd("plan.assign", Lifecycle, &[req("card", Str), req("deliverable", Pick), req("task", Str)]),
-    cmd("plan.verify", Lifecycle, &[req("card", Str), req("head", Str)]),
     cmd("plan", Lifecycle, &[req("card", Str), req("deliverable", Pick), req("tasks", StrOrList)]),
     cmd("plan.task", Lifecycle, &[req("card", Str), req("deliverable", Pick), req("task", Pick)]),
     read("card.show", Views, &[req("card", Str)]),

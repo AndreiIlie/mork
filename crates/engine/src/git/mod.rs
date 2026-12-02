@@ -167,8 +167,3 @@ pub fn head_of(dir: &Path) -> Option<String> {
 }
 
 mod refs;
-
-/// Reads a card clone's actual HEAD before the first writer starts, without running Git in that clone.
-pub(crate) fn clone_head(dir: &Path) -> std::io::Result<mork_types::Sha> {
-    refs::head(|path| crate::files::regular_file_beneath(dir, &Path::new(".git").join(path)))
-}

@@ -206,7 +206,8 @@ fn held(p: &mut Poster<'_>, mut a: Action, why: &str) {
     p.put_action(a);
     if let Some(card) = card {
         let text = format!("Opening the PR is held: {why}. Run it with `mork ctl action.retry {id}`.");
-        crate::messages::requests::ask_agent(p, &card, mork_types::reply::Role::Foreman, "Write the PR wording", &text);
+        let seat = crate::messages::requests::primary(p, &card);
+        crate::messages::requests::ask_agent(p, &card, seat, "Write the PR wording", &text);
     }
 }
 

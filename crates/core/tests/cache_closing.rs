@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
 const FOREMAN: &str = "web-1/foreman";
+const BUILDER: &str = "web-1/builder";
 
 fn agent(s: &Sim, key: &str) -> Agent {
     s.state.agents.get(&AgentKey::new(key)).cloned().unwrap_or_else(|| panic!("no agent {key}"))
@@ -179,10 +180,10 @@ fn stopping_and_resuming_a_closing_turn_never_replays_feedback() {
 fn cold_seat_at_card_end_skips_closing_turn() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    s.state.agents.get_mut(FOREMAN).unwrap().last_turn_ms = Some(s.now);
+    s.state.agents.get_mut(BUILDER).unwrap().last_turn_ms = Some(s.now);
     s.now += cache::CLAUDE_MS + 1000;
     s.operator(json!({"close": {"card": CARD, "why": "Done."}})).unwrap();
-    assert!(!s.state.agents.contains_key(&AgentKey::new(FOREMAN)), "cold removed seat goes immediately");
+    assert!(!s.state.agents.contains_key(&AgentKey::new(BUILDER)), "cold removed seat goes immediately");
 
     // Report card ended (`done`, remove = false): cold seat stays without retiring.
     let mut s = Sim::new();
@@ -213,29 +214,29 @@ fn last_turn_ms_stamps_only_model_turns_clears_on_fresh_and_round_trips() {
     s.settle_actions();
 
     // First turn fails before starting a session: last_turn_ms remains None.
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     s.apply(Event::JobEnded { id, end: JobEnd::Failed { words: "boom".into() } });
-    assert_eq!(agent(&s, FOREMAN).last_turn_ms, None);
+    assert_eq!(agent(&s, BUILDER).last_turn_ms, None);
 
     // Turn reaches the model: last_turn_ms is stamped and survives serde round trip.
-    s.operator(json!({"resume": {"agent": FOREMAN}})).unwrap();
-    run_with_tools(&mut s, FOREMAN, reply("working", "Ran"));
-    let stamped = agent(&s, FOREMAN).last_turn_ms.expect("stamped on completed turn");
-    let raw = serde_json::to_string(&agent(&s, FOREMAN)).unwrap();
+    s.operator(json!({"resume": {"agent": BUILDER}})).unwrap();
+    run_with_tools(&mut s, BUILDER, reply("working", "Ran"));
+    let stamped = agent(&s, BUILDER).last_turn_ms.expect("stamped on completed turn");
+    let raw = serde_json::to_string(&agent(&s, BUILDER)).unwrap();
     let back: Agent = serde_json::from_str(&raw).unwrap();
     assert_eq!(back.last_turn_ms, Some(stamped));
 
     // Cold seat fails immediately without answering or tools: last_turn_ms does not advance.
     s.now += cache::CLAUDE_MS + 1000;
     s.operator(json!({"say": {"place": CARD, "text": "Wake."}})).unwrap();
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     let failed = JobEnd::Finished { reply: Err("limit".into()), session: SessionSeen::default() };
     s.apply(Event::JobEnded { id, end: failed });
-    assert_eq!(agent(&s, FOREMAN).last_turn_ms, Some(stamped), "immediate failure does not warm a cold seat");
+    assert_eq!(agent(&s, BUILDER).last_turn_ms, Some(stamped), "immediate failure does not warm a cold seat");
 
     // `fresh` clears last_turn_ms.
-    s.operator(json!({"fresh": {"agent": FOREMAN}})).unwrap();
-    assert_eq!(agent(&s, FOREMAN).last_turn_ms, None);
+    s.operator(json!({"fresh": {"agent": BUILDER}})).unwrap();
+    assert_eq!(agent(&s, BUILDER).last_turn_ms, None);
 }
 
 #[test]
@@ -250,13 +251,13 @@ fn views_report_cache_state_and_waiting_hand_cold_at() {
 
     let outside = Outside::default();
     let pv = place(&s.state, CARD, None, &outside, s.ctx());
-    let row = pv.sessions.iter().find(|r| r.agent.as_str() == FOREMAN).unwrap();
+    let row = pv.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
     assert_eq!(row.cache, None, "no cache status before a first turn");
 
     // Running turn shows CacheState::Running.
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     let pv = place(&s.state, CARD, None, &outside, s.ctx());
-    let row = pv.sessions.iter().find(|r| r.agent.as_str() == FOREMAN).unwrap();
+    let row = pv.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
     assert_eq!(row.cache, Some(CacheState::Running));
 
     // Idle with an open ask shows Idle { cold_at_ms } in Context and cold_at_ms on HandView.
@@ -264,10 +265,10 @@ fn views_report_cache_state_and_waiting_hand_cold_at() {
     ask["hand"]["message"] = json!("Proceed?");
     ask["hand"]["ask"] = json!(true);
     finish_with_tools(&mut s, &id, ask);
-    let expected = agent(&s, FOREMAN).last_turn_ms.unwrap() + cache::CODEX_MS;
+    let expected = agent(&s, BUILDER).last_turn_ms.unwrap() + cache::CODEX_MS;
 
     let pv = place(&s.state, CARD, None, &outside, s.ctx());
-    let row = pv.sessions.iter().find(|r| r.agent.as_str() == FOREMAN).unwrap();
+    let row = pv.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
     assert_eq!(row.cache, Some(CacheState::Idle { cold_at_ms: expected }));
 
     let sv = screen(&s.state, &outside, s.ctx());

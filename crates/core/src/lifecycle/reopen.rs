@@ -26,7 +26,7 @@ pub(super) fn reopen(state: &State, card: &CardId, ctx: Ctx<'_>) -> Decision {
     let c = withdraw(&mut p, c, Back::Mock, ctx);
     let notes = c.mock.and_then(|m| m.reopened);
     let text = super::mock::request(&c, ctx.config);
-    crate::messages::requests::ask_agent(&mut p, &c.id, mork_types::reply::Role::Foreman, super::mock::HEADLINE, &text);
+    crate::messages::requests::ask_agent(&mut p, &c.id, mork_types::reply::Role::Builder, super::mock::HEADLINE, &text);
     p.journal("mock.reopened", Some(id.as_str()), json!({"from": was.as_str(), "notes": notes}));
     let mut d = Decision::ok(json!({"mock": {"card": id.as_str()}}));
     p.finish(&mut d);
@@ -137,7 +137,6 @@ fn marked(c: &mut Card, back: Back, notes: usize) {
             }
         }
         Back::Brief => {
-            c.assignment = None;
             let mut previous = c.brief.take().unwrap_or_default();
             if let Some(plan) = c.plan.take() {
                 previous.push_str(&plan.approved_words());
@@ -148,14 +147,13 @@ fn marked(c: &mut Card, back: Back, notes: usize) {
             c.risks.clear();
             c.stage = Stage::Brief;
             c.recap = false;
-            c.builder_challenge = None;
             c.fix_import = None;
             c.rebrief = Some(Rebrief { notes, asked: None, continued: None });
         }
     }
 }
 
-/// The reopened mock ended, or the new plan was approved: asks the foreman to continue the build, naming the decisions
+/// The reopened mock ended, or the new plan was approved: asks the builder to continue the build, naming the decisions
 /// recorded since, and binds the next submission to that request.
 pub(super) fn continued(p: &mut Poster<'_>, mut c: Card, from: usize, back: Back) {
     let id = c.id.clone();
@@ -200,8 +198,9 @@ pub(super) fn continued(p: &mut Poster<'_>, mut c: Card, from: usize, back: Back
         .map(|b| format!("\n\nThe new plan:\n\n{b}"));
     let text = format!(
         "{settled}{}\n\n{decisions}\n\n\
-         Assign any work with `plan.assign` and confirm each clean handoff with `plan.verify`. Its earlier submission was withdrawn: submit the finished build with `built` again, from a turn that read this request. In the turn you reply `built`, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests of what it touched.",
-        plan.unwrap_or_default()
+         Its earlier submission was withdrawn: from a turn that read this request, {}. Before a `built` that submits the card, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests of what it touched.",
+        plan.unwrap_or_default(),
+        super::brief::finish_words(&c)
     );
     let seq = crate::messages::requests::ask_continue(p, &id, &text);
     match back {

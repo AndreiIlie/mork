@@ -51,38 +51,31 @@ fn ask_orchestrator(s: &mut Sim, card: &str) {
         "text": "Check the external version outside the wall.",
         "images": [],
     }]);
-    s.turn(&format!("{card}/foreman"), req);
+    s.turn(&format!("{card}/builder"), req);
 }
 
 #[test]
-fn orchestrator_answer_to_mechanical_request_keeps_challenged_recap_and_avoids_stall() {
+fn orchestrator_answer_to_mechanical_request_keeps_offered_recap_and_avoids_stall() {
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({}));
     ask_orchestrator(&mut s, CARD);
 
     s.cmd(
-        Sender::Agent(format!("{CARD}/foreman").into()),
+        Sender::Agent(format!("{CARD}/builder").into()),
         json!({"say": {"place": CARD, "kind": "request", "text": "Ready for recap"}}),
     )
     .unwrap();
     s.recap(CARD, recap_reply());
-    assert!(s.card(CARD).draft.is_some());
-    assert!(s.card(CARD).builder_challenge.is_some());
-    assert!(!s.card(CARD).recap);
+    assert!(s.card(CARD).draft.is_some() && s.card(CARD).recap);
 
     s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Checked: version 2.1."}}))
         .unwrap();
-    assert!(s.card(CARD).draft.is_some(), "mechanical answer must keep challenged draft");
-    assert!(s.card(CARD).builder_challenge.is_some(), "mechanical answer must keep waiting challenge");
+    assert!(s.card(CARD).draft.is_some(), "mechanical answer must keep the offered draft");
+    assert!(s.card(CARD).recap, "mechanical answer must keep the offered recap");
 
-    s.turn(&format!("{CARD}/foreman"), reply("working", "Plan ready"));
-    assert!(s.card(CARD).draft.is_some());
-    assert!(s.card(CARD).builder_challenge.is_some());
-    assert!(s.card(CARD).stalled.is_none(), "foreman replying working after mechanical answer must not stall");
-
-    s.challenge_clear(CARD);
-    assert!(s.card(CARD).recap);
-    assert!(s.card(CARD).stalled.is_none());
+    s.turn(&format!("{CARD}/builder"), reply("working", "Plan ready"));
+    assert!(s.card(CARD).draft.is_some() && s.card(CARD).recap);
+    assert!(s.card(CARD).stalled.is_none(), "builder replying working after mechanical answer must not stall");
     assert!(open_ask(&s, AskKind::ApproveBrief).open);
 }
 
@@ -93,12 +86,11 @@ fn orchestrator_answer_to_mechanical_request_keeps_delegated_waiting_recap_and_p
     ask_orchestrator(&mut s, CARD);
 
     s.cmd(
-        Sender::Agent(format!("{CARD}/foreman").into()),
+        Sender::Agent(format!("{CARD}/builder").into()),
         json!({"say": {"place": CARD, "kind": "request", "text": "Ready for recap"}}),
     )
     .unwrap();
     s.recap(CARD, recap_reply());
-    s.challenge_clear(CARD);
     let plan_id = open_ask(&s, AskKind::ApproveBrief).id.clone();
     assert!(s.state.asks[&plan_id].given);
     assert!(s.card(CARD).recap);
@@ -111,7 +103,7 @@ fn orchestrator_answer_to_mechanical_request_keeps_delegated_waiting_recap_and_p
     let answer = s.messages(CARD).pop().unwrap();
     assert!(answer.delegated.is_none(), "mechanical answer must not be marked as answering approve-brief");
 
-    s.turn(&format!("{CARD}/foreman"), reply("working", "Plan ready"));
+    s.turn(&format!("{CARD}/builder"), reply("working", "Plan ready"));
     assert!(s.card(CARD).recap);
     assert!(s.state.asks[&plan_id].open);
     assert!(s.card(CARD).stalled.is_none());
@@ -131,33 +123,32 @@ fn unread_mechanical_answer_does_not_reject_recap_while_delegated_answer_does() 
     start_brief(&mut s, CARD, json!({"delegated": true}));
     ask_orchestrator(&mut s, CARD);
     s.cmd(
-        Sender::Agent(format!("{CARD}/foreman").into()),
+        Sender::Agent(format!("{CARD}/builder").into()),
         json!({"say": {"place": CARD, "kind": "request", "text": "Proceed"}}),
     )
     .unwrap();
-    s.cut_builder(CARD);
-    let job = s.turn_started(&format!("{CARD}/foreman"));
+    s.outline(CARD);
+    let job = s.turn_started(&format!("{CARD}/builder"));
     s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Checked: version 2.1."}}))
         .unwrap();
     s.end_job(&job, recap_reply());
     assert!(s.card(CARD).draft.is_some(), "unread mechanical answer must not reject a recap");
-    s.seat_builder(CARD);
-    assert!(s.card(CARD).builder_challenge.is_some());
+    assert!(s.card(CARD).recap);
 
     let mut delegated = Sim::new();
     start_brief(&mut delegated, CARD, json!({"delegated": true}));
     let mut q = reply("working", "Question");
     q["hand"]["message"] = json!("Keep the existing route?");
     q["hand"]["ask"] = json!(true);
-    delegated.turn(&format!("{CARD}/foreman"), q);
+    delegated.turn(&format!("{CARD}/builder"), q);
     delegated
         .cmd(
-            Sender::Agent(format!("{CARD}/foreman").into()),
+            Sender::Agent(format!("{CARD}/builder").into()),
             json!({"say": {"place": CARD, "kind": "request", "text": "Proceed"}}),
         )
         .unwrap();
-    delegated.cut_builder(CARD);
-    let job = delegated.turn_started(&format!("{CARD}/foreman"));
+    delegated.outline(CARD);
+    let job = delegated.turn_started(&format!("{CARD}/builder"));
     delegated
         .cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Yes, keep it."}}))
         .unwrap();

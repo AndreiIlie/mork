@@ -41,14 +41,14 @@ fn triage_validation_refuses_bad_input_and_wrong_sender() {
     let mut s = Sim::new();
     to_failed_round(&mut s, 0, &[f("src/a.rs", 3, "First bug", "p1"), f("src/b.rs", 9, "Second bug", "p2")]);
     assert!(s.card(CARD).triage.is_some());
-    assert!(!s.owed(&format!("{CARD}/foreman")));
+    assert!(!s.owed(&format!("{CARD}/builder")));
 
     assert!(s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).is_err());
     assert!(s.operator(json!({"triage": {"card": CARD, "fix": ["1", "2"], "decline": ["2"]}})).is_err());
     assert!(s.operator(json!({"triage": {"card": CARD, "fix": ["1", "9"]}})).is_err());
     assert!(s.operator(json!({"triage": {"card": CARD, "fix": ["1", "abc"]}})).is_err());
     assert!(
-        s.cmd(Sender::Agent(format!("{CARD}/foreman").into()), json!({"triage": {"card": CARD, "fix": ["1", "2"]}}))
+        s.cmd(Sender::Agent(format!("{CARD}/builder").into()), json!({"triage": {"card": CARD, "fix": ["1", "2"]}}))
             .is_err()
     );
     assert!(s.cmd(Sender::Orchestrator("web".into()), json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).is_err());
@@ -74,23 +74,23 @@ fn triage_offers_pause_resume_and_give() {
     assert!(s.card(CARD).triage.is_some(), "resume must keep triage open");
 
     s.operator(json!({"give": {"ask": ask_id}})).unwrap();
-    s.cmd(Sender::Orchestrator("web".into()), json!({"triage": {"card": CARD, "fix": ["1"], "foreman": ["2"]}}))
+    s.cmd(Sender::Orchestrator("web".into()), json!({"triage": {"card": CARD, "fix": ["1"], "builder": ["2"]}}))
         .unwrap();
     assert!(s.card(CARD).triage.is_none());
 }
 
 #[test]
-fn triage_all_declined_with_passing_suite_restarts_verification_without_foreman() {
+fn triage_all_declined_with_passing_suite_restarts_verification_without_builder() {
     let mut s = Sim::new();
     to_failed_round(&mut s, 0, &[f("src/a.rs", 3, "Style nit", "p1"), f("src/b.rs", 9, "Another nit", "p2")]);
     let rc = s.review_card(CARD);
-    let reqs_before = s.engine_to(CARD, "foreman").len();
+    let reqs_before = s.engine_to(CARD, "builder").len();
 
     s.operator(json!({"triage": {"card": CARD, "decline": ["1", "2"]}})).unwrap();
     assert!(s.card(CARD).triage.is_none());
     let raised = &s.card(&rc).review.unwrap().raised;
     assert!(raised.iter().all(|r| r.resolved && r.declined));
-    assert_eq!(s.engine_to(CARD, "foreman").len(), reqs_before, "all-declined pass must not wake foreman");
+    assert_eq!(s.engine_to(CARD, "builder").len(), reqs_before, "all-declined pass must not wake the builder");
     assert_eq!(s.stage(CARD), Stage::Merging, "checks stand so card goes straight back to verification");
 }
 
@@ -124,7 +124,7 @@ fn suite_with_log(s: &mut Sim, card: &str, exit: i32, log_path: &str) {
 }
 
 #[test]
-fn triage_mixed_and_suite_failure_send_one_foreman_request() {
+fn triage_mixed_and_suite_failure_send_one_builder_request() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     s.built(CARD, "h1", "base1");
@@ -143,18 +143,18 @@ fn triage_mixed_and_suite_failure_send_one_foreman_request() {
     s.proofs_copied();
     suite_with_log(&mut s, CARD, 1, ".git/mork/suite-logs/run-1.log");
     assert!(s.card(CARD).triage.as_ref().unwrap().suite_failure.is_some());
-    assert!(!s.owed(&format!("{CARD}/foreman")), "suite failure must wait for triage");
+    assert!(!s.owed(&format!("{CARD}/builder")), "suite failure must wait for triage");
 
-    let reqs_before = s.engine_to(CARD, "foreman").into_iter().filter(|m| m.kind == MessageKind::Request).count();
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"], "decline": ["2"], "foreman": ["3"]}})).unwrap();
+    let reqs_before = s.engine_to(CARD, "builder").into_iter().filter(|m| m.kind == MessageKind::Request).count();
+    s.operator(json!({"triage": {"card": CARD, "fix": ["1"], "decline": ["2"], "builder": ["3"]}})).unwrap();
     s.imported(CARD);
-    let reqs: Vec<_> = s.engine_to(CARD, "foreman").into_iter().filter(|m| m.kind == MessageKind::Request).collect();
+    let reqs: Vec<_> = s.engine_to(CARD, "builder").into_iter().filter(|m| m.kind == MessageKind::Request).collect();
     assert_eq!(reqs.len(), reqs_before + 1, "mixed triage + suite failure must send exactly one request");
     let last = reqs.last().unwrap();
     assert!(last.text.contains("1. (#1) [fix] src/a.rs:3: Fix this"), "{}", last.text);
     assert!(last.text.contains("3. (#3) [yours to decide] src/c.rs:12: Weigh this"), "{}", last.text);
     assert!(last.text.contains("Declined and already closed: #2"), "{}", last.text);
-    assert!(!last.text.contains("Skip this"), "declined finding must not be in the foreman's list: {}", last.text);
+    assert!(!last.text.contains("Skip this"), "declined finding must not be in the builder's list: {}", last.text);
     assert!(last.text.contains("SUITE-OUTPUT exit 1"), "suite failure must travel in the same request: {}", last.text);
     assert!(
         last.text.contains("The full log: .git/mork/suite-logs/run-1.log"),
@@ -162,13 +162,13 @@ fn triage_mixed_and_suite_failure_send_one_foreman_request() {
         last.text
     );
 
-    // All declined with a failed suite sends the suite failure alone in one foreman request.
+    // All declined with a failed suite sends the suite failure alone in one builder request.
     let mut s2 = Sim::new();
     to_failed_round(&mut s2, 1, &[f("src/a.rs", 3, "Nit", "p1")]);
-    let reqs2_before = s2.engine_to(CARD, "foreman").into_iter().filter(|m| m.kind == MessageKind::Request).count();
+    let reqs2_before = s2.engine_to(CARD, "builder").into_iter().filter(|m| m.kind == MessageKind::Request).count();
     s2.operator(json!({"triage": {"card": CARD, "decline": ["1"]}})).unwrap();
     s2.imported(CARD);
-    let reqs2: Vec<_> = s2.engine_to(CARD, "foreman").into_iter().filter(|m| m.kind == MessageKind::Request).collect();
+    let reqs2: Vec<_> = s2.engine_to(CARD, "builder").into_iter().filter(|m| m.kind == MessageKind::Request).collect();
     assert_eq!(reqs2.len(), reqs2_before + 1);
     let req2 = reqs2.last().unwrap();
     assert!(
@@ -496,7 +496,7 @@ fn verify_step_names_the_orchestrator_when_triage_is_given() {
 }
 
 #[test]
-fn overview_live_rows_keep_the_run_through_triage_and_show_the_foreman_fixing() {
+fn overview_live_rows_keep_the_run_through_triage_and_show_the_builder_fixing() {
     let mut s = Sim::new();
     to_failed_round(&mut s, 1, &[f("src/a.rs", 3, "Race condition", "proof text")]);
     let live = |s: &Sim| -> Vec<(String, String)> {
@@ -508,8 +508,8 @@ fn overview_live_rows_keep_the_run_through_triage_and_show_the_foreman_fixing() 
 
     s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.imported(CARD);
-    s.turn_started(&format!("{CARD}/foreman"));
-    assert_eq!(live(&s).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), vec!["foreman"]);
+    s.turn_started(&format!("{CARD}/builder"));
+    assert_eq!(live(&s).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), vec!["builder"]);
 }
 
 #[test]
@@ -554,13 +554,13 @@ fn board_live_row_progress_tracks_steps_plan_suite_and_triage() {
     s.through_approval(CARD, "web");
     assert_eq!(progress_of(&s, &Outside::default()), 25, "Build without plan starts at 25%");
 
-    let foreman = Sender::Agent(format!("{CARD}/foreman").into());
+    let builder = Sender::Agent(format!("{CARD}/builder").into());
     s.cmd(
-        foreman.clone(),
+        builder.clone(),
         json!({"plan": {"card": CARD, "deliverable": "Implementation", "tasks": "t1\nt2\nt3\nt4\nt5\nt6\nt7\nt8"}}),
     )
     .unwrap();
-    s.cmd(foreman, json!({"plan.task": {"card": CARD, "deliverable": "Implementation", "task": "4"}})).unwrap();
+    s.cmd(builder, json!({"plan.task": {"card": CARD, "deliverable": "Implementation", "task": "4"}})).unwrap();
     assert_eq!(progress_of(&s, &Outside::default()), 34, "Build 3/8 done = floor(100 * 1.375 / 4)");
 
     s.built(CARD, "h1", "base1");
@@ -590,6 +590,7 @@ fn build_rows_and_board_share_completed_task_counts_for_verified_fixes_and_legac
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     let mut verified = s.card(CARD).plan.unwrap().deliverables.remove(0);
+    verified.approved.as_mut().unwrap().verified = Some(common::sha("h1"));
     verified.tasks = vec!["Second screen".into()];
     let legacy = json!({"current":1,"deliverables":[
         {"name":"First","tasks":["A","B"],"current":0},{"name":"Second","tasks":["C","D"],"current":1}
@@ -660,7 +661,7 @@ fn triage_deduplicates_finding_numbers_across_verdict_items_and_views() {
     let ans = s.operator(json!({"triage": {"card": CARD, "fix": ["1", "3"]}})).unwrap();
     assert_eq!(ans["triage"]["fix"], json!([1, 3]));
     s.imported(CARD);
-    let fix_req = s.engine_to(CARD, "foreman").pop().unwrap().text;
+    let fix_req = s.engine_to(CARD, "builder").pop().unwrap().text;
     assert!(fix_req.contains("1. (#1) [fix]") && fix_req.contains("3. (#3) [fix]"), "{fix_req}");
 }
 
@@ -715,7 +716,6 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
     s.recap(CARD, recap);
-    s.challenge_clear(CARD);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
     s.built(CARD, "h2", "base1");
@@ -734,11 +734,10 @@ fn start_visual_approved(sv: &mut Sim, delegated: bool) {
     let clone = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     sv.end_job(&clone, json!({}));
     sv.settle_actions();
-    sv.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
+    sv.turn(&format!("{CARD}/builder"), reply("built", "Baseline done"));
     let mut offer = reply("brief-ready", "Plan and mock");
     offer["hand"]["message"] = json!("- where: src\n---\nVisual plan.");
     sv.recap(CARD, offer);
-    sv.challenge_clear(CARD);
     sv.operator(json!({"approve": {"card": CARD}})).unwrap();
     sv.settle_actions();
 }
@@ -747,7 +746,7 @@ fn verify_reopened_mock_next_round(sv: &mut Sim, vrc: &str) {
     use mork_types::AgentKey;
     use mork_types::review::Verdict;
 
-    sv.turn(&format!("{CARD}/foreman"), reply("brief-ready", "Updated mock"));
+    sv.turn(&format!("{CARD}/builder"), reply("brief-ready", "Updated mock"));
     sv.operator(json!({"approve": {"card": CARD}})).unwrap();
     sv.settle_actions();
     sv.built(CARD, "h3", "base1");

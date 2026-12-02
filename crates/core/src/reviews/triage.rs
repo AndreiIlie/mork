@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, Landing, Stage};
 use mork_types::landing::HeldRound;
-use mork_types::reply::Role;
 use mork_types::review::{PendingTriage, Raised, Round, TriageItem, Verdict};
 use mork_types::state::Sender;
 use mork_types::suites::Told;
@@ -25,11 +24,11 @@ use crate::state::State;
 enum Choice {
     Fix,
     Decline,
-    Foreman,
+    Builder,
 }
 
 /// Holds a failed review round with findings for triage when delegation is off or on a delegated
-/// stalemate, else sends them straight to the foreman as foreman-decides (fac-680, fac-689, fac-694).
+/// stalemate, else sends them straight to the builder as builder-decides (fac-680, fac-689, fac-694).
 pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, named: &[u32], ctx: Ctx<'_>) {
     if !c.stage.is_live() || c.landing == Some(Landing::HandMerged) {
         return;
@@ -71,7 +70,7 @@ pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round
 }
 
 /// Leaves verification for triage when delegation is off or a delegated round stalled, else sends
-/// findings straight to the foreman as foreman-decides (fac-680, fac-689, fac-694).
+/// findings straight to the builder as builder-decides (fac-680, fac-689, fac-694).
 pub(crate) fn leave_for_triage(p: &mut Poster<'_>, mut c: Card, mut held: PendingTriage, why: &str, ctx: Ctx<'_>) {
     let project = c.project.clone();
     let tip = crate::queue::members::exit_verification(p, &mut c, why);
@@ -96,7 +95,7 @@ pub(crate) fn leave_for_triage(p: &mut Poster<'_>, mut c: Card, mut held: Pendin
 }
 
 /// Saves `c`, closing any open ungiven non-stalemate triage ask and sending its findings straight
-/// to the foreman as foreman-decides when delegation turns on (fac-689, fac-694).
+/// to the builder as builder-decides when delegation turns on (fac-689, fac-694).
 pub(crate) fn release_on_delegate(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let pending = c
         .triage
@@ -159,14 +158,14 @@ pub fn withdraw(p: &mut Poster<'_>, c: &mut Card) {
     }
 }
 
-/// `triage <card>`: applies Decline choices, closes the ask, and either fast-passes or wakes the foreman once.
+/// `triage <card>`: applies Decline choices, closes the ask, and either fast-passes or wakes the builder once.
 pub(super) fn answer(
     state: &State,
     from: &Sender,
     card: &CardId,
     fix: &[String],
     decline: &[String],
-    foreman: &[String],
+    builder: &[String],
     ctx: Ctx<'_>,
 ) -> Decision {
     let id = CardId::new(card.as_str().to_lowercase());
@@ -185,7 +184,7 @@ pub(super) fn answer(
     if !state.asks.get(&pending.ask).is_some_and(|a| a.open) {
         return Decision::refused(format!("{id} has no open findings triage"));
     }
-    let choices = match parse_choices(&pending, fix, decline, foreman) {
+    let choices = match parse_choices(&pending, fix, decline, builder) {
         Ok(map) => map,
         Err(msg) => return Decision::refused(msg),
     };
@@ -198,7 +197,7 @@ pub(super) fn answer(
     dispatch(&mut p, c, &pending, &choices, &pre_resolved, from, ctx);
     let (f, d_list, m) = split_by_choice(&pending, &choices, &pre_resolved);
     let body =
-        json!({"triage": {"card": id.as_str(), "round": pending.round, "fix": f, "decline": d_list, "foreman": m}});
+        json!({"triage": {"card": id.as_str(), "round": pending.round, "fix": f, "decline": d_list, "builder": m}});
     let mut decision = Decision::ok(body);
     p.finish(&mut decision);
     decision
@@ -208,11 +207,11 @@ fn parse_choices(
     pending: &PendingTriage,
     fix: &[String],
     decline: &[String],
-    foreman: &[String],
+    builder: &[String],
 ) -> Result<BTreeMap<u32, Choice>, String> {
     let expected: BTreeSet<u32> = pending.items.iter().map(|i| i.n).collect();
     let mut out = BTreeMap::new();
-    for (list, choice) in [(fix, Choice::Fix), (decline, Choice::Decline), (foreman, Choice::Foreman)] {
+    for (list, choice) in [(fix, Choice::Fix), (decline, Choice::Decline), (builder, Choice::Builder)] {
         for raw in list {
             let trimmed = raw.trim();
             let n: u32 =
@@ -270,7 +269,7 @@ fn split_by_choice(
 ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let mut fix = Vec::new();
     let mut decline = Vec::new();
-    let mut foreman = Vec::new();
+    let mut builder = Vec::new();
     for item in &pending.items {
         if pre_resolved.contains(&item.n) {
             continue;
@@ -278,11 +277,11 @@ fn split_by_choice(
         match choices.get(&item.n) {
             Some(Choice::Fix) => fix.push(item.n),
             Some(Choice::Decline) => decline.push(item.n),
-            Some(Choice::Foreman) => foreman.push(item.n),
+            Some(Choice::Builder) => builder.push(item.n),
             None => {}
         }
     }
-    (fix, decline, foreman)
+    (fix, decline, builder)
 }
 
 fn record_triage(
@@ -293,7 +292,7 @@ fn record_triage(
     choices: &BTreeMap<u32, Choice>,
     pre_resolved: &BTreeSet<u32>,
 ) {
-    let (fix, decline, foreman) = split_by_choice(pending, choices, pre_resolved);
+    let (fix, decline, builder) = split_by_choice(pending, choices, pre_resolved);
     let who = actor(from, &pending.ask);
     let fmt = |label: &str, ns: &[u32]| {
         (!ns.is_empty()).then(|| {
@@ -302,7 +301,7 @@ fn record_triage(
         })
     };
     let parts: Vec<String> =
-        [fmt("fix", &fix), fmt("declined", &decline), fmt("foreman decides", &foreman)].into_iter().flatten().collect();
+        [fmt("fix", &fix), fmt("declined", &decline), fmt("builder decides", &builder)].into_iter().flatten().collect();
     let line = format!("{who} triaged round {}: {}", pending.round, parts.join(" · "));
     crate::queue::members::say(p, id, &format!("triaged round {}", pending.round), &line);
     let data = json!({
@@ -311,7 +310,7 @@ fn record_triage(
         "by": from.label(),
         "fix": fix,
         "decline": decline,
-        "foreman": foreman,
+        "builder": builder,
     });
     p.journal("review.triaged", Some(id.as_str()), data);
 }
@@ -323,12 +322,12 @@ fn resolved_of(rc: &Card) -> BTreeSet<u32> {
 fn dispatch_direct(p: &mut Poster<'_>, c: Card, pending: &PendingTriage, why: Option<&str>, ctx: Ctx<'_>) {
     let pre_resolved = p.card(&pending.review).map(|rc| resolved_of(&rc)).unwrap_or_default();
     let chosen: Vec<(&TriageItem, Choice)> =
-        pending.items.iter().filter(|i| !pre_resolved.contains(&i.n)).map(|i| (i, Choice::Foreman)).collect();
+        pending.items.iter().filter(|i| !pre_resolved.contains(&i.n)).map(|i| (i, Choice::Builder)).collect();
     if (!chosen.is_empty() || pending.suite_failure.is_some())
         && let Some(why) = why
     {
         let id = c.id.clone();
-        crate::queue::members::say(p, &id, "returned to its foreman", &format!("{id} returned to its foreman: {why}."));
+        crate::queue::members::say(p, &id, "returned to its builder", &format!("{id} returned to its builder: {why}."));
     }
     send_chosen(p, c, pending, &chosen, &[], None, ctx);
 }
@@ -347,7 +346,7 @@ fn dispatch(
         .iter()
         .filter(|i| !pre_resolved.contains(&i.n))
         .filter_map(|i| match choices.get(&i.n) {
-            Some(ch @ (Choice::Fix | Choice::Foreman)) => Some((i, *ch)),
+            Some(ch @ (Choice::Fix | Choice::Builder)) => Some((i, *ch)),
             _ => None,
         })
         .collect();
@@ -388,7 +387,7 @@ fn send_chosen(
     } else {
         let told = Told::Agent {
             card: id.clone(),
-            role: Role::Foreman,
+            role: crate::messages::requests::primary(p, &id),
             headline: format!("Review round {} failed", pending.round),
             text,
         };
@@ -443,7 +442,7 @@ fn findings_block(
         .iter()
         .filter_map(|(item, ch)| {
             let f = rc.as_ref().and_then(|r| finding_of(r, item.n))?;
-            let tag = if *ch == Choice::Foreman { "yours to decide" } else { "fix" };
+            let tag = if *ch == Choice::Builder { "yours to decide" } else { "fix" };
             Some(format!(
                 "{}. (#{}) [{tag}] {}:{}: {}\nProof: {}",
                 item.pos, item.n, f.file, f.line, f.summary, f.proof

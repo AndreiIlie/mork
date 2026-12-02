@@ -128,16 +128,15 @@ pub(super) fn penalties(
         };
         match close.text("fault") {
             Some("planner" | "foreman") => {
-                if let Some(a) = approved(rows)
-                    .or_else(|| last(if close.text("fault") == Some("planner") { "/planner" } else { "/foreman" }))
-                {
+                let seat = if close.text("fault") == Some("planner") { "/planner" } else { "/foreman" };
+                if let Some(a) = approved(rows).or_else(|| last(seat)).or_else(|| last("/builder")) {
                     obs.learn("foreman.work", &a, project, &[], 0.0, w);
                 }
             }
             Some("builder") => {
                 if super::builders::has_seats(rows) {
                     super::builders::penalty(obs, project, rows, w);
-                } else if let Some(a) = last("/foreman") {
+                } else if let Some(a) = last("/foreman").or_else(|| last("/builder")) {
                     obs.learn("builder", &a, project, &[], 0.0, w);
                 }
             }

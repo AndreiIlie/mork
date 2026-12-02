@@ -104,7 +104,6 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| claude_account_buzz(from, cmd))
         .or_else(|| stance_buzz(from, cmd))
         .or_else(|| alarm_buzz(state, from, cmd))
-        .or_else(|| handoff_buzz(from, cmd))
         .or_else(|| spawn_buzz(from, cmd))
         .or_else(|| preview_buzz(from, cmd))
         .or_else(|| run_buzz(from, cmd))
@@ -239,42 +238,34 @@ fn alarm_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> 
     ))
 }
 
-fn handoff_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
-    let (Command::PlanAssign { card, .. } | Command::PlanVerify { card, .. }) = cmd else { return None };
-    let id = CardId::new(card.as_str().to_lowercase());
-    let owner = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Foreman).key;
-    (*from != Sender::Agent(owner))
-        .then(|| ErrorBody::new(ErrorCode::Buzz, "Only the card's foreman assigns or verifies its deliverables."))
-}
-
 fn spawn_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     use mork_types::reply::Role;
     let Command::Spawn { card, .. } = cmd else { return None };
     let id = CardId::new(card.as_str().to_lowercase());
     let owns = |r| matches!(from, Sender::Agent(k) if *k == crate::messages::requests::agent_of(&id, r).key);
-    if owns(Role::Foreman) {
+    if owns(Role::Builder) || owns(Role::Foreman) {
         return None;
     }
     let words = format!(
-        "{card}'s foreman spawns its researchers and reviewers where allowed, and its baseline seat at a visual \
-         card's baseline step. It spawns builders at brief."
+        "{card}'s own seat, its builder or foreman, spawns its researchers and reviewers where allowed, and its \
+         baseline seat at a visual card's baseline step."
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-// A card's preview runs on the operator's call (fac-222); its own foreman may only restart it while it is on (fac-348).
+// A card's preview runs on the operator's call (fac-222); its own builder may only restart it while it is on (fac-348).
 fn preview_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let (Command::Preview { card, .. } | Command::Demo { card }) = cmd else { return None };
-    let foreman = format!("{}/foreman", card.as_str().to_lowercase());
+    let builder = format!("{}/builder", card.as_str().to_lowercase());
     let restart = matches!(cmd, Command::Preview { action: None, .. })
         || matches!(cmd, Command::Preview { action: Some(a), .. } if a == "restart");
-    if *from == Sender::Operator || (restart && matches!(from, Sender::Agent(k) if k.as_str() == foreman)) {
+    if *from == Sender::Operator || (restart && matches!(from, Sender::Agent(k) if k.as_str() == builder)) {
         return None;
     }
     Some(ErrorBody::new(
         ErrorCode::Buzz,
         format!(
-            "{card}'s preview is the operator's: he types /preview or /demo in {card}'s room. Its foreman may restart it while it is on (`preview {card} restart`); no seat starts or stops it."
+            "{card}'s preview is the operator's: he types /preview or /demo in {card}'s room. Its builder may restart it while it is on (`preview {card} restart`); no seat starts or stops it."
         ),
     ))
 }
@@ -283,7 +274,7 @@ fn preview_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
 fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let words = if let (Command::Visual { card, .. }, false) = (cmd, *from == Sender::Operator) {
         format!(
-            "{card}'s visual mode is the operator's: his switch in {card}'s room turns it on or off; an orchestrator sets it only as it starts a card (`start --visual`). A foreman suggests it by raising its hand."
+            "{card}'s visual mode is the operator's: his switch in {card}'s room turns it on or off; an orchestrator sets it only as it starts a card (`start --visual`). A builder suggests it by raising its hand."
         )
     } else if let (Command::Mock { card }, false) = (cmd, *from == Sender::Operator) {
         format!(
@@ -305,16 +296,16 @@ fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-// Sending a card back to brief is the operator's or its own foreman's (fac-638): an orchestrator's neither.
+// Sending a card back to brief is the operator's or its own builder's (fac-638): an orchestrator's neither.
 fn rebrief_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Brief { card, .. } = cmd else { return None };
     let card = card.as_str().to_lowercase();
-    let own = matches!(from, Sender::Agent(a) if a.as_str() == format!("{card}/foreman"));
+    let own = matches!(from, Sender::Agent(a) if a.as_str() == format!("{card}/builder"));
     if *from == Sender::Operator || own {
         return None;
     }
     let words = format!(
-        "Sending {card} back to brief is the operator's or its own foreman's: a seat suggests it to {card}'s foreman, which raises it with the operator."
+        "Sending {card} back to brief is the operator's or its own builder's: a seat suggests it to {card}'s builder, which raises it with the operator."
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
@@ -339,17 +330,17 @@ fn findings_triage_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<E
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-// Reviewing our card's PR again is its foreman's own judgement, the operator's or an orchestrator's (fac-349, fac-352).
+// Reviewing our card's PR again is its builder's own judgement, the operator's or an orchestrator's (fac-349, fac-352).
 fn rereview_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Rereview { card, .. } = cmd else { return None };
     let id = CardId::new(card.as_str().to_lowercase());
-    let foreman = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Foreman).key;
-    if *from == Sender::Operator || from.is_orchestrator() || from.label() == foreman.as_str() {
+    let builder = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Builder).key;
+    if *from == Sender::Operator || from.is_orchestrator() || from.label() == builder.as_str() {
         return None;
     }
     Some(ErrorBody::new(
         ErrorCode::Buzz,
-        format!("Reviewing {id}'s PR again is its foreman's, the operator's or an orchestrator's: ask {foreman}."),
+        format!("Reviewing {id}'s PR again is its builder's, the operator's or an orchestrator's: ask {builder}."),
     ))
 }
 
@@ -372,20 +363,20 @@ fn stopping_as(
             return None;
         }
         let words = format!(
-            "{verb} an agent is the operator's or the foreman's that spawned it: an orchestrator stops or resumes whole cards and may interrupt a turn with `say --delivery now`."
+            "{verb} an agent is the operator's or the seat's that spawned it: an orchestrator stops or resumes whole cards and may interrupt a turn with `say --delivery now`."
         );
         return Some(ErrorBody::new(ErrorCode::Buzz, words));
     }
     let Sender::Agent(me) = from else { return None };
     let words = match (target, target.and_then(|key| state.agents.get(key))) {
         (None, _) => format!(
-            "{verb} a whole card is the operator's or an orchestrator's: no seat stops or resumes a card, its own included; a foreman stops or resumes only its own subagents, with `--agent`."
+            "{verb} a whole card is the operator's or an orchestrator's: no seat stops or resumes a card, its own included; a card's seat stops or resumes only its own subagents, with `--agent`."
         ),
-        // An unknown key is the command's own refusal to name: no foreman is wrong about an agent that isn't there.
+        // An unknown key is the command's own refusal to name: no seat is wrong about an agent that isn't there.
         (Some(_), None) => return None,
         (Some(_), Some(agent)) if agent.parent.as_ref() == Some(me) => return None,
         (Some(t), Some(_)) => format!(
-            "{verb} {t}'s turn, or interrupting it, is the operator's, or the foreman's that spawned it (an orchestrator's too, to interrupt): {me} isn't its foreman."
+            "{verb} {t}'s turn, or interrupting it, is the operator's, or the seat's that spawned it (an orchestrator's too, to interrupt): {me} didn't spawn it."
         ),
     };
     Some(ErrorBody::new(ErrorCode::Buzz, words))

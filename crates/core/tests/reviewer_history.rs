@@ -100,7 +100,7 @@ fn reviewer_can_supply_findings_or_confirm_an_empty_failure_before_reporting() {
 fn resubmit_after_triage(sim: &mut Sim, card: &str, head: &str, fix: &[&str], decline: &[&str]) {
     sim.proofs_copied();
     sim.suite(card, 0);
-    sim.operator(json!({"triage": {"card": card, "fix": fix, "decline": decline, "foreman": []}})).unwrap();
+    sim.operator(json!({"triage": {"card": card, "fix": fix, "decline": decline, "builder": []}})).unwrap();
     sim.settle_actions();
     sim.imported(card);
     sim.built(card, head, "base1");
@@ -338,11 +338,10 @@ fn replan_and_ask_next_round(sim: &mut Sim, card: &str, head: &str) {
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
     sim.recap(card, recap);
-    sim.challenge_clear(card);
     sim.operator(json!({"approve": {"card": card}})).unwrap();
     sim.settle_actions();
     sim.cmd(
-        Sender::Agent(format!("{card}/builder-1").into()),
+        Sender::Agent(format!("{card}/builder").into()),
         json!({"plan":{"card":card,"deliverable":1,"tasks":"Builder progress only"}}),
     )
     .unwrap();
@@ -485,7 +484,7 @@ fn turn_cost_keeps_measured_tool_counts_only() {
     for measured in [true, false] {
         let mut s = Sim::new();
         s.through_brief("web-1", "web");
-        let id = s.turn_started("web-1/foreman");
+        let id = s.turn_started("web-1/builder");
         let tools = json!({"calls":3,"failed":1,"by":{"Bash":1}});
         let session = SessionSeen {
             tool_counts: measured.then(|| serde_json::from_value(tools.clone()).unwrap()),
@@ -520,7 +519,7 @@ fn setup_drop_round_two(sim: &mut Sim, card: &str) -> String {
     );
     sim.proofs_copied();
     sim.suite(card, 0);
-    sim.operator(json!({"triage": {"card": card, "foreman": ["1", "2", "3"]}})).unwrap();
+    sim.operator(json!({"triage": {"card": card, "builder": ["1", "2", "3"]}})).unwrap();
     sim.imported(card);
 
     assert!(
@@ -528,7 +527,7 @@ fn setup_drop_round_two(sim: &mut Sim, card: &str) -> String {
             .is_err()
     );
     let buzzed = sim
-        .cmd(Sender::Agent(AgentKey::new("web-1/foreman")), json!({"resolve": {"card": rc, "n": 1, "dropped": "no"}}))
+        .cmd(Sender::Agent(AgentKey::new("web-1/builder")), json!({"resolve": {"card": rc, "n": 1, "dropped": "no"}}))
         .unwrap_err();
     assert_eq!(buzzed.code, ErrorCode::Buzz);
 

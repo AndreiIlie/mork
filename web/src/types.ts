@@ -311,7 +311,6 @@ export type Command =
       task?: string;
       difficulty: string;
       topic?: string;
-      deliverable?: string;
     } }
   | { ack: {
       ask: AskId;
@@ -412,21 +411,12 @@ export type Command =
       card: CardId;
       fix?: Array<string>;
       decline?: Array<string>;
-      foreman?: Array<string>;
+      builder?: Array<string>;
     } }
   | { deliverables: {
       card: CardId;
       names: TextList;
       sketch?: string;
-    } }
-  | { "plan.assign": {
-      card: CardId;
-      deliverable: Pick;
-      task: string;
-    } }
-  | { "plan.verify": {
-      card: CardId;
-      head: Sha;
     } }
   | { plan: {
       card: CardId;
@@ -647,6 +637,7 @@ export type Deliverable = {
   approved?: ApprovedPlan;
   tasks: Array<string>;
   current: number;
+  handoff?: string;
 };
 
 export type DeliverableView = {

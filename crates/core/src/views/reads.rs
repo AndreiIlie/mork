@@ -85,7 +85,6 @@ pub(super) fn card(state: &State, card: &str) -> Decision {
         "brief": brief(run),
         "outline": run.and_then(|c| c.brief.as_ref()),
         "previous_plan": run.and_then(|c| c.previous_plan.as_ref()),
-        "assignment": run.and_then(|c| c.assignment.as_ref()),
         "deliverables": deliverables(run),
         "seats": seats,
         "delegated": run.is_some_and(|c| c.delegated),
@@ -107,7 +106,7 @@ fn deliverables(run: Option<&Card>) -> Value {
     let Some(plan) = run.and_then(|c| c.plan.as_ref()) else { return json!([]) };
     let one = |(i, d): (usize, &mork_types::card::Deliverable)| {
         let task = (!d.tasks.is_empty()).then_some(d.current + 1);
-        json!({"n": i + 1, "name": d.name, "intent": d.intent, "approved": d.approved, "tasks": d.tasks, "task": task, "current": i == plan.current})
+        json!({"n": i + 1, "name": d.name, "intent": d.intent, "approved": d.approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff})
     };
     plan.deliverables.iter().enumerate().map(one).collect()
 }

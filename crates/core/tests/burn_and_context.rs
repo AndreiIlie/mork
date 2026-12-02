@@ -257,7 +257,7 @@ fn cards_left_skips_zero_card_pools_splits_agy_buckets_and_handles_reached_stale
 fn seat_row_falls_back_to_stored_context_after_reload_and_prefers_live_stream() {
     let mut s = Sim::new();
     s.through_brief("web-1", "web");
-    let key = AgentKey::new("web-1/foreman");
+    let key = AgentKey::new("web-1/builder");
     let a = s.state.agents.get_mut(&key).unwrap();
     a.choice =
         Some(Choice { cli: Cli::Claude, model: "claude-opus-5-5".into(), effort: Effort::High, by: "operator".into() });

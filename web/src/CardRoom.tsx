@@ -60,6 +60,10 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
   const reviewForeman =
     card.mode === "review" ? `${card.id}/foreman` : review !== undefined ? `${review.card}/foreman` : null;
   const seatName = (agent: string) => (agent === reviewForeman ? "review foreman" : agentSeatName(agent));
+  // The card's own room seat as its record has it: a full card's builder, another card's foreman.
+  const roomSeat =
+    seats.find((s) => s.agent === `${card.id}/builder` || s.agent === `${card.id}/foreman`)?.agent ??
+    `${card.id}/${card.mode === "full" ? "builder" : "foreman"}`;
   const cardHands = screen.hands.filter((h) => h.card === card.id);
   const own = ownHands(cardHands);
   const [pickedSeat, setPickedSeat] = useState<string | null>(null);
@@ -77,7 +81,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
     const recorded = seats.find((s) => placeOf(s.agent) === place);
     if (recorded !== undefined) return recorded.agent;
     if (place.endsWith("/dm")) return place;
-    return `${place}/foreman`;
+    return place === card.id ? roomSeat : `${place}/foreman`;
   };
   const handSeat = waiting && seatAt(waiting.message_place);
   const markOf = (agent: string) => {
@@ -99,7 +103,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
       ? `${card.id}/foreman`
       : step === "verify" && review !== undefined && reviewForemanRow !== null
           ? `${review.card}/foreman`
-          : `${card.id}/foreman`;
+          : roomSeat;
   const openSeat = (linked ? handSeat : pickedSeat) ?? handSeat ?? stageSeat;
   const openPlace = linked?.message_place ?? placeOf(openSeat);
   const extraPlace = openPlace !== card.id ? openPlace : null;

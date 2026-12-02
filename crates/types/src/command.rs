@@ -144,8 +144,6 @@ pub enum Command {
         /// What a reviewer reviews, in its foreman's words (fac-559): required of a reviewer, refused of others.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        deliverable: Option<String>,
     },
     #[serde(rename = "ack")]
     Ack { ask: crate::AskId },
@@ -263,7 +261,7 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         difficulty: Option<String>,
     },
-    /// Triages a failed review round's findings: every finding chosen fix, decline or foreman (fac-680).
+    /// Triages a failed review round's findings: every finding chosen fix, decline or the card's seat decides (fac-680).
     #[serde(rename = "triage")]
     Triage {
         card: CardId,
@@ -272,7 +270,7 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         decline: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        foreman: Vec<String>,
+        builder: Vec<String>,
     },
     #[serde(rename = "deliverables")]
     Deliverables {
@@ -281,10 +279,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sketch: Option<String>,
     },
-    #[serde(rename = "plan.assign")]
-    PlanAssign { card: CardId, deliverable: Pick, task: String },
-    #[serde(rename = "plan.verify")]
-    PlanVerify { card: CardId, head: crate::Sha },
     #[serde(rename = "plan")]
     Plan { card: CardId, deliverable: Pick, tasks: TextList },
     #[serde(rename = "plan.task")]

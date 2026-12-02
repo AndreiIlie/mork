@@ -13,7 +13,7 @@ use mork_types::orchestrator::{OrchestratorEvent, OrchestratorWhat};
 use mork_types::protocol::ErrorCode;
 use mork_types::state::{MessageKind, Sender};
 use mork_types::work::Purpose;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
 
@@ -24,7 +24,7 @@ fn a_seat_cannot_select_delegation_at_start() {
         s.board(CARD, "web");
         let mut command = json!({"start": {"card": CARD, "difficulty": "3.5"}});
         command["start"][flag] = json!(true);
-        let err = s.cmd(Sender::Agent("web-2/foreman".into()), command).unwrap_err();
+        let err = s.cmd(Sender::Agent("web-2/builder".into()), command).unwrap_err();
         assert_eq!(err.code, ErrorCode::Buzz);
     }
 }
@@ -51,8 +51,7 @@ fn start_brief(s: &mut Sim, card: &str, extra: serde_json::Value) {
 fn offer_plan(s: &mut Sim, card: &str) -> Decision {
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
-    s.recap(card, recap);
-    s.challenge_clear(card)
+    s.recap(card, recap)
 }
 
 fn given_events(d: &Decision) -> Vec<&OrchestratorEvent> {
@@ -87,7 +86,7 @@ fn answer_asks_are_auto_given_without_notice_when_delegated_and_notified_when_of
         let mut r = reply("working", "Question");
         r["hand"]["message"] = json!("Should we keep the existing route?");
         r["hand"]["ask"] = json!(true);
-        let d = s.turn(&format!("{CARD}/foreman"), r);
+        let d = s.turn(&format!("{CARD}/builder"), r);
         let ask = open_ask(&s, AskKind::Answer);
         let givens = given_events(&d);
         let light = mork_core::views::status::card_light(&s.state, &s.card(CARD));
@@ -135,7 +134,7 @@ fn delegated_non_visual_plan_waits_for_approve_and_visual_plan_stays_operators()
     let mut s = Sim::new();
     s.config.mork.vite = Some("vite".into());
     start_brief(&mut s, CARD, json!({"delegated": true, "visual": true}));
-    s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
+    s.turn(&format!("{CARD}/builder"), reply("built", "Baseline done"));
     let d = offer_plan(&mut s, CARD);
     assert_eq!(s.stage(CARD), Stage::Brief);
     let ask = open_ask(&s, AskKind::ApproveBrief);
@@ -219,7 +218,7 @@ fn visual_off_on_delegated_waiting_plan_gives_plan_without_mock_link() {
         let mut s = Sim::new();
         s.config.mork.vite = Some("vite".into());
         start_brief(&mut s, CARD, json!({"delegated": delegated, "visual": true}));
-        s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
+        s.turn(&format!("{CARD}/builder"), reply("built", "Baseline done"));
         offer_plan(&mut s, CARD);
         let old = open_ask(&s, AskKind::ApproveBrief);
         let stale = old.id.clone();
@@ -250,7 +249,7 @@ fn blocked_and_engine_asks_are_not_auto_given() {
     let mut blocked = reply("blocked", "Need credentials");
     blocked["hand"]["message"] = json!("Please add the staging key");
     blocked["hand"]["ask"] = json!(true);
-    let d = s.turn(&format!("{CARD}/foreman"), blocked);
+    let d = s.turn(&format!("{CARD}/builder"), blocked);
     let ask = open_ask(&s, AskKind::Blocked);
     assert!(!ask.given, "blocked asks must never be auto-given");
     assert!(notifies(&d, ask.id.as_str()));
@@ -258,7 +257,7 @@ fn blocked_and_engine_asks_are_not_auto_given() {
 
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({"delegated": true}));
-    let id = s.turn_started(&format!("{CARD}/foreman"));
+    let id = s.turn_started(&format!("{CARD}/builder"));
     let d = s.apply(Event::JobEnded { id, end: JobEnd::Failed { words: "boom".into() } });
     let err = open_ask(&s, AskKind::Error);
     assert!(!err.given, "engine asks must never be auto-given");
@@ -297,7 +296,7 @@ fn failed_review_round_routes_by_delegation_level() {
             assert!(!s.state.asks.values().any(|a| a.open && a.kind == AskKind::Triage));
             assert!(given_events(&d).is_empty(), "{extra}: delegated failed round must not wake orchestrator");
             s.imported(CARD);
-            let req = s.engine_to(CARD, "foreman").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
+            let req = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
             assert!(
                 req.text.contains("1. (#1) [yours to decide] src/a.rs:3: src/a.rs is wrong"),
                 "{extra}: {}",
@@ -306,7 +305,7 @@ fn failed_review_round_routes_by_delegation_level() {
             assert!(!req.text.contains("Triaged by"), "{extra}: {}", req.text);
             let rc = s.review_card(CARD);
             s.cmd(
-                Sender::Agent(format!("{CARD}/foreman").into()),
+                Sender::Agent(format!("{CARD}/builder").into()),
                 json!({"resolve": {"card": rc, "n": 1, "declined": true}}),
             )
             .unwrap();
@@ -323,25 +322,25 @@ fn failed_review_round_routes_by_delegation_level() {
             );
             s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
             s.imported(CARD);
-            let req = s.engine_to(CARD, "foreman").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
+            let req = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
             assert!(req.text.contains("[fix]"), "{extra}: {}", req.text);
         }
     }
 }
 
 #[test]
-fn delegated_failed_round_and_suite_failure_combine_into_one_foreman_request() {
+fn delegated_failed_round_and_suite_failure_combine_into_one_builder_request() {
     let finding = json!({"file": "src/a.rs", "line": 3, "summary": "Broken check", "proof": "a proof"});
     let mut s = Sim::new();
     to_round_failed(&mut s, json!({"delegated": true}), std::slice::from_ref(&finding));
-    let reqs_before = s.engine_to(CARD, "foreman").into_iter().filter(|m| m.kind == MessageKind::Request).count();
-    assert!(!s.owed(&format!("{CARD}/foreman")), "failed round must still wait for suite");
+    let reqs_before = s.engine_to(CARD, "builder").into_iter().filter(|m| m.kind == MessageKind::Request).count();
+    assert!(!s.owed(&format!("{CARD}/builder")), "failed round must still wait for suite");
 
     let d = s.suite(CARD, 1);
     assert!(s.card(CARD).triage.is_none());
     assert!(given_events(&d).is_empty());
     s.imported(CARD);
-    let reqs: Vec<_> = s.engine_to(CARD, "foreman").into_iter().filter(|m| m.kind == MessageKind::Request).collect();
+    let reqs: Vec<_> = s.engine_to(CARD, "builder").into_iter().filter(|m| m.kind == MessageKind::Request).collect();
     assert_eq!(reqs.len(), reqs_before + 1);
     let last = reqs.last().unwrap();
     assert!(last.text.contains("1. (#1) [yours to decide] src/a.rs:3: Broken check"), "{}", last.text);
@@ -363,7 +362,7 @@ fn turning_delegation_on_releases_ungiven_triage_and_keeps_given_triage() {
         assert!(s.card(CARD).triage.is_none());
         assert!(given_events(&d).is_empty(), "{cmd}: must not give triage ask to orchestrator");
         s.imported(CARD);
-        let req = s.engine_to(CARD, "foreman").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
+        let req = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
         assert!(req.text.contains("1. (#1) [yours to decide] src/a.rs:3: Needs decision"), "{}", req.text);
         assert!(req.text.contains("The suite failed (exit 1)"), "{}", req.text);
     }
@@ -394,7 +393,7 @@ fn delegation_toggle_while_failed_round_waits_for_suite_uses_current_level() {
     assert!(s.card(CARD).triage.is_none());
     assert!(given_events(&d).is_empty());
     s.imported(CARD);
-    let req = s.engine_to(CARD, "foreman").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
+    let req = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
     assert!(req.text.contains("[yours to decide]"), "{}", req.text);
 
     let mut off = Sim::new();
@@ -437,7 +436,7 @@ fn paused_all_resolved_triage_restarts_gates_on_resume_and_direct_non_verificati
     d.proofs_copied();
     assert!(d.card(CARD).triage.is_none());
     assert!(!d.state.asks.values().any(|a| a.open && a.kind == AskKind::Triage));
-    let req = d.engine_to(CARD, "foreman").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
+    let req = d.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
     assert_eq!(req.headline, "Review round 1 failed");
     assert!(req.text.contains("1. (#1) [yours to decide] src/a.rs:3: Single nit"), "{}", req.text);
     assert!(!req.text.contains("Triaged by"), "{}", req.text);
@@ -449,10 +448,10 @@ fn planning_with_visual_off(delegated: bool, rebrief: bool) -> Sim {
     let mut s = Sim::new();
     s.config.mork.vite = Some("vite".into());
     start_brief(&mut s, CARD, json!({"delegated": delegated, "visual": true}));
-    let foreman = Sender::Agent(format!("{CARD}/foreman").into());
-    s.turn(&format!("{CARD}/foreman"), reply("built", "Baseline done"));
+    let builder = Sender::Agent(format!("{CARD}/builder").into());
+    s.turn(&format!("{CARD}/builder"), reply("built", "Baseline done"));
     s.cmd(
-        foreman.clone(),
+        builder.clone(),
         json!({"deliverables": {"card": CARD, "names": ["First | First screen", "Next | Next screen"]}}),
     )
     .unwrap();
@@ -461,25 +460,29 @@ fn planning_with_visual_off(delegated: bool, rebrief: bool) -> Sim {
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
     if rebrief {
         s.operator(json!({"brief": {"card": CARD}})).unwrap();
-        s.cmd(foreman, json!({"deliverables": {"card": CARD, "names": ["Next | Next screen"]}})).unwrap();
+        s.cmd(builder, json!({"deliverables": {"card": CARD, "names": ["Next | Next screen"]}})).unwrap();
     } else {
-        s.verify_deliverable(CARD);
+        finish_first(&mut s);
     }
     assert_eq!(s.card(CARD).mock.unwrap().step, mork_types::card::MockStep::Approved);
     s
 }
 
-// why: the revised challenge must be available to its builder.
-#[allow(clippy::unwrap_used)]
-fn challenged_visual_offer(s: &mut Sim, link: &str) -> serde_json::Value {
+// The first deliverable's `built` hands the next its difficulty and handoff; its capture rolls the card back to brief.
+fn finish_first(s: &mut Sim) {
+    let mut done = reply("built", "First screen built");
+    done["review"] = Value::Null;
+    done["next_difficulty"] = json!("3.5");
+    done["handoff"] = json!("The first screen is in src/a.rs.");
+    s.turn(&format!("{CARD}/builder"), done);
+    s.take(CARD, "first", "base1", &["src/a.rs"]);
+    assert_eq!(s.stage(CARD), Stage::Brief);
+}
+
+fn revised_visual_offer(s: &mut Sim, link: &str) -> Value {
     let mut revised = reply("brief-ready", "Revised plan");
     revised["hand"]["message"] = json!("Add the second screen to the shared mock.");
-    s.recap(CARD, revised);
-    assert!(s.operator(json!({"approve": {"card": CARD}})).is_err());
-    let builder = format!("{CARD}/builder-2");
-    let challenge = mork_core::agents::turns::plan(&s.state, &builder.into(), s.ctx(), false).unwrap();
-    assert!(challenge.prompt.contains("Add the second screen") && challenge.prompt.contains(link));
-    let d = s.challenge_clear(CARD);
+    let d = s.recap(CARD, revised);
     let next = open_ask(s, AskKind::ApproveBrief);
     assert!(!next.given && next.notice);
     assert!(notifies(&d, next.id.as_str()) && given_events(&d).is_empty());
@@ -488,7 +491,7 @@ fn challenged_visual_offer(s: &mut Sim, link: &str) -> serde_json::Value {
 }
 
 #[test]
-fn visual_on_over_approved_mock_at_brief_replaces_the_offer_after_a_new_challenge() {
+fn visual_on_over_approved_mock_at_brief_replaces_the_offer_with_a_new_recap() {
     for (delegated, rebrief) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut s = planning_with_visual_off(delegated, rebrief);
         let port = s.card(CARD).mock.unwrap().port.unwrap();
@@ -504,11 +507,11 @@ fn visual_on_over_approved_mock_at_brief_replaces_the_offer_after_a_new_challeng
         assert!(s.card(CARD).draft.is_none());
         assert!(!s.state.asks.values().any(|a| a.open && a.kind == AskKind::ApproveBrief));
         assert!(s.operator(stale.clone()).is_err());
-        let request = s.engine_to(CARD, "foreman").pop().unwrap();
+        let request = s.engine_to(CARD, "builder").pop().unwrap();
         assert_eq!(request.kind, MessageKind::Request);
         assert!(request.text.contains(&link) && request.text.contains("While planning Next, update the shared mock"));
 
-        let current = challenged_visual_offer(&mut s, &link);
+        let current = revised_visual_offer(&mut s, &link);
         assert!(s.operator(stale).is_err());
         s.operator(current).unwrap();
         assert_eq!(s.stage(CARD), Stage::Build);
@@ -517,24 +520,17 @@ fn visual_on_over_approved_mock_at_brief_replaces_the_offer_after_a_new_challeng
 }
 
 #[test]
-fn turning_visual_on_with_a_shared_mock_withdraws_in_flight_planning_and_challenges() {
-    for challenging in [false, true] {
-        let mut s = planning_with_visual_off(false, false);
-        let old = if challenging {
-            s.recap(CARD, reply("brief-ready", "Nonvisual plan"));
-            s.turn_started(&format!("{CARD}/builder-2"))
-        } else {
-            s.turn_started(&format!("{CARD}/foreman"))
-        };
-        s.operator(json!({"visual": {"card": CARD}})).unwrap();
-        let answer = if challenging { reply("working", "Clear") } else { reply("brief-ready", "Old plan") };
-        s.apply(Event::JobEnded { id: old, end: JobEnd::Finished { reply: Ok(answer), session: Default::default() } });
-        assert!(s.card(CARD).draft.is_none() && s.card(CARD).builder_challenge.is_none());
-        assert!(s.operator(json!({"approve": {"card": CARD}})).is_err());
-        assert!(mork_core::lifecycle::mock::writes(&s.card(CARD)));
-        offer_plan(&mut s, CARD);
-        s.operator(json!({"approve": {"card": CARD}})).unwrap();
-    }
+fn turning_visual_on_with_a_shared_mock_withdraws_in_flight_planning() {
+    let mut s = planning_with_visual_off(false, false);
+    let old = s.turn_started(&format!("{CARD}/builder"));
+    s.operator(json!({"visual": {"card": CARD}})).unwrap();
+    let answer = reply("brief-ready", "Old plan");
+    s.apply(Event::JobEnded { id: old, end: JobEnd::Finished { reply: Ok(answer), session: Default::default() } });
+    assert!(s.card(CARD).draft.is_none());
+    assert!(s.operator(json!({"approve": {"card": CARD}})).is_err());
+    assert!(mork_core::lifecycle::mock::writes(&s.card(CARD)));
+    offer_plan(&mut s, CARD);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
 }
 
 #[test]
@@ -544,12 +540,12 @@ fn orchestrator_plan_correction_marks_approve_brief_over_other_given_asks() {
     let mut question = reply("working", "Question");
     question["hand"]["message"] = json!("Keep the existing route?");
     question["hand"]["ask"] = json!(true);
-    s.turn(&format!("{CARD}/foreman"), question);
+    s.turn(&format!("{CARD}/builder"), question);
     let answer_id = open_ask(&s, AskKind::Answer).id.clone();
     assert!(s.state.asks[&answer_id].given);
 
     s.cmd(
-        Sender::Agent(format!("{CARD}/foreman").into()),
+        Sender::Agent(format!("{CARD}/builder").into()),
         json!({"say": {"place": CARD, "kind": "request", "text": "Wake without closing"}}),
     )
     .unwrap();
@@ -558,14 +554,14 @@ fn orchestrator_plan_correction_marks_approve_brief_over_other_given_asks() {
     assert!(s.state.asks[&answer_id].open);
 
     s.cmd(
-        Sender::Agent(format!("{CARD}/foreman").into()),
+        Sender::Agent(format!("{CARD}/builder").into()),
         json!({"say": {"place": CARD, "kind": "request", "text": "Wake without withdrawing"}}),
     )
     .unwrap();
     let mut blocked = reply("blocked", "Need access");
     blocked["hand"]["message"] = json!("Grant access");
     blocked["hand"]["ask"] = json!(true);
-    s.turn(&format!("{CARD}/foreman"), blocked);
+    s.turn(&format!("{CARD}/builder"), blocked);
     let blocked_id = open_ask(&s, AskKind::Blocked).id.clone();
     s.operator(json!({"give": {"ask": blocked_id.as_str()}})).unwrap();
     assert!(s.card(CARD).recap);
@@ -589,7 +585,7 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
     question["hand"]["options"] = json!(["Keep it", "Remove it"]);
     question["hand"]["pick"] = json!(1);
     question["hand"]["reason"] = json!("Simpler.");
-    s.turn(&format!("{CARD}/foreman"), question);
+    s.turn(&format!("{CARD}/builder"), question);
     let answer_id = open_ask(&s, AskKind::Answer).id.clone();
     assert!(s.state.asks[&answer_id].given);
 
@@ -605,7 +601,7 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
     }
 
     // Also holds during live delivery (when the target seat has a running job).
-    let _job = s.turn_started(&format!("{CARD}/foreman"));
+    let _job = s.turn_started(&format!("{CARD}/builder"));
     s.cmd(Sender::Orchestrator("ex".into()), json!({"say": {"place": CARD, "text": "Foreign live note"}})).unwrap();
     assert!(s.state.asks[&answer_id].open, "live delivery from another project's orchestrator must not close ask");
     let last = s.messages(CARD).pop().unwrap();

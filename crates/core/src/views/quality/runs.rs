@@ -93,7 +93,9 @@ pub(crate) fn submitted<'a>(rows: &'a [Event], head: Option<&str>, before: i64) 
     let mut cost = None;
     for e in rows.iter().take_while(|e| e.seq < before) {
         match e.kind.as_str() {
-            "cost" if e.text("agent").is_some_and(|a| a.ends_with("/foreman")) => cost = Some(e),
+            "cost" if e.text("agent").is_some_and(|a| a.ends_with("/foreman") || a.ends_with("/builder")) => {
+                cost = Some(e)
+            }
             "reply" if e.text("outcome") == Some("built") && e.text("agent") == cost.and_then(|r| r.text("agent")) => {
                 built.push(cost)
             }

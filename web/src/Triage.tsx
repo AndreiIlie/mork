@@ -6,7 +6,7 @@ import { OfferButtons, RefusalLine } from "./offers";
 import type { HandView, Offer, TriageView } from "./types";
 import { Button } from "./ui/Button";
 
-const CHOICES = ["Fix", "Decline", "Foreman decides"] as const;
+const CHOICES = ["Fix", "Decline", "Builder decides"] as const;
 type Choice = (typeof CHOICES)[number];
 
 interface TriageEntry {
@@ -118,7 +118,7 @@ export function TriagePanel({
       : [
           `${count("Fix")} fix`,
           `${count("Decline")} decline`,
-          `${count("Foreman decides")} foreman decides`,
+          `${count("Builder decides")} builder decides`,
           ...(left > 0 ? [`${left} to choose`] : []),
         ].join(" · ");
 
@@ -126,16 +126,16 @@ export function TriagePanel({
     if (!live || left > 0 || sending) return;
     const fix: string[] = [];
     const decline: string[] = [];
-    const foreman: string[] = [];
+    const builder: string[] = [];
     for (const f of findings) {
       const c = choices[f.n];
       if (c === "Fix") fix.push(String(f.n));
       else if (c === "Decline") decline.push(String(f.n));
-      else if (c === "Foreman decides") foreman.push(String(f.n));
+      else if (c === "Builder decides") builder.push(String(f.n));
     }
     const ask = hand.ask;
     updateEntry(ask, { sending: true, sendError: null });
-    sendCommand({ triage: { card: cardId, fix, decline, foreman } })
+    sendCommand({ triage: { card: cardId, fix, decline, builder } })
       .then(() => {
         triageStore.delete(ask);
         notify();

@@ -13,7 +13,7 @@ use crate::state::State;
 mod spawn;
 pub(crate) use spawn::spawn;
 
-const ROLES: [Role; 4] = [Role::Baseline, Role::Researcher, Role::Builder, Role::Reviewer];
+const ROLES: [Role; 3] = [Role::Baseline, Role::Researcher, Role::Reviewer];
 
 /// The role a child's name says (`reviewer-2`, `researcher-1`), if it is one.
 pub fn role_of(name: &str) -> Option<Role> {
@@ -21,9 +21,10 @@ pub fn role_of(name: &str) -> Option<Role> {
     ROLES.into_iter().find(|r| r.as_str() == role).filter(|_| numbered(n))
 }
 
-/// Whether a name is a child's: one of a role this build has, or a mocker's, whose DMs stay as history (fac-591).
+/// Whether a name is a child's: one of a role this build has, or a retired mocker's or builder's, whose DMs stay as
+/// history (fac-591).
 pub fn child_name(name: &str) -> bool {
-    role_of(name).is_some() || name.strip_prefix("mocker-").is_some_and(numbered)
+    role_of(name).is_some() || ["mocker-", "builder-"].iter().any(|p| name.strip_prefix(p).is_some_and(numbered))
 }
 
 fn numbered(n: &str) -> bool {
@@ -37,7 +38,7 @@ pub fn named(state: &State, card: &CardId, name: &str) -> Option<Who> {
     places::who_of(state, &a.key)
 }
 
-/// A card's children, grouped by role in lifecycle order (baseline, researcher, builder, reviewer), then by number.
+/// A card's children, grouped by role in lifecycle order (baseline, researcher, reviewer), then by number.
 pub fn of_card(state: &State, card: &CardId) -> Vec<Who> {
     let mut kids: Vec<(Role, u32, Who)> = state
         .agents
@@ -53,7 +54,7 @@ fn role_order(role: Role) -> usize {
     ROLES.iter().take_while(|r| **r != role).count()
 }
 
-/// Whether an agent is a numbered child of its foreman.
+/// Whether an agent is a numbered child of its card's seat.
 pub fn is_child(a: &Agent) -> bool {
     a.parent.is_some() && ROLES.contains(&a.role)
 }
@@ -73,7 +74,7 @@ fn next_name(state: &State, card: &Card, role: Role) -> String {
     let running = state.jobs.values().filter(|j| j.settled.is_none() && j.owner.as_str().starts_with(&owners));
     // A child’s first task still reserves its DM for this run; a reviewer's, whose
     // topic is its DM's first task and whose history spans a review card's runs, for good.
-    let run = matches!(role, Role::Researcher | Role::Baseline | Role::Builder);
+    let run = matches!(role, Role::Researcher | Role::Baseline);
     let research = state
         .messages
         .iter()
@@ -108,13 +109,11 @@ pub(super) fn spawnable(card: &Card, role: Role) -> Result<(), String> {
         )),
         Role::Baseline if crate::lifecycle::mock::baseline(card) => Ok(()),
         Role::Baseline => Err(format!(
-            "{id} isn't at its baseline step: a foreman spawns a baseline seat only on its visual card, while the \
+            "{id} isn't at its baseline step: a builder spawns a baseline seat only on its visual card, while the \
              engine's request to build the baseline stands"
         )),
-        Role::Builder if card.mode == Mode::Full && card.stage == Stage::Brief => Ok(()),
-        Role::Builder => Err(format!("{id}: only a full card at brief can spawn builders")),
-        Role::Foreman | Role::Echo => {
-            Err(format!("a foreman spawns a researcher, reviewer, baseline seat or builder, not a {}", role.as_str()))
+        Role::Builder | Role::Foreman | Role::Echo => {
+            Err(format!("a card's seat spawns a researcher, a reviewer or a baseline seat, not a {}", role.as_str()))
         }
     }
 }
@@ -143,7 +142,7 @@ pub(crate) fn child(state: &State, c: &Card, role: Role) -> (Who, Agent) {
     let key = AgentKey::new(format!("{}/{name}", c.id));
     let who = Who { key, seat: SeatName::new(role.as_str()), role, place };
     let mut agent = crate::post::new_agent(&who);
-    agent.parent = Some(crate::messages::requests::agent_of(&c.id, Role::Foreman).key);
+    agent.parent = Some(crate::messages::requests::agent_of(&c.id, places::primary_role(c.mode)).key);
     agent.seen = c.first_seq;
     (who, agent)
 }
@@ -157,15 +156,6 @@ pub(crate) fn task(p: &mut Poster<'_>, who: &Who, from: &Sender, text: &str) -> 
     }
     p.wake(who, from);
     seq
-}
-
-/// The numbered builders of this run, including ones whose deliverable left the cut.
-pub(crate) fn builders<'a>(state: &'a State, card: &'a Card) -> impl Iterator<Item = &'a Agent> {
-    let parent = crate::messages::requests::agent_of(&card.id, Role::Foreman).key;
-    state
-        .agents
-        .values()
-        .filter(move |a| a.role == Role::Builder && a.parent.as_ref() == Some(&parent) && a.retiring.is_none())
 }
 
 pub(super) const EMPTY_REVIEW: &str = "your review-fail has empty findings. Put each blocking finding in `findings`, or repeat `review-fail` with empty `findings` to confirm the failure";
@@ -204,10 +194,9 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         crate::reviews::history::record(p, &card.id, n, &name, r);
     }
     let text = report_text(&name, done, r);
-    let handoff = job.checkout_writer && who.role == Role::Builder;
-    let place = if handoff { &who.place } else { &recipient.place };
     let from = Sender::Agent(who.key.clone());
-    let seq = p.post(place.as_str(), from.clone(), Some(recipient.role.as_str()), MessageKind::Request, "", &text);
+    let place = recipient.place.as_str();
+    let seq = p.post(place, from.clone(), Some(recipient.role.as_str()), MessageKind::Request, "", &text);
     // A question, or what a blocked child needs, wants the foreman's answer; a plain report, none.
     let intent = if asks || r.outcome == Outcome::Blocked { Intent::Request } else { Intent::Response };
     if let Some(m) = p.last_message() {
@@ -215,22 +204,11 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         m.images = r.hand.images.clone();
     }
     let completion = finished && !asks;
-    if who.role == Role::Builder {
-        super::checkout::hold_delivery(p, card.clone(), job, seq, completion, intent == Intent::Request);
-    }
-    if !handoff
-        && !p.deliver_report(&recipient, &who.key, seq)
+    if !p.deliver_report(&recipient, &who.key, seq)
         && !(completion && round.is_some_and(|n| round_has_verdict(card, n)))
     {
         wake_for_child(p, &recipient, &from, round, completion);
     }
-    true
-}
-
-pub(super) fn builder_news(p: &mut Poster<'_>, target: &Who, seqs: impl IntoIterator<Item = u64>) -> bool {
-    let Some(mut a) = p.agent(&target.key) else { return false };
-    a.builder_news.extend(seqs);
-    p.put_agent(a);
     true
 }
 
@@ -261,7 +239,7 @@ fn report_text(name: &str, done: &str, r: &Reply) -> String {
     text
 }
 
-/// Releases the foreman's brief researchers on approval.
+/// Releases the room seat's brief researchers on approval.
 pub(crate) fn release_researchers(p: &mut Poster<'_>, holder: &AgentKey, config: &mork_types::config::Config) {
     for a in p.state.agents.values().filter(|a| a.role == Role::Researcher && a.parent.as_ref() == Some(holder)) {
         super::closing::retire(p, &a.key, true, config);
@@ -369,7 +347,7 @@ fn drop_wake(a: &mut Agent) {
 pub(super) fn line(a: &Agent) -> Option<String> {
     let parent = a.parent.as_ref().filter(|_| is_child(a))?;
     let card = parent.as_str().split('/').next().unwrap_or_default();
-    let room = if a.role == Role::Builder { "this DM".to_owned() } else { format!("{card}'s room") };
+    let room = format!("{card}'s room");
     let (ends, folder) = match a.role {
         Role::Researcher => (
             "`reported` or `blocked`",
@@ -390,14 +368,7 @@ pub(super) fn line(a: &Agent) -> Option<String> {
                 crate::lifecycle::mock::FOLDER
             ),
         ),
-        Role::Builder => (
-            "`working`, `built` or `blocked`",
-            format!(
-                "You are the builder for {}. Challenge its plan at brief. After approval, build and fix that deliverable in this session. End `built` when its task is complete.",
-                a.deliverable.as_deref().unwrap_or_default()
-            ),
-        ),
-        Role::Foreman | Role::Echo => return None,
+        Role::Builder | Role::Foreman | Role::Echo => return None,
     };
     Some(format!(
         "You work for `{parent}` alone: your {ends} reports to it, in {room}, and submits nothing. It gives you later tasks here, by your name. {folder}"

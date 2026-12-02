@@ -59,10 +59,7 @@ impl Sim {
             head: None,
             checks_at: None,
             seen: None,
-            challenge_request: None,
             checkout_writer: false,
-            assignment_request: None,
-            checkout_start: None,
             delivered: Vec::new(),
             read: None,
             staged: BTreeMap::new(),
@@ -212,10 +209,6 @@ impl Sim {
         job.staged = plan.staged.clone();
         job.specification_bytes = plan.specification_bytes;
         let agent = &plan.agent;
-        if agent.role == mork_types::reply::Role::Builder && mork_core::agents::checkout::writes(&self.state, agent) {
-            let captured = key.split_once('/').and_then(|(id, _)| self.state.cards.get(id)?.head.clone());
-            job.checkout_start = self.checkout_head.clone().or(captured).or_else(|| Some(super::sha(self.tip)));
-        }
         let schema = mork_core::agents::reply::schema_of(
             &self.state,
             agent,

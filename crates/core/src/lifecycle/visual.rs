@@ -26,7 +26,7 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> De
         crate::messages::requests::tell_agent(
             &mut p,
             &id,
-            mork_types::reply::Role::Foreman,
+            mork_types::reply::Role::Builder,
             "Visual mode changed",
             &text,
         );
@@ -59,8 +59,8 @@ fn toggle_rule(on: bool) -> (&'static str, String) {
     (
         "on",
         "At brief, update the shared mock for the current deliverable. If its baseline is missing or was skipped, \
-         have the baseline built first. During an approved build, the mock opens when planning begins again. \
-         The builder challenges the revised plan before the operator approves it with the mock."
+         have the baseline built first. During an approved build, the mock opens when planning begins again, \
+         and the operator approves the next plan with it."
             .to_owned(),
     )
 }

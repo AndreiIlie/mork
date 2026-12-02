@@ -18,7 +18,7 @@ pub(super) fn dm(state: &State, card: &CardId, r: Role, ctx: Ctx<'_>) -> Decisio
     let card = id.as_str();
     if !places::CARD_ROLES.contains(&r) {
         return Decision::refused(format!(
-            "no DM with `{}`: a card's DMs are with its foreman or reviewer",
+            "no DM with `{}`: a card's DMs are with its builder, its foreman or a reviewer",
             r.as_str()
         ));
     }

@@ -1,5 +1,5 @@
-//! Heads and their gates (4.2.3, 4.6, 4.7, 4.10): a head taken after the foreman's turn, the checks on it, and
-//! the card ready, its verification starting once they pass (fac-652).
+//! Heads and their gates (4.2.3, 4.6, 4.7, 4.10): a head taken after the builder's turn, the checks on it, and
+//! the card ready, its verification starting once they pass (fac-652); a deliverable another follows rolls over.
 
 use mork_types::Sha;
 use mork_types::action::ActionWhat;
@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
-use crate::messages::requests::{ask_agent, tell_agent};
+use crate::messages::requests::{ask_agent, primary, tell_agent};
 use crate::post::Poster;
 
 pub fn has_checks(card: &Card, ctx: Ctx<'_>) -> bool {
@@ -35,9 +35,6 @@ pub fn bundle_ended(p: &mut Poster<'_>, mut card: Card, job: &JobId, s: CloneSta
     }
     card.gates.clean = s.clean;
     let moved = read.as_ref().is_some_and(|h| card.head.as_ref() != Some(h));
-    if let Some(head) = read.as_ref().filter(|_| !moved) {
-        super::handoff::captured(p.state, &mut card, job, head);
-    }
     let submit = card.gates.built_pending && card.gates.clean && !late_head(&card);
     let id = card.id.clone();
     p.put_card(card.clone());
@@ -60,15 +57,16 @@ fn late_head(card: &Card) -> bool {
 }
 
 // A dirty tree gets a request to commit, which costs no round; the head past its gates stays where it
-// is (fac-97).
+// is (fac-97). A deliverable another follows rolls over at its clean head instead of submitting the card.
 fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, ctx: Ctx<'_>) {
     card.gates.built_pending = false;
+    let rollover = card.gates.rollover.take();
     crate::reviews::triage::withdraw(p, &mut card);
     let id = card.id.clone();
     if !card.gates.clean {
         p.put_card(card);
         let text = "Your `built` left uncommitted changes. Commit what belongs to the change, remove the rest, then answer `built` again.";
-        ask_agent(p, &id, Role::Foreman, "Commit your changes", text);
+        ask_agent(p, &id, Role::Builder, "Commit your changes", text);
         return;
     }
     if card.head.is_none() || (take.is_none() && !late_head(&card)) {
@@ -76,7 +74,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         ask_agent(
             p,
             &id,
-            Role::Foreman,
+            Role::Builder,
             "Nothing committed",
             "Nothing is committed past the base yet. Commit your change, then answer `built`.",
         );
@@ -89,6 +87,9 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
     }
     if let Some(hit) = take.and_then(|t| t.internals.as_deref()) {
         return refused_internals(p, card, hit);
+    }
+    if let Some(next) = rollover {
+        return super::handoff::rollover(p, card, next, ctx);
     }
     if card.mode == Mode::Full
         && let Some(tip) = take.map(|t| &t.base_tip)
@@ -104,7 +105,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
     start_checks(p, card, ctx);
 }
 
-// A late `built` of the same head: its stage, gates and train candidate stay, the foreman told why.
+// A late `built` of the same head: its stage, gates and train candidate stay, the builder told why.
 fn late(p: &mut Poster<'_>, card: Card) {
     let id = card.id.clone();
     let head = card.head.as_ref().map(|h| h.short().to_owned()).unwrap_or_default();
@@ -132,7 +133,7 @@ fn late(p: &mut Poster<'_>, card: Card) {
     let text = format!(
         "Your `built` found the clone at {head}, the head already {at}: nothing changes, and what it is in goes on. A new commit goes through the gates again.{rerun}"
     );
-    tell_agent(p, &id, Role::Foreman, &format!("{head} is already {at}"), &text);
+    tell_agent(p, &id, Role::Builder, &format!("{head} is already {at}"), &text);
 }
 
 /// Accepts a take only if no bundle is owed and it belongs to the latest bundle (fac-97).
@@ -142,10 +143,6 @@ pub fn take_returned(p: &mut Poster<'_>, card: Card, head: &Sha, job: &JobId, t:
     }
     let fresh = !bundle_owed(p, &card.id) && card.bundled.as_ref().is_some_and(|b| last_bundle(b, job, head));
     if fresh {
-        let mut card = card;
-        if !t.rewrites_pushed {
-            super::handoff::captured(p.state, &mut card, job, head);
-        }
         taken(p, card, t, ctx);
     } else {
         p.journal("take.superseded", Some(card.id.as_str()), serde_json::json!({"head": head, "job": job}));
@@ -191,14 +188,15 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
         return;
     }
     if t.rewrites_pushed {
-        card.gates.built_pending = false;
+        (card.gates.built_pending, card.gates.rollover) = (false, None);
         crate::reviews::triage::withdraw(p, &mut card);
         p.put_card(card);
         let text = format!(
             "Head {} rewrites commits already pushed, so it isn't taken. Add commits on top of the pushed ones instead.",
             t.head
         );
-        ask_agent(p, &id, Role::Foreman, "Add commits on top", &text);
+        let role = primary(p, &id);
+        ask_agent(p, &id, role, "Add commits on top", &text);
         return;
     }
     let same_round = card.stage == Stage::Merging
@@ -216,6 +214,7 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
         card.gates = mork_types::card::Gates {
             built_pending: card.gates.built_pending,
             review_difficulty: card.gates.review_difficulty.take(),
+            rollover: card.gates.rollover.take(),
             clean: card.gates.clean,
             ..Default::default()
         };

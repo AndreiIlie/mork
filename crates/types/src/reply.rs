@@ -9,7 +9,7 @@ use crate::card::Sketch;
 use crate::config::Cli;
 
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 
 /// What a seat does (3.2). `Echo` is the tests' role (1.10.4), known only with `faults`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -42,15 +42,10 @@ impl Role {
     /// The role's outcomes (3.5.1).
     pub fn outcomes(self) -> &'static [Outcome] {
         match self {
-            // Its `built` submits the card it runs (fac-94).
-            Self::Foreman => &[
-                Outcome::Working,
-                Outcome::Built,
-                Outcome::ReviewPass,
-                Outcome::ReviewFail,
-                Outcome::ReportReady,
-                Outcome::Blocked,
-            ],
+            Self::Foreman => {
+                &[Outcome::Working, Outcome::ReviewPass, Outcome::ReviewFail, Outcome::ReportReady, Outcome::Blocked]
+            }
+            // A full card's builder's `built` submits the card it runs, or finishes its current deliverable.
             Self::Builder | Self::Baseline => &[Outcome::Working, Outcome::Built, Outcome::Blocked],
             Self::Reviewer => &[Outcome::ReviewPass, Outcome::ReviewFail, Outcome::Blocked],
             Self::Researcher => &[Outcome::Reported, Outcome::Blocked],
@@ -267,6 +262,12 @@ pub struct Reply {
     pub risks: Vec<Risk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<crate::choice::Rating>,
+    /// A non-final deliverable's `built`: the next deliverable's builder difficulty, per topic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_difficulty: Option<String>,
+    /// A non-final deliverable's `built`: what the next deliverable's fresh session must know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<String>,
     pub outcome: Outcome,
     pub schema: u32,
 }
@@ -311,9 +312,12 @@ pub fn schema_offering(role: Role, child: bool, cli: Cli, outcomes: &[Outcome]) 
         "pick": {"type": "integer"},
         "reason": string(),
     });
-    // A child's hand reaches its parent (fac-233); only a spec holder recaps (fac-696).
-    if role == Role::Foreman && !child {
+    // A child's hand reaches its parent (fac-233); only a full card's builder recaps (fac-696).
+    let card_seat = matches!(role, Role::Foreman | Role::Builder) && !child;
+    if card_seat {
         hand["design"] = json!({"type": "boolean"});
+    }
+    if role == Role::Builder && !child {
         hand["changes"] = array_of(string());
         hand["code_shape"] = array_of(string());
     }
@@ -343,11 +347,13 @@ pub fn schema_offering(role: Role, child: bool, cli: Cli, outcomes: &[Outcome]) 
         "outcome": {"type": "string", "enum": outcomes},
         "schema": {"type": "integer", "enum": [SCHEMA_VERSION]},
     });
-    if role == Role::Foreman && !child {
+    if role == Role::Builder && !child {
         fields["review"] = json!({"anyOf": [
             {"type": "number", "minimum": 1.0, "maximum": 5.9, "multipleOf": 0.1},
             {"type": "null"}
         ]});
+        fields["next_difficulty"] = json!({"anyOf": [string(), {"type": "null"}]});
+        fields["handoff"] = json!({"anyOf": [string(), {"type": "null"}]});
     }
     object(fields)
 }

@@ -12,7 +12,7 @@ use mork_types::work::Purpose;
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
-const FOREMAN: &str = "web-1/foreman";
+const BUILDER: &str = "web-1/builder";
 
 // why: test helper: a refused start or missing clone job is a test failure.
 #[allow(clippy::unwrap_used)]
@@ -47,7 +47,7 @@ fn asking(pick: u32) -> Value {
 #[test]
 fn an_asks_options_and_pick_are_kept_typed_and_composed_for_readers_of_words() {
     let mut s = start_at_brief();
-    s.turn(FOREMAN, asking(1));
+    s.turn(BUILDER, asking(1));
     let ask = open_ask(&s, AskKind::Answer);
     let choices = Choices {
         ask: "The list shows the total twice.\nRemove the one above?".into(),
@@ -74,7 +74,7 @@ fn an_asks_options_and_pick_are_kept_typed_and_composed_for_readers_of_words() {
 #[test]
 fn a_pick_naming_no_option_is_dropped() {
     let mut s = start_at_brief();
-    s.turn(FOREMAN, asking(3));
+    s.turn(BUILDER, asking(3));
     let choices = open_ask(&s, AskKind::Answer).choices.expect("its choices");
     assert_eq!((choices.pick, choices.reason.as_str()), (None, ""));
 }
@@ -87,7 +87,6 @@ fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
     recap["hand"]["changes"] = json!(["where: the bills list", "removed: the total above"]);
     recap["hand"]["code_shape"] = json!(["views: drop the upper total"]);
     s.recap(CARD, recap);
-    s.challenge_clear(CARD);
     let ask = open_ask(&s, AskKind::ApproveBrief);
     let sketch = "What changes\n- where: the bills list\n- removed: the total above\n\nCode shape\n- views: drop the upper total";
     assert_eq!(ask.text, format!("Approve Implementation\n\n{sketch}"));
@@ -111,7 +110,7 @@ fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
 #[test]
 fn an_answers_choice_is_kept_and_one_the_ask_lacks_is_refused() {
     let mut s = start_at_brief();
-    s.turn(FOREMAN, asking(1));
+    s.turn(BUILDER, asking(1));
     let refused = s.operator(json!({"say": {"place": CARD, "text": "3", "choice": 3}}));
     assert!(refused.is_err(), "option 3 isn't offered: {refused:?}");
     assert!(open_ask(&s, AskKind::Answer).open);
@@ -124,7 +123,7 @@ fn an_answers_choice_is_kept_and_one_the_ask_lacks_is_refused() {
 #[test]
 fn an_orchestrators_choice_needs_the_ask_given_to_it() {
     let mut s = start_at_brief();
-    s.turn(FOREMAN, asking(1));
+    s.turn(BUILDER, asking(1));
     let said = json!({"say": {"place": CARD, "text": "1", "choice": 1}});
     let refused = s.cmd(Sender::Orchestrator("web".into()), said);
     assert!(refused.is_err(), "the ask isn't given to the orchestrator: {refused:?}");
@@ -152,20 +151,20 @@ fn room_model_labels_follow_the_model_across_picks_and_picker_options() {
     use mork_types::config::OPUS;
 
     let mut s = start_at_brief();
-    s.operator(json!({"pick":{"agent":FOREMAN, "model":OPUS}})).unwrap();
-    s.turn(FOREMAN, reply("working", "Ready"));
-    s.operator(json!({"pick":{"agent":FOREMAN, "model":"gpt-6.2-astra"}})).unwrap();
-    let foreman = || room(&s, CARD).sessions.into_iter().find(|a| a.agent == FOREMAN).unwrap();
-    let row = foreman();
+    s.operator(json!({"pick":{"agent":BUILDER, "model":OPUS}})).unwrap();
+    s.turn(BUILDER, reply("working", "Ready"));
+    s.operator(json!({"pick":{"agent":BUILDER, "model":"gpt-6.2-astra"}})).unwrap();
+    let builder = || room(&s, CARD).sessions.into_iter().find(|a| a.agent == BUILDER).unwrap();
+    let row = builder();
     assert_eq!(row.label, "Opus 5.5");
     assert_eq!(row.setting.unwrap().model.label, "Opus 5.5");
     assert_eq!(row.pending.unwrap().model.label, "Astra");
     for (model, label) in [(OPUS, "Opus 5.5"), ("gpt-6.2-astra", "Astra")] {
         assert_eq!(row.choices.iter().find(|c| c.model == model).unwrap().label, label);
     }
-    let a = s.state.agents.get_mut(FOREMAN).unwrap();
+    let a = s.state.agents.get_mut(BUILDER).unwrap();
     a.choice = a.pending.take();
-    let row = room(&s, CARD).sessions.into_iter().find(|a| a.agent == FOREMAN).unwrap();
+    let row = room(&s, CARD).sessions.into_iter().find(|a| a.agent == BUILDER).unwrap();
     assert_eq!(row.label, "Astra");
 }
 
@@ -178,15 +177,15 @@ fn room_controls_parent_and_standing_decisions_follow_the_card() {
     let port = card.port.unwrap();
     s.state.board.get_mut(CARD).unwrap().description =
         "operator 02.01: Decision: Keep both rooms.\noperator 01.01: Decision: Show the preview.\n\nWords.".into();
-    let mut child = s.state.agents[FOREMAN].clone();
+    let mut child = s.state.agents[BUILDER].clone();
     child.key = "web-1/researcher-1".into();
     child.role = mork_types::reply::Role::Researcher;
     child.place = "web-1/researcher-1/dm".into();
-    child.parent = Some(FOREMAN.into());
+    child.parent = Some(BUILDER.into());
     s.state.agents.insert(child.key.clone(), child);
     let view = room(&s, CARD);
     let row = view.sessions.iter().find(|a| a.agent == "web-1/researcher-1").unwrap();
-    assert_eq!(row.parent.as_ref().unwrap().as_str(), FOREMAN);
+    assert_eq!(row.parent.as_ref().unwrap().as_str(), BUILDER);
     assert_eq!(view.decisions, ["Show the preview.", "Keep both rooms."]);
     let about = view.card.unwrap().about;
     assert_eq!(about.actions, ["close"]);
@@ -198,14 +197,12 @@ fn room_controls_parent_and_standing_decisions_follow_the_card() {
 #[test]
 fn room_sessions_group_children_by_lifecycle_role_then_number() {
     let mut s = start_at_brief();
-    let template = s.state.agents[FOREMAN].clone();
-    use mork_types::reply::Role::{Baseline, Builder, Researcher, Reviewer};
+    let template = s.state.agents[BUILDER].clone();
+    use mork_types::reply::Role::{Baseline, Researcher, Reviewer};
     for (name, role) in [
-        ("builder-10", Builder),
         ("reviewer-2", Reviewer),
         ("researcher-10", Researcher),
         ("baseline-2", Baseline),
-        ("builder-2", Builder),
         ("reviewer-10", Reviewer),
         ("researcher-2", Researcher),
         ("baseline-10", Baseline),
@@ -214,21 +211,12 @@ fn room_sessions_group_children_by_lifecycle_role_then_number() {
         child.key = format!("{CARD}/{name}").into();
         child.role = role;
         child.place = format!("{CARD}/{name}/dm").into();
-        child.parent = Some(FOREMAN.into());
+        child.parent = Some(BUILDER.into());
         s.state.agents.insert(child.key.clone(), child);
     }
     let seats: Vec<String> = room(&s, CARD).sessions.into_iter().map(|a| a.agent.as_str().to_owned()).collect();
-    let expected = [
-        "foreman",
-        "baseline-2",
-        "baseline-10",
-        "researcher-2",
-        "researcher-10",
-        "builder-2",
-        "builder-10",
-        "reviewer-2",
-        "reviewer-10",
-    ];
+    let expected =
+        ["builder", "baseline-2", "baseline-10", "researcher-2", "researcher-10", "reviewer-2", "reviewer-10"];
     assert_eq!(seats, expected.map(|name| format!("{CARD}/{name}")));
 }
 
@@ -324,7 +312,7 @@ fn report_restart_is_available_when_a_formerly_carried_card_is_running() {
 
 // why: the fixture requires a successful post with a sequence number.
 #[allow(clippy::expect_used)]
-fn post_for_foreman(s: &mut Sim, text: &str) -> u64 {
+fn post_for_builder(s: &mut Sim, text: &str) -> u64 {
     s.operator(json!({"say": {"place": CARD, "text": text}})).expect("post")["say"]["seq"].as_u64().expect("seq")
 }
 
@@ -344,12 +332,12 @@ fn unread_post_interrupts_once_and_continues_with_the_original_messages() {
     use mork_types::protocol::ErrorCode;
 
     let mut s = start_at_brief();
-    let before = post_for_foreman(&mut s, "Before turn start.");
+    let before = post_for_builder(&mut s, "Before turn start.");
     assert_eq!(pending(&s, before), Some(false));
-    let job = s.turn_started(FOREMAN);
+    let job = s.turn_started(BUILDER);
     assert_eq!(pending(&s, before), None);
-    let first = post_for_foreman(&mut s, "First pending message.");
-    let second = post_for_foreman(&mut s, "Second pending message.");
+    let first = post_for_builder(&mut s, "First pending message.");
+    let second = post_for_builder(&mut s, "Second pending message.");
     assert_eq!(pending(&s, first), Some(true));
     let cmd = json!({"message.send-now": {"place": CARD, "seq": first}});
     let sibling = Sender::Agent("web-1/researcher-1".into());
@@ -360,7 +348,7 @@ fn unread_post_interrupts_once_and_continues_with_the_original_messages() {
     assert!(s.operator(cmd).is_err(), "a stopping turn cannot be cut twice");
     assert_eq!(s.state.messages.len(), count);
     s.apply(Event::JobEnded { id: job, end: JobEnd::Stopped });
-    let (_, prompt) = s.turn_started_with_argv(FOREMAN, &["x"]);
+    let (_, prompt) = s.turn_started_with_argv(BUILDER, &["x"]);
     assert!(prompt.contains("First pending message.") && prompt.contains("Second pending message."));
     assert_eq!((pending(&s, first), pending(&s, second)), (None, None));
 }
@@ -370,8 +358,8 @@ fn a_delivered_message_stays_unread_until_the_recipient_acknowledges_it() {
     use mork_core::decide::{Event, JobEnd, SessionSeen};
 
     let mut s = start_at_brief();
-    let job = s.turn_started(FOREMAN);
-    let seq = post_for_foreman(&mut s, "Delivered during the turn.");
+    let job = s.turn_started(BUILDER);
+    let seq = post_for_builder(&mut s, "Delivered during the turn.");
     s.state.jobs.get_mut(&job).expect("running turn").delivered.push(seq);
     assert_eq!(pending(&s, seq), Some(true));
     s.state.world.live_reads.insert(job.clone(), vec![seq]);

@@ -111,15 +111,15 @@ fn start_in(
 }
 
 // A new run keeps no live seats from its previous run.
-fn start_seats(p: &mut Poster<'_>, c: &Card, foreman: Agent) {
+fn start_seats(p: &mut Poster<'_>, c: &Card, seat: Agent) {
     let prefix = format!("{}/", c.id);
-    for key in p.state.agents.keys().filter(|k| k.as_str().starts_with(&prefix) && **k != foreman.key) {
+    for key in p.state.agents.keys().filter(|k| k.as_str().starts_with(&prefix) && **k != seat.key) {
         p.remove_agent(key);
     }
-    foremen::start_foreman(p, c, foreman);
+    foremen::start_foreman(p, c, seat);
 }
 
-/// Board form eligibility depends on the card and mode before the operator rates its foreman.
+/// Board form eligibility depends on the card and mode before the operator rates its seat.
 pub(crate) fn eligible(state: &State, id: &CardId, mode: Mode, carries: &[CardId], ctx: Ctx<'_>) -> bool {
     prepared(&Poster::for_ctx(state, ctx), id, mode, carries, ctx).is_ok()
 }
@@ -177,7 +177,7 @@ pub struct Options {
     pub fixes: Option<CardId>,
 }
 
-/// Starts a run at its foreman’s difficulty with optional mode, visual mode and delegation level.
+/// Starts a run at its own seat's difficulty with optional mode, visual mode and delegation level.
 pub fn start(
     state: &State,
     card: &str,
@@ -194,13 +194,13 @@ pub fn start(
         Err(e) => return Decision::refused(e),
     };
     let id = CardId::new(card);
-    let mut foreman = foremen::foreman(&id, false);
-    match Difficulty::for_seat(foreman.seat.as_str(), difficulty) {
-        Ok(rating) => foreman.difficulty = Some(rating),
+    let mut seat = foremen::seat(&id, m);
+    match Difficulty::for_start(seat.seat.as_str(), difficulty) {
+        Ok(rating) => seat.difficulty = Some(rating),
         Err(e) => return Decision::refused(e),
     }
     let mut p = Poster::for_ctx(state, ctx);
-    if let Err(e) = start_in(&mut p, &id, m, options, foreman, ctx) {
+    if let Err(e) = start_in(&mut p, &id, m, options, seat, ctx) {
         return Decision::refused(e);
     }
     let mut d = Decision::ok(json!({"start": {"card": card}}));
@@ -324,7 +324,7 @@ fn first_turn(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
         Mode::Report => (Role::Foreman, "Write the report", report_request(&id)),
         Mode::Full => {
             let text = first(&card) + &carrying(&card);
-            (Role::Foreman, AGREE_HEADLINE, text)
+            (Role::Builder, AGREE_HEADLINE, text)
         }
         Mode::Light | Mode::Review => return,
     };
@@ -355,7 +355,7 @@ fn report_request(id: &CardId) -> String {
 /// The scope of a specification ask before plan approval, shared by both brief holders.
 pub(crate) const BRIEF_ASKS: &str = "Put in-scope defaults that follow established practice in the recap for `approve`. Raise a specification ask only for two defensible options with a material tradeoff or a proposed departure from the card or a standing decision.";
 
-/// The first specification request to the foreman.
+/// The first specification request to the builder.
 pub(super) fn first(card: &Card) -> String {
     let id = &card.id;
     let writes = if card.visual {
@@ -372,11 +372,11 @@ pub(super) fn first(card: &Card) -> String {
          orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \
          decision nor in a recap. Once the current deliverable’s questions are settled, recap it asking nothing, with the sketch of its \
          shape in the hand's `changes` and `code_shape`, in the skill's plain line forms, the long plan in its \
-         `message`, and end `brief-ready`. First agree the shared outline and record its ordered titles and intents with `deliverables`. Settle later deliverables’ questions after reading the preceding verified diff. \
-         After saving its plan, spawn its builder to challenge it. Settle objections before recapping again. An offered plan raises an `approve-brief` \
+         `message`, and end `brief-ready`. First agree the shared outline and record its ordered titles and intents with `deliverables`. \
+         Each later deliverable starts in a fresh session after the previous one's `built`, which reads its committed diff and handoff. An offered plan raises an `approve-brief` \
          ask (given to the project's orchestrator automatically on a delegated non-visual card) and waits for \
          `approve` from the operator, or from the project's orchestrator while that ask is given to it; a visual card's \
-         waits for the operator's own. At approval your brief researchers are released, and the build request comes to you \
-         in this session."
+         waits for the operator's own. At approval your brief researchers are released, your checkout becomes writable \
+         and the build request comes to you in this session."
     )
 }

@@ -53,10 +53,10 @@ export function took(ms: number): string {
   return `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
 }
 
-/** The place a seat row opens: The foreman opens the card room. Each child opens its own DM. */
+/** The place a seat row opens: the card's own seat, its builder or foreman, opens the card room. Each child opens its own DM. */
 export function seatPlace(agent: string, cardId: string): string {
   if (agent.endsWith("/dm")) return agent;
-  if (agent === `${cardId}/foreman`) return cardId;
+  if (agent === `${cardId}/foreman` || agent === `${cardId}/builder`) return cardId;
   return `${agent}/dm`;
 }
 
@@ -101,7 +101,7 @@ export function authorName(from: Author): string {
   return from.label;
 }
 
-// A DM session shows as `dm foreman`, others as their key's last part.
+// A DM session shows as `dm builder`, others as their key's last part.
 export function agentSeatName(agent: string): string {
   const dm = agent.endsWith("/dm");
   const base = dm ? agent.slice(0, -"/dm".length) : agent;
@@ -109,7 +109,7 @@ export function agentSeatName(agent: string): string {
   return dm ? `dm ${last}` : last;
 }
 
-// A hand's place below its card: `spec`, a role's `dm foreman`, a child's `researcher-2`, or a folded review place.
+// A hand's place below its card: `spec`, a role's `dm builder`, a child's `researcher-2`, or a folded review place.
 export function wherePlace(hand: HandView): string {
   if (hand.card === null || hand.message_place === hand.card) return "";
   if (hand.message_place.startsWith(`${hand.card}/`)) {

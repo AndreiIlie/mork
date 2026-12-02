@@ -1,146 +1,81 @@
-use mork_types::card::{Card, Mode, Stage};
-use mork_types::command::Pick;
-use mork_types::plan::Assignment;
+//! A deliverable another follows ends with its builder's `built`: once captured clean, its head and handoff are kept,
+//! the card goes back to brief for the next one, and the builder starts a fresh session at the rating its `built` gave.
+
+use mork_types::card::{Card, PendingRollover, Stage};
+use mork_types::choice::Difficulty;
 use mork_types::reply::Role;
-use mork_types::state::Sender;
-use mork_types::work::Purpose;
-use mork_types::{CardId, JobId, Sha};
+use mork_types::state::{Fresh, Sender};
+use mork_types::{AgentKey, CardId, Sha};
 use serde_json::json;
 
-use crate::decide::{Ctx, Decision};
-use crate::messages::{places, requests};
+use crate::decide::Ctx;
+use crate::messages::requests::{agent_of, ask_agent};
 use crate::post::Poster;
-use crate::state::State;
 
-pub(super) fn complete(c: &Card) -> bool {
-    c.assignment.is_none()
-        && c.plan.as_ref().is_some_and(|p| {
-            !p.deliverables.is_empty()
-                && p.deliverables.iter().all(|d| d.approved.as_ref().is_some_and(|a| a.verified.is_some()))
-        })
+pub(super) const HEADLINE: &str = "Plan the next deliverable";
+
+/// Finishes the current deliverable at the card's captured head and asks the fresh session for the next one's plan.
+pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover, ctx: Ctx<'_>) {
+    let (Some(head), id) = (card.head.clone(), card.id.clone()) else { return };
+    let from = started_at(&card);
+    let Some(plan) = card.plan.as_mut() else { return };
+    let i = plan.current;
+    let Some(done) = plan.deliverables.get_mut(i) else { return };
+    if let Some(approved) = done.approved.as_mut() {
+        approved.verified = Some(head.clone());
+    }
+    done.handoff = Some(next.handoff.clone());
+    let name = done.name.clone();
+    plan.current = i + 1;
+    let following = plan.deliverables.get(i + 1).map_or_else(String::new, |d| d.name.clone());
+    card.stage = Stage::Brief;
+    (card.draft, card.sketch, card.recap) = (None, None, false);
+    card.recaps.clear();
+    (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
+    super::baseline::planning(p, card, ctx);
+    roll(p, &id, next.next_difficulty, ctx);
+    let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
+    p.journal("deliverable.completed", Some(id.as_str()), json!({"deliverable": name, "head": head, "from": from}));
+    let text = format!(
+        "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
+         outline, its standing decisions and the finished deliverables' handoffs, and the committed diff (`git log -p \
+         {range}`). Settle {following}'s questions and recap its standalone plan with `brief-ready`.\n\n\
+         {name}'s handoff:\n\n{}",
+        next.handoff
+    );
+    ask_agent(p, &id, Role::Builder, HEADLINE, &text);
 }
 
-fn building(state: &State, id: &CardId) -> Result<Card, Decision> {
-    let c = super::card(state, id.as_str())?;
-    if c.mode != Mode::Full || c.stage != Stage::Build || super::mock::open(&c) || c.gates.built_pending {
-        return Err(Decision::refused("a builder assignment needs an approved deliverable at build"));
-    }
-    Ok(c)
+// Where the current deliverable's commits begin: the previous deliverable's finished head, or the card's fork.
+fn started_at(card: &Card) -> Option<Sha> {
+    let plan = card.plan.as_ref()?;
+    let previous = plan.current.checked_sub(1).and_then(|i| plan.deliverables.get(i));
+    previous.and_then(|d| d.approved.as_ref()?.verified.clone()).or_else(|| card.fork.clone())
 }
 
-pub(super) fn assign(state: &State, from: &Sender, id: &CardId, pick: &Pick, task: &str, ctx: Ctx<'_>) -> Decision {
-    let mut c = match building(state, id) {
-        Ok(c) => c,
-        Err(d) => return d,
-    };
-    let Some(mut plan) = c.plan.take() else { return Decision::refused("record an outline first") };
-    let index = match super::plan::index_of(&plan, pick) {
-        Ok(i) => i,
-        Err(e) => return Decision::refused(e),
-    };
-    let d = &mut plan.deliverables[index];
-    let Some(approved) = d.approved.as_mut().filter(|_| !task.trim().is_empty()) else {
-        return Decision::refused("assign an approved deliverable with its build or fix task");
-    };
-    if c.assignment.as_ref().is_some_and(|a| a.deliverable != d.name) {
-        return Decision::refused("finish the current builder's handoff first");
-    }
-    let Some(owner) = crate::agents::children::builders(state, &c)
-        .find(|a| a.deliverable.as_ref() == Some(&d.name))
-        .and_then(|a| places::who_of(state, &a.key))
-    else {
-        return Decision::refused("the deliverable has no builder");
-    };
-    let start = c.assignment.as_ref().and_then(|a| a.start.clone());
-    let name = d.name.clone();
-    let mut p = Poster::for_ctx(state, ctx);
-    let request = crate::agents::children::task(&mut p, &owner, from, task.trim());
-    approved.verified = None;
-    plan.current = index;
-    c.plan = Some(plan);
-    c.assignment = Some(Assignment {
-        request,
-        builder: owner.key.clone(),
-        deliverable: name.clone(),
-        start,
-        questions: Vec::new(),
-        clarifications: Vec::new(),
-        reported: None,
-        captured: None,
-    });
-    p.put_card(c);
-    let mut decision = Decision::ok(json!({"plan.assign": {"card": id, "builder": owner.key, "deliverable": name}}));
-    p.finish(&mut decision);
-    decision
-}
-
-pub(super) fn verify(state: &State, id: &CardId, head: &Sha, ctx: Ctx<'_>) -> Decision {
-    let mut c = match building(state, id) {
-        Ok(c) => c,
-        Err(d) => return d,
-    };
-    let id = c.id.clone();
-    let Some(assignment) = c.assignment.take().filter(|a| a.captured.as_ref() == Some(head)) else {
-        return Decision::refused("verify the owner's successfully captured clean commit after its build report");
-    };
-    let Some(start) = assignment.start else {
-        return Decision::refused("the assignment has no observed starting checkout commit");
-    };
-    if c.head.as_ref() != Some(head) || !c.gates.clean || crate::agents::checkout::capture_pending(state, &c.id) {
-        return Decision::refused("the captured commit has changed");
-    }
-    let Some(plan) = c.plan.as_mut() else { return Decision::refused("missing outline") };
-    let Some(approved) =
-        plan.deliverables.iter_mut().find(|d| d.name == assignment.deliverable).and_then(|d| d.approved.as_mut())
-    else {
-        return Decision::refused("the captured deliverable's plan has been withdrawn");
-    };
-    approved.verified = Some(head.clone());
-    let next = plan.deliverables.iter().position(|d| d.approved.as_ref().is_none_or(|a| a.verified.is_none()));
-    let mut p = Poster::for_ctx(state, ctx);
-    if let Some(i) = next.filter(|i| plan.deliverables[*i].approved.is_none()) {
-        plan.current = i;
-        let name = plan.deliverables[i].name.clone();
-        c.stage = Stage::Brief;
-        c.sketch = None;
-        c.draft = None;
-        super::baseline::planning(&mut p, c, ctx);
-        requests::ask_agent(
-            &mut p,
-            &id,
-            Role::Foreman,
-            "Plan the next deliverable",
-            &format!(
-                "Read the committed diff from {start} through {head}. Settle questions and recap the standalone plan for {name}."
-            ),
-        );
-    } else if let Some(i) = next {
-        plan.current = i;
-        p.put_card(c);
-        requests::ask_build(&mut p, &id, "Continue with the current approved deliverable using plan.assign.");
+// The builder's next turn starts a fresh session, its pair chosen again at the new rating, its DM rated alike.
+fn roll(p: &mut Poster<'_>, id: &CardId, next: Difficulty, ctx: Ctx<'_>) {
+    let key = agent_of(id, Role::Builder).key;
+    let Some(mut a) = p.agent(&key) else { return };
+    let running = p
+        .state
+        .jobs
+        .values()
+        .any(|j| j.owner == key && j.purpose.is_none() && j.settled.is_none() && p.ending.as_ref() != Some(&j.id));
+    let f =
+        Fresh { replaces: a.session.clone(), by: Sender::Engine.label(), at: ctx.now, pending: running, vendor: None };
+    if running {
+        a.fresh = Some(f);
     } else {
-        p.put_card(c);
-        requests::ask_build(
-            &mut p,
-            &id,
-            "All deliverables are verified. Merge the base tip, run the final checks and touched-file tests, and submit the combined change with `built`.",
-        );
+        crate::agents::fresh::replace(p.state, &mut a, f);
     }
-    let mut decision =
-        Decision::ok(json!({"plan.verify": {"card": id, "deliverable": assignment.deliverable, "head": head}}));
-    p.finish(&mut decision);
-    decision
-}
-
-pub(super) fn captured(state: &State, c: &mut Card, bundle: &JobId, head: &Sha) {
-    if !c.gates.clean {
-        return;
+    let _ = crate::reviews::picks::rate(p, &mut a, next, ctx);
+    if let Some(mut dm) = p.agent(&AgentKey::new(format!("{key}/dm"))) {
+        dm.difficulty.clone_from(&a.difficulty);
+        if let Some(pair) = crate::agents::foremen::rooms_pair(&a) {
+            crate::agents::models::apply_pick(&mut dm, pair);
+        }
+        p.put_agent(dm);
     }
-    let Some(Purpose::Bundle { writer: Some(writer), .. }) = state.jobs.get(bundle).and_then(|j| j.purpose.as_ref())
-    else {
-        return;
-    };
-    if let Some(a) = c.assignment.as_mut().filter(|a| a.reported.as_ref() == Some(writer)) {
-        a.captured = Some(head.clone());
-    }
+    p.put_agent(a);
 }

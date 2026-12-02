@@ -9,7 +9,7 @@ use crate::post::Poster;
 
 /// Holds a completion report for its parent `to` while any of its numbered children is at work.
 pub(super) fn hold(p: &mut Poster<'_>, to: &Who, round: Option<u32>) -> bool {
-    let Some(mut f) = p.agent(&to.key).filter(|_| to.role == Role::Foreman) else {
+    let Some(mut f) = p.agent(&to.key).filter(|_| matches!(to.role, Role::Foreman | Role::Builder)) else {
         return false;
     };
     // A turn its live delivery missed takes the report at its end, and a wake already owed carries it (fac-389).

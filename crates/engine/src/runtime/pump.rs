@@ -91,10 +91,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         head: None,
         checks_at: None,
         seen: None,
-        challenge_request: None,
         checkout_writer: false,
-        assignment_request: None,
-        checkout_start: None,
         delivered: Vec::new(),
         read: None,
         staged: BTreeMap::new(),
@@ -208,24 +205,9 @@ impl Engine {
         job.opening = plan.corrects.is_none() && (!plan.resume || job.continues.is_some());
         job.specification_bytes = plan.specification_bytes;
         job.corrects = plan.corrects.clone();
-        job.checkout_start = self.assignment_start(a, &place.cwd)?;
         job.io_copies = copies;
         job.staged = staged;
         Ok((job, session))
-    }
-
-    fn assignment_start(&self, agent: &mork_types::state::Agent, cwd: &str) -> Result<Option<mork_types::Sha>, String> {
-        let work = mork_core::messages::places::card_of(&self.state, &agent.place)
-            .and_then(|id| self.state.cards.get(&id))
-            .and_then(|c| c.assignment.as_ref());
-        if work.is_some_and(|w| w.builder == agent.key && w.start.is_none())
-            && mork_core::agents::checkout::writes(&self.state, agent)
-        {
-            return crate::git::clone_head(Path::new(cwd))
-                .map(Some)
-                .map_err(|e| format!("cannot read the assignment's starting checkout commit: {e}"));
-        }
-        Ok(None)
     }
 
     fn turn_net(&self, agent: &mork_types::state::Agent) -> mork_types::job::Net {
@@ -310,7 +292,8 @@ impl Engine {
 
     // A planner's or foreman's output style, read at each launch (fac-596); one that can't be read is logged and left out.
     fn style(&self, a: &mork_types::state::Agent) -> Option<String> {
-        let asks = a.role == mork_types::reply::Role::Foreman;
+        let asks =
+            matches!(a.role, mork_types::reply::Role::Foreman | mork_types::reply::Role::Builder) && a.parent.is_none();
         let home = std::env::var_os("HOME").filter(|h| asks && !h.is_empty())?;
         let style = crate::settings::read_style(Path::new(&home));
         style.map_err(|e| self.log(&format!("{}: launched without the operator's output style: {e}", a.key))).ok()

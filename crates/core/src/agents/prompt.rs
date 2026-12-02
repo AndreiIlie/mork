@@ -113,9 +113,9 @@ fn reply_reminder(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut Stri
 fn reminder(state: &State, a: &Agent) -> String {
     let outcomes: Vec<&str> = super::reply::outcomes(state, a).iter().map(|o| o.as_str()).collect();
     let mut out = crate::maintenance::manuals::REMINDER.to_owned();
-    if a.role == Role::Foreman {
+    if matches!(a.role, Role::Foreman | Role::Builder) {
         out.push(' ');
-        out.push_str(crate::maintenance::manuals::FOREMAN_REMINDER);
+        out.push_str(crate::maintenance::manuals::ASK_REMINDER);
     }
     let _ =
         writeln!(out, " Your outcomes: {}. `schema` is {}.", outcomes.join(", "), mork_types::reply::SCHEMA_VERSION);
@@ -124,7 +124,7 @@ fn reminder(state: &State, a: &Agent) -> String {
 
 // What is said from the state at every turn, a new session's or a resumed one's.
 fn live(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>, out: &mut String) {
-    fixed(state, a, (s, true), out);
+    fixed(state, a, s, out);
     let _ = write!(out, "\n## Context size\n\n{}\n", context_line(a, ctx));
     if let Some(c) = card_of(state, a) {
         out.push_str(&crate::reviews::verdict::under_way(c));
@@ -135,15 +135,14 @@ fn live(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>, out: &mut 
     out.push_str(&news);
 }
 
-// The sections a seat receives when they change. A builder's turn may include the draft it challenges.
-fn fixed(state: &State, a: &Agent, (s, plan): (&mut Sections<'_>, bool), out: &mut String) {
+// The sections a seat receives when they change.
+fn fixed(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
     delegation(state, a, s, out);
     specification(state, a, s, out);
-    super::required::section(state, a, (s, plan), out);
 }
 
 fn delegation(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
-    if a.role != Role::Foreman {
+    if !matches!(a.role, Role::Foreman | Role::Builder) {
         return;
     }
     let Some(c) = card_of(state, a) else { return };
@@ -323,13 +322,7 @@ pub(super) fn eligible(a: &Agent, m: &Message, addressed_only: bool) -> bool {
 }
 
 fn read<'a>(state: &'a State, a: &Agent) -> Vec<&'a Message> {
-    let mut out: Vec<_> = state.messages_in(&a.place).filter(|m| eligible(a, m, false)).collect();
-    out.extend(a.builder_news.iter().filter_map(|seq| {
-        let index = state.messages.binary_search_by_key(seq, |m| m.seq).ok()?;
-        state.messages.get(index)
-    }));
-    out.sort_by_key(|m| m.seq);
-    out
+    state.messages_in(&a.place).filter(|m| eligible(a, m, false)).collect()
 }
 
 pub(crate) fn unread_request(state: &State, a: &Agent) -> bool {
@@ -358,29 +351,14 @@ fn author(m: &Message) -> String {
 /// The images of the news an agent's next turn reads: the same messages its text does, each path once.
 pub(super) fn news_images(state: &State, a: &Agent) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
-    read(state, a)
-        .into_iter()
-        .chain(super::checkout::context(state, a))
-        .flat_map(|m| m.images.iter())
-        .filter(|i| seen.insert(i.as_str()))
-        .cloned()
-        .collect()
+    read(state, a).into_iter().flat_map(|m| m.images.iter()).filter(|i| seen.insert(i.as_str())).cloned().collect()
 }
 
 // The news of an agent's place since its last turn, one line per message.
 fn news(state: &State, a: &Agent) -> String {
     let mut out = String::from("News since your last turn:\n");
-    let context = super::checkout::context(state, a);
     for m in read(state, a) {
-        if !context.iter().any(|assigned| assigned.seq == m.seq) {
-            append_news(&mut out, a, m);
-        }
-    }
-    if !context.is_empty() {
-        out.push_str("\n## Current build assignment\n\n");
-        for m in context {
-            append_news(&mut out, a, m);
-        }
+        append_news(&mut out, a, m);
     }
     out
 }
@@ -393,10 +371,10 @@ fn append_news(out: &mut String, a: &Agent, m: &Message) {
     }
 }
 
-// What a seat's news says of a message: a foreman reads a specification's approval in one line, the plan being in its
+// What a seat's news says of a message: a room seat reads a specification's approval in one line, the plan being in its
 // session already (fac-622), and a card's new notes leave out the seat's own (fac-625).
 fn news_line(a: &Agent, m: &Message) -> Option<String> {
-    if a.role == Role::Foreman
+    if matches!(a.role, Role::Foreman | Role::Builder)
         && let Some(lead) = announce::approval_lead(m)
     {
         return Some(format!("Mork announcement: {lead}"));

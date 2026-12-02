@@ -1,5 +1,5 @@
 //! A full card's preview worker (fac-196): it runs only once the operator turned it on, with `preview` or `demo` (fac-222),
-//! and its foreman may restart it while on (fac-348); the engine runs the worker, this records the call.
+//! and its builder may restart it while on (fac-348); the engine runs the worker, this records the call.
 
 use mork_types::CardId;
 use mork_types::card::{Card, Mode, Stage};
@@ -72,8 +72,8 @@ fn servable<'a>(state: &'a State, card: &str, config: &Config, demo: bool) -> Re
     Ok(c)
 }
 
-/// `preview <card> [action]`, or `demo <card>` (`demo`), past the buzz: the operator's call, or its foreman's restart of a
-/// preview that is on, recorded on the card and said in its places, and a demo's reply asked of its foreman.
+/// `preview <card> [action]`, or `demo <card>` (`demo`), past the buzz: the operator's call, or its builder's restart of a
+/// preview that is on, recorded on the card and said in its places, and a demo's reply asked of its builder.
 pub(super) fn command(
     state: &State,
     from: &Sender,
@@ -93,20 +93,20 @@ pub(super) fn command(
     };
     let Some((_, port)) = serves(&c, ctx.config) else { return Decision::refused(format!("{id} has no port")) };
     let link = url(&c.id, port);
-    // Past the buzz, anyone but the operator is the card's foreman restarting it.
-    let foreman = *from != Sender::Operator;
-    if foreman && !c.preview {
+    // Past the buzz, anyone but the operator is the card's builder restarting it.
+    let builder = *from != Sender::Operator;
+    if builder && !c.preview {
         return Decision::refused(format!(
             "{id}'s preview is off: turning it on is the operator's, his /preview or /demo."
         ));
     }
     c.preview = action != Action::Stop;
     let mut p = Poster::for_ctx(state, ctx);
-    if foreman {
+    if builder {
         let text = format!(
-            "{id}/foreman restarted {id}'s preview: it serves the clone's current code at {link}, its output in `{LOG}`."
+            "{id}/builder restarted {id}'s preview: it serves the clone's current code at {link}, its output in `{LOG}`."
         );
-        crate::messages::announce::to_card(&mut p, &c.id, &format!("{id}/foreman restarted the preview"), &text);
+        crate::messages::announce::to_card(&mut p, &c.id, &format!("{id}/builder restarted the preview"), &text);
     } else if c.preview {
         let text = format!(
             "The operator turned {id}'s preview on: it serves the clone at {link}, its output in `{LOG}`. He may be looking at it."
@@ -115,7 +115,7 @@ pub(super) fn command(
     }
     if demo {
         let text = format!("The operator asked for a demo of {id} at {link}. {}", reply_request(&link));
-        crate::messages::requests::ask_agent(&mut p, &c.id, Role::Foreman, "Prepare a demo", &text);
+        crate::messages::requests::ask_agent(&mut p, &c.id, Role::Builder, "Prepare a demo", &text);
     }
     p.journal("preview", Some(&id), json!({"on": c.preview, "demo": demo, "from": from}));
     p.put_card(c);
@@ -125,7 +125,7 @@ pub(super) fn command(
     d
 }
 
-/// What a demo asks of the foreman, its preview served at `link`.
+/// What a demo asks of the builder, its preview served at `link`.
 pub(super) fn reply_request(link: &str) -> String {
     format!(
         "Put the direct link to the changed page on {link} and a brief reminder of the change in your flagged hand message. Skip the walkthrough. Use existing data when it shows the change. Create data only when the change needs it and no existing data shows it. You can use SQL, the server's API, or a browser on the preview."
@@ -140,7 +140,7 @@ pub fn line(state: &State, a: &Agent, config: &Config) -> Option<String> {
     let command = project.preview.as_deref()?;
     let port = c.port.filter(|_| c.mode == Mode::Full)?;
     Some(format!(
-        "{id}'s preview runs only on the operator's call, his /preview or /demo in its room: the engine then runs `{command}` in its clone and serves it at {} (`MORK_PORT`), its output in `{LOG}`. No seat starts or stops it; you may suggest one to him. While it is on, its foreman may restart it (`preview {id} restart`) to serve the clone's current code.",
+        "{id}'s preview runs only on the operator's call, his /preview or /demo in its room: the engine then runs `{command}` in its clone and serves it at {} (`MORK_PORT`), its output in `{LOG}`. No seat starts or stops it; you may suggest one to him. While it is on, its builder may restart it (`preview {id} restart`) to serve the clone's current code.",
         url(&id, port)
     ))
 }

@@ -19,7 +19,7 @@ fn attach(name: &str, setup: Vec<Value>, images: Value) -> Value {
     let mut r = reply("working", "Attached", json!([]));
     r["hand"]["images"] = images;
     steps.push(json!({"do": "codex-reply", "value": r}));
-    json!({"fake": "codex", "agent": "ex-1/foreman", "phrase": format!("Attach {name}"), "steps": steps})
+    json!({"fake": "codex", "agent": "ex-1/builder", "phrase": format!("Attach {name}"), "steps": steps})
 }
 
 fn file(path: &str, text: &str) -> Value {
@@ -65,16 +65,16 @@ fn scenario(cases: &[Case]) -> Value {
     let mut good = reply(
         "working",
         "Attached",
-        json!([{"to": "foreman", "kind": "request", "text": "Look", "images": ["{io}/two.png"]}]),
+        json!([{"to": "builder", "kind": "request", "text": "Look", "images": ["{io}/two.png"]}]),
     );
     good["hand"]["images"] = json!(["{io}/shot"]);
     let mut runs = vec![
-        json!({"fake": "codex", "agent": "ex-1/foreman", "phrase": REFUSED, "steps": [{"do": "thread-started"}, sh("cat {io}/two.png > {io}/kept"), {"do": "codex-reply", "value": reply("working", "Fixed", json!([]))}]}),
+        json!({"fake": "codex", "agent": "ex-1/builder", "phrase": REFUSED, "steps": [{"do": "thread-started"}, sh("cat {io}/two.png > {io}/kept"), {"do": "codex-reply", "value": reply("working", "Fixed", json!([]))}]}),
     ];
-    runs.push(json!({"fake": "codex", "agent": "ex-1/foreman", "phrase": "Attach good", "steps": [
+    runs.push(json!({"fake": "codex", "agent": "ex-1/builder", "phrase": "Attach good", "steps": [
         {"do": "thread-started"}, file("{io}/shot", "SHOT"), file("{io}/two.png", "TWO"), {"do": "codex-reply", "value": good}]}));
     runs.extend(cases.iter().map(|(name, setup, images, ..)| attach(name, setup.clone(), images.clone())));
-    runs.push(json!({"fake": "codex", "agent": "ex-1/foreman", "steps": [{"do": "thread-started"}, file("{io}/shot", "CHANGED"), {"do": "codex-reply", "value": reply("working", "Seen", json!([]))}]}));
+    runs.push(json!({"fake": "codex", "agent": "ex-1/builder", "steps": [{"do": "thread-started"}, file("{io}/shot", "CHANGED"), {"do": "codex-reply", "value": reply("working", "Seen", json!([]))}]}));
     Value::Array(runs)
 }
 
@@ -95,13 +95,13 @@ fn fac278_reply_images_are_published_from_their_seats_io_only() {
     let cases = escapes(&secret, &outside);
     rig.scenario(scenario(&cases));
     rig.start();
-    rig.say("ex-1", "@foreman Attach good");
-    rig.wait_turns("ex-1/foreman", 2);
+    rig.say("ex-1", "@builder Attach good");
+    rig.wait_turns("ex-1/builder", 2);
     for (i, (name, ..)) in cases.iter().enumerate() {
-        rig.say("ex-1", &format!("@foreman Attach {name}"));
-        rig.wait_turns("ex-1/foreman", 4 + 2 * i);
+        rig.say("ex-1", &format!("@builder Attach {name}"));
+        rig.wait_turns("ex-1/builder", 4 + 2 * i);
     }
-    let jobs = rig.jobs("ex-1/foreman");
+    let jobs = rig.jobs("ex-1/builder");
     let published: Vec<String> = rig.state().messages.iter().flat_map(|m| m.images.clone()).collect();
     let first = jobs.iter().find(|j| j.stdin.contains("Attach good")).unwrap();
     let published_dir = rig.job_dir(first).join("published");
@@ -146,7 +146,7 @@ fn kept_in_its_seat(rig: &Rig, jobs: &[mork_types::state::Job], two: &Path) {
     assert_eq!(read(&seat.join(copy)), "TWO");
 }
 
-// A foreman's `say`s to itself (fac-654): a refused one leaves no copy, and the sent one's images are copied as it is
+// A builder's `say`s to itself (fac-654): a refused one leaves no copy, and the sent one's images are copied as it is
 // sent; the turn it wakes fails once, overwriting the files it was given, and its retry is given that copy again.
 fn says() -> Value {
     let say = |to: &str, images: &str, text: &str| {
@@ -154,16 +154,16 @@ fn says() -> Value {
         json!({"do": "ctl", "args": args})
     };
     let send = json!([{"do": "thread-started"}, file("{io}/a.png", "ORIG"), file("{io}/b.png", "B"),
-        say("researcher-99", "{io}/a.png", "Lost"), say("foreman", "{io}/b.png,{io}/missing.png", "Partial"),
-        say("foreman", "{io}/a.png,{io}/a.png", "Look at it"), file("{io}/a.png", "CHANGED"),
+        say("researcher-99", "{io}/a.png", "Lost"), say("builder", "{io}/b.png,{io}/missing.png", "Partial"),
+        say("builder", "{io}/a.png,{io}/a.png", "Look at it"), file("{io}/a.png", "CHANGED"),
         {"do": "codex-reply", "value": reply("working", "Sent", json!([]))}]);
     let once = "test -e {io}/tried && exit 0; touch {io}/tried; cat {io}/images/* > {io}/seen; \
         for f in {io}/images/*; do printf CORRUPT > \"$f\"; done; printf AGAIN > {io}/a.png; kill -KILL $PPID";
     let done = json!({"do": "codex-reply", "value": reply("working", "Seen", json!([]))});
     let seen = json!([{"do": "thread-started"}, sh(once), done]);
     json!([
-        {"fake": "codex", "agent": "ex-1/foreman", "phrase": "Send it", "steps": send},
-        {"fake": "codex", "agent": "ex-1/foreman", "steps": seen},
+        {"fake": "codex", "agent": "ex-1/builder", "phrase": "Send it", "steps": send},
+        {"fake": "codex", "agent": "ex-1/builder", "steps": seen},
     ])
 }
 
@@ -175,11 +175,11 @@ fn fac654_a_said_image_is_copied_as_it_is_sent() {
     rig.put_cards(vec![c]);
     rig.scenario(says());
     rig.start();
-    rig.say("ex-1", "@foreman Send it");
-    rig.wait_turns("ex-1/foreman", 2);
-    rig.say("ex-1", "@foreman Go again");
-    rig.wait_turns("ex-1/foreman", 3);
-    let jobs = rig.jobs("ex-1/foreman");
+    rig.say("ex-1", "@builder Send it");
+    rig.wait_turns("ex-1/builder", 2);
+    rig.say("ex-1", "@builder Go again");
+    rig.wait_turns("ex-1/builder", 3);
+    let jobs = rig.jobs("ex-1/builder");
     let sent = jobs.iter().find(|j| j.stdin.contains("Send it")).unwrap();
     let published = rig.job_dir(sent).join("published");
     let names: Vec<_> = std::fs::read_dir(&published).unwrap().flatten().map(|e| e.file_name()).collect();

@@ -8,13 +8,14 @@ use mork_types::state::Sender;
 use rusqlite::{Transaction, params};
 use serde_json::Value;
 
-// A new run must not make archived seats eligible for live loading.
+// A new run must not make archived seats eligible for live loading; its own room builder, written first, stays.
 pub(super) fn drop_archived_seats(tx: &Transaction<'_>, card: &Card) -> super::Result<()> {
     if card.stage == Stage::Starting && card.run > 1 {
         tx.execute(
             "DELETE FROM entities
              WHERE kind = 'agent' AND id > ?1 || '/' AND id < ?1 || '0'
-             AND json_extract(data, '$.role') IN ('builder', 'planner')
+             AND (json_extract(data, '$.role') = 'planner'
+                 OR json_extract(data, '$.role') = 'builder' AND json_extract(data, '$.parent') IS NOT NULL)
              AND EXISTS (SELECT 1 FROM entities AS prior WHERE prior.kind = 'card' AND prior.id = ?1
                  AND json_extract(prior.data, '$.stage') IN ('done', 'closed')
                  AND json_extract(prior.data, '$.run') < ?2)",
@@ -79,10 +80,11 @@ fn research_door(s: &State, a: &Action) -> bool {
     research_place(s, call.place.as_str()) || matches!(&call.from, Sender::Agent(k) if research_place(s, k.as_str()))
 }
 
-/// Archive seats keep their message places even when their old seat records are retired.
+/// Archive seats keep their message places even when their old seat records are retired: a card's builder children
+/// went with the room builder that replaced them.
 pub(super) fn old_seat(s: &State, agent: &Value) -> bool {
     match agent.get("role").and_then(Value::as_str) {
-        Some("builder") => agent.get("deliverable").is_none(),
+        Some("builder") => agent.get("parent").is_some_and(|p| !p.is_null()),
         Some("planner") => agent
             .get("key")
             .and_then(Value::as_str)
@@ -90,5 +92,65 @@ pub(super) fn old_seat(s: &State, agent: &Value) -> bool {
             .and_then(|(card, _)| s.cards.get(card))
             .is_some_and(|c| !c.stage.is_live()),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mork_core::messages::places::Who;
+    use mork_core::state::Change;
+    use mork_types::card::{Card, Mode, Stage};
+    use mork_types::reply::Role;
+
+    use super::super::Store;
+
+    fn seat(key: &str, parent: Option<&str>) -> Change {
+        let who = Who { key: key.into(), seat: "builder".into(), role: Role::Builder, place: "web-1".into() };
+        let mut a = mork_core::post::new_agent(&who);
+        a.parent = parent.map(Into::into);
+        Change::PutAgent(a)
+    }
+
+    fn card(run: u32, stage: Stage) -> Change {
+        let mut c = Card::new("web-1".into(), "web", "A card", Mode::Full, run, 10);
+        c.stage = stage;
+        Change::PutCard(Box::new(c))
+    }
+
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn a_new_run_keeps_its_room_builder_and_retires_the_last_runs_builder_children() {
+        let dir = std::env::temp_dir().join(format!("mork-state-seats-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let db = dir.join("state.db");
+        let mut store = Store::open(&db, "test").unwrap();
+        let old = [card(1, Stage::Done), seat("web-1/builder", None), seat("web-1/builder-1", Some("web-1/foreman"))];
+        store.commit(&old, &[], 1).unwrap();
+        // The new run's start writes its room builder before its card, as a decision's changes come.
+        store.commit(&[seat("web-1/builder", None), card(2, Stage::Starting)], &[], 2).unwrap();
+        let rows: i64 =
+            store.conn.query_row("SELECT count(*) FROM entities WHERE kind = 'agent'", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 1, "only the new run's room builder stays stored");
+        drop(store);
+        let state = Store::open(&db, "test").unwrap().load().unwrap();
+        assert_eq!(state.agents.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["web-1/builder"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn a_live_cards_builder_child_is_skipped_as_it_loads_and_its_room_builder_kept() {
+        let dir = std::env::temp_dir().join(format!("mork-state-children-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let db = dir.join("state.db");
+        let mut store = Store::open(&db, "test").unwrap();
+        let live = [card(1, Stage::Build), seat("web-1/builder", None), seat("web-1/builder-1", Some("web-1/foreman"))];
+        store.commit(&live, &[], 1).unwrap();
+        drop(store);
+        let state = Store::open(&db, "test").unwrap().load().unwrap();
+        assert_eq!(state.agents.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["web-1/builder"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

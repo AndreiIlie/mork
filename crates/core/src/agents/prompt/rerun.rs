@@ -8,7 +8,7 @@ use mork_types::JobId;
 use mork_types::state::{Agent, Job};
 
 use super::held::{self, Sections};
-use super::{card_of, fixed, reply_reminder};
+use super::{fixed, reply_reminder};
 use crate::maintenance::manuals::CONTRACT;
 use crate::state::State;
 
@@ -38,13 +38,10 @@ pub(in crate::agents) fn rerun(
     let prompt = if restore { without_again(asked_prompt) } else { asked_prompt };
     let mut text = asked.and_then(contract_since).map_or_else(|| prompt.to_owned(), |c| format!("{prompt}\n\n{c}"));
     let mut s = Sections::holding(a, (correction && !restore && !codex_exec).then_some(&a.held));
-    // A session that lost its sections, or launches through `codex exec`, reads them again, the challenge's plan only
-    // if its turn read it.
+    // A session that lost its sections, or launches through `codex exec`, reads them again.
     if restore {
-        let plan =
-            card_of(state, a).zip(asked).is_some_and(|(c, j)| crate::agents::required::bound(c, &a.key, j).is_some());
         text.push_str(AGAIN);
-        fixed(state, a, (&mut s, plan), &mut text);
+        fixed(state, a, &mut s, &mut text);
         reply_reminder(state, a, &mut s, &mut text);
     }
     // A retry's session holds what its earlier prompt sent, unless it lost it: then only what is given again counts.
@@ -75,8 +72,7 @@ pub(in crate::agents) fn continuation(
     // `codex exec` all is sent (fac-620).
     let certain = held::certain(state, a, request);
     let mut s = Sections::holding(a, (!codex_exec).then_some(&certain));
-    let plan = card_of(state, a).is_some_and(|c| crate::agents::required::bound(c, &a.key, request).is_some());
-    fixed(state, a, (&mut s, plan), &mut text);
+    fixed(state, a, &mut s, &mut text);
     reply_reminder(state, a, &mut s, &mut text);
     let mut sent = s.staged;
     let mut staged = certain;

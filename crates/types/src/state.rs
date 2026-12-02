@@ -272,12 +272,6 @@ pub struct Agent {
     /// What a reviewer reviews (fac-559), shown beside its name; none for other seats and reviewers saved before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deliverable: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub builder_news: Vec<u64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub builder_news_before: Vec<u64>,
     /// Only a correction of this turn can confirm its empty reviewer failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_empty_review: Option<JobId>,
@@ -430,15 +424,8 @@ pub struct Job {
     /// those of the turn it runs again (fac-51). None on a job an older build made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub challenge_request: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checkout_writer: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assignment_request: Option<u64>,
-    /// The checkout commit observed before an assignment's first writable turn.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checkout_start: Option<crate::Sha>,
     /// A check run's checks folder, at the commit read when it was launched (4.7.7).
     pub checks_at: Option<String>,
     /// The messages delivered into it while it ran (fac-389), by seq.

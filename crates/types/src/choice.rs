@@ -86,6 +86,7 @@ pub enum Topic {
     Backend,
     Data,
     Text,
+    Reasoning,
     Code,
     Web,
     Correctness,
@@ -95,11 +96,12 @@ pub enum Topic {
 }
 
 impl Topic {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Ui,
         Self::Backend,
         Self::Data,
         Self::Text,
+        Self::Reasoning,
         Self::Code,
         Self::Web,
         Self::Correctness,
@@ -114,6 +116,7 @@ impl Topic {
             Self::Backend => "backend",
             Self::Data => "data",
             Self::Text => "text",
+            Self::Reasoning => "reasoning",
             Self::Code => "code",
             Self::Web => "web",
             Self::Correctness => "correctness",
@@ -131,7 +134,7 @@ impl Topic {
 /// The topics a seat is rated by, in tie order; none for a seat rated by one bare number.
 pub fn topics(seat: &str) -> &'static [Topic] {
     match seat {
-        "builder" => &[Topic::Ui, Topic::Backend, Topic::Data, Topic::Text],
+        "builder" => &[Topic::Ui, Topic::Backend, Topic::Data, Topic::Text, Topic::Reasoning],
         "researcher" => &[Topic::Code, Topic::Web],
         "reviewer" => &[Topic::Correctness, Topic::Design, Topic::Integrity, Topic::Performance],
         _ => &[],
@@ -139,7 +142,7 @@ pub fn topics(seat: &str) -> &'static [Topic] {
 }
 
 /// The seats the score table rates.
-pub const SEATS: [&str; 6] = ["foreman", "review-foreman", "baseline", "builder", "researcher", "reviewer"];
+pub const SEATS: [&str; 5] = ["review-foreman", "baseline", "builder", "researcher", "reviewer"];
 
 /// A seat's difficulty: one bare rating, or one for each topic its task has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +183,16 @@ impl Difficulty {
             Self::Bare(_) => None,
         };
         wrong.map_or(Ok(d), |w| Err(format!("{w}. {}", form(seat))))
+    }
+
+    /// Reads a card start's difficulty: a full card's builder also takes one bare rating, its reasoning topic's.
+    pub fn for_start(seat: &str, words: &str) -> Result<Self, String> {
+        if seat == "builder"
+            && let Ok(Self::Bare(r)) = Self::parse(words)
+        {
+            return Ok(Self::Topics(BTreeMap::from([(Topic::Reasoning, r)])));
+        }
+        Self::for_seat(seat, words)
     }
 
     /// The topic that decides the choice: each topic capped first, the highest capped deciding, ties to the earlier.
@@ -315,7 +328,7 @@ struct FileRow {
     price: f64,
 }
 
-// A seat key's seat and topic: `foreman`, or `builder.ui`.
+// A seat key's seat and topic: `baseline`, or `builder.ui`.
 fn seat_key(key: &str) -> Result<(String, Option<Topic>), String> {
     let (seat, topic) = key.split_once('.').map_or((key, None), |(s, t)| (s, Some(t)));
     let bad = || format!("`{key}` isn't a seat key: a seat, with its topic when it is rated per topic");
@@ -327,6 +340,11 @@ fn seat_key(key: &str) -> Result<(String, Option<Topic>), String> {
         return Err(bad());
     }
     Ok((seat.to_owned(), topic))
+}
+
+// A report or look-back foreman reads the builder's reasoning scores: the table keeps one row per pair for both.
+fn folded(seat: &str, topic: Option<Topic>) -> (&str, Option<Topic>) {
+    if seat == "foreman" && topic.is_none() { ("builder", Some(Topic::Reasoning)) } else { (seat, topic) }
 }
 
 fn key_of(seat: &str, topic: Option<Topic>) -> String {
@@ -379,11 +397,13 @@ impl Scores {
 
     /// The rows of a seat and topic.
     pub fn rows(&self, seat: &str, topic: Option<Topic>) -> impl Iterator<Item = (&Key, &Row)> {
+        let (seat, topic) = folded(seat, topic);
         self.rows.iter().filter(move |(k, _)| k.seat == seat && k.topic == topic)
     }
 
     /// A seat and topic's cap, if it has one.
     pub fn cap(&self, seat: &str, topic: Option<Topic>) -> Option<Rating> {
+        let (seat, topic) = folded(seat, topic);
         self.caps.get(&key_of(seat, topic)).copied()
     }
 
@@ -394,6 +414,7 @@ impl Scores {
 
     /// Elo a dollar must buy at `r`: its step's value, slid toward the next step's by its decimal; step 5 its own.
     pub fn demand(&self, seat: &str, topic: Option<Topic>, r: Rating) -> f64 {
+        let (seat, topic) = folded(seat, topic);
         let Some(d) = self.demand.get(&key_of(seat, topic)).or_else(|| self.demand.get("default")) else { return 0.0 };
         let step = usize::from(r.step());
         let (Some(at), next) = (d.get(step.saturating_sub(1)), d.get(step)) else { return 0.0 };

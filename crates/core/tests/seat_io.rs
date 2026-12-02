@@ -13,7 +13,7 @@ use mork_types::{AgentKey, JobId};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
-const FOREMAN: &str = "web-1/foreman";
+const BUILDER: &str = "web-1/builder";
 
 fn io(s: &Sim, key: &str) -> Option<String> {
     s.state.agents.get(&AgentKey::new(key)).and_then(|a| a.io.clone())
@@ -26,18 +26,31 @@ fn turns(s: &Sim, key: &str) -> Vec<JobId> {
     jobs.iter().map(|j| j.id.clone()).collect()
 }
 
-// A card in build, its foreman's folder named by its first turn, at its brief.
+// A card in build, its builder's folder named by its first turn, at its brief.
 fn building() -> (Sim, String) {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    let first = turns(&s, FOREMAN)[0].as_str().to_owned();
-    assert_eq!(io(&s, FOREMAN).as_deref(), Some(first.as_str()), "the foreman's first turn named its folder");
+    let first = turns(&s, BUILDER)[0].as_str().to_owned();
+    assert_eq!(io(&s, BUILDER).as_deref(), Some(first.as_str()), "the builder's first turn named its folder");
     (s, first)
 }
 
-// The operator's message to the foreman, waking it.
+// A writable turn's end is captured before the builder's next turn: a clean clone with no new head to take.
+fn captured(s: &mut Sim) {
+    for id in s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Bundle { .. })) {
+        s.end_job(&id, json!({"branch": CARD, "head": null, "clean": true, "dirty": [], "bundle": false}));
+    }
+}
+
+fn turn(s: &mut Sim, reply: Value) {
+    captured(s);
+    s.turn(BUILDER, reply);
+}
+
+// The operator's message to the builder, waking it once its last turn's capture settled.
 fn wake(s: &mut Sim) {
-    s.operator(json!({"say": {"place": CARD, "to": "foreman", "text": "Go on."}})).unwrap();
+    captured(s);
+    s.operator(json!({"say": {"place": CARD, "to": "builder", "text": "Go on."}})).unwrap();
 }
 
 fn ends(s: &mut Sim, id: &JobId, reply: Value) {
@@ -52,7 +65,7 @@ fn with_images(images: &[String]) -> Value {
 }
 
 fn say(image: String) -> Value {
-    json!({"say": {"place": CARD, "to": "foreman", "kind": "update", "text": "Look.", "images": [image]}})
+    json!({"say": {"place": CARD, "to": "builder", "kind": "update", "text": "Look.", "images": [image]}})
 }
 
 fn correction_owed(s: &Sim, key: &str) -> Option<String> {
@@ -65,27 +78,27 @@ fn correction_owed(s: &Sim, key: &str) -> Option<String> {
 #[test]
 fn a_seats_folder_is_kept_through_its_corrections_retries_and_fresh_sessions() {
     let (mut s, first) = building();
-    let brief_turns = turns(&s, FOREMAN).len();
+    let brief_turns = turns(&s, BUILDER).len();
     wake(&mut s);
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     ends(&mut s, &id, with_images(&[format!("{HOME}/io/{first}/shot.png")]));
-    let why = correction_owed(&s, FOREMAN).expect("an image the engine didn't publish is refused");
+    let why = correction_owed(&s, BUILDER).expect("an image the engine didn't publish is refused");
     assert!(why.contains("isn't a regular file of your io/ folder, $MORK_IO"), "{why}");
-    s.turn(FOREMAN, reply("working", "Corrected"));
+    turn(&mut s, reply("working", "Corrected"));
     wake(&mut s);
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     s.apply(Event::JobEnded { id, end: JobEnd::Cut { session: SessionSeen::default() } });
-    s.turn(FOREMAN, reply("working", "Retried"));
+    turn(&mut s, reply("working", "Retried"));
     wake(&mut s);
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     s.apply(Event::JobEnded { id, end: JobEnd::Failed { words: "it broke".into() } });
     wake(&mut s);
-    s.turn(FOREMAN, reply("working", "Back"));
-    s.operator(json!({"fresh": {"agent": FOREMAN}})).unwrap();
+    turn(&mut s, reply("working", "Back"));
+    s.operator(json!({"fresh": {"agent": BUILDER}})).unwrap();
     wake(&mut s);
-    s.turn(FOREMAN, reply("working", "Fresh"));
-    assert_eq!(turns(&s, FOREMAN).len(), brief_turns + 7, "the seven turns following the brief");
-    assert_eq!(io(&s, FOREMAN).as_deref(), Some(first.as_str()), "every turn since kept its first turn's folder");
+    turn(&mut s, reply("working", "Fresh"));
+    assert_eq!(turns(&s, BUILDER).len(), brief_turns + 7, "the seven turns following the brief");
+    assert_eq!(io(&s, BUILDER).as_deref(), Some(first.as_str()), "every turn since kept its first turn's folder");
 }
 
 #[test]
@@ -98,15 +111,15 @@ fn a_new_run_names_a_new_folder() {
     }
     s.settle_actions();
     s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
-    assert_eq!(io(&s, FOREMAN), None, "a new run's foreman has no folder before its first turn");
+    assert_eq!(io(&s, BUILDER), None, "a new run's builder has no folder before its first turn");
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Clone { .. }));
     s.end_job(&clone[0], json!({}));
     s.settle_actions();
     wake(&mut s);
-    let named = s.turn_started(FOREMAN);
+    let named = s.turn_started(BUILDER);
     assert_ne!(named.as_str(), first, "the new run's turn is a new job");
-    assert_eq!(io(&s, FOREMAN).as_deref(), Some(named.as_str()), "its first turn of the new run named its folder");
+    assert_eq!(io(&s, BUILDER).as_deref(), Some(named.as_str()), "its first turn of the new run named its folder");
 }
 
 #[test]
@@ -122,18 +135,18 @@ fn a_reply_names_its_own_jobs_published_copies_alone() {
     ];
     for path in refused {
         wake(&mut s);
-        let id = s.turn_started(FOREMAN);
+        let id = s.turn_started(BUILDER);
         let image = path(&id, &first);
         ends(&mut s, &id, with_images(std::slice::from_ref(&image)));
-        assert!(correction_owed(&s, FOREMAN).is_some(), "{image} was taken");
-        s.turn(FOREMAN, reply("working", "Corrected"));
+        assert!(correction_owed(&s, BUILDER).is_some(), "{image} was taken");
+        turn(&mut s, reply("working", "Corrected"));
     }
     wake(&mut s);
-    let id = s.turn_started(FOREMAN);
+    let id = s.turn_started(BUILDER);
     let mut r = with_images(&[own(&id, "1-shot.png")]);
-    r["messages"] = json!([{"to": "foreman", "kind": "update", "text": "Look.", "images": [own(&id, "2-two.png")]}]);
+    r["messages"] = json!([{"to": "builder", "kind": "update", "text": "Look.", "images": [own(&id, "2-two.png")]}]);
     ends(&mut s, &id, r);
-    assert_eq!(correction_owed(&s, FOREMAN), None, "its own published copies are taken");
+    assert_eq!(correction_owed(&s, BUILDER), None, "its own published copies are taken");
     let sent = s.state.messages.iter().find(|m| m.images == [own(&id, "2-two.png")]);
     assert!(sent.is_some(), "the message carries its image: {:?}", s.state.messages.last());
 }
@@ -142,8 +155,8 @@ fn a_reply_names_its_own_jobs_published_copies_alone() {
 fn a_message_names_its_senders_published_copies_alone() {
     let (mut s, first) = building();
     wake(&mut s);
-    let id = s.turn_started(FOREMAN);
-    let from = Sender::Agent(AgentKey::new(FOREMAN));
+    let id = s.turn_started(BUILDER);
+    let from = Sender::Agent(AgentKey::new(BUILDER));
     let own = |rest: &str| format!("{HOME}/jobs/{}/published/{rest}", id.as_str());
     let refused = [
         format!("{HOME}/io/{first}/images/a.png"),

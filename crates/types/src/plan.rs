@@ -24,9 +24,12 @@ pub struct Deliverable {
     pub tasks: Vec<String>,
     /// The current task, as its index in `tasks`.
     pub current: usize,
+    /// What its finished work left the next deliverable: files changed, helpers, invariants and gotchas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<String>,
 }
 
-/// The plan an approval covered, and the commit through which its owner’s work was verified.
+/// The plan an approval covered, and the commit that finished its work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApprovedPlan {
     pub text: String,
@@ -34,38 +37,6 @@ pub struct ApprovedPlan {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub risks: Vec<crate::reply::Risk>,
     pub verified: Option<crate::Sha>,
-}
-
-/// A builder’s assignment survives retries until its captured work is verified.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Assignment {
-    pub request: u64,
-    pub builder: crate::AgentKey,
-    pub deliverable: String,
-    pub start: Option<crate::Sha>,
-    /// Unanswered requests to the foreman, newest last. A nested request from another turn has no assignment credit.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub questions: Vec<BuilderQuestion>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub clarifications: Vec<Clarification>,
-    pub reported: Option<crate::JobId>,
-    pub captured: Option<crate::Sha>,
-}
-
-/// A pending question and whether its answer belongs to the current assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BuilderQuestion {
-    pub seq: u64,
-    pub assigned: bool,
-}
-
-/// The messages a writable turn needs together, retained until the assignment ends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Clarification {
-    pub question: u64,
-    pub answer: u64,
-    /// An accepted reply from the assigned writer has covered this answer.
-    pub applied: bool,
 }
 
 /// The one deliverable of a plan posted before any were cut, or saved before there were any.

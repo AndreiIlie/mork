@@ -44,12 +44,12 @@ fn above_threshold(config: &mork_types::config::Config, a: &Agent) -> bool {
             .is_some_and(|window| u128::from(context.used) * 100 > u128::from(window) * u128::from(percent))
 }
 
-/// `fresh <agent>`: a key (`ex-550/foreman`), or a name for main's agent (`echo`), whoever
+/// `fresh <agent>`: a key (`ex-550/builder`), or a name for main's agent (`echo`), whoever
 /// sends it (3.6.3). A turn running ends in the old session; the next starts the new one.
 pub(super) fn fresh(state: &State, from: &Sender, name: &str, ctx: Ctx<'_>) -> Decision {
     let name = name.trim();
     if name.is_empty() {
-        return Decision::refused("name the agent: `fresh ex-550/foreman`");
+        return Decision::refused("name the agent: `fresh ex-550/builder`");
     }
     let key = if name.contains('/') { AgentKey::new(name) } else { AgentKey::new(format!("{MAIN}/{name}")) };
     let Some(agent) = state.agents.get(&key) else {
@@ -85,13 +85,7 @@ pub(super) fn fresh(state: &State, from: &Sender, name: &str, ctx: Ctx<'_>) -> D
 
 /// The session is replaced: the next turn starts a new one. A retry or a correction owed for the
 /// old one becomes a fresh turn, its news given back, since its prompt was the old session's.
-pub(super) fn replace(state: &State, a: &mut Agent, f: Fresh) {
-    let challenge = super::required::waiting_on(state, a);
-    replace_reading(state, a, f, challenge);
-}
-
-// `replace`, `challenge` the waiting challenge's request: the new session never read it, so it is news again.
-fn replace_reading(state: &State, a: &mut Agent, f: Fresh, challenge: Option<u64>) {
+pub(crate) fn replace(state: &State, a: &mut Agent, f: Fresh) {
     if let Some(of) = super::ends::owed_correction(a) {
         super::ends::give_back(state, a, &of);
     }
@@ -109,10 +103,6 @@ fn replace_reading(state: &State, a: &mut Agent, f: Fresh, challenge: Option<u64
         a.owed = Some(Owed::Wake);
         super::turns::rewind_news(a);
     }
-    if let Some(seq) = challenge {
-        a.seen = a.seen.min(seq);
-        a.taken.retain(|s| *s != seq);
-    }
     a.fresh = Some(Fresh { pending: false, ..f });
 }
 
@@ -120,9 +110,7 @@ fn replace_reading(state: &State, a: &mut Agent, f: Fresh, challenge: Option<u64
 pub(crate) fn turn_ended(p: &Poster<'_>, a: &mut Agent) {
     if let Some(f) = a.fresh.clone().filter(|f| f.pending) {
         let replaces: Option<SessionId> = a.session.clone().or(f.replaces.clone());
-        let card = places::card_of(p.state, &a.place).and_then(|c| p.card(&c));
-        let challenge = card.and_then(|c| super::required::waiting(&c, &a.key));
-        replace_reading(p.state, a, Fresh { replaces, ..f }, challenge);
+        replace(p.state, a, Fresh { replaces, ..f });
     }
 }
 

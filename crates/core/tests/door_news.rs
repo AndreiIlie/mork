@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 fn call(op: &str, params: &str, plan: &str, turn: &str) -> DoorCall {
     DoorCall {
-        from: Sender::Agent(AgentKey::new("web-1/foreman")),
+        from: Sender::Agent(AgentKey::new("web-1/builder")),
         place: PlaceId::new("web-1"),
         card: Some(CardId::new("web-1")),
         job: Some(JobId::new(turn)),
@@ -53,7 +53,7 @@ fn action(sim: &Sim, id: &ActionId) -> Action {
 }
 
 fn door_news(sim: &Sim, place: &str) -> Vec<String> {
-    sim.engine_to(place, "foreman")
+    sim.engine_to(place, "builder")
         .into_iter()
         .filter(|m| m.headline.starts_with("door: "))
         .map(|m| m.headline)
@@ -267,7 +267,7 @@ fn a_misc_run_hand_offers_once_only_with_its_shown_command() {
     let id = ans["door"]["ask"].as_str().unwrap().to_owned();
     let ask = sim.state.asks.get(id.as_str()).unwrap().clone();
     assert_eq!(ask.door.as_ref(), Some(&shown));
-    assert_eq!(ask.text, "web-1/foreman wants misc.run on replica: the misc door always asks the operator");
+    assert_eq!(ask.text, "web-1/builder wants misc.run on replica: the misc door always asks the operator");
     assert!(ask.detail.contains(&format!("params: {params}\nruns: {plan}\n")), "{}", ask.detail);
     let help = format!("\n/door.once {id} runs it once; /door.no {id} refuses it.");
     assert!(ask.detail.ends_with(&help), "{}", ask.detail);

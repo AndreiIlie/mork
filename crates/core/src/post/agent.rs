@@ -34,9 +34,6 @@ pub fn new_agent(who: &Who) -> Agent {
         fresh: None,
         parent: None,
         topic: None,
-        deliverable: None,
-        builder_news: Vec::new(),
-        builder_news_before: Vec::new(),
         confirm_empty_review: None,
         choice: (who.role == mork_types::reply::Role::Echo).then(|| mork_types::state::Choice {
             cli: mork_types::config::Cli::Claude,

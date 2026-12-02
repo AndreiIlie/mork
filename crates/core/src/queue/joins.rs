@@ -1,9 +1,8 @@
-//! Joins (4.12): the foreman merges the base's tip into its branch, asked by the engine, never
+//! Joins (4.12): the builder merges the base's tip into its branch, asked by the engine, never
 //! The operator, once the tip is in its clone; early joins when an overlapping card lands.
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, FixImport, Join, Stage};
-use mork_types::reply::Role;
 use mork_types::state::Job;
 use mork_types::work::Purpose;
 use mork_types::{CardId, Sha};
@@ -22,7 +21,7 @@ pub(crate) fn base(card: &Card, ctx: Ctx<'_>) -> String {
     ctx.config.projects.get(&card.project).map_or("master".into(), |p| p.base.clone())
 }
 
-/// Sends a missing base tip or a merge conflict through the foreman as a join.
+/// Sends a missing base tip or a merge conflict through the builder as a join.
 /// Records it once and brings the tip into the clone before requesting the merge (4.12.1).
 pub fn through_foreman(p: &mut Poster<'_>, mut c: Card, why: &str, tip: Sha, ctx: Ctx<'_>) {
     let b = base(&c, ctx);
@@ -104,7 +103,7 @@ pub fn bundle_ran(p: &mut Poster<'_>, id: &CardId, base_in: Option<&Sha>) {
     }
 }
 
-/// A train failure's request to the foreman, held until the commit its candidate was merged onto
+/// A train failure's request to the builder, held until the commit its candidate was merged onto
 /// is in the card's clone as origin/<base> (fac-144).
 pub fn hold_fix(p: &mut Poster<'_>, id: &CardId, fix: FixImport) {
     let Some(mut c) = p.card(id) else { return };
@@ -242,7 +241,8 @@ pub fn early(p: &mut Poster<'_>, landed: &Card, tip: Option<Sha>, ctx: Ctx<'_>) 
         );
         if c.stage == Stage::Brief {
             let words = format!("{words} A join will be needed once the card builds.");
-            tell_agent(p, &id, Role::Foreman, "A peer merged", &words);
+            let seat = crate::messages::requests::primary(p, &id);
+            tell_agent(p, &id, seat, "A peer merged", &words);
             continue;
         }
         let b = base(&c, ctx);
