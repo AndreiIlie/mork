@@ -10,6 +10,7 @@ use common::{Sim, reply, sha};
 use mork_core::agents::{reply::outcomes, turns};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::action::ActionWhat;
+use mork_types::ask::{Ask, AskKind};
 use mork_types::card::{Mock, MockStep, Stage};
 use mork_types::choice::{Difficulty, Rating, Topic};
 use mork_types::reply::Outcome;
@@ -333,4 +334,120 @@ fn a_rollover_on_a_closed_pool_keeps_the_launched_pair_waiting_for_an_open_one()
     assert_eq!(pending.by, mork_core::agents::choice::ENGINE);
     assert_eq!((pending.cli, &pending.model, pending.effort), (launched.cli, &launched.model, launched.effort));
     assert!(a.fresh.is_some() && !s.owed(BUILDER), "the fresh session waits for an open pool");
+}
+
+// The card's open plan offer.
+fn offered(s: &Sim) -> Ask {
+    s.state.asks.values().find(|a| a.open && a.kind == AskKind::ApproveBrief).unwrap().clone()
+}
+
+fn approve_by(ask: &Ask) -> Value {
+    json!({"approve": {"card": CARD, "ask": ask.id}})
+}
+
+// A delegated card at brief cut into Engine and Window, visual with its shared mock open or not.
+fn delegated_at_brief(visual: bool) -> Sim {
+    let mut s = Sim::new();
+    start(&mut s);
+    let c = s.state.cards.get_mut(CARD).unwrap();
+    (c.visual, c.delegated) = (visual, true);
+    c.mock = visual.then(|| Mock { step: MockStep::Open, port: Some(4401), ..Mock::default() });
+    cut(&mut s, &["Engine", "Window"]);
+    s
+}
+
+// Engine's plan offered, revised at the operator's words, and approved: both offers' approve clicks.
+fn engine_approved(s: &mut Sim, visual: bool) -> [Value; 2] {
+    s.turn(BUILDER, draft());
+    let first = offered(s);
+    assert_eq!(first.given, !visual, "a visual plan is the operator's alone");
+    let buttons = mork_core::views::offers::on_hand(&s.state, first.id.as_str(), s.ctx());
+    let button = buttons.into_iter().find(|o| o.label == "approve").unwrap();
+    let old = serde_json::to_value(button.command).unwrap();
+    s.operator(json!({"say": {"place": CARD, "text": "Revise the proof"}})).unwrap();
+    s.turn(BUILDER, draft());
+    let refused = s.operator(old.clone()).unwrap_err();
+    assert!(refused.message.contains("withdrawn"), "{}", refused.message);
+    let second = offered(s);
+    assert_ne!(first.id, second.id);
+    s.operator(approve_by(&second)).unwrap();
+    [old, approve_by(&second)]
+}
+
+// Engine rolled over: Window's plan starts fresh, a visual card's approved mock open again for it.
+fn window_planned(s: &mut Sim, visual: bool) {
+    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/a.rs"]);
+    assert_eq!(s.card(CARD).mock.map(|m| m.step), visual.then_some(MockStep::Open));
+    let planning = s.turn_started(BUILDER);
+    let rule = "While planning Window, update the shared mock for the screens it changes.";
+    assert_eq!(s.state.jobs[&planning].stdin.contains(rule), visual);
+    finish(s, planning, draft());
+}
+
+#[test]
+fn a_delayed_click_cannot_approve_a_replacement_or_the_next_mock_stage() {
+    for visual in [false, true] {
+        let mut s = delegated_at_brief(visual);
+        let clicks = engine_approved(&mut s, visual);
+        window_planned(&mut s, visual);
+        let next = offered(&s);
+        assert!(next.text.contains("Window"), "{}", next.text);
+        for click in clicks {
+            let refused = s.operator(click).unwrap_err();
+            assert!(refused.message.contains("withdrawn"), "{}", refused.message);
+        }
+        assert_eq!(offered(&s).given, !visual);
+        assert_eq!(s.cmd(Sender::Orchestrator("web".into()), approve_by(&next)).is_ok(), !visual);
+        if visual {
+            s.operator(approve_by(&next)).unwrap();
+            assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Approved);
+        }
+        assert_eq!((s.stage(CARD), s.card(CARD).plan.unwrap().current), (Stage::Build, 1));
+    }
+}
+
+// Visual mode turned on during Engine's build, then Window planned: the operator sends the card back to brief before
+// Engine's rollover (`early`), after it (`after`), or neither.
+fn visual_at_the_next_plan(early: bool, after: bool) -> Sim {
+    let mut s = building(&["Engine", "Window"]);
+    s.config.mork.vite = Some("vite".into());
+    s.operator(json!({"visual": {"card": CARD}})).unwrap();
+    assert!(s.card(CARD).visual && s.card(CARD).mock.is_none(), "the build goes on without a mock");
+    if early {
+        s.operator(json!({"brief": {"card": CARD}})).unwrap();
+        cut(&mut s, &["Window"]);
+        return s;
+    }
+    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    if after {
+        let baseline = s.card(CARD).mock.unwrap();
+        s.operator(json!({"brief": {"card": CARD}})).unwrap();
+        assert_eq!(s.card(CARD).mock.unwrap(), baseline, "going back to brief keeps the baseline under way");
+        cut(&mut s, &["Window"]);
+    }
+    s
+}
+
+#[test]
+fn visual_mode_enabled_during_build_starts_the_baseline_at_the_next_plan() {
+    for (early, after) in [(false, false), (true, false), (false, true)] {
+        let mut s = visual_at_the_next_plan(early, after);
+        let baseline = s.card(CARD).mock.unwrap();
+        assert_eq!((s.stage(CARD), baseline.step), (Stage::Brief, MockStep::Baseline));
+        let port = baseline.port.unwrap();
+        let asked = s.engine_to(CARD, "builder");
+        assert!(asked.iter().any(|m| m.headline == mork_core::lifecycle::baseline::HEADLINE));
+        s.turn(BUILDER, rollover(Value::Null, Value::Null, Value::Null));
+        assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Open, "the baseline's `built` ends its step alone");
+        assert!(!s.card(CARD).gates.built_pending && s.stage(CARD) == Stage::Brief);
+        s.turn(BUILDER, draft());
+        let offer = offered(&s);
+        let link = format!("mock: http://{CARD}.localhost:{port}/");
+        assert!(offer.text.contains("Window") && offer.text.contains(&link) && !offer.given, "{}", offer.text);
+        s.operator(json!({"approve": {"card": CARD}})).unwrap();
+        let mock = s.card(CARD).mock.unwrap();
+        assert_eq!((s.stage(CARD), mock.step, mock.port), (Stage::Build, MockStep::Approved, Some(port)));
+    }
 }

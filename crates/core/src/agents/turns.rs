@@ -84,17 +84,10 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         .collect()
 }
 
-// A same-CLI turn keeps the checkout permissions of its owed request.
+// A turn starts once it has a pair to run on and its checkout isn't being captured; a pair switch changes neither.
 fn checkout_ready(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
-    if super::closing::ending_turn(a) {
-        return true;
-    }
-    let Some(seat) = super::models::launching(state, ctx.config, a) else { return false };
-    if a.choice.as_ref().is_some_and(|choice| choice.cli != seat.cli) {
-        launchable(state, a, ctx).is_some()
-    } else {
-        super::checkout::launchable(state, a)
-    }
+    super::closing::ending_turn(a)
+        || super::models::launching(state, ctx.config, a).is_some() && super::checkout::launchable(state, a)
 }
 
 pub(crate) fn real_running(state: &State) -> bool {
@@ -154,7 +147,8 @@ pub struct TurnPlan {
     pub staged: BTreeMap<String, String>,
 }
 
-// A CLI switch can turn a retry into a wake which reads a newly queued assignment.
+// The owed turn as it would launch, its pending pair switched in and any fresh-session boundary applied, if its
+// checkout lets it start.
 fn launchable(state: &State, stored: &Agent, ctx: Ctx<'_>) -> Option<(Agent, Option<super::models::Switch>)> {
     let mut a = stored.clone();
     let mut switch = None;

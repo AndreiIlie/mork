@@ -69,7 +69,7 @@ pub struct Card {
     /// The draft's typed sketch, when its recap gave one (fac-696): what its approve ask shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sketch: Option<Sketch>,
-    /// The draft is offered for approval once its foreman's challenge found no objection (fac-558).
+    /// The draft has been offered for approval: its builder's recap offers it at once, with no challenge step (fac-558).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recap: bool,
     /// The checks' output on the head they last passed (4.7.3): what a review round reads (4.8.5).

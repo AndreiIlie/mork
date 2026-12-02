@@ -223,7 +223,7 @@ fn stance_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     ))
 }
 
-// Closing a card's alarm is the operator's, or an orchestrator's: its own foreman doesn't clear it (fac-157).
+// Closing a card's alarm is the operator's, or an orchestrator's: its own seat doesn't clear it (fac-157).
 fn alarm_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Ack { ask } = cmd else { return None };
     if *from == Sender::Operator || from.is_orchestrator() {
@@ -233,7 +233,7 @@ fn alarm_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> 
     Some(ErrorBody::new(
         ErrorCode::Buzz,
         format!(
-            "Closing the alarm {ask} is the operator's, or an orchestrator's: no agent clears a card's alarm, its foreman's neither."
+            "Closing the alarm {ask} is the operator's, or an orchestrator's: no agent clears a card's alarm, its own seat's neither."
         ),
     ))
 }
@@ -345,7 +345,7 @@ fn rereview_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
 }
 
 /// Whether `from` may stop or interrupt `target`'s turn (fac-78, fac-446): the operator anyone; an orchestrator
-/// a whole card, or any agent only to interrupt; a foreman its spawned children; others no one.
+/// a whole card, or any agent only to interrupt; a card's seat its spawned children; others no one.
 pub fn stopping(state: &State, from: &Sender, target: Option<&AgentKey>, interrupt: bool) -> Option<ErrorBody> {
     stopping_as(state, from, target, interrupt, "stop")
 }

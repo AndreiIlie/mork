@@ -792,3 +792,53 @@ fn rereview_reuses_the_kept_rating_and_an_explicit_rating_can_replace_it() {
     s.operator(json!({"rereview": {"card": "ex-1", "difficulty": "4.5"}})).unwrap();
     assert_eq!(s.state.agents[key].difficulty.as_ref().unwrap().to_string(), "4.5");
 }
+
+const TERRA: (&str, &str, &str) = ("codex", "gpt-6.1-terra", "high");
+
+// Reasoning's and backend's rows each have a pair of their own that outscores the shared one, so the pair tells
+// which topic decided.
+fn started_at(words: &str) -> Sim {
+    let row = |seat: &str, (cli, model, effort): (&str, &str, &str)| json!({"seat": seat, "cli": cli, "model": model, "effort": effort, "elo": 2000, "price": 1});
+    let mut s = Sim::new();
+    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.scores = common::scores_with(&[row("builder.reasoning", TERRA), row("builder.backend", NEON)]);
+    s.board(CARD, "web");
+    s.operator(json!({"start": {"card": CARD, "difficulty": words}})).unwrap();
+    s.settle_actions();
+    let cloned = |p: &mork_types::work::Purpose| matches!(p, mork_types::work::Purpose::Clone { card, .. } if card.as_str() == CARD);
+    let id = s.open_jobs(cloned)[0].clone();
+    s.end_job(&id, json!({}));
+    s.settle_actions();
+    s
+}
+
+// The builder's `seat.choice` record from its start: its deciding topic, that topic's rating, and the pair.
+fn start_choice(s: &Sim) -> (Value, Value, (String, String, String)) {
+    let made: Vec<Value> = choices(s).into_iter().filter(|r| r["agent"] == BUILDER).collect();
+    assert_eq!(made.len(), 1, "{made:?}");
+    (made[0]["topic"].clone(), made[0]["given"].clone(), chosen(&made[0]))
+}
+
+#[test]
+fn a_full_start_whose_reasoning_is_hardest_runs_reasoning_s_pair() {
+    let s = started_at("reasoning=4.8,text=2.5");
+    let rating = Difficulty::parse("reasoning=4.8,text=2.5").unwrap();
+    assert_eq!(s.state.agents[BUILDER].difficulty, Some(rating));
+    assert_eq!(next_of(&s, BUILDER), Some(engine(TERRA, choice::ENGINE)));
+    assert_eq!(start_choice(&s), (json!("reasoning"), json!(4.8), named(TERRA)));
+
+    // A bare start rating is the reasoning topic's alone.
+    let s = started_at("3.5");
+    assert_eq!(s.state.agents[BUILDER].difficulty, Some(Difficulty::parse("reasoning=3.5").unwrap()));
+    assert_eq!(next_of(&s, BUILDER), Some(engine(TERRA, choice::ENGINE)));
+    assert_eq!(start_choice(&s), (json!("reasoning"), json!(3.5), named(TERRA)));
+}
+
+#[test]
+fn a_full_start_whose_backend_is_hardest_runs_backend_s_pair_over_reasoning_s() {
+    let s = started_at("reasoning=3.5,backend=4.8");
+    let rating = Difficulty::parse("reasoning=3.5,backend=4.8").unwrap();
+    assert_eq!(s.state.agents[BUILDER].difficulty, Some(rating));
+    assert_eq!(next_of(&s, BUILDER), Some(engine(NEON, choice::ENGINE)));
+    assert_eq!(start_choice(&s), (json!("backend"), json!(4.8), named(NEON)));
+}

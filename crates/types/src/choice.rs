@@ -432,3 +432,47 @@ fn fixed(given: &BTreeMap<String, Rating>) -> Result<BTreeMap<Unrated, Rating>, 
         .map(|k| given.get(k.as_str()).map(|r| (k, *r)).ok_or_else(|| format!("`fixed` lacks `{}`", k.as_str())))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rated(pairs: &[(Topic, &str)]) -> Result<Difficulty, String> {
+        let ratings = pairs.iter().map(|(t, r)| Rating::parse(r).map(|r| (*t, r)));
+        Ok(Difficulty::Topics(ratings.collect::<Result<_, _>>()?))
+    }
+
+    #[test]
+    fn a_builders_bare_start_rating_is_its_reasoning_topics() -> Result<(), String> {
+        assert_eq!(Difficulty::for_start("builder", "3.5")?, rated(&[(Topic::Reasoning, "3.5")])?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_builders_start_takes_its_own_topics_ratings() -> Result<(), String> {
+        let both = rated(&[(Topic::Reasoning, "3.5"), (Topic::Backend, "4.8")])?;
+        assert_eq!(Difficulty::for_start("builder", "reasoning=3.5,backend=4.8")?, both);
+        let both = rated(&[(Topic::Reasoning, "4.8"), (Topic::Text, "2.5")])?;
+        assert_eq!(Difficulty::for_start("builder", "reasoning=4.8,text=2.5")?, both);
+        Ok(())
+    }
+
+    #[test]
+    fn a_builders_start_refuses_another_seats_topic_and_a_malformed_rating() {
+        let e = Difficulty::for_start("builder", "correctness=3.0").unwrap_err();
+        assert!(e.contains("`correctness` isn't a builder topic"), "{e}");
+        for words in ["3.55", "6.0", "3,5", "reasoning=3.55", "reasoning=0.9", "reasoning=", "backend=4.8,reasoning=x"]
+        {
+            let e = Difficulty::for_start("builder", words).unwrap_err();
+            assert!(e.contains("isn't a rating"), "{words}: {e}");
+        }
+    }
+
+    #[test]
+    fn a_foremans_start_takes_one_bare_rating_and_refuses_topics() -> Result<(), String> {
+        assert_eq!(Difficulty::for_start("foreman", "3.5")?, Difficulty::Bare(Rating::parse("3.5")?));
+        let e = Difficulty::for_start("foreman", "reasoning=3.5").unwrap_err();
+        assert!(e.contains("`foreman` takes one rating"), "{e}");
+        Ok(())
+    }
+}
