@@ -57,7 +57,7 @@ Nothing reviews a review card in turn.
    Keep a finding only once you hold it proven and it breaks the agreed specification, does real damage in normal use, is a duplicate implementation of a rule, an unrequested mechanism or abstraction or a broken module boundary the design and simplicity topic proves, or is an unrequested extra to delete.
    Keep it only when it is inside the scope, the threat model and the topic step 3 of the `reviewing-a-topic` skill gives its reviewer.
    Weigh a reviewer's note outside its topic like any discrepancy in its message, and keep one that blocks as your own finding.
-   File each proven defect the base already has that the change neither widens nor fails its contract by as one smell note (`mork ctl notes.add smell`), never as a finding; a fault outside the threat model stays a note in your message, filed as no project note.
+   A failure that needs a crash or infrastructure fault outside the threat model stays a note in your message, filed as no project note even when the base has it; file each other proven defect the base already has that the change neither widens nor fails its contract by as one smell note (`mork ctl notes.add smell`), never as a finding.
    A purely local readability point, a plainer form of code that adds no mechanism, never blocks: keep it as a note in your message.
    Keep too a new test that still passes with the fix it covers disabled, and a new bound (a limit, timeout, cap or threshold) or parser of an outside format that no card word, recorded decision, existing code, documentation or real data supports.
    Work required by the house checks, such as layers or lint rules, belongs in the change.
