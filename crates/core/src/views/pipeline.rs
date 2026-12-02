@@ -426,26 +426,22 @@ fn queue_position(state: &State, card: &Card) -> Option<usize> {
 fn step_sequence(mode: Mode, points: &[Point]) -> Vec<Step> {
     let mut out = Vec::new();
     let mut stage: Option<Stage> = None;
-    for p in points {
-        // A rollover's brief, just before its row, stays in the Build it continues.
-        if let Mark::Rolled { .. } = &p.mark {
-            if out.len() >= 2 && out[out.len() - 1] == Step::Spec && out[out.len() - 2] == Step::Build {
-                out.pop();
-            }
-            continue;
-        }
+    for (i, p) in points.iter().enumerate() {
         let next = match &p.mark {
             Mark::Stage(s) => {
                 if stage == Some(*s) {
                     continue;
                 }
                 stage = Some(*s);
-                stage_step(mode, *s)
+                // A rollover's brief stays in the Build it continues.
+                if super::timeline::rollover_brief(points, i) { None } else { stage_step(mode, *s) }
             }
             Mark::Verified if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Land),
             Mark::Reverify { .. } if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Verify),
+            Mark::Rebriefed if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Spec),
             Mark::Verified
             | Mark::Reverify { .. }
+            | Mark::Rebriefed
             | Mark::Waiting
             | Mark::Answered
             | Mark::Paused

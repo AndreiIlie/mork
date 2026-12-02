@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ownHands } from "./alerts";
 import { CardControls } from "./CardControls";
-import { CardTree, lastKey, sessionPick, stageNodes } from "./CardTree";
+import { CardTree, lastKey, sessionPick, stageNodes, type StageNode } from "./CardTree";
 import { StageDetail } from "./StageDetail";
 import { SeatChat } from "./SeatChat";
 import { watchPlace } from "./bridge";
@@ -30,11 +30,19 @@ function ownRoomLabel(card: CardHeader): string {
   return card.mode === "full" && atBrief ? "Spec" : "Build";
 }
 
-// The builder's chat names the deliverable its session works on.
-function builderRoom(view: PlaceView, card: CardHeader): string | undefined {
-  const plan = view.plan;
-  if (plan === undefined || plan.deliverables.length === 0 || card.pipeline.find((s) => s.at === "current")?.kind !== "build") return undefined;
-  return `Deliverable ${plan.current + 1} of ${plan.deliverables.length}`;
+// The builder's chat names the deliverable its session works on: the rail's current one.
+function builderRoom(parts: StageNode[]): string | undefined {
+  const working = parts.find((n) => n.at === "current");
+  return working && `Deliverable ${working.n} of ${parts.length}`;
+}
+
+// The plan is the latest specification's: its Spec, the deliverables, and a Build after that Spec (a return from Land).
+function holdsPlan(stage: StageNode, nodes: StageNode[]): boolean {
+  if (stage.kind === "deliverable") return true;
+  const spec = lastKey(nodes, "spec");
+  if (stage.kind === "spec") return stage.key === spec;
+  const after = nodes.findIndex((n) => n.key === spec);
+  return stage.key === lastKey(nodes, "build", true) && nodes.findIndex((n) => n.key === stage.key) > after;
 }
 
 function seatRoomLabel(seat: string, place: string, card: CardHeader, reviewCard: string | undefined): string {
@@ -82,6 +90,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
     }
   }, [handAsk]);
   const nodes = stageNodes(buildView, card);
+  const parts = nodes.filter((n) => n.kind === "deliverable");
   const linked = cardHands.find((h) => h.ask === handAsk);
   const waiting = pickHand(cardHands, own, handAsk);
   const seatAt = (place: string) => {
@@ -137,7 +146,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
             seat={seats.find((s) => s.agent === openSeat)}
             place={openPlace}
             name={seatName(openSeat)}
-            room={(openSeat === roomSeat && openPlace === card.id && builderRoom(buildView, card)) || seatRoomLabel(openSeat, openPlace, card, review?.card)}
+            room={(openSeat === roomSeat && openPlace === card.id && builderRoom(parts)) || seatRoomLabel(openSeat, openPlace, card, review?.card)}
             view={views[openPlace]}
             answering={answering}
             asks={{ hands, triage: buildView.triage, jump: linked?.seq }}
@@ -148,7 +157,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
         </div>
         {stage && <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <StageDetail node={stage} status={status} decisions={buildView.decisions ?? []} triageRound={buildView.triage?.round}
-            plan={stage.kind === "deliverable" || stage.kind === "spec" || stage.key === lastKey(nodes, "build", true) ? buildView.plan : undefined}
+            plan={holdsPlan(stage, nodes) ? buildView.plan : undefined} parts={parts}
             pick={sessionPick(stage, nodes, seats.find((s) => s.agent === `${card.id}/builder`))}
             steps={stage.at === "current" ? steps : []} tzOffsetMin={screen.tz_offset_min} nowMs={nowMs} />
         </div>}

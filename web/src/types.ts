@@ -1056,7 +1056,6 @@ export type OverviewDeliverable = {
   n: number;
   phase?: string;
   pick?: SessionPick;
-  seats?: Array<AgentKey>;
 };
 
 export type OverviewStage = {
@@ -1068,6 +1067,7 @@ export type OverviewStage = {
   summary?: string;
   round?: RoundView;
   deliverable?: OverviewDeliverable;
+  seats?: Array<AgentKey>;
 };
 
 export type OverviewStageAt =

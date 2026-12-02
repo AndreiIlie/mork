@@ -21,7 +21,8 @@ struct Rolled<'a> {
     pick: Option<&'a SessionPick>,
 }
 
-// With an outline, the last Build stands as its deliverables; before Build starts they follow the last Spec, to come.
+// With an outline, the Build its deliverables ran in (`build`, after the last Spec) stands as them; before it starts
+// they follow the last Spec, to come. Each Spec lists the seats spawned in its window.
 pub(super) fn split_build(
     card: &Card,
     rail: &mut Vec<OverviewStage>,
@@ -32,7 +33,10 @@ pub(super) fn split_build(
     let Some(plan) = card.plan.as_ref().filter(|p| !p.deliverables.is_empty() && card.mode == Mode::Full) else {
         return;
     };
-    match build.filter(|b| spec.is_none_or(|s| s < *b)) {
+    for st in rail.iter_mut().filter(|st| st.kind == OverviewStageKind::Spec) {
+        st.seats = spawned(points, st.start_ms, st.end_ms);
+    }
+    match build {
         Some(b) => {
             let st = &rail[b];
             let phase = Phase { start_ms: st.start_ms, end_ms: st.end_ms, at: st.at };
@@ -94,8 +98,8 @@ pub(super) fn stages(card: &Card, plan: &Plan, phase: Option<Phase>, points: &[P
                 n: u32::try_from(i + 1).unwrap_or(u32::MAX),
                 phase: phase_word,
                 pick: finished.and_then(|r| r.pick.cloned()),
-                seats: from.map(|f| spawned(points, f, end)).unwrap_or_default(),
             }),
+            seats: from.map(|f| spawned(points, f, end)).unwrap_or_default(),
         });
         start = end;
     }

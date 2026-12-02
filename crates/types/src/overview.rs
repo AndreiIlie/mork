@@ -42,9 +42,13 @@ pub struct OverviewStage {
     /// A round stage's verdict, commit, and named findings with proofs (fac-698).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<crate::review::RoundView>,
-    /// A deliverable stage's number, phase, builder session pick and the seats it spawned (fac-859).
+    /// A deliverable stage's number, phase and builder session pick (fac-859).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deliverable: Option<OverviewDeliverable>,
+    /// The seats the card spawned in this stage's window, live or ended: a full card's Spec and deliverables, once it
+    /// has an outline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seats: Vec<crate::AgentKey>,
 }
 
 /// A deliverable stage's own facts: one deliverable is one builder session.
@@ -58,9 +62,6 @@ pub struct OverviewDeliverable {
     /// The finished session's pick, from its `deliverable.completed` row; the live one's is its seat's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<SessionPick>,
-    /// The seats spawned while it ran.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub seats: Vec<crate::AgentKey>,
 }
 
 /// The model, effort and difficulty a builder session ran at.

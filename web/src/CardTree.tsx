@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronIcon, HandIcon } from "./icons";
 import { ContextRing } from "./ContextRing";
 import { FindingCount } from "./FindingCount";
-import { highestRating } from "./format";
+import { PROGRESS_MARK, PROGRESS_TONE, highestRating, minutes, taskProgress } from "./format";
 import { SeatDot } from "./SeatChat";
 import { Dot } from "./ui/Dot";
 import type { AgentRow, CardHeader, Color, DeliverableView, LiveRow, OverviewStage, PlaceView, PlanView, SessionPick, StageMark } from "./types";
@@ -18,8 +18,10 @@ export interface StageNode {
   n?: number;
 }
 
+// A seat under a stage: live with its row, or ended with its key alone.
 interface SeatNode {
-  row: AgentRow;
+  agent: string;
+  row?: AgentRow;
   depth: number;
 }
 
@@ -79,12 +81,6 @@ const STAGE_TONE: Record<StageNode["at"], string> = {
   "to-come": "text-gray-600",
 };
 
-function span(ms: number): string {
-  const m = Math.round(ms / 60_000);
-  if (m < 1) return "<1m";
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
-}
-
 interface TreeProps {
   nodes: StageNode[];
   seats: AgentRow[];
@@ -100,35 +96,36 @@ interface TreeProps {
   markOf: (key: string) => string | undefined;
 }
 
-// Once a deliverable starts, its row is the builder: seats it spawned sit under it, earlier ones under Spec.
+// A seat the card spawned sits under the stage it was spawned in, live or ended. The current deliverable's row is the
+// builder; with an outline and none current, the builder is a seat of the latest stage the card reached.
 function stageSeats(nodes: StageNode[], seats: AgentRow[], card: CardHeader, review?: string) {
   const groups: Record<string, SeatNode[]> = {};
-  const live = liveDeliverable(nodes);
-  const build = live?.key ?? lastKey(nodes, "build", true) ?? lastKey(nodes, "spec");
+  const working = nodes.find((n) => n.kind === "deliverable" && n.at === "current");
+  const latest = nodes.filter((n) => n.at !== "to-come").at(-1)?.key;
+  const listed = nodes.some((n) => n.kind === "deliverable");
+  const build = listed ? (working?.key ?? latest) : (lastKey(nodes, "build", true) ?? lastKey(nodes, "spec"));
   const own = card.mode === "report" ? lastKey(nodes, "report") : card.mode === "review" ? lastKey(nodes, "review") : build;
-  const spec = lastKey(nodes, "spec") ?? own;
   const verify = lastKey(nodes, "verify", true) ?? lastKey(nodes, "verify");
-  const builder = live !== undefined ? `${card.id}/builder` : undefined;
+  const builder = working !== undefined ? `${card.id}/builder` : undefined;
   const claimed = new Map<string, string>();
-  for (const n of nodes) for (const s of n.stage?.deliverable?.seats ?? []) claimed.set(s, n.key);
+  for (const n of nodes) for (const s of n.stage?.seats ?? []) claimed.set(s, n.key);
   const byId = new Map(seats.map((s) => [s.agent, s]));
   const children = new Map<string, AgentRow[]>();
   const roots: [string | undefined, AgentRow][] = [];
   for (const row of seats) {
-    if (row.agent === builder) continue;
+    if (row.agent === builder || claimed.has(row.agent)) continue;
     const dmOf = row.agent.endsWith("/dm") ? row.agent.slice(0, -3) : undefined;
     const parent = dmOf ?? row.parent;
     const folded = review && row.agent.startsWith(review + "/");
-    if (claimed.has(row.agent)) roots.push([claimed.get(row.agent), row]);
-    else if (builder !== undefined && parent === builder) roots.push([dmOf !== undefined ? own : spec, row]);
-    else if (parent && byId.has(parent)) children.set(parent, [...(children.get(parent) ?? []), row]);
+    if (parent && parent !== builder && byId.has(parent)) children.set(parent, [...(children.get(parent) ?? []), row]);
     else roots.push([folded ? verify : own, row]);
   }
-  const append = (stage: string, row: AgentRow, depth: number) => {
-    (groups[stage] ??= []).push({ row, depth });
-    for (const child of children.get(row.agent) ?? []) append(stage, child, depth + 1);
+  const append = (stage: string, agent: string, depth: number) => {
+    (groups[stage] ??= []).push({ agent, row: byId.get(agent), depth });
+    for (const child of children.get(agent) ?? []) append(stage, child.agent, depth + 1);
   };
-  for (const [stage, row] of roots) if (stage) append(stage, row, 1);
+  for (const [agent, stage] of claimed) append(stage, agent, 1);
+  for (const [stage, row] of roots) if (stage) append(stage, row.agent, 1);
   return groups;
 }
 
@@ -178,15 +175,28 @@ function SeatButton({ row, depth, on, name, mark, count, pick }: SeatProps) {
   );
 }
 
+// A seat whose session has ended: its name alone, its chat still there to read.
+function EndedSeat({ depth, on, name, pick }: { depth: number; on: boolean; name: string; pick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={pick}
+      className={`flex min-h-7 w-full cursor-pointer items-center gap-2 py-1 pr-edge text-left text-label-12 transition-colors ${DEPTH[Math.min(depth, 3)]} ${on ? "bg-gray-200" : "hover:bg-gray-100"}`}
+    >
+      <SeatDot light="idle" />
+      <span className={`font-mono ${on ? "font-medium text-gray-1000" : "text-gray-900"}`}>{name}</span>
+    </button>
+  );
+}
+
 function TaskLines({ d, current }: { d: DeliverableView; current: boolean }) {
   return (
     <ol className="flex flex-col gap-1 pb-1">
       {d.tasks.map((task, t) => {
-        const at = t < d.done ? "done" : current && t === d.current ? "current" : "to-come";
-        const tone = at === "current" ? "text-gray-1000" : at === "done" ? "text-gray-700" : "text-gray-900";
+        const at = taskProgress(d, t, current);
         return (
-          <li key={task} className={`flex gap-2 text-label-12 ${tone}`}>
-            <span className={`w-3 shrink-0 font-mono ${at === "done" ? "text-gray-700" : ""}`}>{at === "done" ? "✓" : at === "current" ? "›" : "·"}</span>
+          <li key={task} className={`flex gap-2 text-label-12 ${PROGRESS_TONE[at]}`}>
+            <span className="w-3 shrink-0 font-mono">{PROGRESS_MARK[at]}</span>
             <span className="min-w-0">{task}</span>
           </li>
         );
@@ -216,9 +226,8 @@ function DeliverableRow({ node, plan, session: pickOf, live, status, on, open, n
   const ahead = node.at === "to-come";
   const seat = current ? live : undefined;
   const tasks = d?.tasks.length ?? 0;
-  const progress = node.stage?.deliverable?.phase === "plan" ? "plan" : tasks > 0 ? `${d?.done ?? 0}/${tasks}` : "";
   // An untimed deliverable (an older journal's) has no start.
-  const time = node.stage && node.stage.start_ms > 0 ? span((node.stage.end_ms ?? nowMs) - node.stage.start_ms) : "";
+  const time = node.stage && node.stage.start_ms > 0 ? minutes((node.stage.end_ms ?? nowMs) - node.stage.start_ms) : "";
   const foldable = !ahead && (tasks > 0 || children !== null);
   return (
     <div className="border-b border-gray-400">
@@ -238,7 +247,7 @@ function DeliverableRow({ node, plan, session: pickOf, live, status, on, open, n
                 </span>
               )}
               {seat && <ContextRing context={seat.context} />}
-              <span className="ml-auto shrink-0">{[progress, time].filter(Boolean).join(" · ")}</span>
+              <span className="ml-auto shrink-0">{[node.note, time].filter(Boolean).join(" · ")}</span>
             </span>
           )}
         </button>
@@ -268,12 +277,14 @@ export function CardTree({ nodes, card, plan, seats, review, steps, status, sele
   const under = stageSeats(nodes, seats, card, review);
   const builder = seats.find((s) => s.agent === `${card.id}/builder`);
   const [folds, setFolds] = useState<Record<string, boolean>>({});
-  const seatButton = (row: AgentRow, depth: number, round: OverviewStage["round"]) => {
-    const name = seatName(row.agent);
+  const seatButton = ({ agent, row, depth }: SeatNode, round: OverviewStage["round"]) => {
+    const name = seatName(agent);
+    const on = selected === `seat ${agent}`;
+    if (row === undefined) return <EndedSeat key={agent} depth={depth} on={on} name={name} pick={() => pick(`seat ${agent}`)} />;
     const count = row.role === "reviewer" ? round?.reviewers?.[name] : undefined;
     return (
-      <SeatButton key={row.agent} row={row} depth={depth} on={selected === `seat ${row.agent}`} name={name} mark={markOf(row.agent)}
-        count={count && round && <>{" "}<FindingCount count={count} verdict={round.verdict} /></>} pick={() => pick(`seat ${row.agent}`)} />
+      <SeatButton key={agent} row={row} depth={depth} on={on} name={name} mark={markOf(agent)}
+        count={count && round && <>{" "}<FindingCount count={count} verdict={round.verdict} /></>} pick={() => pick(`seat ${agent}`)} />
     );
   };
   return (
@@ -282,12 +293,14 @@ export function CardTree({ nodes, card, plan, seats, review, steps, status, sele
         if (n.kind === "deliverable") {
           const current = n.at === "current";
           const rows = under[n.key] ?? [];
-          const open = folds[n.key] ?? current;
+          // A toggle holds while the row stands where it did: finishing folds it again.
+          const fold = `${n.key}:${n.at}`;
+          const open = folds[fold] ?? current;
           const target = current && builder ? `seat ${builder.agent}` : `stage ${n.key}`;
           return (
             <DeliverableRow key={n.key} node={n} plan={plan} session={sessionPick(n, nodes, builder)} live={builder} status={status} nowMs={nowMs}
-              on={selected === target} open={open} toggle={() => setFolds((p) => ({ ...p, [n.key]: !open }))} pick={() => pick(target)}>
-              {rows.length > 0 ? rows.map(({ row, depth }) => seatButton(row, depth + 1, undefined)) : null}
+              on={selected === target} open={open} toggle={() => setFolds((p) => ({ ...p, [fold]: !open }))} pick={() => pick(target)}>
+              {rows.length > 0 ? rows.map((seat) => seatButton({ ...seat, depth: seat.depth + 1 }, undefined)) : null}
             </DeliverableRow>
           );
         }
@@ -321,7 +334,7 @@ export function CardTree({ nodes, card, plan, seats, review, steps, status, sele
                   </span>
                 </button>
               ))}
-            {(under[n.key] ?? []).map(({ row, depth }) => seatButton(row, depth, round))}
+            {(under[n.key] ?? []).map((seat) => seatButton(seat, round))}
           </div>
         );
       })}

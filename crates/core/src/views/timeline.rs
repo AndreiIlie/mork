@@ -35,6 +35,8 @@ pub enum Mark {
     },
     /// A child seat was spawned.
     Spawned(mork_types::AgentKey),
+    /// The card went back to brief; from a later deliverable's plan, no stage row marks it.
+    Rebriefed,
     /// The run ended (done or closed).
     End,
 }
@@ -82,7 +84,13 @@ pub fn totals(points: &[Point], now: i64) -> Totals {
             Mark::Answered => waiting = false,
             Mark::Paused => paused = true,
             Mark::Resumed => paused = false,
-            Mark::Planning | Mark::Planned | Mark::Mocking | Mark::Mocked | Mark::Rolled { .. } | Mark::Spawned(_) => {}
+            Mark::Planning
+            | Mark::Planned
+            | Mark::Mocking
+            | Mark::Mocked
+            | Mark::Rolled { .. }
+            | Mark::Spawned(_)
+            | Mark::Rebriefed => {}
             Mark::End => {
                 ended = true;
                 break;
@@ -113,6 +121,7 @@ fn still_planning(planning: bool, mark: &Mark) -> bool {
         | Mark::Reverify { .. }
         | Mark::Rolled { .. }
         | Mark::Spawned(_)
+        | Mark::Rebriefed
         | Mark::End => planning,
     }
 }
@@ -132,6 +141,7 @@ fn still_mocking(mocking: bool, mark: &Mark) -> bool {
         | Mark::Reverify { .. }
         | Mark::Rolled { .. }
         | Mark::Spawned(_)
+        | Mark::Rebriefed
         | Mark::End => mocking,
     }
 }
@@ -211,6 +221,7 @@ pub fn points(rows: &[(i64, &str, &serde_json::Value)]) -> (Vec<Point>, u64) {
             }),
             "deliverable.completed" => Some(rolled(data)),
             "child.spawned" => data.get("agent").and_then(serde_json::Value::as_str).map(|a| Mark::Spawned(a.into())),
+            "card.rebriefed" => Some(Mark::Rebriefed),
             "card.landed" | "card.closed" => Some(Mark::End),
             "cost" => {
                 cost += data.get("delta").and_then(serde_json::Value::as_u64).unwrap_or(0);
@@ -223,6 +234,16 @@ pub fn points(rows: &[(i64, &str, &serde_json::Value)]) -> (Vec<Point>, u64) {
         }
     }
     (out, cost)
+}
+
+/// Whether the point at `i` is a rollover's brief: a `Stage(Brief)` whose decision also finished a deliverable, which
+/// plans the next deliverable inside the Build it continues (fac-859).
+pub(crate) fn rollover_brief(points: &[Point], i: usize) -> bool {
+    let Some(p) = points.get(i).filter(|p| p.mark == Mark::Stage(Stage::Brief)) else { return false };
+    points[i + 1..]
+        .iter()
+        .take_while(|q| q.at == p.at && !matches!(q.mark, Mark::Stage(_)))
+        .any(|q| matches!(q.mark, Mark::Rolled { .. }))
 }
 
 // Older rows carry no pick: the rail then shows the finished deliverable without one.

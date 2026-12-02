@@ -17,7 +17,7 @@ use mork_types::card::{Mock, MockStep, Stage};
 use mork_types::choice::{Difficulty, Rating, Topic};
 use mork_types::reply::Outcome;
 use mork_types::state::{Owed, Sender};
-use mork_types::view::{OverviewStage, OverviewStageAt, StageAt};
+use mork_types::view::{OverviewStage, OverviewStageAt, SessionPick, StageAt};
 use mork_types::work::{Purpose, Taken};
 use serde_json::{Value, json};
 
@@ -244,33 +244,66 @@ fn rows(stages: &[OverviewStage]) -> Vec<(&str, OverviewStageAt, &str)> {
     stages.iter().map(|st| (st.label.as_str(), st.at, st.summary.as_str())).collect()
 }
 
+fn tasks(s: &mut Sim, deliverable: &str, at: &str) {
+    as_builder(s, json!({"plan": {"card": CARD, "deliverable": deliverable, "tasks": "Parse\nType the errors"}}))
+        .unwrap();
+    as_builder(s, json!({"plan.task": {"card": CARD, "deliverable": deliverable, "task": at}})).unwrap();
+}
+
 #[test]
 fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
     let mut s = building(&["Engine", "Window"]);
+    tasks(&mut s, "Engine", "2");
     let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
     let child = spawned["spawn"]["agent"].as_str().unwrap().to_owned();
-    let picked = s.state.agents[BUILDER].choice.clone().unwrap();
-    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
-    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
-    let (stages, pipeline) = rail(&s);
+    let (stages, _) = rail(&s);
     let (passed, current) = (OverviewStageAt::Passed, OverviewStageAt::Current);
     assert_eq!(
         rows(&stages),
-        [("Spec", passed, "2 deliverables"), ("Engine", passed, ""), ("Window", current, "plan")]
+        [("Spec", passed, "2 deliverables"), ("Engine", current, "1/2"), ("Window", OverviewStageAt::ToCome, "")]
     );
+    let view = place(&s.state, CARD, None, &Outside::default(), s.ctx());
+    let seat = view.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
+    let picked =
+        SessionPick { label: seat.label.clone(), effort: seat.effort.clone(), difficulty: seat.difficulty.clone() };
+    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    let (stages, pipeline) = rail(&s);
+    assert_eq!(
+        rows(&stages),
+        [("Spec", passed, "2 deliverables"), ("Engine", passed, "2/2"), ("Window", current, "plan")]
+    );
+    assert_eq!(stages[1].seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(), [child.as_str()]);
     let engine = stages[1].deliverable.as_ref().unwrap();
-    assert_eq!(engine.seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(), [child.as_str()]);
-    assert_eq!(engine.pick.as_ref().map(|p| p.effort.as_str()), Some(picked.effort.as_str()));
+    assert_eq!(engine.pick.as_ref(), Some(&picked), "the finished session's pick, not the next one's rating");
     assert_eq!(stages[2].deliverable.as_ref().unwrap().phase.as_deref(), Some("plan"));
     let step = pipeline.iter().find(|m| m.at == StageAt::Current).unwrap();
     assert_eq!((step.label.as_str(), step.sub.as_deref()), ("Build", Some("Plan")));
     let (planning, _) = s.turn_started_with_argv(BUILDER, &["x"]);
     finish(&mut s, planning, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    tasks(&mut s, "Window", "1");
     let (stages, pipeline) = rail(&s);
-    assert_eq!(rows(&stages), [("Spec", passed, "2 deliverables"), ("Engine", passed, ""), ("Window", current, "")]);
+    assert_eq!(
+        rows(&stages),
+        [("Spec", passed, "2 deliverables"), ("Engine", passed, "2/2"), ("Window", current, "0/2")]
+    );
     assert_eq!(stages[2].deliverable.as_ref().unwrap().phase.as_deref(), Some("build"));
     assert!(pipeline.iter().any(|m| m.at == StageAt::Current && m.label == "Build" && m.sub.is_none()));
+}
+
+#[test]
+fn back_to_brief_while_planning_a_later_deliverable_starts_a_new_spec() {
+    let mut s = building(&["Engine", "Window"]);
+    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    s.operator(json!({"brief": {"card": CARD}})).unwrap();
+    let (stages, pipeline) = rail(&s);
+    let labels: Vec<_> = stages.iter().map(|st| (st.label.as_str(), st.at)).collect();
+    let (passed, current) = (OverviewStageAt::Passed, OverviewStageAt::Current);
+    // The plan is withdrawn with the submission, so the Build it ran in stands whole.
+    assert_eq!(labels, [("Spec", passed), ("Build", passed), ("Spec", current)]);
+    assert_eq!(pipeline.iter().find(|m| m.at == StageAt::Current).map(|m| m.label.as_str()), Some("Spec"));
 }
 
 #[test]

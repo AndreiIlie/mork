@@ -320,7 +320,11 @@ fn timeline_outside(s: &Sim) -> Outside {
 }
 
 fn overview_labels(o: &mork_types::view::OverviewView) -> Vec<&str> {
-    o.stages.iter().map(|st| st.label.as_str()).collect()
+    overview_labels_of(&o.stages)
+}
+
+fn overview_labels_of(stages: &[mork_types::view::OverviewStage]) -> Vec<&str> {
+    stages.iter().map(|st| st.label.as_str()).collect()
 }
 
 #[test]
@@ -339,7 +343,7 @@ fn overview_marks_interrupted_land_visits_and_the_eventual_landing() {
     };
 
     for (exit, data, stage, label, status, summary) in [
-        ("card.stage", json!({"stage": "build"}), Stage::Build, "Implementation", Failed, ""),
+        ("card.stage", json!({"stage": "build"}), Stage::Build, "Build", Failed, ""),
         ("merge.reverify", json!({}), Stage::Merging, "Verify", Failed, ""),
         ("merge.reverify", json!({"base_moved": true}), Stage::Merging, "Verify", BaseMoved, "base moved"),
     ] {
@@ -361,6 +365,8 @@ fn overview_marks_interrupted_land_visits_and_the_eventual_landing() {
     let done = advance("card.landed", json!({}), Stage::Done);
     let visits: Vec<_> = done.iter().filter(|row| row.label == "Land").map(|row| row.at).collect();
     assert_eq!(visits, [Failed, Failed, BaseMoved, Passed]);
+    // The deliverable stands in for the Build it ran in; the return from Land stays a Build.
+    assert_eq!(overview_labels_of(&done)[..3], ["Spec", "Implementation", "Verify"]);
 }
 
 #[test]

@@ -43,6 +43,9 @@ pub(super) fn overview(state: &State, card: &Card, outside: &Outside, config: &C
     let raw = build_stages(state, card, review, points);
     let last_spec = raw.iter().rposition(|s| s.kind == RawKind::Spec);
     let last_build = raw.iter().rposition(|s| s.kind == RawKind::Build);
+    // The deliverables ran in the first Build after the last Spec; a later one returns from Land.
+    let after_spec = last_spec.map_or(0, |s| s + 1);
+    let worked = raw.iter().skip(after_spec).position(|s| s.kind == RawKind::Build).map(|b| b + after_spec);
     let review_ref = review.map(|(_, r)| r);
     let mut stages: Vec<OverviewStage> = raw
         .iter()
@@ -60,10 +63,11 @@ pub(super) fn overview(state: &State, card: &Card, outside: &Outside, config: &C
                 summary: stage_summary(state, card, review_ref, outside, st.kind, flags, config),
                 round: stage_round(st.kind, review_ref),
                 deliverable: None,
+                seats: Vec::new(),
             }
         })
         .collect();
-    super::deliverables::split_build(card, &mut stages, last_spec, last_build, points);
+    super::deliverables::split_build(card, &mut stages, last_spec, worked, points);
     // A card sent back from Verify to fix its findings is at work again, its spine still ending at Verify.
     let verifying =
         card.triage.is_some() || matches!(card.stage, Stage::Merging | Stage::Ready | Stage::Review | Stage::Second);
@@ -131,6 +135,7 @@ fn review_entries(points: &[Point]) -> Vec<i64> {
             | Mark::Verified
             | Mark::Rolled { .. }
             | Mark::Spawned(_)
+            | Mark::Rebriefed
             | Mark::End => {}
         }
     }
@@ -144,14 +149,16 @@ fn phase_intervals(card: &Card, review: Option<(&Card, &Review)>, points: &[Poin
     }
     let mut out: Vec<RawStage> = Vec::new();
     let mut stage: Option<Stage> = None;
-    for pt in points {
+    for (i, pt) in points.iter().enumerate() {
         if let Mark::Stage(s) = pt.mark {
             if stage == Some(s) {
                 continue;
             }
             stage = Some(s);
         }
-        apply_phase_mark(&mut out, pt);
+        if !super::timeline::rollover_brief(points, i) {
+            apply_phase_mark(&mut out, pt);
+        }
     }
     if out.is_empty() { fallback_phases(card, review) } else { out }
 }
@@ -177,7 +184,7 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, pt: &Point) {
             }
         }
         Mark::Verified => push_if_diff(out, RawKind::Land, pt.at),
-        Mark::Rolled { .. } => fold_rollover(out, pt.at),
+        Mark::Rebriefed => push_if_diff(out, RawKind::Spec, pt.at),
         Mark::End => {
             if let Some(last) = out.last_mut() {
                 last.end_ms = Some(pt.at);
@@ -192,18 +199,8 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, pt: &Point) {
         | Mark::Planned
         | Mark::Mocking
         | Mark::Mocked
+        | Mark::Rolled { .. }
         | Mark::Spawned(_) => {}
-    }
-}
-
-// A rollover's brief, journaled just before it, plans the next deliverable inside the Build it continues.
-fn fold_rollover(out: &mut Vec<RawStage>, at: i64) {
-    let n = out.len();
-    if n >= 2 && out[n - 1].kind == RawKind::Spec && out[n - 1].start_ms == at && out[n - 2].kind == RawKind::Build {
-        out.pop();
-        if let Some(build) = out.last_mut() {
-            build.end_ms = None;
-        }
     }
 }
 

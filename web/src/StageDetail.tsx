@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Markdown } from "./Markdown";
 import { FindingCount } from "./FindingCount";
-import { clockTime, highestRating, plural, took } from "./format";
+import { PROGRESS_MARK, PROGRESS_TONE, clockTime, highestRating, minutes, plural, taskProgress, took, type Progress } from "./format";
 import { ChevronIcon } from "./icons";
 import type { Color, DeliverableView, FindingView, LiveRow, PlanView, SessionPick, SuiteProgress } from "./types";
 import { Dot } from "./ui/Dot";
@@ -11,19 +11,6 @@ import type { StageNode } from "./CardTree";
 
 const HEAD = "px-gutter pb-2 pt-5 text-heading-14 text-gray-1000";
 const DEEP = "pl-[calc(var(--spacing-gutter)+48px)] pr-gutter";
-
-function minutes(ms: number): string {
-  const m = Math.round(ms / 60_000);
-  if (m < 1) return "<1m";
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
-}
-
-function taskAt(plan: PlanView, d: number, t: number): "done" | "current" | "to-come" {
-  const deliverable = plan.deliverables[d];
-  if (t < deliverable.done) return "done";
-  if (d === plan.current && t === deliverable.current) return "current";
-  return "to-come";
-}
 
 function PlanRows({ plan }: { plan: PlanView }) {
   const [folds, setFolds] = useState<Record<string, boolean>>({});
@@ -43,11 +30,10 @@ function PlanRows({ plan }: { plan: PlanView }) {
             {open && (
               <div className={`${DEEP} flex flex-col gap-1 pb-3`}>
                 {d.tasks.map((task, t) => {
-                  const at = taskAt(plan, i, t);
-                  const tone = at === "current" ? "text-gray-1000" : at === "done" ? "text-gray-700" : "text-gray-900";
+                  const at = taskProgress(d, t, i === plan.current);
                   return (
-                    <div key={task} className={`flex gap-2 text-label-13 ${tone}`}>
-                      <span className="w-3 shrink-0 font-mono">{at === "done" ? "✓" : at === "current" ? "›" : "·"}</span>
+                    <div key={task} className={`flex gap-2 text-label-13 ${PROGRESS_TONE[at]}`}>
+                      <span className="w-3 shrink-0 font-mono">{PROGRESS_MARK[at]}</span>
                       <span className="min-w-0">{task}</span>
                     </div>
                   );
@@ -61,19 +47,18 @@ function PlanRows({ plan }: { plan: PlanView }) {
   );
 }
 
-const MARK = { passed: "✓", current: "›", "to-come": "·" } as const;
-
-// The specification as it stands: the outline, each deliverable's intent under its name.
-function Outline({ plan }: { plan: PlanView }) {
+// The specification as it stands: the outline, each deliverable's intent under its name, marked as its rail row is.
+function Outline({ plan, parts }: { plan: PlanView; parts: StageNode[] }) {
   return (
     <>
       <h3 className={HEAD}>Outline</h3>
       <ol className="border-y border-gray-400 divide-y divide-gray-400">
         {plan.deliverables.map((d, i) => {
-          const at = i < plan.current ? "passed" : i === plan.current ? "current" : "to-come";
+          const row = parts.find((n) => n.n === i + 1)?.at;
+          const at: Progress = row === "passed" ? "done" : row === "current" ? "current" : "to-come";
           return (
             <li key={d.name} className="flex gap-3 px-gutter py-3">
-              <span className={`w-3 shrink-0 font-mono text-label-12 leading-5 ${at === "passed" ? "text-green-700" : "text-gray-1000"}`}>{MARK[at]}</span>
+              <span className={`w-3 shrink-0 font-mono text-label-12 leading-5 ${at === "done" ? "text-green-700" : "text-gray-1000"}`}>{PROGRESS_MARK[at]}</span>
               <span className="w-3 shrink-0 font-mono text-label-12 tabular-nums leading-5 text-gray-700">{i + 1}</span>
               <span className="flex min-w-0 max-w-[86ch] flex-col gap-1">
                 <span className={`text-label-14 ${at === "to-come" ? "text-gray-900" : "text-gray-1000"}`}>{d.name}</span>
@@ -133,12 +118,15 @@ function Record({ d, node, pick, tzOffsetMin }: { d: DeliverableView; node: Stag
       <div className="border-t border-gray-400">
         <Fold title="Tasks" note={`${d.done}/${d.tasks.length}`} open>
           <div className="flex flex-col gap-1">
-            {d.tasks.map((task, t) => (
-              <div key={task} className={`flex gap-2 text-label-13 ${t < d.done ? "text-gray-700" : "text-gray-900"}`}>
-                <span className="w-3 shrink-0 font-mono">{t < d.done ? "✓" : "·"}</span>
-                <span className="min-w-0">{task}</span>
-              </div>
-            ))}
+            {d.tasks.map((task, t) => {
+              const at = taskProgress(d, t, false);
+              return (
+                <div key={task} className={`flex gap-2 text-label-13 ${PROGRESS_TONE[at]}`}>
+                  <span className="w-3 shrink-0 font-mono">{PROGRESS_MARK[at]}</span>
+                  <span className="min-w-0">{task}</span>
+                </div>
+              );
+            })}
           </div>
         </Fold>
         {d.handoff && (
@@ -246,6 +234,7 @@ export function StageDetail({
   decisions,
   triageRound,
   plan,
+  parts,
   pick,
   steps,
   tzOffsetMin,
@@ -256,6 +245,8 @@ export function StageDetail({
   decisions: string[];
   triageRound?: number;
   plan: PlanView | undefined;
+  /** The rail's deliverable rows, whose marks the Outline shows. */
+  parts: StageNode[];
   pick?: SessionPick;
   steps: LiveRow[];
   tzOffsetMin: number;
@@ -285,7 +276,7 @@ export function StageDetail({
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {node.kind === "spec" && plan !== undefined && plan.deliverables.length > 0 && <Outline plan={plan} />}
+        {node.kind === "spec" && plan !== undefined && plan.deliverables.length > 0 && <Outline plan={plan} parts={parts} />}
         {node.kind === "spec" && (
           <>
             <h3 className={HEAD}>Decisions</h3>
@@ -300,7 +291,7 @@ export function StageDetail({
           </>
         )}
         {node.kind === "deliverable" && plan !== undefined && node.n !== undefined && plan.deliverables[node.n - 1] !== undefined && (
-          <Record d={plan.deliverables[node.n - 1]} node={node} pick={pick} tzOffsetMin={tzOffsetMin} />
+          <Record key={node.key} d={plan.deliverables[node.n - 1]} node={node} pick={pick} tzOffsetMin={tzOffsetMin} />
         )}
         {steps.length > 0 && (
           <>
