@@ -20,6 +20,7 @@ impl Sim {
             owner: owner.clone(),
             argv: vec!["x".into()],
             cwd: "/".into(),
+            host_cwd: None,
             mounts: Vec::new(),
             env: BTreeMap::new(),
             ports: None,

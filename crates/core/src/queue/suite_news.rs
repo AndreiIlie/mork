@@ -10,9 +10,19 @@ use crate::post::Poster;
 pub(crate) fn send(p: &mut Poster<'_>, from: &CardId, told: Told) {
     let path = p.card(from).and_then(|c| c.news?.logs.get(to(&told)).cloned());
     match path {
-        Some(path) => deliver(p, with_text(told, |t| pointed(t, &path))),
+        Some(path) if matches!(told, Told::Operator { .. }) => deliver(p, with_text(told, |t| pointed(t, &path))),
+        // A seat's wall may show its clone elsewhere than the host (fac-875): the copy is named from its root.
+        Some(path) => {
+            let named = format!("{} in your clone", in_clone(&path));
+            deliver(p, with_text(told, |t| pointed(t, &named)));
+        }
         None => deliver(p, told),
     }
+}
+
+// The copy's path from its clone's root, as the engine writes it beneath `COPIES`.
+fn in_clone(path: &str) -> &str {
+    path.rfind(super::suite_log::COPIES).map_or(path, |at| &path[at..])
 }
 
 // Its news told: done with.

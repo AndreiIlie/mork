@@ -21,7 +21,7 @@ impl Engine {
 // The log copied under the clone's `.git/`; none when the card has no clone or the copy fails.
 // Every step stays beneath the clone through no link an agent planted there (R9).
 fn copied(clone: &Path, log: &[u8], job: &str) -> Option<String> {
-    let dir = Path::new(".git/mork/suite-logs");
+    let dir = Path::new(mork_core::queue::suite_log::COPIES);
     for folder in [Path::new(".git/mork"), dir] {
         mork_sys::mkdir_beneath(clone, folder).ok()?;
     }

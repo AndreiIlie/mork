@@ -3,6 +3,9 @@
 
 use mork_types::work::Failing;
 
+/// Where a failed run's whole log is copied in each told card's clone (fac-164), from the clone's root.
+pub const COPIES: &str = ".git/mork/suite-logs";
+
 use super::failing::{XTASK, live_result};
 
 // A run with many failures must still fit a builder's message: the full log has the rest.

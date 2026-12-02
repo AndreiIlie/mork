@@ -62,6 +62,17 @@ struct TurnPlace {
     empty: Option<String>,
     // Its project's data folder, read-only at `/data` (fac-173).
     data: Option<String>,
+    // A walled turn's card clone on the host, then where its wall shows it, the turn's folders moved with it (fac-875).
+    clone_at: Option<(String, String)>,
+    // The host folder behind `cwd` when the wall shows it elsewhere.
+    host_cwd: Option<String>,
+}
+
+impl TurnPlace {
+    // What the engine reads on the host for the turn's folder.
+    fn host(&self) -> &str {
+        self.host_cwd.as_deref().unwrap_or(&self.cwd)
+    }
 }
 
 // The Claude pool whose login a seat's turn runs on; none for another CLI.
@@ -168,7 +179,7 @@ impl Engine {
         let io = TurnIo::new(&self.opts.home, a.io.as_deref(), &id);
         let (io_s, job_io) = (io.seat.display().to_string(), io.job.display().to_string());
         let schema = mork_core::agents::reply::schema_of(a, seat.cli, self.ctx.config.mork.project.is_some());
-        let mut place = self.turn_place(a)?;
+        let mut place = self.turn_place(a, self.ctx.wall_of(&seat) != WallMode::None)?;
         let (copies, shown, carried) = self.turn_images(plan, &id, &io.seat);
         let image_dir = (!copies.is_empty()).then(|| io.seat.join("images").display().to_string());
         let skills = self.ctx.skills.as_ref().map(|d| d.display().to_string());
@@ -186,7 +197,7 @@ impl Engine {
                 (argv, Some(live), Some(session))
             }
             Cli::Codex => {
-                let (argv, live) = self.codex_turn(plan, &seat, &job_io, &place.cwd, &io.home, &shown);
+                let (argv, live) = self.codex_turn(plan, &seat, &job_io, place.host(), &io.home, &shown);
                 (argv, live, None)
             }
             Cli::Agy => (cli::agy::argv(&seat, plan.session.as_deref().filter(|_| plan.resume), &job_io), None, None),
@@ -270,6 +281,9 @@ impl Engine {
             places.skills = Some(skills.display().to_string());
         }
         places.empty = place.empty.take().filter(|_| walled);
+        if let Some((host, at)) = place.clone_at.take().filter(|_| walled) {
+            places.show_clone(host, at);
+        }
         places.data = place.data.take();
         Ok(places)
     }

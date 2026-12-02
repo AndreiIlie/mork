@@ -236,6 +236,7 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
             owner: key,
             argv: vec!["x".into()],
             cwd: "/".into(),
+            host_cwd: None,
             mounts: Vec::new(),
             env: BTreeMap::new(),
             ports: None,

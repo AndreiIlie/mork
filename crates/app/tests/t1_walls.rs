@@ -11,6 +11,11 @@ use serde_json::{Value, json};
 
 const LONG: Duration = Duration::from_secs(40);
 
+// Where every wall of the rig's project shows a card's own clone, whichever card (fac-875).
+fn in_wall(rel: &str) -> String {
+    std::path::Path::new("/work/mork").join(rel).display().to_string().trim_end_matches('/').to_owned()
+}
+
 fn agy_echo(rig: &Rig) {
     let who = mork_core::messages::places::Who {
         key: "main/echo".into(),
@@ -394,7 +399,10 @@ token = "{}"
         rig.put(vec![mork_core::state::Change::PutOwedWork(purpose)]);
         let logins = rig.fhome().join("logins");
         std::fs::create_dir_all(&logins).unwrap();
-        rig.scenario(json!([{"fake":"fake-checks","steps":[{"do":"probe","spec":{"exists":[logins,rig.fhome().join("login-home")],"writable":["$HOME"]}},{"do":"exit","code":1}]}]));
+        let clone = rig.fhome().join("clones/ex-1");
+        let spec =
+            json!({"exists": [logins, rig.fhome().join("login-home"), clone], "writable": ["$HOME", in_wall("")]});
+        rig.scenario(json!([{"fake":"fake-checks","steps":[{"do":"probe","spec":spec},{"do":"exit","code":1}]}]));
         rig.start();
         let seen = || {
             let job = rig.jobs("ex-1/check").into_iter().next()?;
@@ -404,6 +412,9 @@ token = "{}"
         let report = seen().unwrap();
         assert!(report["exists"].as_object().unwrap().values().all(|v| v == false), "{report}");
         assert_eq!(report["writable"]["$HOME"], "WROTE", "{report}");
+        // fac-875: the checks run in the clone where its seats' walls show it, as their caches name it.
+        assert_eq!(report["writable"][in_wall("")], "WROTE", "{report}");
+        assert_eq!(report["cwd"], in_wall(""), "{report}");
     }
 
     // The train's HOME is the shared agent home, so its advertised browser path takes precedence.
@@ -516,8 +527,8 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             roots.iter().flat_map(|p| HIDDEN_NAMES.iter().chain(PUBLIC_NAMES).map(|n| p.join(n))).collect();
         let spec = json!({
             "read": read,
-            "exists": [finished, f.join("clones/other-card"), roots[0].join("ACCESS-private/hidden"), roots[1].join("ACCESS-private/hidden")],
-            "writable": [clone.clone(), f.join("agent-home"), f.join("clones/other-card"), roots[1].clone()],
+            "exists": [finished, f.join("clones/other-card"), clone, roots[0].join("ACCESS-private/hidden"), roots[1].join("ACCESS-private/hidden")],
+            "writable": [in_wall(""), f.join("agent-home"), f.join("clones/other-card"), roots[1].clone()],
         });
         rig.scenario(json!([{"agent": "ex-1/builder", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]}]));
         rig.start();
@@ -528,7 +539,13 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         };
         wait_until("the probe", LONG, || line().is_some());
         let r = line().unwrap();
-        assert_eq!(r["writable"][clone.display().to_string()], "WROTE", "{r}");
+        assert_eq!(r["writable"][in_wall("")], "WROTE", "{r}");
+        assert_eq!(r["cwd"], in_wall(""), "{r}");
+        assert_eq!(
+            r["exists"][clone.display().to_string()],
+            false,
+            "its clone shows at its project's folder alone: {r}"
+        );
         assert!(!finished.exists(), "the peer must be removed at launch");
         assert_eq!(r["exists"][finished.display().to_string()], false, "{r}");
         assert_eq!(r["exists"][f.join("clones/other-card").display().to_string()], true, "{r}");
@@ -561,7 +578,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             card.approval = None;
         }
         rig.put_cards(vec![card]);
-        let at = |rel: &str| clone.join(rel).display().to_string();
+        let at = in_wall;
         let spec = json!({
             "read": [at("source")],
             "writable": [at(".git/mork/handoff"), at(""), at(".git"), at(".git/mork")],
@@ -612,7 +629,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         });
         rig.put_cards(vec![card]);
         std::fs::write(clone.join("source"), "the source").unwrap();
-        let at = |rel: &str| clone.join(rel).display().to_string();
+        let at = in_wall;
         let spec = json!({
             "read": [at("source")],
             "writable": [
@@ -681,11 +698,9 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
     fn builder_wall(stage: mork_types::card::Stage, expected: &str) {
         let mut rig = Rig::new();
         put_builder_card(&rig, stage);
-        let clone = rig.fhome().join("clones/ex-1");
-        let source = clone.join("source");
-        std::fs::write(&source, "the source").unwrap();
-        let path = clone.display().to_string();
-        let spec = json!({"read": [source.display().to_string()], "writable": [&path]});
+        std::fs::write(rig.fhome().join("clones/ex-1/source"), "the source").unwrap();
+        let (source, path) = (in_wall("source"), in_wall(""));
+        let spec = json!({"read": [&source], "writable": [&path]});
         let steps = [json!({"do": "probe", "spec": spec}), json!({"do": "hang"})];
         rig.scenario(json!([{"agent": "ex-1/builder", "steps": steps}]));
         rig.start();
@@ -696,7 +711,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         };
         wait_until("the builder's wall probe", LONG, || line().is_some());
         let result = line().unwrap();
-        assert_eq!(result["read"][source.display().to_string()], "READ the source");
+        assert_eq!(result["read"][source.as_str()], "READ the source");
         assert_eq!(result["writable"][path], expected, "{stage:?}");
         let job = rig.jobs("ex-1/builder").pop().unwrap();
         let writes = expected == "WROTE";
@@ -726,7 +741,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         });
         rig.put_cards(vec![card]);
         std::fs::write(clone.join("source"), "the source").unwrap();
-        let at = |rel: &str| clone.join(rel).display().to_string();
+        let at = in_wall;
         let spec = json!({
             "read": [at("source")],
             "writable": [at(".git/mork-mock"), at(""), at(".git"), at(".git/mork/handoff")],
@@ -771,7 +786,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         });
         rig.put_cards(vec![card]);
         std::fs::write(clone.join("source"), "the source").unwrap();
-        let at = |rel: &str| clone.join(rel).display().to_string();
+        let at = in_wall;
         let spec = json!({
             "read": [at("source")],
             "writable": [at(".git/mork-mock-host"), at(""), at(".git"), at(".git/mork-mock")],

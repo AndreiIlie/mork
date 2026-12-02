@@ -31,6 +31,10 @@ pub(super) struct Plan {
     pub project: Option<String>,
     /// Run outside every wall: Mork's own wall tests, which no wall can start inside (fac-65).
     pub unwalled: bool,
+    /// The card clone it works in, which a wall shows where its project's walls do (fac-875).
+    pub clone: Option<String>,
+    /// Variables added to the job's environment.
+    pub env: BTreeMap<String, String>,
 }
 
 impl Engine {
@@ -175,7 +179,8 @@ impl Engine {
                 let c = self.card(card)?;
                 let install = self.project(&c.project)?.install.ok_or("the project has no install")?;
                 let dir = self.clone_dir(card.as_str()).display().to_string();
-                Ok(plan(purpose, JobKind::Install, vec!["sh".into(), "-c".into(), install], &dir, &c.project).rw(dir))
+                let argv = vec!["sh".into(), "-c".into(), install];
+                Ok(plan(purpose, JobKind::Install, argv, &dir, &c.project).rw(dir.clone()).in_clone(dir))
             }
             Purpose::Check { card, fork, .. } => self.plan_check(card, fork.as_str()),
             Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {
@@ -213,7 +218,7 @@ impl Engine {
         // The clone read-write (checks write caches and build output in it), the checks' checkout
         // read-only (1.4.11.1, M3.28, fac-165).
         let mount = self.checks_mount(&checks.folder);
-        Ok(plan(&purpose, JobKind::Check, argv, &dir, &c.project).rw(dir).ro(mount))
+        Ok(plan(&purpose, JobKind::Check, argv, &dir, &c.project).rw(dir.clone()).ro(mount).in_clone(dir))
     }
 }
 
@@ -245,6 +250,7 @@ fn job_of_plan(ctx: &Context, purpose: &Purpose, plan: Plan, id: &JobId, io: &Pa
     let cwd = plan.cwd.replace("{io}", &io_s);
     let toolchains = ctx.project_toolchains(plan.project.as_deref());
     let mut env = ctx.env(id, &plan.owner, None, &toolchains, io);
+    env.extend(plan.env);
     if matches!(purpose, Purpose::Candidate { .. })
         && let Some(author) = ctx.config.project_git_author(plan.project.as_deref())
     {
@@ -257,10 +263,14 @@ fn job_of_plan(ctx: &Context, purpose: &Purpose, plan: Plan, id: &JobId, io: &Pa
     if plan.unwalled {
         env.insert("TMPDIR".into(), io.join("tmp").display().to_string());
     }
-    let places = if plan.unwalled {
+    let mut places = if plan.unwalled {
         ctx.unwalled_places(io, plan.read_only, plan.read_write, None, &toolchains)
     } else {
         ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?
+    };
+    let cwd = match plan.clone.zip(plan.project.as_deref()).filter(|_| !plan.unwalled) {
+        Some((clone, project)) => ctx.show_clone(&mut places, &clone, project, &cwd),
+        None => cwd,
     };
     let ports = ctx.work_ports(plan.kind, plan.project.as_deref());
     let mut spec = ctx.spec(id, plan.kind, &plan.owner, argv, &cwd, &places, env, ports, now);
@@ -284,6 +294,8 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         copies: BTreeMap::new(),
         project: Some(project.to_owned()),
         unwalled: false,
+        clone: None,
+        env: BTreeMap::new(),
     }
 }
 
@@ -294,6 +306,10 @@ impl Plan {
     }
     pub(super) fn ro(mut self, p: String) -> Self {
         self.read_only.push(p);
+        self
+    }
+    pub(super) fn in_clone(mut self, clone: String) -> Self {
+        self.clone = Some(clone);
         self
     }
 }

@@ -69,6 +69,7 @@ fn echo_spec(t: &TestHome, id: &str) -> (JobSpec, PathBuf) {
         blanked: Vec::new(),
         sessions: None,
         sockets: None,
+        clone_at: None,
     };
     let log = agent_home.join("fake.log");
     let env = BTreeMap::from([
@@ -86,6 +87,7 @@ fn echo_spec(t: &TestHome, id: &str) -> (JobSpec, PathBuf) {
         owner: AgentKey::new("main/echo"),
         argv: vec!["claude".into(), "-p".into()],
         cwd: agent_home.display().to_string(),
+        host_cwd: None,
         mounts: wall::mounts(&places),
         env,
         ports: None,

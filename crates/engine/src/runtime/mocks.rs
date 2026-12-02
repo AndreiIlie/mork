@@ -76,7 +76,6 @@ impl Engine {
     // PostCSS can execute a mock's config: only the host's own files may be written (fac-499).
     fn mock_spawn(&self, id: &CardId, clone: &Path, vite: &str, port: u16) -> Result<Worker, String> {
         let c = self.card(id)?;
-        let config = host_config(clone, vite)?;
         let owner = AgentKey::new(format!("{id}/mock"));
         let now = clock::now_ms();
         let job = random::job_id(now, &owner).map_err(|e| e.to_string())?;
@@ -90,19 +89,17 @@ impl Engine {
         env.insert("MORK_PROJECT".into(), c.project.to_string());
         env.insert("MORK_PORT".into(), port.to_string());
         env.insert("NODE_PATH".into(), format!("{vite}/node_modules"));
-        let places = self.ctx.places(
-            &clone.join(HOST),
-            vec![clone.display().to_string(), vite.to_owned()],
-            Vec::new(),
-            None,
-            &toolchains,
-        )?;
-        let cwd = clone.display().to_string();
+        let host = clone.display().to_string();
+        let mut places =
+            self.ctx.places(&clone.join(HOST), vec![host.clone(), vite.to_owned()], Vec::new(), None, &toolchains)?;
+        // The mock's `/@fs/` imports name the clone where its seats' walls show it (fac-875): so must Vite.
+        let cwd = self.ctx.show_clone(&mut places, &host, c.project.as_str(), &host);
+        let config = host_config(clone, Path::new(&cwd), vite)?;
         // Bundling writes into the read-only clone's node_modules; this plain .mjs needs no transform (fac-499).
         let command = format!(
             "exec {} {} --config {} --configLoader native --host 127.0.0.1 --port {port} --strictPort",
             quoted(&format!("{vite}/node_modules/.bin/vite")),
-            quoted(&clone.join(FOLDER).display().to_string()),
+            quoted(&Path::new(&cwd).join(FOLDER).display().to_string()),
             quoted(&config),
         );
         let argv = vec!["sh".into(), "-c".into(), command.clone()];
@@ -200,19 +197,19 @@ export default () => {
 };
 "#;
 
-// The host's Vite configuration, written beside the mock, never through a link: its cache out of
-// the mock's folder, the clone and the Vite folder all it serves files from, `.git` but the mock denied.
-fn host_config(clone: &Path, vite: &str) -> Result<String, String> {
+// The host's Vite configuration, written beside the mock through no link, naming the clone as its wall shows it:
+// its cache out of the mock's folder, the clone and Vite's folder all it serves, `.git` but the mock denied.
+fn host_config(clone: &Path, shown: &Path, vite: &str) -> Result<String, String> {
     mork_sys::mkdir_beneath(clone, Path::new(HOST)).map_err(|e| format!("`{HOST}`: {e}"))?;
     let path = |p: &Path| serde_json::Value::from(p.display().to_string()).to_string();
     let text = CONFIG
-        .replace("@MOCK@", &path(&clone.join(FOLDER)))
-        .replace("@WEB@", &path(&clone.join("web")))
-        .replace("@CACHE@", &path(&clone.join(HOST).join("cache")))
-        .replace("@CLONE@", &path(clone))
+        .replace("@MOCK@", &path(&shown.join(FOLDER)))
+        .replace("@WEB@", &path(&shown.join("web")))
+        .replace("@CACHE@", &path(&shown.join(HOST).join("cache")))
+        .replace("@CLONE@", &path(shown))
         .replace("@VITE@", &path(Path::new(vite)))
         .replace("@DENY@", DENY);
     let file = Path::new(HOST).join("vite.config.mjs");
     mork_sys::write_beneath(clone, &file, text.as_bytes()).map_err(|e| format!("`{}`: {e}", file.display()))?;
-    Ok(clone.join(file).display().to_string())
+    Ok(shown.join(file).display().to_string())
 }

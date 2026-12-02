@@ -175,7 +175,7 @@ impl Engine {
     // A turn still in the clone, a closing turn its card's end doesn't stop among them, keeps it (fac-506).
     fn runs_in_clone(&self, card: &CardId) -> bool {
         let dir = self.opts.home.clones().join(card.as_str());
-        self.state.jobs.values().any(|j| j.settled.is_none() && Path::new(&j.spec.cwd).starts_with(&dir))
+        self.state.jobs.values().any(|j| j.settled.is_none() && Path::new(j.spec.host_cwd()).starts_with(&dir))
     }
 
     pub(super) fn work_tick(&mut self) {

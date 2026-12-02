@@ -261,6 +261,18 @@ impl Context {
         }
     }
 
+    /// Shows a card's `clone` where every wall of its `project` does (fac-875), unless jobs run unwalled here;
+    /// `cwd` as the job will see it.
+    pub fn show_clone(&self, places: &mut WallPlaces, clone: &str, project: &str, cwd: &str) -> String {
+        if self.mode == WallMode::None {
+            return cwd.to_owned();
+        }
+        let at = wall::clone_at(project);
+        let shown = wall::moved(cwd, clone, &at).unwrap_or_else(|| cwd.to_owned());
+        places.show_clone(clone.to_owned(), at);
+        shown
+    }
+
     fn hidden_folders(&self) -> Vec<String> {
         [self.app_home.as_str(), self.app_tmp.as_str(), self.app_runtime.as_str(), "/var/crash"]
             .into_iter()
@@ -322,6 +334,7 @@ impl Context {
             owner: owner.clone(),
             argv,
             cwd: cwd.to_owned(),
+            host_cwd: places.host_of(cwd),
             mounts: wall::mounts(places),
             env,
             ports,

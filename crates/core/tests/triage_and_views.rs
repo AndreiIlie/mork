@@ -141,7 +141,7 @@ fn triage_mixed_and_suite_failure_send_one_builder_request() {
         ],
     );
     s.proofs_copied();
-    suite_with_log(&mut s, CARD, 1, ".git/mork/suite-logs/run-1.log");
+    suite_with_log(&mut s, CARD, 1, "/m/clones/ex-1/.git/mork/suite-logs/run-1.log");
     assert!(s.card(CARD).triage.as_ref().unwrap().suite_failure.is_some());
     assert!(!s.owed(&format!("{CARD}/builder")), "suite failure must wait for triage");
 
@@ -157,8 +157,8 @@ fn triage_mixed_and_suite_failure_send_one_builder_request() {
     assert!(!last.text.contains("Skip this"), "declined finding must not be in the builder's list: {}", last.text);
     assert!(last.text.contains("SUITE-OUTPUT exit 1"), "suite failure must travel in the same request: {}", last.text);
     assert!(
-        last.text.contains("The full log: .git/mork/suite-logs/run-1.log"),
-        "suite log pointer must travel in the same request: {}",
+        last.text.contains("The full log: .git/mork/suite-logs/run-1.log in your clone"),
+        "suite log pointer must travel in the same request, named from the clone's root: {}",
         last.text
     );
 

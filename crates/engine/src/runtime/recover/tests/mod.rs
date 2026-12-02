@@ -42,6 +42,7 @@ impl Fixture {
             owner: who.key.clone(),
             argv: vec!["codex".into(), "app-server".into()],
             cwd: home.root().display().to_string(),
+            host_cwd: None,
             mounts: vec![],
             env: Default::default(),
             ports: None,

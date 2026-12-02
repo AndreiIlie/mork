@@ -91,7 +91,12 @@ pub struct JobSpec {
     pub kind: JobKind,
     pub owner: AgentKey,
     pub argv: Vec<String>,
+    /// The folder the job runs in, as it sees it: inside a wall, where the wall shows it.
     pub cwd: String,
+    /// The host folder a walled job's `cwd` stands for, when the wall shows it elsewhere (fac-875): its
+    /// card's clone at `/work/<project>`. Absent, `cwd` is the host's own path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_cwd: Option<String>,
     pub mounts: Vec<Mount>,
     /// The whole environment of the job (the wall clears everything else, 1.4.11.4).
     pub env: BTreeMap<String, String>,
@@ -111,6 +116,13 @@ pub struct JobSpec {
     /// A turn whose CLI takes messages while it works (fac-389): its supervisor feeds its stdin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live: Option<Live>,
+}
+
+impl JobSpec {
+    /// The host folder the job runs in: what the engine reads and checks on the host, never a wall's path.
+    pub fn host_cwd(&self) -> &str {
+        self.host_cwd.as_deref().unwrap_or(&self.cwd)
+    }
 }
 
 /// How a live turn's stdin is spoken (fac-389): the prompt first, each message delivered after it.

@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 67 stores per-account Claude auth-expiry stamps and choice/job accounts, which older builds can't read.
-pub const NEWEST: u32 = 67;
+/// Version 68 stores a job's `host_cwd` beside a wall's `cwd` (fac-875), which older builds can't read.
+pub const NEWEST: u32 = 68;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

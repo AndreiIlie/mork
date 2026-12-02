@@ -1,12 +1,15 @@
 use super::*;
 
 impl Engine {
-    pub(super) fn turn_place(&self, a: &mork_types::state::Agent) -> Result<TurnPlace, String> {
+    pub(super) fn turn_place(&self, a: &mork_types::state::Agent, walled: bool) -> Result<TurnPlace, String> {
         use mork_types::reply::Role;
         let card = mork_core::messages::places::card_of(&self.state, &a.place);
         let record = card.as_ref().and_then(|id| self.state.cards.get(id));
         let mut place = if closing::ending_turn(a) { self.closing_place(a)? } else { self.running_place(a, record)? };
         place.project = record.map(|c| c.project.clone());
+        if let Some(c) = record.filter(|_| walled) {
+            show_clone(&mut place, &self.clone_dir(c.id.as_str()), c.project.as_str());
+        }
         let key = match card.as_ref() {
             None => a.key.as_str(),
             Some(id) if matches!(a.role, Role::Foreman | Role::Builder | Role::Researcher) => id.as_str(),
@@ -115,8 +118,13 @@ impl Engine {
     // Removed once no job runs in it, so nothing takes it for a clone; one a clone was made in
     // since, its `.git` there, is left alone.
     pub(super) fn sweep_closing_dirs(&mut self) {
-        let busy: Vec<PathBuf> =
-            self.state.jobs.values().filter(|j| j.settled.is_none()).map(|j| PathBuf::from(&j.spec.cwd)).collect();
+        let busy: Vec<PathBuf> = self
+            .state
+            .jobs
+            .values()
+            .filter(|j| j.settled.is_none())
+            .map(|j| PathBuf::from(j.spec.host_cwd()))
+            .collect();
         self.closing_dirs.retain(|d| {
             if busy.contains(d) {
                 return true;
@@ -127,6 +135,23 @@ impl Engine {
             false
         });
     }
+}
+
+// A walled turn sees its card's clone where every wall of its project does (fac-875): its folder, its closing
+// turn's empty one and `MORK_CLONE` move there, and the engine keeps the host folder behind them.
+fn show_clone(place: &mut TurnPlace, clone: &Path, project: &str) {
+    let (host, at) = (clone.display().to_string(), crate::jobs::wall::clone_at(project));
+    let shown = |path: &str| crate::jobs::wall::moved(path, &host, &at);
+    if let Some(cwd) = shown(&place.cwd) {
+        place.host_cwd = Some(std::mem::replace(&mut place.cwd, cwd));
+    }
+    place.empty = place.empty.take().map(|e| shown(&e).unwrap_or(e));
+    if let Some(var) = place.env.get_mut("MORK_CLONE")
+        && let Some(path) = shown(var)
+    {
+        *var = path;
+    }
+    place.clone_at = Some((host, at));
 }
 
 // Made beneath the clone through no link, so the wall mounts a real folder and `.git` is never made.

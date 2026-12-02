@@ -83,8 +83,9 @@ Wall jobs and their children receive `EPERM` for `io_uring_setup`, `userfaultfd`
 On x86-64, these restrictions also apply to i386 tools.
 Every x32 syscall returns `EPERM`.
 It shows the machine outside the operator's home read-only, including its programs.
-Inside his home it shows the folders listed in `mork.toml`'s global and per-project `toolchains`, Work when listed there, and every card's clone that exists when the wall starts, read-only.
+Inside his home it shows the folders listed in `mork.toml`'s global and per-project `toolchains`, Work when listed there, and every other card's clone that exists when the wall starts, read-only.
 Your own working folder keeps its role's permissions: a card's clone or a folder of your own.
+Your card's clone is at `/work/<project>` in every wall, whichever card, never at its own path, so tools that key caches by a repository's path share them across a project's cards; an unwalled seat's is at its own path.
 A report foreman reads the clone and writes only its `.git/mork/handoff/` inside the wall.
 A full card's builder only reads the clone at brief, its baseline step included, unless its mock is open.
 While its card's mock is open, at brief once its baseline is built or at build on the operator's reopen, the builder writes the clone's `.git/mork-mock/` and `.git/mork/handoff/` alone; a baseline seat reads the clone and writes only `.git/mork-mock/`, never the handoff; the mock host reads the clone and writes only its own `.git/mork-mock-host/`.
@@ -105,7 +106,7 @@ Your seat's `io/` (`MORK_IO`) and the wall's own temporary folders stay writable
 
 The rest of his home is hidden, as are Mork's state, job records, tokens, logins, the web bridge's key (`web.key`) and `mork.sock`.
 `/var/crash`, with its crash reports, is shown empty and read-only.
-The wall keeps its own `/run`, `/tmp`, `/var/tmp`, `/proc` and `/dev`, with only the resolver's file restored under `/run`; the app's own `TMPDIR` and `XDG_RUNTIME_DIR` are hidden wherever they are.
+The wall keeps its own `/run`, `/tmp`, `/var/tmp`, `/proc`, `/dev` and `/work`, with only the resolver's file restored under `/run`; the app's own `TMPDIR` and `XDG_RUNTIME_DIR` are hidden wherever they are.
 When work needs one of his hidden files, what he runs or its ports, send your project's orchestrator a concrete request: it can copy a file, redacted, into your clone's `.git/` and answer about his paths, commands and ports.
 
 `/tmp` is emptied after your turn; a file a later turn needs lives in your working folder where git doesn't see it (under `.git/`; on a review card, under `.git/mork/`, all its clone keeps through its rounds).

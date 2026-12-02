@@ -2104,6 +2104,7 @@ Only the builder of a full card of the configured `[mork] project` may use it, a
 When `[mork] project` is unset, or for any other project's seat, review or report card's seat, researcher or other seat, `--walls` is refused before taking a slot.
 
 The engine runs `cargo test -p mork-app --test <file> --features mork-app/faults` in the card's clone as it stands, uncommitted changes included, with `MORK_UNWALLED` unset.
+It builds in the clone's `target/host/`, apart from the builds inside walls, which see the clone at `/work/<project>`: Cargo keeps the folder a binary was built in.
 `--no-default-features` before the file replaces the `faults` feature with the production build.
 The file is a nonempty plain test-file name: ASCII letters, digits, underscores and hyphens, with no leading hyphen, path, extension or wildcard.
 The optional filter is at most one nonempty word, with no leading hyphen, whitespace or control character.

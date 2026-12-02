@@ -129,8 +129,9 @@ impl Engine {
         env.insert("MORK_CARD".into(), id.as_str().to_owned());
         env.insert("MORK_PROJECT".into(), c.project.to_string());
         env.insert("MORK_PORT".into(), port.to_string());
-        let places = self.ctx.places(&clone, Vec::new(), Vec::new(), None, &toolchains)?;
-        let cwd = clone.display().to_string();
+        let mut places = self.ctx.places(&clone, Vec::new(), Vec::new(), None, &toolchains)?;
+        let host = clone.display().to_string();
+        let cwd = self.ctx.show_clone(&mut places, &host, c.project.as_str(), &host);
         let argv = vec!["sh".into(), "-c".into(), command.to_owned()];
         let spec = self.ctx.spec(&job, mork_types::job::JobKind::Check, &owner, argv, &cwd, &places, env, None, now);
         let worker =

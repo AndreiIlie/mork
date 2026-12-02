@@ -32,7 +32,7 @@ pub fn start(home_root: &Path, spec: &JobSpec, kind: &str, log: &str, command: &
     let (out, err) = if walled {
         (Stdio::null(), Stdio::null())
     } else {
-        let f = mork_sys::append_beneath(Path::new(&spec.cwd), Path::new(log))?;
+        let f = mork_sys::append_beneath(Path::new(spec.host_cwd()), Path::new(log))?;
         (Stdio::from(f.try_clone()?), Stdio::from(f))
     };
     let mut cmd = launch::guard(&argv);

@@ -140,6 +140,48 @@ pub struct WallPlaces {
     pub sessions: Option<String>,
     /// The operator's Claude Code sockets folder (fac-265), bound read-only where it is; the waker's alone.
     pub sockets: Option<String>,
+    /// The job's card clone on the host, then where the wall shows it (fac-875): every path listed beneath
+    /// it is bound there instead, and it is no peer.
+    pub clone_at: Option<(String, String)>,
+}
+
+impl WallPlaces {
+    /// Shows the card's clone `host` at `at` and never at its host path, where it would be a peer.
+    pub fn show_clone(&mut self, host: String, at: String) {
+        self.peer_clones.retain(|p| *p != host);
+        self.clone_at = Some((host, at));
+    }
+
+    /// The host path behind `shown`, a path the wall shows beneath its clone; none for any other path.
+    pub fn host_of(&self, shown: &str) -> Option<String> {
+        let (host, at) = self.clone_at.as_ref()?;
+        moved(shown, at, host)
+    }
+
+    fn bind(&self, path: &str, writable: bool) -> Mount {
+        let (src, shown) = (path.to_owned(), self.clone_at.as_ref().and_then(|(host, at)| moved(path, host, at)));
+        match (shown, writable) {
+            (Some(dest), true) => Mount::RwAt { src, dest },
+            (Some(dest), false) => Mount::RoAt { src, dest },
+            (None, true) => Mount::Rw { path: src },
+            (None, false) => Mount::Ro { path: src },
+        }
+    }
+}
+
+/// Where a wall shows its job's card clone: one folder per project, whichever card, so tools keying their
+/// caches by a repository's path share them across the project's cards (fac-875).
+pub const CLONES_AT: &str = "/work";
+
+/// The folder a wall shows a card clone of `project` at.
+pub fn clone_at(project: &str) -> String {
+    format!("{CLONES_AT}/{project}")
+}
+
+/// `path` beneath `from`, at the same place beneath `to`; none when it isn't beneath `from`.
+pub fn moved(path: &str, from: &str, to: &str) -> Option<String> {
+    let rel = Path::new(path).strip_prefix(from).ok()?;
+    Some(if rel.as_os_str().is_empty() { to.to_owned() } else { Path::new(to).join(rel).display().to_string() })
 }
 
 /// Where the waker sees Claude Code's sessions, relative to its HOME.
@@ -170,7 +212,8 @@ pub fn system() -> std::io::Result<Vec<Mount>> {
     entries.sort_by_key(|entry| entry.file_name());
     let mut mounts = Vec::new();
     for entry in entries {
-        if ["proc", "dev", "tmp", "run"].iter().any(|name| entry.file_name() == *name) {
+        // `/work` is the wall's own, where it makes the folder showing a card's clone (fac-875).
+        if ["proc", "dev", "tmp", "run", "work"].iter().any(|name| entry.file_name() == *name) {
             continue;
         }
         let path = entry.path().display().to_string();
@@ -194,21 +237,12 @@ pub fn system() -> std::io::Result<Vec<Mount>> {
 
 fn binds(p: &WallPlaces) -> Vec<Mount> {
     let mut binds = vec![Mount::Rw { path: p.agent_home.clone() }, Mount::Ro { path: p.run_dir.clone() }];
-    binds.extend(p.read_only.iter().map(|r| Mount::Ro { path: r.clone() }));
+    binds.extend(p.read_only.iter().map(|r| p.bind(r, false)));
     binds.extend(p.peer_clones.iter().map(|r| Mount::RoTry { path: r.clone() }));
-    binds.extend(p.read_write.iter().map(|r| Mount::Rw { path: r.clone() }));
+    binds.extend(p.read_write.iter().map(|r| p.bind(r, true)));
     binds.extend(p.skills.iter().map(|s| Mount::Ro { path: s.clone() }));
-    binds.sort_by_key(|b| match b {
-        Mount::Ro { path } | Mount::RoTry { path } | Mount::Rw { path } => path.len(),
-        Mount::RwAt { .. }
-        | Mount::RoAt { .. }
-        | Mount::RoTryAt { .. }
-        | Mount::Tmpfs { .. }
-        | Mount::Dev { .. }
-        | Mount::Proc { .. }
-        | Mount::Symlink { .. }
-        | Mount::RemountRo { .. } => 0,
-    });
+    // By destination: a folder is bound before the binds inside it, the clone's moved ones too.
+    binds.sort_by_key(|b| source_dest(b).map_or(0, |(_, dest)| dest.len()));
     binds.dedup();
     binds
 }
