@@ -240,8 +240,8 @@ mod tests {
 
         output(
             &mut feed,
-            json!({"method": "item/agentMessage/delta", "params": {
-                "threadId": "thread", "itemId": "new-output", "delta": "resumed"
+            json!({"method": "item/started", "params": {
+                "threadId": "thread", "item": {"type": "sleep", "id": "resumed", "durationMs": 500}
             }}),
         );
         feed.write(&mut wire).unwrap();

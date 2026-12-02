@@ -192,6 +192,7 @@ export function ActivityTracker({ reviewForeman, turn, nowMs }: { reviewForeman?
   const steps = turn.turn.steps;
   const thinking = thinkingMs(turn, nowMs);
   const retry = turn.turn.retry;
+  const showStatus = !open || (retry !== undefined && !turn.turn.after?.some((detail) => detail.text === retry));
   const status = retry ?? (thinking !== null ? `Thinking… ${took(thinking)}` : steps.length === 0 ? "working" : "");
   return (
     <div data-unfold-row className="py-1">
@@ -203,7 +204,7 @@ export function ActivityTracker({ reviewForeman, turn, nowMs }: { reviewForeman?
       >
         <Dot color="green" pulse />
         <span className="shrink-0 font-mono text-gray-1000">{turn.agent === reviewForeman ? "review foreman" : agentSeatName(turn.agent)}</span>
-        <span className="min-w-0 flex-1 truncate" title={open ? undefined : retry}>{open ? "" : status}</span>
+        <span className="min-w-0 flex-1 truncate" title={showStatus ? retry : undefined}>{showStatus ? status : ""}</span>
         <span className="shrink-0 font-mono tabular-nums text-gray-700">{turnNote(turn, nowMs)}</span>
         <ChevronIcon open={open} className="text-gray-700" />
       </button>

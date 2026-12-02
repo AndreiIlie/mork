@@ -84,6 +84,8 @@ pub struct StreamState {
     codex_output: std::collections::BTreeSet<String>,
     // The active retry stays visible even as older notices move through the turn stream.
     retry: Option<String>,
+    // Separate stalls can report the same reconnect attempt.
+    retry_notices: usize,
     /// The model answered the turn's prompt: an output of its own on the main thread (fac-620).
     pub answered: bool,
     /// The session's context was compacted during the turn (fac-620).

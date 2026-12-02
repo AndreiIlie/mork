@@ -203,7 +203,7 @@ fn live_codex_reasoning_and_tools_acknowledge_steers() {
             .unwrap()
             .pending
     };
-    for kind in ["reasoning", "commandExecution"] {
+    for kind in ["reasoning", "commandExecution", "sleep", "imageView", "imageGeneration"] {
         let fixture = Fixture::new();
         let lock = File::create(fixture.dir.lock()).unwrap();
         assert!(mork_sys::try_lock_exclusive(&lock).unwrap());

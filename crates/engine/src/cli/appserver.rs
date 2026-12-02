@@ -52,8 +52,13 @@ fn retry(st: &mut StreamState, params: &Value) {
         Some(details) => format!("{message} · {details}"),
         None => message,
     };
-    turn::detail(st, &format!("retry\0{words}"), None, DetailKind::Text, &words);
-    st.retry = Some(turn::cut_to(&words, turn::DETAIL_MAX).0);
+    let words = words.trim();
+    let current = turn::cut_to(words, turn::DETAIL_MAX).0;
+    if st.retry.as_ref() != Some(&current) {
+        st.retry_notices += 1;
+        turn::detail(st, &format!("retry\0{}", st.retry_notices), None, DetailKind::Text, words);
+        st.retry = Some(current);
+    }
 }
 
 // The thread's opening answers with its id; a refused thread or turn ends it.
@@ -108,7 +113,8 @@ const TOOL_ITEMS: [&str; 6] =
     ["commandExecution", "fileChange", "webSearch", "mcpToolCall", "dynamicToolCall", "collabAgentToolCall"];
 
 fn model_item(kind: &str) -> bool {
-    matches!(kind, "agentMessage" | "reasoning") || TOOL_ITEMS.contains(&kind)
+    matches!(kind, "agentMessage" | "reasoning" | "sleep" | "imageView" | "imageGeneration")
+        || TOOL_ITEMS.contains(&kind)
 }
 
 // A completion of earlier work can arrive during a retry; fresh streamed output can end the wait.
@@ -192,6 +198,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn identical_retry_notices_survive_separate_stalls() {
+        let mut st = StreamState::default();
+        let retry = r#"{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}"#;
+        read_line(&mut st, retry);
+        read_line(&mut st, retry);
+        read_line(&mut st, r#"{"method":"item/started","params":{"item":{"type":"reasoning","id":"resumed"}}}"#);
+        read_line(&mut st, retry);
+
+        let view = turn::turn_of(&st, &Default::default());
+        assert_eq!(view.after.len(), 2);
+        assert_eq!(view.after[0].text, view.after[1].text);
+        assert_ne!(view.after[0].id, view.after[1].id);
+    }
 
     #[test]
     fn retry_notices_follow_the_root_turn() {
