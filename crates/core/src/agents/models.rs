@@ -65,13 +65,15 @@ pub(crate) fn next<'a>(config: &Config, a: &'a Agent, at: Option<ReviewKind>) ->
     a.pending.iter().chain(&a.choice).find(|c| offered(config, a, at, c))
 }
 
-pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>, excluded: Option<&str>) -> bool {
+pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     a.pending.as_ref().is_some_and(|c| {
-        let pool = pools::pool(c.cli, &c.model, c.account.as_deref());
-        excluded != Some(pool.as_str())
-            && offered(ctx.config, a, standing(state, a), c)
-            && pools::open(state, ctx, c.cli, c.account.as_deref(), &c.model)
+        offered(ctx.config, a, standing(state, a), c) && pools::open(state, ctx, c.cli, c.account.as_deref(), &c.model)
     })
+}
+
+// Its next turn runs on another pool than `pool`, whose own login, reset or choice holds it.
+pub(super) fn turn_elsewhere(state: &State, a: &Agent, ctx: Ctx<'_>, pool: &str) -> bool {
+    turn_pair(state, a, ctx).is_some_and(|c| pools::pool(c.cli, &c.model, c.account.as_deref()) != pool)
 }
 
 // The pair the seat's next turn runs on: a closing turn keeps the one its session launched with.
@@ -86,19 +88,18 @@ pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
         let retry = super::resets::retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model);
         let inspect = if closing { retry.is_some() } else { c.by != super::choice::ENGINE };
         let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Default::default(), retry);
-        // The tests' echo runs Claude on no pool, with no login to hold it.
-        let auth = q.auth_blocked && (a.role != Role::Echo || c.account.is_some());
-        auth || inspect && q.reached
+        signs_in(state, a, ctx, c) || inspect && q.reached
     })
 }
 
 // Its next turn's Claude pool can't sign in, so that turn waits for the operator's login, however long.
 pub(super) fn sign_in_blocked(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
-    turn_pair(state, a, ctx).is_some_and(|c| {
-        c.cli == Cli::Claude
-            && (a.role != Role::Echo || c.account.is_some())
-            && c.account.as_deref().is_none_or(|name| !pools::claude_auth_ok(state, ctx, name))
-    })
+    turn_pair(state, a, ctx).is_some_and(|c| signs_in(state, a, ctx, c))
+}
+
+// The pair waits for its Claude pool's login; the tests' echo runs Claude on no pool, with no login to hold it.
+fn signs_in(state: &State, a: &Agent, ctx: Ctx<'_>, c: &Choice) -> bool {
+    (a.role != Role::Echo || c.account.is_some()) && pools::sign_in_blocked(state, ctx, c.cli, c.account.as_deref())
 }
 
 /// The next turn's seat on the chosen pair.

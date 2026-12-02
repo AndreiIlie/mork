@@ -1257,6 +1257,18 @@ exit:
             .unwrap_or_else(|| panic!("no {kind} line: {shown}"))
     }
 
+    fn login_wall_holds_its_pool_alone(
+        probe: &Value,
+        a: &std::path::Path,
+        b: &std::path::Path,
+        saved: &std::path::Path,
+    ) {
+        assert_eq!(probe["exists"][b.display().to_string()], false, "another pool's login is in the wall: {probe}");
+        assert_eq!(probe["writable"][a.display().to_string()], "WROTE", "{probe}");
+        assert_eq!(probe["exists"][saved.join("saved").display().to_string()], false, "{probe}");
+        assert_eq!(probe["writable"][saved.display().to_string()], "EROFS", "{probe}");
+    }
+
     // A pool signs in to its own folder, its wall holding no other pool's login.
     #[test]
     fn t1_53_mork_login() {
@@ -1267,8 +1279,13 @@ exit:
         rig.write_config(&rig.config(TWO_POOLS));
         let (a, b) = (rig.fhome().join("logins/claude/a"), rig.fhome().join("logins/claude/b"));
         plant_claude_login(&b, "org-b");
+        // An older layout's saved logins in the login home stay masked.
+        let saved = rig.fhome().join("login-home/.claude/accounts");
+        std::fs::create_dir_all(&saved).unwrap();
+        std::fs::write(saved.join("saved"), "dummy account").unwrap();
+        let spec = json!({"exists": [b, saved.join("saved")], "writable": [a, saved]});
         rig.scenario(json!([{"fake": "claude", "steps": [{"do": "show-env"},
-            {"do": "probe", "spec": {"exists": [b], "writable": [a]}}, {"do": "sh", "script": sign_in("org-a")}]}]));
+            {"do": "probe", "spec": spec}, {"do": "sh", "script": sign_in("org-a")}]}]));
         let (status, shown) = login_claude(&rig, "a");
         assert!(status.success(), "{status:?}: {shown}");
         let env = line_of(&shown, "fake-env");
@@ -1277,9 +1294,7 @@ exit:
             assert_eq!(env["env"][var], a.display().to_string(), "{var}: {env}");
         }
         assert!(env["stdin"].as_str().unwrap().starts_with("/dev/pts/"), "no terminal attached: {env}");
-        let probe = line_of(&shown, "probe");
-        assert_eq!(probe["exists"][b.display().to_string()], false, "another pool's login is in the wall: {probe}");
-        assert_eq!(probe["writable"][a.display().to_string()], "WROTE", "{probe}");
+        login_wall_holds_its_pool_alone(&line_of(&shown, "probe"), &a, &b, &saved);
         let runs = rig.runs("claude");
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0]["argv"], json!(["claude", "auth", "login"]), "{runs:?}");

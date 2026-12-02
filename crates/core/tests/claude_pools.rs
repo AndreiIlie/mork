@@ -506,3 +506,37 @@ fn sign_in_waits_follow_their_own_credentials_and_leave_quota_waits_alone() {
     let other = &s.state.agents["web-2/builder"];
     assert!(matches!(other.status, AgentStatus::Waiting { .. }) && other.not_before == Some(reset));
 }
+
+#[test]
+fn unknown_launch_credentials_expire_nothing_and_a_queued_pick_waits_on_its_own_login() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.scores = claude_scores(&[("builder.reasoning", "claude", OPUS, "high", 1200.0, 2.0)]);
+    claude_week(&mut s, "max", "week", 20, false);
+    claude_week(&mut s, "team", "week", 20, false);
+    set_claude_seat(&mut s, BUILDER, "max", "operator");
+    let expired = SessionSeen { started: true, auth_expired: true, ..Default::default() };
+
+    // A turn launched while its credentials' stamp was unreadable expires no login written since.
+    s.claude_accounts.insert("max".into(), ClaudeAccountStatus { auth: ClaudeAuth::Ready, stamp: None });
+    let j1 = s.turn_started(BUILDER);
+    s.claude_accounts.insert("max".into(), ClaudeAccountStatus::ready_with("s2"));
+    let end = JobEnd::Finished { reply: Err("401".into()), session: expired.clone() };
+    s.apply(Event::JobEnded { id: j1, end });
+    s.take(CARD, "h1", "base1", &[]);
+    assert!(s.state.auth_expired.is_empty());
+    assert_eq!((&s.state.agents[BUILDER].status, s.owed(BUILDER)), (&AgentStatus::Idle, true));
+
+    // A pick queued on a pool not yet signed in, while its turn's login is refused, waits for that pool alone.
+    let j2 = s.turn_started(BUILDER);
+    s.claude_accounts.insert("team".into(), ClaudeAccountStatus { auth: ClaudeAuth::Missing, stamp: None });
+    s.operator(json!({"pick": {"agent": BUILDER, "account": "team"}})).unwrap();
+    s.apply(Event::JobEnded { id: j2, end: JobEnd::Finished { reply: Err("401".into()), session: expired } });
+    s.take(CARD, "h2", "base1", &[]);
+    assert_eq!(s.state.auth_expired.get("max").map(String::as_str), Some("s2"));
+    assert_eq!((&s.state.agents[BUILDER].status, s.state.agents[BUILDER].not_before), (&AgentStatus::Idle, None));
+    assert!(!s.owed(BUILDER));
+    s.claude_accounts.insert("team".into(), ClaudeAccountStatus::ready_with("t1"));
+    s.apply(Event::Tick);
+    assert!(s.owed(BUILDER));
+}

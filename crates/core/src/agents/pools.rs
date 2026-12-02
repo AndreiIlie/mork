@@ -30,6 +30,11 @@ pub fn claude_auth_ok(state: &State, ctx: Ctx<'_>, name: &str) -> bool {
     claude_auth(state, ctx.config, ctx.claude_accounts, name) == ClaudeAuth::Ready
 }
 
+// A Claude pair needs its pool's login ready; other CLIs sign in outside the pools.
+pub(crate) fn sign_in_blocked(state: &State, ctx: Ctx<'_>, cli: Cli, account: Option<&str>) -> bool {
+    cli == Cli::Claude && account.is_none_or(|name| !claude_auth_ok(state, ctx, name))
+}
+
 /// A Claude pool's login as routing sees it: a ready login whose current stamp failed is expired, and a pool
 /// the configuration or the login reader doesn't know is missing.
 pub fn claude_auth(
@@ -61,7 +66,7 @@ pub(crate) fn wait_for_sign_in(a: &mut Agent, pool: String, now: i64) {
 }
 
 // Marks a Claude pool auth-expired for the credentials its turn launched on, notifying main once per failed stamp.
-// None when they changed since: the turn just runs again on the new ones.
+// None when they changed since, or were unknown at launch: the turn just runs again on the current ones.
 pub(crate) fn mark_auth_expired(
     p: &mut Poster<'_>,
     ctx: Ctx<'_>,
@@ -70,7 +75,7 @@ pub(crate) fn mark_auth_expired(
 ) -> Option<String> {
     let pool = pool_key(Cli::Claude, "account", Some(account));
     let current = ctx.claude_accounts.get(account).and_then(|s| s.stamp.as_deref());
-    if launched.is_some() && launched != current {
+    if launched != current {
         return None;
     }
     let stamp = current.unwrap_or("").to_owned();
@@ -199,7 +204,7 @@ pub fn quote(
     let reserved = account_points.max(fable_points);
     let key = pool(cli, model, account);
     let prediction = resets::predicted(state, &key, ctx.now);
-    let auth_blocked = cli == Cli::Claude && account.is_none_or(|name| !claude_auth_ok(state, ctx, name));
+    let auth_blocked = sign_in_blocked(state, ctx, cli, account);
     let Gate { mut spare, shut, gap, reached, weeks, .. } =
         gate(&state.limits, ctx.now, account, cli, model, auth_blocked, prediction, retry);
     let stance = state.stances.get(&key).filter(|h| h.in_force(ctx.now)).map(|h| h.stance);

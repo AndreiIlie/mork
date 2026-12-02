@@ -219,7 +219,7 @@ fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, account: &str, ct
     a.owed = Some(retry_of(p.state, a, job, false));
     let pool = super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref());
     let moved = pool.as_deref().is_none_or(|pool| {
-        super::models::pending_on_open_pool(p.state, a, ctx, Some(pool)) || super::choice::after_limit(p, a, ctx, true)
+        super::models::turn_elsewhere(p.state, a, ctx, pool) || super::choice::after_limit(p, a, ctx, true)
     });
     match pool {
         Some(pool) if a.retiring.is_some() || !moved => super::pools::wait_for_sign_in(a, pool, ctx.now),
@@ -295,7 +295,7 @@ fn wake_after(a: &mut Agent, woken: bool) {
 fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, session: &SessionSeen, ctx: Ctx<'_>) {
     a.owed = Some(retry_of(p.state, a, job, false));
     let moved = |p: &mut Poster<'_>, a: &mut Agent| {
-        super::models::pending_on_open_pool(p.state, a, ctx, None)
+        super::models::pending_on_open_pool(p.state, a, ctx)
             || super::choice::after_limit(p, a, ctx, session.limit_reached)
     };
     if a.retiring.is_none() && moved(p, a) {
