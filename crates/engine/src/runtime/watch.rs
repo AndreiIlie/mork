@@ -141,7 +141,7 @@ impl Engine {
             live.stream.at = if live.stamps.covers(end) { live.stamps.at(end) } else { Some(now) };
             let line = String::from_utf8_lossy(raw);
             if let Some(c) = live.cli {
-                cli::read_line(c, app_server, &mut live.stream, line.trim_end_matches('\n'));
+                cli::read_line(c, app_server, &mut live.stream, line.trim_end_matches('\n'), end);
             }
             // What lies at or before the applied position was applied before (1.4.7.2).
             if end <= live.replayed_to {
@@ -236,7 +236,7 @@ impl Engine {
             end += raw.len() as u64;
             st.at = stamps.at(end);
             let line = String::from_utf8_lossy(raw);
-            cli::read_line(cli, cli::app_server(&job.spec), &mut st, line.trim_end());
+            cli::read_line(cli, cli::app_server(&job.spec), &mut st, line.trim_end(), end);
         }
         // Read only once its job ended: what it left running ended with it.
         cli::turn::close(&mut st, stamps.last().max(job.settled_ms));

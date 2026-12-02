@@ -81,15 +81,19 @@ mod tests {
     #[test]
     fn the_root_threads_last_call_and_window_are_the_context_and_a_childs_never() {
         let mut st = StreamState::default();
-        appserver::read_line(&mut st, &json!({"id": 2, "result": {"thread": {"id": "t1"}, "model": "m"}}).to_string());
-        appserver::read_line(&mut st, &usage("t1", 150_000, Some(272_000)));
-        appserver::read_line(&mut st, &usage("c1", 9_000, Some(1_000)));
+        appserver::read_line(
+            &mut st,
+            &json!({"id": 2, "result": {"thread": {"id": "t1"}, "model": "m"}}).to_string(),
+            0,
+        );
+        appserver::read_line(&mut st, &usage("t1", 150_000, Some(272_000)), 0);
+        appserver::read_line(&mut st, &usage("c1", 9_000, Some(1_000)), 0);
         let context = st.context.as_ref().map(|c| (c.used, c.window, c.model.as_deref()));
         assert_eq!(context, Some((150_000, Some(272_000), Some("m"))));
         assert_eq!(window_of(&st), Some(("m".to_owned(), 272_000)));
         assert_eq!(st.token_totals.keys().collect::<Vec<_>>(), ["c1", "t1"]);
         assert_eq!(st.token_totals["t1"].input, 1_499_990, "cost still reads the running total");
-        appserver::read_line(&mut st, &usage("t1", 160_000, None));
+        appserver::read_line(&mut st, &usage("t1", 160_000, None), 0);
         assert_eq!(st.context.as_ref().map(|c| (c.used, c.window)), Some((160_000, None)));
         assert_eq!(window_of(&st), Some(("m".to_owned(), 272_000)), "a report without a window keeps the known one");
     }

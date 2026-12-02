@@ -84,8 +84,6 @@ pub struct StreamState {
     codex_output: std::collections::BTreeSet<String>,
     // The active retry stays visible even as older notices move through the turn stream.
     retry: Option<String>,
-    // Older servers omit emission time, so each recorded retry line has its own identity.
-    unstamped_retries: usize,
     /// The model answered the turn's prompt: an output of its own on the main thread (fac-620).
     pub answered: bool,
     /// The session's context was compacted during the turn (fac-620).
@@ -141,11 +139,11 @@ pub fn app_server(spec: &mork_types::job::JobSpec) -> bool {
     matches!(spec.live, Some(mork_types::job::Live::Codex { .. }))
 }
 
-/// Reads one complete line of a turn's stream, in the format its command speaks.
-pub fn read_line(cli: mork_types::config::Cli, app_server: bool, st: &mut StreamState, line: &str) {
+/// Reads a complete turn stream line at its absolute ending byte position, in the command's format.
+pub fn read_line(cli: mork_types::config::Cli, app_server: bool, st: &mut StreamState, line: &str, end: u64) {
     match cli {
         mork_types::config::Cli::Claude => claude::read_line(st, line),
-        mork_types::config::Cli::Codex if app_server => appserver::read_line(st, line),
+        mork_types::config::Cli::Codex if app_server => appserver::read_line(st, line, end),
         mork_types::config::Cli::Codex => codex::read_line(st, line),
         mork_types::config::Cli::Agy => agy::read_line(st, line),
     }
@@ -194,7 +192,7 @@ mod tool_tests {
                 ],
             ),
             (
-                appserver::read_line,
+                |st, line| appserver::read_line(st, line, 0),
                 "example",
                 vec![
                     json!({"method":"item/completed","params":{"item":{"type":"dynamicToolCall","tool":"example","id":"a","success":false}}}),

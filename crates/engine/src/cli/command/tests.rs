@@ -42,7 +42,7 @@ fn every_stream_publishes_command_details() {
         json!({"type": "tool_use", "id": "1", "name": "Bash", "input": {"command": raw, "description": description}});
     let cli_events = [
         (
-            appserver::read_line as fn(&mut StreamState, &str),
+            (|st, line| appserver::read_line(st, line, 0)) as fn(&mut StreamState, &str),
             json!({"method":"item/started","params":{"item":item}}),
             shell_label,
         ),

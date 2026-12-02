@@ -194,6 +194,36 @@ fn running_turn_reattaches_with_its_saved_progress() {
 }
 
 #[test]
+fn retry_notice_ids_match_between_live_and_retained_turns() {
+    let fixture = Fixture::new();
+    let lock = File::create(fixture.dir.lock()).unwrap();
+    assert!(mork_sys::try_lock_exclusive(&lock).unwrap());
+    let unstamped = json!({"method": "error", "params": {
+        "threadId": "saved-thread", "willRetry": true, "error": {"message": "Reconnecting... waiting for network"}
+    }});
+    fixture.output(unstamped.clone());
+    // The early notice must fall outside the retained reader's 4 MiB tail.
+    let mut out = OpenOptions::new().append(true).open(fixture.dir.out()).unwrap();
+    out.set_len(5 * 1024 * 1024).unwrap();
+    writeln!(out).unwrap();
+    let mut stamped = unstamped.clone();
+    stamped["emittedAtMs"] = json!(1_000);
+    for notice in [unstamped.clone(), unstamped, stamped.clone(), stamped] {
+        fixture.output(notice);
+    }
+
+    let mut engine = fixture.replay();
+    engine.watch_jobs();
+    let live = engine.seen[AGENT].turn.as_ref().unwrap();
+    let retained = engine.retained_turn(&JOB.into()).unwrap();
+    let ids: std::collections::BTreeSet<_> = live.after.iter().map(|detail| &detail.id).collect();
+    assert_eq!(live.after.len(), 5);
+    assert_eq!(ids.len(), 5);
+    assert!(retained.cut);
+    assert_eq!(retained.after, live.after[1..]);
+}
+
+#[test]
 fn live_codex_reasoning_and_tools_acknowledge_steers() {
     let pending = |engine: &Engine, seq| {
         conversation::messages(&engine.state, "main", None, None)

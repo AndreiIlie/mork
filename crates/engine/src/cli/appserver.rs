@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use super::{StreamState, codex, turn};
 
-/// Reads the next complete line of the app-server stream into the turn state.
-pub fn read_line(st: &mut StreamState, line: &str) {
+/// Reads a complete app-server line with its absolute ending byte position in the saved stream.
+pub fn read_line(st: &mut StreamState, line: &str, end: u64) {
     let Ok(ev) = serde_json::from_str::<Value>(line) else { return };
     let params = ev.get("params").unwrap_or(&Value::Null);
     if ev.get("method").and_then(Value::as_str) == Some("thread/tokenUsage/updated") {
@@ -31,7 +31,7 @@ pub fn read_line(st: &mut StreamState, line: &str) {
         Some("item/started") => item(st, params, false),
         Some("item/completed") => item(st, params, true),
         Some("turn/completed") => completed(st, params.get("turn").unwrap_or(&Value::Null)),
-        Some("error") if will_retry(params) => retry(st, params, ev.get("emittedAtMs").and_then(Value::as_i64)),
+        Some("error") if will_retry(params) => retry(st, params, end),
         Some("error") => failed(st, codex::error_words(params)),
         Some(_) => {}
         None => answered(st, &ev),
@@ -42,7 +42,7 @@ pub(super) fn will_retry(params: &Value) -> bool {
     params.get("willRetry").and_then(Value::as_bool) == Some(true)
 }
 
-fn retry(st: &mut StreamState, params: &Value, emitted_at: Option<i64>) {
+fn retry(st: &mut StreamState, params: &Value, end: u64) {
     if st.result.is_some() {
         return;
     }
@@ -53,14 +53,8 @@ fn retry(st: &mut StreamState, params: &Value, emitted_at: Option<i64>) {
         None => message,
     };
     let words = words.trim();
-    let key = match emitted_at {
-        Some(at) => format!("retry\0emitted\0{at}\0{words}"),
-        None => {
-            st.unstamped_retries += 1;
-            format!("retry\0line\0{}", st.unstamped_retries)
-        }
-    };
-    turn::detail(st, &key, None, DetailKind::Text, words);
+    // The byte position survives a tail read and distinguishes separate notifications with the same timestamp.
+    turn::detail(st, &format!("retry\0{end}"), None, DetailKind::Text, words);
     st.retry = Some(turn::cut_to(words, turn::DETAIL_MAX).0);
 }
 
@@ -203,44 +197,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn identical_retry_notices_survive_successive_emissions() {
-        let mut st = StreamState::default();
-        let retry = |at| {
-            json!({"method": "error", "emittedAtMs": at, "params": {
-                "willRetry": true, "error": {"message": "Reconnecting... waiting for network"}
-            }})
-            .to_string()
-        };
-        for at in [1_000, 1_000, 6_000] {
-            read_line(&mut st, &retry(at));
-        }
-
-        let view = turn::turn_of(&st, &Default::default());
-        assert_eq!(view.after.len(), 2);
-        assert_eq!(view.after[0].text, view.after[1].text);
-        assert_ne!(view.after[0].id, view.after[1].id);
-    }
-
-    #[test]
-    fn unstamped_retry_notices_keep_stream_order() {
-        let mut st = StreamState::default();
-        let retry = r#"{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}"#;
-        read_line(&mut st, retry);
-        read_line(&mut st, retry);
-
-        let view = turn::turn_of(&st, &Default::default());
-        assert_eq!(view.after.len(), 2);
-        assert_eq!(view.after[0].text, view.after[1].text);
-        assert_ne!(view.after[0].id, view.after[1].id);
-    }
-
-    #[test]
     fn retry_notices_follow_the_root_turn() {
         let mut st = StreamState::default();
-        let emit = |st: &mut StreamState, method, params| {
-            read_line(st, &json!({"method": method, "params": params}).to_string());
+        let opened = r#"{"id":2,"result":{"thread":{"id":"root"}}}"#;
+        let mut end = opened.len() as u64 + 1;
+        read_line(&mut st, opened, end);
+        let mut emit = |st: &mut StreamState, method, params| {
+            let line = json!({"method": method, "params": params}).to_string();
+            end += line.len() as u64 + 1;
+            read_line(st, &line, end);
         };
-        read_line(&mut st, r#"{"id":2,"result":{"thread":{"id":"root"}}}"#);
         for reason in ["Reconnecting... 2/5", "Reconnecting... 3/5"] {
             emit(
                 &mut st,
