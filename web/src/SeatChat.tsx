@@ -47,6 +47,7 @@ export function SeatChat({
   tzOffsetMin,
   nowMs,
   live,
+  ended = false,
 }: {
   seat: AgentRow | undefined;
   place: string;
@@ -58,6 +59,8 @@ export function SeatChat({
   tzOffsetMin: number;
   nowMs: number;
   live: boolean;
+  /** The seat's session ended: its chat is read, never sent to. */
+  ended?: boolean;
 }) {
   const [help, setHelp] = useState<{ place: string; commands: [string, string][] } | null>(null);
   const activePlace = useRef<string | null>(place);
@@ -126,7 +129,7 @@ export function SeatChat({
         onSubmit={() => submit()}
         onSendNow={() => submit("now")}
         placeholder={answering ? `Answer ${name}…` : `Message ${name}…`}
-        disabled={!live || place === ""}
+        disabled={!live || place === "" || ended}
         sending={draft.sending}
         error={draft.error}
         left={

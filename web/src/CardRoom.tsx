@@ -152,7 +152,8 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
             asks={{ hands, triage: buildView.triage, jump: linked?.seq }}
             tzOffsetMin={screen.tz_offset_min}
             nowMs={nowMs}
-            live={live && !ended}
+            live={live}
+            ended={ended}
           />
         </div>
         {stage && <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
