@@ -63,6 +63,7 @@ fn preview_and_mock_ports_skip_web_and_tunnels_until_exhausted() {
     s.config.tunnels.insert(
         "local".into(),
         mork_types::config::TunnelConfig {
+            auto_open: false,
             alias: "box".into(),
             port: 41002,
             remote_port: 41001,

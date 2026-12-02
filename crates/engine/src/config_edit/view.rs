@@ -104,6 +104,22 @@ pub(super) fn build(c: &Config, secrets: &Secrets, stale: bool) -> ConfigView {
         .filter_map(|id| c.projects.get(id).map(|p| project(id.as_str(), p)))
         .collect();
     sections.extend(system(c));
+    for (name, t) in &c.tunnels {
+        if secrets.hit(name).is_some() {
+            continue;
+        }
+        sections.push(section(
+            &format!("tunnel.{name}"),
+            vec![
+                text("name", name, ""),
+                text("alias", &t.alias, ""),
+                text("port", t.port, ""),
+                text("remote_port", t.remote_port, ""),
+                text("url", &t.url, ""),
+                text("auto_open", t.auto_open, false),
+            ],
+        ));
+    }
     for group in &mut sections {
         group.fields.retain(|f| secrets.hit(&f.key).is_none());
         for f in &mut group.fields {

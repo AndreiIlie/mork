@@ -44,10 +44,14 @@ impl Engine {
         }
         let inherit = fds.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
         let args = ["--reloaded".to_owned(), id];
+        self.tunnels.stop();
         let err = launch::exec(&builds::binary(&self.opts.home, &target), &args, &[(INHERIT.to_owned(), inherit)]);
         // The exec failed: the kept descriptors close on the next exec again (M1.3).
         for fd in fds {
             let _ = mork_sys::close_on_exec(fd);
+        }
+        if let Err(why) = self.start_tunnels(false) {
+            self.log(&why);
         }
         self.reload_failed(&format!("the exec of {} failed: {err}", &target[..7.min(target.len())]));
     }

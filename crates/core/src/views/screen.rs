@@ -29,6 +29,7 @@ pub fn screen(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Screen {
             resources: outside.resources.clone(),
         },
         rooms,
+        tunnels: Vec::new(),
         hands: hands(state, ctx),
         boards: super::boards::boards(state, outside, ctx),
         memories: crate::memory::view(state, outside.tz_offset_min, ctx),

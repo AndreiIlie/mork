@@ -325,6 +325,8 @@ pub struct Checks {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TunnelConfig {
+    #[serde(default)]
+    pub auto_open: bool,
     pub alias: String,
     pub port: u16,
     pub remote_port: u16,

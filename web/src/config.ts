@@ -101,6 +101,7 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig)
       setDraft({});
       setRefusal("");
       await refresh().catch(() => null);
+      return true;
     } catch (e) {
       const latest = await refresh().catch(() => null);
       const fresh = latest?.sections.find(s => s.section === section.section && s.project === section.project);

@@ -111,6 +111,7 @@ function SettingsNav({ route, projects }: { route: Extract<Route, { page: "setti
           </PageLink>
         ))}
         <NavItem to={SETTINGS_PATH.system} on={tab === "system"}>System</NavItem>
+        <NavItem to={SETTINGS_PATH.tunnels} on={tab === "tunnels"}>Tunnels</NavItem>
       </NavGroup>
       <NavGroup label="Reports">
         <NavItem to={SETTINGS_PATH.usage} on={tab === "usage"}>Usage</NavItem>

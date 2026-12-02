@@ -63,20 +63,23 @@ fn file_changes_keep_links_permissions_and_refuse_stale_or_invalid_updates() {
     let cfg = config::parse(BASE).unwrap();
     for (old, new) in [("3", "0"), ("4", "5")] {
         let bad = change("limits", "max_test_runs", json!({"text":old}), json!({"text":new}));
-        assert!(save(&path, BASE, &cfg, &bad, &Secrets::default()).is_err());
+        assert!(save(&path, BASE, &cfg, &bad, &Secrets::default(), |_| Ok(())).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), BASE);
     }
     let good = change("limits", "max_test_runs", json!({"text":"3"}), json!({"text":"5"}));
     let inherited = fs::File::open(&dir).unwrap();
     let held = crate::init::lock(inherited.try_clone().unwrap()).unwrap();
-    assert_eq!(save(&path, BASE, &cfg, &good, &Secrets::default()).unwrap_err(), "another mork init is running");
+    assert_eq!(
+        save(&path, BASE, &cfg, &good, &Secrets::default(), |_| Ok(())).unwrap_err(),
+        "another mork init is running"
+    );
     drop(held);
-    let (text, c) = save(&path, BASE, &cfg, &good, &Secrets::default()).unwrap();
+    let (text, c) = save(&path, BASE, &cfg, &good, &Secrets::default(), |_| Ok(())).unwrap();
     drop(inherited);
     assert_eq!(c.mork.max_test_runs, 5);
     assert!(path.is_symlink());
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);
-    assert!(save(&path, BASE, &cfg, &good, &Secrets::default()).is_err());
+    assert!(save(&path, BASE, &cfg, &good, &Secrets::default(), |_| Ok(())).is_err());
     assert_eq!(fs::read_to_string(&file).unwrap(), text);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -98,11 +101,11 @@ fn view_and_refusal_withhold_configured_secrets() {
     fs::create_dir(&dir).unwrap();
     let path = dir.join("mork.toml");
     fs::write(&path, &text).unwrap();
-    let err = save(&path, &text, &cfg, &bad, &secrets).unwrap_err();
+    let err = save(&path, &text, &cfg, &bad, &secrets, |_| Ok(())).unwrap_err();
     assert!(err.contains("Withheld"));
     assert!(!err.contains("synthetic-token"));
     let invalid = change("reach", "domains", json!({"entries":[]}), json!({"entries":["synthetic-token/invalid"]}));
-    let err = save(&path, &text, &cfg, &invalid, &secrets).unwrap_err();
+    let err = save(&path, &text, &cfg, &invalid, &secrets, |_| Ok(())).unwrap_err();
     assert!(err.contains("invalid domains entry"));
     assert!(!err.contains("synthetic-token"));
     assert_eq!(fs::read_to_string(path).unwrap(), text);
@@ -125,4 +128,42 @@ fn preserves_inline_project_order_and_comments_when_a_list_changes() {
     let (text, cfg) = candidate(&text, &cfg, &reset, &Secrets::default()).unwrap();
     assert_eq!(cfg.projects["web"].slots, 2);
     assert!(!text.contains("slots"));
+}
+
+#[test]
+fn tunnel_edits_compare_saved_fields_and_preserve_unrelated_toml() {
+    let text = format!(
+        "{BASE}[tunnels.'prod.eu']\nalias='prod' # host\nport=4001\nremote_port=4002\nurl='http://localhost:4001'\n"
+    );
+    let cfg = config::parse(&text).unwrap();
+    let edit = change("tunnel.prod.eu", "auto_open", json!({"text":"false"}), json!({"text":"true"}));
+    let (saved, cfg) = candidate(&text, &cfg, &edit, &Secrets::default()).unwrap();
+    assert!(cfg.tunnels["prod.eu"].auto_open);
+    assert!(saved.starts_with(&text));
+    assert!(candidate(&saved, &cfg, &edit, &Secrets::default()).is_err());
+    let rename = change("tunnel.prod.eu", "name", json!({"text":"prod.eu"}), json!({"text":"stage.eu"}));
+    let (renamed, cfg) = candidate(&saved, &cfg, &rename, &Secrets::default()).unwrap();
+    assert!(renamed.contains("# host"));
+    assert!(renamed.contains(BASE));
+    assert_eq!(cfg.tunnels.len(), 1);
+    assert!(cfg.tunnels["stage.eu"].auto_open);
+    assert_eq!(cfg.tunnels["stage.eu"].alias, "prod");
+}
+
+#[test]
+fn tunnel_rename_supports_inline_and_dotted_definitions() {
+    let fields = [("alias", "'dev'"), ("port", "4001"), ("remote_port", "4002"), ("url", "'http://localhost:4001'")];
+    let cfg_start = "[mork]\n[git]\nauthor='Example'\n";
+    for raw in [
+        format!("tunnels = {{ {} }}", fields.map(|(k, v)| format!("dev.{k}={v}")).join(", ")),
+        fields.map(|(k, v)| format!("tunnels.dev.{k}={v}")).join("\n"),
+        format!("tunnels = {{ dev = {{ {} }} }}", fields.map(|(k, v)| format!("{k}={v}")).join(", ")),
+    ] {
+        let text = format!("{raw}\n{cfg_start}");
+        let cfg = config::parse(&text).unwrap();
+        let rename = change("tunnel.dev", "name", json!({"text":"dev"}), json!({"text":"new.dev"}));
+        let (_, updated) = candidate(&text, &cfg, &rename, &Secrets::default()).unwrap();
+        assert_eq!(updated.tunnels["new.dev"], cfg.tunnels["dev"]);
+        assert_eq!(updated.tunnels.len(), 1);
+    }
 }

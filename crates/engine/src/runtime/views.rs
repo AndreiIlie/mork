@@ -371,9 +371,12 @@ impl Engine {
         json!(HistoryAnswer { history: page })
     }
 
-    fn screen_view(&self) -> Screen {
+    fn screen_view(&self, watched: &super::Watched) -> Screen {
         let outside = self.outside(None);
-        let s = mork_core::views::screen::screen(&self.state, &outside, self.ctx_now());
+        let mut s = mork_core::views::screen::screen(&self.state, &outside, self.ctx_now());
+        if watched.operator {
+            s.tunnels = self.tunnels.rows();
+        }
         bounded_screen(s)
     }
 
@@ -413,7 +416,7 @@ impl Engine {
     pub(super) fn send_views(&self, conn: &Arc<Conn>, watched: &super::Watched) {
         for p in &watched.places {
             let event = if p == SCREEN {
-                WatchEvent::Screen(Box::new(self.screen_view()))
+                WatchEvent::Screen(Box::new(self.screen_view(watched)))
             } else {
                 WatchEvent::View(self.view(p, watched.tail, watched.full))
             };
@@ -426,7 +429,7 @@ impl Engine {
         self.watchers.retain(|(c, _)| c.is_open());
         for (conn, watched) in &self.watchers {
             if watched.places.iter().any(|p| p == SCREEN) {
-                send_event(conn, watched, SCREEN, WatchEvent::Screen(Box::new(self.screen_view())));
+                send_event(conn, watched, SCREEN, WatchEvent::Screen(Box::new(self.screen_view(watched))));
             }
         }
     }

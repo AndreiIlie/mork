@@ -131,7 +131,7 @@ impl Engine {
                 if let Err(e) = self.reach(&from, places.iter().map(String::as_str)) {
                     return Some(Err(e));
                 }
-                return self.watch(conn, id, places, tail, full.unwrap_or(false));
+                return self.watch(conn, id, places, tail, full.unwrap_or(false), from == Sender::Operator);
             }
             Command::Hook {} => match &from {
                 Sender::Orchestrator(project) => return self.hook(conn, id, &project.clone()),
@@ -148,6 +148,7 @@ impl Engine {
             Command::HistorySearch { words } => return self.history_search(conn, id, &from, words),
             cmd @ Command::HistoryJournal { .. } => return self.history_journal(conn, id, &from, cmd),
             Command::Status { jobs, all, card } => Ok(self.status(jobs, all, card.as_deref(), conn.origin)),
+            Command::Tunnel { name, open } => self.tunnel_request(&name, open),
             Command::Config {} => self.config_answer(),
             Command::ConfigChange { change } => self.config_change(&change),
             Command::Quality { project } => return self.quality(conn, id, project),
@@ -283,6 +284,7 @@ impl Engine {
         places: Vec<String>,
         tail: Option<u64>,
         full: bool,
+        operator: bool,
     ) -> Option<Result<Value, ErrorBody>> {
         // A former member may have closed with work of its own while its board card still looks runnable.
         let cards = places
@@ -295,7 +297,7 @@ impl Engine {
             .cloned()
             .collect();
         self.load(&mork_core::state::unloaded::Wanted { cards, ..Default::default() });
-        let watched = super::Watched::new(places.clone(), tail, full);
+        let watched = super::Watched::new(places.clone(), tail, full, operator);
         self.watchers.retain(|(c, _)| c.id != conn.id);
         self.watchers.push((Arc::clone(conn), watched.clone()));
         conn.answer(id, Ok(json!({"watch": {"places": places}})));

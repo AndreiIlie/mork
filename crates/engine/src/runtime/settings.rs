@@ -1,8 +1,11 @@
 use super::Engine;
+use crate::jobs::wall_ports::PortEdit;
 use crate::{config_edit, secrets::Secrets};
+use mork_types::config::Config;
 use mork_types::config::view::ConfigChange;
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 pub(super) fn invalid_config_command(cmd: &Value, invalid: mork_types::catalog::Invalid, secrets: &Secrets) -> String {
     let masked = secrets.mask_value(cmd);
@@ -31,16 +34,74 @@ impl Engine {
 
     pub(super) fn config_change(&mut self, change: &ConfigChange) -> Result<Value, ErrorBody> {
         let secrets = self.settings_secrets();
-        let (text, mut cfg) =
-            config_edit::save(&self.opts.config_path, &self.loaded_config, &self.ctx.config, change, &secrets)
-                .map_err(|msg| ErrorBody::new(ErrorCode::Refused, secrets.mask(&msg)))?;
+        let saved = self.save_config(change, &secrets);
+        let (text, mut cfg) = saved.map_err(|msg| ErrorBody::new(ErrorCode::Refused, secrets.mask(&msg)))?;
         cfg.mork.web_port = self.bound_web_port.or(cfg.mork.web_port);
-        self.ctx.config = cfg;
+        let previous = std::mem::replace(&mut self.ctx.config, cfg);
         self.loaded_config = text;
+        if previous.tunnels != self.ctx.config.tunnels {
+            self.apply_tunnel_edit(&previous, change, &secrets)
+                .map_err(|msg| ErrorBody::new(ErrorCode::Refused, secrets.mask(&msg)))?;
+        }
         self.refresh_routing(crate::clock::now_ms());
         self.pipe.slots.freed = true;
         self.publish_screen();
         Ok(json!({"config.change":{}}))
+    }
+
+    fn save_config(&self, change: &ConfigChange, secrets: &Secrets) -> Result<(String, Config), String> {
+        let home = &self.opts.home;
+        let mut reservation = None;
+        let mut renamed = false;
+        let prepare = |cfg: &Config| {
+            if let Some((old, new)) = config_edit::tunnels::new_name(cfg, change) {
+                let port = cfg.tunnels[new].port;
+                if let Some(why) = self.tunnel_port_conflict(port) {
+                    return Err(why);
+                }
+                let ports = self.service_ports(cfg);
+                if ports != self.reserved_ports {
+                    reservation =
+                        Some(PortEdit::prepare(home, &self.reserved_ports, &ports).map_err(|e| e.to_string())?);
+                }
+                renamed = self.tunnels.prepare_rename(home, old, new)?;
+            }
+            Ok(())
+        };
+        let res =
+            config_edit::save(&self.opts.config_path, &self.loaded_config, &self.ctx.config, change, secrets, prepare);
+        if res.is_err() {
+            if let Some(edit) = reservation {
+                edit.rollback().map_err(|e| e.to_string())?;
+            }
+            if renamed {
+                self.tunnels.save_wanted(home)?;
+            }
+        }
+        res
+    }
+
+    fn service_ports(&self, cfg: &Config) -> BTreeSet<u16> {
+        cfg.tunnels.values().map(|t| t.port).chain(self.bound_web_port).collect()
+    }
+
+    fn apply_tunnel_edit(&mut self, previous: &Config, change: &ConfigChange, secrets: &Secrets) -> Result<(), String> {
+        let cfg = &self.ctx.config;
+        self.reserved_ports = self.service_ports(cfg);
+        self.tunnels.definitions(cfg, secrets);
+        let Some((old, new)) = config_edit::tunnels::new_name(cfg, change) else { return Ok(()) };
+        let before = &previous.tunnels[old];
+        let after = &cfg.tunnels[new];
+        if old != new {
+            self.tunnels.renamed(old, new)?;
+        }
+        if before.alias != after.alias || before.port != after.port || before.remote_port != after.remote_port {
+            self.tunnels.reconnect(&self.opts.home, new, after)?;
+        }
+        if old != new {
+            self.tunnels.save_wanted(&self.opts.home)?;
+        }
+        Ok(())
     }
 }
 

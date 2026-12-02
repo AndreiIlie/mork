@@ -11,6 +11,7 @@ import { ReloadChangelog } from "./ReloadChangelog";
 import { Group, Setting } from "./settings/Fields";
 import { Projects } from "./settings/Projects";
 import { ConfigTabs } from "./settings/ConfigTabs";
+import { Tunnels } from "./settings/Tunnels";
 import { SettingsPage } from "./settings/Page";
 import { Usage } from "./Usage";
 import { Quality } from "./Quality";
@@ -98,6 +99,7 @@ export function Settings({ tab, project, returnPath, screen, burn, burnError, bu
 
   if (tab === "general") return <General alerts={alerts} resourcesOn={resourcesOn} setResourcesOn={setResourcesOn} />;
   if (tab === "projects") return <Projects project={project} screen={screen} live={live} />;
+  if (tab === "tunnels") return <Tunnels tunnels={screen.tunnels ?? []} live={live} />;
   if (tab === "system") {
     return (
       <SettingsPage title="System" words="Limits, job resources and wall reach shared by every project.">

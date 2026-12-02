@@ -127,6 +127,7 @@ impl Fixture {
             previews: Default::default(),
             mocks: Default::default(),
             suites: Default::default(),
+            tunnels: Default::default(),
             codex_resets: Default::default(),
         }
     }

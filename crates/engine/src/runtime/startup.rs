@@ -239,7 +239,6 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
     let state = store.load().map_err(|e| e.to_string())?;
     t.step("store.load");
     let (ctx, fallback) = context(&opts, config, choosing, skills);
-    let wakes = super::wakes::Wakes::open(&opts.home);
     let routing = super::routing::Cache::open(&store)?;
     let engine = Engine {
         routing,
@@ -248,6 +247,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         reserved_ports,
         bound_web_port,
         web_assets,
+        wakes: super::wakes::Wakes::open(&opts.home),
         opts,
         ctx,
         store,
@@ -257,7 +257,6 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         live: Default::default(),
         watchers: Vec::new(),
         hooks: Default::default(),
-        wakes,
         tx,
         last_upkeep: None,
         keep: Kept { lock: lock_file, mork, agent },
@@ -270,6 +269,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         previews: Default::default(),
         mocks: Default::default(),
         suites: Default::default(),
+        tunnels: Default::default(),
         codex_resets: Default::default(),
     };
     t.step("context");
@@ -318,6 +318,7 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
         t.say(format!("start ended by SIGTERM after {} ms", t.since_process_start()));
         return Ok((engine, rx));
     }
+    engine.start_tunnels(engine.opts.reloaded.is_none())?;
     shared.ready.store(true, Ordering::SeqCst);
     let ready = t.since_process_start();
     // Recovery has ended: what it decided starts now (2.7, step 9).

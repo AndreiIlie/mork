@@ -2,6 +2,7 @@ mod arrays;
 mod document;
 #[cfg(test)]
 mod tests;
+pub(crate) mod tunnels;
 mod view;
 
 use crate::{config, files, secrets::Secrets};
@@ -118,20 +119,29 @@ fn candidate(text: &str, cfg: &Config, change: &ConfigChange, secrets: &Secrets)
     let view = read(cfg, secrets, false);
     let section = locate(&view, change)?;
     let mut text = text.to_owned();
-    clear_auto_thresholds(&mut text, section, change)?;
+    if let Some(name) = section.section.strip_prefix("tunnel.") {
+        tunnels::edit(&mut text, section, change, name)?;
+    } else {
+        apply_settings(&mut text, section, change)?;
+    }
+    let cfg = config::parse(&text).map_err(|e| e.to_string())?;
+    Ok((text, cfg))
+}
+
+fn apply_settings(text: &mut String, section: &ConfigSection, change: &ConfigChange) -> Result<()> {
+    clear_auto_thresholds(text, section, change)?;
     for (key, edit) in &change.fields {
         let field = compared(section, key, edit)?;
         if edit.value != edit.read {
-            apply(&mut text, section, field, edit)?;
+            apply(text, section, field, edit)?;
         }
     }
     if let Some(project) = &change.project
         && change.fields.keys().any(|key| key.starts_with("checks."))
     {
-        document::prune(&mut text, &["projects", project, "checks"])?;
+        document::prune(text, &["projects", project, "checks"])?;
     }
-    let cfg = config::parse(&text).map_err(|e| e.to_string())?;
-    Ok((text, cfg))
+    Ok(())
 }
 
 pub(crate) fn save(
@@ -140,6 +150,7 @@ pub(crate) fn save(
     cfg: &Config,
     change: &ConfigChange,
     secrets: &Secrets,
+    prepare: impl FnOnce(&Config) -> Result<()>,
 ) -> Result<(String, Config)> {
     let real = path.canonicalize().map_err(|_| STALE)?;
     let folder = fs::File::open(real.parent().ok_or("Missing config directory.")?)
@@ -152,6 +163,7 @@ pub(crate) fn save(
     let (text, config) = candidate(&current, cfg, change, secrets).map_err(|e| secrets.mask(&e))?;
     if text != current {
         let permissions = real.metadata().map_err(|_| "Cannot read mork.toml permissions.")?.permissions();
+        prepare(&config)?;
         files::write_whole_preserving(&real, text.as_bytes(), permissions).map_err(|_| "Could not write mork.toml.")?;
     }
     Ok((text, config))

@@ -31,6 +31,37 @@ pub(crate) fn start(
     Ok((ports, web, assets))
 }
 
+pub(crate) struct PortEdit {
+    file: File,
+    previous: BTreeSet<u16>,
+}
+
+impl PortEdit {
+    pub(crate) fn prepare(home: &Home, previous: &BTreeSet<u16>, next: &BTreeSet<u16>) -> io::Result<Self> {
+        let file = OpenOptions::new().write(true).open(home.root().join(FILE))?;
+        file.lock()?;
+        let edit = Self { file, previous: previous.clone() };
+        if let Err(e) = edit.write(next) {
+            edit.rollback()?;
+            return Err(e);
+        }
+        Ok(edit)
+    }
+
+    fn write(&self, ports: &BTreeSet<u16>) -> io::Result<()> {
+        use std::io::{Seek, SeekFrom};
+        let mut file = &self.file;
+        file.seek(SeekFrom::Start(0))?;
+        file.set_len(0)?;
+        serde_json::to_writer(file, ports)?;
+        Ok(())
+    }
+
+    pub(crate) fn rollback(self) -> io::Result<()> {
+        self.write(&self.previous)
+    }
+}
+
 pub(super) fn connect(file: &Path, addr: SocketAddr) -> io::Result<Option<TcpStream>> {
     let Some(_guard) = permit(file, addr.port())? else { return Ok(None) };
     TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map(Some)
@@ -59,4 +90,35 @@ fn locked_ports(path: &Path) -> io::Result<(File, BTreeSet<u16>)> {
     file.lock_shared()?;
     let ports = serde_json::from_reader(&file)?;
     Ok((file, ports))
+}
+
+#[cfg(test)]
+mod tests {
+    // why: failure to open or lock a fixture file fails the reservation test.
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn edited_reservations_follow_the_file_held_by_running_walls() {
+        let home = Home::new(std::env::temp_dir().join(crate::random::uuid().unwrap()));
+        std::fs::create_dir(home.root()).unwrap();
+        let path = home.root().join(FILE);
+        let before = BTreeSet::from([4001]);
+        let after = BTreeSet::from([4002]);
+        std::fs::write(&path, "[4001]").unwrap();
+        File::create(home.root().join(TUNNELS)).unwrap();
+        let mut reader = File::open(&path).unwrap();
+        let retiring = tunnel_input(&home, 4001).unwrap();
+        let edit = PortEdit::prepare(&home, &before, &after).unwrap();
+        edit.rollback().unwrap();
+        assert_eq!(locked_ports(&path).unwrap().1, before);
+        drop(PortEdit::prepare(&home, &before, &after).unwrap());
+        assert_eq!(serde_json::from_reader::<_, BTreeSet<u16>>(&mut reader).unwrap(), after);
+        assert!(permit(&path, 4002).unwrap().is_none());
+        assert!(permit(&path, 4001).unwrap().is_none());
+        drop(retiring);
+        assert!(permit(&path, 4001).unwrap().is_some());
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
 }

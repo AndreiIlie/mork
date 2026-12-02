@@ -76,6 +76,8 @@ pub enum Command {
     Usage {},
     #[serde(rename = "config")]
     Config {},
+    #[serde(rename = "tunnel")]
+    Tunnel { name: String, open: bool },
     #[serde(rename = "config.change")]
     ConfigChange { change: crate::config::view::ConfigChange },
     #[serde(rename = "quality")]

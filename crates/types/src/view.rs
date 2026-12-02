@@ -29,6 +29,8 @@ pub struct Screen {
     pub hands: Vec<HandView>,
     /// Every configured board in config order.
     pub boards: Vec<BoardView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tunnels: Vec<crate::web_tunnel::TunnelView>,
     /// Memory summaries in order: `general`, then each project's (fac-159).
     #[serde(default)]
     pub memories: Vec<crate::memory::MemoryView>,

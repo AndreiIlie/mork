@@ -41,6 +41,7 @@ mod slots;
 mod startup;
 mod suite_logs;
 mod suite_watch;
+mod tunnels;
 mod turn_images;
 mod unloaded;
 mod updates;
@@ -162,13 +163,14 @@ pub struct Watched {
     pub places: Vec<String>,
     pub tail: Option<u64>,
     pub full: bool,
+    operator: bool,
     // The hash excludes the revision so unrelated state changes send nothing (fac-321).
     sent: Arc<Lock<BTreeMap<String, u64>>>,
 }
 
 impl Watched {
-    pub fn new(places: Vec<String>, tail: Option<u64>, full: bool) -> Self {
-        Self { places, tail, full, sent: Arc::default() }
+    pub fn new(places: Vec<String>, tail: Option<u64>, full: bool, operator: bool) -> Self {
+        Self { places, tail, full, operator, sent: Arc::default() }
     }
 
     /// Whether this place's view says what the last one sent did, noting `view` as the last.
@@ -189,6 +191,7 @@ pub struct Engine {
     routing: routing::Cache,
     scores: mork_types::choice::Scores,
     loaded_config: String,
+    tunnels: tunnels::Tunnels,
     bound_web_port: Option<u16>,
     // The pages the bridge serves, resolved once at start: a live config edit changes neither.
     web_assets: Option<PathBuf>,
@@ -440,11 +443,13 @@ impl Engine {
         self.refresh_outside();
         self.publish_steps();
         self.upkeep();
+        self.poll_tunnels();
         self.reload_due();
     }
 
     // Jobs carry on: a shutdown takes nothing more (2.7).
     fn shutdown(&mut self) {
+        self.tunnels.stop();
         self.shared.ready.store(false, std::sync::atomic::Ordering::SeqCst);
         self.end_limits_read();
         self.end_wakes();

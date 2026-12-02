@@ -11,7 +11,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use mork_types::config::TunnelConfig;
-use mork_types::web_tunnel::Status;
+use mork_types::web_tunnel::TunnelStatus as Status;
 
 use super::{
     door_ssh::{self, Scratch},
@@ -19,113 +19,79 @@ use super::{
 };
 use crate::{clock, paths::Home};
 
-/// An explicit open or close request local to the tracker.
-pub type Request = (String, bool);
-
-pub type Configured = BTreeMap<String, TunnelConfig>;
-
-/// Starts the tracker on its own thread. Dropping its sender closes its owned forwards;
-/// `changed` returning false closes them too. The process guard also ends them when the app dies.
-pub fn start(
-    home: Home,
-    configured: Receiver<Configured>,
-    changed: impl Fn(String, Status) -> bool + Send + 'static,
-) -> Sender<Request> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        if let Ok(configured) = configured.recv() {
-            run(&home, &configured, rx, changed);
-        }
-    });
-    tx
+enum Request {
+    Set { name: String, config: Option<TunnelConfig>, updates: Sender<Status> },
+    Rename(String, String),
 }
 
-fn run(
-    home: &Home,
-    configured: &BTreeMap<String, TunnelConfig>,
-    requests: Receiver<Request>,
-    changed: impl Fn(String, Status) -> bool,
-) {
-    let mut tunnels: BTreeMap<String, Tunnel> = BTreeMap::new();
-    let mut reopen = wanted(home, configured).into_iter();
+pub(crate) struct Worker {
+    requests: Sender<Request>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Worker {
+    pub(crate) fn start(home: Home) -> Self {
+        let (requests, rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || run(&home, rx));
+        Self { requests, thread }
+    }
+
+    pub(crate) fn set(&self, name: &str, config: Option<TunnelConfig>) -> Result<Receiver<Status>, String> {
+        let (updates, receiver) = mpsc::channel();
+        self.send(Request::Set { name: name.into(), config, updates })?;
+        Ok(receiver)
+    }
+
+    pub(crate) fn rename(&self, old: &str, new: &str) -> Result<(), String> {
+        self.send(Request::Rename(old.into(), new.into()))
+    }
+
+    fn send(&self, request: Request) -> Result<(), String> {
+        self.requests.send(request).map_err(|_| "The SSH tunnel tracker stopped.".into())
+    }
+
+    pub(crate) fn stop(self) {
+        drop(self.requests);
+        let _ = self.thread.join();
+    }
+}
+
+fn run(home: &Home, requests: Receiver<Request>) {
+    let mut active = BTreeMap::<String, (Tunnel, Sender<Status>)>::new();
     loop {
-        let request = match reopen.next() {
-            Some(name) => Ok((name, true)),
-            None => requests.recv_timeout(Duration::from_millis(100)),
-        };
-        match request {
-            Ok((name, open)) => {
-                if !handle_request(home, configured, &mut tunnels, name, open, &changed) {
-                    return;
+        match requests.recv_timeout(Duration::from_millis(100)) {
+            Ok(Request::Rename(old, new)) => {
+                if let Some(tunnel) = active.remove(&old) {
+                    active.insert(new, tunnel);
+                }
+            }
+            Ok(Request::Set { name, config, updates }) => {
+                active.remove(&name);
+                if let Some(cfg) = config {
+                    match Tunnel::open(home, &cfg) {
+                        Ok(t) => {
+                            active.insert(name, (t, updates));
+                        }
+                        Err(why) => {
+                            let _ = updates.send(Status::Failed(why));
+                        }
+                    }
+                } else {
+                    let _ = updates.send(Status::Closed);
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        if !poll_tunnels(&mut tunnels, &changed) {
-            return;
-        }
+        active.retain(|_, (tunnel, updates)| match tunnel.poll() {
+            None => true,
+            Some(status) => {
+                let ready = status == Status::Open;
+                let _ = updates.send(status);
+                ready
+            }
+        });
     }
-}
-
-fn handle_request(
-    home: &Home,
-    configured: &BTreeMap<String, TunnelConfig>,
-    tunnels: &mut BTreeMap<String, Tunnel>,
-    name: String,
-    open: bool,
-    changed: &impl Fn(String, Status) -> bool,
-) -> bool {
-    let Some(cfg) = configured.get(&name) else { return true };
-    remember(home, configured, &name, open);
-    if !open {
-        tunnels.remove(&name);
-        return changed(name, Status::Closed);
-    }
-    if tunnels.contains_key(&name) {
-        return true;
-    }
-    let status = match Tunnel::open(home, &name, cfg) {
-        Ok(t) => {
-            tunnels.insert(name.clone(), t);
-            Status::Opening
-        }
-        Err(e) => Status::Failed(e),
-    };
-    changed(name, status)
-}
-
-fn poll_tunnels(tunnels: &mut BTreeMap<String, Tunnel>, changed: &impl Fn(String, Status) -> bool) -> bool {
-    let updates: Vec<_> = tunnels.iter_mut().filter_map(|(n, t)| t.poll().map(|s| (n.clone(), s))).collect();
-    for (name, status) in updates {
-        if status != Status::Open {
-            tunnels.remove(&name);
-        }
-        if !changed(name, status) {
-            return false;
-        }
-    }
-    true
-}
-
-// The forwards the operator left open, opened again when the app starts: a restart or a reload ends them.
-fn wanted(home: &Home, configured: &BTreeMap<String, TunnelConfig>) -> Vec<String> {
-    let text = std::fs::read_to_string(open_list(home)).unwrap_or_default();
-    configured.keys().filter(|name| text.lines().any(|l| l == name.as_str())).cloned().collect()
-}
-
-fn remember(home: &Home, configured: &BTreeMap<String, TunnelConfig>, name: &str, open: bool) {
-    let mut open_ones = wanted(home, configured);
-    open_ones.retain(|n| n != name);
-    if open {
-        open_ones.push(name.to_owned());
-    }
-    let text: String = open_ones.iter().map(|n| format!("{n}\n")).collect();
-    let _ = std::fs::write(open_list(home), text);
-}
-
-fn open_list(home: &Home) -> PathBuf {
-    home.door().join("web-tunnels-open")
 }
 
 fn argv(cfg: &TunnelConfig, socket: &Path) -> Vec<String> {
@@ -154,9 +120,10 @@ struct Tunnel {
 }
 
 impl Tunnel {
-    fn open(home: &Home, name: &str, cfg: &TunnelConfig) -> Result<Self, String> {
+    fn open(home: &Home, cfg: &TunnelConfig) -> Result<Self, String> {
         let input = super::wall_ports::tunnel_input(home, cfg.port).map_err(|e| format!("tunnel reservation: {e}"))?;
-        let scratch = Scratch::make(&home.run_dir().join("web-tunnels"), name)?;
+        let scratch =
+            Scratch::make(&home.run_dir().join("web-tunnels"), &crate::random::uuid().map_err(|e| e.to_string())?)?;
         let errors = scratch.secret("ssh.err", "")?;
         let args = argv(cfg, &scratch.socket());
         proclog::record(home.root(), "web-tunnel", &args, "", false);

@@ -256,6 +256,10 @@ export type Command =
     } }
   | { usage: Record<string, never> }
   | { config: Record<string, never> }
+  | { tunnel: {
+      name: string;
+      open: boolean;
+    } }
   | { "config.change": {
       change: ConfigChange;
     } }
@@ -1377,6 +1381,7 @@ export type Screen = {
   rooms: Array<RoomRow>;
   hands: Array<HandView>;
   boards: Array<BoardView>;
+  tunnels?: Array<TunnelView>;
   memories: Array<MemoryView>;
   notes?: Array<ProjectNotes>;
   projects?: Array<ProjectView>;
@@ -1576,6 +1581,20 @@ export type Trigger =
   | "manual"
   | "scheduled"
   | "auto";
+
+export type TunnelStatus =
+  | "closed"
+  | "opening"
+  | "open"
+  | "closing"
+  | { failed: string }
+  | { dropped: string };
+
+export type TunnelView = {
+  name: string;
+  url: string | null;
+  status: TunnelStatus;
+};
 
 export type TurnView = {
   job: JobId;

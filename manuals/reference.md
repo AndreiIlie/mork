@@ -230,8 +230,22 @@ The score table the engine chooses from, its Elo and API dollars per task for ea
 
 In `mork.toml`, each `[tunnels.<name>]` entry configures an SSH web forward.
 The engine validates the entries and reserves their local ports.
-The dashboard has no control to open a forward.
+Settings > Tunnels lists the configured forwards in name order.
+Open starts the connection.
+Once SSH is ready, clicking the URL opens it in a new tab.
+A failed or dropped connection shows its error and offers Retry and Close.
 Each entry requires `alias` (an SSH alias, non-empty, not starting with `-`, with no whitespace), `port` (non-zero unique local port), `remote_port` (non-zero remote port) and `url` (`http://` or `https://` browser address).
+Set `auto_open = true` to open the tunnel on a fresh startup.
+It defaults to false.
+Open requests are remembered across startup and reload, including failures and drops.
+Close clears the request and preserves the boot setting.
+The engine closes its forwards on exit and before a reload.
+
+Edit changes the name, SSH alias, ports, URL and boot setting in `mork.toml`.
+Save applies the change immediately.
+Changing the alias or a port reconnects an open forward and interrupts its current connections.
+Renaming a forward carries its open request to the new name.
+The dashboard and live cards’ assigned preview and mock ports are reserved.
 
 ## Commands
 
@@ -450,7 +464,7 @@ Example: `mork ctl status`; with job records, `mork ctl status --jobs`; one card
 
 ### config
 
-Reads the settings the operator can edit in Projects and System.
+Reads the settings the operator can edit in Projects, System and Tunnels.
 Project sections follow file order.
 Each field carries its current value and default.
 A withheld field has a null value.
@@ -484,6 +498,20 @@ A head that passed checks keeps its pass.
 Existing walls keep their reach.
 Job resources apply at the next reload.
 Auto delegation uses the existing `auto` command.
+A tunnel section is named `tunnel.<name>` and has a null project.
+It exposes `name`, `alias`, `port`, `remote_port`, `url` and `auto_open` as text fields.
+
+### tunnel
+
+Opens or closes one configured SSH web forward.
+Only the operator may send it.
+Pass its configured `name` and the boolean `open`.
+The answer acknowledges the request.
+The operator’s screen watch reports the connection state and any SSH error.
+
+```sh
+mork ctl --json '{"tunnel":{"name":"staging","open":true}}'
+```
 
 ### quality
 
