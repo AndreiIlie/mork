@@ -550,7 +550,8 @@ A pool is closed when its current window is reached, its five-hour use exceeds 8
 A signed-in Claude pool with a price and no weekly reading opens at pace 1 with no spare for auto passes; its Fable week still needs a reading or `burn`.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
 A pool takes the highest pace across its weekly windows, bounded between 0.2 and 4.
-Each window's pace is its burn rate divided by the rate its quota left after reservations allows until its deadline.
+Each window's pace is its burn rate divided by the rate its quota left after reservations allows until its deadline, never below its floor.
+The floor is 1 while twice normal weekly pace could spend that quota left by the deadline; past that it is twice the time left over the quota left, both in weeks, so stranded quota ramps the pace toward 0.2.
 The burn rate is the window's use since the provider's window start at the reading, with two hours at normal weekly pace (2/168 of the week) added to both use and time.
 Without a provider window running at the decision that holds the reading, the burn rate is normal weekly pace.
 An unread week counts as 1, and no quota left counts as 4.

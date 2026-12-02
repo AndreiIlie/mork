@@ -178,10 +178,12 @@ fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
     assert!(near(factor(50, 7 * DAY_MS / 2), 1.0));
     assert!(near(factor(80, 7 * DAY_MS / 2), paced(0.8, 0.5, 0.5)));
     assert!(near(factor(99, 7 * DAY_MS / 2), 4.0));
-    // A fresh week stays calm: 0.66 an hour in at 0%, 1.77 six minutes in at 1%. Late unused quota burns.
-    assert!(near(factor(0, 7 * DAY_MS - HOUR_MS), paced(0.0, 1.0 / 168.0, 167.0 / 168.0)));
+    // A fresh week holds 1 an hour in at 0% and paces 1.77 six minutes in at 1%; a cool week holds 1 while twice
+    // normal pace could spend what is left. Quota that can't be spent ramps down: 90% left with a day to go.
+    assert!(near(factor(0, 7 * DAY_MS - HOUR_MS), 1.0));
     assert!(near(factor(1, 7 * DAY_MS - HOUR_MS / 10), paced(0.01, 0.1 / 168.0, 167.9 / 168.0)));
-    assert!(near(factor(10, DAY_MS), 0.2));
+    assert!(near(factor(15, 3 * DAY_MS), 1.0));
+    assert!(near(factor(10, DAY_MS), 2.0 / 7.0 / 0.9));
 
     factor(50, 7 * DAY_MS / 2);
     let held = |stance| mork_types::usage::Held { pool: "codex".into(), stance, until_ms: None };
@@ -208,7 +210,7 @@ fn paced(used: f64, gone: f64, time: f64) -> f64 {
 }
 
 #[test]
-fn an_early_resets_fresh_window_takes_the_floor_and_its_pace_rises_smoothly_around_full_use() {
+fn an_early_resets_fresh_window_burns_its_stranded_quota_and_its_pace_rises_smoothly_around_full_use() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
@@ -219,7 +221,8 @@ fn an_early_resets_fresh_window_takes_the_floor_and_its_pace_rises_smoothly_arou
         factor_of(&record(s, &a), "gpt-6.2-sol")
     };
     s.operator(common::reset_command("codex", s.now + DAY_MS)).unwrap();
-    assert!(near(factor(&mut s, 0, HOUR_MS), 0.2));
+    let fresh = factor(&mut s, 0, HOUR_MS);
+    assert!((fresh - 2.0 / 7.0).abs() < 1e-4, "{fresh}");
     // Five hours into a 25-hour window, 19%, 20% and 21% used project 95%, 100% and 105%: 0.71, 0.76 and 0.80.
     s.operator(common::reset_command("codex", s.now + 20 * HOUR_MS)).unwrap();
     for (used, share) in [(19, 0.19), (20, 0.2), (21, 0.21)] {
@@ -1069,10 +1072,11 @@ fn the_earliest_of_the_reported_manual_and_announced_resets_sets_the_pace() {
     s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
     let a = rated(&s, "backend=3.0");
     s.state.stances.remove("codex");
-    // Half the quota left: the factor is twice the share of the week left before the earliest deadline.
+    // Half the quota left: past the reported half week's 1, the stranded-quota floor is four times the share of the
+    // week left before the earliest deadline.
     let week = 7 * DAY_MS;
-    let at = |s: &Sim, eighths: i64| s.now + week * eighths / 8;
-    let reported = at(&s, 4);
+    let at = |s: &Sim, sixteenths: i64| s.now + week * sixteenths / 16;
+    let reported = at(&s, 8);
     let week_read = reading(Cli::Codex, "week", 50, reported, false, s.now);
     put(&mut s, week_read);
     let factor = |s: &Sim| factor_of(&record(s, &a), "gpt-6.2-sol");

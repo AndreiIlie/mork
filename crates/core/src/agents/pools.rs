@@ -134,6 +134,8 @@ const POLLED_MAX_AGE: i64 = 10 * 60_000;
 const UNTOUCHED_SPARE: u32 = 50;
 // Two hours at normal weekly pace seed a week's measured burn, so its first readings move the factor little.
 const SEED_MS: f64 = 2.0 * 3_600_000.0;
+// The fastest a pool is taken to spend, in normal weekly paces: quota it can't finish by the deadline is stranded.
+const SPEND_PACE: f64 = 2.0;
 
 #[derive(Debug, Default, Clone)]
 pub struct Reservations(pub BTreeMap<String, (Cli, Option<String>, String, f64)>);
@@ -227,14 +229,19 @@ pub fn quote(
     Quote { spare, open, reached, auth_blocked, factor, reserved, stance }
 }
 
-// The most constrained week's pace governs the pool: its burn rate over the rate its quota left after reservations
-// allows until the deadline. A week without a usable pace counts as 1.
+// The most constrained week governs the pool: its pace, burn rate over the rate its quota left after reservations
+// allows, but never below 1 until even SPEND_PACE can't spend that quota by the deadline. A week without a pace is 1.
 fn factor(weeks: &[Week], account: f64, fable: f64) -> f64 {
     let factor = |w: &Week| match *w {
         Week::Fresh => 1.0,
         Week::Pace { burn, fable: own } => {
             let quota = (100.0 - f64::from(burn.used) - if own { fable } else { account }) / 100.0;
-            if quota <= 0.0 { bench::FACTOR_CEILING } else { burn.rate * burn.time / quota }
+            if quota <= 0.0 {
+                bench::FACTOR_CEILING
+            } else {
+                let stranded = (SPEND_PACE * burn.time / quota).min(1.0);
+                (burn.rate * burn.time / quota).max(stranded)
+            }
         }
     };
     weeks.iter().map(factor).reduce(f64::max).map_or(1.0, |f| f.clamp(bench::FACTOR_FLOOR, bench::FACTOR_CEILING))

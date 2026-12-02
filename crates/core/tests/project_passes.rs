@@ -440,14 +440,16 @@ fn a_prediction_supplies_missing_weekly_dates_and_bounds_each_fable_week() {
     limit(&mut s, Cli::Claude, "account", "seven_day_overage_included", Some(80), false, Some("live"));
     let account = s.state.limits.get_mut("claude/live/account/week").unwrap();
     account.resets_at = None;
-    assert_eq!(quote(&s, Cli::Claude, OPUS).factor, 0.2);
+    // The account week's 80% left can't be spent in the day to its prediction at twice normal pace.
+    assert!((quote(&s, Cli::Claude, OPUS).factor - 2.0 / 7.0 / 0.8).abs() < 0.0001);
     let fable = "claude-fable-5-2";
     // Fable's week burned 80% since its start, seeded by two hours at normal pace, against 20% left until the deadline.
     let burn = |gone: f64| (0.8 + 2.0 / 168.0) / (gone + 2.0 / 168.0);
     assert!((quote(&s, Cli::Claude, fable).factor - burn(0.5) / 1.4).abs() < 0.0001);
     let own = s.state.limits.get_mut("claude/live/account/seven_day_overage_included").unwrap();
     own.resets_at = Some(s.now + DAY / 2);
-    assert!((quote(&s, Cli::Claude, fable).factor - burn(6.5 / 7.0) * 0.5 / 1.4).abs() < 0.0001);
+    // Half a day left: its slow pace gives way to the 20% that twice normal pace can't spend.
+    assert!((quote(&s, Cli::Claude, fable).factor - 2.0 * 0.5 / 7.0 / 0.2).abs() < 0.0001);
 }
 
 #[test]
@@ -486,7 +488,7 @@ fn a_prediction_keeps_untouched_codex_weeks_open_with_their_spare() {
         let after = quote(&s, Cli::Codex, SOL);
         (after.open, after.spare, after.factor)
     });
-    assert_eq!(quotes, [(true, 50, 0.5); 2]);
+    assert_eq!(quotes, [(true, 50, 1.0); 2]);
 }
 
 #[test]
