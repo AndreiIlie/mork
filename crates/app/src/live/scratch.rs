@@ -23,6 +23,8 @@ pub struct Scratch {
     ended: bool,
     // Given back on every path out (M5.33).
     logins: super::logins::Logins,
+    // The real configuration's first Claude pool, the one the scratch runs its Claude turns on.
+    claude_pool: Option<String>,
 }
 
 impl Scratch {
@@ -38,6 +40,9 @@ impl Scratch {
             app: None,
             ended: false,
             logins: Default::default(),
+            claude_pool: mork_engine::config::path()
+                .and_then(|p| mork_engine::config::read(&p).ok())
+                .and_then(|c| c.claude_pools().next().map(|(name, _)| name.to_owned())),
         };
         for d in
             ["home/agent-home", "repo", "board/backlog/tasks", "board/backlog/completed", "board/backlog/archive/tasks"]
@@ -64,7 +69,7 @@ impl Scratch {
             .map_err(|e| e.to_string())?;
         }
         s.repo()?;
-        s.logins = super::logins::Logins::copy_in(real, &s.home)?;
+        s.logins = super::logins::Logins::copy_in(real, &s.home, s.claude_pool.as_deref())?;
         s.foreman_walled(true)?;
         Ok(s)
     }
@@ -97,7 +102,7 @@ impl Scratch {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|t| toml::from_str(&t).ok())
             .unwrap_or_default();
-        scratch_config(&real, &self.root, foreman_walled)
+        scratch_config(&real, &self.root, foreman_walled, self.claude_pool.as_deref())
     }
 
     pub fn config_path(&self) -> &Path {
@@ -326,7 +331,12 @@ fn tail(log: &Path) -> String {
 
 // The scratch config: the real one's toolchains, `[mork] env`, `[git]` and seats, so the
 // real CLIs are reached as the real mork reaches them.
-fn scratch_config(real: &toml::Table, root: &Path, foreman_walled: bool) -> Result<String, String> {
+fn scratch_config(
+    real: &toml::Table,
+    root: &Path,
+    foreman_walled: bool,
+    claude: Option<&str>,
+) -> Result<String, String> {
     let mut mork = toml::Table::new();
     mork.insert("project".into(), "live".into());
     for key in ["toolchains", "env"] {
@@ -341,7 +351,12 @@ fn scratch_config(real: &toml::Table, root: &Path, foreman_walled: bool) -> Resu
     });
     out.insert("git".into(), git);
     let codex = toml::Table::from_iter([("monthly".to_owned(), 200.into())]);
-    out.insert("pools".into(), toml::Value::Table(toml::Table::from_iter([("codex".into(), codex.into())])));
+    let mut pools = toml::Table::from_iter([("codex".to_owned(), codex.into())]);
+    // Unpriced, so the engine's choices stay on Codex; the Claude leg picks it by hand.
+    if let Some(name) = claude {
+        pools.insert(name.to_owned(), toml::Table::from_iter([("cli".to_owned(), "claude".into())]).into());
+    }
+    out.insert("pools".into(), toml::Value::Table(pools));
     let mut seats = real.get("seats").and_then(toml::Value::as_table).cloned().unwrap_or_default();
     let foreman = seats.entry("foreman").or_insert_with(|| toml::Table::new().into());
     if let Some(t) = foreman.as_table_mut() {

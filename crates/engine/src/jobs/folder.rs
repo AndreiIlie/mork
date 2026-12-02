@@ -101,18 +101,6 @@ impl JobDir {
     pub fn spec(&self) -> io::Result<Option<JobSpec>> {
         files::read_json(&self.spec_path())
     }
-    /// The account captured before this Claude job started; none for an older job or an unknown account.
-    pub fn usage_account(&self) -> Option<mork_types::usage::Account> {
-        files::read_json(&self.dir.join("usage-account.json")).ok().flatten()
-    }
-
-    /// Discards a running turn's attribution when a switch may change which login it uses.
-    pub fn forget_usage_account(&self) -> io::Result<()> {
-        match fs::remove_file(self.dir.join("usage-account.json")) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            result => result,
-        }
-    }
     pub fn claim(&self) -> io::Result<Option<Claim>> {
         files::read_json(&self.claim_path())
     }
@@ -162,7 +150,6 @@ pub fn write(jobs_dir: &Path, new: &NewFolder<'_>) -> io::Result<JobDir> {
     fs::create_dir_all(tmp.join("io"))?;
     fs::create_dir_all(tmp.join("input"))?;
     files::write_json(&tmp.join("job.json"), new.spec)?;
-    write_account(&tmp, new.spec)?;
     files::write_whole(&tmp.join("stdin"), new.stdin)?;
     files::write_whole(&tmp.join("empty"), b"")?;
     for (name, bytes) in new.io_files {
@@ -195,18 +182,4 @@ pub fn write_seat_file(io_dir: &Path, rel: &str, bytes: &[u8]) -> io::Result<()>
         mork_sys::mkdir_beneath(io_dir, &at)?;
     }
     mork_sys::write_beneath(io_dir, rel, bytes)
-}
-
-fn write_account(dir: &Path, spec: &JobSpec) -> io::Result<()> {
-    if spec.argv.first().map(String::as_str) != Some("claude") {
-        return Ok(());
-    }
-    let Some(home) = spec.env.get("HOME") else { return Ok(()) };
-    let config = crate::login_files::regular(Path::new(home), Path::new(".claude.json"))
-        .ok()
-        .and_then(|file| serde_json::from_reader::<_, serde_json::Value>(file).ok());
-    if let Some(account) = config.as_ref().and_then(crate::cli::limits::claude_account) {
-        files::write_json(&dir.join("usage-account.json"), &account)?;
-    }
-    Ok(())
 }

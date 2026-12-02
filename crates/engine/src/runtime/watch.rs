@@ -317,7 +317,7 @@ impl Engine {
             limit_reached: stream.limit_rejected.is_some(),
             limit_reset: stream.limit_rejected.flatten(),
             rejected_pool: stream.rejected_pool.clone(),
-            auth_expired: false,
+            auth_expired: stream.auth_expired,
             cost_micros: stream.cost_usd.map(cli::micros),
             selection: mork_types::cost::Selection::from_argv(&job.spec.argv),
             token_totals: stream.token_totals.clone(),

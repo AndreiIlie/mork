@@ -53,7 +53,7 @@ impl Engine {
     /// The reads behind the views, again when they are old, on a thread of their own: git and
     /// `date` never hold the engine's loop (1.5). Their result comes back as an input.
     pub(super) fn refresh_outside(&mut self) {
-        if self.views_cache.claude_accounts.refresh(&self.opts.home.login_home()) {
+        if self.views_cache.claude_accounts.refresh(&self.opts.home.logins()) {
             self.publish_screen();
         }
         if self.views_cache.busy || self.views_cache.read.is_some_and(|t| clock::elapsed(t) < EVERY) {
@@ -127,8 +127,8 @@ impl Engine {
                 Phase::Ready => ViewPhase::Ready,
                 Phase::Reloading { target, .. } => ViewPhase::Reloading { short: target.chars().take(7).collect() },
             },
-            usage: super::usage::shares(&self.state, now, &c.claude_accounts),
-            pools: super::usage::pools(&self.state, now, &c.claude_accounts),
+            usage: super::usage::shares(&self.state, now, self.claude_pools()),
+            pools: super::usage::pools(&self.state, now, self.claude_pools()),
             base_ahead: c.base_ahead.clone(),
             lookback_counts: c.lookback_counts.clone(),
             resources: c.resources.clone(),

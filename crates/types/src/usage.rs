@@ -319,11 +319,9 @@ pub struct Share {
     pub early_reset_ms: Option<i64>,
     #[serde(default)]
     pub ends_percent: Option<u64>,
+    /// A Claude pool whose login can't run: missing, expired or another pool's account.
     #[serde(default)]
     pub signed_out: bool,
-    /// The saved Claude account this signed-out pool's header switches to, when known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub switch_account: Option<String>,
     /// The age of the signed-out account's latest reading, for example `2d`.
     #[serde(default)]
     pub read_ago: Option<String>,
@@ -356,4 +354,7 @@ pub struct PoolView {
     /// No window of the pool has a reading.
     #[serde(default)]
     pub unread: bool,
+    /// A configured Claude pool's login, as routing sees it; none for another CLI's pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<ClaudeAuth>,
 }

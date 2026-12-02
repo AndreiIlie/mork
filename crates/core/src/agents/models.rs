@@ -86,7 +86,9 @@ pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
         let retry = super::resets::retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model);
         let inspect = if closing { retry.is_some() } else { c.by != super::choice::ENGINE };
         let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Default::default(), retry);
-        q.auth_blocked || inspect && q.reached
+        // The tests' echo runs Claude on no pool, with no login to hold it.
+        let auth = q.auth_blocked && (a.role != Role::Echo || c.account.is_some());
+        auth || inspect && q.reached
     })
 }
 

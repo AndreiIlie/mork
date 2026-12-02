@@ -2021,20 +2021,24 @@ A concurrent init holding either lock causes a refusal.
 Restart a running Mork to load the added project.
 
 Init prints the config, project and board details and, on first setup, the detected tools and sign-in commands.
-Run `mork login <cli>` for each listed CLI, price each pool in `[pool_prices]` in `mork.toml` before starting a card, then run `mork`.
+Run `mork login <cli>` for each listed CLI (`mork login claude <pool>` for each Claude pool), price each pool in `[pools.<name>]` in `mork.toml` before starting a card, then run `mork`.
 Invalid arguments exit with code 2.
 A refused registration prints its reason and exits with code 1.
 
 ### mork login
 
-`mork login claude|codex|agy` starts the CLI's sign-in in an interactive wall with `login-home/` as its home and working folder.
-The limits reads use that home too.
-For seat turns, login and limits reads, Mork sets `HOME` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` and clears `CLAUDE_CONFIG_DIR` and `CODEX_HOME` after applying configured environment values.
+`mork login claude <pool>|codex|agy` starts the CLI's sign-in in an interactive wall with `login-home/` as its home and working folder.
+`<pool>` is a `[pools.<pool>]` entry with `cli = "claude"`; any other name is refused, listing the configured Claude pools.
+The Claude sign-in runs `claude auth login` with `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` set to `logins/claude/<pool>/` under Mork home, which keeps the pool's `.credentials.json` and `.claude.json`.
+A sign-in to the account another configured Claude pool already holds exits with code 1, naming that pool.
+The limits reads use the login home too.
+For seat turns, logins and limits reads, Mork sets `HOME` and clears `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CODEX_HOME` after applying configured environment values.
+A Claude turn's `CLAUDE_SECURESTORAGE_CONFIG_DIR` is then its pool's folder, and a Claude sign-in's two folders are set as above.
 For a personal Google subscription, run `mork login agy`, open the printed sign-in link and paste the code or landing URL into the terminal.
 The wall has its own `/run`.
 The agy token is stored in `logins/agy/antigravity-oauth-token` under Mork home.
-Claude and Codex use `logins/claude/.credentials.json` and `logins/codex/auth.json`.
-Each login remains writable so renewals reach the other seats.
+Codex uses `logins/codex/auth.json`.
+A job's wall holds its own CLI's login folder writable, a Claude job's its pool's folder alone, so renewals reach the other seats on it.
 
 ### mork
 

@@ -17,6 +17,7 @@ pub fn read_line(st: &mut StreamState, line: &str) {
         }
         Some("system") if ev.get("subtype").and_then(Value::as_str) == Some("compact_boundary") => st.compacted = true,
         Some("assistant") => {
+            st.auth_expired |= ev.get("error").and_then(Value::as_str) == Some("authentication_failed");
             answered(st, &ev);
             steps_of(st, &ev);
             context_of(st, &ev);
@@ -425,4 +426,21 @@ pub fn settings(seat: &Seat) -> String {
         v["advisorModel"] = Value::String(model.clone());
     }
     v.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_refused_login_marks_the_turn_auth_expired() {
+        let failed = |error: &str| {
+            let mut st = StreamState::default();
+            let ev = serde_json::json!({"type": "assistant", "error": error, "message": {"model": "<synthetic>"}});
+            read_line(&mut st, &ev.to_string());
+            st.auth_expired
+        };
+        assert!(failed("authentication_failed"));
+        assert!(!failed("rate_limit") && !failed("billing_error"));
+    }
 }

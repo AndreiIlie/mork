@@ -136,9 +136,10 @@ fn seat_sees_none(ctx: &Context, rig: &Rig, what: &Value, peer: &str) {
     let id = JobId::new("20261028-120000-wake-haiku-0001");
     let owner = AgentKey::new("main/echo");
     let mut places = ctx.places(&shared, Vec::new(), Vec::new(), None, &[]).unwrap();
-    mork_engine::seat_homes::login_places(&ctx.home, &shared, mork_types::config::Cli::Claude, &mut places).unwrap();
+    let claude = mork_types::config::Cli::Claude;
+    mork_engine::seat_homes::login_places(&ctx.home, &shared, claude, Some("max"), &mut places).unwrap();
     let mut env = ctx.env(&id, &owner, None, &[], &rig.fhome().join("jobs").join(id.as_str()).join("io"));
-    mork_engine::seat_homes::env(&ctx.home, &shared, &mut env);
+    mork_engine::seat_homes::env(&ctx.home, &shared, Some("max"), &mut env);
     let cwd = shared.display().to_string();
     let seat = ctx.spec(&id, JobKind::Turn, &owner, Vec::new(), &cwd, &places, env, Some(ctx.ports(None)), 0);
     let seat = probed(ctx, seat, what);

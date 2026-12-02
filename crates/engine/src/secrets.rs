@@ -96,7 +96,7 @@ impl Secrets {
                 }
             }
         }
-        s.add_agent_logins(&home.logins(), &home.login_home());
+        s.add_agent_logins(&home.logins());
         if let Ok(key) = crate::web::key::read(&home.web_key()) {
             s.add("the web bridge key", &key);
         }
@@ -113,19 +113,16 @@ impl Secrets {
         }
     }
 
-    fn add_agent_logins(&mut self, logins: &Path, login_home: &Path) {
-        let claude = ["/claudeAiOauth/accessToken", "/claudeAiOauth/refreshToken"];
+    fn add_agent_logins(&mut self, logins: &Path) {
+        // Every file under the Claude logins, each pool's and any left from an older layout.
+        if let Ok(claude) = mork_sys::open_beneath(logins, Path::new("claude")) {
+            self.add_claude_logins(
+                &claude,
+                &["/claudeAiOauth/accessToken", "/claudeAiOauth/refreshToken", "/primaryApiKey"],
+                2,
+            );
+        }
         let shared = |rel| login_files::regular(logins, Path::new(rel));
-        for v in json_values(shared(login_files::CLAUDE), &claude) {
-            self.add("the Claude login", &v);
-        }
-        if let Ok(accounts) = mork_sys::open_beneath(login_home, Path::new(".claude/accounts")) {
-            self.add_saved_claude(&accounts, &claude, 16);
-        }
-        let config = login_files::regular(login_home, Path::new(".claude.json"));
-        for v in json_values(config, &["/primaryApiKey"]) {
-            self.add("the Claude login", &v);
-        }
         let codex = ["/tokens/id_token", "/tokens/access_token", "/tokens/refresh_token", "/OPENAI_API_KEY"];
         for v in json_values(shared(login_files::CODEX), &codex) {
             self.add("the Codex login", &v);
@@ -144,14 +141,14 @@ impl Secrets {
         }
     }
 
-    fn add_saved_claude(&mut self, dir: &File, pointers: &[&str], depth: u32) {
+    fn add_claude_logins(&mut self, dir: &File, pointers: &[&str], depth: u32) {
         let Ok(entries) = mork_sys::read_dir_of(dir) else { return };
         for entry in entries.flatten() {
             let Ok(kind) = entry.file_type() else { continue };
             let name = entry.file_name();
             if kind.is_dir() && depth > 0 {
                 if let Ok(child) = mork_sys::open_dir_beneath(dir, Path::new(&name)) {
-                    self.add_saved_claude(&child, pointers, depth - 1);
+                    self.add_claude_logins(&child, pointers, depth - 1);
                 }
             } else if kind.is_file() {
                 let file = mork_sys::open_file_beneath(dir, Path::new(&name)).and_then(files::require_regular);
@@ -327,7 +324,7 @@ mod tests {
         });
         std::fs::write(&token, stored.to_string()).unwrap();
         let mut s = Secrets::default();
-        s.add_agent_logins(&dir, &dir);
+        s.add_agent_logins(&dir);
         assert_eq!(s.hit("leak SENTINEL-agy-access-token-31"), Some("the agy login"));
         assert_eq!(s.hit("leak SENTINEL-agy-refresh-token-29"), Some("the agy login"));
         assert_eq!(s.hit("leak SENTINEL-agy-id-token-37"), Some("the agy login"));
@@ -335,7 +332,7 @@ mod tests {
         let flat = json!({"access_token": "SENTINEL-flat-access-41", "refresh_token": "SENTINEL-flat-refresh-43"});
         std::fs::write(&token, flat.to_string()).unwrap();
         let mut s = Secrets::default();
-        s.add_agent_logins(&dir, &dir);
+        s.add_agent_logins(&dir);
         assert_eq!(s.hit("SENTINEL-flat-access-41"), Some("the agy login"));
         assert_eq!(s.hit("SENTINEL-flat-refresh-43"), Some("the agy login"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -349,8 +346,27 @@ mod tests {
         std::fs::write(&outside, json!({"token": {"access_token": "SENTINEL-linked-token-51"}}).to_string()).unwrap();
         std::os::unix::fs::symlink(&outside, dir.join(crate::login_files::AGY)).unwrap();
         let mut s = Secrets::default();
-        s.add_agent_logins(&dir, &dir);
+        s.add_agent_logins(&dir);
         assert_eq!(s.hit("SENTINEL-linked-token-51"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Every Claude pool's login is masked, and a file another layout left beside them.
+    #[test]
+    fn every_claude_pool_login_is_masked() {
+        let dir = temp_home("claude-pools");
+        for (name, token) in [("max", "SENTINEL-claude-max-61"), ("team", "SENTINEL-claude-team-67")] {
+            std::fs::create_dir_all(dir.join("claude").join(name)).unwrap();
+            let login = json!({"claudeAiOauth": {"accessToken": token, "refreshToken": format!("refresh-{token}")}});
+            std::fs::write(dir.join("claude").join(name).join(".credentials.json"), login.to_string()).unwrap();
+        }
+        let left = json!({"primaryApiKey": "SENTINEL-claude-api-key-71"});
+        std::fs::write(dir.join("claude/.claude.json"), left.to_string()).unwrap();
+        let mut s = Secrets::default();
+        s.add_agent_logins(&dir);
+        for secret in ["SENTINEL-claude-max-61", "refresh-SENTINEL-claude-team-67", "SENTINEL-claude-api-key-71"] {
+            assert_eq!(s.hit(&format!("leak {secret}")), Some("the Claude login"), "{secret}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

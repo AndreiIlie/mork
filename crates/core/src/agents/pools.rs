@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use mork_types::config::{Cli, Config, ReviewKind, Wall, agy_bucket, bench};
 use mork_types::state::{AgentStatus, MessageKind, Sender};
-use mork_types::usage::{ClaudeAuth, LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name};
+use mork_types::usage::{
+    ClaudeAccountStatus, ClaudeAuth, LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name,
+};
 use serde_json::json;
 
 use super::{resets, usage::pace};
@@ -25,18 +27,24 @@ pub(crate) fn open(state: &State, ctx: Ctx<'_>, cli: Cli, account: Option<&str>,
 
 /// Whether a configured Claude pool is authenticated and not marked expired for its current credential stamp.
 pub fn claude_auth_ok(state: &State, ctx: Ctx<'_>, name: &str) -> bool {
-    if ctx.config.claude_pool(name).is_none() {
-        return false;
-    }
-    let Some(status) = ctx.claude_accounts.get(name) else { return false };
-    status.auth == ClaudeAuth::Ready && !stamp_expired(state, name, status.stamp.as_deref())
+    claude_auth(state, ctx.config, ctx.claude_accounts, name) == ClaudeAuth::Ready
 }
 
-/// Whether a configured Claude pool's active credentials failed authentication.
-pub fn claude_auth_expired(state: &State, ctx: Ctx<'_>, name: &str) -> bool {
-    let Some(status) = ctx.claude_accounts.get(name) else { return false };
-    status.auth == ClaudeAuth::Expired
-        || status.auth == ClaudeAuth::Ready && stamp_expired(state, name, status.stamp.as_deref())
+/// A Claude pool's login as routing sees it: a ready login whose current stamp failed is expired, and a pool
+/// the configuration or the login reader doesn't know is missing.
+pub fn claude_auth(
+    state: &State,
+    config: &Config,
+    statuses: &BTreeMap<String, ClaudeAccountStatus>,
+    name: &str,
+) -> ClaudeAuth {
+    let Some(status) = statuses.get(name).filter(|_| config.claude_pool(name).is_some()) else {
+        return ClaudeAuth::Missing;
+    };
+    if status.auth == ClaudeAuth::Ready && stamp_expired(state, name, status.stamp.as_deref()) {
+        return ClaudeAuth::Expired;
+    }
+    status.auth
 }
 
 fn stamp_expired(state: &State, name: &str, stamp: Option<&str>) -> bool {

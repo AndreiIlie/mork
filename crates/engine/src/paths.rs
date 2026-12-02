@@ -75,6 +75,10 @@ impl Home {
     pub fn logins(&self) -> PathBuf {
         self.root.join("logins")
     }
+    /// A configured Claude pool's login folder: its credentials and account, apart from every other pool's.
+    pub fn claude_login(&self, name: &str) -> PathBuf {
+        self.logins().join(crate::login_files::claude_dir(name))
+    }
     pub fn caches(&self) -> PathBuf {
         self.root.join("caches")
     }

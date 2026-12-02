@@ -11,7 +11,7 @@ use common::{Rig, reply};
 use mork_types::card::Mode;
 use serde_json::{Value, json};
 
-const SAVED_CLAUDE_TOKEN: &str = "SENTINEL-saved-claude-token-23";
+const CLAUDE_TOKENS: [&str; 2] = ["SENTINEL-max-claude-token-23", "SENTINEL-team-claude-token-37"];
 const AGY_TOKENS: [&str; 2] = ["SENTINEL-agy-access-token-31", "SENTINEL-agy-refresh-token-29"];
 
 // The project's repo lets its fetches pass.
@@ -77,10 +77,13 @@ fn plant_agy_login(home: &std::path::Path) -> std::path::PathBuf {
 fn fac1_no_credential_leaks_anywhere() {
     let mut rig = Rig::new();
     rig.door();
-    let accounts = rig.fhome().join("login-home/.claude/accounts");
-    std::fs::create_dir_all(&accounts).unwrap();
-    let saved_login = json!({"claudeAiOauth": {"accessToken": SAVED_CLAUDE_TOKEN}});
-    std::fs::write(accounts.join("backup.json.bak"), saved_login.to_string()).unwrap();
+    // Each Claude pool's login, in its own folder.
+    let claude = rig.fhome().join("logins/claude");
+    for (pool, token) in ["max", "team"].into_iter().zip(CLAUDE_TOKENS) {
+        std::fs::create_dir_all(claude.join(pool)).unwrap();
+        let login = json!({"claudeAiOauth": {"accessToken": token}});
+        std::fs::write(claude.join(pool).join(".credentials.json"), login.to_string()).unwrap();
+    }
     let agy_token = plant_agy_login(&rig.fhome().join("logins"));
     let mut world = rig.door_world_now();
     world["mysql"] = json!([
@@ -90,8 +93,8 @@ fn fac1_no_credential_leaks_anywhere() {
     world["mongoexport"] = json!([{"password": "out"}]);
     rig.door_fake(world);
     let log = format!(
-        "personal note with {REMOTE_PW} and {SAVED_CLAUDE_TOKEN} and {} and {}\n",
-        AGY_TOKENS[0], AGY_TOKENS[1]
+        "personal note with {REMOTE_PW} and {} and {} and {} and {}\n",
+        CLAUDE_TOKENS[0], CLAUDE_TOKENS[1], AGY_TOKENS[0], AGY_TOKENS[1]
     );
     std::fs::write(rig.remote().join("app.log"), log).unwrap();
     let calls = [
@@ -112,13 +115,15 @@ fn fac1_no_credential_leaks_anywhere() {
     assert_eq!(a[2]["door"]["status"], "done", "{}", a[2]);
     assert_eq!(a[3]["door"]["status"], "failed");
     assert_eq!(a[5]["door"]["text"], "connected with ‹secret›");
-    assert_eq!(a[6]["door"]["text"], "personal note with ‹secret› and ‹secret› and ‹secret› and ‹secret›", "{}", a[6]);
+    let masked = "personal note with ‹secret› and ‹secret› and ‹secret› and ‹secret› and ‹secret›";
+    assert_eq!(a[6]["door"]["text"], masked, "{}", a[6]);
     assert!(std::fs::read_dir(rig.fhome().join("door/receipts")).unwrap().count() >= 4, "local receipts kept");
     rig.term();
-    // Planted where agy keeps it, the file alone may hold it.
+    // Planted where the CLIs keep them, those files alone may hold them.
     std::fs::remove_file(agy_token).unwrap();
+    std::fs::remove_dir_all(claude).unwrap();
     let seen = everything(&rig);
-    for s in SENTINELS.into_iter().chain(AGY_TOKENS) {
+    for s in SENTINELS.into_iter().chain(AGY_TOKENS).chain(CLAUDE_TOKENS) {
         assert!(!all.contains(s), "{s} in an answer: {all}");
         assert!(!seen.contains(s), "{s} in a job folder, record, log or the state");
     }

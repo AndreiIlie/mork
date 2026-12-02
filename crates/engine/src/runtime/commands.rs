@@ -193,8 +193,7 @@ impl Engine {
         let (Command::Stance { pool, .. } | Command::PoolReset { pool, .. }) = &mut cmd else {
             return err(ErrorCode::Invalid, "expected a quota pool command");
         };
-        let accounts = &self.views_cache.claude_accounts;
-        let key = super::usage::pool_key(&self.state, clock::now_ms(), accounts, pool)
+        let key = super::usage::pool_key(&self.state, clock::now_ms(), self.claude_pools(), pool)
             .map_err(|why| ErrorBody::new(ErrorCode::Refused, why))?;
         let selector = std::mem::replace(pool, key);
         let mut answer = self.decided(cmd, from, job)?;

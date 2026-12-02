@@ -284,14 +284,8 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
     };
     let mut t = Timer::new(&opts);
     let (mut engine, rx, reload_note, fallback) = open(opts, &mut t, lock_file, sock_fds)?;
-    let claude_pools = engine
-        .ctx
-        .config
-        .claude_pools()
-        .map(|(name, _)| (name.to_owned(), engine.ctx.config.pool_label(name).to_owned()))
-        .collect();
     engine.views_cache.claude_accounts =
-        crate::claude_accounts::Accounts::read(&engine.opts.home.login_home(), claude_pools);
+        crate::claude_accounts::Accounts::of(&engine.opts.home.logins(), &engine.ctx.config);
     let shared = Arc::clone(&engine.shared);
     let from = reload_note.as_ref().and_then(|n| n.builds.as_ref()).map(|(from, _)| from.clone());
     // The boards first: they are never stored, and a job's end applied in recovery decides on

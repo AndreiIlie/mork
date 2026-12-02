@@ -29,6 +29,21 @@ fn agy_echo(rig: &Rig) {
     rig.put(vec![mork_core::state::Change::PutAgent(echo)]);
 }
 
+// The tests' echo on a Claude pool, as the operator's pick puts it there.
+fn claude_echo(rig: &Rig, pool: &str) {
+    let who = mork_core::messages::places::Who {
+        key: "main/echo".into(),
+        seat: "echo".into(),
+        role: mork_types::reply::Role::Echo,
+        place: "main".into(),
+    };
+    let mut echo = mork_core::post::new_agent(&who);
+    if let Some(choice) = echo.choice.as_mut() {
+        choice.account = Some(pool.into());
+    }
+    rig.put(vec![mork_core::state::Change::PutAgent(echo)]);
+}
+
 fn probe(rig: &mut Rig, spec: Value) -> Value {
     probe_on(rig, "claude", spec)
 }
@@ -192,11 +207,11 @@ token = "{}"
         }
         let f = rig.fhome();
         let other = ["jobs/20200101-000000-other-0000/io", "io/20200101-000000-other-0000"];
-        for dir in ["mirrors/proj", "clones/other-card", "login-home/.claude/accounts"].iter().chain(&other) {
+        for dir in ["mirrors/proj", "clones/other-card", "logins/claude/max"].iter().chain(&other) {
             std::fs::create_dir_all(f.join(dir)).unwrap();
         }
         std::fs::write(f.join("clones/other-card/visible"), "whole").unwrap();
-        std::fs::write(f.join("login-home/.claude/accounts/saved"), "a dummy login").unwrap();
+        std::fs::write(f.join("logins/claude/max/.credentials.json"), "a dummy login").unwrap();
         std::fs::write(rig.t.root.join("public"), "whole").unwrap();
         secrets
     }
@@ -263,7 +278,8 @@ token = "{}"
             bus.clone(),
             f.join("login-home"),
             f.join("agent-home"),
-            f.join("login-home/.claude/accounts/saved"),
+            // The tests' echo runs Claude on no pool, so no login is in its wall.
+            f.join("logins"),
         ];
         let mut read = secrets.to_vec();
         read.extend(HIDDEN_NAMES.iter().chain(PUBLIC_NAMES).map(|n| work.join("data").join(n)));
@@ -276,7 +292,7 @@ token = "{}"
             readonly.push("/var/crash".into());
         }
         let mut writable = readonly.to_vec();
-        writable.extend(["$HOME".into(), f.join("logins")]);
+        writable.push("$HOME".into());
         let r = probe(
             &mut rig,
             json!({
@@ -296,7 +312,6 @@ token = "{}"
         assert!(sock.starts_with("CONNECTED") && sock.contains("hello"), "{r}");
         assert!(!r["unix"][bus.display().to_string()].as_str().unwrap().starts_with("CONNECTED"), "{r}");
         assert_eq!(r["writable"]["$HOME"], "WROTE");
-        assert_eq!(r["writable"][f.join("logins").display().to_string()], "WROTE");
         let r = probe(&mut rig, json!({"writable": ["$IO"]}));
         assert_eq!(r["writable"]["$IO"], "WROTE", "{r}");
         assert!(seat_io(&rig).starts_with(f.join("io")), "its $MORK_IO is its seat's folder");
@@ -319,8 +334,9 @@ token = "{}"
         let first = r#"echo private > "$HOME/marker" && echo "$HOME" > "$HOME/shared/foreman""#;
         let hidden = r#"test ! -e "$(cat "$HOME/shared/foreman")/marker""#;
         let spec = json!({"read":["$HOME/shared/foreman"],"exec":[["sh","-c",hidden]],
-            "exists":[work,rig.fhome().join("agent-home"),rig.fhome().join("login-home")],
-            "writable":["$HOME",rig.fhome().join("logins")]});
+            "exists":[work,rig.fhome().join("agent-home"),rig.fhome().join("login-home"),
+                      rig.fhome().join("logins/claude"),rig.fhome().join("logins/agy")],
+            "writable":["$HOME",rig.fhome().join("logins/codex")]});
         rig.scenario(json!([
             {"agent":"ex-1/foreman","steps":[{"do":"sh","script":first},{"do":"sh","script":lock},
              {"do":"probe","spec":{"writable":[work]}},
@@ -1202,54 +1218,125 @@ exit:
         let _ = std::fs::remove_file(&planted);
     }
 
+    const TWO_POOLS: &str = "[pools.a]\ncli = \"claude\"\n[pools.b]\ncli = \"claude\"\n";
+
+    // A Claude pool's login as `claude auth login` leaves it: its credentials and the account they signed in to.
+    fn plant_claude_login(dir: &std::path::Path, org: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(".credentials.json"), json!({"claudeAiOauth": {"accessToken": org}}).to_string())
+            .unwrap();
+        let account = json!({"oauthAccount": {"accountUuid": "acct", "organizationUuid": org}});
+        std::fs::write(dir.join(".claude.json"), account.to_string()).unwrap();
+    }
+
+    fn sign_in(org: &str) -> String {
+        let credentials = json!({"claudeAiOauth": {"accessToken": org}});
+        let account = json!({"oauthAccount": {"accountUuid": "acct", "organizationUuid": org}});
+        format!(
+            "printf '%s' '{credentials}' > \"$CLAUDE_SECURESTORAGE_CONFIG_DIR/.credentials.json\" && \
+             printf '%s' '{account}' > \"$CLAUDE_CONFIG_DIR/.claude.json\""
+        )
+    }
+
+    fn login_claude(rig: &Rig, pool: &str) -> (std::process::ExitStatus, String) {
+        // `script` gives the login a terminal, as the operator's would be.
+        let cmdline = format!("{} login claude {pool}", common::exe().display());
+        let out = std::process::Command::new("script")
+            .args(["-qec", &cmdline, "/dev/null"])
+            .stdin(std::process::Stdio::null())
+            .envs(rig.t.env())
+            .output()
+            .unwrap();
+        (out.status, String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn line_of(shown: &str, kind: &str) -> Value {
+        shown
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l.trim()).ok())
+            .find(|v| v["type"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} line: {shown}"))
+    }
+
+    // A pool signs in to its own folder, its wall holding no other pool's login.
     #[test]
     fn t1_53_mork_login() {
         if common::wall_test("T1.53") {
             return;
         }
         let rig = Rig::new();
-        rig.scenario(json!([{"fake": "claude", "steps": [
-            {"do": "show-env"}, {"do": "probe", "spec":{"exists":["$HOME/.claude/accounts/saved"],"writable":["$HOME/.claude/accounts"]}}, {"do": "write-file", "path": ".claude-login.json", "text": "{\"logged\":true}"}]}]));
-        let saved = rig.fhome().join("login-home/.claude/accounts");
-        std::fs::create_dir_all(&saved).unwrap();
-        std::fs::write(saved.join("saved"), "dummy account").unwrap();
-        // `script` gives the login a terminal, as the operator's would be.
-        let cmdline = format!("{} login claude", common::exe().display());
-        let status = std::process::Command::new("script")
-            .args(["-qec", &cmdline, "/dev/null"])
-            .stdin(std::process::Stdio::null())
-            .envs(rig.t.env())
-            .output()
-            .unwrap();
-        assert!(status.status.success(), "{status:?}");
-        let shown = String::from_utf8_lossy(&status.stdout);
-        let env: serde_json::Value = shown
-            .lines()
-            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l.trim()).ok())
-            .find(|v| v["type"] == "fake-env")
-            .unwrap_or_else(|| panic!("no fake-env line: {shown}"));
+        rig.write_config(&rig.config(TWO_POOLS));
+        let (a, b) = (rig.fhome().join("logins/claude/a"), rig.fhome().join("logins/claude/b"));
+        plant_claude_login(&b, "org-b");
+        rig.scenario(json!([{"fake": "claude", "steps": [{"do": "show-env"},
+            {"do": "probe", "spec": {"exists": [b], "writable": [a]}}, {"do": "sh", "script": sign_in("org-a")}]}]));
+        let (status, shown) = login_claude(&rig, "a");
+        assert!(status.success(), "{status:?}: {shown}");
+        let env = line_of(&shown, "fake-env");
         assert_eq!(env["env"]["HOME"], rig.fhome().join("login-home").display().to_string(), "{env}");
-        let mask = shown
-            .lines()
-            .filter_map(|l| serde_json::from_str::<Value>(l.trim()).ok())
-            .find(|v| v["type"] == "probe")
-            .unwrap();
-        assert_eq!(mask["exists"]["$HOME/.claude/accounts/saved"], false);
-        assert_eq!(mask["writable"]["$HOME/.claude/accounts"], "EROFS");
+        for var in ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"] {
+            assert_eq!(env["env"][var], a.display().to_string(), "{var}: {env}");
+        }
         assert!(env["stdin"].as_str().unwrap().starts_with("/dev/pts/"), "no terminal attached: {env}");
+        let probe = line_of(&shown, "probe");
+        assert_eq!(probe["exists"][b.display().to_string()], false, "another pool's login is in the wall: {probe}");
+        assert_eq!(probe["writable"][a.display().to_string()], "WROTE", "{probe}");
         let runs = rig.runs("claude");
-        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0]["argv"], json!(["claude", "auth", "login"]), "{runs:?}");
         assert_eq!(runs[0]["cwd"], rig.fhome().join("login-home").display().to_string());
         let login: Vec<_> = rig.processes().into_iter().filter(|p| p["kind"] == "login").collect();
         assert!(!login.is_empty() && login.iter().all(|p| p["walled"] == true), "{login:?}");
-        assert!(rig.fhome().join("login-home/.claude-login.json").exists(), "the login is missing from the login home");
-        assert!(!rig.t.home().join(".claude-login.json").exists());
-        let found = std::process::Command::new("find")
-            .args([&rig.t.root.display().to_string(), "-name", ".claude-login.json"])
-            .output()
-            .unwrap();
-        let found = String::from_utf8_lossy(&found.stdout);
-        assert_eq!(found.lines().count(), 1, "the login is elsewhere too: {found}");
+        assert!(a.join(".credentials.json").is_file() && a.join(".claude.json").is_file(), "the login is missing");
+        assert!(!rig.t.home().join(".claude.json").exists());
+    }
+
+    // A sign-in to another pool's account fails naming that pool; a name no pool has runs nothing.
+    #[test]
+    fn t1_53_mork_login_refusals() {
+        if common::wall_test("T1.53, refusals") {
+            return;
+        }
+        let rig = Rig::new();
+        rig.write_config(&rig.config(TWO_POOLS));
+        plant_claude_login(&rig.fhome().join("logins/claude/b"), "org-b");
+        rig.scenario(json!([{"fake": "claude", "steps": [{"do": "sh", "script": sign_in("org-b")}]}]));
+        let (status, shown) = login_claude(&rig, "a");
+        assert!(!status.success() && shown.contains("pool `b`"), "a second pool on b's account: {shown}");
+        let unknown = rig.command_at(common::exe(), &["login", "claude", "c"]).output().unwrap();
+        assert!(!unknown.status.success());
+        assert!(String::from_utf8_lossy(&unknown.stderr).contains("are a, b"), "{unknown:?}");
+        assert_eq!(rig.runs("claude").len(), 1, "a login for no pool ran");
+    }
+
+    // A Claude seat's wall holds its pool's login folder alone, and its home the account that login signed in to.
+    #[test]
+    fn t1_33_a_claude_pools_wall() {
+        if common::wall_test("T1.33, Claude pool") {
+            return;
+        }
+        let mut rig = Rig::new();
+        rig.write_config(&rig.config(TWO_POOLS));
+        let logins = rig.fhome().join("logins");
+        let (a, b) = (logins.join("claude/a"), logins.join("claude/b"));
+        plant_claude_login(&a, "org-a");
+        plant_claude_login(&b, "org-b");
+        claude_echo(&rig, "a");
+        let others = [b.clone(), logins.join("codex"), logins.join("agy")];
+        let spec = json!({"read": [a.join(".credentials.json"), b.join(".credentials.json")], "exists": others,
+            "writable": [a]});
+        let r = probe(&mut rig, spec);
+        assert_eq!(r["writable"][a.display().to_string()], "WROTE", "{r}");
+        assert!(r["read"][a.join(".credentials.json").display().to_string()].as_str().unwrap().starts_with("READ"));
+        assert!(!r["read"][b.join(".credentials.json").display().to_string()].as_str().unwrap().starts_with("READ"));
+        for other in &others {
+            assert_eq!(r["exists"][other.display().to_string()], false, "{}: {r}", other.display());
+        }
+        let job = rig.jobs("main/echo").pop().unwrap();
+        assert_eq!(job.account.as_deref(), Some("a"));
+        assert_eq!(job.spec.env["CLAUDE_SECURESTORAGE_CONFIG_DIR"], a.display().to_string());
+        let home = std::path::Path::new(&job.spec.env["HOME"]).join(".claude.json");
+        let local: Value = serde_json::from_slice(&std::fs::read(home).unwrap()).unwrap();
+        assert_eq!(local["oauthAccount"]["organizationUuid"], "org-a", "{local}");
     }
 
     // fac-657: agy's sign-in runs as the others do, with no session bus by address or socket, so agy keeps its token

@@ -20,7 +20,7 @@ pub struct Window {
 
 pub const ACCOUNT: &str = "account";
 
-/// The account's organization and plan from a Claude configuration, when both are known.
+/// The organization and account a Claude configuration signed in to, with its plan when known (empty otherwise).
 pub fn claude_account(config: &Value) -> Option<mork_types::usage::Account> {
     let a = config.get("oauthAccount")?;
     let id = a.get("accountUuid")?.as_str().filter(|s| !s.is_empty())?;
@@ -29,7 +29,7 @@ pub fn claude_account(config: &Value) -> Option<mork_types::usage::Account> {
         Some("claude_team") => "team",
         Some("claude_max") => "max",
         _ if a.get("userRateLimitTier").and_then(Value::as_str).is_some_and(|t| t.contains("claude_max")) => "max",
-        _ => return None,
+        _ => "",
     };
     Some(mork_types::usage::Account { id: format!("{org}/{id}"), plan: plan.into() })
 }

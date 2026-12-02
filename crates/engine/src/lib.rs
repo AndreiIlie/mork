@@ -7,7 +7,7 @@ mod bitbucket;
 pub mod board;
 pub mod builds;
 pub mod choice;
-mod claude_accounts;
+pub mod claude_accounts;
 pub mod cli;
 pub mod clipboard;
 pub mod clock;

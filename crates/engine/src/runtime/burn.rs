@@ -7,7 +7,6 @@ use mork_core::views::burn::{self, Row, WEEK_MS};
 use mork_types::CardId;
 use mork_types::usage::RecentBurn;
 
-use crate::claude_accounts::Accounts;
 use crate::store::{JournalRow, Store};
 
 fn as_rows(rows: &[JournalRow]) -> Vec<Row<'_>> {
@@ -18,7 +17,7 @@ pub(super) fn recent(
     state: &State,
     store: &Store,
     (now, tz_offset_min): (i64, i32),
-    accounts: &Accounts,
+    claude: super::usage::Claude<'_>,
 ) -> RecentBurn {
     let since = now.saturating_sub(WEEK_MS);
     // The daily series reaches back further than the week: the week's figures read their part of its rows (fac-696).
@@ -46,7 +45,7 @@ pub(super) fn recent(
         .collect();
     let card_rows: BTreeMap<String, Vec<Row<'_>>> =
         owned_rows.iter().map(|(card, rows)| (card.clone(), as_rows(rows))).collect();
-    let pools = super::usage::week_pools(state, now, accounts);
+    let pools = super::usage::week_pools(state, now, claude);
     RecentBurn { daily, ..burn::recent(since, &cost_refs, &stage_refs, &card_rows, &parents, &pools) }
 }
 

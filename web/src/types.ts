@@ -213,6 +213,12 @@ export type Choices = {
   reason?: string;
 };
 
+export type ClaudeAuth =
+  | "ready"
+  | "missing"
+  | "expired"
+  | "duplicate";
+
 export type Cli =
   | "claude"
   | "codex"
@@ -1164,6 +1170,7 @@ export type PoolView = {
   feed_reset?: ResetEntry;
   can_reset: boolean;
   unread: boolean;
+  auth?: ClaudeAuth;
 };
 
 export type Precision = {
@@ -1417,7 +1424,6 @@ export type Share = {
   early_reset_ms?: number;
   ends_percent: number | null;
   signed_out: boolean;
-  switch_account?: string;
   read_ago: string | null;
 };
 

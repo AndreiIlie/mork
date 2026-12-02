@@ -9,9 +9,16 @@ use std::path::{Path, PathBuf};
 
 use crate::{files, paths::Home};
 
-pub const CLAUDE: &str = "claude/.credentials.json";
+/// A Claude pool's credentials and account files, in its folder [`claude_dir`].
+pub const CLAUDE_CREDENTIALS: &str = ".credentials.json";
+pub const CLAUDE_CONFIG: &str = ".claude.json";
 pub const CODEX: &str = "codex/auth.json";
 pub const AGY: &str = "agy/antigravity-oauth-token";
+
+/// A configured Claude pool's login folder, relative to the logins root.
+pub fn claude_dir(name: &str) -> PathBuf {
+    Path::new("claude").join(name)
+}
 
 /// Opens a regular file beneath the root, through no symlink in the relative path.
 pub fn regular(root: &Path, rel: &Path) -> io::Result<File> {
@@ -37,10 +44,6 @@ impl Destination {
         let parent = mork_sys::open_beneath(root, parent)?;
         let name = rel.file_name().ok_or_else(|| io::Error::other("missing login file name"))?.into();
         Ok(Self { path: root.join(rel), parent, name })
-    }
-
-    pub(crate) fn open(&self) -> io::Result<File> {
-        files::require_regular(mork_sys::open_file_beneath(&self.parent, Path::new(&self.name))?)
     }
 
     fn write_path(&self) -> PathBuf {
@@ -123,16 +126,14 @@ mod tests {
     fn staged_login_keeps_its_directory_and_cleans_up_on_drop() -> io::Result<()> {
         let root = std::env::temp_dir().join(crate::random::uuid()?);
         let directory = root.join("claude");
+        let login = Path::new("claude/.credentials.json");
         fs::create_dir_all(&directory)?;
-        fs::write(root.join(CLAUDE), b"before")?;
-        fs::set_permissions(root.join(CLAUDE), Permissions::from_mode(0o640))?;
-        let destination = Destination::new(&root, Path::new(CLAUDE))?;
+        fs::write(root.join(login), b"before")?;
+        fs::set_permissions(root.join(login), Permissions::from_mode(0o640))?;
+        let destination = Destination::new(&root, login)?;
         let original = root.join("original");
         fs::rename(&directory, &original)?;
         fs::create_dir(&directory)?;
-        let mut before = Vec::new();
-        destination.open()?.read_to_end(&mut before)?;
-        assert_eq!(before, b"before");
         drop(destination.stage(b"discard", None)?);
         assert_eq!(fs::read_dir(&original)?.count(), 1);
         destination.replace(b"after")?;

@@ -383,12 +383,12 @@ impl Engine {
     /// `usage`: every limit, context and 7-day burn summary, in full (5.10.3).
     pub(super) fn usage(&self) -> Value {
         let now = crate::clock::now_ms();
-        let accounts = &self.views_cache.claude_accounts;
-        let pools = super::usage::pools(&self.state, now, accounts);
-        let (lines, limits) = super::usage::answer(&self.state, now, accounts, &pools);
+        let claude = self.claude_pools();
+        let pools = super::usage::pools(&self.state, now, claude);
+        let (lines, limits) = super::usage::answer(&self.state, now, claude, &pools);
         let contexts = self.agent_contexts();
         let at = (now, self.views_cache.tz_offset_min);
-        let recent_burn = super::burn::recent(&self.state, &self.store, at, accounts);
+        let recent_burn = super::burn::recent(&self.state, &self.store, at, claude);
         // The answer's keys print sorted: `by_pool` sorts first, so the pace lines come above the full fields.
         json!(UsageAnswer { usage: UsageView { by_pool: lines, pools, limits, contexts, recent_burn } })
     }

@@ -1,16 +1,41 @@
-use mork_core::agents::{resets, usage::pace_to};
+use mork_core::agents::{pools::claude_auth, resets, usage::pace_to};
 use mork_core::state::State;
-use mork_types::config::{Cli, MODEL_CATALOG, agy_bucket};
-use mork_types::usage::{Account, Limit, LimitView, pool_name};
+use mork_types::config::{Cli, Config, MODEL_CATALOG, agy_bucket};
+use mork_types::usage::{ClaudeAuth, Limit, LimitView, pool_name};
 use mork_types::view::{PoolView, Share};
 
 use crate::claude_accounts::Accounts;
 use crate::cli::limits::ACCOUNT;
 use mork_types::usage::{length_ms, short_name};
 
+/// The configured Claude pools Usage lists and the logins that gate them.
+#[derive(Clone, Copy)]
+pub(super) struct Claude<'a> {
+    pub config: &'a Config,
+    pub accounts: &'a Accounts,
+}
+
+impl super::Engine {
+    pub(super) fn claude_pools(&self) -> Claude<'_> {
+        Claude { config: &self.ctx.config, accounts: &self.views_cache.claude_accounts }
+    }
+}
+
+impl Claude<'_> {
+    // A configured pool's place in the configuration's order.
+    fn order(&self, name: &str) -> Option<usize> {
+        self.config.claude_pools().position(|(pool, _)| pool == name)
+    }
+
+    fn auth(&self, state: &State, name: &str) -> ClaudeAuth {
+        claude_auth(state, self.config, &self.accounts.statuses, name)
+    }
+}
+
 struct Reading<'a> {
     limit: &'a Limit,
     name: String,
+    order: usize,
     window: String,
     reset_ms: Option<i64>,
     prediction: Option<i64>,
@@ -19,29 +44,18 @@ struct Reading<'a> {
     pace: Option<(u32, u64)>,
 }
 
-fn readings<'a>(state: &'a State, now: i64, accounts: &Accounts) -> Vec<Reading<'a>> {
-    let active = accounts.live.as_ref();
-    let saved = &accounts.saved;
+// Claude readings are listed only for a configured pool, signed out while its login can't run.
+fn readings<'a>(state: &'a State, now: i64, claude: Claude<'_>) -> Vec<Reading<'a>> {
     let mut out: Vec<_> = state
         .limits
         .values()
-        .filter(|l| {
-            l.cli != Cli::Claude
-                || l.account.as_ref().is_some_and(|account| {
-                    active.is_some_and(|live| live.id == account.id)
-                        || saved.values().any(|saved| saved.id == account.id)
-                })
-        })
-        .map(|l| {
-            let name = l.account.as_ref().map_or_else(|| l.pool_name(), |a| claude_name(accounts, a));
-            let reset_ms = l.reset_ms();
-            let stale = l.expired(now);
-            let signed_out = l.cli == Cli::Claude && l.account.as_ref().map(|a| &a.id) != active.map(|a| &a.id);
-            let window = short_name(&l.window);
-            let weekly = window == "fable" || window.starts_with("week");
-            let prediction = weekly.then(|| resets::predicted(state, &l.pool_key(), now)).flatten();
-            let pace = (!stale).then(|| pace_to(l, prediction)).flatten();
-            Reading { limit: l, name, window, reset_ms, prediction, stale, signed_out, pace }
+        .filter_map(|l| {
+            let Some(account) = l.account.as_ref().filter(|_| l.cli == Cli::Claude) else {
+                return (l.cli != Cli::Claude).then(|| reading(state, now, l, (l.pool_name(), 0), false));
+            };
+            let order = claude.order(&account.id)?;
+            let signed_out = claude.auth(state, &account.id) != ClaudeAuth::Ready;
+            Some(reading(state, now, l, (claude.config.pool_label(&account.id), order), signed_out))
         })
         .collect();
     out.sort_by_key(|r| {
@@ -57,8 +71,8 @@ fn readings<'a>(state: &'a State, now: i64, accounts: &Accounts) -> Vec<Reading<
             r.signed_out,
             r.limit.cli.as_str(),
             agy_3p,
+            r.order,
             r.name.clone(),
-            r.limit.account.as_ref().map(|a| a.id.clone()),
             r.limit.bucket != ACCOUNT,
             window,
         )
@@ -66,26 +80,14 @@ fn readings<'a>(state: &'a State, now: i64, accounts: &Accounts) -> Vec<Reading<
     out
 }
 
-fn claude_name(accounts: &Accounts, account: &Account) -> String {
-    let saved = accounts.saved.iter().find(|(_, saved)| saved.id == account.id);
-    if let Some(header) = saved.and_then(|(name, _)| accounts.header(name)) {
-        return header.to_owned();
-    }
-    let plan = &accounts.live.as_ref().filter(|live| live.id == account.id).unwrap_or(account).plan;
-    let base = format!("claude {plan}");
-    let taken = |name: &str| accounts.saved.keys().any(|saved| accounts.header(saved) == Some(name));
-    if saved.is_some() || !taken(&base) {
-        return base;
-    }
-    // A collision keeps the saved account's name so its stance command still selects that account.
-    let mut name = format!("{base} (live)");
-    for number in 2..=accounts.saved.len() + 1 {
-        if !taken(&name) {
-            break;
-        }
-        name = format!("{base} (live) {number}");
-    }
-    name
+fn reading<'a>(state: &State, now: i64, l: &'a Limit, (name, order): (String, usize), signed_out: bool) -> Reading<'a> {
+    let reset_ms = l.reset_ms();
+    let stale = l.expired(now);
+    let window = short_name(&l.window);
+    let weekly = window == "fable" || window.starts_with("week");
+    let prediction = weekly.then(|| resets::predicted(state, &l.pool_key(), now)).flatten();
+    let pace = (!stale).then(|| pace_to(l, prediction)).flatten();
+    Reading { limit: l, name, order, window, reset_ms, prediction, stale, signed_out, pace }
 }
 
 fn pool(r: &Reading<'_>) -> bool {
@@ -108,8 +110,8 @@ fn age(ms: i64) -> String {
     }
 }
 
-pub(super) fn shares(state: &State, now: i64, accounts: &Accounts) -> Vec<Share> {
-    readings(state, now, accounts)
+pub(super) fn shares(state: &State, now: i64, claude: Claude<'_>) -> Vec<Share> {
+    readings(state, now, claude)
         .into_iter()
         .filter(|r| pool(r) && (r.limit.percent.is_some() || r.limit.reached))
         .map(|r| {
@@ -125,49 +127,50 @@ pub(super) fn shares(state: &State, now: i64, accounts: &Accounts) -> Vec<Share>
                 early_reset_ms: r.prediction,
                 ends_percent: r.pace.map(|(_, end)| end),
                 signed_out: r.signed_out,
-                switch_account: r.limit.account.as_ref().filter(|_| r.signed_out).and_then(|account| {
-                    accounts.saved.iter().find(|(_, saved)| saved.id == account.id).map(|(name, _)| name.clone())
-                }),
                 read_ago: r.signed_out.then(|| age(now.saturating_sub(seen.unwrap_or(r.limit.seen_ms)))),
             }
         })
         .collect()
 }
 
-// A pool Usage lists: its name, the key its stance is held under, and whether no window of it has a reading.
+// A pool Usage lists: its name, the key its stance is held under, its Claude pool, and whether no window of it has a
+// reading.
 struct PoolRef {
     name: String,
     key: String,
+    claude: Option<String>,
     unread: bool,
 }
 
-// Pools with a reading in Usage's order, then those that gave none: the live and saved
-// Claude accounts, and the catalog's other pools.
-fn pool_refs(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolRef> {
+// Pools with a reading in Usage's order, then those that gave none: the configured Claude pools in their order, and
+// the catalog's other pools.
+fn pool_refs(state: &State, now: i64, claude: Claude<'_>) -> Vec<PoolRef> {
     let mut out: Vec<PoolRef> = Vec::new();
-    let read = readings(state, now, accounts);
-    let shown = read.iter().filter(|r| pool(r) && (r.limit.percent.is_some() || r.limit.reached));
-    let claude = accounts.live.iter().chain(accounts.saved.values());
-    let others = MODEL_CATALOG.iter().filter(|(cli, _, _)| *cli != Cli::Claude);
-    let unread = claude
-        .map(|a| (claude_name(accounts, a), mork_types::usage::pool_key(Cli::Claude, "account", Some(&a.id))))
-        .chain(others.map(|&(cli, model, _)| {
-            let name = pool_name(cli, agy_bucket(model));
-            (name.clone(), name)
-        }));
-    let listed = shown.map(|r| (r.name.clone(), r.limit.pool_key(), false)).chain(unread.map(|(n, k)| (n, k, true)));
-    for (name, key, unread) in listed {
+    let read = readings(state, now, claude);
+    let shown = read.iter().filter(|r| pool(r) && (r.limit.percent.is_some() || r.limit.reached)).map(|r| {
+        let account = r.limit.account.as_ref().filter(|_| r.limit.cli == Cli::Claude).map(|a| a.id.clone());
+        (r.name.clone(), r.limit.pool_key(), account, false)
+    });
+    let pools = claude.config.claude_pools().map(|(name, _)| {
+        let key = mork_types::usage::pool_key(Cli::Claude, ACCOUNT, Some(name));
+        (claude.config.pool_label(name), key, Some(name.to_owned()), true)
+    });
+    let others = MODEL_CATALOG.iter().filter(|(cli, _, _)| *cli != Cli::Claude).map(|&(cli, model, _)| {
+        let name = pool_name(cli, agy_bucket(model));
+        (name.clone(), name, None, true)
+    });
+    for (name, key, claude, unread) in shown.chain(pools).chain(others) {
         if !out.iter().any(|p| p.key == key) {
-            out.push(PoolRef { name, key, unread });
+            out.push(PoolRef { name, key, claude, unread });
         }
     }
     out
 }
 
 /// Every pool with the stance in force on it, for the screen and the `usage` answer.
-pub(super) fn pools(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolView> {
+pub(super) fn pools(state: &State, now: i64, claude: Claude<'_>) -> Vec<PoolView> {
     let held = |key: &str| state.stances.get(key).filter(|h| h.in_force(now));
-    pool_refs(state, now, accounts)
+    pool_refs(state, now, claude)
         .into_iter()
         .map(|p| {
             let held = held(&p.key);
@@ -176,6 +179,7 @@ pub(super) fn pools(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolVie
                 early_reset_ms: resets::manual(state, &p.key, now),
                 feed_reset: resets::feed(state, &p.key, now).cloned(),
                 can_reset: resets::supported(&p.key),
+                auth: p.claude.map(|name| claude.auth(state, &name)),
                 id: p.key,
                 name: p.name,
                 stance: held.map(|h| h.stance),
@@ -188,8 +192,8 @@ pub(super) fn pools(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolVie
 }
 
 /// Resolves a `stance` selector against the pools Usage lists, with an exact pool ID taking precedence.
-pub(super) fn pool_key(state: &State, now: i64, accounts: &Accounts, selector: &str) -> Result<String, String> {
-    let all = pool_refs(state, now, accounts);
+pub(super) fn pool_key(state: &State, now: i64, claude: Claude<'_>, selector: &str) -> Result<String, String> {
+    let all = pool_refs(state, now, claude);
     if let Some(pool) = all.iter().find(|p| p.key == selector) {
         return Ok(pool.key.clone());
     }
@@ -204,8 +208,8 @@ pub(super) fn pool_key(state: &State, now: i64, accounts: &Accounts, selector: &
     }
 }
 
-pub(super) fn week_pools(state: &State, now: i64, accounts: &Accounts) -> Vec<mork_core::views::burn::WeekPool> {
-    readings(state, now, accounts)
+pub(super) fn week_pools(state: &State, now: i64, claude: Claude<'_>) -> Vec<mork_core::views::burn::WeekPool> {
+    readings(state, now, claude)
         .into_iter()
         .filter(|r| pool(r) && r.window == "week")
         .map(|r| mork_core::views::burn::WeekPool {
@@ -223,13 +227,8 @@ pub(super) fn week_pools(state: &State, now: i64, accounts: &Accounts) -> Vec<mo
         .collect()
 }
 
-pub(super) fn answer(
-    state: &State,
-    now: i64,
-    accounts: &Accounts,
-    pools: &[PoolView],
-) -> (Vec<String>, Vec<LimitView>) {
-    let readings = readings(state, now, accounts);
+pub(super) fn answer(state: &State, now: i64, claude: Claude<'_>, pools: &[PoolView]) -> (Vec<String>, Vec<LimitView>) {
+    let readings = readings(state, now, claude);
     let mut lines: Vec<_> = readings.iter().filter(|r| pool(r)).map(|r| line(r, now)).collect();
     for p in pools {
         let Some(reset) = p.reset_ms else { continue };
@@ -298,20 +297,25 @@ fn line(r: &Reading<'_>, now: i64) -> String {
 mod tests {
     use super::*;
 
-    fn key(state: &State, accounts: &Accounts, name: &str) -> Result<String, String> {
-        pool_key(state, 1, accounts, name)
+    fn config(pools: &str) -> Config {
+        crate::config::parse(&format!("[mork]\n[git]\nauthor='Example'\n{pools}")).unwrap()
+    }
+
+    fn key(state: &State, claude: Claude<'_>, name: &str) -> Result<String, String> {
+        pool_key(state, 1, claude, name)
     }
 
     #[test]
     fn usage_identifies_manual_and_provider_dates_and_an_unread_prediction() {
         use mork_types::usage::{ResetEntry, ResetSource::Feed, ResetSource::Manual};
         let mut state = State::default();
-        let accounts = Accounts::default();
+        let (config, accounts) = (config(""), Accounts::default());
+        let accounts = Claude { config: &config, accounts: &accounts };
         let now = 1_800_000_000_000;
         let first = now + 3_600_000;
         let later = first + 86_400_000;
         state.pool_resets.insert(("codex".into(), Manual), ResetEntry { at_ms: later, note: None, url: None });
-        let (lines, _) = answer(&state, now, &accounts, &pools(&state, now, &accounts));
+        let (lines, _) = answer(&state, now, accounts, &pools(&state, now, accounts));
         assert!(lines.iter().any(|l| l == "codex: early reset in 1d, next weekly reset in 1d"));
         let week = Limit {
             cli: Cli::Codex,
@@ -324,26 +328,26 @@ mod tests {
             reached: false,
         };
         state.limits.insert(week.key(), week);
-        let (lines, raw) = answer(&state, now, &accounts, &pools(&state, now, &accounts));
+        let (lines, raw) = answer(&state, now, accounts, &pools(&state, now, accounts));
         assert!(lines.iter().any(|l| l == "codex: early reset in 1d, next weekly reset in 1h"));
         assert_eq!(raw[0].resets_at, Some(first));
-        let shares = shares(&state, now, &accounts);
+        let shares = shares(&state, now, accounts);
         assert_eq!((shares[0].early_reset_ms, shares[0].reset_ms), (Some(later), Some(first)));
         assert!(lines.iter().all(|l| !l.contains("announced")));
         let between = first + 3_600_000;
         let entry = ResetEntry { at_ms: between, note: Some("banked: x".into()), url: None };
         state.pool_resets.insert(("codex".into(), Feed), entry.clone());
-        let views = pools(&state, now, &accounts);
+        let views = pools(&state, now, accounts);
         let codex = views.iter().find(|p| p.id == "codex").unwrap();
         assert_eq!((codex.early_reset_ms, codex.feed_reset.as_ref()), (Some(later), Some(&entry)));
-        let (lines, _) = answer(&state, now, &accounts, &views);
+        let (lines, _) = answer(&state, now, accounts, &views);
         assert!(lines.iter().any(|l| l == "codex: announced reset in 2h, next weekly reset in 1h — banked: x"));
-        assert_eq!(super::shares(&state, now, &accounts)[0].early_reset_ms, Some(between));
-        let gone = pools(&state, between, &accounts);
+        assert_eq!(super::shares(&state, now, accounts)[0].early_reset_ms, Some(between));
+        let gone = pools(&state, between, accounts);
         assert!(gone.iter().all(|p| p.feed_reset.is_none()));
-        assert!(answer(&state, between, &accounts, &gone).0.iter().all(|l| !l.contains("announced")));
+        assert!(answer(&state, between, accounts, &gone).0.iter().all(|l| !l.contains("announced")));
         assert!(
-            answer(&state, later, &accounts, &pools(&state, later, &accounts))
+            answer(&state, later, accounts, &pools(&state, later, accounts))
                 .0
                 .iter()
                 .all(|l| !l.contains("early reset"))
@@ -367,11 +371,12 @@ mod tests {
         state.limits.insert(week.key(), week);
         let early = mork_types::usage::ResetEntry { at_ms: now + 18 * hour, note: None, url: None };
         state.pool_resets.insert(("codex".into(), mork_types::usage::ResetSource::Manual), early);
-        let accounts = Accounts::default();
-        let (lines, _) = answer(&state, now, &accounts, &pools(&state, now, &accounts));
+        let (config, accounts) = (config(""), Accounts::default());
+        let accounts = Claude { config: &config, accounts: &accounts };
+        let (lines, _) = answer(&state, now, accounts, &pools(&state, now, accounts));
         let line = "codex week: 20% used, 25% of the week gone: ends near 80%, resets in 18h";
         assert!(lines.iter().any(|l| l == line), "{lines:?}");
-        assert_eq!(shares(&state, now, &accounts)[0].ends_percent, Some(80));
+        assert_eq!(shares(&state, now, accounts)[0].ends_percent, Some(80));
     }
 
     #[test]
@@ -388,84 +393,67 @@ mod tests {
             seen_ms: 1,
         };
         state.limits.insert(week.key(), week);
-        let mut accounts = Accounts::default();
-        accounts.live = Some(Account { id: "a1".into(), plan: "max".into() });
-        accounts.saved.insert("work".into(), Account { id: "a2".into(), plan: "team".into() });
-        assert_eq!(key(&state, &accounts, "codex").unwrap(), "codex");
-        assert_eq!(key(&state, &accounts, "claude max").unwrap(), "claude a1");
-        assert_eq!(key(&state, &accounts, "claude team").unwrap(), "claude a2");
-        assert_eq!(key(&state, &accounts, "agy 3p").unwrap(), "agy 3p");
-        assert!(pools(&state, 1, &accounts).iter().any(|p| p.id == "agy 3p" && p.unread));
-        let unknown = key(&state, &accounts, "other").unwrap_err();
+        let accounts = Accounts::default();
+        let mut config = config("[pools.max]\ncli='claude'\n[pools.work]\ncli='claude'\nlabel='claude team'\n");
+        let claude = Claude { config: &config, accounts: &accounts };
+        assert_eq!(key(&state, claude, "codex").unwrap(), "codex");
+        assert_eq!(key(&state, claude, "claude max").unwrap(), "claude max");
+        assert_eq!(key(&state, claude, "claude team").unwrap(), "claude work");
+        assert_eq!(key(&state, claude, "agy 3p").unwrap(), "agy 3p");
+        assert!(pools(&state, 1, claude).iter().any(|p| p.id == "agy 3p" && p.unread));
+        let unknown = key(&state, claude, "other").unwrap_err();
         assert_eq!(unknown, "no pool named `other`; Usage shows: codex, claude max, claude team, agy gemini, agy 3p");
-        accounts.saved.insert("old".into(), Account { id: "a3".into(), plan: "max".into() });
-        assert!(key(&state, &accounts, "claude max").unwrap_err().contains("more than one pool"));
+        let same = mork_types::config::PoolConfig::claude(Some("claude team".into()), None);
+        config.pools.insert("old".into(), same);
+        let claude = Claude { config: &config, accounts: &accounts };
+        assert!(key(&state, claude, "claude team").unwrap_err().contains("more than one pool"));
     }
 
     #[test]
     fn only_claude_and_codex_pools_offer_an_early_reset() {
-        let mut accounts = Accounts::default();
-        accounts.live = Some(Account { id: "a1".into(), plan: "max".into() });
+        let (config, accounts) = (config("[pools.a1]\ncli='claude'\n"), Accounts::default());
+        let claude = Claude { config: &config, accounts: &accounts };
         let offered: std::collections::BTreeMap<String, bool> =
-            pools(&State::default(), 1, &accounts).into_iter().map(|p| (p.id, p.can_reset)).collect();
+            pools(&State::default(), 1, claude).into_iter().map(|p| (p.id, p.can_reset)).collect();
         let expected = [("claude a1", true), ("codex", true), ("agy gemini", false), ("agy 3p", false)];
         assert_eq!(offered, expected.map(|(id, can)| (id.to_owned(), can)).into());
     }
 
-    #[test]
-    fn a_colliding_live_claude_name_keeps_its_own_pool_id_and_stance() {
-        use mork_types::usage::{Held, Stance};
-        use serde_json::json;
-
-        let home = std::env::temp_dir().join(crate::random::uuid().unwrap());
-        let saved = home.join(".claude/accounts");
-        std::fs::create_dir_all(&saved).unwrap();
-        let login = |id: &str| {
-            json!({"oauthAccount": {"accountUuid": id, "organizationUuid": "org", "organizationType": "claude_max"}})
-                .to_string()
-        };
-        std::fs::write(home.join(".claude.json"), login("live")).unwrap();
-        let configured = [("work", "claude max"), ("other", "claude max (live)"), ("alias", "claude org/live")];
-        for (saved_name, _) in configured {
-            std::fs::write(saved.join(format!("{saved_name}.claude.json")), login(saved_name)).unwrap();
-        }
-        let accounts = Accounts::read(&home, configured.map(|(n, h)| (n.into(), h.into())).into());
-        std::fs::remove_dir_all(home).unwrap();
-
-        let mut state = State::default();
-        let week = Limit {
+    fn claude_week(account: &str, percent: u32) -> Limit {
+        Limit {
             cli: Cli::Claude,
-            account: accounts.live.clone(),
+            account: Some(mork_types::usage::Account { id: account.into(), plan: String::new() }),
             bucket: ACCOUNT.into(),
             window: "week".into(),
-            percent: Some(5),
+            percent: Some(percent),
             resets_at: Some(2_000_000_000),
             reached: false,
             seen_ms: 1,
-        };
-        let live = week.pool_key();
-        state.limits.insert(week.key(), week);
-        let work = "claude org/work";
-        for (pool, stance) in [(live.as_str(), Stance::Save), (work, Stance::Burn)] {
-            state.stances.insert(pool.into(), Held { pool: pool.into(), stance, until_ms: None });
         }
+    }
 
-        let all = pools(&state, 1, &accounts);
-        let live_view = all.iter().find(|p| p.id == live).unwrap();
-        assert_eq!(live_view.name, "claude max (live) 2");
-        assert_eq!((live_view.stance, live_view.unread), (Some(Stance::Save), false));
-        let work_view = all.iter().find(|p| p.id == work).unwrap();
-        assert_eq!(work_view.name, "claude max");
-        assert_eq!((work_view.stance, work_view.unread, work_view.reset_ms), (Some(Stance::Burn), true, None));
-
-        let shares = shares(&state, 1, &accounts);
-        assert_eq!(
-            (&shares[0].pool_id, &shares[0].cli, shares[0].reset_ms),
-            (&live, &live_view.name, live_view.reset_ms)
-        );
-        for (name, expected) in [(&live_view.name[..], live.as_str()), (&work_view.name, work), (&live, live.as_str())]
-        {
-            assert_eq!(key(&state, &accounts, name).unwrap(), expected);
+    #[test]
+    fn claude_pools_list_in_config_order_by_label_signed_out_unless_their_login_runs() {
+        use mork_types::usage::ClaudeAccountStatus;
+        let config = config("[pools.team]\ncli='claude'\nlabel='claude team'\n[pools.max]\ncli='claude'\n");
+        let mut accounts = Accounts::default();
+        accounts.statuses.insert("team".into(), ClaudeAccountStatus::ready_with("s1"));
+        accounts.statuses.insert("max".into(), ClaudeAccountStatus::ready_with("s2"));
+        let mut state = State::default();
+        for week in [claude_week("max", 10), claude_week("team", 20), claude_week("removed", 30)] {
+            state.limits.insert(week.key(), week);
         }
+        let claude = Claude { config: &config, accounts: &accounts };
+        let names =
+            |state: &State| shares(state, 1, claude).into_iter().map(|s| (s.cli, s.signed_out)).collect::<Vec<_>>();
+        assert_eq!(names(&state), [("claude team".to_owned(), false), ("claude max".to_owned(), false)]);
+        let auth = |state: &State| pools(state, 1, claude).into_iter().map(|p| (p.id, p.auth)).collect::<Vec<_>>();
+        let ready = Some(ClaudeAuth::Ready);
+        let codex = ("codex".to_owned(), None);
+        assert_eq!(auth(&state)[..3], [("claude team".to_owned(), ready), ("claude max".to_owned(), ready), codex]);
+        // The stamp its turn failed on expires the pool until its login changes.
+        state.auth_expired.insert("team".into(), "s1".into());
+        assert_eq!(names(&state), [("claude max".to_owned(), false), ("claude team".to_owned(), true)]);
+        assert_eq!(auth(&state)[1], ("claude team".to_owned(), Some(ClaudeAuth::Expired)));
     }
 }

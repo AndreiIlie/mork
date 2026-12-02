@@ -130,9 +130,9 @@ impl Engine {
             }
             _ => vec!["codex".into(), "app-server".into()],
         };
-        crate::seat_homes::env(&self.opts.home, &home, &mut env);
+        crate::seat_homes::env(&self.opts.home, &home, None, &mut env);
         let mut places = self.ctx.places(&home, Vec::new(), Vec::new(), None, &[])?;
-        crate::seat_homes::login_places(&self.opts.home, &home, cli, &mut places).map_err(|e| e.to_string())?;
+        crate::seat_homes::login_places(&self.opts.home, &home, cli, None, &mut places).map_err(|e| e.to_string())?;
         Ok(self.ctx.spec(
             &id,
             mork_types::job::JobKind::Turn,

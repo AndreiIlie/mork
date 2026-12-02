@@ -273,9 +273,7 @@ impl Context {
     }
 
     fn hidden_names(&self, extra: &[Toolchain]) -> Result<Vec<files::HiddenPath>, String> {
-        let accounts = self.home.login_home().join(".claude/accounts");
-        let mut hidden =
-            vec![files::HiddenPath { path: std::fs::canonicalize(&accounts).unwrap_or(accounts), directory: true }];
+        let mut hidden = Vec::new();
         let tokens = self
             .config
             .projects

@@ -30,16 +30,27 @@ pub(crate) fn git_identity(author: &str) -> String {
     format!("[user]\n\tname = \"{}\"\n\temail = \"{}\"\n", escape(name), escape(email))
 }
 
-/// Applies the home after configured environment overrides, for each job that shares logins.
-pub fn env(home: &Home, dir: &Path, vars: &mut BTreeMap<String, String>) {
+/// Applies the home after configured environment overrides, for each job that shares logins: a Claude job's
+/// credentials are its pool's alone, and a Claude job with no pool has none.
+pub fn env(home: &Home, dir: &Path, account: Option<&str>, vars: &mut BTreeMap<String, String>) {
     vars.remove("CODEX_HOME");
     vars.remove("CLAUDE_CONFIG_DIR");
+    vars.remove("CLAUDE_SECURESTORAGE_CONFIG_DIR");
     vars.insert("HOME".into(), dir.display().to_string());
-    vars.insert("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), home.logins().join("claude").display().to_string());
+    if let Some(name) = account {
+        vars.insert("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), home.claude_login(name).display().to_string());
+    }
 }
 
-/// Prepares the private CLI home and binds the credentials visible to a CLI job.
-pub fn login_places(home: &Home, dir: &Path, cli: Cli, places: &mut WallPlaces) -> io::Result<()> {
+/// Prepares the private CLI home and binds only the job's own CLI login folder read-write: a Claude job's is its
+/// pool's, and other pools' and CLIs' logins stay out of its wall.
+pub fn login_places(
+    home: &Home,
+    dir: &Path,
+    cli: Cli,
+    account: Option<&str>,
+    places: &mut WallPlaces,
+) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let logins = home.logins();
     std::fs::create_dir_all(&logins)?;
@@ -62,16 +73,33 @@ pub fn login_places(home: &Home, dir: &Path, cli: Cli, places: &mut WallPlaces) 
         mork_sys::link_beneath(dir, rel, &logins.join(shared))?;
     }
     places.agent_home = dir.display().to_string();
-    places.read_write.push(logins.display().to_string());
+    let own = match (cli, account) {
+        (Cli::Claude, Some(name)) => Some(login_files::claude_dir(name)),
+        (Cli::Claude, None) => None,
+        (Cli::Codex | Cli::Agy, _) => Some(PathBuf::from(cli.as_str())),
+    };
+    if let Some(rel) = own {
+        mkdir(&logins, &rel)?;
+        places.read_write.push(logins.join(rel).display().to_string());
+    }
     Ok(())
 }
 
-pub(crate) fn prepare(home: &Home, dir: &Path, cli: Cli, author: &str, places: &mut WallPlaces) -> io::Result<()> {
-    login_places(home, dir, cli, places)?;
+pub(crate) fn prepare(
+    home: &Home,
+    dir: &Path,
+    (cli, account): (Cli, Option<&str>),
+    author: &str,
+    places: &mut WallPlaces,
+) -> io::Result<()> {
+    login_places(home, dir, cli, account, places)?;
     mork_sys::write_beneath(dir, Path::new(".gitconfig"), git_identity(author).as_bytes())?;
     if cli == Cli::Claude {
-        let rel = Path::new(".claude.json");
-        let source = account_json(&home.login_home(), rel)?;
+        let rel = Path::new(login_files::CLAUDE_CONFIG);
+        let source = match account {
+            Some(name) => account_json(&home.logins(), &login_files::claude_dir(name).join(rel))?,
+            None => serde_json::json!({}),
+        };
         let mut local = account_json(dir, rel)?;
         crate::claude_accounts::account_fields(&mut local, &source).map_err(io::Error::other)?;
         mork_sys::write_beneath(dir, rel, &serde_json::to_vec(&local)?)?;

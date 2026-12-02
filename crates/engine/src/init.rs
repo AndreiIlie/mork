@@ -304,7 +304,11 @@ impl Registration {
                 lines
                     .push("Set [mork] web_assets to the absolute path of the built web/dist for the dashboard.".into());
             }
-            lines.extend(clis.iter().map(|cli| format!("mork login {cli}")));
+            // A Claude login is a configured pool's: `[pools.<pool>]` with `cli = "claude"`.
+            lines.extend(clis.iter().map(|cli| match *cli {
+                "claude" => "mork login claude <pool>".to_owned(),
+                cli => format!("mork login {cli}"),
+            }));
         } else {
             lines.push("A running Mork reads the added project at its next start.".into());
         }

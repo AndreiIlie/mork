@@ -64,6 +64,11 @@ struct TurnPlace {
     data: Option<String>,
 }
 
+// The Claude pool whose login a seat's turn runs on; none for another CLI.
+fn claude_account(seat: &Seat) -> Option<&str> {
+    seat.account.as_deref().filter(|_| seat.cli == Cli::Claude)
+}
+
 /// A job's record from its spec: `launching`.
 pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) -> Job {
     Job {
@@ -186,7 +191,7 @@ impl Engine {
             Cli::Agy => (cli::agy::argv(&seat, plan.session.as_deref().filter(|_| plan.resume), &job_io), None, None),
         };
         let mut env = self.ctx.env(&id, &a.key, Some(&seat), &place.toolchains, &io.seat);
-        crate::seat_homes::env(&self.opts.home, &io.home, &mut env);
+        crate::seat_homes::env(&self.opts.home, &io.home, claude_account(&seat), &mut env);
         env.extend(std::mem::take(&mut place.env));
         let mut places = self.turn_places(&io, &mut place, &seat)?;
         places.blanked = self.blanked(&id, live.as_ref(), &env);
@@ -250,7 +255,7 @@ impl Engine {
         };
         folder::make_seat_io(&io.seat).map_err(|e| e.to_string())?;
         let author = self.ctx.config.git_author(place.project.as_deref());
-        crate::seat_homes::prepare(&self.opts.home, &io.home, seat.cli, author, &mut places)
+        crate::seat_homes::prepare(&self.opts.home, &io.home, (seat.cli, claude_account(seat)), author, &mut places)
             .map_err(|e| format!("seat home: {e}"))?;
         if walled {
             crate::seat_homes::caches(&self.opts.home.caches(), &io.home, &self.ctx.config.mork, &mut places)
@@ -394,10 +399,13 @@ impl Engine {
             None => (String::new(), String::new()),
         };
         let mut st = cli::StreamState::for_folder(&cwd, &home);
+        // Its readings are its pool's: the pool its turn launched on, whose login its wall holds.
         st.account = self
-            .job_dir(id)
-            .usage_account()
-            .filter(|account| self.views_cache.claude_accounts.live.as_ref().is_some_and(|live| live.id == account.id));
+            .state
+            .jobs
+            .get(id)
+            .and_then(|j| j.account.as_deref())
+            .map(|name| self.views_cache.claude_accounts.reading_account(name));
         // The window its model was last reported with holds until a result says otherwise (M2.9).
         if let Some((model, window)) =
             self.state.jobs.get(id).and_then(|j| self.state.agents.get(&j.owner)?.window.clone())
