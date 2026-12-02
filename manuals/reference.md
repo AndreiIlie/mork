@@ -680,6 +680,7 @@ Deep Sweep reads the whole code at the fixed commit for dead code, dead tests, r
 Its input file includes reachable landings to trace proposals to the card that introduced the lines.
 Both reads receive the open board cards and group their findings into proposal notes.
 Dream verifies and consolidates project memory at the fixed commit and folds handled lesson notes.
+Its input file names a file in the card's work folder, outside the clone, listing the operator's corrections on each card landed since the previous Dream started, or in the past seven days: withdrawn decisions, findings he declined in triage and his words in the card's room.
 
 Scheduled passes start when any threshold is met.
 Landings count landed cards, edits count committed project memory writes and deletes, and notes count outstanding project lessons filed since the baseline.
@@ -704,9 +705,8 @@ A missing five-hour share permits a run unless the limit is reached.
 Using the highest spare among those open pools, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
 The first eligible auto Deep sweep in project order starts before Pulse or Dream.
 Among eligible Pulse and Dream passes, the one furthest above its effective target starts, with ties in project then pass order.
-One auto pass can be live across all projects.
-While a real card has work running or owed, including a closing turn waiting for clone removal, auto starts no new turn.
-Running turns finish.
+Each project can have one live look-back, and only one auto pass can be live across all projects.
+An eligible auto pass can start and take turns while other cards have turns running or owed.
 Scheduled and auto passes seat their foreman at the read's fixed difficulty and journal `card.start` with `trigger` (and the bar's `pool` and `spare` on auto passes, never a model pair); the engine chooses the foreman's pair, and with no open candidate its first turn stays owed until one opens, asking nobody.
 The pass foreman rates any researcher it spawns, as `spawn` says.
 A scheduled or auto run records its cursor and ends at `report-ready` once its questions are answered or withdrawn.

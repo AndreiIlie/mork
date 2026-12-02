@@ -584,7 +584,7 @@ fn an_open_operator_model_does_not_set_the_auto_pass_bar() {
 }
 
 #[test]
-fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
+fn auto_pass_starts_and_takes_turns_alongside_other_card_work() {
     let mut s = pass_sim();
     auto(&mut s);
     land(&mut s, PROJECT, 100);
@@ -592,11 +592,16 @@ fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
     limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
     let real = "web-1/builder";
-    tick(&mut s);
-    assert!(!running(&s));
     let job = s.turn_started(real);
+    assert_eq!(pass_row(&s, PROJECT, Read::Pulse).auto.unwrap().waiting.as_deref(), Some("ready"));
     tick(&mut s);
-    assert!(!running(&s));
+    assert!(running(&s));
+    cloned(&mut s, CARD);
+    let pass_due = |s: &Sim| due(&s.state, s.ctx()).contains(&FOREMAN.into());
+    assert!(pass_due(&s));
+    s.turn(FOREMAN, reply("working", "Reading"));
+    s.operator(json!({"say": {"place": CARD, "text": "Continue."}})).unwrap();
+    assert!(pass_due(&s));
     s.end_job(&job, reply("working", "Working"));
     let a = s.state.agents.get_mut(real).unwrap();
     a.ran.turns = 3;
@@ -605,24 +610,14 @@ fn auto_waits_for_real_turns_and_their_owed_closing_turn_through_teardown() {
     a.last_turn_ms = Some(s.now);
     s.operator(json!({"close":{"card":"web-1","why":"cancel"}})).unwrap();
     assert!(matches!(s.state.agents[real].owed, Some(Owed::Lesson)));
-    tick(&mut s);
-    assert!(!running(&s));
-    let a = s.state.agents.get_mut(real).unwrap();
-    a.retiring = None;
-    a.owed = Some(Owed::Wake);
-    tick(&mut s);
-    assert!(running(&s));
-    cloned(&mut s, CARD);
-    let pass_due = |s: &Sim| due(&s.state, s.ctx()).contains(&FOREMAN.into());
     assert!(pass_due(&s));
-    s.turn(FOREMAN, reply("working", "Reading"));
     s.through_brief("ex-1", "ex");
-    assert!(!pass_due(&s));
+    assert!(pass_due(&s));
     let pass = s.state.agents.get_mut(FOREMAN).unwrap();
     pass.retiring = Some(Retiring { remove: true, asked: false, resumed: false });
     pass.owed = Some(Owed::Lesson);
     pass.last_turn_ms = Some(s.now);
-    assert!(!pass_due(&s));
+    assert!(pass_due(&s));
     s.state.cards.get_mut(CARD).unwrap().lookback.as_mut().unwrap().trigger = Trigger::Scheduled;
     assert!(pass_due(&s));
 }
@@ -908,8 +903,8 @@ fn pass_row(s: &Sim, project: &str, read: Read) -> mork_types::lookback::ReadVie
 #[test]
 fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     let mut s = pass_sim();
-    auto(&mut s);
     set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"scheduled","days":30}));
+    auto(&mut s);
     assert!(pass_row(&s, PROJECT, Read::DeepSweep).auto.is_none());
     assert!(pass_row(&s, PROJECT, Read::Dream).auto.is_none());
 
@@ -930,9 +925,9 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
-    let idle = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
-    assert!(idle.score > 70 && idle.active);
-    assert_eq!(idle.waiting.as_deref(), Some("waiting for idle"));
+    let pulse = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert!(pulse.score > 70 && pulse.active);
+    assert_eq!(pulse.waiting.as_deref(), Some("scheduled pass due"));
 }
 
 #[test]
@@ -967,7 +962,7 @@ fn screen_projects_reports_cross_pass_and_running_states() {
 }
 
 #[test]
-fn stalled_wake_in_same_tick_blocks_auto_pass() {
+fn stalled_card_wakes_on_the_same_tick_as_an_auto_pass_starts() {
     let mut s = pass_sim();
     auto(&mut s);
     land(&mut s, PROJECT, 100);
@@ -982,5 +977,5 @@ fn stalled_wake_in_same_tick_blocks_auto_pass() {
     assert!(s.state.agents["web-1/builder"].owed.is_none());
     tick(&mut s);
     assert!(s.state.agents["web-1/builder"].owed.is_some());
-    assert!(!running(&s), "stalled wake in the same tick must keep auto pass idle");
+    assert!(running(&s));
 }
