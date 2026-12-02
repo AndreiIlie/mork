@@ -189,6 +189,8 @@ pub struct Engine {
     scores: mork_types::choice::Scores,
     loaded_config: String,
     bound_web_port: Option<u16>,
+    // The pages the bridge serves, resolved once at start: a live config edit changes neither.
+    web_assets: Option<PathBuf>,
     reserved_ports: std::collections::BTreeSet<u16>,
     pub opts: Options,
     pub ctx: Context,
@@ -285,7 +287,7 @@ impl Engine {
     fn dashboard_port(&self) -> Result<u16, &'static str> {
         self.ctx.config.mork.web_port.ok_or("[mork] web_port is unset")?;
         let port = self.bound_web_port.ok_or("the web bridge failed to start")?;
-        crate::web::dashboard(self.ctx.config.mork.web_assets.as_deref())?;
+        crate::web::dashboard(self.web_assets.as_deref(), self.ctx.config.mork.web_assets.is_some())?;
         Ok(port)
     }
 

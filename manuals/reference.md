@@ -137,10 +137,13 @@ In `mork.toml`, `[mork] web_port` enables the localhost HTTP and WebSocket bridg
 Without `web_port`, no bridge starts; `web_port = 0` lets the OS pick an ephemeral port for tests.
 Both settings are read when the engine starts and take effect on the next start or reload.
 
-`[mork] web_assets` names an optional folder of built static web UI files served without a key on every `GET` or `HEAD` path other than `/ws`.
-With `web_assets` unset or missing, every non-`/ws` path answers `404`; other HTTP methods answer `405`.
-Files are served confined beneath `web_assets` with no symlinks followed, `/` maps to `index.html`, and an extensionless path or a `/cards/<id>` path (dotted ids included) naming no existing file falls back to `index.html`.
-The repository's web pages are built by `cargo xtask web` into `web/dist`, which `web_assets` may name.
+The bridge serves a folder of built static web UI files without a key on every `GET` or `HEAD` path other than `/ws`.
+`[mork] web_assets`, when set, names that folder, used as written even when it is missing.
+Unset, the bridge serves the `web/dist` beside the running binary: a build's own `builds/<commit>/web/dist`, or a release bundle's, when its `index.html` reads with no symlink on its path.
+A reload or a rollback therefore changes the engine and its pages together.
+With no folder, or a missing one, every non-`/ws` path answers `404`; other HTTP methods answer `405`.
+Files are served confined beneath that folder with no symlinks followed, `/` maps to `index.html`, and an extensionless path or a `/cards/<id>` path (dotted ids included) naming no existing file falls back to `index.html`.
+The repository's web pages are built by `cargo xtask web` into its `web/dist`, which `web_assets` may name.
 
 `/ws` belongs exclusively to the WebSocket relay, which opens one `mork.sock` connection per WebSocket and carries one protocol JSON line per text frame both ways, with the operator's authority.
 Every upgrade must carry the 64-hex secret from `<home>/web.key` (created once at mode `0600`, masked in logs and outward checks, never written to any log) in `/ws?key=<hex>` or `Authorization: Bearer <hex>`, or it answers `401`.
@@ -698,6 +701,8 @@ Builds Mork's own binary from a commit of its repository, in a wall.
 
 `commit` is anything git resolves (a hash, a branch, a tag).
 The build runs as a job: `cargo build --release --locked`, then the binary and its manifest go to `builds/<commit>/`.
+For a commit with `web/package.json`, the same job then runs `npm ci --prefer-offline` and `npm run build` in `web/`, and its `web/dist` goes to `builds/<commit>/web/dist`; the build fails without it, or when it holds a symlink, an entry neither a file nor a folder, or no `index.html`.
+A build already installed is kept as it is.
 It never reloads.
 A build of a commit on the base branch past the pin is pinned, checked as `pin` checks it, so an older build never moves the pin back.
 A failed build is said to the operator in main.

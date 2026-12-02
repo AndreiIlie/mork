@@ -103,6 +103,7 @@ impl Fixture {
             loaded_config: String::new(),
             reserved_ports: Default::default(),
             bound_web_port: None,
+            web_assets: None,
             opts,
             ctx,
             store,

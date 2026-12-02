@@ -219,8 +219,8 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
     let shared = Shared::new(opts.commit.clone(), opts.dirty, opts.home.root().display().to_string());
     let (tx, rx) = channel();
     let (mork, agent) = open_sockets(&opts, &shared, &tx, sock_fds)?;
-    let (reserved_ports, bound_web_port) =
-        jobs::wall_ports::start(&opts.home, &config).map_err(|e| format!("wall service ports: {e}"))?;
+    let (reserved_ports, bound_web_port, web_assets) =
+        jobs::wall_ports::start(&opts.home, &config, &opts.bin).map_err(|e| format!("wall service ports: {e}"))?;
     // Core allocates preview and mock ports from this config, including when the OS chose the web port.
     config.mork.web_port = bound_web_port.or(config.mork.web_port);
     let sampled = tx.clone();
@@ -248,6 +248,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         loaded_config,
         reserved_ports,
         bound_web_port,
+        web_assets,
         opts,
         ctx,
         store,

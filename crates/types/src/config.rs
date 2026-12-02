@@ -85,7 +85,8 @@ pub struct MorkConfig {
     /// Loopback TCP port for the local web bridge (fac-671); none disables the bridge, 0 picks an ephemeral port.
     #[serde(default)]
     pub web_port: Option<u16>,
-    /// Folder of built static web UI files served by the local web bridge (fac-671); none serves no pages.
+    /// Folder of built static web UI files served by the local web bridge (fac-671), used even when missing; none
+    /// serves the `web/dist` beside the running binary, else no pages (fac-864).
     #[serde(default)]
     pub web_assets: Option<String>,
     /// Shared auto-compaction context cap in tokens for Claude and agy seats (fac-681); 0 disables the cap.

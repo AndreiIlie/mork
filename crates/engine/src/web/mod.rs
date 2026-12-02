@@ -55,9 +55,24 @@ fn report_error(home: &Home, msg: &str) {
     crate::runtime::upkeep::log(home, msg);
 }
 
-pub(crate) fn dashboard(assets: Option<&str>) -> Result<(), &'static str> {
-    let root = assets.ok_or("[mork] web_assets is unset")?;
-    assets::open_asset(Path::new(root), "/").ok_or("web_assets has no readable dashboard index.html")?;
+/// The pages the bridge serves: `[mork] web_assets` whenever it is set, else the `web/dist` beside the running
+/// binary (its build's, or a release's) when its `index.html` reads, else none.
+pub fn resolve_assets(bin: &Path, configured: Option<&str>) -> Option<PathBuf> {
+    if let Some(path) = configured {
+        return Some(PathBuf::from(path));
+    }
+    let bundled = bin.parent()?.join("web").join("dist");
+    assets::open_asset(&bundled, "/").is_some().then_some(bundled)
+}
+
+pub(crate) fn dashboard(assets: Option<&Path>, configured: bool) -> Result<(), &'static str> {
+    let root = assets.ok_or("[mork] web_assets is unset and this build has no web/dist")?;
+    let why = if configured {
+        "web_assets has no readable dashboard index.html"
+    } else {
+        "this build's web/dist has no readable dashboard index.html"
+    };
+    assets::open_asset(root, "/").ok_or(why)?;
     Ok(())
 }
 
@@ -165,6 +180,59 @@ mod tests {
         assert_eq!(route(&post(&auth), KEY), Route::Upload);
         let other = head(&format!("POST /images/j/file HTTP/1.1\r\n{auth}\r\n"));
         assert_eq!(route(&other, KEY), Route::Status(405, "Method Not Allowed"));
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mork-web-resolve-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::canonicalize(&dir).unwrap()
+    }
+
+    // A build folder: its binary, and its pages when given.
+    fn build(base: &Path, name: &str, index: Option<&str>) -> PathBuf {
+        let dir = base.join(name);
+        std::fs::create_dir_all(dir.join("web/dist")).unwrap();
+        std::fs::write(dir.join("mork"), "binary").unwrap();
+        if let Some(text) = index {
+            std::fs::write(dir.join("web/dist/index.html"), text).unwrap();
+        }
+        dir.join("mork")
+    }
+
+    #[test]
+    fn resolve_assets_serves_the_running_builds_pages_unless_configured() {
+        let base = scratch("serve");
+        let (one, two) = (build(&base, "one", Some("one")), build(&base, "two", Some("two")));
+        assert_eq!(resolve_assets(&one, None), Some(base.join("one/web/dist")));
+        assert_eq!(resolve_assets(&two, None), Some(base.join("two/web/dist")));
+        assert_eq!(resolve_assets(&one, None), Some(base.join("one/web/dist")));
+        assert_eq!(resolve_assets(&one, Some("/nowhere/dist")), Some(PathBuf::from("/nowhere/dist")));
+        assert_eq!(resolve_assets(&build(&base, "bare", None), None), None);
+        let linked = build(&base, "linked", None);
+        std::os::unix::fs::symlink(base.join("one/web/dist/index.html"), base.join("linked/web/dist/index.html"))
+            .unwrap();
+        assert_eq!(resolve_assets(&linked, None), None);
+        std::fs::create_dir_all(base.join("folder")).unwrap();
+        std::fs::write(base.join("folder/mork"), "binary").unwrap();
+        std::fs::create_dir_all(base.join("folder/web")).unwrap();
+        std::os::unix::fs::symlink(base.join("two/web/dist"), base.join("folder/web/dist")).unwrap();
+        assert_eq!(resolve_assets(&base.join("folder/mork"), None), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn dashboard_says_which_pages_are_missing() {
+        let base = scratch("dashboard");
+        let bin = build(&base, "one", Some("one"));
+        assert_eq!(dashboard(resolve_assets(&bin, None).as_deref(), false), Ok(()));
+        assert_eq!(dashboard(None, false), Err("[mork] web_assets is unset and this build has no web/dist"));
+        let broken = Path::new("/nowhere/dist");
+        assert_eq!(dashboard(Some(broken), true), Err("web_assets has no readable dashboard index.html"));
+        std::fs::remove_file(base.join("one/web/dist/index.html")).unwrap();
+        let gone = dashboard(Some(&base.join("one/web/dist")), false);
+        assert_eq!(gone, Err("this build's web/dist has no readable dashboard index.html"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

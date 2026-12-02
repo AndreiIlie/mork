@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::net::{SocketAddr, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mork_types::config::Config;
@@ -12,17 +12,23 @@ use crate::paths::Home;
 pub(super) const FILE: &str = "wall-service-ports.json";
 const TUNNELS: &str = "wall-tunnel-ports.lock";
 
-pub(crate) fn start(home: &Home, config: &Config) -> io::Result<(BTreeSet<u16>, Option<u16>)> {
+// Also resolves the pages the bridge serves, returned with the bound port so the dashboard checks the same ones.
+pub(crate) fn start(
+    home: &Home,
+    config: &Config,
+    bin: &Path,
+) -> io::Result<(BTreeSet<u16>, Option<u16>, Option<PathBuf>)> {
     // Surviving proxies lock this same inode through connect, including while an ephemeral port is assigned.
     let file = OpenOptions::new().create(true).truncate(false).write(true).open(home.root().join(FILE))?;
     file.lock()?;
     OpenOptions::new().create(true).append(true).open(home.root().join(TUNNELS))?;
     file.set_len(0)?;
-    let assets = config.mork.web_assets.as_ref().map(std::path::PathBuf::from);
-    let web = config.mork.web_port.and_then(|port| crate::web::start(home, port, assets)).map(|addr| addr.port());
+    let assets = crate::web::resolve_assets(bin, config.mork.web_assets.as_deref());
+    let web =
+        config.mork.web_port.and_then(|port| crate::web::start(home, port, assets.clone())).map(|addr| addr.port());
     let ports: BTreeSet<_> = config.tunnels.values().map(|t| t.port).chain(web).collect();
     serde_json::to_writer(&file, &ports)?;
-    Ok((ports, web))
+    Ok((ports, web, assets))
 }
 
 pub(super) fn connect(file: &Path, addr: SocketAddr) -> io::Result<Option<TcpStream>> {
