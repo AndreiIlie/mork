@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use mork_types::JobId;
+use mork_types::reply::Role;
 use mork_types::state::{Agent, Job};
 
 use super::held::{self, Sections};
@@ -37,18 +38,22 @@ pub(in crate::agents) fn rerun(
     let restore = resume && held::lost(a, asked, codex_exec, correction);
     let prompt = if restore { without_again(asked_prompt) } else { asked_prompt };
     let mut text = asked.and_then(contract_since).map_or_else(|| prompt.to_owned(), |c| format!("{prompt}\n\n{c}"));
+    // A retry's session holds what its earlier prompt sent, unless it lost it: then only what is given again counts.
+    let mut staged = if restore || correction { BTreeMap::new() } else { held::retried(state, a, asked_prompt) };
     let mut s = Sections::holding(a, (correction && !restore && !codex_exec).then_some(&a.held));
     // A session that lost its sections, or launches through `codex exec`, reads them again.
     if restore {
         text.push_str(AGAIN);
         fixed(state, a, &mut s, &mut text);
-    }
-    // A correction launches with the outcomes its card allows now, which may differ from the refused turn's (fac-872).
-    if restore || correction {
         reply_reminder(state, a, &mut s, &mut text);
+    } else if a.role == Role::Builder {
+        // A builder's outcomes follow its card, which may have moved since the turn run again was asked (fac-872).
+        let mut holds = a.held.clone();
+        holds.extend(staged.clone());
+        let mut told = Sections::holding(a, Some(&holds));
+        reply_reminder(state, a, &mut told, &mut text);
+        s.staged.append(&mut told.staged);
     }
-    // A retry's session holds what its earlier prompt sent, unless it lost it: then only what is given again counts.
-    let mut staged = if restore || correction { BTreeMap::new() } else { held::retried(state, a, asked_prompt) };
     staged.append(&mut s.staged);
     (text, staged)
 }
