@@ -278,6 +278,7 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     job.auth_stamp = job.account.as_ref().and_then(|acc| ctx.claude_accounts.get(acc)).and_then(|s| s.stamp.clone());
     job.head = asked_head(state, agent, &a);
     job.checkout_writer = super::checkout::writes(state, agent);
+    job.outcomes = super::reply::outcomes(state, agent);
     job.seen = news_reached(state, agent, &a);
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));

@@ -10,9 +10,9 @@ use mork_core::decide::{Event, Intent, JobEnd, SessionSeen};
 use mork_core::internals::internals;
 use mork_types::action::ActionWhat;
 use mork_types::card::{Card, Stage};
-use mork_types::config::Internals;
+use mork_types::config::{Cli, Internals};
 use mork_types::note::NoteWhat;
-use mork_types::reply::closing_schema;
+use mork_types::reply::{Role, schema_for};
 use mork_types::state::Sender;
 use mork_types::work::{FinalRun, Purpose};
 use mork_types::{AgentKey, CardId, ProjectId};
@@ -101,12 +101,12 @@ fn unset_project_refuses_walls_cross_project_notes_and_general_review() {
 }
 
 #[test]
-fn closing_schema_switches_on_mork_project() {
-    let one = closing_schema(false);
+fn the_reply_schema_offers_mork_feedback_only_with_mork_project() {
+    let one = schema_for(Role::Foreman, false, Cli::Codex, false);
     let props = one["properties"].as_object().unwrap();
     assert!(props.contains_key("feedback") && !props.contains_key("mork_feedback"));
 
-    let two = closing_schema(true);
+    let two = schema_for(Role::Foreman, false, Cli::Codex, true);
     let props_two = two["properties"].as_object().unwrap();
     assert!(props_two.contains_key("feedback") && props_two.contains_key("mork_feedback"));
 }
@@ -128,14 +128,17 @@ fn unset_project_closing_turn_uses_feedback_alone() {
         s.operator(json!({"say": {"place": "web-1", "text": "Continue."}})).unwrap();
     }
     let id = s.turn_started("web-1/foreman");
+    let ordinary = s.state.jobs[&id].io_files["schema.json"].clone();
     finish_with_tools(&mut s, &id, reply("report-ready", "Report"));
     s.operator(json!({"done": {"card": "web-1"}})).unwrap();
     s.settle_actions();
 
-    // Closing prompt mentions `feedback` alone and schema has only `feedback`.
+    // Closing prompt mentions `feedback` alone, and the closing turn keeps the session's schema, without `mork_feedback`.
     let (closing_id, prompt) = s.turn_started_with_argv("web-1/foreman", &["x"]);
     assert!(prompt.contains("`feedback`") && !prompt.contains("mork_feedback"), "{prompt}");
-    let saved_schema: Value = serde_json::from_str(&s.state.jobs[&closing_id].io_files["schema.json"]).unwrap();
+    let saved = &s.state.jobs[&closing_id].io_files["schema.json"];
+    assert_eq!(saved, &ordinary, "fac-872: the closing turn's schema is the session's");
+    let saved_schema: Value = serde_json::from_str(saved).unwrap();
     assert!(saved_schema["properties"].get("mork_feedback").is_none());
 
     // Passing `mork_feedback` is refused; passing `feedback` alone succeeds and files one project note.
@@ -146,7 +149,9 @@ fn unset_project_closing_turn_uses_feedback_alone() {
             && retry_prompt.contains("Reply again with your answer, `feedback`"),
         "{retry_prompt}"
     );
-    finish_with_tools(&mut s, &retry_id, json!({"feedback": "Project issue"}));
+    let mut whole = reply("blocked", "Never posted");
+    whole["feedback"] = json!("Project issue");
+    finish_with_tools(&mut s, &retry_id, whole);
 
     let notes: Vec<_> = s.state.notes.values().collect();
     assert_eq!(notes.len(), 1);

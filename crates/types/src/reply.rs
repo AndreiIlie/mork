@@ -9,7 +9,7 @@ use crate::card::Sketch;
 use crate::config::Cli;
 
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
-pub const SCHEMA_VERSION: u32 = 10;
+pub const SCHEMA_VERSION: u32 = 11;
 
 /// What a seat does (3.2). `Echo` is the tests' role (1.10.4), known only with `faults`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -39,14 +39,15 @@ impl Role {
         }
     }
 
-    /// The role's outcomes (3.5.1).
+    /// The role's outcomes (3.5.1), all offered by its schema for the whole session; a turn may end with fewer.
     pub fn outcomes(self) -> &'static [Outcome] {
         match self {
             Self::Foreman => {
                 &[Outcome::Working, Outcome::ReviewPass, Outcome::ReviewFail, Outcome::ReportReady, Outcome::Blocked]
             }
             // A full card's builder's `built` submits the card it runs, or finishes its current deliverable.
-            Self::Builder | Self::Baseline => &[Outcome::Working, Outcome::Built, Outcome::Blocked],
+            Self::Builder => &[Outcome::Working, Outcome::BriefReady, Outcome::Built, Outcome::Blocked],
+            Self::Baseline => &[Outcome::Working, Outcome::Built, Outcome::Blocked],
             Self::Reviewer => &[Outcome::ReviewPass, Outcome::ReviewFail, Outcome::Blocked],
             Self::Researcher => &[Outcome::Reported, Outcome::Blocked],
             Self::Echo => &[Outcome::None],
@@ -268,6 +269,12 @@ pub struct Reply {
     /// A non-final deliverable's `built`: what the next deliverable's fresh session must know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<String>,
+    /// A closing turn's feedback about the seat's project; read on that turn alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<String>,
+    /// A closing turn's feedback about Mork, offered only when `[mork] project` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mork_feedback: Option<String>,
     pub outcome: Outcome,
     pub schema: u32,
 }
@@ -286,22 +293,51 @@ fn string() -> Value {
     json!({"type": "string"})
 }
 
-/// The reply schema of a role (3.5), including the outcomes and fields it may use.
-pub fn schema(role: Role) -> Value {
-    schema_for(role, false, Cli::Codex)
+fn nullable(of: Value) -> Value {
+    json!({"anyOf": [of, {"type": "null"}]})
 }
 
-/// The reply schema of a seat: a foreman's child's outcomes are its role's for children.
-pub fn schema_for(role: Role, child: bool, cli: Cli) -> Value {
-    schema_offering(role, child, cli, role.outcomes())
-}
-
-/// `schema_for`, offering the outcomes the seat's turn may end with now (fac-616).
-pub fn schema_offering(role: Role, child: bool, cli: Cli, outcomes: &[Outcome]) -> Value {
+/// The reply schema of a seat (3.5), the same for its whole session so a resumed turn keeps its CLI's prompt cache
+/// (fac-872): all its role's outcomes, a child's fewer fields, and `mork_feedback` only when `with_mork`.
+pub fn schema_for(role: Role, child: bool, cli: Cli, with_mork: bool) -> Value {
     if role == Role::Echo {
         return echo_schema();
     }
-    let outcomes: Vec<&str> = outcomes.iter().map(|o| o.as_str()).collect();
+    let outcomes: Vec<&str> = role.outcomes().iter().map(|o| o.as_str()).collect();
+    let kinds: Vec<&str> = Intent::ALL.iter().map(|k| k.as_str()).collect();
+    let mut message = object(json!({
+        "to": string(), "kind": {"type": "string", "enum": kinds}, "text": string(), "images": array_of(string()),
+    }));
+    if cli == Cli::Claude {
+        message["required"] = json!(["kind", "text", "to"]);
+    }
+    let finding = object(json!({
+        "file": string(), "line": {"type": "integer"}, "summary": string(), "proof": string(),
+    }));
+    let mut fields = json!({
+        "hand": hand(role, child, cli),
+        "messages": array_of(message),
+        "findings": array_of(finding),
+        "risks": array_of(json!({"type": "string", "enum": ["money", "permissions", "schema", "security"]})),
+        "outcome": {"type": "string", "enum": outcomes},
+        "schema": {"type": "integer", "enum": [SCHEMA_VERSION]},
+        FEEDBACK_ANSWER: nullable(string()),
+    });
+    if with_mork {
+        fields[MORK_FEEDBACK_ANSWER] = nullable(string());
+    }
+    if role == Role::Builder && !child {
+        fields["review"] = json!({"anyOf": [
+            {"type": "number", "minimum": 1.0, "maximum": 5.9, "multipleOf": 0.1},
+            {"type": "null"}
+        ]});
+        fields["next_difficulty"] = nullable(string());
+        fields["handoff"] = nullable(string());
+    }
+    object(fields)
+}
+
+fn hand(role: Role, child: bool, cli: Cli) -> Value {
     let mut hand = json!({
         "color": {"type": "string", "enum": ["grey", "green", "yellow", "red"]},
         "headline": string(),
@@ -326,44 +362,12 @@ pub fn schema_offering(role: Role, child: bool, cli: Cli, outcomes: &[Outcome]) 
         hand["withdraw_ask"] = json!({"type": "boolean"});
     }
     let mut hand = object(hand);
-    let kinds: Vec<&str> = Intent::ALL.iter().map(|k| k.as_str()).collect();
-    let mut message = object(json!({
-        "to": string(), "kind": {"type": "string", "enum": kinds}, "text": string(), "images": array_of(string()),
-    }));
-    if cli == Cli::Claude {
-        if let Some(required) = hand["required"].as_array_mut() {
-            required.retain(|name| name != "images");
-        }
-        message["required"] = json!(["kind", "text", "to"]);
+    if cli == Cli::Claude
+        && let Some(required) = hand["required"].as_array_mut()
+    {
+        required.retain(|name| name != "images");
     }
-    let finding = object(json!({
-        "file": string(), "line": {"type": "integer"}, "summary": string(), "proof": string(),
-    }));
-    let mut fields = json!({
-        "hand": hand,
-        "messages": array_of(message),
-        "findings": array_of(finding),
-        "risks": array_of(json!({"type": "string", "enum": ["money", "permissions", "schema", "security"]})),
-        "outcome": {"type": "string", "enum": outcomes},
-        "schema": {"type": "integer", "enum": [SCHEMA_VERSION]},
-    });
-    if role == Role::Builder && !child {
-        fields["review"] = json!({"anyOf": [
-            {"type": "number", "minimum": 1.0, "maximum": 5.9, "multipleOf": 0.1},
-            {"type": "null"}
-        ]});
-        fields["next_difficulty"] = json!({"anyOf": [string(), {"type": "null"}]});
-        fields["handoff"] = json!({"anyOf": [string(), {"type": "null"}]});
-    }
-    object(fields)
-}
-
-/// Whether a job's saved reply schema offers this outcome (fac-616).
-pub fn offers(schema: &Value, outcome: Outcome) -> bool {
-    schema
-        .pointer("/properties/outcome/enum")
-        .and_then(Value::as_array)
-        .is_some_and(|all| all.iter().any(|o| o.as_str() == Some(outcome.as_str())))
+    hand
 }
 
 /// The version a job's reply schema carries (2.3.6): `schema`'s one allowed value. A schema
@@ -392,15 +396,6 @@ pub const FEEDBACK_ANSWER: &str = "feedback";
 /// A closing turn's feedback about Mork (fac-593): what it didn't file, or "nothing".
 pub const MORK_FEEDBACK_ANSWER: &str = "mork_feedback";
 
-/// The reply schema of a closing turn (fac-287, fac-592, fac-725).
-pub fn closing_schema(with_mork: bool) -> Value {
-    if with_mork {
-        object(json!({FEEDBACK_ANSWER: string(), MORK_FEEDBACK_ANSWER: string()}))
-    } else {
-        object(json!({FEEDBACK_ANSWER: string()}))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,7 +403,7 @@ mod tests {
     #[test]
     fn claude_can_omit_hand_images() {
         for cli in [Cli::Claude, Cli::Codex, Cli::Agy] {
-            let schema = schema_for(Role::Foreman, false, cli);
+            let schema = schema_for(Role::Foreman, false, cli, false);
             let hand = &schema["properties"]["hand"];
             assert_eq!(hand["properties"]["images"], array_of(string()));
             assert_eq!(hand["required"].as_array().unwrap().contains(&json!("images")), cli != Cli::Claude);

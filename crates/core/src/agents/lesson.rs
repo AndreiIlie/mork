@@ -11,6 +11,8 @@ const QUESTION: &str = "Before you go: did you meet a bug, an issue, or have a s
 
 const QUESTION_PROJECT_ONLY: &str = "Before you go: did you meet a bug, an issue, or have a suggestion that you haven't filed with `mork ctl notes.add`? Say it in `feedback`: the engine files it as a note to the project's orchestrator. Say what happened and what would help. \"nothing\" where there is none.";
 
+const REST: &str = "The engine reads nothing else of the reply and posts none of it: give the hand empty texts, no messages, findings or risks, and any outcome.";
+
 /// A session long enough to have learned something: more than two turns, or at least one since its
 /// latest answered closing turn (fac-670), with a tool call. A turn `running` counts until settled.
 pub(super) fn owed(a: &Agent, running: bool) -> bool {
@@ -22,11 +24,11 @@ pub(super) fn owed(a: &Agent, running: bool) -> bool {
 pub(super) fn prompt(with_mork: bool) -> String {
     if with_mork {
         format!(
-            "Your seat is ending. Nothing you answer moves the card or reaches another agent.\n\n{MEMORY}\n\n{QUESTION}\n\nReply with one JSON object, as this turn's schema says: `{FEEDBACK_ANSWER}` and `{MORK_FEEDBACK_ANSWER}`; no hand, no messages, no outcome."
+            "Your seat is ending. Nothing you answer moves the card or reaches another agent.\n\n{MEMORY}\n\n{QUESTION}\n\nReply with your usual JSON object, as your schema says, your answers in `{FEEDBACK_ANSWER}` and `{MORK_FEEDBACK_ANSWER}`. {REST}"
         )
     } else {
         format!(
-            "Your seat is ending. Nothing you answer moves the card or reaches another agent.\n\n{MEMORY}\n\n{QUESTION_PROJECT_ONLY}\n\nReply with one JSON object, as this turn's schema says: `{FEEDBACK_ANSWER}`; no hand, no messages, no outcome."
+            "Your seat is ending. Nothing you answer moves the card or reaches another agent.\n\n{MEMORY}\n\n{QUESTION_PROJECT_ONLY}\n\nReply with your usual JSON object, as your schema says, your answer in `{FEEDBACK_ANSWER}`. {REST}"
         )
     }
 }
@@ -35,21 +37,21 @@ pub(super) fn prompt(with_mork: bool) -> String {
 pub(super) fn refused(reason: &str, with_mork: bool) -> String {
     if with_mork {
         format!(
-            "Your closing reply was refused: {reason}. {MEMORY} Reply again with your two answers, `{FEEDBACK_ANSWER}` (about this project, filed as a note to its orchestrator) and `{MORK_FEEDBACK_ANSWER}` (about Mork, filed as a note to Mork's orchestrator), each \"nothing\" where there is none, fixed."
+            "Your closing reply was refused: {reason}. {MEMORY} Reply again with your two answers, `{FEEDBACK_ANSWER}` (about this project, filed as a note to its orchestrator) and `{MORK_FEEDBACK_ANSWER}` (about Mork, filed as a note to Mork's orchestrator), each \"nothing\" where there is none, fixed. {REST}"
         )
     } else {
         format!(
-            "Your closing reply was refused: {reason}. {MEMORY} Reply again with your answer, `{FEEDBACK_ANSWER}` (about this project, filed as a note to its orchestrator), \"nothing\" where there is none, fixed."
+            "Your closing reply was refused: {reason}. {MEMORY} Reply again with your answer, `{FEEDBACK_ANSWER}` (about this project, filed as a note to its orchestrator), \"nothing\" where there is none, fixed. {REST}"
         )
     }
 }
 
-/// A closing reply's answers: the project's feedback and, when configured, Mork's, each unless it is nothing.
+/// A closing reply's answers: the project's feedback and, when configured, Mork's, each unless it is nothing. The rest
+/// of the seat's usual reply is read for nothing (fac-872).
 pub(super) fn check(reply: &Value, with_mork: bool) -> Result<(Option<String>, Option<String>), String> {
     let obj = reply.as_object().ok_or("the reply isn't an object")?;
-    let allowed: &[&str] = if with_mork { &[FEEDBACK_ANSWER, MORK_FEEDBACK_ANSWER] } else { &[FEEDBACK_ANSWER] };
-    if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
-        return Err(format!("`{k}` isn't one of the closing turn's answers"));
+    if !with_mork && obj.get(MORK_FEEDBACK_ANSWER).is_some_and(|v| !v.is_null()) {
+        return Err(format!("`{MORK_FEEDBACK_ANSWER}` isn't one of the closing turn's answers"));
     }
     let text = |k: &str| match obj.get(k).and_then(Value::as_str).map(str::trim) {
         Some(t) if !t.is_empty() => Ok((!nothing(t)).then(|| t.to_owned())),
