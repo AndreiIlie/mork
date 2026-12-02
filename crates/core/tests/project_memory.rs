@@ -123,6 +123,16 @@ fn assert_held_history(s: &Sim) {
     assert_eq!(rows(s, "memory.staged", Some(CARD)), [json!({"by":BUILDER,"op":"write"})]);
 }
 
+fn assert_builder_opening_index(s: &mut Sim) {
+    s.operator(json!({"fresh": {"agent": BUILDER}})).unwrap();
+    let opening = turns::plan(&s.state, &BUILDER.into(), s.ctx(), false).unwrap();
+    assert!(!opening.resume);
+    assert!(opening.prompt.contains(
+        "general/shared: Visible description\nweb/alpha: Visible description\nweb/zulu: Visible description\n"
+    ));
+    assert!(!opening.prompt.contains("ex/elsewhere") && !opening.prompt.contains("withheld"));
+}
+
 fn assert_reviewer_opening(s: &Sim, reviewer: &str) {
     let prompt = turns::plan(&s.state, &reviewer.into(), s.ctx(), false).unwrap().prompt;
     assert!(prompt.contains("# The reviewer\n") && prompt.contains("## Under review\n"));
@@ -145,6 +155,7 @@ fn review_openings_use_memory_search_and_exclude_held_lessons_until_landing() {
     assert_eq!(s.cmd(seat(BUILDER), edit).unwrap()["memory.write"]["staged"], true);
     // The seat that staged the lesson builds on; only its staged edit waits for the landing.
     s.state.agents.get_mut(BUILDER).unwrap().retiring = None;
+    assert_builder_opening_index(&mut s);
     s.built(CARD, "head", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);

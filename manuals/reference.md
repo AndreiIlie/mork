@@ -779,7 +779,7 @@ Only resumed seats of the matching role read a role manual announcement in their
 This also applies to unread announcements from earlier builds.
 Manual changes arrive as a diff with context, or a short notice pointing to `mork manual <name>` when the previous text cannot be recovered.
 The reply contract arrives whole.
-New sessions receive complete manuals.
+New sessions receive the shared manual sections for their role and their role's manual.
 
 A process restart or reload doesn't end agent sessions.
 Answers `{"reload": {"target", "id"}}`.
