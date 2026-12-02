@@ -2,7 +2,6 @@
 //! and gives `core` what happened as events (1.12.1). One module per outside world (1.12.2).
 #![forbid(unsafe_code)]
 
-pub mod arena;
 mod azure;
 mod bitbucket;
 pub mod board;

@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { Arena } from "./Arena";
-import { ArenaMatch } from "./ArenaMatch";
-import { ArenaNew } from "./ArenaNew";
 import { CardRoom } from "./CardRoom";
 import { Console } from "./Console";
 import { Project } from "./Project";
@@ -151,11 +148,6 @@ export function App() {
         live={live}
       />
     );
-  } else if (route.page === "arena") {
-    const changed = state.screen.arena_changes;
-    if (route.view === "list") page = <Arena live={live} nowMs={nowMs} stamp={changed} />;
-    else if (route.view === "new") page = <ArenaNew live={live} nowMs={nowMs} stamp={changed} />;
-    else page = <ArenaMatch key={route.id} id={route.id} side={route.side} invite={route.invite} live={live} nowMs={nowMs} stamp={changed} />;
   } else page = <Console screen={state.screen} burnError={burnError} burn={burn} nowMs={nowMs} live={live} />;
 
   return (

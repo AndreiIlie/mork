@@ -189,13 +189,8 @@ fn own_record<'a, S: AsRef<str>>(
 /// Separates the dated notes while preserving the specification's original whitespace.
 pub(crate) fn apart<'a>(state: &State, board: Option<&BoardCard>, description: &'a str) -> (Vec<String>, &'a str) {
     let written = board.map(|b| super::writes::written(state, &b.project, &b.file)).unwrap_or_default();
-    apart_by(&written, description)
-}
-
-/// A description's dated notes on top, newest first, told apart by these records, and what is under them.
-pub(crate) fn apart_by<'a>(written: &[Written], description: &'a str) -> (Vec<String>, &'a str) {
     let lines: Vec<&str> = description.lines().collect();
-    let n = split(&lines, written);
+    let n = split(&lines, &written);
     let bytes: usize = description.split_inclusive('\n').take(n.end).map(str::len).sum();
     (n.notes, &description[bytes..])
 }

@@ -3,7 +3,6 @@
 use super::pools::{self, walls_kept};
 use mork_types::card::{Card, Mode};
 use mork_types::config::{Cli, Config, Effort, MODEL_CATALOG, ReviewKind, Seat, cli_of_model};
-use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Choice, Fresh, MessageKind, Sender};
 use mork_types::view::{ModelChoice, Setting};
 use mork_types::{AgentKey, Command};
@@ -14,8 +13,7 @@ use crate::messages::places::{self, MAIN};
 use crate::post::Poster;
 use crate::state::State;
 
-/// The catalog's models, as every picker offers them.
-pub(crate) fn choices() -> impl Iterator<Item = ModelChoice> {
+fn choices() -> impl Iterator<Item = ModelChoice> {
     MODEL_CATALOG.iter().map(|&(cli, model, label)| ModelChoice { cli, model: model.into(), label: label.into() })
 }
 
@@ -34,18 +32,13 @@ pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice
     offers(config, a, standing(state, a))
 }
 
-// An Arena seat is always walled, whatever its seat's settings say (fac-836).
-fn wall_of(config: &Config, a: &Agent) -> mork_types::config::Wall {
-    if a.role.arena() { mork_types::config::Wall::Full } else { config.seat_wall(&a.seat) }
-}
-
 fn offers(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<ModelChoice> {
-    let wall = wall_of(config, a);
+    let wall = config.seat_wall(&a.seat);
     choices().filter(|m| walls_kept(wall, &a.seat, at, m.cli)).collect()
 }
 
 pub(crate) fn offered(config: &Config, a: &Agent, at: Option<ReviewKind>, c: &Choice) -> bool {
-    c.cli.takes(&c.model, c.effort) && walls_kept(wall_of(config, a), &a.seat, at, c.cli)
+    c.cli.takes(&c.model, c.effort) && walls_kept(config.seat_wall(&a.seat), &a.seat, at, c.cli)
 }
 
 // The session view and closing turn still use the pair the session launched with.
@@ -54,9 +47,7 @@ fn with(config: &Config, a: &Agent, c: Option<&Choice>) -> Option<Seat> {
     let label = choices().find(|m| m.cli == c.cli && m.model == c.model);
     let label = label.map_or_else(|| c.model.clone(), |m| m.label);
     // The advisor is Claude Code's alone (fac-5).
-    let mut seat = config.seat(&a.seat, c.cli, c.model.clone(), label, c.effort);
-    seat.wall = wall_of(config, a);
-    Some(seat)
+    Some(config.seat(&a.seat, c.cli, c.model.clone(), label, c.effort))
 }
 
 /// The session's seat with its launched selection, including one the configuration has since dropped.
@@ -80,21 +71,13 @@ pub(super) fn turn_pair<'a>(state: &State, a: &'a Agent, ctx: Ctx<'_>) -> Option
     if super::closing::ending_turn(a) { a.choice.as_ref() } else { next(ctx.config, a, standing(state, a)) }
 }
 
-// A reached window holds an override, a judge's or a kept seat's existing pair until reset; any closed pool holds a
-// side's.
+// A reached window holds an override's or a kept seat's existing pair until reset.
 pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     let closing = super::closing::ending_turn(a);
     turn_pair(state, a, ctx).is_some_and(|c| {
         let retry = super::resets::retry(state, a, ctx, c.cli, &c.model);
-        let inspect = if closing { retry.is_some() } else { a.role == Role::Side || c.by != super::choice::ENGINE };
-        if !inspect {
-            return false;
-        }
-        let quote = pools::quote(state, ctx.now, ctx.claude_account, c.cli, &c.model, &Default::default(), retry);
-        if a.role == Role::Side && !closing {
-            return !quote.open;
-        }
-        quote.reached
+        let inspect = if closing { retry.is_some() } else { c.by != super::choice::ENGINE };
+        inspect && pools::quote(state, ctx.now, ctx.claude_account, c.cli, &c.model, &Default::default(), retry).reached
     })
 }
 

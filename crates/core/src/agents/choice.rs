@@ -85,15 +85,6 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
     Ok(Chosen { choice, record })
 }
 
-/// The pair the engine's choice runs now for a `seat` on no card at `difficulty`, by the rule [`choose`] applies;
-/// none when no scored pair is open.
-pub(crate) fn winner<'a>(p: &Poster<'_>, ctx: Ctx<'a>, seat: &str, difficulty: &Difficulty) -> Option<&'a Key> {
-    let d = difficulty.deciding(seat, ctx.scores)?;
-    let demand = ctx.scores.demand(seat, d.topic, d.capped);
-    let field = field(p, ctx, &For { seat, card: None, me: None }, &d, demand, None);
-    best(&field.open).map(|c| c.key)
-}
-
 // Of the open candidates, in file order, the highest score: a later row wins only by a strictly higher one.
 fn best<'c, 'a>(open: &'c [Candidate<'a>]) -> Option<&'c Candidate<'a>> {
     open.iter().fold(None::<&Candidate<'_>>, |best, c| match best {

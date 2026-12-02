@@ -33,12 +33,6 @@ pub struct WeekPool {
 
 /// Extracts the role from an agent key: drops trailing `/dm`, takes the last segment, drops trailing `-<digits>`.
 pub fn role_of(agent: &str) -> &str {
-    // A match's sides spend under one role, its judges another: a row per side would tell them apart.
-    match mork_types::arena::seat_of(agent) {
-        Some((_, mork_types::arena::Seat::Side(_))) => return mork_types::reply::Role::Side.as_str(),
-        Some((_, mork_types::arena::Seat::Judge(_))) => return mork_types::reply::Role::Judge.as_str(),
-        None => {}
-    }
     let base = agent.strip_suffix("/dm").unwrap_or(agent);
     let seat = base.rsplit('/').next().unwrap_or(base);
     match seat.rsplit_once('-') {

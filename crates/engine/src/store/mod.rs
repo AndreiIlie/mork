@@ -1,8 +1,6 @@
 //! The store (2.1): one SQLite database, `state.db`, with one writer, the engine. WAL mode,
 //! `synchronous = FULL`, foreign keys on. The only place `rusqlite` appears (1.12.2).
 
-mod arena;
-mod arena_tasks;
 mod history;
 mod inline_asks;
 mod journal;
@@ -247,15 +245,13 @@ impl Store {
         Ok(stmt.query_map([t], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?)
     }
 
-    /// A job's kind, settling time and owner, read without its record (`status --jobs --all`).
-    pub fn job_seen(&self, id: &str) -> Result<Option<(String, Option<i64>, String)>> {
-        let sql = "SELECT json_extract(data, '$.kind'), status, settled_ms, json_extract(data, '$.owner') FROM jobs
-                   WHERE id = ?1";
+    /// A job's kind and settling time, read without its record (`status --jobs --all`).
+    pub fn job_seen(&self, id: &str) -> Result<Option<(String, Option<i64>)>> {
+        let sql = "SELECT json_extract(data, '$.kind'), status, settled_ms FROM jobs WHERE id = ?1";
         let mut stmt = self.conn.prepare_cached(sql)?;
-        let row = stmt.query_row([id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, String>(3)?))
-        });
-        Ok(row.optional()?.map(|(kind, status, ms, owner)| (kind, ms.filter(|_| status == "settled"), owner)))
+        let row =
+            stmt.query_row([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)));
+        Ok(row.optional()?.map(|(kind, status, ms)| (kind, ms.filter(|_| status == "settled"))))
     }
 
     /// Every job's id, with its settling time once settled: doctor's, which knows ended cards' jobs too (fac-336).
@@ -331,7 +327,6 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             s.world.token_refused.insert(project, why);
         }
         "memory-file" | "memory-tally" => memory::load(s, kind, data)?,
-        "match" | "score" => arena::load(s, kind, data)?,
         "owed-work" => {
             let v: serde_json::Value = serde_json::from_str(data)?;
             if !retired::research_purpose(&v) {
@@ -418,7 +413,6 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::SetDeepSweepPulses { .. } => {}
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
         Change::PutNote(_) | Change::RemoveNote { .. } => notes::write(tx, c)?,
-        Change::PutMatch(_) | Change::PutScore(_) => arena::write(tx, c)?,
         Change::AddMessage(m) => add_message(tx, m)?,
     }
     Ok(())
@@ -527,6 +521,88 @@ mod tests {
 
         assert!(matches!(Store::open(&db, "test"), Err(StoreError::Version { found: 54, oldest: 55, .. })));
         assert_eq!(Store::open_read_only(&db).unwrap().version, 54);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // A live card's foreman beside a hand its side posted in an ended match's place.
+    fn live_beside(place: &str) -> [mork_core::state::Change; 3] {
+        use mork_core::messages::places::Who;
+        use mork_core::state::Change;
+        use mork_types::card::{Card, Mode};
+        use mork_types::reply::Role;
+        use mork_types::state::{Message, MessageKind, Sender};
+        let card = Card::new("web-1".into(), "web", "Live", Mode::Full, 1, 10);
+        let who =
+            Who { key: "web-1/foreman".into(), seat: "foreman".into(), role: Role::Foreman, place: "web-1".into() };
+        let reply = Message {
+            seq: 1,
+            place: place.into(),
+            time: 5,
+            from: Sender::Agent(place.into()),
+            to: None,
+            kind: MessageKind::Hand,
+            headline: "Built".into(),
+            text: "Built it again.".into(),
+            number: None,
+            hand: None,
+            images: Vec::new(),
+            findings: Vec::new(),
+            role: None,
+            intent: None,
+            delegated: None,
+            entries: None,
+            choice: None,
+        };
+        [Change::PutCard(Box::new(card)), Change::PutAgent(mork_core::post::new_agent(&who)), Change::AddMessage(reply)]
+    }
+
+    // A settled job as a version 64 state kept it.
+    fn settled_job(id: &str, owner: &str, kind: &str) -> serde_json::Value {
+        let spec = serde_json::json!({"format": 1, "id": id, "kind": kind, "owner": owner, "argv": [], "cwd": "/",
+                                      "mounts": [], "env": {}, "ports": null, "wall": "full", "mork_bin": "mork",
+                                      "bwrap": "bwrap", "created_ms": 2});
+        serde_json::json!({"id": id, "kind": kind, "owner": owner, "spec": spec, "stdin": "", "io_files": {},
+                           "status": "settled", "settled": {"outcome": "applied"}, "settled_ms": 3,
+                           "stop_requested": false, "io_copies": {}, "limits_at": 0})
+    }
+
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn a_drained_state_loads_beside_the_retired_match_records_it_kept() {
+        use serde_json::json;
+        let dir = std::env::temp_dir().join(format!("mork-state-retired-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let db = dir.join("state.db");
+        let place = "arena/match-1/a";
+        let mut store = Store::open(&db, "test").unwrap();
+        store.commit(&live_beside(place), &[], 1).unwrap();
+        // What a version 64 state kept of an ended match: its record, a score row, its seats' place and transcript, and
+        // its settled jobs, whose retired fields this build can't decode.
+        let mut turn = settled_job("20261120-101500-arena-match-1-a-0a1b", place, "turn");
+        turn["spec"]["mask_checkouts"] = json!(["/toolchains"]);
+        let mut work = settled_job("20261120-101600-arena-match-1-a-clone-0c2d", "arena/match-1/a/clone", "check");
+        work["purpose"] = json!({"purpose": "arena", "id": "match-1", "side": "a", "work": {"work": "clone"}});
+        let entity = "INSERT INTO entities (kind, id, data) VALUES (?1, ?2, ?3)";
+        store
+            .conn
+            .execute(entity, ["match", "match-1", &json!({"id": "match-1", "a": {}, "b": {}}).to_string()])
+            .unwrap();
+        let score = json!({"seat": "builder.ui", "cli": "codex", "elo": 1016.5, "price": 1.75, "matches": 1});
+        store.conn.execute(entity, ["score", "builder.ui codex gpt-6.2-sol xhigh", &score.to_string()]).unwrap();
+        store.conn.execute(entity, ["place", place, &json!({"id": place, "next_number": 2}).to_string()]).unwrap();
+        store.conn.execute("UPDATE messages SET data = json_set(data, '$.role', 'side') WHERE seq = 1", []).unwrap();
+        for j in [turn, work] {
+            let row = "INSERT INTO jobs (id, status, settled_ms, data) VALUES (?1, 'settled', 3, ?2)";
+            store.conn.execute(row, [j["id"].as_str().unwrap(), &j.to_string()]).unwrap();
+        }
+        drop(store);
+        for store in [Store::open(&db, "test").unwrap(), Store::open_read_only(&db).unwrap()] {
+            let state = store.load().unwrap();
+            assert!(state.cards.contains_key("web-1"));
+            assert_eq!(state.agents.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["web-1/foreman"]);
+            assert!(state.jobs.is_empty());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

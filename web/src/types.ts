@@ -69,19 +69,6 @@ export type ApprovedVia =
   | "chat"
   | "clear";
 
-export type ArenaAnswer = {
-  arena: ArenaView;
-};
-
-export type ArenaView = {
-  suggestion: Suggested | null;
-  matches: Array<MatchRow>;
-  scores: Array<TopicScores>;
-  tasks: Array<Task>;
-  choices: Array<ModelChoice>;
-  efforts: Array<Effort>;
-};
-
 export type Arm = {
   cli: Cli;
   model: string;
@@ -218,20 +205,6 @@ export type ChatTurn = {
   step_count: number;
   turn: TurnView;
 };
-
-export type CheckFinding = {
-  at: string;
-  words: string;
-};
-
-export type Checks =
-  | { run: "ran" } & {
-      passed: boolean;
-      findings: Array<CheckFinding>;
-    }
-  | { run: "unrun" } & {
-      why: string;
-    };
 
 export type Choices = {
   ask: string;
@@ -591,31 +564,6 @@ export type Command =
       section: ReviewSection;
       target: string;
     } }
-  | { arena: {
-      match?: string;
-    } }
-  | { "arena.start": {
-      card?: CardId;
-      deliverable?: number;
-      pairs?: Array<string>;
-    } }
-  | { "arena.judge": {
-      match: string;
-      cli: string;
-      model: string;
-      effort: string;
-    } }
-  | { "arena.verdict": {
-      match: string;
-      verdict: string;
-    } }
-  | { "arena.cancel": {
-      match: string;
-    } }
-  | { "arena.diff": {
-      match: string;
-      side: string;
-    } }
   | { "debug.sleep": {
       ms: number;
     } };
@@ -721,10 +669,6 @@ export type DetailKind =
   | "text"
   | "thinking";
 
-export type DiffAnswer = {
-  diff: Array<FileDiff>;
-};
-
 export type Difficulty = string;
 
 export type Doing =
@@ -749,11 +693,6 @@ export type Effort =
   | "high"
   | "xhigh"
   | "max";
-
-export type End =
-  | "built"
-  | "blocked"
-  | "failed";
 
 export type ErrorBody = {
   code: ErrorCode;
@@ -814,13 +753,6 @@ export type Fault =
 export type FieldChange = {
   read: ConfigValue;
   value: ConfigValue;
-};
-
-export type FileDiff = {
-  path: string;
-  added: number;
-  removed: number;
-  patch: string;
 };
 
 export type FileRow = {
@@ -945,23 +877,6 @@ export type Intent =
 
 export type JobId = string;
 
-export type Judge = {
-  pair: Pair;
-  invited_ms: number;
-  state: Judging;
-};
-
-export type Judging =
-  | { state: "judging" }
-  | { state: "voted" } & {
-      vote: Vote;
-      reason: string;
-    }
-  | { state: "failed" } & {
-      why: string;
-    }
-  | { state: "stopped" };
-
 export type LastView = {
   date: string;
   ended_ms: number;
@@ -1029,35 +944,6 @@ export type Master =
       commits: number;
     };
 
-export type MatchAnswer = {
-  match: MatchView;
-};
-
-export type MatchRow = {
-  id: string;
-  card: CardId;
-  name: string;
-  topic: Topic;
-  rating: Rating;
-  status: Status;
-  submitted: number;
-  started_ms: number;
-  verdict: Vote | null;
-};
-
-export type MatchView = {
-  id: string;
-  task: Task;
-  status: Status;
-  submitted: number;
-  started_ms: number;
-  a: SideView | null;
-  b: SideView | null;
-  judges: Array<Judge>;
-  verdict: VerdictView | null;
-  cancelled_ms: number | null;
-};
-
 export type MemoryView = {
   tally: Tally;
   reviewed: string | null;
@@ -1113,12 +999,6 @@ export type ModelChoice = {
   cli: Cli;
   model: string;
   label: string;
-};
-
-export type Moved = {
-  before: Standing;
-  after: Standing;
-  blended: boolean;
 };
 
 export type NewNote =
@@ -1204,12 +1084,6 @@ export type OverviewStageKind =
 export type OverviewView = {
   stages: Array<OverviewStage>;
   live?: Array<LiveRow>;
-};
-
-export type Pair = {
-  cli: Cli;
-  model: string;
-  effort: Effort;
 };
 
 export type Phase =
@@ -1393,8 +1267,6 @@ export type RankedReviewer = {
   precision: QualityInterval;
 };
 
-export type Rating = number;
-
 export type ReadPoint = {
   seq: number;
   step: number;
@@ -1446,14 +1318,6 @@ export type Resources = {
   ram: Ram | null;
 };
 
-export type Reveal = {
-  pair: Pair;
-  cost_micros: number;
-  cost_unknown: boolean;
-  ms: number;
-  moved: Moved;
-};
-
 export type ReviewSection =
   | "memories"
   | "notes";
@@ -1480,9 +1344,7 @@ export type Role =
   | "reviewer"
   | "researcher"
   | "baseline"
-  | "echo"
-  | "side"
-  | "judge";
+  | "echo";
 
 export type RoleBurn = {
   role: string;
@@ -1509,15 +1371,6 @@ export type RoundView = {
   reviewers?: Record<string, ReviewerCounts>;
 };
 
-export type ScoreView = {
-  pair: Pair;
-  vendor: string | null;
-  elo: number;
-  shipped: number | null;
-  price: number;
-  matches: number;
-};
-
 export type Screen = {
   revision: number;
   now_ms: number;
@@ -1529,8 +1382,6 @@ export type Screen = {
   memories: Array<MemoryView>;
   notes?: Array<ProjectNotes>;
   projects?: Array<ProjectView>;
-  to_judge: number;
-  arena_changes: number;
 };
 
 export type SeatCost = {
@@ -1567,17 +1418,6 @@ export type Share = {
   signed_out: boolean;
   switch_account?: string;
   read_ago: string | null;
-};
-
-export type SideView = {
-  end: End;
-  committed: boolean;
-  files: number;
-  added: number;
-  removed: number;
-  checks: Checks | null;
-  suite: Suite | null;
-  revealed: Reveal | null;
 };
 
 export type SpendRow = {
@@ -1626,12 +1466,6 @@ export type Stance =
   | "save"
   | "skip";
 
-export type Standing = {
-  elo: number;
-  price: number;
-  matches: number;
-};
-
 export type StartDefaults = {
   level: number;
   from: string;
@@ -1644,13 +1478,6 @@ export type StartModes = {
   full: boolean;
   report: boolean;
 };
-
-export type Status =
-  | "building"
-  | "checking"
-  | "to-judge"
-  | "judged"
-  | "cancelled";
 
 export type StepStatus =
   | "pending"
@@ -1666,22 +1493,6 @@ export type StepView = {
   end_ms?: number;
   thought_ms?: number;
 };
-
-export type Suggested = {
-  topic: Topic;
-  step: number;
-};
-
-export type Suite =
-  | { run: "ran" } & {
-      passed: boolean;
-      failures: Array<string>;
-      tail?: Array<string>;
-      tests: number | null;
-    }
-  | { run: "unrun" } & {
-      why: string;
-    };
 
 export type SuiteProgress = {
   passed: number;
@@ -1716,19 +1527,6 @@ export type Tally = {
   reviewed_ms: number | null;
 };
 
-export type Task = {
-  project: ProjectId;
-  card: CardId;
-  title: string;
-  deliverable: number;
-  name: string;
-  topic: Topic;
-  rating: Rating;
-  start: string;
-  landed_ms: number;
-  tasks: Array<string>;
-};
-
 export type TextList =
   | string
   | Array<string>;
@@ -1757,23 +1555,6 @@ export type TopLine = {
   pools?: Array<PoolView>;
   phase: Phase;
   resources?: Resources;
-};
-
-export type Topic =
-  | "ui"
-  | "backend"
-  | "data"
-  | "text"
-  | "code"
-  | "web"
-  | "correctness"
-  | "design"
-  | "integrity"
-  | "performance";
-
-export type TopicScores = {
-  topic: Topic;
-  rows: Array<ScoreView>;
 };
 
 export type TriageFindingView = {
@@ -1840,16 +1621,6 @@ export type UsageView = {
   contexts: Array<ContextView>;
   recent_burn: RecentBurn;
 };
-
-export type VerdictView = {
-  vote: Vote;
-  at_ms: number;
-};
-
-export type Vote =
-  | "a"
-  | "b"
-  | "tie";
 
 export type WatchEvent =
   | { screen: Screen }

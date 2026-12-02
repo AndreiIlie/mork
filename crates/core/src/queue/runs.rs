@@ -372,14 +372,14 @@ fn remember(p: &mut Poster<'_>, c: &Card, tree: &str, command: Vec<String>) {
 }
 
 // The suite's last lines, joined, for a red ask.
-pub(crate) fn tail(output: &str) -> String {
+fn tail(output: &str) -> String {
     let last: Vec<&str> = output.lines().rev().take(5).collect();
     last.into_iter().rev().collect::<Vec<_>>().join(" / ")
 }
 
 // Why a run's suite couldn't run, when it couldn't: a runtime missing, a signal, or an exit the
 // project calls its infrastructure's, which is no defect of the code (decision 14).
-pub(crate) fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<String> {
+fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<String> {
     let listed = ctx.config.projects.get(project).map(|x| x.infra_exits.as_slice()).unwrap_or_default();
     match (run.ran, run.exit) {
         (false, _) | (true, Some(0)) => None,
@@ -395,7 +395,7 @@ pub(crate) fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<Strin
 }
 
 // The commit and the tracked files were the candidate's before the run, and still are after.
-pub(crate) fn unchanged(run: &FinalRun, head: &Sha, tree: &str) -> Result<(), String> {
+fn unchanged(run: &FinalRun, head: &Sha, tree: &str) -> Result<(), String> {
     let (b, a) = (&run.before, &run.after);
     let at = |h: &Option<Sha>| h.as_ref().map_or("no commit".to_owned(), |x| x.short().to_owned());
     if b.head.as_ref() != Some(head) {
@@ -427,7 +427,7 @@ pub(crate) fn verification_gates(c: &Card, ctx: Ctx<'_>) -> &'static str {
 // What a passed suite run owes before its pass counts (fac-65): nothing, the wall tests its walled phase recorded, run
 // outside every wall, or its walled phase again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Owed {
+enum Owed {
     Nothing,
     WallTests,
     Walled,
@@ -435,7 +435,7 @@ pub(crate) enum Owed {
 
 // Nothing while the project isn't Mork's own, or after a run outside every wall in its unwalled phase; the recorded
 // wall tests after its walled phase; else the walled phase again, as no explicit walled phase recorded them.
-pub(crate) fn after_pass(project: &str, unwalled: bool, phase: Option<&str>, ctx: Ctx<'_>) -> Owed {
+fn after_pass(project: &str, unwalled: bool, phase: Option<&str>, ctx: Ctx<'_>) -> Owed {
     if !walls_owed(project, ctx) || (unwalled && phase == Some("unwalled")) {
         Owed::Nothing
     } else if !unwalled && phase == Some("walled") {
@@ -447,7 +447,7 @@ pub(crate) fn after_pass(project: &str, unwalled: bool, phase: Option<&str>, ctx
 
 // Whether a project's suite has wall tests that need a run outside every wall: Mork's own
 // project's, whose walled jobs can start no wall inside them (fac-65).
-pub(crate) fn walls_owed(project: &str, ctx: Ctx<'_>) -> bool {
+fn walls_owed(project: &str, ctx: Ctx<'_>) -> bool {
     ctx.config.mork.project.as_ref().is_some_and(|own| own.as_str() == project)
 }
 

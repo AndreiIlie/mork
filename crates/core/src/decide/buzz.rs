@@ -31,9 +31,6 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     if let Some(e) = door_buzz(state, from, cmd) {
         return Some(e);
     }
-    if let Some(e) = crate::arena::seats::sealed(state, from, cmd) {
-        return Some(e);
-    }
     // Every message an agent sends carries its kind, a `say` as a reply's (fac-18); the operator's needs none.
     if let (Command::Say { kind: None, .. }, Sender::Agent(_)) = (cmd, from) {
         return Some(ErrorBody::new(
@@ -114,22 +111,6 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| rereview_buzz(from, cmd))
         .or_else(|| rebrief_buzz(from, cmd))
         .or_else(|| findings_triage_buzz(state, from, cmd))
-        .or_else(|| arena_buzz(from, cmd))
-}
-
-// The Arena, its reads included, is the operator's alone (fac-836): no seat or orchestrator sees a match or moves it.
-fn arena_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
-    let arena = matches!(
-        cmd,
-        Command::Arena { .. }
-            | Command::ArenaStart { .. }
-            | Command::ArenaJudge { .. }
-            | Command::ArenaVerdict { .. }
-            | Command::ArenaCancel { .. }
-            | Command::ArenaDiff { .. }
-    );
-    (arena && *from != Sender::Operator)
-        .then(|| ErrorBody::new(ErrorCode::Buzz, format!("`{}` is the operator's alone.", cmd.name())))
 }
 
 // A project's stream is its orchestrator's (fac-119, fac-244): nobody else hooks it; only the operator gives an ask,

@@ -129,9 +129,6 @@ fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
     if !faults::TEST_SETTINGS {
         spec.bwrap = wall::BWRAP.into();
     }
-    if walled {
-        mask_checkouts(job, &mut spec);
-    }
     let spec = &spec;
     let argv = if walled { wall::argv(spec, false) } else { spec.argv.clone() };
     // bwrap clears its environment itself; unwalled, the bus `systemd-run` needs is left out of the job's.
@@ -157,18 +154,6 @@ fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
     }
     let bridge = spec.net.as_ref().map(|_| Proxy::start(job, spec)).transpose()?;
     start_walled(job, cmd, bridge)
-}
-
-// A sealed seat's toolchain folders scanned here, not on the engine's loop: each git checkout and each folder the
-// scan can't read shown empty. Only a mask bwrap can't mount keeps the wall from starting.
-fn mask_checkouts(job: &JobDir, spec: &mut JobSpec) {
-    if spec.mask_checkouts.is_empty() {
-        return;
-    }
-    let home = job.dir.parent().and_then(Path::parent).unwrap_or(Path::new("/"));
-    let found: Vec<_> =
-        spec.mask_checkouts.iter().flat_map(|root| files::git_checkouts(Path::new(root), home)).collect();
-    spec.mounts = wall::with_folders_masked(std::mem::take(&mut spec.mounts), &found);
 }
 
 struct Proxy(Child);

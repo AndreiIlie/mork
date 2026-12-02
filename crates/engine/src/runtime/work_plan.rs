@@ -47,6 +47,7 @@ impl Worktree {
         }
     }
 
+    // Beside the mirror for a job to copy into its `io/`; it goes once the job's folder holds it (fac-175).
     fn bundle_of(
         &self,
         project: &str,
@@ -54,7 +55,14 @@ impl Worktree {
         commit: &str,
         exports: &mut Vec<PathBuf>,
     ) -> Result<(String, String), String> {
-        bundle_of(&self.home, project, name, commit, exports)
+        let m = mirror::ensure(&self.home, project)?;
+        let dir = self.home.mirrors().join(format!("{project}.bundles"));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let salt = random::salt().map_err(|e| e.to_string())?;
+        let out = dir.join(format!("{name}-{salt}.bundle"));
+        exports.push(out.clone());
+        let r = mirror::bundle_out(&self.home, &m, name, commit, &out)?;
+        Ok((out.display().to_string(), r))
     }
 
     fn plan_clone(&self, card: &CardId, at: &str, branch: &str, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
@@ -230,23 +238,4 @@ impl Worktree {
 // nor where the card's own branch has the base's name.
 fn local_base(c: &Card, branch: &str, base: &str) -> Option<String> {
     (c.mode != Mode::Review && branch != base).then(|| base.to_owned())
-}
-
-/// `commit` bundled beside `project`'s mirror for a job to copy into its `io/`, its path kept in `exports` until the
-/// job's folder holds it (fac-175): the bundle's path and the ref it holds.
-pub(super) fn bundle_of(
-    home: &Home,
-    project: &str,
-    name: &str,
-    commit: &str,
-    exports: &mut Vec<PathBuf>,
-) -> Result<(String, String), String> {
-    let m = mirror::ensure(home, project)?;
-    let dir = home.mirrors().join(format!("{project}.bundles"));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let salt = random::salt().map_err(|e| e.to_string())?;
-    let out = dir.join(format!("{name}-{salt}.bundle"));
-    exports.push(out.clone());
-    let r = mirror::bundle_out(home, &m, name, commit, &out)?;
-    Ok((out.display().to_string(), r))
 }

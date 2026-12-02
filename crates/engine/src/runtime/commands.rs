@@ -170,17 +170,6 @@ impl Engine {
             Command::DoorHelp { target } => self.door_help(target.as_deref()),
             Command::Preview { card, action } => self.preview_cmd(card, action, false, from),
             Command::Demo { card } => self.preview_cmd(card, None, true, from),
-            Command::ArenaStart { card: Some(card), deliverable: Some(n), pairs: Some(pairs) } => {
-                return self.arena_start(conn, id, &card, n, &pairs);
-            }
-            Command::ArenaStart { card: None, deliverable: None, pairs: None } => {
-                return self.arena_suggested_start(conn, id);
-            }
-            Command::ArenaStart { .. } => {
-                err(ErrorCode::Invalid, "`arena.start` names a card, its deliverable and two pairs, or none of them")
-            }
-            Command::Arena { of } => return self.arena_read(conn, id, of.as_deref()),
-            Command::ArenaDiff { of, side } => return self.arena_diff(conn, id, &of, &side),
             other => self.decided(other, from, job.as_ref()),
         })
     }
@@ -353,7 +342,6 @@ impl Engine {
             .jobs
             .values()
             .filter(|j| j.settled.is_none() || folders.contains(j.id.as_str()))
-            .filter(|j| !mork_types::arena::of_arena(j.owner.as_str()))
             .filter(|j| card.is_none_or(|c| job_card(j) == Some(c)))
             .map(|j| json!({"id": j.id.as_str(), "kind": j.kind.as_str(), "settled": j.settled.is_some(), "settled_ms": j.settled_ms}))
             .collect();
@@ -361,10 +349,7 @@ impl Engine {
         let stored =
             folders.iter().filter(|f| card.is_none() && !self.state.jobs.contains_key(&JobId::new(f.as_str())));
         for id in stored {
-            // A match's jobs stay out: their names and ends would tell its sides apart (fac-836).
-            if let Ok(Some((kind, settled_ms, owner))) = self.store.job_seen(id)
-                && !mork_types::arena::of_arena(&owner)
-            {
+            if let Ok(Some((kind, settled_ms))) = self.store.job_seen(id) {
                 out.push(json!({"id": id, "kind": kind, "settled": settled_ms.is_some(), "settled_ms": settled_ms}));
             }
         }

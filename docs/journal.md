@@ -192,19 +192,6 @@ result's, or, as its thread's totals leave it out, the sum of the `token_usage_r
 lines Codex's saved thread holds for the compaction's turn, each response once; with
 none read, `unknown` is true and no `tokens` are given. `total` stays the session's.
 
-## Arena
-
-Arena rows carry no card: a match replays a landed card's deliverable, and its pairs stay out of that card's history ([arena.rs](../crates/core/src/arena.rs)).
-`arena.start` records the `match`, its task's `card`, `deliverable`, `start` commit, `topic` and `rating`, and the pairs drawn as sides `a` and `b`.
-`arena.judge` records the `match` and the invited `judge` pair.
-`arena.verdict` records the `match`, the `verdict` (`a`, `b` or `tie`), the `topic`, and for each side `a` and `b` its `pair`, its score's `before` and `after` (`elo`, `price`, `matches`) and whether its cost `blended` into the price ([arena/verdict.rs](../crates/core/src/arena/verdict.rs)).
-`arena.cancel` records the cancelled `match`.
-`arena.submitted` records the `match` and the `side` whose submission landed: its captured head, or nothing committed when its clone or install failed ([arena/seats.rs](../crates/core/src/arena/seats.rs)).
-`arena.unmade` records the `match`, the `side` and `why` its clone or install failed: it ends `failed`, with nothing committed.
-`arena.uncaptured` records the `match`, the `side` and `why` its head couldn't be captured: it counts as nothing committed, its cost unknown ([arena/work.rs](../crates/core/src/arena/work.rs)).
-`arena.judged` records the `match`, the judge's number `judge` from 1, and its `state`: its vote and reason, or why its turn failed.
-`arena.checked` and `arena.tested` record the `match`, the `side`, and whether its checks or its suite `passed`, or `why` they couldn't run; a run retried after a cut records its checks again, the later row standing ([arena/runs.rs](../crates/core/src/arena/runs.rs)).
-
 ## Memory edits
 
 `memory.write` and `memory.delete` record the memory, file name, writer (`by`) and the `before` and `after` values at application time.

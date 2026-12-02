@@ -60,56 +60,6 @@ pub enum Purpose {
     Suite { card: CardId, head: Sha },
     /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22).
     Build { commit: Sha },
-    /// An Arena match side's work (fac-836): its clone, its install, the capture of what it submitted, and the runs
-    /// of its checks and suite on that head.
-    Arena { id: String, side: crate::arena::SideName, work: ArenaWork },
-}
-
-/// What an Arena side's job does, in its own clone under Mork's home.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "work", rename_all = "kebab-case")]
-pub enum ArenaWork {
-    /// Its clone, of the task's start commit alone.
-    Clone,
-    /// The project's `install` in it.
-    Install,
-    /// Its committed head bundled out, once its first turn ended as `end`.
-    Capture { end: crate::arena::End },
-    /// A fresh clone of its captured head, from the mirror, where its checks and suite run: `test` is the suite's
-    /// command owed to its submission, the same through every retry.
-    RunClone {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        test: Option<String>,
-    },
-    /// In that clone: the project's install, its checks against the start commit, then `test`, its suite's command as
-    /// the run was owed, walled.
-    Run {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        test: Option<String>,
-    },
-    /// Mork's own suite's wall tests the walled run skipped, outside every wall in the same clone: `test` is the walled
-    /// run's command, never read again, and `tests` its count.
-    Walls {
-        test: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tests: Option<u64>,
-    },
-}
-
-/// What an Arena side's run found (fac-836): the run as the merge train reads one, its suite's failing tests as
-/// `file · test` rows, its last lines when it failed naming none, and its test count when its output gave one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ArenaRun {
-    pub run: FinalRun,
-    #[serde(default)]
-    pub failures: Vec<String>,
-    #[serde(default)]
-    pub tail: Vec<String>,
-    #[serde(default)]
-    pub tests: Option<u64>,
-    /// Whether the project's install failed, so neither its checks nor its suite ran: the run's exit is the install's.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub install_failed: bool,
 }
 
 impl Purpose {
@@ -131,7 +81,7 @@ impl Purpose {
             | Self::TrainRun { card, .. }
             | Self::WallTests { card, .. }
             | Self::Suite { card, .. } => Some(card),
-            Self::Build { .. } | Self::Arena { .. } => None,
+            Self::Build { .. } => None,
         }
     }
 }

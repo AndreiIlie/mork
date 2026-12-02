@@ -3,9 +3,6 @@ use super::*;
 impl Engine {
     pub(super) fn turn_place(&self, a: &mork_types::state::Agent) -> Result<TurnPlace, String> {
         use mork_types::reply::Role;
-        if let Some((id, seat)) = mork_types::arena::seat_of(a.key.as_str()) {
-            return self.arena_place(id, seat);
-        }
         let card = mork_core::messages::places::card_of(&self.state, &a.place);
         let record = card.as_ref().and_then(|id| self.state.cards.get(id));
         let mut place = if closing::ending_turn(a) { self.closing_place(a)? } else { self.running_place(a, record)? };
@@ -79,33 +76,6 @@ impl Engine {
         let toolchains = project.map(|p| p.toolchains.clone()).unwrap_or_default();
         let data = project.and_then(|p| p.data.clone());
         Ok(TurnPlace { cwd, read_only, read_write, env, toolchains, data, ..TurnPlace::default() })
-    }
-
-    // An Arena seat's place: a side's clone read-write with its project's toolchains and data, or, for a judge, its
-    // match's folder read-only; both sealed from every other clone and checkout.
-    fn arena_place(&self, id: &str, seat: mork_types::arena::Seat) -> Result<TurnPlace, String> {
-        let m = self.arena_match(id)?;
-        let dir = self.match_dir(id);
-        let mut place = TurnPlace { project: Some(m.task.project.clone()), sealed: true, ..TurnPlace::default() };
-        match seat {
-            mork_types::arena::Seat::Side(s) => {
-                let clone = dir.join(s.as_str());
-                if !clone.is_dir() {
-                    return Err(format!("{id}'s side {} has no clone", s.as_str()));
-                }
-                let project = self.ctx.config.projects.get(&m.task.project);
-                place.cwd = clone.display().to_string();
-                place.read_write.push(place.cwd.clone());
-                place.toolchains = project.map(|p| p.toolchains.clone()).unwrap_or_default();
-                place.data = project.and_then(|p| p.data.clone());
-                place.env.insert("MORK_PROJECT".into(), m.task.project.to_string());
-            }
-            mork_types::arena::Seat::Judge(_) => {
-                place.cwd = dir.display().to_string();
-                place.read_only.push(place.cwd.clone());
-            }
-        }
-        Ok(place)
     }
 
     // Where a closing turn runs: where its session ran, as Claude finds a session by its folder

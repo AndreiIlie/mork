@@ -48,8 +48,6 @@ pub enum Area {
     Memory,
     /// Held outward actions.
     Maintenance,
-    /// An Arena match's judges, verdict and cancel (fac-836).
-    Arena,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +74,7 @@ const fn read(name: &'static str, area: Area, fields: &'static [Field]) -> Comma
     CommandSpec { name, area, fields, faults_only: false, read: true }
 }
 
-use Area::{Agents, Arena, Board, Door, Engine, Lifecycle, Maintenance, Memory, Messages, Queue, Reviews, Views};
+use Area::{Agents, Board, Door, Engine, Lifecycle, Maintenance, Memory, Messages, Queue, Reviews, Views};
 use FieldType::{Bool, Object, Pick, Str, StrList, StrOrList, U64};
 
 /// Every command with its deciding area and fields, the reads among them, and `debug.sleep`.
@@ -241,12 +239,6 @@ pub const CATALOG: &[CommandSpec] = &[
     read("notes", Memory, &[req("project", Str)]),
     cmd("notes.delete", Memory, &[req("project", Str), req("ids", StrList)]),
     cmd("orchestrator.review", Messages, &[req("section", Str), req("target", Str)]),
-    read("arena", Engine, &[opt("match", Str)]),
-    cmd("arena.start", Engine, &[opt("card", Str), opt("deliverable", U64), opt("pairs", StrList)]),
-    cmd("arena.judge", Arena, &[req("match", Str), req("cli", Str), req("model", Str), req("effort", Str)]),
-    cmd("arena.verdict", Arena, &[req("match", Str), req("verdict", Str)]),
-    cmd("arena.cancel", Arena, &[req("match", Str)]),
-    read("arena.diff", Engine, &[req("match", Str), req("side", Str)]),
     CommandSpec { name: "debug.sleep", area: Engine, fields: &[req("ms", U64)], faults_only: true, read: true },
 ];
 

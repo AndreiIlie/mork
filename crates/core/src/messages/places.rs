@@ -127,7 +127,7 @@ pub fn ended(state: &State, place: &str) -> bool {
 fn card_has(card: &Card, role: Role) -> Result<(), String> {
     match role {
         Role::Foreman => Ok(()),
-        Role::Builder | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo | Role::Side | Role::Judge => {
+        Role::Builder | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => {
             Err(format!("{} has no {}", card.id, role.as_str()))
         }
     }

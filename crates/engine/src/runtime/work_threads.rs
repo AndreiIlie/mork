@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use mork_core::state::Change;
 use mork_types::action::{ActionStatus, ActionWhat};
-use mork_types::work::{ArenaWork, Purpose};
+use mork_types::work::Purpose;
 use mork_types::{ActionId, CardId, JobId, Sha};
 
 use super::work::Plan;
@@ -12,11 +12,9 @@ use super::{Engine, Input};
 #[derive(Debug, Default)]
 pub(super) struct Workers {
     preparing: BTreeMap<String, Preparation>,
-    /// Jobs whose end a worker reads, with their card; an Arena capture has none.
-    pub settling: BTreeMap<JobId, Option<CardId>>,
+    pub settling: BTreeMap<JobId, CardId>,
     waiting: Vec<Purpose>,
     removals: BTreeSet<ActionId>,
-    pub sweeping: super::arena_threads::Sweeping,
 }
 
 #[derive(Debug)]
@@ -58,7 +56,6 @@ fn scan(ctx: &crate::jobs::context::Context, project: &str, base: &Sha, head: &S
 pub(super) fn prepares(purpose: &Purpose) -> bool {
     match purpose {
         Purpose::Clone { .. } | Purpose::Candidate { .. } => true,
-        Purpose::Arena { work: ArenaWork::Clone | ArenaWork::RunClone { .. }, .. } => true,
         Purpose::Bundle { base_in, recover, refresh, .. } => {
             base_in.is_some() || recover.is_some() || refresh.is_some()
         }
@@ -68,8 +65,7 @@ pub(super) fn prepares(purpose: &Purpose) -> bool {
 
 impl Workers {
     fn uses(&self, card: &CardId) -> bool {
-        self.preparing.values().any(|p| p.purpose.card() == Some(card))
-            || self.settling.values().any(|c| c.as_ref() == Some(card))
+        self.preparing.values().any(|p| p.purpose.card() == Some(card)) || self.settling.values().any(|c| c == card)
     }
 }
 
@@ -95,9 +91,6 @@ impl Engine {
     }
 
     pub(super) fn prepare_work(&mut self, purpose: &Purpose) {
-        if matches!(purpose, Purpose::Arena { .. }) {
-            return self.prepare_arena(purpose);
-        }
         let work = match self.worktree(purpose) {
             Ok(work) => work,
             Err(why) => return self.work_refused(purpose, &why, crate::clock::now_ms()),
@@ -124,32 +117,13 @@ impl Engine {
         });
     }
 
-    // An Arena side's clone is prepared the same way, under its project's lock; with no card run to outlive, only its
-    // work no longer owed cancels it.
-    fn prepare_arena(&mut self, purpose: &Purpose) {
-        let work = match self.arena_clone(purpose) {
-            Ok(work) => work,
-            Err(why) => return self.work_refused(purpose, &why, crate::clock::now_ms()),
-        };
-        let pending = Preparation { purpose: purpose.clone(), run: 0, cancelled: false };
-        self.pipe.work.preparing.insert(purpose.key(), pending);
-        let lock = self.pipe.locks.of(work.project());
-        let (purpose, tx) = (purpose.clone(), self.tx.clone());
-        std::thread::spawn(move || {
-            let _held = lock.lock();
-            let mut exports = Vec::new();
-            let result = work.plan(&mut exports).map_err(PreparationError::Failed);
-            let _ = tx.send(Input::WorkPrepared(Box::new(Prepared { purpose, result, exports })));
-        });
-    }
-
     pub(super) fn work_prepared(&mut self, prepared: Prepared) {
         let Prepared { purpose, result, exports } = prepared;
         let pending = self.pipe.work.preparing.remove(&purpose.key());
         // A closed card's recovery bundle is still owed: only a stop or a new run cancels (fac-537).
         let current = pending.is_some_and(|p| {
             !p.cancelled
-                && purpose.card().is_none_or(|c| self.state.cards.get(c).is_some_and(|c| c.run == p.run))
+                && purpose.card().and_then(|c| self.state.cards.get(c)).is_some_and(|c| c.run == p.run)
                 && self.state.owed_work.contains_key(&purpose.key())
         });
         if !current || result.is_err() {

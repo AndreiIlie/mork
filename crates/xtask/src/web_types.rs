@@ -9,7 +9,7 @@ use render::Render;
 use source::Source;
 
 const OUTPUT: &str = "web/src/types.ts";
-const ROOTS: [&str; 12] = [
+const ROOTS: [&str; 9] = [
     "crate::protocol::Request",
     "crate::protocol::Frame",
     "crate::chat::HistoryAnswer",
@@ -19,9 +19,6 @@ const ROOTS: [&str; 12] = [
     "crate::config::view::ConfigChange",
     "crate::protocol::ComposerRequest",
     "crate::protocol::ComposerAction",
-    "crate::arena::answer::ArenaAnswer",
-    "crate::arena::answer::MatchAnswer",
-    "crate::arena::answer::DiffAnswer",
 ];
 const COMMAND: &str = "cargo xtask web-types";
 

@@ -4,7 +4,6 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
 pub mod agents;
-pub mod arena;
 pub mod board;
 pub mod decide;
 pub mod door;

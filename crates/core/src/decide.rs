@@ -217,8 +217,6 @@ pub enum Event {
         round: u32,
         result: Result<u32, String>,
     },
-    /// A step of an Arena match the engine resolved, ran or read (fac-836).
-    Arena(Box<crate::arena::Step>),
     /// A project's orchestrator's hook opened, or closed (fac-119, fac-244): main says so.
     Hooked {
         project: mork_types::ProjectId,
@@ -331,7 +329,6 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
             p.finish(&mut d);
             d
         }
-        Event::Arena(step) => crate::arena::step(state, step, ctx),
         Event::Hooked { project, hooked } => crate::messages::streams::hooked(state, project, *hooked, ctx.now),
         Event::BoardsRead { cards, prefixes } => events::boards_read(state, cards, prefixes, ctx),
         Event::ActionStarted { id, prepared } => actions::started(state, id, prepared.as_ref(), ctx.now),

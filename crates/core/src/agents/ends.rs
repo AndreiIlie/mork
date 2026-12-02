@@ -74,7 +74,7 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     let woken = missed(p.state, &mut a, &job, &how) || woken || a.wake_after;
     let woken = woken && !covered_wake(&p, &mut a);
     wake_after(&mut a, woken);
-    after_turn(&mut p, &mut a, &job, &how, ctx);
+    after_turn(&mut p, &mut a, &job);
     p.journal("job.settled", None, json!({"job": id.as_str(), "how": how}));
     p.put_agent(a.clone());
     if gone {
@@ -85,15 +85,12 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     d
 }
 
-// What follows a settled turn, whatever its end; an Arena seat's failed turn may end its run there (fac-836).
-fn after_turn(p: &mut Poster<'_>, a: &mut Agent, job: &Job, how: &Settlement, ctx: Ctx<'_>) {
+// What follows a settled turn, whatever its end.
+fn after_turn(p: &mut Poster<'_>, a: &mut Agent, job: &Job) {
     super::closing::still_owed(p.state, a);
     super::fresh::turn_ended(p, a);
     crate::lifecycle::rebrief::ended_stale(p.state, a, job);
     super::checkout::settled(p, job);
-    if a.role.arena() {
-        crate::arena::seats::settled(p, a, how, ctx);
-    }
 }
 
 // A detached brief turn's cut still clears its live seat's held sections (fac-629).
@@ -312,10 +309,6 @@ fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job) -> Settlement {
     if a.cuts >= 2 {
         a.status = AgentStatus::Cut;
         a.owed = None;
-        // An Arena seat asks nobody: its second cut ends its run instead (`arena::seats::settled`).
-        if a.role.arena() {
-            return Settlement::Cut;
-        }
         let place = crate::messages::places::card_of(p.state, &a.place).map_or(a.place.to_string(), |c| c.to_string());
         let mut r = crate::messages::asks::Raise::new(
             &place,
@@ -339,9 +332,6 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
         crate::messages::places::Who { key: a.key.clone(), seat: a.seat.clone(), role: a.role, place: a.place.clone() };
     let checked = if a.role == Role::Echo {
         super::reply::check_echo(reply).map(Accepted::Echo).map_err(Refusal::from)
-    } else if a.role.arena() {
-        // An Arena seat reaches nobody: its messages go nowhere and its hand raises no ask (fac-836).
-        super::reply::check(a.role, reply, job).map(|r| Accepted::Arena(Box::new(r))).map_err(Refusal::from)
     } else {
         super::reply::check(a.role, reply, job).map_err(Refusal::from).and_then(|r| {
             crate::messages::images::reply_allowed(job, &r)?;
@@ -369,10 +359,6 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
             match accepted {
                 Accepted::Echo(text) => {
                     p.post(&a.place, Sender::Agent(a.key.clone()), None, MessageKind::Update, "", &text);
-                }
-                Accepted::Arena(r) => {
-                    a.replied = Some(r.outcome);
-                    crate::arena::seats::replied(p, a, &r, ctx);
                 }
                 Accepted::Reply(r, routes, rating) => {
                     super::checkout::replied(p, a, job);
@@ -413,7 +399,6 @@ fn sync_reply_wakes(p: &Poster<'_>, a: &mut Agent, job: &Job) {
 
 enum Accepted {
     Echo(String),
-    Arena(Box<mork_types::reply::Reply>),
     Reply(Box<mork_types::reply::Reply>, Vec<crate::messages::places::Route>, Option<mork_types::choice::Rating>),
 }
 

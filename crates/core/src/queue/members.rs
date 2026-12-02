@@ -120,8 +120,7 @@ pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>)
         | Purpose::Final { .. }
         | Purpose::Candidate { .. }
         | Purpose::TrainRun { .. }
-        | Purpose::WallTests { .. }
-        | Purpose::Arena { .. } => {}
+        | Purpose::WallTests { .. } => {}
         Purpose::Clone { .. }
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }

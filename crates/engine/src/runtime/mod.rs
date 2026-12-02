@@ -6,10 +6,6 @@ mod act_forge;
 mod act_found;
 mod act_run;
 mod actions;
-mod arena;
-mod arena_reads;
-mod arena_runs;
-mod arena_threads;
 mod bundles;
 mod burn;
 mod candidate_read;
@@ -190,8 +186,6 @@ impl Watched {
 
 pub struct Engine {
     routing: routing::Cache,
-    // Mork's shipped score table; `scores` is it with this install's own rows laid over (fac-836).
-    shipped: mork_types::choice::Scores,
     scores: mork_types::choice::Scores,
     loaded_config: String,
     bound_web_port: Option<u16>,
@@ -250,8 +244,7 @@ pub enum Input {
         end: Box<mork_core::decide::JobEnd>,
     },
     WorkPrepared(Box<work_threads::Prepared>),
-    /// A work job's end read on its worker, kept off the engine's loop: a candidate's or an Arena capture's.
-    WorkRead {
+    CandidateRead {
         job: JobId,
         end: Box<mork_core::decide::JobEnd>,
     },
@@ -263,10 +256,6 @@ pub enum Input {
     Resources(mork_types::view::Resources),
     /// The kill of a read's query tried again, as the same query was asked again (fac-184).
     DoorKilled(Box<door::Killed>),
-    /// The Arena's replayable tasks, read for a waiting `arena` or `arena.start` (fac-836).
-    ArenaTasks(Box<arena_reads::Tasks>),
-    /// An Arena start's task and request, read for a waiting `arena.start` (fac-836).
-    ArenaReplay(Box<arena_reads::Replayed>),
 }
 
 #[derive(Debug)]
@@ -355,9 +344,6 @@ impl Engine {
         let ended = self.cards_ending(&d.changes);
         self.work_changed(&d.changes);
         self.state.commit(&d.changes);
-        if d.changes.iter().any(|c| matches!(c, mork_core::state::Change::PutScore(_))) {
-            self.scores = self.shipped.overlay(self.state.scores.values());
-        }
         self.drop_bundles(&used);
         self.wakes_note(&d.changes, &ended);
         if d.changes.iter().any(|c| matches!(c, mork_core::state::Change::AddOrchestratorEvent(_))) {
@@ -421,14 +407,12 @@ impl Engine {
                 Ok(Input::Event(e)) => self.event_in(&e),
                 Ok(Input::ReviewThreads { job, end }) => self.review_threads_read(&job, *end),
                 Ok(Input::WorkPrepared(p)) => self.work_prepared(*p),
-                Ok(Input::WorkRead { job, end }) => self.work_read(&job, *end),
+                Ok(Input::CandidateRead { job, end }) => self.candidate_read(&job, *end),
                 Ok(Input::TokenAsked(project)) => self.token_asked(project),
                 Ok(Input::Routing(result)) => self.routing_read(result),
                 Ok(Input::Outside(r)) => self.outside_read(*r),
                 Ok(Input::Resources(r)) => self.resources_read(r),
                 Ok(Input::DoorKilled(k)) => self.door_killed(*k),
-                Ok(Input::ArenaTasks(t)) => self.arena_tasks_read(*t),
-                Ok(Input::ArenaReplay(r)) => self.arena_replay_read(*r),
                 Err(_) => {}
             }
             self.tick();

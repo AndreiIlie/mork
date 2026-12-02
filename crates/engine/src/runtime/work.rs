@@ -51,9 +51,6 @@ impl Engine {
         let (card, head) = match purpose {
             Purpose::Check { card, head, .. } => (card, head),
             Purpose::TrainRun { card, commit, checks: true, .. } => return self.dirty_final(card, commit),
-            Purpose::Arena { id, side, work: mork_types::work::ArenaWork::Run { .. } } => {
-                return self.dirty_arena(id, *side);
-            }
             Purpose::Clone { .. }
             | Purpose::Install { .. }
             | Purpose::Bundle { .. }
@@ -64,8 +61,7 @@ impl Engine {
             | Purpose::TrainRun { .. }
             | Purpose::WallTests { .. }
             | Purpose::Suite { .. }
-            | Purpose::Build { .. }
-            | Purpose::Arena { .. } => return None,
+            | Purpose::Build { .. } => return None,
         };
         let (folder_commit, dirty) = self.checks_folder(card);
         if !dirty {
@@ -130,10 +126,6 @@ impl Engine {
         if let Purpose::Check { card, .. } | Purpose::TrainRun { card, checks: true, .. } = purpose {
             job.checks_at = Some(self.checks_folder(card).0);
         }
-        if let Purpose::Arena { id, work: mork_types::work::ArenaWork::Run { .. }, .. } = purpose {
-            let project = self.arena_match(id).map(|m| m.task.project.to_string()).unwrap_or_default();
-            job.checks_at = Some(self.project_checks_folder(&project).0);
-        }
         self.apply(&Event::JobRecorded { job: Box::new(job) });
         if self.state.jobs.contains_key(&id) {
             self.launch(&id);
@@ -191,7 +183,6 @@ impl Engine {
             }
             Purpose::TrainRun { .. } => self.plan_train_run(purpose),
             Purpose::Build { .. } => Err("a build is made by its own path (1.8)".into()),
-            Purpose::Arena { .. } => self.plan_arena(purpose),
         }
     }
 
@@ -241,18 +232,6 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::Suite { card, .. } => (card.as_str().to_owned(), "suite"),
         Purpose::Build { .. } => ("mork".to_owned(), "build"),
         Purpose::WallTests { card, .. } => (card.as_str().to_owned(), "walls"),
-        // Under its match's seats, but never one of them: a seat's key has three parts.
-        Purpose::Arena { id, side, work } => {
-            let what = match work {
-                mork_types::work::ArenaWork::Clone => "clone",
-                mork_types::work::ArenaWork::Install => "install",
-                mork_types::work::ArenaWork::Capture { .. } => "capture",
-                mork_types::work::ArenaWork::RunClone { .. } => "run-clone",
-                mork_types::work::ArenaWork::Run { .. } => "run",
-                mork_types::work::ArenaWork::Walls { .. } => "walls",
-            };
-            (format!("{}/{id}/{}", mork_types::arena::SEATS, side.as_str()), what)
-        }
     };
     AgentKey::new(format!("{who}/{what}"))
 }

@@ -394,7 +394,6 @@ impl Engine {
         self.state
             .agents
             .values()
-            .filter(|a| !mork_types::arena::of_arena(a.key.as_str()))
             .filter_map(|a| {
                 if let Some(c) = self.seen.get(&a.key).and_then(|s| s.context.as_ref()) {
                     let window = self.ctx.config.mork.effective_window(c.window);

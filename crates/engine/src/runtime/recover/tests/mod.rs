@@ -52,7 +52,6 @@ impl Fixture {
             created_ms: 1,
             launch: Default::default(),
             live: Some(Live::Codex { thread: None, images: vec![], model: None, effort: None }),
-            mask_checkouts: Vec::new(),
         };
         let dir =
             folder::write(&home.jobs(), &NewFolder { spec: &spec, stdin: PROMPT.as_bytes(), io_files: &[] }).unwrap();
@@ -100,7 +99,6 @@ impl Fixture {
         let state = store.load().unwrap();
         // Recovery needs the store and job files. The app's listeners and event loop never start.
         Engine {
-            shipped: Default::default(),
             scores: Default::default(),
             loaded_config: String::new(),
             reserved_ports: Default::default(),

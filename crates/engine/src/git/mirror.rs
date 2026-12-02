@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::time::Duration;
 
-use mork_types::arena::answer::FileDiff;
 use mork_types::review::Contents;
 
 use super::{GitError, git, git_env};
@@ -32,18 +31,6 @@ pub fn fetch(home: &Home, mirror: &Path, from: &str, env: &[(String, String)]) -
 pub fn rev(home: &Home, mirror: &Path, r: &str) -> Option<String> {
     let spec = format!("{r}^{{commit}}");
     git(home, mirror, &["rev-parse", "--verify", "-q", &spec], FETCH).ok().filter(|s| s.len() == 40)
-}
-
-/// Which of `commits` the mirror holds, read by one git process however many there are (fac-836).
-pub fn present(home: &Home, mirror: &Path, commits: &[&str]) -> Result<std::collections::BTreeSet<String>, GitError> {
-    if commits.is_empty() {
-        return Ok(std::collections::BTreeSet::new());
-    }
-    let mut args = vec!["rev-list", "--no-walk", "--ignore-missing"];
-    args.extend(commits.iter().filter(|c| !c.starts_with('-')));
-    let held: Vec<String> = git(home, mirror, &args, FETCH)?.lines().map(str::to_owned).collect();
-    let held_one = |c: &&&str| !c.is_empty() && held.iter().any(|h| h.starts_with(**c));
-    Ok(commits.iter().filter(held_one).map(|c| (*c).to_owned()).collect())
 }
 
 /// A branch of the mirror, as one read of them all lists it.
@@ -94,15 +81,15 @@ pub fn changed(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<(Ve
     Ok((stats.into_iter().map(|s| s.path).collect(), lines))
 }
 
-/// A file a diff changes, as git names it, unquoted, and its lines added and removed; a binary file's count none.
-pub struct Stat {
-    pub path: String,
-    pub added: u64,
-    pub removed: u64,
+// A file a diff changes, as git names it, unquoted, and its lines added and removed; a binary file's count none.
+struct Stat {
+    path: String,
+    added: u64,
+    removed: u64,
 }
 
-/// Each file `to` changes against `from`, a rename as a deletion and an addition, as git's numstat counts it.
-pub fn numstat(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<Stat>, GitError> {
+// Each file `to` changes against `from`, a rename as a deletion and an addition, as git's numstat counts it.
+fn numstat(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<Stat>, GitError> {
     let out = git(home, mirror, &["diff", "--numstat", "-z", "--no-renames", from, to], FETCH)?;
     out.split('\0').filter(|e| !e.is_empty()).map(stat).collect()
 }
@@ -254,48 +241,6 @@ pub fn past(home: &Home, mirror: &Path, head: &str, not: &[String]) -> Result<Ve
     Ok(git(home, mirror, &args, FETCH)?.lines().map(str::to_owned).collect())
 }
 
-/// Each file's change from `from` to `to`, a rename as a deletion and an addition: its path, its lines added and
-/// removed, and its hunks from the first hunk header, or git's one line for a binary file.
-pub fn file_diffs(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<FileDiff>, GitError> {
-    let stats = numstat(home, mirror, from, to)?;
-    let flags = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", from, to];
-    let patch = git(home, mirror, &flags, FETCH)?;
-    let mut chunks: Vec<Vec<&str>> = Vec::new();
-    for line in patch.lines() {
-        match chunks.last_mut() {
-            Some(chunk) if !line.starts_with("diff --git ") => chunk.push(line),
-            _ => chunks.push(vec![line]),
-        }
-    }
-    if stats.len() != chunks.len() {
-        let why = format!("git listed {} changed files but printed {} patches", stats.len(), chunks.len());
-        return Err(GitError::Refused(why));
-    }
-    let diff = |(s, chunk): (Stat, Vec<&str>)| FileDiff {
-        patch: patch_of(&chunk),
-        path: s.path,
-        added: s.added,
-        removed: s.removed,
-    };
-    Ok(stats.into_iter().zip(chunks).map(diff).collect())
-}
-
-// A file's patch as git prints it from its first hunk or binary line, after its mode change; with neither, every
-// header line but those naming the file and its blobs, so a mode change or an empty file shows what git says.
-fn patch_of(chunk: &[&str]) -> String {
-    let at = chunk.iter().position(|l| l.starts_with("@@") || l.starts_with("Binary files ")).unwrap_or(chunk.len());
-    let (header, body) = chunk.split_at(at);
-    let naming = ["diff --git ", "index ", "--- ", "+++ "];
-    let shown = |l: &&&str| {
-        if body.is_empty() {
-            !naming.iter().any(|n| l.starts_with(n))
-        } else {
-            l.starts_with("old mode ") || l.starts_with("new mode ")
-        }
-    };
-    header.iter().filter(shown).chain(body).copied().collect::<Vec<_>>().join("\n")
-}
-
 /// Commit messages for the submission and push checks (3.8, 3.10.6): `to`'s
 /// commits reachable from neither `from` nor `base`, so the base's merged-in history isn't checked.
 pub fn messages(home: &Home, mirror: &Path, from: &str, to: &str, base: &str) -> Result<String, GitError> {
@@ -403,38 +348,5 @@ mod tests {
         let hit = added_secret(&home, &dir, &base, &head, &secrets).unwrap();
         assert_eq!(hit, Some(format!("a credential, in fixture:2 (commit {added})")));
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_patch_with_no_hunk_shows_what_git_prints_for_it() {
-        let mode = ["diff --git a/run.sh b/run.sh", "old mode 100644", "new mode 100755"];
-        assert_eq!(patch_of(&mode), "old mode 100644\nnew mode 100755");
-        let empty = ["diff --git a/e b/e", "new file mode 100644", "index 0000000..e69de29"];
-        assert_eq!(patch_of(&empty), "new file mode 100644");
-        let gone = ["diff --git a/e b/e", "deleted file mode 100644", "index e69de29..0000000"];
-        assert_eq!(patch_of(&gone), "deleted file mode 100644");
-    }
-
-    #[test]
-    fn a_patch_with_hunks_starts_at_them_after_its_mode_change() {
-        let both = ["diff --git a/x b/x", "old mode 100644", "new mode 100755", "index 1..2", "--- a/x", "+++ b/x"];
-        let hunk = ["@@ -1 +1 @@", "--- removed", "+++ added"];
-        assert_eq!(
-            patch_of(&[&both[..], &hunk[..]].concat()),
-            "old mode 100644\nnew mode 100755\n@@ -1 +1 @@\n--- removed\n+++ added"
-        );
-        let new = [
-            "diff --git a/n b/n",
-            "new file mode 100644",
-            "index 0..1",
-            "--- /dev/null",
-            "+++ b/n",
-            "@@ -0,0 +1 @@",
-            "+hi",
-        ];
-        assert_eq!(patch_of(&new), "@@ -0,0 +1 @@\n+hi");
-        let binary =
-            ["diff --git a/b b/b", "new file mode 100644", "index 0..1", "Binary files /dev/null and b/b differ"];
-        assert_eq!(patch_of(&binary), "Binary files /dev/null and b/b differ");
     }
 }

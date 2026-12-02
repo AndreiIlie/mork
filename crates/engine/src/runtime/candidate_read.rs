@@ -28,17 +28,17 @@ impl Engine {
         let paths = mork_core::reviews::gate::paths(&self.state, &work.card);
         let before = mork_core::reviews::gate::last_read(&self.state, &work.card);
         let lock = self.pipe.locks.of(&work.card.project);
-        self.pipe.work.settling.insert(job.id.clone(), Some(work.card.id.clone()));
+        self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
         let (job, purpose, io, tx) = (job.id.clone(), purpose.clone(), io.to_path_buf(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
             let end = work.made(&purpose, &io, &paths, before.as_ref()).unwrap_or_else(failed);
-            let _ = tx.send(Input::WorkRead { job, end: Box::new(end) });
+            let _ = tx.send(Input::CandidateRead { job, end: Box::new(end) });
         });
         true
     }
 
-    pub(super) fn work_read(&mut self, id: &JobId, end: JobEnd) {
+    pub(super) fn candidate_read(&mut self, id: &JobId, end: JobEnd) {
         self.pipe.work.settling.remove(id);
         let Some(job) = self.state.jobs.get(id).filter(|j| j.settled.is_none()).cloned() else { return };
         self.finish_work(&job, if job.stop_requested { JobEnd::Stopped } else { end });

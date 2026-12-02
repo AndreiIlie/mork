@@ -7,7 +7,7 @@ use mork_types::config::ProjectConfig;
 use mork_types::lease::{Lease, LeaseKind};
 use mork_types::reply::Role;
 use mork_types::state::Sender;
-use mork_types::work::{ArenaWork, Purpose};
+use mork_types::work::Purpose;
 use mork_types::{AgentKey, CardId, JobId};
 use serde_json::json;
 
@@ -19,13 +19,10 @@ use crate::state::{Change, State};
 pub const RECLAIM_MS: i64 = 30_000;
 
 /// Why an agent's suite is refused, with arguments or none (fac-10, fac-65).
-pub const WHOLE_SUITE: &str = "only verification and the merge queue, once the card's checks pass, and the Arena, on a side's submission, run the suite's command, with arguments or none: test what you touched with `mork test --run <command>`, a narrow crate, test or filter";
+pub const WHOLE_SUITE: &str = "only verification and the merge queue run the suite's command, with arguments or none, once the card's checks pass: test what you touched with `mork test --run <command>`, a narrow crate, test or filter";
 
 /// The holder of the engine's own leases.
 pub const ENGINE: &str = "engine";
-
-/// Why a run waits when the machine's test runs are all taken.
-pub(crate) const MACHINE_TAKEN: &str = "the machine's test runs are taken";
 
 pub(crate) fn live(p: &Poster<'_>) -> BTreeMap<mork_types::LeaseId, Lease> {
     let mut all = p.state.leases.clone();
@@ -49,7 +46,7 @@ pub(crate) fn no_slot(p: &Poster<'_>, project: &str, card: Option<&CardId>, ctx:
     } else if of_project.len() as u64 >= slots {
         Some("its project's slots are taken")
     } else if all.len() as u64 >= ctx.config.mork.max_test_runs {
-        Some(MACHINE_TAKEN)
+        Some("the machine's test runs are taken")
     } else if card.is_some()
         && all
             .values()
@@ -82,18 +79,11 @@ pub(crate) fn grant(p: &mut Poster<'_>, l: Lease) {
     p.other.push(Change::PutLease(l));
 }
 
-// The card whose clone a seat tests in, or none for an Arena side, whose clone is its match's (fac-836).
-fn place_of(state: &State, key: &AgentKey) -> Option<(Option<CardId>, mork_types::ProjectId)> {
+fn place_of(state: &State, key: &AgentKey) -> Option<(CardId, mork_types::ProjectId)> {
     let agent = state.agents.get(key)?;
-    if let Some((id, mork_types::arena::Seat::Side(_))) = mork_types::arena::seat_of(key.as_str()) {
-        return Some((None, state.matches.get(id)?.task.project.clone()));
-    }
     let card = crate::messages::places::card_of(state, &agent.place).and_then(|c| state.cards.get(&c))?;
-    Some((Some(card.id.clone()), card.project.clone()))
+    Some((card.id.clone(), card.project.clone()))
 }
-
-/// Why an Arena side's lease of another kind than `--run` or `--file` is refused.
-pub const SIDE_RUNS: &str = "an Arena side tests what it touched with `mork test --run` or `--file` alone: its wall shows no checks checkout, and the engine runs the checks and the suite on what it commits";
 
 /// `test.lease`: granted when a slot is free, or told to wait (the engine asks again when a slot
 /// frees); an agent's suite refused, with arguments or none (fac-10, fac-65).
@@ -116,15 +106,13 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
     if kind == LeaseKind::Suite {
         return Decision::refused(WHOLE_SUITE);
     }
-    if card.is_none() && !matches!(kind, LeaseKind::Run | LeaseKind::File) {
-        return Decision::refused(SIDE_RUNS);
-    }
-    let walls = match (&card, kind) {
-        (Some(card), LeaseKind::Walls) => match super::wall_runs::command(state, key, card, command, ctx) {
+    let walls = if kind == LeaseKind::Walls {
+        match super::wall_runs::command(state, key, &card, command, ctx) {
             Ok(argv) => Some(argv),
             Err(why) => return Decision::refused(why),
-        },
-        _ => None,
+        }
+    } else {
+        None
     };
     // A project with no checks: nothing to run, no slot taken (4.7, M5.34).
     let what = (kind == LeaseKind::Checks).then(|| checks_run(state, key, &project, ctx));
@@ -139,12 +127,12 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
         return Decision::refused(why);
     }
     let p = Poster::for_ctx(state, ctx);
-    let card_slot = card.as_ref().filter(|_| !state.agents.get(key).is_some_and(|a| slotless(a.role)));
+    let card_slot = (!state.agents.get(key).is_some_and(|a| slotless(a.role))).then_some(&card);
     if let Some(why) = no_slot(&p, &project, card_slot, ctx) {
         return Decision::ok(json!({"wait": {"why": why}}));
     }
     let id = new_id(&p);
-    let l = Lease { id, project, card, holder: key.clone(), kind, reclaim_by: None };
+    let l = Lease { id, project, card: Some(card), holder: key.clone(), kind, reclaim_by: None };
     leased(p, l, walls.as_deref().unwrap_or(command), what.as_ref(), ctx)
 }
 
@@ -374,16 +362,11 @@ pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
             return;
         }
         Purpose::TrainRun { card, .. } => (card.clone(), LeaseKind::Suite),
-        // An Arena side's checks and suite wait while a card's run waits (fac-836).
-        Purpose::Arena { id, side, work: work @ (ArenaWork::Run { .. } | ArenaWork::Walls { .. }) } => {
-            return crate::arena::runs::slot(p, id, *side, work, ctx);
-        }
         Purpose::Clone { .. }
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }
         | Purpose::Candidate { .. }
-        | Purpose::Build { .. }
-        | Purpose::Arena { .. } => {
+        | Purpose::Build { .. } => {
             p.intent(Intent::StartJob { purpose });
             return;
         }
@@ -440,7 +423,6 @@ fn start_waiting(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             start_job(p, purpose, ctx);
         }
     }
-    crate::arena::runs::start_waiting(p, ctx);
 }
 
 /// A recorded or owed job ended: its lease goes with it, unless another run of the card holds it
@@ -457,8 +439,7 @@ pub fn job_done(p: &mut Poster<'_>, job: Option<&JobId>, purpose: &Purpose, ctx:
         | Purpose::Final { .. }
         | Purpose::Candidate { .. }
         | Purpose::WallTests { .. }
-        | Purpose::Build { .. }
-        | Purpose::Arena { .. } => return,
+        | Purpose::Build { .. } => return,
     };
     let id = engine_lease(card);
     // Another engine run of the card holds the lease on: one running, or one owed and not yet recorded, this decision's

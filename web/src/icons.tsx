@@ -36,16 +36,6 @@ export function SettingsIcon() {
   );
 }
 
-// A balance scale in SettingsIcon's stroke: a post on a foot, a beam, and a pan hung from each end.
-export function ArenaIcon() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-      <path d="M8 2v11.25M4.75 13.25h6.5M2.5 3.75h11" strokeLinecap="square" />
-      <path d="M3.5 3.75 1.25 9.25h4.5ZM12.5 3.75l-2.25 5.5h4.5Z" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function ChevronIcon({ open, className = "" }: { open: boolean; className?: string }) {
   return (
     <svg

@@ -4,7 +4,6 @@
 
 pub mod about;
 pub mod action;
-pub mod arena;
 pub mod ask;
 pub mod card;
 pub mod catalog;

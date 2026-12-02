@@ -28,10 +28,6 @@ pub fn reach<'a>(
     mork: Option<&ProjectId>,
     places: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), String> {
-    let places: Vec<&str> = places.into_iter().collect();
-    if let Some(place) = places.iter().find(|p| mork_types::arena::of_arena(p)) {
-        return Err(format!("`{place}` is an Arena match's place: no read shows a match's seats"));
-    }
     let Some(project) = scope(state, from, mork)? else { return Ok(()) };
     let theirs = |place: &str| {
         let owner = crate::messages::places::card_of(state, place)

@@ -437,48 +437,6 @@ pub enum Command {
     /// project, or `general` for the Memory section's shared memory, which goes to Mork's.
     #[serde(rename = "orchestrator.review")]
     OrchestratorReview { section: crate::orchestrator::ReviewSection, target: String },
-    /// The Arena's suggestion, matches, scores and replayable tasks, or one match's detail (fac-836).
-    #[serde(rename = "arena")]
-    Arena {
-        #[serde(rename = "match", default, skip_serializing_if = "Option::is_none")]
-        of: Option<String>,
-    },
-    /// Starts a match: of the suggestion, or of a card's deliverable on two pairs, each `<cli> <model> <effort>`.
-    #[serde(rename = "arena.start")]
-    ArenaStart {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        card: Option<CardId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        deliverable: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pairs: Option<Vec<String>>,
-    },
-    #[serde(rename = "arena.judge")]
-    ArenaJudge {
-        #[serde(rename = "match")]
-        of: String,
-        cli: String,
-        model: String,
-        effort: String,
-    },
-    #[serde(rename = "arena.verdict")]
-    ArenaVerdict {
-        #[serde(rename = "match")]
-        of: String,
-        verdict: String,
-    },
-    #[serde(rename = "arena.cancel")]
-    ArenaCancel {
-        #[serde(rename = "match")]
-        of: String,
-    },
-    /// A side's changes from the start commit to its head, read from the mirror.
-    #[serde(rename = "arena.diff")]
-    ArenaDiff {
-        #[serde(rename = "match")]
-        of: String,
-        side: String,
-    },
     #[serde(rename = "debug.sleep")]
     DebugSleep { ms: u64 },
 }

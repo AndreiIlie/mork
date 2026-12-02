@@ -53,9 +53,6 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 - **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
 - **A visual card's baseline seat** (`baseline-1`) reproduces the pages the card changes, as they stand today, in the clone's `.git/mork-mock/`, the one folder it writes; the rest of the clone is its to read only.
   Its foreman spawns it at the card's baseline step, rating its difficulty, and it reports to the foreman, whose `built` ends the step and releases it.
-- **An Arena match's sides and judges** (`arena/match-1/a`, `arena/match-1/judge-1`) belong to no card.
-  In the operator's Arena, two sides each build a landed card's builder deliverable again, alone, in a clone of their own, on pairs fixed for the match; the judges he invites read both and vote, advice only.
-  They reach nobody and nobody answers them; the `side` and `judge` role manuals say what each does.
 - **The engine** (`engine`) is Mork itself.
   Its requests ask an agent for work and wake it.
   Its updates tell an agent something without waking it.
@@ -126,12 +123,6 @@ Ask your project's orchestrator for a missing domain or local port.
 An image meant for your reply goes in your seat's `io/` folder, where the reply's `images` must be; `MORK_IO` holds its path, stable for your seat's lifetime, and the engine keeps an immutable per-job copy of each published reply image.
 Seat attachments have a limit of 20 MiB per image and 50 MiB per reply or `say`, counting each source path once.
 You reach the engine with `mork ctl` and `mork test`, through a socket that knows which turn is yours, and machines outside with the door (`mork ctl door --help`; permitted reads run directly, `misc.run` asks the operator).
-
-An Arena side or judge always runs walled, whatever its seat's `wall` says, in a wall sealed from the code its match replays: it shows no card's clone and no checks checkout, and shows every git checkout inside a toolchain folder, Work's included, empty, as it does any folder there that can't be read whole.
-A side writes its own clone and sees its project's toolchains, caches, `/data`, domains and host ports, as a builder does.
-A judge reads its match's folder, both sides' clones, writes neither, and reaches only the global `domains`.
-Of `mork ctl` they send only `search` and a command's help, and a side runs `mork test --run` and `--file` in its own clone; every other command, the door's and a judge's `mork test` included, is refused to them.
-A side can still fetch the landed code through the proxy from a project's public repository whose forge host its `domains` list.
 
 If you cannot do something your work needs, send your project's orchestrator a request when blocked; if it only slowed you, file a feedback note afterwards.
 This applies to every seat.
@@ -336,9 +327,8 @@ When asked to report by raising a hand, write the report in `message` and set `a
   The reviewed card's foreman may close a finding of its linked review card with `resolve --declined` only when it reached the foreman marked Foreman decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
   A card's foreman spawns a baseline seat only at its visual card's baseline step.
   `pick` is his alone: no agent or orchestrator changes a seat's model or effort.
-  The Arena's commands, its reads included, are his alone.
   Other commands are kept for him, an orchestrator or a card's own foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
-- **Any seat** but an Arena side or judge may send every other command.
+- **Any seat** may send every other command.
   Being able to is not being asked to: do what your role and your requests ask.
   Anything consequential nobody asked for is a question to the operator first.
 
@@ -346,7 +336,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
 
 What a full card's foreman may run to show its build works is in the foreman's manual, "Submitting the build".
 
-**Only verification runs a card's suite** (the Arena runs one on each side's submission): before it, an agent tests only what it touched and runs the checks gate before it hands on, with the `mork test` forms the `testing-in-a-slot` skill gives.
+**Only verification runs the suite:** before it, an agent tests only what it touched and runs the checks gate before it hands on, with the `mork test` forms the `testing-in-a-slot` skill gives.
 The `joins-and-the-train` skill has its steps, the `pull-requests` skill what a repository with PRs does.
 
 ## Turns and sessions
@@ -367,7 +357,7 @@ Your session keeps its context from turn to turn until it ends; a restart or a r
 A session's start gives you this manual, your role's, who you are, the reply contract, your card and your context; each later turn gives where the card stands, what is live, the news since your last turn and a reminder of the reply.
 A foreman's or builder's later turn repeats a standing section, its plan and the reply's reminder only when changed or after compaction: one left out still stands.
 Every turn reports the context size when known.
-Any seat but an Arena side or judge can finish its work in hand and use `mork ctl fresh <your key>`.
+Any seat can finish its work in hand and use `mork ctl fresh <your key>`.
 A full card’s foreman automatically starts fresh when taking a fix or “Join the base” request if its session has compacted or its stored usage exceeds `[mork] fresh_context_percent` of its effective window (default 70%).
 Setting the percentage to zero leaves the compaction trigger active.
 The new session receives the current card, approved plan, standing decisions and pending request.
@@ -382,10 +372,8 @@ A topic reviewer's first valid `review-fail` with empty `findings` gets one conf
 The reviewer adds the findings or repeats the empty failure to confirm it.
 A cut turn runs once more, checking first what it already did.
 A failed turn raises an error ask; a message or `resume` runs it again.
-An Arena side's or judge's failed turn, or its second cut in a row, raises no ask and ends it: a side submits what it committed, a judge shows `failed`.
 When a seat's pool reaches a usage limit, or closes before the seat's session starts, the engine chooses its model and effort again at the same rating and asks nobody.
 With no open candidate it waits until one opens; a closing turn, the operator's pick and a pair launched before the engine chose wait for the reset.
-An Arena side's pair is never chosen again: it waits while its pool is closed; a judge's waits, as the operator's pick does, for the reset.
 
 You may challenge anything you see wrong, a card, a rule, Mork itself, to anyone, the operator included, an earlier decision of his among them.
 Give way to a reason, never to pressure.

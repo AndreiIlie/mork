@@ -62,8 +62,6 @@ struct TurnPlace {
     empty: Option<String>,
     // Its project's data folder, read-only at `/data` (fac-173).
     data: Option<String>,
-    // An Arena seat's (fac-836): no other clone, no checks checkout, no git checkout in a toolchain folder.
-    sealed: bool,
 }
 
 /// A job's record from its spec: `launching`.
@@ -110,7 +108,6 @@ impl Engine {
             return;
         }
         self.sweep_closing_dirs();
-        self.sweep_arena();
         for key in turns::due(&self.state, self.ctx_now()) {
             // An unwalled seat's turn needs no wall (fac-25).
             let seat = self.seat_of(&key);
@@ -202,9 +199,6 @@ impl Engine {
             self.ctx.spec(&id, mork_types::job::JobKind::Turn, &a.key, argv, &place.cwd, &places, env, None, now);
         spec.wall = self.ctx.wall_of(&seat);
         spec.net = (spec.wall != WallMode::None).then(|| self.turn_net(a));
-        if place.sealed && spec.wall != WallMode::None {
-            spec.mask_checkouts = self.checkout_roots(&place.toolchains);
-        }
         spec.live = live;
         let files = BTreeMap::from([("schema.json".to_owned(), schema.to_string())]);
         let (stdin, staged) = short.unwrap_or_else(|| (turn_prompt(plan, carried, &shown, &io_s), plan.staged.clone()));
@@ -240,10 +234,6 @@ impl Engine {
             mork_core::messages::places::card_of(&self.state, &agent.place).and_then(|id| self.state.cards.get(&id));
         let mut domains = config.mork.domains.clone();
         let mut ports = std::collections::BTreeSet::new();
-        if let Some(project) = self.arena_net_project(agent.key.as_str()).and_then(|p| config.projects.get(p)) {
-            domains.extend(project.domains.iter().cloned());
-            ports.extend(project.host_ports.iter().flat_map(|range| range.from..=range.to));
-        }
         if let Some(card) = card {
             if let Some(project) = config.projects.get(&card.project) {
                 domains.extend(project.domains.iter().cloned());
@@ -275,10 +265,6 @@ impl Engine {
         } else {
             self.ctx.unwalled_places(&io.seat, ro, rw, credentials, &place.toolchains)
         };
-        if place.sealed && walled {
-            places.peer_clones.clear();
-            places.masked.extend(self.checks_checkout(place.project.as_deref()));
-        }
         folder::make_seat_io(&io.seat).map_err(|e| e.to_string())?;
         let author = self.ctx.config.git_author(place.project.as_deref());
         crate::seat_homes::prepare(&self.opts.home, &io.home, seat.cli, author, &mut places)

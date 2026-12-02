@@ -52,19 +52,19 @@ fn train_plan(
     Ok(pl)
 }
 
-/// The phase a run's suite is told, a train's or an Arena side's: a run outside every wall runs the recorded wall tests
-/// alone, whatever the config says now; Mork's `own` suite otherwise runs walled; any other suite has no phase.
-pub(super) fn suite_phase(unwalled: bool, own: bool) -> Option<String> {
+// The phase a train run's suite is told: a run outside every wall runs the recorded wall tests alone, whatever the
+// config says now; Mork's `own` suite otherwise runs walled; any other suite has no phase.
+fn suite_phase(unwalled: bool, own: bool) -> Option<String> {
     if unwalled { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) }
 }
 
-pub(super) fn suite_log(io: &Path) -> Option<Vec<u8>> {
+fn suite_log(io: &Path) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     crate::files::regular_file_beneath(io, Path::new("suite.out")).ok()?.read_to_end(&mut bytes).ok()?;
     Some(bytes)
 }
 
-pub(super) fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<FinalRun, String> {
+fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<FinalRun, String> {
     let checkout = |k: &str| serde_json::from_value::<Checkout>(j[k].clone()).map_err(|e| format!("{k}: {e}"));
     Ok(FinalRun {
         head: commit.clone(),
@@ -82,7 +82,7 @@ pub(super) fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> R
 
 // Each Rust package's folder in the candidate's clone, by its name, from its workspace's members:
 // xtask names a binary's source from its package's folder (fac-164).
-pub(super) fn packages(dir: &Path) -> BTreeMap<String, String> {
+fn packages(dir: &Path) -> BTreeMap<String, String> {
     let name = |folder: &str| -> Option<String> {
         let rel = Path::new(folder).join("Cargo.toml");
         let text = crate::files::read_to_string_beneath(dir, &rel).ok()?;
@@ -215,8 +215,8 @@ impl Engine {
     }
 }
 
-/// A run never launched, as its checks folder had uncommitted changes: nothing ran, its checks untrusted (4.7.2).
-pub(super) fn untrusted_run(head: &Sha, folder_commit: String) -> FinalRun {
+// A run never launched, as its checks folder had uncommitted changes: nothing ran, its checks untrusted (4.7.2).
+fn untrusted_run(head: &Sha, folder_commit: String) -> FinalRun {
     let none = Checkout { head: None, tree: None, tracked_clean: false, clean: false };
     let checks = CheckRun {
         head: head.clone(),
