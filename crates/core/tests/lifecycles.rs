@@ -385,6 +385,20 @@ fn lookback_records_each_read_on_done_after_report_ready() {
 }
 
 #[test]
+fn dream_reads_corrections_since_the_previous_dream_started_or_a_week_back() {
+    let mut s = Sim::new();
+    let first = begin_lookback(&mut s, "web", Some("dream"));
+    let started = s.card(&first).started_ms;
+    assert_eq!(s.card(&first).lookback.unwrap().since_ms, Some(started - 7 * 86_400_000));
+    clone_lookback(&mut s, &first);
+    s.turn(&format!("{first}/foreman"), reply("report-ready", "Ready"));
+    s.operator(json!({"done": {"card": first}})).unwrap();
+    s.now += 86_400_000;
+    let next = begin_lookback(&mut s, "web", Some("dream"));
+    assert_eq!(s.card(&next).lookback.unwrap().since_ms, Some(started));
+}
+
+#[test]
 fn lookback_refuses_a_retired_read_and_a_second_live_read() {
     let mut s = Sim::new();
     let error = s.operator(json!({"lookback": {"project": "web", "read": "merged"}})).unwrap_err();

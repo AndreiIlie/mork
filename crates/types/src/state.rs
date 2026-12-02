@@ -430,6 +430,9 @@ pub struct Job {
     pub seen: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checkout_writer: bool,
+    /// The outcomes its turn may end with, read at launch (fac-872): its schema offers its role's all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outcomes: Vec<crate::reply::Outcome>,
     /// A check run's checks folder, at the commit read when it was launched (4.7.7).
     pub checks_at: Option<String>,
     /// The messages delivered into it while it ran (fac-389), by seq.

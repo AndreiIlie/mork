@@ -124,6 +124,90 @@ fn the_builder_plans_read_only_and_builds_writable_in_the_same_session() {
     assert!(job.stdin.contains("Your checkout is writable now."));
 }
 
+// A turn's end in the builder's resumable session: an agy conversation, tracked, so it holds what it was sent.
+fn ended(s: &mut Sim, id: mork_types::JobId, reply: Result<Value, String>, limit_reset: Option<i64>) {
+    let thread = Some("conversation-1".to_owned());
+    let session = SessionSeen {
+        started: true,
+        tools: true,
+        answered: reply.is_ok(),
+        thread,
+        limit_reached: limit_reset.is_some(),
+        limit_reset,
+        ..SessionSeen::default()
+    };
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply, session } });
+}
+
+fn agy_turn(s: &mut Sim) -> (mork_types::JobId, String) {
+    s.turn_started_with_argv(BUILDER, &["agy"])
+}
+
+// A brief turn resuming the session its recap was offered in, the brief's outcomes held as its reply's reminder;
+// with the session's schema.
+fn resumed_brief_turn(s: &mut Sim) -> (mork_types::JobId, String) {
+    start(s);
+    cut(s, &["Engine"]);
+    let planning = agy_turn(s).0;
+    let schema = s.state.jobs[&planning].io_files["schema.json"].clone();
+    let mut recap = draft();
+    recap["messages"] = json!([{"to": "builder", "kind": "update", "text": "Read the parser again."}]);
+    ended(s, planning, Ok(recap), None);
+    let (reading, prompt) = agy_turn(s);
+    assert!(!s.state.jobs[&reading].opening, "the brief turn resumes its session");
+    assert!(prompt.contains("Your outcomes: working, brief-ready, blocked."), "{prompt}");
+    assert_eq!(s.state.jobs[&reading].outcomes, [Outcome::Working, Outcome::BriefReady, Outcome::Blocked]);
+    (reading, schema)
+}
+
+// fac-872: one reply schema at brief, at build and in the closing turn keeps each resumed turn's prompt cache; what a
+// turn may end with is read at its launch and checked on its reply.
+#[test]
+fn the_builders_schema_holds_for_its_session_and_its_outcomes_are_read_at_launch() {
+    let mut s = Sim::new();
+    let (reading, schema) = resumed_brief_turn(&mut s);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    ended(&mut s, reading, Ok(reply("built", "Built before the build")), None);
+    match &s.state.agents[BUILDER].owed {
+        Some(Owed::Correction { reason, .. }) => {
+            assert!(reason.contains("(working, brief-ready, blocked)"), "{reason}")
+        }
+        other => panic!("a `built` launched at brief wasn't refused: {other:?}"),
+    }
+    assert!(s.state.agents[BUILDER].held["reply"].contains("working, brief-ready, blocked"));
+    let (correcting, prompt) = agy_turn(&mut s);
+    assert!(prompt.contains("Your outcomes: working, built, blocked."), "the correction says what it may end with now");
+    assert_eq!(s.state.jobs[&correcting].outcomes, [Outcome::Working, Outcome::Built, Outcome::Blocked]);
+    assert_eq!(s.state.jobs[&correcting].io_files["schema.json"], schema, "the build keeps the brief's schema");
+    ended(&mut s, correcting, Ok(reply("working", "Building")), None);
+    settle_empty_bundle(&mut s);
+    s.operator(json!({"close": {"card": CARD, "why": "Done."}})).unwrap();
+    s.settle_actions();
+    for id in s.open_jobs(|_| true) {
+        s.end_job(&id, json!({}));
+    }
+    s.settle_actions();
+    let closing = agy_turn(&mut s).0;
+    assert!(s.state.agents[BUILDER].retiring.is_some(), "the turn is the builder's closing turn");
+    assert_eq!(s.state.jobs[&closing].io_files["schema.json"], schema, "the closing turn keeps the session's schema");
+}
+
+// fac-872: a brief turn run again after a limit's reset, its plan approved meanwhile, is told the build's outcomes.
+#[test]
+fn a_retry_after_its_plan_is_approved_is_told_the_builds_outcomes() {
+    let mut s = Sim::new();
+    let (reading, _) = resumed_brief_turn(&mut s);
+    let reset = s.now + 60_000;
+    ended(&mut s, reading, Err("quota".into()), Some(reset / 1000));
+    assert!(matches!(s.state.agents[BUILDER].owed, Some(Owed::Retry { .. })));
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.now = reset + 1000;
+    s.apply(Event::Tick);
+    let (retry, prompt) = agy_turn(&mut s);
+    assert!(prompt.contains("Your outcomes: working, built, blocked."), "{prompt}");
+    assert_eq!(s.state.jobs[&retry].outcomes, [Outcome::Working, Outcome::Built, Outcome::Blocked]);
+}
+
 fn spawn(role: &str, difficulty: &str) -> Value {
     json!({"spawn": {"card": CARD, "role": role, "task": "Read the parser.", "difficulty": difficulty}})
 }

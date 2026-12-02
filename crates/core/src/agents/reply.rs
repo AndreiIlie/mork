@@ -11,54 +11,44 @@ use crate::state::State;
 // A refusal quotes no more of the CLI's words than this, in characters: they can be a whole answer.
 const QUOTED: usize = 300;
 
-/// Parses a role's reply and checks its rules, its outcome among those its job's saved schema offered; then scrubs it.
+/// Parses a role's reply and checks its rules, its outcome among those its turn had at launch; then scrubs it.
 pub(super) fn check(role: Role, value: &Value, job: &Job) -> Result<Reply, String> {
     let mut r = parse(value)?;
     clean(&mut r);
-    rules(role, &allowed(role, job), &r)?;
+    rules(role, allowed(role, job), &r)?;
     Ok(r)
 }
 
-/// A seat's reply schema for its next turn: a closing turn's feedback answers (fac-287, fac-592, fac-725), or one offering the outcomes it may end with now.
-pub fn schema_of(state: &State, a: &Agent, cli: Cli, with_mork: bool) -> Value {
-    if super::closing::ending_turn(a) {
-        return mork_types::reply::closing_schema(with_mork);
-    }
-    mork_types::reply::schema_offering(a.role, super::children::is_child(a), cli, &outcomes(state, a))
+/// A seat's reply schema, the same at every turn of its session, its closing turn included (fac-872).
+pub fn schema_of(a: &Agent, cli: Cli, with_mork: bool) -> Value {
+    mork_types::reply::schema_for(a.role, super::children::is_child(a), cli, with_mork)
 }
 
 /// The outcomes an agent's turn may end with now: its role's, a builder's `built` only at its baseline step or in a
 /// writing turn, and its `brief-ready` at brief past the baseline or while a reopened mock is open (fac-616, fac-688).
 pub fn outcomes(state: &State, a: &Agent) -> Vec<Outcome> {
     let mut all = a.role.outcomes().to_vec();
-    let room = state.cards.get(a.place.as_str()).filter(|c| a.role == Role::Builder && c.mode == Mode::Full);
+    if a.role != Role::Builder {
+        return all;
+    }
+    let room = state.cards.get(a.place.as_str()).filter(|c| c.mode == Mode::Full);
     let baseline = room.is_some_and(|c| c.stage == Stage::Brief && crate::lifecycle::mock::baseline(c));
-    if a.role == Role::Builder && !baseline && !super::checkout::writes(state, a) {
+    if !baseline && !super::checkout::writes(state, a) {
         all.retain(|outcome| *outcome != Outcome::Built);
     }
     let recaps = |c: &&mork_types::card::Card| {
         (c.stage == Stage::Brief && !crate::lifecycle::mock::baseline(c)) || crate::lifecycle::mock::open(c)
     };
-    if room.filter(recaps).is_some() {
-        all.insert(1, Outcome::BriefReady);
+    if room.filter(recaps).is_none() {
+        all.retain(|outcome| *outcome != Outcome::BriefReady);
     }
     all
 }
 
-// The turn may end with `built` or `brief-ready` only as its saved schema offered: the card may have moved since.
-fn allowed(role: Role, job: &Job) -> Vec<Outcome> {
-    let mut all = role.outcomes().to_vec();
-    let saved = job.io_files.get("schema.json").and_then(|s| serde_json::from_str::<Value>(s).ok());
-    if role != Role::Builder {
-        return all;
-    }
-    if saved.as_ref().is_some_and(|s| !mork_types::reply::offers(s, Outcome::Built)) {
-        all.retain(|outcome| *outcome != Outcome::Built);
-    }
-    if saved.is_some_and(|s| mork_types::reply::offers(&s, Outcome::BriefReady)) {
-        all.insert(1, Outcome::BriefReady);
-    }
-    all
+// The turn may end only as it could at launch: the card may have moved since. A job with none recorded takes its
+// role's.
+fn allowed(role: Role, job: &Job) -> &[Outcome] {
+    if job.outcomes.is_empty() { role.outcomes() } else { &job.outcomes }
 }
 
 // A CLI's answer that wasn't JSON comes as the CLI's words on it, a string.
@@ -119,6 +109,8 @@ fn clean(r: &mut Reply) {
     for s in r.next_difficulty.iter_mut().chain(&mut r.handoff) {
         *s = scrub(s);
     }
+    // Only a closing turn's feedback is read, from its raw reply: an ordinary turn's is dropped, never stored.
+    (r.feedback, r.mork_feedback) = (None, None);
     for m in &mut r.messages {
         m.to = scrub(&m.to);
         m.text = scrub(&m.text);

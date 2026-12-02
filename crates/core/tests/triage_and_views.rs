@@ -180,6 +180,15 @@ fn triage_mixed_and_suite_failure_send_one_builder_request() {
 }
 
 #[test]
+fn triage_records_what_each_declined_finding_said() {
+    let mut s = Sim::new();
+    to_failed_round(&mut s, 0, &[f("src/a.rs", 3, "Style nit", "p1"), f("src/b.rs", 9, "Real bug", "p2")]);
+    s.operator(json!({"triage": {"card": CARD, "fix": ["2"], "decline": ["1"]}})).unwrap();
+    let (_, _, _, data) = s.journal.iter().rev().find(|j| j.1 == "review.triaged").unwrap();
+    assert_eq!(data["declined"], json!([{"n": 1, "file": "src/a.rs", "line": 3, "summary": "Style nit"}]));
+}
+
+#[test]
 fn triage_excludes_pre_resolved_from_record_and_reply() {
     let mut s = Sim::new();
     to_failed_round(&mut s, 0, &[f("src/a.rs", 3, "Bug 1", "p1"), f("src/b.rs", 9, "Bug 2", "p2")]);

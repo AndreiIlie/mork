@@ -60,6 +60,7 @@ impl Sim {
             checks_at: None,
             seen: None,
             checkout_writer: false,
+            outcomes: Vec::new(),
             delivered: Vec::new(),
             read: None,
             staged: BTreeMap::new(),
@@ -210,7 +211,6 @@ impl Sim {
         job.specification_bytes = plan.specification_bytes;
         let agent = &plan.agent;
         let schema = mork_core::agents::reply::schema_of(
-            &self.state,
             agent,
             mork_types::config::Cli::Codex,
             self.config.mork.project.is_some(),
