@@ -29,7 +29,7 @@ A failed round's findings are marked Fix, Decline or Builder decides. With deleg
 
 Seats run with permission prompts off, so the boundary is enforced outside the model. Each walled turn runs under Bubblewrap with Landlock and a seccomp-bpf filter. The host is read-only, and network goes only through a host proxy that checks an allowlist, plus the local ports a project or card is given. A seat writes only to its card's clone (read-only for reviewers and researchers), its own home, scratch folders, its CLI's login and the caches listed in `mork.toml`. A seat can also be configured to run without a wall.
 
-Each seat has its own home, so a builder cannot leave instructions or hooks for a later reviewer. The engine never runs git with an agent's clone as its repository, and writes into a clone only through symlink-safe helpers. What a seat needs from outside goes through the door, a Unix socket: requests a target allows run on the host, others are refused, and `misc.run` waits for the operator. Credentials stay on the host. [SECURITY.md](SECURITY.md) has the details and limits.
+Each seat has its own home, so a builder cannot leave instructions or hooks for a later reviewer. On the host side, the engine never runs git with an agent's clone as its repository, and writes into a clone only through symlink-safe helpers. What a seat needs from outside goes through the door, a Unix socket: requests a target allows run on the host, others are refused, and `misc.run` waits for the operator. The door's own credentials stay on the host. [SECURITY.md](SECURITY.md) has the details and limits.
 
 ### Asks and delegation
 
@@ -97,7 +97,7 @@ Run `./mork` to start the engine and open the dashboard. On your first visit, ru
 
 ### Build from source
 
-This also needs the Rust toolchain and Node.js 22+.
+This also needs the Rust toolchain and Node.js 22.12+.
 
 ```bash
 git clone https://github.com/AndreiIlie/mork.git
