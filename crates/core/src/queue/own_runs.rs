@@ -3,6 +3,9 @@
 
 const APP: &str = "mork-app";
 const FAULTS: &str = "mork-app/faults";
+// Cargo keeps the folder a binary was built in, and walls show the clone elsewhere (fac-875): a host run
+// builds apart from theirs.
+const HOST_TARGET: &str = "target/host";
 
 /// The argv of a run lease of Mork's own project: `command` under `env` with the test settings, and the app's
 /// `faults` added to a `cargo test` that builds the app and names no features.
@@ -41,6 +44,7 @@ pub fn walls_argv(words: &[String]) -> Result<Vec<String>, String> {
     }
     let mut argv = vec!["env".into(), "-u".into(), "MORK_UNWALLED".into()];
     argv.extend(["cargo".into(), "test".into(), "-p".into(), APP.into(), "--test".into(), file.clone()]);
+    argv.extend(["--target-dir".into(), HOST_TARGET.into()]);
     if production {
         argv.push("--no-default-features".into());
     } else {
@@ -81,4 +85,26 @@ fn builds_the_app(args: &[String]) -> bool {
         }
     }
     if workspace || (named.is_empty() && !manifest) { !excluded } else { named.contains(&APP) }
+}
+
+#[cfg(test)]
+mod tests {
+    // why: test code: a failed unwrap is the test failing, which 1.12.4 leaves to tests.
+    #![allow(clippy::unwrap_used)]
+
+    use super::walls_argv;
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        walls_argv(&words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>()).unwrap()
+    }
+
+    // fac-875: a wall-test run on the host builds in target/host, apart from the clone's builds inside walls.
+    #[test]
+    fn a_wall_test_run_builds_apart_from_the_walls() {
+        let run = ["env", "-u", "MORK_UNWALLED", "cargo", "test", "-p", "mork-app", "--test", "t1_walls"];
+        let host = [&run[..], &["--target-dir", "target/host"]].concat();
+        assert_eq!(argv(&["t1_walls"]), [&host[..], &["--features", "mork-app/faults"]].concat());
+        let production = argv(&["--no-default-features", "t1_walls", "production"]);
+        assert_eq!(production, [&host[..], &["--no-default-features", "production"]].concat());
+    }
 }

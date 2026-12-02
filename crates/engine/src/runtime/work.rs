@@ -33,8 +33,6 @@ pub(super) struct Plan {
     pub unwalled: bool,
     /// The card clone it works in, which a wall shows where its project's walls do (fac-875).
     pub clone: Option<String>,
-    /// Variables added to the job's environment.
-    pub env: BTreeMap<String, String>,
 }
 
 impl Engine {
@@ -250,7 +248,6 @@ fn job_of_plan(ctx: &Context, purpose: &Purpose, plan: Plan, id: &JobId, io: &Pa
     let cwd = plan.cwd.replace("{io}", &io_s);
     let toolchains = ctx.project_toolchains(plan.project.as_deref());
     let mut env = ctx.env(id, &plan.owner, None, &toolchains, io);
-    env.extend(plan.env);
     if matches!(purpose, Purpose::Candidate { .. })
         && let Some(author) = ctx.config.project_git_author(plan.project.as_deref())
     {
@@ -295,7 +292,6 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         project: Some(project.to_owned()),
         unwalled: false,
         clone: None,
-        env: BTreeMap::new(),
     }
 }
 

@@ -14,10 +14,7 @@ impl Engine {
         let Purpose::WallTests { card, command, .. } = purpose else { return Err("not a wall-test run".into()) };
         let c = self.card(card)?;
         let dir = self.clone_dir(card.as_str()).display().to_string();
-        // Cargo keeps the folder a binary was built in: builds in the clone's walls show it elsewhere (fac-875).
-        let target = std::path::Path::new(&dir).join("target/host").display().to_string();
         let mut p = plan(purpose, JobKind::Check, command.clone(), &dir, &c.project).rw(dir);
-        p.env.insert("CARGO_TARGET_DIR".into(), target);
         p.unwalled = true;
         p.files.insert("tmp/.keep".into(), String::new());
         Ok(p)

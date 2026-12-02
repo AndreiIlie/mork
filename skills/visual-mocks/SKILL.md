@@ -29,7 +29,7 @@ Its host reads the clone and writes only `.git/mork-mock-host/`, its log in `hos
 When the request gives a link, the engine serves it there from the step's opening; no seat starts or stops its host.
 When it gives none, nothing serves the mock: the specification holder raises that in its flagged hand message.
 Follow the project's written rules for its look (`web/DESIGN.md` for Mork web pages), and keep any mock already in the folder, an earlier run's included: a baseline fills only the surfaces it lacks.
-A mock sets no `<base>`; a project file's address is written in full, starting `/@fs/<the clone's path>/`.
+A mock sets no `<base>`; a project file's address is written in full, starting `/@fs/work/<project>/`, where the mock host shows the clone, whatever path your own wall shows it at.
 
 The baseline seat renders each page it reproduced once at its path under the mock link before it reports.
 Once the baseline ends, the builder holds the visual brief in two steps.
@@ -90,7 +90,7 @@ A project may add its own mock rules in a preview skill of its own among your sk
 
 A Mork web page mock needs `web/node_modules` in the clone, made by the project's `install`; when it is missing, raise it in your flagged hand message.
 Follow `web/DESIGN.md` for tokens, type scale and where colour is allowed.
-To show a page as it stands, import its workspace components (`Sidebar`, `Console`, `Project`, `Settings`, `CardRoom`) by their `/@fs/` address and mount them with fixture props written in the mock, the props their callers in `web/src` pass (`App.tsx` mounts the pages, and `Console.tsx` passes props to `RaisedHands`; `CardRoom` needs a `views` map holding its card's `PlaceView` beside the `Screen`, or it shows only its loading screen), never `/@fs/<the clone's path>/web/src/main.tsx`, which dials the bridge and shows "Not connected" on the mock host.
+To show a page as it stands, import its workspace components (`Sidebar`, `Console`, `Project`, `Settings`, `CardRoom`) by their `/@fs/` address and mount them with fixture props written in the mock, the props their callers in `web/src` pass (`App.tsx` mounts the pages, and `Console.tsx` passes props to `RaisedHands`; `CardRoom` needs a `views` map holding its card's `PlaceView` beside the `Screen`, or it shows only its loading screen), never `/@fs/work/<project>/web/src/main.tsx`, which dials the bridge and shows "Not connected" on the mock host.
 Give the mock's `index.html` the `<body>` classes of `web/index.html`, because `web/src/index.css` does not set `font-sans` on `body`.
 Write mock `.tsx` files as `web/src`'s are, importing `react` and `react-dom/client` by their bare names: the host resolves them to the clone's `web/node_modules`, so the mock and the workspace components share one React.
 Add `mock.css` in the mock folder with `@import "../../web/src/index.css";` followed by `@source ".";`, and link it from `index.html`: the host compiles it with the workspace's Tailwind on every change.

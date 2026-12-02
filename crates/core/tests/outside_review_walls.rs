@@ -235,6 +235,37 @@ fn a_branch_review_runs_walled_alone_and_tells_the_operator_once() {
     assert_eq!(told(&s, &rc, SKIPPED), 1, "{:?}", s.engine_to(&rc, "operator"));
 }
 
+// The entry's walled suite fails, its whole log copied to `log` in its clone.
+fn suite_fails(s: &mut Sim, card: &str, log: &str) {
+    let ids = s.open_jobs(
+        |p| matches!(p, Purpose::TrainRun { card: c, checks: false, unwalled: false, .. } if c.as_str() == card),
+    );
+    let Purpose::TrainRun { commit, .. } = s.purpose(&ids[0]) else { panic!("not a train run") };
+    let Some(Landing::Test(k) | Landing::Review(k)) = s.card(card).landing else { panic!("{card} isn't under test") };
+    let at = Checkout { head: Some(commit.clone()), tree: k.tree, tracked_clean: true, clean: true };
+    let mut failed = run(&commit, at, None, Some("walled"));
+    failed.exit = Some(1);
+    failed.output = "SUITE-OUTPUT exit 1\nThe full log: /tmp/raw.log".into();
+    failed.logs = [(CardId::new(card), log.to_owned())].into_iter().collect();
+    s.end_job(&ids[0], json!(failed));
+    s.settle_actions();
+}
+
+// fac-875: the operator reads a failed suite's log on the host, where seats name it from their clone's root.
+#[test]
+fn a_failed_suite_tells_the_operator_its_logs_host_path() {
+    let mut s = sim_on("web");
+    let rc = branch_review(&mut s, "feat", &sha("h1"));
+    prepared(&mut s, &rc, &sha("c1"));
+    round(&mut s, &rc, &[]);
+    let log = format!("/m/clones/{rc}/.git/mork/suite-logs/run-1.out");
+    suite_fails(&mut s, &rc, &log);
+    let said = s.engine_to(&rc, "operator");
+    let pointer = format!("The full log: {log}");
+    assert!(said.iter().any(|m| m.text.lines().any(|l| l == pointer)), "{said:?}");
+    assert!(said.iter().all(|m| !m.text.contains("in your clone")), "{said:?}");
+}
+
 #[test]
 fn a_walled_only_pass_never_stands_for_a_full_cards_two_phases() {
     let mut s = sim_on("web");

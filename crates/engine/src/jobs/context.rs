@@ -267,10 +267,8 @@ impl Context {
         if self.mode == WallMode::None {
             return cwd.to_owned();
         }
-        let at = wall::clone_at(project);
-        let shown = wall::moved(cwd, clone, &at).unwrap_or_else(|| cwd.to_owned());
-        places.show_clone(clone.to_owned(), at);
-        shown
+        places.show_clone(clone.to_owned(), wall::clone_at(project));
+        places.shown(cwd)
     }
 
     fn hidden_folders(&self) -> Vec<String> {

@@ -152,14 +152,25 @@ impl WallPlaces {
         self.clone_at = Some((host, at));
     }
 
+    /// Where the wall shows the host's `path`: beneath its clone, moved with it; anywhere else, where it is.
+    pub fn shown(&self, path: &str) -> String {
+        self.in_clone(path).unwrap_or_else(|| path.to_owned())
+    }
+
     /// The host path behind `shown`, a path the wall shows beneath its clone; none for any other path.
     pub fn host_of(&self, shown: &str) -> Option<String> {
         let (host, at) = self.clone_at.as_ref()?;
         moved(shown, at, host)
     }
 
+    // Where the wall shows the host's `path` beneath its clone; none for any other path.
+    fn in_clone(&self, path: &str) -> Option<String> {
+        let (host, at) = self.clone_at.as_ref()?;
+        moved(path, host, at)
+    }
+
     fn bind(&self, path: &str, writable: bool) -> Mount {
-        let (src, shown) = (path.to_owned(), self.clone_at.as_ref().and_then(|(host, at)| moved(path, host, at)));
+        let (src, shown) = (path.to_owned(), self.in_clone(path));
         match (shown, writable) {
             (Some(dest), true) => Mount::RwAt { src, dest },
             (Some(dest), false) => Mount::RoAt { src, dest },
@@ -178,8 +189,8 @@ pub fn clone_at(project: &str) -> String {
     format!("{CLONES_AT}/{project}")
 }
 
-/// `path` beneath `from`, at the same place beneath `to`; none when it isn't beneath `from`.
-pub fn moved(path: &str, from: &str, to: &str) -> Option<String> {
+// `path` beneath `from`, at the same place beneath `to`; none when it isn't beneath `from`.
+fn moved(path: &str, from: &str, to: &str) -> Option<String> {
     let rel = Path::new(path).strip_prefix(from).ok()?;
     Some(if rel.as_os_str().is_empty() { to.to_owned() } else { Path::new(to).join(rel).display().to_string() })
 }
