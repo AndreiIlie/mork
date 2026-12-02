@@ -418,3 +418,24 @@ fn auth_expired_child_holds_no_sibling_report_and_removed_pool_clears_stamp() {
     s.apply(Event::Tick);
     assert!(!s.state.auth_expired.contains_key("max"));
 }
+
+#[test]
+fn room_row_lists_claude_pools_in_order_and_names_the_seat_pool() {
+    use mork_core::views::outside::Outside;
+    use mork_types::view::AccountChoice;
+
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    set_claude_seat(&mut s, BUILDER, "max", "operator");
+    let row = |s: &Sim| {
+        let room = mork_core::views::place::place(&s.state, CARD, Some(0), &Outside::default(), s.ctx());
+        room.sessions.into_iter().find(|a| a.agent == BUILDER).unwrap()
+    };
+    let pool = |name: &str, label: &str| AccountChoice { name: name.into(), label: label.into() };
+    let first = row(&s);
+    assert_eq!(first.accounts, [pool("max", "claude max"), pool("team", "claude team")]);
+    assert_eq!(first.setting.and_then(|x| x.account), Some(pool("max", "claude max")));
+
+    s.operator(json!({"pick": {"agent": BUILDER, "account": "team"}})).unwrap();
+    assert_eq!(row(&s).pending.and_then(|x| x.account), Some(pool("team", "claude team")));
+}

@@ -14,18 +14,15 @@ It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirro
 
 ## Config and accounts (never print a secret)
 
-- **`mork.toml`** (`$MORK_CONFIG`, else `~/.config/mork/mork.toml`) is the live truth for `[mork]`, `[seats.*]`, `[projects.*]`, `[slice]`, `[claude_accounts]`, `[pool_prices]` and `[tunnels.*]`.
+- **`mork.toml`** (`$MORK_CONFIG`, else `~/.config/mork/mork.toml`) is the live truth for `[mork]`, `[seats.*]`, `[projects.*]`, `[slice]`, `[pools.*]` and `[tunnels.*]`.
   Read it live rather than trusting prose.
   Back it up before every change (`cp -a mork.toml mork.toml.bak-<date>-<what>`).
   An unknown or retired key fails startup and reload.
   Never print `web.key` or the keyed URL `mork web` prints.
 - **`targets.toml`**, in Mork's home, holds the door's targets: never read or print a credential's value.
-- **Claude accounts:** the active login is `logins/claude/.credentials.json` with `login-home/.claude.json`; saved accounts are `login-home/.claude/accounts/<name>.credentials.json` and `<name>.claude.json`, each named in `[claude_accounts]`.
-  Switching accounts is the operator's call (`claude.account <name>`, or Switch in Account Quotas under Settings, Usage): never switch, nor offer to.
-  Ask him to sign in again only when a login hits its hard expiry.
-  A new sign-in or renewal runs in a temporary folder (`HOME=<folder> claude auth login`).
-  Copy `<folder>/.claude/.credentials.json` to the saved account's `<name>.credentials.json` with mode 600.
-  Copy `oauthAccount` and `userID` from `<folder>/.claude.json` into the saved account's `<name>.claude.json`, then delete the temporary folder.
+- **Claude pools:** each `[pools.<name>]` with `cli = "claude"` is a subscription the engine runs at once with the others; its login is `logins/claude/<name>/` (`.credentials.json` and `.claude.json`).
+  A pool signs in, or in again once its sign-in expired, with `mork login claude <name>`, interactive: ask the operator to run it when Usage or main says a pool needs it.
+  A seat's pool is the engine's choice or the operator's `pick --account`: never pick one, nor offer to.
 - **Seat CLIs:** `claude`, `codex` and `agy`.
   After a CLI upgrade, run a turn of a seat on it and check that it ends and `mork ctl usage` still reads its pool.
 - **Machine load:** every job runs in `mork_work.slice`, its CPU and IO weights and `memory_high` set in `[slice]`.

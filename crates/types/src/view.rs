@@ -389,6 +389,9 @@ pub struct AgentRow {
     /// The models its session may pick, from the child list or the configured seats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<ModelChoice>,
+    /// The configured Claude pools its session may pick, in `mork.toml` order, while it may pick a Claude model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<AccountChoice>,
     /// The efforts its session may pick; older views offer every effort.
     #[serde(default = "all_efforts")]
     pub efforts: Vec<Effort>,
@@ -420,11 +423,20 @@ pub struct ModelChoice {
     pub label: String,
 }
 
-/// A session's model and effort (fac-96).
+/// A configured Claude pool a session may run on: its `[pools]` key and display label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountChoice {
+    pub name: String,
+    pub label: String,
+}
+
+/// A session's model and effort (fac-96), and its Claude pool when it runs on one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setting {
     pub model: ModelChoice,
     pub effort: crate::config::Effort,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountChoice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

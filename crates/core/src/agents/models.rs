@@ -5,7 +5,7 @@ use mork_types::card::{Card, Mode};
 use mork_types::config::{Cli, Config, Effort, MODEL_CATALOG, ReviewKind, Seat, cli_of_model};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Choice, Fresh, MessageKind, Sender};
-use mork_types::view::{ModelChoice, Setting};
+use mork_types::view::{AccountChoice, ModelChoice, Setting};
 use mork_types::{AgentKey, Command};
 use serde_json::json;
 
@@ -98,19 +98,32 @@ pub fn launching(state: &State, config: &Config, a: &Agent) -> Option<Seat> {
     with(config, a, next(config, a, at))
 }
 
-fn setting_of(s: Seat) -> Setting {
-    Setting { model: ModelChoice { cli: s.cli, model: s.model, label: s.label }, effort: s.effort }
+fn account_of(config: &Config, name: &str) -> AccountChoice {
+    AccountChoice { name: name.to_owned(), label: config.pool_label(name) }
+}
+
+fn setting_of(config: &Config, s: Seat) -> Setting {
+    let account = s.account.as_deref().filter(|_| s.cli == Cli::Claude).map(|name| account_of(config, name));
+    Setting { model: ModelChoice { cli: s.cli, model: s.model, label: s.label }, effort: s.effort, account }
 }
 
 /// Its session's model and effort, as the view shows them.
 pub fn setting(config: &Config, a: &Agent) -> Option<Setting> {
-    with(config, a, a.choice.as_ref()).map(setting_of)
+    with(config, a, a.choice.as_ref()).map(|s| setting_of(config, s))
 }
 
 /// A queued pair for the next turn, including the first pick of an unstarted seat.
 pub fn pending(state: &State, config: &Config, a: &Agent) -> Option<Setting> {
     let at = standing(state, a);
-    with(config, a, a.pending.as_ref().filter(|c| offered(config, a, at, c))).map(setting_of)
+    with(config, a, a.pending.as_ref().filter(|c| offered(config, a, at, c))).map(|s| setting_of(config, s))
+}
+
+/// The configured Claude pools a session may pick, in `mork.toml` order, when any of its choices runs Claude.
+pub fn accounts_for(config: &Config, choices: &[ModelChoice]) -> Vec<AccountChoice> {
+    if !choices.iter().any(|c| c.cli == Cli::Claude) {
+        return Vec::new();
+    }
+    config.claude_pools().map(|(name, _)| account_of(config, name)).collect()
 }
 
 // Changing CLI or switching between Claude subscriptions starts a fresh session; same-account model changes resume.
@@ -306,7 +319,7 @@ fn selection(
         return Err(format!("{} takes no `{}`: name an effort, {valid}", m.label, effort.as_str()));
     }
     let account = resolve_pick_account(config, m.cli, now, account)?;
-    Ok((Setting { model: m, effort }, account))
+    Ok((Setting { model: m, effort, account: None }, account))
 }
 
 pub(crate) fn apply_pick(a: &mut Agent, choice: Choice) {
@@ -336,7 +349,7 @@ pub(super) fn pick(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     let Some(agent) = state.agents.get(&key) else { return Decision::refused(format!("no agent `{key}`")) };
     let at = standing(state, agent);
     let (model, effort, cli, account) = (model.as_deref(), effort.as_deref(), cli.as_deref(), account.as_deref());
-    let (Setting { model: m, effort }, account) = match selection(ctx.config, agent, at, model, effort, cli, account) {
+    let (Setting { model: m, effort, .. }, account) = match selection(ctx.config, agent, at, model, effort, cli, account) {
         Ok(s) => s,
         Err(e) => return Decision::refused(e),
     };

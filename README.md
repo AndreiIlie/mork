@@ -94,7 +94,7 @@ cd ~/.local/opt/"$bundle"
 ./mork login codex  # Repeat for each CLI that init lists, using its name
 ```
 
-Init writes `~/.config/mork/mork.toml` and creates the project’s board under Mork’s data directory. It detects `cargo test` or an npm test script. For other projects, pass `--test 'your test command'`. For tests that need dependencies, set `install`. Init sets it to `npm ci` for a root `package-lock.json`. Before starting a card, give each quota pool its monthly price in `[pool_prices]` in `mork.toml`, by the pool ids `mork ctl usage` lists: a pool without a price never runs. `mork init` writes none. See `mork.example.toml` for the configuration examples and `mork manual reference` for the keys.
+Init writes `~/.config/mork/mork.toml` and creates the project’s board under Mork’s data directory. It detects `cargo test` or an npm test script. For other projects, pass `--test 'your test command'`. For tests that need dependencies, set `install`. Init sets it to `npm ci` for a root `package-lock.json`. Before starting a card, give each quota pool its monthly price as `monthly` in `[pools.<name>]` in `mork.toml` (`codex`, `"agy gemini"`, `"agy 3p"`, and each Claude subscription with `cli = "claude"`): a pool without a price never runs an engine choice. `mork init` writes none. See `mork.example.toml` for the configuration examples and `mork manual reference` for the keys.
 
 Run `./mork` in the extracted directory to start the engine and open the dashboard in your browser. On your first visit, run `./mork web` in a second terminal and open the printed link to connect. Use `./mork --no-browser` to start the engine alone.
 
@@ -117,7 +117,7 @@ cargo build --release -p mork-app
 ./target/release/mork
 ```
 
-The engine opens the dashboard in your browser. On your first visit, open the link printed by `./target/release/mork web` in a second terminal. Give each pool its monthly price in `[pool_prices]` in `mork.toml` before starting a card. You can also control cards from the CLI.
+The engine opens the dashboard in your browser. On your first visit, open the link printed by `./target/release/mork web` in a second terminal. Give each pool its monthly price in `[pools.<name>]` in `mork.toml` before starting a card. You can also control cards from the CLI.
 
 ```bash
 mork ctl card.create my-app "Short title" "Problem statement and evidence"

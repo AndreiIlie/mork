@@ -4,7 +4,7 @@ import { SeatModelPanel, useSeatModel } from "./SeatModel";
 import { CommandHelp } from "./CommandHelp";
 import { usePlaceComposer } from "./chatDraft";
 import { cardPath, navigate, SETTINGS_PATH } from "./route";
-import { coldMinutes, wholeRating } from "./format";
+import { coldMinutes, settingWords, wholeRating } from "./format";
 import { ContextRing } from "./ContextRing";
 import { Cold } from "./icons";
 import type { AgentLight, AgentRow, Color, ComposerAction, PlaceView } from "./types";
@@ -138,7 +138,7 @@ export function SeatChat({
               aria-label={`${name} model and effort`}
               onClick={model.toggle}
             >
-              {model.next ? `${model.next.model.label} · ${model.next.effort}` : "Pick model and effort"}
+              {model.next ? settingWords(model.next) : "Pick model and effort"}
             </Button>
           ) : undefined
         }

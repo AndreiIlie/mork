@@ -5,6 +5,11 @@ export type Account = {
   plan: string;
 };
 
+export type AccountChoice = {
+  name: string;
+  label: string;
+};
+
 export type ActionId = string;
 
 export type AgentKey = string;
@@ -36,6 +41,7 @@ export type AgentRow = {
   setting?: Setting;
   pending?: Setting;
   choices?: Array<ModelChoice>;
+  accounts?: Array<AccountChoice>;
   efforts: Array<Effort>;
   turn?: TurnView;
   cache?: CacheState;
@@ -1409,6 +1415,7 @@ export type Sender =
 export type Setting = {
   model: ModelChoice;
   effort: Effort;
+  account?: AccountChoice;
 };
 
 export type Sha = string;

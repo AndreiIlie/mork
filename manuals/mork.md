@@ -95,8 +95,7 @@ A listed folder's `hide` names are shown empty and read-only wherever that folde
 Every wall masks every project's configured forge and tickets token files wherever its folder is shown.
 Each seat has a writable home of its own for its lifetime.
 A walled seat sees only its own home.
-Seats share the active CLI logins read-write so renewals reach every seat.
-Only the engine reads the saved Claude accounts.
+Each seat's wall holds only its own CLI's login read-write, a Claude seat only its pool's, so renewals reach the seats on that login.
 The folders in `[mork] caches` and files in `[mork] cache_files` appear read-write at the same relative paths in every seat's wall.
 A cached source may have been changed by another seat.
 A card's builder or foreman and its researchers share `work/<card>/` under Mork home.

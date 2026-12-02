@@ -118,6 +118,7 @@ fn row(state: &State, a: &Agent, outside: &Outside, ctx: Ctx<'_>) -> AgentRow {
     let mut setting = models::setting(ctx.config, a);
     let mut pending = models::pending(state, ctx.config, a);
     let mut choices = models::choices_for(state, ctx.config, a);
+    let accounts = models::accounts_for(ctx.config, &choices);
     let settings = setting.iter_mut().chain(&mut pending).map(|s| &mut s.model);
     for choice in choices.iter_mut().chain(settings) {
         set_display_label(choice);
@@ -139,6 +140,7 @@ fn row(state: &State, a: &Agent, outside: &Outside, ctx: Ctx<'_>) -> AgentRow {
         setting,
         pending,
         choices,
+        accounts,
         efforts: Effort::ALL.to_vec(),
         turn: None,
         cache: cache_state(ctx.config, a),

@@ -3,7 +3,7 @@ import { countdown, dollars, plural } from "./format";
 import { RefusalLine, useHandOffers } from "./offers";
 import { EarlyReset } from "./EarlyReset";
 import { effectiveReset, quotaReading } from "./quota";
-import type { DayBurn, PoolView, RecentBurn, ResetEntry, Screen, Share, Stance } from "./types";
+import type { ClaudeAuth, DayBurn, PoolView, RecentBurn, ResetEntry, Screen, Share, Stance } from "./types";
 import { Button } from "./ui/Button";
 import { ChartLayout } from "./ui/ChartLayout";
 import { type Kpi, KpiStrip } from "./ui/Kpi";
@@ -125,32 +125,44 @@ interface PoolGroup {
   id: string;
   name: string;
   readAgo: string | null;
-  signedOut: boolean;
+  auth: ClaudeAuth | undefined;
   windows: Share[];
 }
 
-function groupPools(shares: Share[], unread: PoolView[]): PoolGroup[] {
+// A Claude pool's sign-in from its PoolView; Codex and agy pools have none.
+function groupPools(shares: Share[], views: PoolView[]): PoolGroup[] {
   const groups = new Map<string, PoolGroup>();
+  const auth = (id: string) => views.find((v) => v.id === id)?.auth;
   for (const share of shares) {
     const pool = groups.get(share.pool_id);
     if (pool !== undefined) {
       pool.windows.push(share);
     } else {
-      groups.set(share.pool_id, {
-        id: share.pool_id, name: share.cli, readAgo: null, signedOut: true, windows: [share],
-      });
+      groups.set(share.pool_id, { id: share.pool_id, name: share.cli, readAgo: null, auth: auth(share.pool_id), windows: [share] });
     }
   }
   for (const g of groups.values()) {
     g.readAgo = g.windows.find((w) => w.read_ago != null)?.read_ago ?? null;
-    g.signedOut = g.windows.every((w) => w.signed_out === true);
   }
-  for (const pool of unread) {
+  for (const pool of views.filter((v) => v.unread)) {
     if (!groups.has(pool.id)) {
-      groups.set(pool.id, { id: pool.id, name: pool.name, readAgo: null, signedOut: false, windows: [] });
+      groups.set(pool.id, { id: pool.id, name: pool.name, readAgo: null, auth: pool.auth, windows: [] });
     }
   }
   return [...groups.values()];
+}
+
+function authOff(g: PoolGroup): boolean {
+  return g.auth !== undefined && g.auth !== "ready";
+}
+
+// What a Claude pool's sign-in needs, naming the command that signs it in.
+function authWords(g: PoolGroup): string | null {
+  const login = `mork login claude ${g.id.replace(/^claude /, "")}`;
+  if (g.auth === "missing") return `not signed in: ${login}`;
+  if (g.auth === "expired") return `sign-in expired: ${login}`;
+  if (g.auth === "duplicate") return "same account as another pool";
+  return null;
 }
 
 const STANCE_WORDS = ["Burn", "Normal", "Save", "Skip"] as const;
@@ -256,7 +268,7 @@ function StanceRow({ held, resetKnown, untilOn, off, onPick, onUntil }: {
 function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; pools: PoolView[]; nowMs: number; live: boolean }) {
   const { pending, refusals, press } = useHandOffers();
   const [untilPref, setUntilPref] = useState<Record<string, boolean>>({});
-  const pools = groupPools(shares, held.filter((p) => p.unread));
+  const pools = groupPools(shares, held);
   const busy = Object.keys(pending).length > 0;
 
   // Until reset is a choice made before a stance is held: it rides on the next pick, and is the held stance's own once set.
@@ -282,6 +294,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
             const resetKnown = view?.reset_ms != null && view.reset_ms > nowMs;
             // Until reset counts only while a reset is ahead, so no pick sends one the engine would refuse.
             const untilOn = resetKnown && (stance !== null ? stance.untilMs !== null : untilPref[p.id] === true);
+            const off = authOff(p);
+            const auth = authWords(p);
             return (
               <div key={p.id} className="divide-y divide-gray-400">
                 <Row
@@ -295,8 +309,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-3">
-                      <span className={`text-label-14 ${p.signedOut ? "text-gray-900" : "text-gray-1000"}`}>{p.name}</span>
-                      {p.signedOut && <span className="text-label-12 text-gray-700">signed out</span>}
+                      <span className={`text-label-14 ${off ? "text-gray-900" : "text-gray-1000"}`}>{p.name}</span>
+                      {auth !== null && <span className="text-label-12 text-gray-700">{auth}</span>}
                       {p.readAgo !== null && <span className="text-label-12 text-gray-700">read {p.readAgo} ago</span>}
                       {stance !== null && <StanceStatus held={stance} nowMs={nowMs} />}
                       {announced !== null && <AnnouncedReset reset={announced} nowMs={nowMs} />}
@@ -311,7 +325,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                     <span className="text-label-13 text-gray-700">no reading</span>
                   </Row>
                 ) : (
-                  p.windows.map((w) => <WindowRow key={w.window} w={w} signedOut={p.signedOut} nowMs={nowMs} />)
+                  p.windows.map((w) => <WindowRow key={w.window} w={w} signedOut={off} nowMs={nowMs} />)
                 )}
                 <StanceRow
                   held={stance}
@@ -333,8 +347,8 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
       {pools.length > 0 && (
         <p className="mt-3 text-label-12 text-gray-700">
           Burn sets the pool&apos;s price weight to 0.2 (ignoring pace) and counts the pool as full for auto passes. Save doubles the pool&apos;s price weight and counts
-          the pool as having no spare for auto passes. Skip closes the pool. Burn can open a pool without a weekly reading, subject to the other
-          pool limits.
+          the pool as having no spare for auto passes. Skip closes the pool. Burn can open a Codex or agy pool without a weekly reading, subject to
+          the other pool limits; a signed-in, priced Claude pool opens without one at normal pace.
         </p>
       )}
     </div>

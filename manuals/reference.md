@@ -212,18 +212,16 @@ The author and stakeholders decide product behavior.
 Reviewers report broken behavior and regressions.
 Under either bar, a finding is a defect the change introduces or widens, or one at its base that makes it fail its intent or tickets; any other defect the base already has, or a crash or infrastructure fault that the code around the change does not defend against and the intent or tickets do not name, is a note, never a finding.
 
-### claude_accounts
+### pools
 
-In `mork.toml`, `[claude_accounts]` maps each saved account's name (`[A-Za-z0-9._-]`, not `.` or `..`, matching `<name>.claude.json` and `<name>.credentials.json` under `login-home/.claude/accounts/`) to its non-empty usage pool header.
-Each saved account needs a distinct header.
-The built-in pools reserve `codex`, `agy gemini` and `agy 3p`.
-Saved accounts may use `claude max` or `claude team`.
-Without `[claude_accounts]`, no saved accounts are read and `claude.account` refuses every name as unknown.
-
-### pool_prices
-
-In `mork.toml`, `[pool_prices]` maps each quota pool's ID, as `mork ctl usage` lists it in `pools` (`"codex" = 200`, `"agy gemini" = 250`), to its subscription price in whole dollars a month.
-The engine's choice weighs a pair's price in that pool's dollars (see `pick`), and a pool with no price never runs an engine choice; the operator's own `pick` needs none.
+In `mork.toml`, each `[pools.<name>]` entry configures one quota pool.
+The built-in pools are `codex`, `"agy gemini"` and `"agy 3p"`, quoted when the name has a space: each takes `monthly`, its subscription price in whole dollars a month, and an optional `points_per_dollar`.
+Any other name is a Claude subscription, set with `cli = "claude"`, taking an optional `label`, `monthly`, `points_per_dollar` and `fable_points_per_dollar`.
+Its name uses `[A-Za-z0-9._-]`, not `.` or `..`, and its pool ID, as `mork ctl usage` lists it in `pools`, is `claude <name>`.
+Its label, `claude <name>` by default, names it in Settings Usage, the sidebar and the dock's model picker: non-empty, unique, and neither a built-in pool's name nor another Claude pool's name or ID.
+`points_per_dollar` is the pool's weekly quota points per API dollar, and `fable_points_per_dollar` its Fable week's: each a positive number, the shipped estimate when omitted.
+Every configured Claude pool runs at once, each with its own login (see `mork login`), price, rates, limits, stance and reservations.
+The engine's choice weighs a pair's price in that pool's dollars (see `pick`), and a pool with no `monthly` never runs an engine choice; the operator's own `pick` needs none.
 `init` writes none.
 The score table the engine chooses from, its Elo and API dollars per task for each seat, topic and pair, its demand, caps and fixed difficulties, ships in Mork's code and changes only with a release.
 
@@ -539,11 +537,13 @@ The latest 20 historical `route` entries in Recent Router Picks give the past re
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "feed_reset": {"at_ms", "note", "url"}, "can_reset", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "feed_reset": {"at_ms", "note", "url"}, "can_reset", "unread", "auth"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
 `unknown` says why a window has no share.
 A `by_pool` line's elapsed share and projected use run at the reading's time, from the provider's window start to the earliest of its reset, the manual prediction and the announced reset; Settings Usage and the sidebar move their elapsed tick along the same window with the clock.
-`pools` lists every pool Usage shows, then the live and saved Claude accounts and each catalog pool for other CLIs that gave no reading, flagged `unread`.
-A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool with no signed-in account.
+`pools` lists every pool Usage shows, then the configured Claude pools in `mork.toml` order and each catalog pool for other CLIs that gave no reading, flagged `unread`.
+A Claude pool's `auth` is its sign-in: `ready`, `missing` (no usable login in its folder), `expired` (a turn's sign-in was refused, until its credentials change) or `duplicate` (the account an earlier pool in `mork.toml` holds).
+A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool whose `auth` is not `ready`.
+A signed-in Claude pool with a price and no weekly reading opens at pace 1 with no spare for auto passes; its Fable week still needs a reading or `burn`.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
 A pool takes the highest pace across its weekly windows, bounded between 0.2 and 4.
 Each window's pace is its burn rate divided by the rate its quota left after reservations allows until its deadline.
@@ -561,7 +561,7 @@ While the manual prediction is active, `early_reset_ms` identifies it even when 
 While the announced reset from `codex_resets_url` is active, `feed_reset` gives its deadline in `at_ms`, the feed's `note` and its source `url` when the feed gave one.
 `can_reset` is true for the Claude and Codex pools `pool.reset` accepts, false for agy's.
 The weekly pace calculation uses this deadline for each applicable week, including Claude’s Fable week.
-A Claude `account` holds its `id` and plan (`team` or `max`).
+A Claude `account` holds its `id`, the pool's name in `[pools]`, and plan (`team` or `max`, empty when unknown).
 It is null for Codex and agy.
 `contexts` lists every Claude and agy seat in the state that has a reported context size, taking its live stream context first and falling back to its stored context and effective `context_cap` window after a reload.
 `recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live weekly pool (matching agy cost lines by model bucket, skipping pools with no Mork cards in their week, and reporting `0` when a pool is reached or full); optional fields are omitted when unknown.
@@ -571,20 +571,18 @@ Each percentage divides the pair’s total cache reads by its total prompt token
 A pair with no measured prompt tokens omits `cache_hit_percent`.
 A measured zero is `0`.
 
-Claude readings appear in `by_pool`, the full `limits` fields and the window's Usage section only for the live account or a saved account.
-Readings for other Claude accounts stay stored and show again if the account becomes live or saved.
+Claude readings appear in `by_pool`, the full `limits` fields and the window's Usage section only for a configured Claude pool.
+Readings for a pool removed from `[pools]` stay stored and show again if it returns.
 
 `by_pool` gives each pool's pace, one line each, above the full fields in `/usage` and first in the answer (its keys print sorted): Claude's week, Fable and any 5-hour pool for each account, Codex's week, and agy's five-hour and weekly `agy gemini` (Gemini Models) and `agy 3p` (Claude and GPT models) pools.
 While agy's token file exists, the engine reads both groups every 60 seconds with `agy --output-format json -p="/usage"` in a wall.
 The read starts no conversation and spends no quota.
-Each saved account's pool shows under the header configured for it in `[claude_accounts]` (for example, `claude max` for `account-max`).
-When that header is also the unsaved live account's name, the live name adds ` (live)`, then ` 2`, ` 3` and so on until unique.
+Each Claude pool shows under its label, in `mork.toml` order.
 Usage measures the rate from the start of the provider window to the reading, then projects use at that rate until the effective reset and rounds to a whole percent.
 A missing share or provider reset leaves the projection unknown, and a passed provider reset shows as `stale`.
 While a manual prediction is active, `by_pool` shows countdowns to both the prediction and the effective weekly reset.
 While an announced reset is active, `by_pool` adds a line like `codex: announced reset in 2h, next weekly reset in 2h — banked: Limits reset`.
-A signed-out saved Claude account keeps its figures with `(read 2d ago)`, until a new turn reads that account again.
-The live account is the one in `login-home/.claude.json`, whether or not it is a saved account.
+A Claude pool whose `auth` is not `ready` keeps its figures with `(read 2d ago)`, until a new turn on it reads them again.
 In Settings under Usage, Account Quotas shows each pool’s used share, projected use and reset countdown.
 Weekly countdowns use the earlier upcoming provider reset or prediction, even when only one is known.
 The Fable row shows its own countdown while a prediction is active.
@@ -593,33 +591,9 @@ Under each pool's windows a stance row offers Burn, Normal, Save and Skip throug
 Until reset ends the selected stance at the effective weekly deadline and is disabled while that deadline is unknown.
 The pool's header shows the stance in force and when it ends.
 While an announced reset is active, the header shows `announced reset in` its countdown, its local time and note on hover, and a `source` link when the feed gave one.
-A signed-out account shows the age of its reading.
-Switch sends `claude.account` for a saved account.
-A refusal appears beside the account.
-Use `claude.account` directly for an account with no reading yet.
+A Claude pool's header says what its sign-in needs: `not signed in: mork login claude <name>`, `sign-in expired: mork login claude <name>` or `same account as another pool`, with the age of its reading.
 
 Example: `mork ctl usage`
-
-### claude.account
-
-Switches Claude seats to the saved account `name` configured in `[claude_accounts]`.
-The operator and the orchestrators may send it; every seat is refused.
-The orchestrators' and the waker's own logins are untouched.
-
-It matches the login home's `oauthAccount` to its saved account and saves the active `logins/claude/.credentials.json` and the account fields in `login-home/.claude/accounts/`.
-It then replaces the active credentials and sets `oauthAccount` and `userID` in `login-home/.claude.json`.
-Each Claude seat receives those fields at launch.
-Other configuration fields stay as they are.
-Each file is written whole with its own mode.
-No token is logged or answered.
-
-Answers `{"claude.account": {"account", "replaced"}}`, the saved account now in place and the one it replaced.
-Refused with nothing written when the name is not a saved account, its files cannot be read, that account is already active, or the active Claude login matches no saved account.
-
-Turns started after the switch use the new account.
-A turn already running may move to it; from a switch on, the engine ignores usage readings from turns that started before it, including after a switch back.
-
-Example: `mork ctl claude.account account-team`
 
 ### pool.reset
 
@@ -652,13 +626,13 @@ The operator and the orchestrators may send it; every seat is refused.
 `pool` takes a pool ID from `usage.pools` or a name shown in Settings Usage (`claude max`, `codex`, `agy gemini`, `agy 3p`).
 Quote it when it has a space.
 An exact ID takes precedence over a displayed name.
-A Claude pool is its account's, so a switch of accounts never carries a stance across, and a signed-out saved account can hold one for when it is live.
+Each Claude pool holds its own stance, and one whose sign-in is not ready can hold one for when it is.
 
 Normal clears the stance.
 Burn sets the pool's quota factor to a fixed 0.2 (ignoring weekly pace), counts the pool's weekly spare as 100 for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
 Save doubles the pool's quota factor, so its price weighs double, and counts the pool's weekly spare as 0 for auto passes, while leaving the pool open.
 Skip closes the pool: the engine chooses no pair on it, and an operator's `pick` on it waits.
-No stance lifts a reached window, a five-hour share above 88% or a Claude pool with no signed-in account.
+No stance lifts a reached window, a five-hour share above 88% or a Claude pool whose sign-in is not ready.
 It applies from the engine's next choice or auto pass evaluation: running turns keep their launched pair.
 
 `--until-reset` ends the stance at the effective weekly reset, stored when the stance is set: afterward the pool counts as normal again.
@@ -723,8 +697,9 @@ Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
-To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's weekly spare (percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives; 100 under `burn` and 0 under `save`).
-A reached current window, a five-hour share above 88%, `skip` stance, a missing Claude account, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
+To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's weekly spare (percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, and on a signed-in Claude pool with no weekly reading; 100 under `burn` and 0 under `save`).
+Each configured Claude pool is inspected on its own.
+A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
 A missing five-hour share permits a run unless the limit is reached.
 Using the highest spare among those open pools, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
 The first eligible auto Deep sweep in project order starts before Pulse or Dream.
@@ -1137,12 +1112,15 @@ Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and
 A pair on a closed pool is accepted, and its turn waits for that pool.
 The wall constraint still applies: `agy` requires a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
+`account` names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool; it is refused with another CLI's model.
+Without it, a Claude pick keeps the seat's Claude pool, else takes the only configured one, and is refused, listing the pools, when there are several.
 
 **The engine's choice.**
 Every other pair is the engine's: whoever starts or spawns a seat rates its difficulty (`start`, `spawn`, the `built` reply's `review` and `next_difficulty`, `review`, `review.merge`, `review.branch`, `rereview`), and look-back passes and automatic PR reviews run at their kind's fixed difficulty.
 A full card's builder is rated per topic over `ui`, `backend`, `data`, `text` and `reasoning`, as `start` says, and its `built` that finishes a deliverable rates the next one, as `next_difficulty`; a report or look-back foreman reads the table's `builder.reasoning` rows.
 A seat rated per topic is decided by its highest topic, each topic first held to its cap when the score table has one, ties going to the earlier topic in the seat's list.
-The candidates are the shipped score table's rows for that seat and topic whose model the model catalog offers on its CLI, whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a monthly price in `[pool_prices]`.
+The candidates are the shipped score table's rows for that seat and topic whose model the model catalog offers on its CLI, whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a `monthly` price in `[pools.<name>]`.
+A Claude row is a candidate on each configured Claude pool, and of two tied pools the earlier in `mork.toml` runs.
 Each scores its Elo less its penalty and less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
 Demand is the Elo a dollar must buy at the rating: the table's value for its step, slid toward the next step's by its decimal.
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
@@ -1152,6 +1130,9 @@ Each choice journals `seat.choice` on the seat's card (see `history.journal` and
 A seat with no open candidate is refused at the command; an engine-started one waits, asking nobody, and the engine chooses once a candidate opens.
 Only the engine's choice is ever made again: when a turn reaches a usage limit, or a reached window closes its pool, the engine chooses again at the same rating, leaving out the pool that turn hit; with no other open candidate it waits for the reset.
 A choice made before a session launched also moves when its pool's five-hour use exceeds 88% or its pool closes.
+A launched Claude seat stays on its pool across turns until that pool's window is reached, its sign-in fails or it leaves `[pools]`.
+A turn whose Claude sign-in is refused marks its pool `expired` (see `usage`), posts one line in main naming `mork login claude <name>`, and moves an engine-chosen seat to another open pool.
+The operator's pick, or a seat with no other open pool, waits until that pool's credentials change, which reopens it.
 The operator's pick, or a pair launched before the engine chose, is never moved: its turn waits on its pool's reset.
 A reused seat keeping his pair takes a new rating without being refused.
 
@@ -1165,13 +1146,15 @@ It carries no CLI, model, effort or routing defaults, and retired `[seats.planne
 `cli`, `claude`, `codex` or `agy`, goes with `model`: when the same model text occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` / `opus` stays Claude), and `--cli` is required to pick another CLI (such as `--cli agy` for agy's Opus 5.5) or when the model has no default CLI.
 Picking a card's builder or foreman whose DM is open also populates the DM when it had no pair of its own.
 Picking what the session already runs records its picker on the launched selection and drops a pending pick.
-A change of CLI starts an ordinary fresh session on the next turn: the new session reads the card first, the room gets one line, and the earlier conversation stays.
-A same-CLI pick of model or effort resumes the session.
+A change of CLI or of Claude pool starts an ordinary fresh session on the next turn: the new session reads the card first, the room gets one line, and the earlier conversation stays.
+A pick of model or effort on the same CLI and pool resumes the session.
 
-A place's view shows each agent's `setting`, `pending`, `choices` and `efforts`.
+A place's view shows each agent's `setting` and `pending`, each with its Claude pool's `account`, its `choices`, `accounts` (the configured Claude pools by name and label, in `mork.toml` order, while it may pick Claude) and `efforts`.
 Clicking its model and effort opens the window's picker, showing current and next selections and models by vendor, with a note on which changes start a fresh session (showing "Pick model and effort" when no pair has been picked yet).
+While a Claude model is selected, an Account row lists the Claude pools by label, saying switching starts a fresh session while the seat runs Claude.
+The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
-Answers `{"pick": {"agent", "cli", "model", "effort", "pending", "fresh"}}`, `fresh` is true for a change of CLI from the one the session runs next: its last turn's.
+Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool from the one the session runs next: its last turn's.
 Refused for a sender other than the operator, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, or neither model nor effort named (or naming only one when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high`
@@ -2000,7 +1983,7 @@ A Cargo manifest adds `index.crates.io` and `static.crates.io` to the project’
 
 On first setup, init creates `~/.config/mork/mork.toml` (or `MORK_CONFIG`) with the checkout’s Git `user.name` and `user.email` as the author.
 It needs both and at least one of `claude`, `codex` and `agy` on PATH.
-Init writes no `[seats.*]` model defaults and no `[pool_prices]`.
+Init writes no `[seats.*]` model defaults and no `[pools.*]`.
 Each detected CLI adds its model and login domains.
 
 Init detects Node, npm, npx, Cargo and the Rust proxies beside Cargo.

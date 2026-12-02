@@ -1,4 +1,4 @@
-import type { Author, BoardRow, Color, Difficulty, HandView, RoomRow } from "./types";
+import type { Author, BoardRow, Color, Difficulty, HandView, RoomRow, Setting } from "./types";
 
 // Show the last ten minutes and hide it once cold.
 export function coldMinutes(coldAtMs: number | undefined, nowMs: number): number | null {
@@ -58,6 +58,11 @@ export function seatPlace(agent: string, cardId: string): string {
   if (agent.endsWith("/dm")) return agent;
   if (agent === `${cardId}/foreman` || agent === `${cardId}/builder`) return cardId;
   return `${agent}/dm`;
+}
+
+// A session's pair as the dock shows it, naming its Claude pool: `Opus 5.5 · high · claude max`.
+export function settingWords(s: Setting): string {
+  return `${s.model.label} · ${s.effort}${s.account !== undefined ? ` · ${s.account.label}` : ""}`;
 }
 
 // The room receives a union of efforts. Filter it to the selected model as `Cli::efforts` does.

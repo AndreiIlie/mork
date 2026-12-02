@@ -22,8 +22,8 @@ function Quotas({ shares, nowMs }: { shares: Share[]; nowMs: number }) {
   return (
     <PageLink to={SETTINGS_PATH.usage} className="block shrink-0 border-t border-gray-400 px-edge py-3 transition-colors hover:bg-gray-100">
       <span className="flex flex-col gap-2.5">
-        {rows.map(({ label, reading: q }) => (
-          <span key={label} className="flex flex-col gap-1.5">
+        {rows.map(({ key, label, reading: q }) => (
+          <span key={key} className="flex flex-col gap-1.5">
             <span className="flex items-baseline gap-2 font-mono text-label-12 tabular-nums">
               <span className="min-w-0 truncate text-gray-900">{label}</span>
               <span className={`ml-auto shrink-0 ${q.hot ? "text-amber-700" : "text-gray-1000"}`}>{q.words}</span>

@@ -12,8 +12,10 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 
 ## Picks, stances and early resets
 
-A `pick` records the operator's pick of a seat's pair ([agents/models.rs](../crates/core/src/agents/models.rs)).
-A `seat.choice` row, on the seat's card, records each engine choice ([agents/choice.rs](../crates/core/src/agents/choice.rs)): the `agent`, `why` (`start` or `pool closed`), its `ratings` as given, the deciding `topic` (null for a bare rating) with its `given` and `capped` rating, the `demand` at that rating, `candidates` (each open, priced pair's `cli`, `model`, `effort`, `elo`, `price`, `factor`, `penalty` and `score`) and the `chosen` pair.
+A `pick` records the operator's pick of a seat's pair ([agents/models.rs](../crates/core/src/agents/models.rs)), with its Claude pool's name in `account` on a Claude pair; a `pick.switch` row names the new CLI in `to` and, for a Claude pool, its `account`.
+A `seat.choice` row, on the seat's card, records each engine choice ([agents/choice.rs](../crates/core/src/agents/choice.rs)): the `agent`, `why` (`start` or `pool closed`), its `ratings` as given, the deciding `topic` (null for a bare rating) with its `given` and `capped` rating, the `demand` at that rating, `candidates` (each open, priced pair's `cli`, `pool`, `model`, `effort`, `elo`, `price`, `factor`, `penalty` and `score`, and a Claude pair's `account`) and the `chosen` pair, with the same `pool` and `account`.
+An `auth.expired` row records a Claude pool whose sign-in a turn's CLI refused: its name in `account` and its pool ID in `pool` ([agents/pools.rs: `mark_auth_expired`](../crates/core/src/agents/pools.rs)).
+It is written once per failed credentials, however many turns fail on them.
 A candidate's `penalty` is the reviewer same-maker Elo subtracted from its `elo` (`0` when none), so its `score` is `elo - penalty - demand * price * factor`.
 Older journals' `route` rows recorded automatic router candidates, hardness, scores and quota fields at selection time.
 A `pool.reset` row records the pool ID, the source (`manual` or `feed`), its predicted deadline in epoch milliseconds (`at_ms`, null on Clear), and the sender in `from`. The store keeps the pending entry for each pool and source until its deadline.
@@ -30,6 +32,7 @@ Its `phases` names the phases the result covers: `["walled", "unwalled"]` for a 
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
 
 A turn's `cost` records `ran` when its stream shows model activity and `by` for the choice applied to that job.
+A Claude turn's `cost` names its pool too: the pool's name in `account` and its ID in `pool`, which Cards Left matches its pool's spend by.
 A reviewer's verdict `reply` records its `job` and bound `round`.
 A stale verdict has no bound round.
 

@@ -64,9 +64,10 @@ export function quotaReading(w: Share, nowMs: number, signedOut = w.signed_out =
 
 const WINDOW_WORDS: Record<string, string> = { "5h": "5h", week: "wk", fable: "fable" };
 
-function poolLabel(cli: string): string {
-  const words = cli.split(" ");
-  const name = words[0] === "claude" ? "claude" : (words[words.length - 1] ?? cli);
+// A Claude pool goes by its whole label (`Claude max`), since several can run at once; others by their last word.
+function poolLabel(w: Share): string {
+  const words = w.cli.split(" ");
+  const name = w.pool_id.startsWith("claude ") ? w.cli : (words[words.length - 1] ?? w.cli);
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
@@ -88,5 +89,5 @@ export function closestQuotas(shares: Share[], nowMs: number) {
       (a.out ?? Infinity) - (b.out ?? Infinity) ||
       (b.q.ends ?? b.q.barPercent) - (a.q.ends ?? a.q.barPercent))
     .slice(0, 3)
-    .map(({ w, q }) => ({ label: `${poolLabel(w.cli)} ${WINDOW_WORDS[w.window]}`, reading: q }));
+    .map(({ w, q }) => ({ key: `${w.pool_id}\0${w.window}`, label: `${poolLabel(w)} ${WINDOW_WORDS[w.window]}`, reading: q }));
 }
