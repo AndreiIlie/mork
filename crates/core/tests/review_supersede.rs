@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Sim, contents, reply, sha};
-use mork_core::decide::{Event, JobEnd, SessionSeen};
+use mork_core::decide::{Event, Intent, JobEnd, SessionSeen};
 use mork_types::action::ActionWhat;
 use mork_types::card::{Landing, Stage};
 use mork_types::config::{Cli, Effort, OPUS, SOL, Wall};
@@ -115,6 +115,34 @@ fn prepare_entry_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
 }
 
 #[test]
+fn a_pr_start_comment_is_queued_once_when_the_checkout_is_ready() {
+    let mut sim = Sim::new();
+    sim.config.projects.get_mut("ex").unwrap().install = Some("install".into());
+    let head = Sha::new("abcdef1234567890abcdef1234567890abcdef12");
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &head)] });
+    settle_fetch(&mut sim, "ex", "feat-5603", &head, "base1");
+    prepare_entry_round(&mut sim, "pr-ex-5603", &sha("candidate"), &["src/a.rs"]);
+    assert!(!sim.has_action(|w| matches!(w, ActionWhat::Comment { .. })));
+
+    let install = |p: &Purpose| matches!(p, Purpose::Install { cloned: Some(_), .. });
+    let job = sim.open_jobs(install)[0].clone();
+    let purpose = sim.purpose(&job);
+    sim.end_job(&job, json!({}));
+    sim.intents.push(Intent::StartJob { purpose });
+    sim.answer_job("duplicate install completion", install, json!({}));
+
+    let comments: Vec<_> = sim
+        .actions()
+        .into_iter()
+        .filter_map(|a| match a.what {
+            ActionWhat::Comment { pr, file, line, body, source, .. } => Some((pr, file, line, body, source)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(comments, [(5603, String::new(), 0, "Review started on abcdef1.".into(), None)]);
+}
+
+#[test]
 fn automatic_pr_review_reopens_with_its_kept_foreman() {
     const CARD: &str = "pr-ex-5603";
     const FOREMAN: &str = "pr-ex-5603/foreman";
@@ -187,6 +215,11 @@ fn reopening_a_closed_pr_review_keeps_a_new_pick_through_closing() {
         assert!(sim.state.agents[FOREMAN].retiring.is_none());
         settle_fetch(&mut sim, "ex", "feat-5603", &head, "base1");
         prepare_entry_round(&mut sim, CARD, &sha("c2"), &["src/a.rs"]);
+        let notices = sim.actions().into_iter().filter(|a| {
+            matches!(&a.what,
+            ActionWhat::Comment { pr: 5603, body, .. } if body == "Review started on 6831000.")
+        });
+        assert_eq!(notices.count(), 2, "both rounds reviewed the same PR head");
 
         let a = &sim.state.agents[FOREMAN];
         let pick = a.pending.as_ref().or(a.choice.as_ref()).expect("the reopened run keeps its pick");

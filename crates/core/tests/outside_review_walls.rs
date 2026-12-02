@@ -164,7 +164,9 @@ fn comments(s: &Sim, card: &str) -> Vec<String> {
         ActionWhat::Comment { card: c, body, .. } if c.as_str() == card => Some(body),
         _ => None,
     };
-    s.actions().into_iter().filter_map(|a| body(a.what)).collect()
+    let mut bodies: Vec<_> = s.actions().into_iter().filter_map(|a| body(a.what)).collect();
+    bodies.sort();
+    bodies
 }
 
 // A full card on `web` at h1, its round passed and both its suite's phases run: what its new pass is remembered under.
@@ -200,7 +202,7 @@ fn a_colleagues_clean_pr_runs_walled_alone_and_says_so() {
     assert_eq!((&rows[0]["phases"], &rows[0]["walled_only"]), (&json!(["walled"]), &json!(true)));
     let kept = passes(&s, &format!("tree-{c1}"));
     assert!(kept.len() == 1 && kept[0].len() == 2 && kept[0][0] == "npm test", "{kept:?}");
-    assert_eq!(comments(&s, PR), vec![CLEAN_WALLED.to_owned()]);
+    assert_eq!(comments(&s, PR), [CLEAN_WALLED, "Review started on 6831000."]);
     assert_eq!(told(&s, PR, SKIPPED), 1, "{:?}", s.engine_to(PR, "operator"));
 }
 
@@ -214,7 +216,7 @@ fn a_colleagues_pr_with_findings_gets_no_walled_comment_beside_them() {
     assert!(!unwalled_owed(&mut s, PR));
     assert_eq!(suite_rows(&s, PR)[0]["walled_only"], json!(true));
     let bodies = comments(&s, PR);
-    assert!(!bodies.is_empty(), "its findings are posted");
+    assert!(bodies.iter().any(|b| b.contains("bug in a")), "its finding is posted: {bodies:?}");
     assert!(bodies.iter().all(|b| b != NO_FINDINGS && !b.contains("Walled suite passed")), "{bodies:?}");
     assert_eq!(told(&s, PR, SKIPPED), 1, "{:?}", s.engine_to(PR, "operator"));
 }
@@ -262,7 +264,7 @@ fn a_full_pass_serves_a_later_outside_pr_without_skipping_anything() {
     assert!(s.open_jobs(|p| matches!(p, Purpose::TrainRun { test: Some(_), .. })).is_empty(), "no suite runs");
     assert_eq!(told(&s, PR, "The suite passed on this tree before"), 1);
     assert!(!matches!(s.card(PR).landing, Some(Landing::Test(k) | Landing::Review(k)) if k.walled_only));
-    assert_eq!(comments(&s, PR), vec![NO_FINDINGS.to_owned()]);
+    assert_eq!(comments(&s, PR), [NO_FINDINGS, "Review started on 6831000."]);
     assert_eq!(told(&s, PR, SKIPPED), 0, "{:?}", s.engine_to(PR, "operator"));
 }
 
@@ -281,7 +283,7 @@ fn a_walled_only_pass_serves_a_second_outside_pr_and_still_says_so() {
     s.settle_actions();
     assert!(s.open_jobs(|p| matches!(p, Purpose::TrainRun { test: Some(_), .. })).is_empty(), "no suite runs");
     assert_eq!(told(&s, second, "Only the suite's walled phase passed on this tree before"), 1);
-    assert_eq!(comments(&s, second), vec![CLEAN_WALLED.to_owned()]);
+    assert_eq!(comments(&s, second), [CLEAN_WALLED, "Review started on 6832000."]);
     let report = "The suite's walled phase alone ran and passed";
     assert_eq!(told(&s, second, report), 1, "{:?}", s.engine_to(second, "operator"));
 }

@@ -451,6 +451,12 @@ pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, installed: bool, ctx:
     if let Some(r) = rc.review.as_deref_mut().and_then(Review::open_mut) {
         r.asked = Some(seq);
     }
+    if let (Some(pr), Some(head)) = (rc.pr, &open.head) {
+        let body = format!("Review started on {}.", head.short());
+        let repo = crate::queue::pr::repo_of(&rc, ctx.config);
+        let what = ActionWhat::Comment { source: None, card: id.clone(), pr, file: String::new(), line: 0, body, repo };
+        p.act_as(what, true);
+    }
     let size = rc.review.as_ref().and_then(|r| r.first_size(rc.first_seq));
     p.put_card(rc);
     p.journal(
