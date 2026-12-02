@@ -89,6 +89,49 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The project's cards that landed in the half-open window, each once at its latest landing, in landing order.
+    pub(crate) fn landed_between(&self, project: &ProjectId, since: i64, until: i64) -> Result<Vec<(String, i64)>> {
+        let sql = "SELECT landed.card, max(landed.time) FROM events AS landed
+                   JOIN entities AS card ON card.kind = 'card' AND card.id = landed.card
+                   WHERE landed.kind = 'card.landed' AND json_extract(card.data, '$.project') = ?1
+                     AND landed.time >= ?2 AND landed.time < ?3
+                   GROUP BY landed.card ORDER BY max(landed.seq)";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params![project.as_str(), since, until], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The findings the operator himself declined in the card's triages, with their round and place.
+    pub(crate) fn operator_declines(&self, card: &str) -> Result<Vec<Value>> {
+        let sql = "SELECT json_extract(t.data, '$.round'), json_extract(f.value, '$.file'),
+                          json_extract(f.value, '$.line'), json_extract(f.value, '$.summary')
+                   FROM events AS t, json_each(t.data, '$.decline') AS d
+                   JOIN entities AS rc ON rc.kind = 'card' AND rc.id = json_extract(t.data, '$.review'),
+                   json_each(rc.data, '$.review.raised') AS f
+                   WHERE t.card = ?1 AND t.kind = 'review.triaged' AND json_extract(t.data, '$.by') = 'operator'
+                     AND json_extract(f.value, '$.n') = d.value
+                   ORDER BY t.seq, d.value";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params![card], |r| {
+            Ok(json!({
+                "round": r.get::<_, i64>(0)?, "file": r.get::<_, String>(1)?,
+                "line": r.get::<_, i64>(2)?, "summary": r.get::<_, String>(3)?,
+            }))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The operator's own messages in the card's room, oldest first.
+    pub(crate) fn operator_said(&self, card: &str) -> Result<Vec<Value>> {
+        let sql = "SELECT json_extract(data, '$.time'), json_extract(data, '$.text') FROM messages
+                   WHERE place = ?1 AND json_extract(data, '$.from') = 'operator' ORDER BY seq";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params![card], |r| {
+            Ok(json!({"time_ms": r.get::<_, i64>(0)?, "text": r.get::<_, String>(1)?}))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Terminal journal entries in the half-open window, with the run that ended even if it reopened.
     pub(crate) fn lookback_ends(&self, project: &ProjectId, since: i64, until: i64) -> Result<Vec<Value>> {
         // Older PR approvals could reopen a done review in merging without a card.start row.

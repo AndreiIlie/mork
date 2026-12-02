@@ -147,7 +147,18 @@ fn window(state: &State, project: &ProjectId, read: Read, trigger: Trigger, now:
         run.since_ms = run.from.is_none().then_some(week_ago);
         run.ended_since_ms = Some(last.and_then(|c| c.started_ms).unwrap_or(week_ago));
     }
+    if read == Read::Dream {
+        let last = previous(state, project, read).and_then(|c| c.started_ms);
+        run.since_ms = Some(last.unwrap_or(now.saturating_sub(WEEK_MS)));
+    }
     run
+}
+
+/// A card's withdrawal notes as its board holds them now, newest first: Dream reads them as corrections.
+pub fn withdrawals(state: &State, card: &CardId) -> Vec<String> {
+    let Some(board) = state.board.get(card) else { return Vec::new() };
+    let notes = crate::board::notes::apart(state, Some(board), &board.description).0;
+    notes.into_iter().filter(|n| mork_types::decisions::is_withdrawal(n)).collect()
 }
 
 /// Pins the report's read to the commit selected for its clone, independently of later base refreshes.

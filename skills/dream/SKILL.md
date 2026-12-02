@@ -5,7 +5,7 @@ description: "Use for a project's Dream pass to verify and consolidate project m
 
 # Dream
 
-Read the card and its input file for the project, fixed commit, previous Dream cursor and file budget.
+Read the card and its input file for the project, fixed commit, previous Dream cursor, file budget and corrections.
 List the project's files with `mork ctl memory.stats <project>`.
 Compare each file’s last write with the memory’s reviewed_ms to identify changes since the last operator review.
 Use writer and origin to trace the lesson, and reads and last read to prioritize pruning.
@@ -24,6 +24,11 @@ Read the project's lesson notes with `mork ctl notes <project>`.
 Verify a sound lesson, fold it into project memory, then delete the note with `mork ctl notes.delete <project> <id>`.
 Delete a lesson already covered.
 Leave lessons intended for general memory or a skill and name them in the report.
+
+Read the input's `corrections`: for each card landed since the previous Dream started, its withdrawn decisions, the findings the operator declined in triage and his words in its room.
+Fold a correction into project memory when it states a lasting rule another session on other work would hit, the bar a lesson note meets.
+Check what it says of the code against the fixed commit, and write the rule itself.
+Leave a correction that concerns only its card.
 
 After folding, prune verified files to the budget, least read first and longest unread first among ties.
 Keep every edit within project memory.

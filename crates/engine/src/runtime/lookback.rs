@@ -2,9 +2,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
-use mork_types::Sha;
+use mork_core::lifecycle::lookback::withdrawals;
 use mork_types::card::Card;
 use mork_types::lookback::{DEFAULT_DREAM_BUDGET, INPUT_FILE, Read, Run};
+use mork_types::{CardId, ProjectId, Sha};
 use serde_json::{Value, json};
 
 use super::Engine;
@@ -17,6 +18,9 @@ impl Engine {
             let pass = self.ctx.config.projects.get(&card.project).and_then(|p| p.passes.get(&Read::Dream));
             inputs["budget"] = json!(pass.and_then(|p| p.budget).unwrap_or(DEFAULT_DREAM_BUDGET));
             inputs["last"] = json!(self.state.lookbacks.get(&card.project).and_then(|m| m.get(&Read::Dream)));
+            let since = run.since_ms.ok_or("dream has no starting time for landed cards")?;
+            inputs["corrections_since_ms"] = json!(since);
+            inputs["corrections"] = json!(self.corrections(&card.project, since, card.started_ms)?);
         } else {
             inputs["open_cards"] = json!(self.open_cards(card));
         }
@@ -68,6 +72,27 @@ impl Engine {
         inputs["landings"] = json!(placed);
         inputs["unplaced_landings"] = json!(unplaced);
         Ok(from)
+    }
+
+    // The operator's corrections on each card landed in the window, leaving out cards with none.
+    fn corrections(&self, project: &ProjectId, since: i64, until: i64) -> Result<Vec<Value>, String> {
+        let landed = self.store.landed_between(project, since, until).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for (card, landed_ms) in landed {
+            let id = CardId::new(card.as_str());
+            let withdrawn = withdrawals(&self.state, &id);
+            let declined = self.store.operator_declines(&card).map_err(|e| e.to_string())?;
+            let said = self.store.operator_said(&card).map_err(|e| e.to_string())?;
+            if withdrawn.is_empty() && declined.is_empty() && said.is_empty() {
+                continue;
+            }
+            let title = self.state.board.get(&id).map(|b| b.title.as_str());
+            out.push(json!({
+                "card": card, "title": title, "landed_ms": landed_ms,
+                "withdrawn": withdrawn, "declined": declined, "said": said,
+            }));
+        }
+        Ok(out)
     }
 
     fn open_cards(&self, card: &Card) -> Vec<Value> {
