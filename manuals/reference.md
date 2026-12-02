@@ -501,7 +501,8 @@ Job resources apply at the next reload.
 Auto delegation uses the existing `auto` command.
 A tunnel section is named `tunnel.<name>` and has a null project.
 It exposes `name`, `alias`, `port`, `remote_port`, `url` and `auto_open` as text fields.
-Settings submits every readable field from the opened tunnel so Save detects a changed definition even if the edited field still matches.
+Settings compares each edited tunnel field with the value shown when that edit began.
+Save also checks the other readable fields from the opened tunnel to detect a changed definition.
 
 ### tunnel
 

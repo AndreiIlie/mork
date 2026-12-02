@@ -50,7 +50,7 @@ function submission(draft: Draft, opened?: ConfigSection) {
     labels[key] = key;
   }
   for (const [key, { read, value, label }] of Object.entries(draft)) {
-    fields[key] = { read: fields[key]?.read ?? read, value };
+    fields[key] = { read, value };
     labels[key] = label;
   }
   for (const [key, { value, label, baseline }] of Object.entries(draft)) {
