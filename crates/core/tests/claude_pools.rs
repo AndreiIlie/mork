@@ -127,7 +127,7 @@ fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations()
     other.owed = Some(Owed::Wake);
     s.reservation_costs = Some(mork_types::routing::Costs {
         pairs: BTreeMap::new(),
-        roles: [("builder".into(), mork_types::routing::Estimate { sum: 500.0, weight: 1.0 })].into(),
+        roles: [("builder".into(), mork_types::routing::Estimate { sum: 1500.0, weight: 1.0 })].into(),
     });
     let balanced = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
     assert_eq!(balanced.choice.account.as_deref(), Some("max"));
