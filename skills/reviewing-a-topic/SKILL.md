@@ -21,6 +21,10 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Cite the file and line and show from the code what the change actually does.
    Then apply the blocking criteria for your topic below, giving the reason for your judgment separately from the proof.
    A finding must break the agreed specification or do real damage in normal use; "a seat could deliberately..." or "what if..." is a note in your hand, never a finding.
+   A finding is a defect the change introduces, one it widens (a defect the base has that the change makes reachable on a new normal-use path or more damaging), or a defect at its base that makes the change fail its contract: the agreed specification, or the pull request's or branch's intent and tickets.
+   For a defect, show what the base does on the same steps: one the base already has there, even in lines the change moves or rewrites, is a note unless the change widens it or it makes the change fail its contract.
+   A failure that needs a crash or an infrastructure fault (a process killed between two writes, a connection dropped after a commit, a lost reply) is a finding only when the code around the change already defends against that fault or the contract names it, the proof naming which; otherwise it is a note in your hand, never filed as a project note.
+   Judge your own topic alone: a discrepancy outside it is a note naming its topic, and never fails your topic.
    The card's words, a recorded decision and a tradeoff the approved plan states deliberately are settled, no finding.
    Accept an in-scope, convention-following default stated in the approved plan.
    A missing separate ask or decision note for that default is never a finding.
