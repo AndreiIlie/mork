@@ -36,10 +36,40 @@ fn has_ws_or_ctrl(s: &str) -> bool {
     s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// Whether `s` is a browser link: an `http://` or `https://` URL whose authority names a host, in any script.
 pub(crate) fn web_url(s: &str) -> bool {
     let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://"));
     let authority = rest.map(|r| &r[..r.find(['/', '?', '#']).unwrap_or(r.len())]);
-    authority.is_some_and(|a| destination(a, Some(80)).is_some()) && !has_ws_or_ctrl(s)
+    authority.is_some_and(web_authority) && !has_ws_or_ctrl(s)
+}
+
+// Unlike the wall's `destination`, a link's host may be internationalized, and its user info is skipped.
+fn web_authority(authority: &str) -> bool {
+    let hostport = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    if let Some(rest) = hostport.strip_prefix('[') {
+        let Some((ip, port)) = rest.split_once(']') else { return false };
+        return ip.parse::<std::net::Ipv6Addr>().is_ok() && valid_port(port);
+    }
+    let (host, port) = hostport.split_at(hostport.find(':').unwrap_or(hostport.len()));
+    web_host(host) && valid_port(port)
+}
+
+fn valid_port(suffix: &str) -> bool {
+    suffix.is_empty()
+        || suffix
+            .strip_prefix(':')
+            .is_some_and(|d| d.bytes().all(|b| b.is_ascii_digit()) && d.parse::<u16>().is_ok_and(|p| p > 0))
+}
+
+fn web_host(host: &str) -> bool {
+    let name = host.strip_suffix('.').unwrap_or(host);
+    !name.is_empty()
+        && name.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && !label.contains(['[', ']', ':', '@', '\\', '/', '?', '#'])
+        })
 }
 
 fn check_skills(text: &str, config: &Config) -> Result<(), ConfigError> {
@@ -299,5 +329,43 @@ mod domain_tests {
         for bad in ["", "bad host", "*.example", "name:0", "name:65536", "a/b", "https://name", "[bad]"] {
             assert!(check_domains("", &["mork"], &[bad.to_owned()]).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn web_urls_need_a_host_in_any_script() {
+        let good =
+            ["https://büro.example/", "http://[::1]:8080/status", "http://127.0.0.1:8080/s", "https://u@example.com."];
+        for url in good {
+            assert!(web_url(url), "{url}");
+        }
+        let hostless = ["https://", "https://?q=1", "https:///status", "http://#top", "https://:8080/status"];
+        let unnamed = ["https://user@/status", "https://./status", "https://../status", "http://[bad]/"];
+        let ports = ["https://example.com:0/status", "https://example.com:99999/", "https://example.com:abc/"];
+        let other = ["ftp://example.com/", "https://bad host/", "https://a\u{7}b/", "https://-a.example/"];
+        for url in [hostless.as_slice(), &unnamed, &ports, &other].concat() {
+            assert!(!web_url(url), "{url}");
+        }
+        let text = r#"
+[mork]
+[git]
+author = "T <t@e.invalid>"
+[projects.ex]
+repo = "/r"
+board = { kind = "markdown", path = "/b" }
+test = "t"
+[projects.ex.tickets]
+kind = "azure-devops"
+token = "/cred"
+api = "https://example.invalid/api"
+page = "https://bücher.example/tickets"
+[tunnels.prod]
+alias = "prod-box"
+port = 4000
+remote_port = 9000
+url = "https://büro.example/"
+"#;
+        let config = crate::config::parse(text).unwrap();
+        assert_eq!(config.projects["ex"].tickets.as_ref().unwrap().page(), "https://bücher.example/tickets");
+        assert_eq!(config.tunnels["prod"].url, "https://büro.example/");
     }
 }

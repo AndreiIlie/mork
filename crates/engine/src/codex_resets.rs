@@ -125,6 +125,7 @@ mod tests {
             (json!("https:///status"), false),
             (json!("https://:8080/status"), false),
             (json!("https://example.com:8443/a?b#c"), true),
+            (json!("https://büro.example/post"), true),
             (json!(7), false),
         ] {
             let mut reset = scheduled("regular", "x");
