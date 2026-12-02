@@ -23,9 +23,9 @@ fn tagged(forge: &str) -> String {
 // Review verdicts use the normal result routing; only a need from the operator raises an ask.
 const HANDS: &str = " Findings and a clean verdict are normal results, never reasons to raise a hand to the operator. Keep hand.ask false unless you need something from him; use no red hand just to report findings. The engine posts a colleague's PR findings on it and reports a colleague's branch's; ours go back to the implementing builder. No ask to approve or finish the review follows your verdict.";
 
-// A round blocks only on what the change owns: base defects, faults outside the threat model of the code
-// around it and points outside a reviewer's topic stay notes (fac-869).
-const SCOPE: &str = " Keep as a finding only a defect the change introduces or widens, or one at its base that makes the change fail its contract (the agreed specification, or the pull request's or branch's intent and tickets), inside the threat model of the code around the change and its reviewer's topic; weigh a reviewer's note outside its topic, and keep one that blocks as your own finding. File each proven defect the base already has as one smell note (`mork ctl notes.add smell`), never as a finding, and leave a fault outside the threat model a note in your verdict's message, filed as no project note.";
+// A round blocks only on what the change owns or promises: other base defects, faults outside its threat
+// model and points outside a reviewer's topic stay notes (fac-869).
+const SCOPE: &str = " Keep as a finding only a defect the change introduces or widens, or one at its base that makes the change fail its contract (the agreed specification, or the pull request's or branch's intent and tickets), inside its reviewer's topic, and one needing a crash or infrastructure fault only when the code around the change defends against that fault or the contract names it; weigh a reviewer's note outside its topic, and keep one that blocks as your own finding. File each proven defect the base already has that the change neither widens nor fails its contract by as one smell note (`mork ctl notes.add smell`), never as a finding, and leave any other failure that needs a crash or infrastructure fault a note in your verdict's message, filed as no project note.";
 
 const TRACE: &str = " Start with the list below, then trace fixes and merged base changes into affected callers and dependents, including approved and carried files. Findings on unlisted files count like any other:";
 
