@@ -96,7 +96,9 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig)
     setBusy(true);
     const submitted = submission(draft);
     try {
-      const change: ConfigChange = { section: section.section, project: section.project, fields: submitted.fields };
+      const change: ConfigChange = {
+        section: section.section, project: section.project, tunnel_id: section.tunnel_id, fields: submitted.fields,
+      };
       await sendCommand({ "config.change": { change } });
       setDraft({});
       setRefusal("");
@@ -104,7 +106,8 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig)
       return true;
     } catch (e) {
       const latest = await refresh().catch(() => null);
-      const fresh = latest?.sections.find(s => s.section === section.section && s.project === section.project);
+      const fresh = latest?.sections.find(s =>
+        s.section === section.section && s.project === section.project && s.tunnel_id === section.tunnel_id);
       const differences: string[] = [];
       if (fresh && !latest?.stale) {
         const next = { ...draft };

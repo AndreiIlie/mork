@@ -20,6 +20,8 @@ pub struct ConfigField {
 pub struct ConfigSection {
     pub section: String,
     pub project: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tunnel_id: Option<String>,
     pub fields: Vec<ConfigField>,
 }
 
@@ -41,5 +43,7 @@ pub struct FieldChange {
 pub struct ConfigChange {
     pub section: String,
     pub project: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tunnel_id: Option<String>,
     pub fields: BTreeMap<String, FieldChange>,
 }

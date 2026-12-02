@@ -42,7 +42,7 @@ function TunnelEdit({ name, tunnel, config, live, section, close }: {
       </div>
       {connectionEdited && (tunnel?.status === "open" || tunnel?.status === "opening") &&
         <p className="text-label-12 text-gray-900">Saving reconnects {tunnel.name} and interrupts its current connections.</p>}
-      {!tunnel && <RefusalLine refusal={`${name} is no longer configured. Your edits are kept here.`} className="mt-1" />}
+      {!tunnel && <RefusalLine refusal={`This draft no longer matches the tunnel named ${name}. Your edits are kept here.`} className="mt-1" />}
       <RefusalLine refusal={editor.refusal || null} className="mt-1" />
       <div className="flex items-center gap-2">
         <Button tier="primary" size="sm" type="submit" disabled={!editor.dirty || !tunnel}>Save</Button>
@@ -82,29 +82,29 @@ function TunnelRow({ tunnel, config, live, editing, edit }: EditProps & { editin
 export function Tunnels({ tunnels, live }: { tunnels: TunnelView[]; live: boolean }) {
   const config = useConfig(live);
   const [editors, setEditors] = useState(new Map<string, ConfigSection>());
-  const rows = new Map(tunnels.map(tunnel => [tunnel.name, tunnel]));
-  const names = [...rows.keys(), ...Array.from(editors.keys()).filter(name => !rows.has(name))];
-  async function edit(name: string) {
+  const rows = new Map(tunnels.map(tunnel => [tunnel.tunnel_id, tunnel]));
+  const ids = [...rows.keys(), ...Array.from(editors.keys()).filter(id => !rows.has(id))];
+  async function edit(id: string) {
     const view = await config.refresh().catch(() => null);
-    const section = view?.sections.find(s => s.section === "tunnel." + name);
-    if (section) setEditors(current => new Map(current).set(name, section));
+    const section = view?.sections.find(s => s.tunnel_id === id);
+    if (section) setEditors(current => new Map(current).set(id, section));
   }
-  function close(name: string) {
+  function close(id: string) {
     setEditors(current => {
       const next = new Map(current);
-      next.delete(name);
+      next.delete(id);
       return next;
     });
   }
   return <SettingsPage title="Tunnels" words="SSH web forwards configured in mork.toml.">
     <ConfigState config={config} live={live} />
-    {names.length ? <List>{names.map(name => {
-      const tunnel = rows.get(name);
-      const opened = editors.get(name);
-      const section = opened && (config.view?.sections.find(s => s.section === opened.section) ?? opened);
-      return <div key={name}>
-        {tunnel && <TunnelRow tunnel={tunnel} live={live} config={config} editing={!!opened} edit={() => void edit(name)} />}
-        {section && <TunnelEdit name={name} tunnel={tunnel} section={section} config={config} live={live} close={() => close(name)} />}
+    {ids.length ? <List>{ids.map(id => {
+      const tunnel = rows.get(id);
+      const opened = editors.get(id);
+      const section = opened && (config.view?.sections.find(s => s.tunnel_id === id) ?? opened);
+      return <div key={id}>
+        {tunnel && <TunnelRow tunnel={tunnel} live={live} config={config} editing={!!opened} edit={() => void edit(id)} />}
+        {section && <TunnelEdit name={section.section.slice("tunnel.".length)} tunnel={tunnel} section={section} config={config} live={live} close={() => close(id)} />}
       </div>;
     })}</List> :
       <p className="text-label-13 text-gray-700">No configured tunnels.</p>}

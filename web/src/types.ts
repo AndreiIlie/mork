@@ -591,6 +591,7 @@ export type ComposerRequest = {
 export type ConfigChange = {
   section: string;
   project: string | null;
+  tunnel_id?: string;
   fields: Record<string, FieldChange>;
 };
 
@@ -603,6 +604,7 @@ export type ConfigField = {
 export type ConfigSection = {
   section: string;
   project: string | null;
+  tunnel_id?: string;
   fields: Array<ConfigField>;
 };
 
@@ -1591,6 +1593,7 @@ export type TunnelStatus =
   | { dropped: string };
 
 export type TunnelView = {
+  tunnel_id: string;
   name: string;
   url: string | null;
   status: TunnelStatus;
