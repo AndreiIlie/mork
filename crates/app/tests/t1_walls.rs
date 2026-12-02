@@ -682,9 +682,8 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         assert_eq!(result["read"][source.display().to_string()], "READ the source");
         assert_eq!(result["writable"][path], expected, "{stage:?}");
         let job = rig.jobs("ex-1/builder").pop().unwrap();
-        let schema = serde_json::from_str(&job.io_files["schema.json"]).unwrap();
         let writes = expected == "WROTE";
-        assert_eq!(mork_types::reply::offers(&schema, mork_types::reply::Outcome::Built), writes, "{stage:?}");
+        assert_eq!(job.outcomes.contains(&mork_types::reply::Outcome::Built), writes, "{stage:?}");
         assert_eq!(job.checkout_writer, writes, "{stage:?}");
         rig.send(json!({"stop": {"card": "ex-1"}}));
         rig.wait_settled(LONG);

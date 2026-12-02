@@ -109,8 +109,8 @@ pub fn removal_held(state: &State, card: &str) -> bool {
     })
 }
 
-/// Whether the turn this seat is owed is its closing turn, which the feedback's schema answers; any
-/// other owed turn answers its role's.
+/// Whether the turn this seat is owed is its closing turn, whose usual reply is read for its feedback alone; any
+/// other owed turn answers as its role's.
 pub fn ending_turn(a: &Agent) -> bool {
     a.retiring.is_some() && !matches!(a.owed, Some(Owed::Wake | Owed::Retry { .. }))
 }

@@ -121,6 +121,49 @@ fn the_builder_plans_read_only_and_builds_writable_in_the_same_session() {
     assert!(job.stdin.contains("Your checkout is writable now."));
 }
 
+fn with_tools(s: &mut Sim, id: mork_types::JobId, reply: Value) {
+    let session = SessionSeen { started: true, tools: true, answered: true, ..SessionSeen::default() };
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Ok(reply), session } });
+}
+
+// fac-872: one reply schema at brief, at build and in the closing turn keeps each resumed turn's prompt cache; what a
+// turn may end with is read at its launch and checked on its reply.
+#[test]
+fn the_builders_schema_holds_for_its_session_and_its_outcomes_are_read_at_launch() {
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine"]);
+    let planning = s.turn_started(BUILDER);
+    let schema = s.state.jobs[&planning].io_files["schema.json"].clone();
+    let mut recap = draft();
+    recap["messages"] = json!([{"to": "builder", "kind": "update", "text": "Read the parser again."}]);
+    with_tools(&mut s, planning, recap);
+    let reading = s.turn_started(BUILDER);
+    assert_eq!(s.state.jobs[&reading].outcomes, [Outcome::Working, Outcome::BriefReady, Outcome::Blocked]);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    with_tools(&mut s, reading, reply("built", "Built before the build"));
+    match &s.state.agents[BUILDER].owed {
+        Some(Owed::Correction { reason, .. }) => {
+            assert!(reason.contains("(working, brief-ready, blocked)"), "{reason}")
+        }
+        other => panic!("a `built` launched at brief wasn't refused: {other:?}"),
+    }
+    let correcting = s.turn_started(BUILDER);
+    assert_eq!(s.state.jobs[&correcting].outcomes, [Outcome::Working, Outcome::Built, Outcome::Blocked]);
+    assert_eq!(s.state.jobs[&correcting].io_files["schema.json"], schema, "the build keeps the brief's schema");
+    with_tools(&mut s, correcting, reply("working", "Building"));
+    settle_empty_bundle(&mut s);
+    s.operator(json!({"close": {"card": CARD, "why": "Done."}})).unwrap();
+    s.settle_actions();
+    for id in s.open_jobs(|_| true) {
+        s.end_job(&id, json!({}));
+    }
+    s.settle_actions();
+    let closing = s.turn_started(BUILDER);
+    assert!(s.state.agents[BUILDER].retiring.is_some(), "the turn is the builder's closing turn");
+    assert_eq!(s.state.jobs[&closing].io_files["schema.json"], schema, "the closing turn keeps the session's schema");
+}
+
 fn spawn(role: &str, difficulty: &str) -> Value {
     json!({"spawn": {"card": CARD, "role": role, "task": "Read the parser.", "difficulty": difficulty}})
 }

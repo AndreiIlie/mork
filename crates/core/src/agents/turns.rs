@@ -274,6 +274,7 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     job.chosen_by = a.choice.as_ref().map(|c| c.by.clone());
     job.head = asked_head(state, agent, &a);
     job.checkout_writer = super::checkout::writes(state, agent);
+    job.outcomes = super::reply::outcomes(state, agent);
     job.seen = news_reached(state, agent, &a);
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));

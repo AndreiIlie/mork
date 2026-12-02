@@ -268,6 +268,7 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
         checks_at: None,
         seen: None,
         checkout_writer: false,
+        outcomes: Vec::new(),
         delivered: Vec::new(),
         read: None,
         staged: BTreeMap::new(),

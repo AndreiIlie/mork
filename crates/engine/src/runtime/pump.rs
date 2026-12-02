@@ -92,6 +92,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         checks_at: None,
         seen: None,
         checkout_writer: false,
+        outcomes: Vec::new(),
         delivered: Vec::new(),
         read: None,
         staged: BTreeMap::new(),
@@ -159,8 +160,7 @@ impl Engine {
         let id = random::job_id(now, &a.key).map_err(|e| e.to_string())?;
         let io = TurnIo::new(&self.opts.home, a.io.as_deref(), &id);
         let (io_s, job_io) = (io.seat.display().to_string(), io.job.display().to_string());
-        let schema =
-            mork_core::agents::reply::schema_of(&self.state, a, seat.cli, self.ctx.config.mork.project.is_some());
+        let schema = mork_core::agents::reply::schema_of(a, seat.cli, self.ctx.config.mork.project.is_some());
         let mut place = self.turn_place(a)?;
         let (copies, shown, carried) = self.turn_images(plan, &id, &io.seat);
         let image_dir = (!copies.is_empty()).then(|| io.seat.join("images").display().to_string());
