@@ -230,10 +230,12 @@ const AGY_LOST: &str = "agy found no conversation `conv-1`";
 #[test]
 fn an_agy_resume_not_found_fails_as_a_lost_session() {
     let argv = agy_argv(Some("conv-1"));
-    let st = agy_settled(&argv, &[agy_not_found("conv-1")], "error: conversation \"conv-1\" not found\n");
-    assert_eq!(st.result, Some(Err(AGY_LOST.to_owned())));
-    assert!(st.token_totals.is_empty() && st.thread.is_none() && !st.session_started);
-    assert!(st.limit_rejected.is_none() && agy::limit_window(&argv, &st).is_none());
+    for stderr in ["error: conversation \"conv-1\" not found\n", ""] {
+        let st = agy_settled(&argv, &[agy_not_found("conv-1")], stderr);
+        assert_eq!(st.result, Some(Err(AGY_LOST.to_owned())), "stderr {stderr:?}");
+        assert!(st.token_totals.is_empty() && st.thread.is_none() && !st.session_started);
+        assert!(st.limit_rejected.is_none() && agy::limit_window(&argv, &st).is_none());
+    }
 
     let stderr = "AGY_ERROR {\"error\": {\"code\": 429}}\nerror: conversation \"conv-1\" not found\n";
     let st = agy_settled(&argv, &[], stderr);
