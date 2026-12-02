@@ -304,12 +304,19 @@ fn record_triage(
         [fmt("fix", &fix), fmt("declined", &decline), fmt("builder decides", &builder)].into_iter().flatten().collect();
     let line = format!("{who} triaged round {}: {}", pending.round, parts.join(" · "));
     crate::queue::members::say(p, id, &format!("triaged round {}", pending.round), &line);
+    // What each declined finding said, kept here: a later run can replace its review card's record.
+    let rc = p.card(&pending.review);
+    let raised = rc.as_ref().and_then(|c| c.review.as_deref()).map_or(&[][..], |r| r.raised.as_slice());
+    let found = |n: &u32| raised.iter().find(|x| x.n == *n);
+    let said = |x: &Raised| json!({"n": x.n, "file": x.file, "line": x.line, "summary": x.summary});
+    let declined: Vec<_> = decline.iter().filter_map(found).map(said).collect();
     let data = json!({
         "round": pending.round,
         "review": pending.review,
         "by": from.label(),
         "fix": fix,
         "decline": decline,
+        "declined": declined,
         "builder": builder,
     });
     p.journal("review.triaged", Some(id.as_str()), data);
