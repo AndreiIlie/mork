@@ -729,9 +729,8 @@ A missing five-hour share permits a run unless the limit is reached.
 Using the highest spare among those open pools, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
 The first eligible auto Deep sweep in project order starts before Pulse or Dream.
 Among eligible Pulse and Dream passes, the one furthest above its effective target starts, with ties in project then pass order.
-One auto pass can be live across all projects.
-While a real card has work running or owed, including a closing turn waiting for clone removal, auto starts no new turn.
-Running turns finish.
+Each project can have one live look-back, and only one auto pass can be live across all projects.
+An eligible auto pass can start and take turns while other cards have turns running or owed.
 Scheduled and auto passes seat their foreman at the read's fixed difficulty and journal `card.start` with `trigger` (and the bar's `pool` and `spare` on auto passes, never a model pair); the engine chooses the foreman's pair, and with no open candidate its first turn stays owed until one opens, asking nobody.
 The pass foreman rates any researcher it spawns, as `spawn` says.
 A scheduled or auto run records its cursor and ends at `report-ready` once its questions are answered or withdrawn.

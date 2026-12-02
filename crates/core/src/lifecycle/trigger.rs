@@ -1,13 +1,11 @@
 use mork_types::ProjectId;
 use mork_types::lookback::{AutoView, Baseline, Counts, PassConfig, Read, Trigger};
 use mork_types::note::NoteWhat;
-use mork_types::state::Agent;
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::lookback::{self, Start};
 use crate::agents::choice::{Eligible, eligible};
-use crate::agents::turns;
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::{Change, State};
@@ -35,14 +33,6 @@ pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
 
 fn any_auto_live(state: &State) -> bool {
     state.cards.values().any(|c| c.stage.is_live() && lookback::automatic(c))
-}
-
-fn any_real_busy<'a>(state: &State, agents: impl IntoIterator<Item = &'a Agent>) -> bool {
-    turns::real_running(state) || agents.into_iter().any(|a| turns::real_owed(state, a))
-}
-
-fn idle(p: &Poster<'_>) -> bool {
-    !any_auto_live(p.state) && !any_real_busy(p.state, p.all_agents())
 }
 
 struct Candidate<'a> {
@@ -114,7 +104,7 @@ fn record_baselines(p: &mut Poster<'_>, ctx: Ctx<'_>) {
 
 pub(crate) fn due(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     record_baselines(p, ctx);
-    let picked = pick(p.state, idle(p), ctx);
+    let picked = pick(p.state, !any_auto_live(p.state), ctx);
     for (project, read, met) in picked.scheduled {
         let _ = lookback::begin(p, project, read, Start::Scheduled(met), ctx);
     }
@@ -183,9 +173,6 @@ fn waiting_reason(state: &State, project: &ProjectId, target: u32, progress: &Pr
     }
     if let Some((_, active)) = lookback::live(state, project) {
         return format!("waiting for {}", read_label(active));
-    }
-    if any_real_busy(state, state.agents.values()) {
-        return "waiting for idle".into();
     }
     if any_auto_live(state) {
         return "another auto pass running".into();
