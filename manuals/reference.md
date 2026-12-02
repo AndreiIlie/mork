@@ -169,7 +169,7 @@ Claude, agy and walled Codex report compaction.
 ### codex_resets_url
 
 In `mork.toml`, `[mork] codex_resets_url` names the announced Codex resets feed, defaulting to `https://codex-resets.com/api/v1/status`.
-A non-empty value must be an `http://` or `https://` URL with no whitespace, and an empty string turns the polling off.
+A non-empty value must be an `http://` or `https://` URL with a host and no whitespace, and an empty string turns the polling off.
 The engine reads the feed 5 seconds after start, then every 30 minutes, each read cut at 10 seconds.
 A future `scheduled_for` on a `scheduled` `data.scheduled_reset` sets the `codex` pool's announced reset, kept apart from its manual prediction.
 A null or missing `scheduled_reset`, another `status`, or a missing or passed `scheduled_for` clears it.

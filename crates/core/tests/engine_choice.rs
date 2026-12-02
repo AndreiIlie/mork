@@ -1121,3 +1121,27 @@ fn a_start_with_the_feed_turned_off_clears_only_the_announced_reset() {
     let cleared = |j: &&(i64, String, Option<String>, Value)| j.3["source"] == "feed" && j.3["at_ms"].is_null();
     assert_eq!(s.journal.iter().filter(cleared).count(), 1);
 }
+
+#[test]
+fn a_start_with_the_feed_turned_off_drops_a_passed_announced_reset_without_a_retry() {
+    let mut s = card("backend=3.0", SOL, "operator");
+    let at = s.now + 30_000;
+    limit_hit(&mut s);
+    let reached = reading(Cli::Codex, "week", 100, at + DAY_MS, true, s.now);
+    put(&mut s, reached);
+    let later = s.now + DAY_MS / 2;
+    s.operator(common::reset_command("codex", later)).unwrap();
+    feed(&mut s, Some(at));
+    s.now = at;
+    // Before a Tick drops it, the passed announced reset would release the waiting seat.
+    assert!(s.owed(BUILDER));
+    s.config.mork.codex_resets_url = String::new();
+    let rows = s.journal.len();
+    s.apply(Event::Started);
+    assert_eq!(resets(&s), [(ResetSource::Manual, later)]);
+    assert_eq!(s.journal.len(), rows);
+    assert!(!s.owed(BUILDER));
+    s.apply(Event::Tick);
+    assert!(!s.owed(BUILDER));
+    assert_eq!(resets(&s), [(ResetSource::Manual, later)]);
+}

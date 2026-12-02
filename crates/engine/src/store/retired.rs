@@ -169,7 +169,7 @@ mod tests {
     #[test]
     // why: a failed database operation fails this test.
     #[allow(clippy::unwrap_used)]
-    fn a_drained_version_64_state_opens_at_65_with_its_done_cards_old_seats() {
+    fn a_drained_version_64_state_opens_at_newest_with_its_done_cards_old_seats() {
         let dir = std::env::temp_dir().join(format!("mork-state-v64-{}", crate::random::uuid().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let db = dir.join("state.db");
@@ -186,7 +186,7 @@ mod tests {
         drop(store);
         let store = Store::open(&db, "test").unwrap();
         assert_eq!(store.version, super::super::schema::NEWEST);
-        assert_eq!(store.version, 65);
+        assert!(store.version > 64);
         let state = store.load().unwrap();
         assert!(state.unloaded.cards.contains_key("web-1") && state.agents.is_empty());
         // The done card's records, as a view of it reads them, keep its room seat and leave the retired child out.

@@ -44,7 +44,9 @@ pub(crate) fn parse_response(status: u16, body: &str, now: i64) -> Result<Option
     }
     let at_ms = match reset.get("scheduled_for") {
         None | Some(Value::Null) => return Ok(None),
-        Some(Value::String(at)) => timestamp(at).ok_or("the feed's `scheduled_for` isn't an RFC 3339 instant")?,
+        Some(Value::String(at)) => {
+            mork_core::agents::resets::timestamp_ms(at).ok_or("the feed's `scheduled_for` isn't an RFC 3339 instant")?
+        }
         Some(_) => return Err("the feed's `scheduled_for` isn't a string".into()),
     };
     if at_ms <= now {
@@ -52,11 +54,6 @@ pub(crate) fn parse_response(status: u16, body: &str, now: i64) -> Result<Option
     }
     let url = reset.pointer("/source/url").and_then(Value::as_str).filter(|u| crate::config_checks::web_url(u));
     Ok(Some(ResetEntry { at_ms, note: Some(note(reset)), url: url.map(str::to_owned) }))
-}
-
-// An instant with its `T` separator and an explicit zone, as the feed's schema gives it.
-fn timestamp(at: &str) -> Option<i64> {
-    matches!(at.as_bytes().get(10), Some(b'T' | b't')).then(|| mork_core::state::names::rfc3339_ms(at))?
 }
 
 fn note(reset: &Value) -> String {
@@ -124,6 +121,10 @@ mod tests {
             (json!("javascript:alert(1)"), false),
             (json!("https://example.com/a b"), false),
             (json!("https://"), false),
+            (json!("https://?q=1"), false),
+            (json!("https:///status"), false),
+            (json!("https://:8080/status"), false),
+            (json!("https://example.com:8443/a?b#c"), true),
             (json!(7), false),
         ] {
             let mut reset = scheduled("regular", "x");

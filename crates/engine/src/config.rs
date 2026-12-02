@@ -406,7 +406,9 @@ mod tests {
         for value in ["", "http://127.0.0.1:8080/status"] {
             assert_eq!(config(&format!("codex_resets_url = {value:?}"))?.mork.codex_resets_url, value);
         }
-        for bad in ["ftp://example.com/status", "https://", "https://example.com/a b", "example.com"] {
+        let malformed = ["ftp://example.com/status", "https://", "https://example.com/a b", "example.com"];
+        let hostless = ["https://?q=1", "https:///status", "https://:8080/status", "http://#top"];
+        for bad in malformed.into_iter().chain(hostless) {
             let Err(ConfigError::Value { line, message }) = config(&format!("codex_resets_url = {bad:?}")) else {
                 panic!("expected codex_resets_url={bad} to fail");
             };

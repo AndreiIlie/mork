@@ -36,7 +36,7 @@ pub(super) fn started(state: &State, ctx: Ctx<'_>) -> Decision {
     crate::reviews::verdict::recover(&mut p);
     // A feed turned off in mork.toml leaves no announced reset behind it.
     if ctx.config.mork.codex_resets_url.is_empty() {
-        crate::agents::resets::feed_sync(&mut p, &mut d, crate::agents::resets::FEED_POOL, None);
+        crate::agents::resets::feed_disable(&mut p, &mut d, crate::agents::resets::FEED_POOL);
     }
     p.finish(&mut d);
     d

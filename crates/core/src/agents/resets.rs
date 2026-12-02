@@ -103,14 +103,18 @@ pub(crate) fn expire(p: &mut Poster<'_>) {
             }
             p.put_agent(a);
         }
-        p.other.push(Change::PoolReset(PoolReset {
-            pool: pool.clone(),
-            source: *source,
-            at_ms: None,
-            note: None,
-            url: None,
-        }));
+        p.other.push(Change::PoolReset(cleared(pool, *source)));
     }
+}
+
+fn cleared(pool: &str, source: ResetSource) -> PoolReset {
+    PoolReset { pool: pool.to_owned(), source, at_ms: None, note: None, url: None }
+}
+
+fn journal_feed(d: &mut Decision, r: &PoolReset) {
+    let (source, from) = (r.source, Sender::Engine);
+    let data = json!({"pool": r.pool, "source": source, "at_ms": r.at_ms, "note": r.note, "url": r.url, "from": from});
+    d.journal("pool.reset", None, data);
 }
 
 /// The feed's latest read of `pool`: its announced reset ahead, or none. Only a change is applied and journaled.
@@ -123,20 +127,29 @@ pub(crate) fn feed_seen(state: &State, pool: &str, seen: Option<&ResetEntry>, ct
 }
 
 // A passed deadline counts as none: Tick expires it, and an equal read changes nothing.
-pub(crate) fn feed_sync(p: &mut Poster<'_>, d: &mut Decision, pool: &str, seen: Option<&ResetEntry>) {
+fn feed_sync(p: &mut Poster<'_>, d: &mut Decision, pool: &str, seen: Option<&ResetEntry>) {
     if feed(p.state, pool, p.now) == seen {
         return;
     }
     let (at_ms, note, url) = seen.map_or((None, None, None), |e| (Some(e.at_ms), e.note.clone(), e.url.clone()));
     let reset = PoolReset { pool: pool.to_owned(), source: ResetSource::Feed, at_ms, note, url };
-    let (source, from) = (reset.source, Sender::Engine);
-    let data = json!({"pool": pool, "source": source, "at_ms": at_ms, "note": reset.note, "url": reset.url,
-                      "from": from});
-    d.journal("pool.reset", None, data);
+    journal_feed(d, &reset);
     expire(p);
     p.other.push(Change::PoolReset(reset));
 }
 
-fn timestamp_ms(input: &str) -> Option<i64> {
+/// Drops the feed's entry on `pool` once the feed is turned off, journaling only one still ahead. An expired one is
+/// dropped unused: no waiting seat retries on it.
+pub(crate) fn feed_disable(p: &mut Poster<'_>, d: &mut Decision, pool: &str) {
+    let Some(existing) = p.state.pool_resets.get(&(pool.to_owned(), ResetSource::Feed)) else { return };
+    let reset = cleared(pool, ResetSource::Feed);
+    if existing.at_ms > p.now {
+        journal_feed(d, &reset);
+    }
+    p.other.push(Change::PoolReset(reset));
+}
+
+/// An RFC 3339 instant with its `T` separator and an explicit zone, in epoch milliseconds.
+pub fn timestamp_ms(input: &str) -> Option<i64> {
     matches!(input.as_bytes().get(10), Some(b'T' | b't')).then(|| crate::state::names::rfc3339_ms(input))?
 }

@@ -38,7 +38,8 @@ fn has_ws_or_ctrl(s: &str) -> bool {
 
 pub(crate) fn web_url(s: &str) -> bool {
     let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://"));
-    rest.is_some_and(|r| !r.is_empty()) && !has_ws_or_ctrl(s)
+    let authority = rest.map(|r| &r[..r.find(['/', '?', '#']).unwrap_or(r.len())]);
+    authority.is_some_and(|a| destination(a, Some(80)).is_some()) && !has_ws_or_ctrl(s)
 }
 
 fn check_skills(text: &str, config: &Config) -> Result<(), ConfigError> {
