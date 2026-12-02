@@ -4,6 +4,7 @@
 mod boards;
 pub mod burn;
 pub mod conversation;
+mod deliverables;
 pub(crate) mod findings;
 mod header;
 pub mod journal;

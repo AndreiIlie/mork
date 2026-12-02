@@ -1,4 +1,4 @@
-import type { Author, BoardRow, Color, Difficulty, HandView, RoomRow, Setting } from "./types";
+import type { Author, BoardRow, Color, DeliverableView, Difficulty, HandView, RoomRow, Setting } from "./types";
 
 // Show the last ten minutes and hide it once cold.
 export function coldMinutes(coldAtMs: number | undefined, nowMs: number): number | null {
@@ -15,6 +15,25 @@ export function duration(ms: number): string {
   const h = Math.floor(m / 60);
   const rem = m % 60;
   return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
+}
+
+// A stage's span in whole minutes: `<1m`, `12m`, then `1h 5m`.
+export function minutes(ms: number): string {
+  const m = Math.round(ms / 60_000);
+  if (m < 1) return "<1m";
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+export type Progress = "done" | "current" | "to-come";
+
+// A task or deliverable in a list: done, under way, or still to come.
+export const PROGRESS_MARK: Record<Progress, string> = { done: "✓", current: "›", "to-come": "·" };
+export const PROGRESS_TONE: Record<Progress, string> = { done: "text-gray-700", current: "text-gray-1000", "to-come": "text-gray-900" };
+
+// Only the deliverable under way has a current task.
+export function taskProgress(d: DeliverableView, t: number, underWay: boolean): Progress {
+  if (t < d.done) return "done";
+  return underWay && t === d.current ? "current" : "to-come";
 }
 
 export function ago(ms: number): string {

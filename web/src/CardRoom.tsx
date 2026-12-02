@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ownHands } from "./alerts";
 import { CardControls } from "./CardControls";
-import { CardTree, lastKey, stageNodes } from "./CardTree";
+import { CardTree, lastKey, sessionPick, stageNodes, type StageNode } from "./CardTree";
 import { StageDetail } from "./StageDetail";
 import { SeatChat } from "./SeatChat";
 import { watchPlace } from "./bridge";
@@ -28,6 +28,19 @@ function ownRoomLabel(card: CardHeader): string {
   if (card.mode === "report") return "Report";
   const atBrief = card.stage === "starting" || card.stage === "brief";
   return card.mode === "full" && atBrief ? "Spec" : "Build";
+}
+
+// The builder's chat names the deliverable its session works on: the rail's current one.
+function builderRoom(parts: StageNode[]): string | undefined {
+  const working = parts.find((n) => n.at === "current");
+  return working && `Deliverable ${working.n} of ${parts.length}`;
+}
+
+// The plan is the latest specification's: its Spec and deliverables, or a card without an outline's latest Build.
+function holdsPlan(stage: StageNode, nodes: StageNode[], parts: StageNode[]): boolean {
+  if (stage.kind === "deliverable") return true;
+  if (stage.kind === "spec") return stage.key === lastKey(nodes, "spec");
+  return parts.length === 0 && stage.key === lastKey(nodes, "build", true);
 }
 
 function seatRoomLabel(seat: string, place: string, card: CardHeader, reviewCard: string | undefined): string {
@@ -75,6 +88,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
     }
   }, [handAsk]);
   const nodes = stageNodes(buildView, card);
+  const parts = nodes.filter((n) => n.kind === "deliverable");
   const linked = cardHands.find((h) => h.ask === handAsk);
   const waiting = pickHand(cardHands, own, handAsk);
   const seatAt = (place: string) => {
@@ -114,6 +128,8 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
   }, [extraPlace]);
 
   const stage = !linked && nodes.find((n) => n.key === pickedStage);
+  // A seat the rail keeps after its session ended has a chat to read and nobody to message.
+  const ended = !seats.some((s) => s.agent === openSeat) && nodes.some((n) => n.stage?.seats?.includes(openSeat));
   const status = overviewStatus(own, seats);
   const steps = (buildView.overview?.live ?? []).filter((r) => !r.seat);
   const hands = cardHands.filter((h) => h.message_place === openPlace);
@@ -123,25 +139,27 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
     <main className="flex min-w-0 flex-1 flex-col">
       <CardControls card={card} status={status} live={live} />
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <CardTree card={card} nodes={nodes} seats={seats} review={review?.card} steps={steps} status={status}
-          selected={stage ? `stage ${stage.key}` : `seat ${openSeat}`} pick={pick} seatName={seatName} markOf={markOf} />
+        <CardTree card={card} nodes={nodes} plan={buildView.plan} seats={seats} review={review?.card} steps={steps} status={status}
+          selected={stage ? `stage ${stage.key}` : `seat ${openSeat}`} nowMs={nowMs} pick={pick} seatName={seatName} markOf={markOf} />
         <div className={stage ? "hidden" : "flex min-w-0 flex-1 flex-col overflow-hidden"}>
           <SeatChat
             seat={seats.find((s) => s.agent === openSeat)}
             place={openPlace}
             name={seatName(openSeat)}
-            room={seatRoomLabel(openSeat, openPlace, card, review?.card)}
+            room={(openSeat === roomSeat && openPlace === card.id && builderRoom(parts)) || seatRoomLabel(openSeat, openPlace, card, review?.card)}
             view={views[openPlace]}
             answering={answering}
             asks={{ hands, triage: buildView.triage, jump: linked?.seq }}
             tzOffsetMin={screen.tz_offset_min}
             nowMs={nowMs}
             live={live}
+            ended={ended}
           />
         </div>
         {stage && <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <StageDetail node={stage} status={status} decisions={buildView.decisions ?? []} triageRound={buildView.triage?.round}
-            plan={stage.key === lastKey(nodes, "build", true) ? buildView.plan : undefined}
+            plan={holdsPlan(stage, nodes, parts) ? buildView.plan : undefined} parts={parts}
+            pick={sessionPick(stage, nodes, seats.find((s) => s.agent === `${card.id}/builder`))}
             steps={stage.at === "current" ? steps : []} tzOffsetMin={screen.tz_offset_min} nowMs={nowMs} />
         </div>}
       </div>

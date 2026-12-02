@@ -1062,6 +1062,12 @@ export type OutputFile = {
   modified_ms: number;
 };
 
+export type OverviewDeliverable = {
+  n: number;
+  phase?: string;
+  pick?: SessionPick;
+};
+
 export type OverviewStage = {
   kind: OverviewStageKind;
   label: string;
@@ -1070,13 +1076,16 @@ export type OverviewStage = {
   end_ms?: number;
   summary?: string;
   round?: RoundView;
+  deliverable?: OverviewDeliverable;
+  seats?: Array<AgentKey>;
 };
 
 export type OverviewStageAt =
   | "passed"
   | "failed"
   | "base-moved"
-  | "current";
+  | "current"
+  | "to-come";
 
 export type OverviewStageKind =
   | "spec"
@@ -1084,7 +1093,8 @@ export type OverviewStageKind =
   | "verify"
   | "land"
   | "report"
-  | "review";
+  | "review"
+  | "deliverable";
 
 export type OverviewView = {
   stages: Array<OverviewStage>;
@@ -1411,6 +1421,12 @@ export type Sender =
   | "engine"
   | { orchestrator: ProjectId }
   | "pa";
+
+export type SessionPick = {
+  label: string;
+  effort: string;
+  difficulty?: Difficulty;
+};
 
 export type Setting = {
   model: ModelChoice;

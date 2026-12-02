@@ -12,6 +12,8 @@ pub enum OverviewStageKind {
     Land,
     Report,
     Review,
+    /// One deliverable of a full card's outline, standing in for its Build (fac-859).
+    Deliverable,
 }
 
 /// Where a stage milestone stands in the Overview spine.
@@ -22,6 +24,8 @@ pub enum OverviewStageAt {
     Failed,
     BaseMoved,
     Current,
+    /// A deliverable not started yet: its window is unknown and its start is 0.
+    ToCome,
 }
 
 /// One milestone in the card's Overview spine: its kind, state, window, summary, and round.
@@ -38,6 +42,35 @@ pub struct OverviewStage {
     /// A round stage's verdict, commit, and named findings with proofs (fac-698).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<crate::review::RoundView>,
+    /// A deliverable stage's number, phase and builder session pick (fac-859).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deliverable: Option<OverviewDeliverable>,
+    /// The seats the card spawned in this stage's window, live or ended: a full card's Specs and deliverables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seats: Vec<crate::AgentKey>,
+}
+
+/// A deliverable stage's own facts: one deliverable is one builder session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverviewDeliverable {
+    /// Its number in the outline, from 1.
+    pub n: u32,
+    /// `plan` while its plan is agreed, `build` once approved; absent before it starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// The finished session's pick, from its `deliverable.completed` row; the live one's is its seat's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<SessionPick>,
+}
+
+/// The model, effort and difficulty a builder session ran at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionPick {
+    /// The model's display label (`Opus 5.5`).
+    pub label: String,
+    pub effort: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<crate::choice::Difficulty>,
 }
 
 /// Per-card Overview stream of stages in run order, built in `core` for the web Card Room.

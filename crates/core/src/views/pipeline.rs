@@ -126,6 +126,7 @@ pub(super) fn short_word(state: &State, card: &Card) -> String {
     match current_step(state, card) {
         Some(Step::Spec) if mock_active(card) => "Spec · Mock".to_owned(),
         Some(Step::Spec) => "Spec".to_owned(),
+        Some(Step::Build) if rollover_brief(card) => "Build · Plan".to_owned(),
         Some(Step::Build) => match plan_progress(card) {
             Some((done, total)) => format!("Build {done}/{total}"),
             None => "Build".to_owned(),
@@ -190,6 +191,7 @@ fn current_step(state: &State, card: &Card) -> Option<Step> {
 
 fn full_step(state: &State, card: &Card) -> Step {
     match card.stage {
+        Stage::Brief if rollover_brief(card) => Step::Build,
         Stage::Starting | Stage::Brief => Step::Spec,
         Stage::Build if crate::lifecycle::mock::open(card) => Step::Spec,
         Stage::Build if card.triage.is_some() => Step::Verify,
@@ -206,12 +208,20 @@ fn full_step(state: &State, card: &Card) -> Step {
     }
 }
 
+/// A brief planning a later deliverable after its rollover, not a card sent back to brief: Build's, not Spec's.
+pub(super) fn rollover_brief(card: &Card) -> bool {
+    card.stage == Stage::Brief
+        && card.plan.as_ref().is_some_and(|p| p.current > 0)
+        && !crate::lifecycle::rebrief::back_at(card)
+}
+
 fn mock_active(card: &Card) -> bool {
     card.mock.is_some_and(|m| matches!(m.step, MockStep::Baseline | MockStep::Open))
 }
 
 fn step_count(state: &State, card: &Card, step: Step) -> Option<String> {
     match step {
+        Step::Build if rollover_brief(card) => None,
         Step::Build => plan_progress(card).map(|(d, t)| format!("{d}/{t}")),
         Step::Verify | Step::Review => current_round(state, card).map(|n| format!("Round {n}")),
         Step::Spec | Step::Land | Step::Report | Step::Done => None,
@@ -224,7 +234,8 @@ fn step_sub(state: &State, card: &Card, step: Step, outside: &Outside, config: &
         Step::Verify => verify_sub(state, card, outside, config),
         Step::Land => land_sub(state, card, config),
         Step::Review => review_sub(state, card, outside),
-        Step::Build | Step::Report | Step::Done => None,
+        Step::Build => rollover_brief(card).then(|| "Plan".to_owned()),
+        Step::Report | Step::Done => None,
     }
 }
 
@@ -415,19 +426,22 @@ fn queue_position(state: &State, card: &Card) -> Option<usize> {
 fn step_sequence(mode: Mode, points: &[Point]) -> Vec<Step> {
     let mut out = Vec::new();
     let mut stage: Option<Stage> = None;
-    for p in points {
+    for (i, p) in points.iter().enumerate() {
         let next = match &p.mark {
             Mark::Stage(s) => {
                 if stage == Some(*s) {
                     continue;
                 }
                 stage = Some(*s);
-                stage_step(mode, *s)
+                // A rollover's brief stays in the Build it continues.
+                if super::timeline::rollover_brief(points, i) { None } else { stage_step(mode, *s) }
             }
             Mark::Verified if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Land),
             Mark::Reverify { .. } if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Verify),
+            Mark::Rebriefed if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Spec),
             Mark::Verified
             | Mark::Reverify { .. }
+            | Mark::Rebriefed
             | Mark::Waiting
             | Mark::Answered
             | Mark::Paused
@@ -436,6 +450,8 @@ fn step_sequence(mode: Mode, points: &[Point]) -> Vec<Step> {
             | Mark::Planned
             | Mark::Mocking
             | Mark::Mocked
+            | Mark::Rolled { .. }
+            | Mark::Spawned(_)
             | Mark::End => None,
         };
         if let Some(step) = next

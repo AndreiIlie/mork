@@ -33,9 +33,18 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     card.recaps.clear();
     (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
     super::baseline::planning(p, card, ctx);
-    roll(p, &id, next.next_difficulty, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
-    p.journal("deliverable.completed", Some(id.as_str()), json!({"deliverable": name, "head": head, "from": from}));
+    let mut row = json!({"deliverable": name, "head": head, "from": from});
+    // The finished session's pick, kept before `roll` rates the next one anew, so the rail can show it (fac-859).
+    if let Some(a) = p.agent(&agent_of(&id, Role::Builder).key) {
+        if let Some(c) = &a.choice {
+            row["cli"] = json!(c.cli);
+            (row["model"], row["effort"]) = (json!(c.model), json!(c.effort));
+        }
+        row["difficulty"] = json!(a.difficulty);
+    }
+    p.journal("deliverable.completed", Some(id.as_str()), row);
+    roll(p, &id, next.next_difficulty, ctx);
     let text = format!(
         "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
          outline, its standing decisions and the finished deliverables' handoffs, and the committed diff (`git log -p \

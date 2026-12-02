@@ -4,7 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 pub use crate::chat::{Author, HistoryPage, ImageView, Line, MessageView};
-pub use crate::overview::{LiveRow, OverviewStage, OverviewStageAt, OverviewStageKind, OverviewView, SuiteProgress};
+pub use crate::overview::{
+    LiveRow, OverviewDeliverable, OverviewStage, OverviewStageAt, OverviewStageKind, OverviewView, SessionPick,
+    SuiteProgress,
+};
 pub use crate::pipeline::{Fact, StageAt, StageKind, StageMark, Times};
 pub use crate::rooms::{PlaceKind, RoomRow, Under};
 pub use crate::usage::{PoolView, Share};

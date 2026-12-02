@@ -149,13 +149,19 @@ fn row(state: &State, a: &Agent, outside: &Outside, ctx: Ctx<'_>) -> AgentRow {
 
 // Pick aliases depend on the chooser. The same model needs one label throughout the room.
 fn set_display_label(choice: &mut ModelChoice) {
-    let mut catalog = MODEL_CATALOG.iter();
-    if let Some((_, _, label)) = catalog.find(|(_, model, _)| *model == choice.model) {
-        choice.label = (*label).to_owned();
-        if let Some(initial) = choice.label.get_mut(..1) {
-            initial.make_ascii_uppercase();
-        }
+    if let Some(label) = model_label(&choice.model) {
+        choice.label = label;
     }
+}
+
+/// A catalog model's display label (`Opus 5.5`), shared by seat rows and deliverable picks.
+pub(crate) fn model_label(model: &str) -> Option<String> {
+    let (_, _, label) = MODEL_CATALOG.iter().find(|(_, m, _)| *m == model)?;
+    let mut label = (*label).to_owned();
+    if let Some(initial) = label.get_mut(..1) {
+        initial.make_ascii_uppercase();
+    }
+    Some(label)
 }
 
 fn cache_state(config: &mork_types::config::Config, a: &Agent) -> Option<CacheState> {
