@@ -113,16 +113,19 @@ mod tests {
         std::fs::write(&path, "[4001]").unwrap();
         File::create(home.root().join(TUNNELS)).unwrap();
         let mut reader = File::open(&path).unwrap();
-        let retiring = tunnel_input(&home, 4001).unwrap();
         let edit = PortEdit::prepare(&home, &before, &after).unwrap();
         edit.rollback().unwrap();
         assert_eq!(locked_ports(&path).unwrap().1, before);
         drop(PortEdit::prepare(&home, &before, &after).unwrap());
         assert_eq!(serde_json::from_reader::<_, BTreeSet<u16>>(&mut reader).unwrap(), after);
         assert!(permit(&path, 4002).unwrap().is_none());
-        assert!(permit(&path, 4001).unwrap().is_none());
-        drop(retiring);
+        // A parallel fork can inherit an open file description, so test the unheld port before acquiring its lock.
         assert!(permit(&path, 4001).unwrap().is_some());
+
+        drop(PortEdit::prepare(&home, &after, &before).unwrap());
+        let _retiring = tunnel_input(&home, 4001).unwrap();
+        drop(PortEdit::prepare(&home, &before, &after).unwrap());
+        assert!(permit(&path, 4001).unwrap().is_none());
         std::fs::remove_dir_all(home.root()).unwrap();
     }
 }
