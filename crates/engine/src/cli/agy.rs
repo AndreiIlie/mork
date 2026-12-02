@@ -61,18 +61,22 @@ pub fn resumes(argv: &[String]) -> Option<&str> {
     argv.windows(2).find(|w| w[0] == "--conversation").map(|w| w[1].as_str())
 }
 
-/// Settled before the turn's decision: a resume answered in a new conversation fails the turn, its id unsaved (its ask
-/// offers `fresh`), whatever quota that one met; else stderr's `AGY_ERROR` tells a quota stop, or the reset it lacked.
+/// Settled before the turn's decision: a resume agy lost, answered in a new conversation or (from 1.5.20) exited not
+/// found, fails the turn whatever quota it met, its ask offering `fresh`; else stderr's `AGY_ERROR` tells a quota stop.
 pub fn settle(argv: &[String], st: &mut StreamState, stderr: &str) {
-    if let Some(asked) = resumes(argv)
-        && let Some(other) = st.thread.take_if(|t| t != asked)
-    {
-        st.limit_rejected = None;
-        st.answered = false;
-        st.compacted = false;
-        st.context = None;
-        st.result = Some(Err(format!("agy found no conversation `{asked}`: it answered in a new one, `{other}`")));
-        return;
+    if let Some(asked) = resumes(argv) {
+        if let Some(other) = st.thread.take_if(|t| t != asked) {
+            lost(st, format!("agy found no conversation `{asked}`: it answered in a new one, `{other}`"));
+            return;
+        }
+        if not_found(asked, st, stderr) {
+            // Its error result's zero usage would overwrite the conversation's stored totals.
+            st.thread = None;
+            st.session_started = false;
+            st.token_totals.clear();
+            lost(st, format!("agy found no conversation `{asked}`"));
+            return;
+        }
     }
     if st.limit_rejected.flatten().is_none() {
         let errors = stderr.lines().filter_map(|l| l.trim_start().strip_prefix("AGY_ERROR"));
@@ -81,6 +85,26 @@ pub fn settle(argv: &[String], st: &mut StreamState, stderr: &str) {
             st.limit_rejected = Some(told.into_iter().flatten().next());
         }
     }
+}
+
+// The resumed session is gone: nothing the turn showed of it stands, its quota stop included.
+fn lost(st: &mut StreamState, words: String) {
+    st.limit_rejected = None;
+    st.answered = false;
+    st.compacted = false;
+    st.context = None;
+    st.result = Some(Err(words));
+}
+
+// agy 1.5.20+ exits non-zero on a conversation it can't find, naming it in its error result and its stderr.
+fn not_found(asked: &str, st: &StreamState, stderr: &str) -> bool {
+    let words = format!("conversation \"{asked}\" not found");
+    let said = match &st.result {
+        Some(Ok(_)) => return false,
+        Some(Err(e)) => e.contains(&words),
+        None => false,
+    };
+    !st.answered && (said || stderr.contains(&words))
 }
 
 /// A settled turn's quota stop, as a reached row of its model's bucket kept until the reset it reported (fac-835).

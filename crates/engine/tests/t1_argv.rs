@@ -196,3 +196,72 @@ fn an_agy_quota_stop_becomes_a_reached_limit_row_of_its_bucket() {
 
     assert!(agy::limit_window(&argv("gemini-4-neon-high"), &StreamState::default()).is_none());
 }
+
+fn agy_argv(conversation: Option<&str>) -> Vec<String> {
+    let resume = conversation.map(|c| ["--conversation", c]);
+    ["agy", "--model", "gemini-4-neon-high"]
+        .into_iter()
+        .chain(resume.into_iter().flatten())
+        .map(str::to_owned)
+        .collect()
+}
+
+// agy 1.5.21's result for a conversation it can't find, as its stream gives it.
+fn agy_not_found(conversation: &str) -> String {
+    let usage = json!({"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0, "cache_read_tokens": 0});
+    let error = format!("conversation \"{conversation}\" not found");
+    let result = json!({"conversation_id": conversation, "status": "ERROR", "response": "", "error": error,
+        "usage": usage, "finished_reason": "error"});
+    json!({"event": "result", "result": result}).to_string()
+}
+
+fn agy_settled(argv: &[String], lines: &[String], stderr: &str) -> StreamState {
+    let mut st = StreamState::default();
+    for line in lines {
+        agy::read_line(&mut st, line);
+    }
+    agy::settle(argv, &mut st, stderr);
+    st
+}
+
+const AGY_LOST: &str = "agy found no conversation `conv-1`";
+
+// fac-861: agy 1.5.20+ exits non-zero on a resume it can't find; settle names the session lost, whatever quota it met.
+#[test]
+fn an_agy_resume_not_found_fails_as_a_lost_session() {
+    let argv = agy_argv(Some("conv-1"));
+    let st = agy_settled(&argv, &[agy_not_found("conv-1")], "error: conversation \"conv-1\" not found\n");
+    assert_eq!(st.result, Some(Err(AGY_LOST.to_owned())));
+    assert!(st.token_totals.is_empty() && st.thread.is_none() && !st.session_started);
+    assert!(st.limit_rejected.is_none() && agy::limit_window(&argv, &st).is_none());
+
+    let stderr = "AGY_ERROR {\"error\": {\"code\": 429}}\nerror: conversation \"conv-1\" not found\n";
+    let st = agy_settled(&argv, &[], stderr);
+    assert_eq!(st.result, Some(Err(AGY_LOST.to_owned())));
+    assert!(st.limit_rejected.is_none() && agy::limit_window(&argv, &st).is_none());
+}
+
+// fac-861: an unresumed turn, an answered one or another conversation's error keeps its own end.
+#[test]
+fn agy_settle_leaves_other_ends_their_own_words() {
+    let stderr = "error: conversation \"conv-1\" not found\n";
+    let own = |id: &str| Some(Err(format!("conversation \"{id}\" not found")));
+    let st = agy_settled(&agy_argv(None), &[agy_not_found("conv-1")], stderr);
+    assert_eq!(st.result, own("conv-1"));
+    let st = agy_settled(&agy_argv(Some("conv-1")), &[agy_not_found("other")], "");
+    assert_eq!(st.result, own("other"));
+
+    let answered = json!({"event": "step_update", "step_update": {"step_type": "agent_response", "state": "DONE"}});
+    let st = agy_settled(&agy_argv(Some("conv-1")), &[answered.to_string(), agy_not_found("conv-1")], stderr);
+    assert_eq!(st.result, own("conv-1"));
+    let success =
+        json!({"event": "result", "result": {"status": "SUCCESS", "structured_output": {"outcome": "working"}}});
+    let st = agy_settled(&agy_argv(Some("conv-1")), &[success.to_string()], stderr);
+    assert_eq!(st.result, Some(Ok(json!({"outcome": "working"}))));
+
+    // Before 1.5.20, agy answered a lost resume in a new conversation.
+    let init = json!({"event": "init", "conversation_id": "conv-2"});
+    let st = agy_settled(&agy_argv(Some("conv-1")), &[init.to_string()], "");
+    assert_eq!(st.result, Some(Err(format!("{AGY_LOST}: it answered in a new one, `conv-2`"))));
+    assert!(st.thread.is_none());
+}

@@ -8,6 +8,7 @@ mod common;
 use common::{Sim, reply};
 use mork_core::agents::turns;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
+use mork_types::ask::AskKind;
 use mork_types::config::{Cli, Effort};
 use mork_types::state::AgentStatus;
 use mork_types::{AgentKey, SessionId};
@@ -282,4 +283,37 @@ fn session_seen_clears_held_only_when_compacted() {
     let next = turns::plan(&s.state, &AgentKey::new(BUILDER), s.ctx(), false).unwrap();
     assert!(next.prompt.contains("## Delegation"), "{}", next.prompt);
     assert!(next.prompt.contains("## The reply"), "{}", next.prompt);
+}
+
+// fac-861: the engine's words for a resume agy lost raise the session's error ask, offering `fresh`, which recovers it.
+#[test]
+fn a_lost_agy_conversation_offers_fresh_and_recovers_in_a_new_session() {
+    let mut s = start_agy_card();
+    let tokens = mork_types::cost::Tokens { input: 1_000, cache_read: 0, cache_write: 0, output: 100 };
+    let totals = std::collections::BTreeMap::from([("conv-1".to_owned(), tokens)]);
+    run_agy_turn(
+        &mut s,
+        BUILDER,
+        reply("working", "Ok"),
+        SessionSeen { token_totals: totals, ..agy_session("conv-1") },
+    );
+    let before = s.state.agents[BUILDER].token_totals.clone();
+
+    s.operator(json!({"say": {"place": CARD, "text": "Continue."}})).unwrap();
+    let (id, _) = s.turn_started_with_argv(BUILDER, AGY_ARGV);
+    let lost = Err("agy found no conversation `conv-1`".to_owned());
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: lost, session: SessionSeen::default() } });
+    let agent = &s.state.agents[BUILDER];
+    assert_eq!((agent.session.as_deref(), &agent.token_totals), (Some("conv-1"), &before));
+
+    let ask = s.state.asks.values().find(|a| a.open && a.kind == AskKind::Error).unwrap();
+    assert!(ask.text.contains("can't find its session `conv-1`. `fresh` starts it a new session"), "{}", ask.text);
+    let offers = mork_core::views::offers::answers_with(ask, |k| s.state.agents.get(k));
+    assert!(offers.iter().any(|o| o.label == "fresh"), "{offers:?}");
+
+    s.operator(json!({"fresh": {"agent": BUILDER}})).unwrap();
+    s.operator(json!({"resume": {"agent": BUILDER}})).unwrap();
+    let (job, prompt) = s.turn_started_with_argv(BUILDER, AGY_ARGV);
+    assert!(s.state.jobs[&job].opening);
+    assert!(prompt.contains("This session is fresh: it replaces session `conv-1`"), "{prompt}");
 }
