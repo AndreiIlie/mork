@@ -103,19 +103,48 @@ fn agy_fix() -> Sim {
     s
 }
 
+// A Claude builder at the same checks fix.
+fn claude_fix() -> Sim {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "claude-opus-5-5", "effort": "high"}}))
+        .unwrap();
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 1, &[json!({"file": "src/a.rs", "line": 1, "summary": "Bad value", "proof": "Mismatch"})]);
+    s
+}
+
 #[test]
 fn a_fix_keeps_a_warm_session_and_starts_fresh_once_its_cache_is_cold() {
-    let mut s = agy_fix();
-    let resume = |s: &Sim| turns::plan(&s.state, &AgentKey::new(BUILDER), s.ctx(), false).unwrap().resume;
+    for (mut s, cli, lifetime) in [(agy_fix(), Cli::Agy, cache::AGY_MS), (claude_fix(), Cli::Claude, cache::CLAUDE_MS)]
+    {
+        let resume = |s: &Sim| turns::plan(&s.state, &AgentKey::new(BUILDER), s.ctx(), false).unwrap().resume;
+        assert_eq!(s.state.agents[BUILDER].choice.as_ref().map(|c| c.cli), Some(cli));
+        let last = s.state.agents[BUILDER].last_turn_ms.unwrap();
+        assert_eq!(cache::cold_at(&s.config, &s.state.agents[BUILDER]), Some(last + lifetime));
+        s.now = last + lifetime - 1;
+        assert!(resume(&s), "a warm {cli:?} session is kept");
+        s.now = last + lifetime;
+        assert!(!resume(&s), "a cold {cli:?} session starts fresh");
+        s.now = last;
+        s.state.agents.get_mut(BUILDER).unwrap().last_turn_ms = None;
+        assert!(!resume(&s), "no recorded last turn counts as cold");
+    }
+}
+
+#[test]
+fn a_job_planned_to_resume_keeps_its_session_when_the_cache_expires_before_it_is_recorded() {
+    let mut s = claude_fix();
     let last = s.state.agents[BUILDER].last_turn_ms.unwrap();
-    assert_eq!(cache::cold_at(&s.config, &s.state.agents[BUILDER]), Some(last + cache::AGY_MS));
-    s.now = last + cache::AGY_MS - 1;
-    assert!(resume(&s), "a warm session is kept");
-    s.now = last + cache::AGY_MS;
-    assert!(!resume(&s), "a cold session starts fresh");
-    s.now = last;
-    s.state.agents.get_mut(BUILDER).unwrap().last_turn_ms = None;
-    assert!(!resume(&s), "no recorded last turn counts as cold");
+    let session = s.state.agents[BUILDER].session.clone();
+    s.now = last + cache::CLAUDE_MS - 1;
+    let (job, named, _) = s.turn_planned(BUILDER, &["x"]);
+    assert!(!job.opening, "planned while warm, the turn resumes");
+    s.now = last + cache::CLAUDE_MS;
+    s.apply(Event::TurnPrepared { job: Box::new(job), session: named });
+    let a = &s.state.agents[BUILDER];
+    assert_eq!(a.session, session, "the recorded seat keeps the session its job resumes");
+    assert!(a.fresh.is_none() && a.ran.turns > 0, "nothing of the resumed session was cleared");
 }
 
 #[test]

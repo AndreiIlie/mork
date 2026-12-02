@@ -567,7 +567,7 @@ While the announced reset from `codex_resets_url` is active, `feed_reset` gives 
 The weekly pace calculation uses this deadline for each applicable week, including Claude’s Fable week.
 A Claude `account` holds its `id`, the pool's name in `[pools]`, and plan (`team` or `max`, empty when unknown).
 It is null for Codex and agy.
-`contexts` lists every Claude and agy seat in the state that has a reported context size, taking its live stream context first and falling back to its stored context and effective `context_cap` window after a reload.
+`contexts` lists every seat in the state that has a reported context size (Claude, agy, and Codex through its app-server), taking its live stream context first and falling back to its stored context and effective window after a reload: `context_cap`'s on Claude and agy, the reported one on Codex.
 `recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live weekly pool (matching agy cost lines by model bucket, skipping pools with no Mork cards in their week, and reporting `0` when a pool is reached or full); optional fields are omitted when unknown.
 
 `cache_by_model` lists each recorded CLI and launch model pair in that order.

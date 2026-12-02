@@ -12,22 +12,16 @@ use crate::messages::places::{self, MAIN};
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// A seat's wake at a boundary (a builder's fix or join, a review seat's later round) starts a fresh session
-/// when its old one is stale; a fix or join is consumed only on the wake that reads it.
-pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>) {
+/// A wake at a boundary (a builder's fix or join, a review seat's later round) starts fresh from a stale session,
+/// unless `kept`: its prepared job resumes it. A fix or join is consumed only on the wake that reads it.
+pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>, kept: bool) {
     if !matches!(a.owed, Some(Owed::Wake)) {
         return;
     }
     let fix_or_join = a.fix_or_join.take();
-    if !super::prompt::resumes(a) {
-        return;
-    }
     let builder = match a.role {
         Role::Builder => {
-            let Some(card) = state.cards.get(a.place.as_str()).filter(|c| c.mode == Mode::Full) else { return };
-            if fix_or_join.is_none_or(|seq| seq < a.seen) {
-                return;
-            }
+            let Some(card) = fix_taken(state, a, fix_or_join) else { return };
             Some(card)
         }
         Role::Foreman | Role::Reviewer if later_round(state, a) => None,
@@ -36,7 +30,7 @@ pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>) {
     // The session the last deliverable's rollover started saw none of the earlier ones.
     let partial =
         builder.is_some_and(|c| c.plan.as_ref().is_some_and(|p| p.deliverables.len() > 1) && !a.ran.took_fix_or_join);
-    if partial || stale(ctx, a) {
+    if super::prompt::resumes(a) && !kept && (partial || stale(ctx, a)) {
         let fresh = Fresh {
             replaces: a.session.clone(),
             by: Sender::Engine.label(),
@@ -46,9 +40,16 @@ pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>) {
         };
         replace(state, a, fresh);
     }
+    // Whichever session takes the fix or join, resumed or new, has seen the whole change.
     if builder.is_some() {
         a.ran.took_fix_or_join = true;
     }
+}
+
+// A full card whose builder's wake reads the fix or join it was asked.
+fn fix_taken<'a>(state: &'a State, a: &Agent, fix_or_join: Option<u64>) -> Option<&'a mork_types::card::Card> {
+    let card = state.cards.get(a.place.as_str()).filter(|c| c.mode == Mode::Full)?;
+    fix_or_join.filter(|seq| *seq >= a.seen).map(|_| card)
 }
 
 // A review card's room foreman or reviewer whose wake is its first since a later round was asked.

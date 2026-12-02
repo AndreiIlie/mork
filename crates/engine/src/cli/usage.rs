@@ -66,10 +66,14 @@ mod tests {
 
     use super::super::{StreamState, appserver, window_of};
 
+    fn counts(total: u64) -> serde_json::Value {
+        json!({"totalTokens": total, "inputTokens": total - 10, "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0, "outputTokens": 10, "reasoningOutputTokens": 0})
+    }
+
+    // The thread's running total is ten times its last call, so reading the total shows.
     fn usage(thread: &str, last: u64, window: Option<u64>) -> String {
-        let counts = json!({"totalTokens": last, "inputTokens": last - 10, "cachedInputTokens": 0,
-            "cacheWriteInputTokens": 0, "outputTokens": 10, "reasoningOutputTokens": 0});
-        let usage = json!({"total": counts, "last": counts, "modelContextWindow": window});
+        let usage = json!({"total": counts(last * 10), "last": counts(last), "modelContextWindow": window});
         json!({"method": "thread/tokenUsage/updated", "params": {"threadId": thread, "turnId": "u", "tokenUsage": usage}})
             .to_string()
     }
@@ -84,6 +88,7 @@ mod tests {
         assert_eq!(context, Some((150_000, Some(272_000), Some("m"))));
         assert_eq!(window_of(&st), Some(("m".to_owned(), 272_000)));
         assert_eq!(st.token_totals.keys().collect::<Vec<_>>(), ["c1", "t1"]);
+        assert_eq!(st.token_totals["t1"].input, 1_499_990, "cost still reads the running total");
         appserver::read_line(&mut st, &usage("t1", 160_000, None));
         assert_eq!(st.context.as_ref().map(|c| (c.used, c.window)), Some((160_000, None)));
         assert_eq!(window_of(&st), Some(("m".to_owned(), 272_000)), "a report without a window keeps the known one");

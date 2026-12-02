@@ -330,6 +330,24 @@ fn the_last_deliverables_session_starts_fresh_at_its_first_fix_and_keeps_warm_af
     assert!(resume(&s), "the warm session past its first fix keeps the next one");
 }
 
+#[test]
+fn a_session_started_new_before_its_first_fix_keeps_a_warm_session_at_the_next() {
+    let mut s = building(&["Engine", "Window"]);
+    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    s.turn(BUILDER, draft());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.built(CARD, "h2", "base1");
+    let finding = json!({"file": "src/engine.rs", "line": 1, "summary": "Bad value", "proof": "Mismatch"});
+    let resume = |s: &Sim| turns::plan(&s.state, &mork_types::AgentKey::new(BUILDER), s.ctx(), false).unwrap().resume;
+    s.checks(CARD, 1, std::slice::from_ref(&finding));
+    s.operator(json!({"fresh": {"agent": BUILDER}})).unwrap();
+    assert!(!resume(&s));
+    s.built(CARD, "h3", "base1");
+    s.checks(CARD, 1, &[finding]);
+    assert!(resume(&s), "the new session that took the first fix keeps the second");
+}
+
 // The card room's stages and pipeline, its timeline read from the Sim's journal as the engine reads it.
 fn rail(s: &Sim) -> (Vec<OverviewStage>, Vec<mork_types::view::StageMark>) {
     let rows: Vec<(i64, &str, &Value)> = s
