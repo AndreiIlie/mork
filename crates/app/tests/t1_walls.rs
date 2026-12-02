@@ -1301,8 +1301,23 @@ exit:
         assert_eq!(runs[0]["cwd"], rig.fhome().join("login-home").display().to_string());
         let login: Vec<_> = rig.processes().into_iter().filter(|p| p["kind"] == "login").collect();
         assert!(!login.is_empty() && login.iter().all(|p| p["walled"] == true), "{login:?}");
-        assert!(a.join(".credentials.json").is_file() && a.join(".claude.json").is_file(), "the login is missing");
-        assert!(!rig.t.home().join(".claude.json").exists());
+        let mut want: Vec<String> = [&a, &b]
+            .iter()
+            .flat_map(|d| [d.join(".claude.json"), d.join(".credentials.json")])
+            .map(|f| f.display().to_string())
+            .collect();
+        want.sort();
+        assert_eq!(claude_logins_under(&rig.t.root), want, "the login is missing or elsewhere too");
+    }
+
+    fn claude_logins_under(root: &std::path::Path) -> Vec<String> {
+        let found = std::process::Command::new("find")
+            .args([&root.display().to_string(), "-name", ".credentials.json", "-o", "-name", ".claude.json"])
+            .output()
+            .unwrap();
+        let mut found: Vec<String> = String::from_utf8_lossy(&found.stdout).lines().map(str::to_owned).collect();
+        found.sort();
+        found
     }
 
     // A sign-in to another pool's account fails naming that pool; a name no pool has runs nothing.
