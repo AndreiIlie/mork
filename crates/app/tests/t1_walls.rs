@@ -573,7 +573,7 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             rig.put_cards(vec![rig.card("ex-1", mork_types::card::Mode::Full)]);
             rig.start();
             rig.say("ex-1", "Go.");
-            let refused = format!("no wall: {folder} is bound at, inside or above {}", in_wall(""));
+            let refused = format!("no wall: {folder} is at, inside or above {}", in_wall(""));
             wait_until("the builder to show why", LONG, || {
                 rig.store().load().unwrap().agents.values().any(|a| {
                     matches!(&a.status, mork_types::state::AgentStatus::Error { words } if words.contains(&refused))

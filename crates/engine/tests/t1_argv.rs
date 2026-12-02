@@ -267,3 +267,32 @@ fn agy_settle_leaves_other_ends_their_own_words() {
     assert_eq!(st.result, Some(Err(format!("{AGY_LOST}: it answered in a new one, `conv-2`"))));
     assert!(st.thread.is_none());
 }
+
+// fac-875: a folder bound elsewhere is still at the clone's wall folder when that path leads to it on the host: a
+// linked checks checkout, as git names it, and a toolchain listed through a link to that path.
+#[test]
+fn fac_875_a_folder_the_clones_wall_folder_leads_to_on_the_host_overlaps_it() {
+    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let root = temp.join(format!("mork-test-overlap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for dir in ["checks", "clone", "work", "shown", "tools"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let at = root.join("work/f");
+    std::os::unix::fs::symlink(root.join("checks"), &at).unwrap();
+    std::os::unix::fs::symlink("../work/f", root.join("shown/link")).unwrap();
+    let s = |rel: &str| root.join(rel).display().to_string();
+    let overlap = |folder: &str| {
+        let places = mork_engine::jobs::wall::WallPlaces {
+            agent_home: s("home"),
+            run_dir: s("run"),
+            read_only: vec![s(folder)],
+            clone_at: Some((s("clone"), at.display().to_string())),
+            ..Default::default()
+        };
+        mork_engine::jobs::wall::overlap(&places)
+    };
+    let found = [overlap("checks"), overlap("shown/link"), overlap("tools")];
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(found, [Some(s("checks")), Some(s("shown/link")), None]);
+}

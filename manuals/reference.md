@@ -98,7 +98,7 @@ In `mork.toml`, `[mork] toolchains` lists folders shown read-only in every wall;
 An entry has `path` and optional `bin`, a folder inside it added to `PATH`.
 These entries also list ordinary folders inside the operator's otherwise hidden home.
 For agy, put the executable in a dedicated directory and list that directory in the global `toolchains` with `bin = "."`.
-A walled job showing its card's clone at `/work/<project>` refuses to start while a folder its wall binds, such as a toolchain or the checks checkout, is at, inside or above that path; its error names the folder.
+A walled job showing its card's clone at `/work/<project>` refuses to start while a folder its wall binds, such as a toolchain or the checks checkout, is at, inside or above that path, in the wall or through the host's links; its error names the folder.
 
 An entry's optional `hide = ["ACCESS*", ".env"]` lists names shown empty and read-only beneath that folder, including every alias such as `/data`.
 The default is no hidden names.

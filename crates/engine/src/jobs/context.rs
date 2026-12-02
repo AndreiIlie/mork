@@ -270,9 +270,7 @@ impl Context {
         let at = wall::clone_at(project);
         places.show_clone(clone.to_owned(), at.clone());
         if let Some(folder) = wall::overlap(places) {
-            return Err(format!(
-                "no wall: {folder} is bound at, inside or above {at}, where walls show the card's clone"
-            ));
+            return Err(format!("no wall: {folder} is at, inside or above {at}, where walls show the card's clone"));
         }
         Ok(places.shown(cwd))
     }

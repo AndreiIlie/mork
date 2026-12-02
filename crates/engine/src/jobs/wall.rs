@@ -321,15 +321,22 @@ fn masks(p: &WallPlaces, mounts: &[Mount]) -> Vec<Mount> {
     masks
 }
 
-/// The first folder `p` binds at, inside or above where its wall shows its card clone, the clone's own aside
-/// (fac-875): there the two would hide each other, so its job must not start.
+/// The first folder `p` binds, the clone's own aside, at, inside or above where its wall shows its card clone, in
+/// the wall or through the host's links (fac-875): one would hide or stand in for the other, so no job starts.
 pub fn overlap(p: &WallPlaces) -> Option<String> {
     let (host, at) = p.clone_at.as_ref()?;
-    let at = Path::new(at);
+    // What that path leads to on the host: a command naming it there meant that folder, and here gets the clone.
+    let linked = std::fs::canonicalize(at).ok();
     folders(p).iter().filter_map(source_dest).find_map(|(src, dest)| {
-        let near = Path::new(dest).starts_with(at) || at.starts_with(dest);
+        let real = std::fs::canonicalize(src).unwrap_or_else(|_| PathBuf::from(src));
+        let near = nested(Path::new(dest), Path::new(at)) || linked.as_deref().is_some_and(|l| nested(&real, l));
         (near && !Path::new(src).starts_with(host)).then(|| src.to_owned())
     })
+}
+
+// Whether either path is the other or lies beneath it.
+fn nested(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
 }
 
 /// The host entries, private folders, binds and secret masks, with writable child binds preserved.
