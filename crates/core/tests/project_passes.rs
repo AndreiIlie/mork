@@ -5,7 +5,7 @@ mod common;
 
 use common::{Sim, reply};
 use mork_core::agents::pools;
-use mork_core::agents::turns::due;
+use mork_core::agents::turns::{due, plan};
 use mork_core::decide::Event;
 use mork_core::lifecycle::lookback::live;
 use mork_types::AskId;
@@ -651,6 +651,9 @@ fn dream_changes_project_memory_and_leaves_concurrent_edits_for_the_next_pass() 
     s.operator(write("removed", PROJECT)).unwrap();
     s.operator(json!({"lookback": {"project":PROJECT,"read":"dream"}})).unwrap();
     cloned(&mut s, CARD);
+    let prompt = plan(&s.state, &FOREMAN.into(), s.ctx(), false).unwrap().prompt;
+    assert!(prompt.contains("# The foreman\n") && prompt.contains("mork ctl memory.search"));
+    assert!(!prompt.contains("## A card's life\n") && !prompt.contains("web/rewritten:"));
     check_memory_journal(&mut s);
     for memory in ["general", "ex"] {
         assert!(s.cmd(Sender::Agent(FOREMAN.into()), write("other", memory)).is_err());

@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::search_text::{excerpt, fold};
 
-/// The shared Mork manual: every role's required reading.
+/// The complete shared Mork manual.
 pub const MORK: &str = include_str!("../../../../manuals/mork.md");
 
 // The technical reference's text: its introduction, then one `### <name>` section per command
@@ -43,17 +43,22 @@ const NOT_FOR_RESEARCHERS: [&str; 6] = [
     "Verification and the merge queue",
 ];
 
-/// The Mork manual as a seat of `role` starts with it: whole, but for a researcher, which one question needs
-/// less of.
+/// The shared manual sections a new session receives for its role.
 pub fn mork_for(role: Role) -> String {
-    if role != Role::Researcher {
-        return MORK.to_owned();
-    }
     let mut out = String::new();
     let mut kept = true;
     for line in MORK.split_inclusive('\n') {
         if let Some(heading) = line.strip_prefix("## ") {
-            kept = !NOT_FOR_RESEARCHERS.contains(&heading.trim_end());
+            let heading = heading.trim_end();
+            kept = match role {
+                Role::Builder => heading != "Places",
+                Role::Foreman => !matches!(heading, "Places" | "A card's life"),
+                Role::Reviewer | Role::Baseline => {
+                    heading == "Verification and the merge queue" || !NOT_FOR_RESEARCHERS.contains(&heading)
+                }
+                Role::Researcher => !NOT_FOR_RESEARCHERS.contains(&heading),
+                Role::Echo => true,
+            };
         }
         if kept {
             out.push_str(line);
@@ -210,8 +215,7 @@ pub fn names() -> Vec<&'static str> {
     out
 }
 
-/// The material a session starts with, by name (`mork`, `contract`, `role:<role>`):
-/// what a start compares with the build that ran before it.
+/// The complete material by name (`mork`, `contract`, `role:<role>`) for comparing builds.
 pub fn material() -> BTreeMap<String, String> {
     let mut out = BTreeMap::from([("mork".to_owned(), MORK.to_owned()), ("contract".to_owned(), CONTRACT.to_owned())]);
     for r in ROLES {

@@ -109,6 +109,9 @@ fn spawn_baseline(s: &mut Sim, builder: &str) {
     let base_seat = format!("{CARD}/baseline-1");
     assert!(s.owed(&base_seat), "baseline seat must run while builder is mid-turn during Baseline");
     let base_job = s.turn_started(&base_seat);
+    let prompt = &s.state.jobs[&base_job].stdin;
+    assert!(prompt.contains("# The baseline seat\n") && prompt.contains("## Verification and the merge queue\n"));
+    assert!(!prompt.contains("## A card's life\n"));
     finish_turn(s, &baseline_turn, reply("working", "Spawned baseline"));
     finish_turn(s, &base_job, unrated("Baseline reproduced"));
 }
