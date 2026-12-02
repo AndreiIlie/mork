@@ -64,8 +64,16 @@ fn array(key: &str, list: &[String], global: bool) -> Result<Value> {
 fn toml_value(key: &str, value: &ConfigValue, global: bool) -> Result<Value> {
     match value {
         ConfigValue::Entries(items) if matches!(key, "ports" | "host_ports" | "domains") => array(key, items, global),
-        ConfigValue::Text(s) if matches!(key, "mode" | "command" | "folder" | "colleague_review" | "memory_high") => {
+        ConfigValue::Text(s)
+            if matches!(key, "mode" | "command" | "folder" | "colleague_review" | "memory_high" | "alias" | "url") =>
+        {
             Ok(s.as_str().into())
+        }
+        ConfigValue::Text(s) if matches!(key, "port" | "remote_port") => {
+            Ok(Value::from(i64::from(s.parse::<u16>().map_err(|_| "Enter a port from 1 to 65535.")?)))
+        }
+        ConfigValue::Text(s) if key == "auto_open" => {
+            Ok(Value::from(s.parse::<bool>().map_err(|_| "Choose On or Off.")?))
         }
         ConfigValue::Text(s) => s.parse::<i64>().map(Value::from).map_err(|_| format!("{key} must be a whole number.")),
         _ => Err("Wrong value for this setting.".into()),
@@ -73,10 +81,11 @@ fn toml_value(key: &str, value: &ConfigValue, global: bool) -> Result<Value> {
 }
 
 fn ordinary(s: &mut String, section: &ConfigSection, field: &ConfigField, v: &ConfigValue) -> Result<()> {
-    let mut path = match section.project.as_deref() {
-        Some(name) => vec!["projects", name],
-        None if section.section == "slice" => vec!["slice"],
-        None => vec!["mork"],
+    let mut path = match (section.project.as_deref(), section.section.strip_prefix("tunnel.")) {
+        (Some(name), _) => vec!["projects", name],
+        (_, Some(name)) => vec!["tunnels", name],
+        _ if section.section == "slice" => vec!["slice"],
+        _ => vec!["mork"],
     };
     path.extend(field.key.split('.'));
     let key = path.last().copied().ok_or("Unknown setting.")?;
@@ -119,22 +128,30 @@ fn candidate(text: &str, cfg: &Config, change: &ConfigChange, secrets: &Secrets)
     let view = read(cfg, secrets, false);
     let section = locate(&view, change)?;
     let mut text = text.to_owned();
-    if let Some(name) = section.section.strip_prefix("tunnel.") {
-        tunnels::edit(&mut text, section, change, name)?;
-    } else {
-        apply_settings(&mut text, section, change)?;
-    }
+    apply_settings(&mut text, section, change)?;
     let cfg = config::parse(&text).map_err(|e| e.to_string())?;
     Ok((text, cfg))
 }
 
 fn apply_settings(text: &mut String, section: &ConfigSection, change: &ConfigChange) -> Result<()> {
     clear_auto_thresholds(text, section, change)?;
+    let mut rename = None;
     for (key, edit) in &change.fields {
         let field = compared(section, key, edit)?;
-        if edit.value != edit.read {
+        if edit.value == edit.read {
+            continue;
+        }
+        if let Some(old) = section.section.strip_prefix("tunnel.")
+            && key == "name"
+        {
+            let ConfigValue::Text(new) = &edit.value else { return Err("Wrong value for this setting.".into()) };
+            rename = Some((old, new));
+        } else {
             apply(text, section, field, edit)?;
         }
+    }
+    if let Some((old, new)) = rename {
+        tunnels::rename(text, old, new)?;
     }
     if let Some(project) = &change.project
         && change.fields.keys().any(|key| key.starts_with("checks."))

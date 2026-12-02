@@ -12,6 +12,10 @@ use crate::paths::Home;
 pub(super) const FILE: &str = "wall-service-ports.json";
 const TUNNELS: &str = "wall-tunnel-ports.lock";
 
+pub(crate) fn service_ports(config: &Config, web: Option<u16>) -> BTreeSet<u16> {
+    config.tunnels.values().map(|t| t.port).chain(web).collect()
+}
+
 // Also resolves the pages the bridge serves, returned with the bound port so the dashboard checks the same ones.
 pub(crate) fn start(
     home: &Home,
@@ -26,7 +30,7 @@ pub(crate) fn start(
     let assets = crate::web::resolve_assets(bin, config.mork.web_assets.as_deref());
     let web =
         config.mork.web_port.and_then(|port| crate::web::start(home, port, assets.clone())).map(|addr| addr.port());
-    let ports: BTreeSet<_> = config.tunnels.values().map(|t| t.port).chain(web).collect();
+    let ports = service_ports(config, web);
     serde_json::to_writer(&file, &ports)?;
     Ok((ports, web, assets))
 }

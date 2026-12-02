@@ -1,44 +1,10 @@
 use mork_types::config::Config;
-use mork_types::config::view::{ConfigChange, ConfigSection, ConfigValue};
+use mork_types::config::view::{ConfigChange, ConfigValue};
 use toml_edit::Value;
 
-use super::{compared, document};
+use super::document;
 
-pub(super) fn edit(
-    text: &mut String,
-    section: &ConfigSection,
-    change: &ConfigChange,
-    name: &str,
-) -> Result<(), String> {
-    let mut renamed = None;
-    for (key, update) in &change.fields {
-        compared(section, key, update)?;
-        if update.read == update.value {
-            continue;
-        }
-        let ConfigValue::Text(raw) = &update.value else { return Err("Wrong value for this setting.".into()) };
-        let value = match key.as_str() {
-            "name" => {
-                renamed = Some(raw);
-                continue;
-            }
-            "alias" | "url" => Value::from(raw.as_str()),
-            "port" | "remote_port" => {
-                Value::from(i64::from(raw.parse::<u16>().map_err(|_| "Enter a port from 1 to 65535.")?))
-            }
-            "auto_open" => Value::from(raw.parse::<bool>().map_err(|_| "Choose On or Off.")?),
-            _ => return Err("Unknown tunnel field.".into()),
-        };
-        let value = (key != "auto_open" || value.as_bool() == Some(true)).then_some(value);
-        document::set(text, &["tunnels", name, key], value)?;
-    }
-    if let Some(new) = renamed {
-        rename(text, name, new)?;
-    }
-    Ok(())
-}
-
-fn rename(text: &mut String, old: &str, new: &str) -> Result<(), String> {
+pub(super) fn rename(text: &mut String, old: &str, new: &str) -> Result<(), String> {
     let parsed = document::doc(text)?;
     if document::item(parsed.as_item(), &["tunnels", new]).is_some() {
         return Err("That tunnel name is already in use.".into());

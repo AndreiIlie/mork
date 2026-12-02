@@ -52,13 +52,20 @@ fn startable(p: &Poster<'_>, id: &CardId, ctx: Ctx<'_>) -> Result<(), String> {
     super::carried::taken(p.state, id, None).map_or(Ok(()), Err)
 }
 
+/// Preview and mock ports remain assigned to their card for its entire live run.
+pub fn live_card_ports(state: &State) -> impl Iterator<Item = (u16, &CardId)> {
+    state
+        .cards
+        .values()
+        .filter(|c| c.stage.is_live())
+        .flat_map(|c| [c.port, c.mock.and_then(|m| m.port)].into_iter().flatten().map(|port| (port, &c.id)))
+}
+
 // One port per live card (4.3.4).
 pub(super) fn port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
     let (from, to) = ctx.config.mork.port_range.split_once('-')?;
     let (from, to): (u16, u16) = (from.trim().parse().ok()?, to.trim().parse().ok()?);
-    let live = p.state.cards.values().filter(|c| c.stage.is_live());
-    let mut used: std::collections::BTreeSet<_> =
-        live.flat_map(|c| [c.port, c.mock.and_then(|m| m.port)]).flatten().collect();
+    let mut used: std::collections::BTreeSet<_> = live_card_ports(p.state).map(|(port, _)| port).collect();
     used.extend(p.all_new_cards().iter().filter_map(|c| c.port));
     used.extend(ctx.config.mork.web_port);
     used.extend(ctx.config.tunnels.values().map(|t| t.port));

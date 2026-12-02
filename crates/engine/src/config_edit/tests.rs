@@ -148,6 +148,13 @@ fn tunnel_edits_compare_saved_fields_and_preserve_unrelated_toml() {
     assert_eq!(cfg.tunnels.len(), 1);
     assert!(cfg.tunnels["stage.eu"].auto_open);
     assert_eq!(cfg.tunnels["stage.eu"].alias, "prod");
+    let mut reset = change("tunnel.stage.eu", "auto_open", json!({"text":"true"}), json!({"text":"false"}));
+    reset.fields.extend(change("tunnel.stage.eu", "name", json!({"text":"stage.eu"}), json!({"text":"qa"})).fields);
+    reset.fields.extend(change("tunnel.stage.eu", "port", json!({"text":"4001"}), json!({"text":"4003"})).fields);
+    let (saved, cfg) = candidate(&renamed, &cfg, &reset, &Secrets::default()).unwrap();
+    assert!(!saved.contains("auto_open"));
+    assert!(!cfg.tunnels["qa"].auto_open);
+    assert_eq!(cfg.tunnels["qa"].port, 4003);
 }
 
 #[test]

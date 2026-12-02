@@ -1,11 +1,10 @@
 use super::Engine;
-use crate::jobs::wall_ports::PortEdit;
+use crate::jobs::wall_ports::{PortEdit, service_ports};
 use crate::{config_edit, secrets::Secrets};
 use mork_types::config::Config;
 use mork_types::config::view::ConfigChange;
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 
 pub(super) fn invalid_config_command(cmd: &Value, invalid: mork_types::catalog::Invalid, secrets: &Secrets) -> String {
     let masked = secrets.mask_value(cmd);
@@ -40,8 +39,7 @@ impl Engine {
         let previous = std::mem::replace(&mut self.ctx.config, cfg);
         self.loaded_config = text;
         if previous.tunnels != self.ctx.config.tunnels {
-            self.apply_tunnel_edit(&previous, change, &secrets)
-                .map_err(|msg| ErrorBody::new(ErrorCode::Refused, secrets.mask(&msg)))?;
+            self.apply_tunnel_edit(&previous, change, &secrets);
         }
         self.refresh_routing(crate::clock::now_ms());
         self.pipe.slots.freed = true;
@@ -59,7 +57,7 @@ impl Engine {
                 if let Some(why) = self.tunnel_port_conflict(port) {
                     return Err(why);
                 }
-                let ports = self.service_ports(cfg);
+                let ports = service_ports(cfg, self.bound_web_port);
                 if ports != self.reserved_ports {
                     reservation =
                         Some(PortEdit::prepare(home, &self.reserved_ports, &ports).map_err(|e| e.to_string())?);
@@ -81,27 +79,19 @@ impl Engine {
         res
     }
 
-    fn service_ports(&self, cfg: &Config) -> BTreeSet<u16> {
-        cfg.tunnels.values().map(|t| t.port).chain(self.bound_web_port).collect()
-    }
-
-    fn apply_tunnel_edit(&mut self, previous: &Config, change: &ConfigChange, secrets: &Secrets) -> Result<(), String> {
+    fn apply_tunnel_edit(&mut self, previous: &Config, change: &ConfigChange, secrets: &Secrets) {
         let cfg = &self.ctx.config;
-        self.reserved_ports = self.service_ports(cfg);
+        self.reserved_ports = service_ports(cfg, self.bound_web_port);
         self.tunnels.definitions(cfg, secrets);
-        let Some((old, new)) = config_edit::tunnels::new_name(cfg, change) else { return Ok(()) };
+        let Some((old, new)) = config_edit::tunnels::new_name(cfg, change) else { return };
         let before = &previous.tunnels[old];
         let after = &cfg.tunnels[new];
         if old != new {
-            self.tunnels.renamed(old, new)?;
+            self.tunnels.renamed(&self.opts.home, old, new);
         }
         if before.alias != after.alias || before.port != after.port || before.remote_port != after.remote_port {
-            self.tunnels.reconnect(&self.opts.home, new, after)?;
+            self.tunnels.reconnect(&self.opts.home, new, after);
         }
-        if old != new {
-            self.tunnels.save_wanted(&self.opts.home)?;
-        }
-        Ok(())
     }
 }
 

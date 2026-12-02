@@ -19,7 +19,9 @@ interface EditProps {
   live: boolean;
 }
 
-function TunnelEdit({ tunnel, config, live, section, close }: EditProps & { section: ConfigSection; close: () => void }) {
+function TunnelEdit({ name, tunnel, config, live, section, close }: {
+  name: string; tunnel?: TunnelView; config: Config; live: boolean; section: ConfigSection; close: () => void;
+}) {
   const editor = useConfigSection(section, config.refresh);
   const auto = editor.value("auto_open");
   const connectionEdited = ["port", "remote_port", "alias"].some(key => {
@@ -28,7 +30,7 @@ function TunnelEdit({ tunnel, config, live, section, close }: EditProps & { sect
     return saved && value && "text" in saved && "text" in value && saved.text !== value.text;
   });
   return <form className="border-t border-gray-400 bg-background-200 px-edge py-3"
-    onSubmit={async event => { event.preventDefault(); if (!locked(config, live) && editor.dirty && await editor.save()) close(); }}>
+    onSubmit={async event => { event.preventDefault(); if (tunnel && !locked(config, live) && editor.dirty && await editor.save()) close(); }}>
     <fieldset disabled={locked(config, live) || editor.busy} className="min-w-0 space-y-3">
       {fields.map(([key, label]) => <label key={key} className="flex max-w-[560px] flex-wrap items-center gap-x-3 gap-y-1">
         <span className="w-[116px] text-label-13 text-gray-900">{label}</span>
@@ -38,58 +40,73 @@ function TunnelEdit({ tunnel, config, live, section, close }: EditProps & { sect
         {auto && "text" in auto ? <Segmented compact options={["Off", "On"] as const} value={auto.text === "true" ? "On" : "Off"}
           onChange={choice => editor.edit("auto_open", {text: String(choice === "On")}, "Auto-open on boot")} /> : <Withheld />}
       </div>
-      {connectionEdited && (tunnel.status === "open" || tunnel.status === "opening") &&
+      {connectionEdited && (tunnel?.status === "open" || tunnel?.status === "opening") &&
         <p className="text-label-12 text-gray-900">Saving reconnects {tunnel.name} and interrupts its current connections.</p>}
+      {!tunnel && <RefusalLine refusal={`${name} is no longer configured. Your edits are kept here.`} className="mt-1" />}
       <RefusalLine refusal={editor.refusal || null} className="mt-1" />
       <div className="flex items-center gap-2">
-        <Button tier="primary" size="sm" type="submit" disabled={!editor.dirty}>Save</Button>
+        <Button tier="primary" size="sm" type="submit" disabled={!editor.dirty || !tunnel}>Save</Button>
         <Button tier="ghost" size="sm" onClick={close}>Discard</Button>
       </div>
     </fieldset>
   </form>;
 }
 
-function TunnelRow({ tunnel, config, live }: EditProps) {
-  const [editing, setEditing] = useState(false);
+function TunnelRow({ tunnel, config, live, editing, edit }: EditProps & { editing: boolean; edit: () => void }) {
   const offers = useHandOffers();
   const {name, status, url} = tunnel;
-  const sectionName = "tunnel." + name;
-  const section = config.view?.sections.find(s => s.section === sectionName);
   const flag = typeof status === "string" ? status : "failed" in status ? "failed" : "dropped";
   const error = typeof status === "string" ? null : "failed" in status ? status.failed : status.dropped;
   const disabled = !live || !!offers.pending.tunnel || flag === "closing";
   const action = (label: string, open: boolean) => <Button tier="secondary" size="sm" disabled={disabled}
     aria-label={label + " " + name} onClick={() => offers.press("tunnel", {label, command: {tunnel: {name, open}}})}>{label}</Button>;
-  const edit = async () => {
-    if ((await config.refresh().catch(() => null))?.sections.some(s => s.section === sectionName)) setEditing(true);
-  };
-  return <div>
-    <Row actions={<div className="flex flex-wrap items-center justify-end gap-2">
-      <Button tier="ghost" size="sm" pressed={editing} disabled={locked(config, live)} onClick={edit} aria-label={"Edit " + name}>Edit</Button>
-      {error !== null && action("Retry", true)}
-      {flag === "closed" ? action("Open", true) : action("Close", false)}
-    </div>}>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="break-all font-medium">{name}</span>
-          <span className="flex items-center gap-1.5 font-mono text-label-12 text-gray-900"><Dot color={colors[flag]} />{flag[0].toUpperCase() + flag.slice(1)}</span>
-        </div>
-        <div className="mt-1 break-all font-mono text-label-12">{url && live && flag === "open" ?
-          <a href={url} target="_blank" rel="noreferrer" className="text-gray-1000 underline decoration-gray-500 underline-offset-2 hover:decoration-gray-1000">{url}</a> :
-          <span className="text-gray-700">{url ?? "URL withheld"}</span>}</div>
-        <RefusalLine refusal={offers.refusals.tunnel ?? error} className="mt-1 break-words" />
+  return <Row actions={<div className="flex flex-wrap items-center justify-end gap-2">
+    <Button tier="ghost" size="sm" pressed={editing} disabled={locked(config, live)} onClick={edit} aria-label={"Edit " + name}>Edit</Button>
+    {error !== null && action("Retry", true)}
+    {flag === "closed" ? action("Open", true) : action("Close", false)}
+  </div>}>
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="break-all font-medium">{name}</span>
+        <span className="flex items-center gap-1.5 font-mono text-label-12 text-gray-900"><Dot color={colors[flag]} />{flag[0].toUpperCase() + flag.slice(1)}</span>
       </div>
-    </Row>
-    {editing && section && <TunnelEdit section={section} config={config} live={live} tunnel={tunnel} close={() => setEditing(false)} />}
-  </div>;
+      <div className="mt-1 break-all font-mono text-label-12">{url && live && flag === "open" ?
+        <a href={url} target="_blank" rel="noreferrer" className="text-gray-1000 underline decoration-gray-500 underline-offset-2 hover:decoration-gray-1000">{url}</a> :
+        <span className="text-gray-700">{url ?? "URL withheld"}</span>}</div>
+      <RefusalLine refusal={error} className="mt-1 break-words" />
+      <RefusalLine refusal={offers.refusals.tunnel ?? null} className="mt-1 break-words" />
+    </div>
+  </Row>;
 }
 
 export function Tunnels({ tunnels, live }: { tunnels: TunnelView[]; live: boolean }) {
   const config = useConfig(live);
+  const [editors, setEditors] = useState(new Map<string, ConfigSection>());
+  const rows = new Map(tunnels.map(tunnel => [tunnel.name, tunnel]));
+  const names = [...rows.keys(), ...Array.from(editors.keys()).filter(name => !rows.has(name))];
+  async function edit(name: string) {
+    const view = await config.refresh().catch(() => null);
+    const section = view?.sections.find(s => s.section === "tunnel." + name);
+    if (section) setEditors(current => new Map(current).set(name, section));
+  }
+  function close(name: string) {
+    setEditors(current => {
+      const next = new Map(current);
+      next.delete(name);
+      return next;
+    });
+  }
   return <SettingsPage title="Tunnels" words="SSH web forwards configured in mork.toml.">
     <ConfigState config={config} live={live} />
-    {tunnels.length ? <List>{tunnels.map(tunnel =>
-      <TunnelRow key={tunnel.name} tunnel={tunnel} config={config} live={live} />)}</List> :
+    {names.length ? <List>{names.map(name => {
+      const tunnel = rows.get(name);
+      const opened = editors.get(name);
+      const section = opened && (config.view?.sections.find(s => s.section === opened.section) ?? opened);
+      return <div key={name}>
+        {tunnel && <TunnelRow tunnel={tunnel} live={live} config={config} editing={!!opened} edit={() => void edit(name)} />}
+        {section && <TunnelEdit name={name} tunnel={tunnel} section={section} config={config} live={live} close={() => close(name)} />}
+      </div>;
+    })}</List> :
       <p className="text-label-13 text-gray-700">No configured tunnels.</p>}
   </SettingsPage>;
 }
