@@ -22,13 +22,19 @@ export interface QuotaReading {
   resetLeft: string | null;
 }
 
+// The provider's window start, from its reset and nominal length, and the effective reset the window runs to.
+function effectiveWindow(w: Share, nowMs: number): { start: number; end: number } | null {
+  const length = WINDOW_MS[w.window];
+  if (length === undefined || w.reset_ms == null) return null;
+  return { start: w.reset_ms - length, end: effectiveReset(w, nowMs) ?? w.reset_ms };
+}
+
 /** The share gone of the window from the provider's start to the effective reset: live with the clock. */
 export function elapsedPercent(w: Share, nowMs: number): number | null {
-  const length = WINDOW_MS[w.window];
-  if (length === undefined || w.reset_ms == null || w.reset_ms <= nowMs) return null;
-  const start = w.reset_ms - length;
-  const span = (effectiveReset(w, nowMs) ?? w.reset_ms) - start;
-  const gone = nowMs - start;
+  const window = w.reset_ms != null && w.reset_ms > nowMs ? effectiveWindow(w, nowMs) : null;
+  if (window === null) return null;
+  const gone = nowMs - window.start;
+  const span = window.end - window.start;
   return gone > 0 && gone < span ? (gone / span) * 100 : null;
 }
 
@@ -65,11 +71,9 @@ function poolLabel(cli: string): string {
 }
 
 function runsOutIn(w: Share, ends: number | null, nowMs: number): number | null {
-  const length = WINDOW_MS[w.window];
-  if (ends === null || ends <= 100 || length === undefined || w.reset_ms == null) return null;
-  const start = w.reset_ms - length;
-  const end = effectiveReset(w, nowMs) ?? w.reset_ms;
-  return start + (end - start) * (100 / ends) - nowMs;
+  const window = effectiveWindow(w, nowMs);
+  if (ends === null || ends <= 100 || window === null) return null;
+  return window.start + (window.end - window.start) * (100 / ends) - nowMs;
 }
 
 /** Ranks up to three current windows by confirmed exhaustion, forecast exhaustion time, then projected usage. */
