@@ -100,9 +100,21 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         let why = crate::queue::joins::BEFORE_CHECKS;
         return crate::queue::joins::through_foreman(p, card, why, tip.clone(), ctx);
     }
+    finish_deliverable(&mut card);
     crate::reviews::picks::submitted(p, &mut card, ctx);
     p.journal("build.submitted", Some(id.as_str()), serde_json::json!({"head": card.head}));
     start_checks(p, card, ctx);
+}
+
+// The last deliverable's work ends at the head its `built` submits; a later fix keeps that first head.
+fn finish_deliverable(card: &mut Card) {
+    let head = card.head.clone();
+    let Some(plan) = card.plan.as_mut() else { return };
+    let i = plan.current;
+    let approved = plan.deliverables.get_mut(i).and_then(|d| d.approved.as_mut());
+    if let Some(a) = approved.filter(|a| a.verified.is_none()) {
+        a.verified = head;
+    }
 }
 
 // A late `built` of the same head: its stage, gates and train candidate stay, the builder told why.

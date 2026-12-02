@@ -46,7 +46,7 @@ pub(crate) fn fields(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Result<
         return Err("this `built` finishes a deliverable another follows: `review` is null until the last".into());
     }
     let words = r.next_difficulty.as_deref().ok_or("finishing a deliverable needs the next one's `next_difficulty`")?;
-    let next_difficulty = Difficulty::for_start("builder", words)?;
+    let next_difficulty = Difficulty::for_seat("builder", words)?;
     let handoff = r.handoff.as_deref().map(str::trim).filter(|h| !h.is_empty());
     let handoff = handoff.ok_or("finishing a deliverable needs its `handoff` for the next one's fresh session")?;
     Ok(Submission { review: None, rollover: Some(PendingRollover { next_difficulty, handoff: handoff.to_owned() }) })

@@ -153,4 +153,46 @@ mod tests {
         assert_eq!(state.agents.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["web-1/builder"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    // An agent row as a version 64 state kept it, with the fields this build no longer reads.
+    fn old_row(key: &str, role: Role, parent: Option<&str>) -> String {
+        let who = Who { key: key.into(), seat: role.as_str().into(), role, place: "web-1".into() };
+        let mut v = serde_json::to_value(mork_core::post::new_agent(&who)).unwrap();
+        v["parent"] = serde_json::json!(parent);
+        if parent.is_some() {
+            v["deliverable"] = serde_json::json!("Implementation");
+            v["builder_news"] = serde_json::json!([]);
+        }
+        v.to_string()
+    }
+
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn a_drained_version_64_state_opens_at_65_with_its_done_cards_old_seats() {
+        let dir = std::env::temp_dir().join(format!("mork-state-v64-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let db = dir.join("state.db");
+        let mut store = Store::open(&db, "test").unwrap();
+        store.commit(&[card(1, Stage::Done)], &[], 1).unwrap();
+        let rows = [
+            ("web-1/foreman", old_row("web-1/foreman", Role::Foreman, None)),
+            ("web-1/builder-1", old_row("web-1/builder-1", Role::Builder, Some("web-1/foreman"))),
+        ];
+        for (id, data) in rows {
+            store.conn.execute("INSERT INTO entities (kind, id, data) VALUES ('agent', ?1, ?2)", [id, &data]).unwrap();
+        }
+        store.conn.pragma_update(None, "user_version", 64).unwrap();
+        drop(store);
+        let store = Store::open(&db, "test").unwrap();
+        assert_eq!(store.version, super::super::schema::NEWEST);
+        assert_eq!(store.version, 65);
+        let state = store.load().unwrap();
+        assert!(state.unloaded.cards.contains_key("web-1") && state.agents.is_empty());
+        // The done card's records, as a view of it reads them, keep its room seat and leave the retired child out.
+        let (_, records) = store.cards_records(&[mork_types::CardId::new("web-1")].into()).unwrap().remove(0);
+        assert_eq!(records.card.unwrap().stage, Stage::Done);
+        assert_eq!(records.agents.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(), ["web-1/foreman"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

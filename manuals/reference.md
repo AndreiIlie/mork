@@ -908,7 +908,7 @@ It agrees the specification and records the decisions under the card's delegatio
 On a visual card its first turn is “Build the baseline.”
 The builder records the outline at brief and recaps the plan for the current deliverable, its checkout read-only.
 Approval releases its brief researchers and gives it the build in the same session, its checkout writable.
-A `built` that finishes a deliverable another follows carries `next_difficulty`, the next one's rating, and `handoff`, what its work leaves the next: once its checkout is captured clean, the card returns to brief and the builder plans the next deliverable in a fresh session at that rating.
+A `built` that finishes a deliverable another follows carries `next_difficulty`, the next one's builder topic ratings (`reasoning=3.5,ui=4.0`), and `handoff`, what its work leaves the next: once its checkout is captured clean, the card returns to brief and the builder plans the next deliverable in a fresh session at that rating.
 The last deliverable's `built` submits the finished head, rating its linked review card foreman's difficulty in `review`, one bare number such as `3.5` (missing is refused for one correction, while baseline completion leaves `review` null); the engine chooses that foreman's pair, and with no open candidate it waits, asking nobody.
 A visual card's mock, made at brief on its baseline, ends with the approve.
 A report starts at its foreman's report request.

@@ -472,7 +472,7 @@ fn planning_with_visual_off(delegated: bool, rebrief: bool) -> Sim {
 fn finish_first(s: &mut Sim) {
     let mut done = reply("built", "First screen built");
     done["review"] = Value::Null;
-    done["next_difficulty"] = json!("3.5");
+    done["next_difficulty"] = json!("reasoning=3.5");
     done["handoff"] = json!("The first screen is in src/a.rs.");
     s.turn(&format!("{CARD}/builder"), done);
     s.take(CARD, "first", "base1", &["src/a.rs"]);

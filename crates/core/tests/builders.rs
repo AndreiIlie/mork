@@ -9,11 +9,12 @@ mod common;
 use common::{Sim, reply, sha};
 use mork_core::agents::{reply::outcomes, turns};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
+use mork_types::action::ActionWhat;
 use mork_types::card::{Mock, MockStep, Stage};
 use mork_types::choice::{Difficulty, Rating, Topic};
 use mork_types::reply::Outcome;
 use mork_types::state::{Owed, Sender};
-use mork_types::work::Purpose;
+use mork_types::work::{Purpose, Taken};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
@@ -163,6 +164,7 @@ fn a_deliverable_another_follows_needs_its_next_rating_and_handoff() {
         (rollover(Value::Null, json!("reasoning=3.0"), Value::Null), "handoff"),
         (rollover(Value::Null, json!("reasoning=3.0"), json!("  ")), "handoff"),
         (rollover(Value::Null, json!("correctness=3.0"), json!(HANDOFF)), "isn't a builder topic"),
+        (rollover(Value::Null, json!("3.5"), json!(HANDOFF)), "rated per topic"),
     ];
     for (r, why) in cases {
         let mut s = building(&["Engine", "Window"]);
@@ -214,8 +216,10 @@ fn the_next_deliverable_is_planned_fresh_and_its_built_submits_the_card() {
     s.turn(BUILDER, reply("built", "Window done"));
     s.take(CARD, "h2", "base1", &["src/engine.rs", "src/window.rs"]);
     let c = s.card(CARD);
-    assert_eq!((c.stage, c.plan.unwrap().current), (Stage::Checks, 1));
+    let plan = c.plan.unwrap();
+    assert_eq!((c.stage, plan.current), (Stage::Checks, 1));
     assert_eq!(c.head, Some(sha("h2")));
+    assert_eq!(plan.deliverables[1].approved.as_ref().unwrap().verified, Some(sha("h2")));
 }
 
 #[test]
@@ -247,4 +251,86 @@ fn a_reopened_mock_makes_the_builders_turn_read_only_until_its_approve() {
     assert!(matches!(s.state.agents[BUILDER].owed, Some(Owed::Correction { .. })));
     assert!(!s.card(CARD).gates.built_pending);
     assert!(s.open_jobs(|p| matches!(p, Purpose::Bundle { .. })).is_empty());
+}
+
+// The capture's take of `head`, refused for rewriting commits already pushed.
+fn rewritten_take(s: &mut Sim, head: &str) {
+    let job = s.open_jobs(|p| matches!(p, Purpose::Bundle { .. }))[0].clone();
+    s.end_job(&job, json!({"branch": CARD, "head": sha(head), "clean": true, "dirty": [], "bundle": true}));
+    let a = s.action_of(|w| matches!(w, ActionWhat::Take { .. }));
+    let changed = ["src/engine.rs"];
+    let taken = Taken {
+        head: sha(head),
+        fork: sha("base1"),
+        changed: changed.iter().map(|f| (*f).to_owned()).collect(),
+        lines: 10,
+        rewrites_pushed: true,
+        base_tip: sha(s.tip),
+        internals: None,
+        contents: common::contents(head, &changed),
+    };
+    s.returned(&a.id, Ok(serde_json::to_value(taken).unwrap()));
+    s.settle_actions();
+}
+
+// The card stays at the finished deliverable's build, its rollover gone, and the builder asked to fix the capture.
+fn rolled_nothing_over(s: &Sim, asked: &str) {
+    let c = s.card(CARD);
+    assert!(c.gates.rollover.is_none() && !c.gates.built_pending, "{:?}", c.gates);
+    assert_eq!((c.stage, c.plan.unwrap().current), (Stage::Build, 0));
+    assert_eq!(s.engine_to(CARD, "builder").pop().unwrap().headline, asked);
+    assert!(s.state.agents[BUILDER].fresh.is_none(), "the session stays warm for the fix");
+}
+
+#[test]
+fn a_rollover_built_on_a_dirty_tree_or_a_rewritten_push_rolls_nothing_over() {
+    let mut s = building(&["Engine", "Window"]);
+    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    let job = s.open_jobs(|p| matches!(p, Purpose::Bundle { .. }))[0].clone();
+    s.end_job(&job, json!({"branch": CARD, "clean": false, "dirty": ["src/engine.rs"], "bundle": false}));
+    s.settle_actions();
+    rolled_nothing_over(&s, "Commit your changes");
+
+    let mut s = building(&["Engine", "Window"]);
+    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    rewritten_take(&mut s, "h1");
+    rolled_nothing_over(&s, "Add commits on top");
+}
+
+// The builder's next pair, as its next turn would run on it.
+fn next_pair(s: &Sim, key: &str) -> mork_types::state::Choice {
+    let a = &s.state.agents[key];
+    a.pending.clone().or_else(|| a.choice.clone()).unwrap()
+}
+
+#[test]
+fn a_rollover_keeps_the_operators_pick_and_rates_the_dm_alike() {
+    let mut s = building(&["Engine", "Window"]);
+    s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
+    s.operator(json!({"pick": {"agent": BUILDER, "model": "claude-fable-5-2", "effort": "max"}})).unwrap();
+    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.6,reasoning=2.1"), json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    assert_eq!(s.stage(CARD), Stage::Brief);
+    let pair = next_pair(&s, BUILDER);
+    assert_eq!((pair.by.as_str(), pair.model.as_str()), ("operator", "claude-fable-5-2"));
+    let rated = Difficulty::for_seat("builder", "ui=4.6,reasoning=2.1").unwrap();
+    assert_eq!(s.state.agents[BUILDER].difficulty.as_ref(), Some(&rated));
+    let dm = format!("{BUILDER}/dm");
+    assert_eq!(s.state.agents[dm.as_str()].difficulty.as_ref(), Some(&rated));
+    assert_eq!(next_pair(&s, &dm).model, "claude-fable-5-2");
+}
+
+#[test]
+fn a_rollover_on_a_closed_pool_keeps_the_launched_pair_waiting_for_an_open_one() {
+    let mut s = building(&["Engine", "Window"]);
+    let launched = next_pair(&s, BUILDER);
+    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.state.stances.get_mut("codex").unwrap().stance = mork_types::usage::Stance::Skip;
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    assert_eq!(s.stage(CARD), Stage::Brief, "the rollover itself waits for no pool");
+    let a = &s.state.agents[BUILDER];
+    let pending = a.pending.as_ref().expect("the launched pair stays pending");
+    assert_eq!(pending.by, mork_core::agents::choice::ENGINE);
+    assert_eq!((pending.cli, &pending.model, pending.effort), (launched.cli, &launched.model, launched.effort));
+    assert!(a.fresh.is_some() && !s.owed(BUILDER), "the fresh session waits for an open pool");
 }
