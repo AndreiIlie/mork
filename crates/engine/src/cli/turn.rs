@@ -69,11 +69,13 @@ pub fn started(st: &mut StreamState) {
 /// The turn ended when the line in hand was read; the first time holds.
 pub fn finished(st: &mut StreamState) {
     st.ended_ms = st.ended_ms.or(st.at);
+    st.retry = None;
 }
 
 /// The job ended at `last`, as the engine saw it: a step it left running, as a cut turn's, ended
 /// then, or at the turn's end if later.
 pub fn close(st: &mut StreamState, last: Option<i64>) {
+    st.retry = None;
     let at = last.max(st.ended_ms);
     for s in st.steps.iter_mut().filter(|s| s.end_ms.is_none()) {
         s.end_ms = s.start_ms.zip(at).map(|(start, end)| start.max(end));
@@ -111,7 +113,14 @@ pub fn turn_of(st: &StreamState, job: &JobId) -> TurnView {
             None => after.extend(details.iter().cloned()),
         }
     }
-    let mut t = TurnView { job: job.clone(), steps, after, cut: st.details_cut, ..TurnView::default() };
+    let mut t = TurnView {
+        job: job.clone(),
+        steps,
+        after,
+        retry: st.retry.clone(),
+        cut: st.details_cut,
+        ..TurnView::default()
+    };
     thinking(st, &mut t);
     t.steps = beneath(st, t.steps);
     t.read = read_points(st, &t);

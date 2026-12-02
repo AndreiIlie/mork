@@ -72,8 +72,7 @@ pub struct StreamState {
     /// result), as read.
     pub started_ms: Option<i64>,
     pub ended_ms: Option<i64>,
-    /// Messages delivered into the turn, by id, that reached the model and await its answer (Claude), or that
-    /// reached it so far (Codex) (fac-389).
+    /// Messages delivered into the turn, by id, awaiting evidence that the model read them (fac-389).
     pub staged: Vec<String>,
     /// The delivered messages the model read before its reply (fac-389).
     pub taken: Vec<String>,
@@ -81,6 +80,10 @@ pub struct StreamState {
     pub read_at: std::collections::BTreeMap<String, usize>,
     /// Codex's latest agent message, its reply once its turn completed (app-server).
     pub last_text: Option<String>,
+    // A later completion of a model item already seen cannot acknowledge newer input.
+    codex_output: std::collections::BTreeSet<String>,
+    // The active retry stays visible even as older notices move through the turn stream.
+    retry: Option<String>,
     /// The model answered the turn's prompt: an output of its own on the main thread (fac-620).
     pub answered: bool,
     /// The session's context was compacted during the turn (fac-620).

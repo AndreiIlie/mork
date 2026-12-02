@@ -1631,6 +1631,7 @@ export type TurnView = {
   cut?: boolean;
   thought_ms?: number;
   thinking_since?: number;
+  retry?: string;
 };
 
 export type Under = {

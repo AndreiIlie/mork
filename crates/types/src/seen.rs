@@ -27,6 +27,9 @@ pub struct TurnView {
     /// Since when, in epoch ms, the model has worked with no tool running, while the turn runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_since: Option<i64>,
+    /// The latest error while the app-server is retrying this turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<String>,
 }
 
 /// A delivered message's position among the turn's steps.

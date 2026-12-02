@@ -285,6 +285,7 @@ Changes nothing.
 
 With `--full`, each agent row of a card's room and DMs carries its `turn`: read for the views alone and kept in memory, never in the state, so no gate, job or turn waits on them.
 `turn`: the agent's latest turn, its own job's only (a child's never shows in its parent's row), as its stream told it: its steps, each with the text and thinking given before it (thinking only where the stream gave nonempty thinking or reasoning; a subagent's marked `sub`), and `after`, the text no step followed; never the reply.
+`turn.retry` carries the latest error while Codex retries the turn.
 A view keeps only its agents' latest steps: `cut` says some went, and a text's own `cut` that it was cut.
 The card header's `about.seat_costs` gives each seat's current-run `agent`, `cost_cents`, `unknown` flag and four `tokens` sums, including seats already gone.
 Each agent row also carries an optional `cache` (`running`, or `idle` with `cold_at_ms`), and a card's room view carries `summaries` (its card's and each carried card's) and `findings` (its review card's raised findings with their states, without proofs).

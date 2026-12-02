@@ -60,7 +60,7 @@ function StepRow({ st, before, runs, nowMs }: { st: StepView; before: number; ru
 
 function thinkingMs(turn: ChatTurn, nowMs: number): number | null {
   const since = turn.turn.thinking_since;
-  if (!turn.running || since === undefined || nowMs - since < 1000) return null;
+  if (!turn.running || turn.turn.retry !== undefined || since === undefined || nowMs - since < 1000) return null;
   return nowMs - since;
 }
 
@@ -191,7 +191,8 @@ export function ActivityTracker({ reviewForeman, turn, nowMs }: { reviewForeman?
   const [open, setOpen] = useState(false);
   const steps = turn.turn.steps;
   const thinking = thinkingMs(turn, nowMs);
-  const status = thinking !== null ? `Thinking… ${took(thinking)}` : steps.length === 0 ? "working" : "";
+  const retry = turn.turn.retry;
+  const status = retry ?? (thinking !== null ? `Thinking… ${took(thinking)}` : steps.length === 0 ? "working" : "");
   return (
     <div data-unfold-row className="py-1">
       <button
@@ -202,7 +203,7 @@ export function ActivityTracker({ reviewForeman, turn, nowMs }: { reviewForeman?
       >
         <Dot color="green" pulse />
         <span className="shrink-0 font-mono text-gray-1000">{turn.agent === reviewForeman ? "review foreman" : agentSeatName(turn.agent)}</span>
-        <span className="min-w-0 flex-1 truncate">{open ? "" : status}</span>
+        <span className="min-w-0 flex-1 truncate" title={open ? undefined : retry}>{open ? "" : status}</span>
         <span className="shrink-0 font-mono tabular-nums text-gray-700">{turnNote(turn, nowMs)}</span>
         <ChevronIcon open={open} className="text-gray-700" />
       </button>

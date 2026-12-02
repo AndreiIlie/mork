@@ -1,5 +1,5 @@
 //! Codex's app-server stream (fac-389): a walled turn's notifications, read as its exec stream is. The reply is the
-//! turn's last agent message; a message steered in was read if it reached the turn before that message.
+//! turn's last agent message. New model output confirms the preceding delivered messages.
 
 use mork_types::seen::DetailKind;
 use serde_json::Value;
@@ -20,18 +20,40 @@ pub fn read_line(st: &mut StreamState, line: &str) {
     {
         return;
     }
-    match ev.get("method").and_then(Value::as_str) {
+    let method = ev.get("method").and_then(Value::as_str);
+    if ev.get("id").is_none()
+        && let Some(method) = method
+    {
+        progress(st, method, params);
+    }
+    match method {
         Some("turn/started") => turn::started(st),
         Some("item/started") => item(st, params, false),
         Some("item/completed") => item(st, params, true),
         Some("turn/completed") => completed(st, params.get("turn").unwrap_or(&Value::Null)),
-        // A retried error isn't the turn's end.
-        Some("error") if params.get("willRetry").and_then(Value::as_bool) != Some(true) => {
-            failed(st, codex::error_words(params));
-        }
+        Some("error") if will_retry(params) => retry(st, params),
+        Some("error") => failed(st, codex::error_words(params)),
         Some(_) => {}
         None => answered(st, &ev),
     }
+}
+
+pub(super) fn will_retry(params: &Value) -> bool {
+    params.get("willRetry").and_then(Value::as_bool) == Some(true)
+}
+
+fn retry(st: &mut StreamState, params: &Value) {
+    if st.result.is_some() {
+        return;
+    }
+    let message = codex::error_words(params);
+    let details = params.pointer("/error/additionalDetails").and_then(Value::as_str).map(str::trim);
+    let words = match details.filter(|d| !d.is_empty() && !message.contains(d)) {
+        Some(details) => format!("{message} · {details}"),
+        None => message,
+    };
+    turn::detail(st, &format!("retry\0{words}"), None, DetailKind::Text, &words);
+    st.retry = Some(turn::cut_to(&words, turn::DETAIL_MAX).0);
 }
 
 // The thread's opening answers with its id; a refused thread or turn ends it.
@@ -85,17 +107,57 @@ fn completed(st: &mut StreamState, t: &Value) {
 const TOOL_ITEMS: [&str; 6] =
     ["commandExecution", "fileChange", "webSearch", "mcpToolCall", "dynamicToolCall", "collabAgentToolCall"];
 
+fn model_item(kind: &str) -> bool {
+    matches!(kind, "agentMessage" | "reasoning") || TOOL_ITEMS.contains(&kind)
+}
+
+// A completion of earlier work can arrive during a retry; fresh streamed output can end the wait.
+pub(super) fn model_progress<'a>(method: &str, params: &'a Value) -> Option<&'a str> {
+    let id = match method {
+        "item/started" if params.pointer("/item/type").and_then(Value::as_str).is_some_and(model_item) => {
+            params.pointer("/item/id").and_then(Value::as_str)
+        }
+        "item/agentMessage/delta" | "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta"
+            if params.get("delta").and_then(Value::as_str).is_some_and(|delta| !delta.is_empty()) =>
+        {
+            params.get("itemId").and_then(Value::as_str)
+        }
+        _ => None,
+    };
+    id.filter(|id| !id.is_empty())
+}
+
+fn progress(st: &mut StreamState, method: &str, params: &Value) {
+    if st.result.is_none()
+        && let Some(id) = model_progress(method, params)
+    {
+        st.retry = None;
+        acknowledge(st, id);
+    }
+}
+
+fn acknowledge(st: &mut StreamState, id: &str) {
+    if st.result.is_none() && !id.is_empty() && st.codex_output.insert(id.to_owned()) {
+        st.answered = true;
+        st.taken.append(&mut st.staged);
+    }
+}
+
 fn item(st: &mut StreamState, params: &Value, completed: bool) {
     let Some(it) = params.get("item") else { return };
     let field = |k: &str| it.get(k).and_then(Value::as_str).unwrap_or("");
     let kind = field("type");
     // Only the turn's model writes these items in its own thread (fac-620); a compaction counts once it completed.
-    st.answered |= matches!(kind, "agentMessage" | "reasoning") || TOOL_ITEMS.contains(&kind);
+    st.answered |= model_item(kind);
     st.compacted |= completed && kind == "contextCompaction";
+    if completed && model_item(kind) {
+        acknowledge(st, field("id"));
+    }
     match kind {
         "userMessage" => {
             if let Some(id) = it.get("clientId").and_then(Value::as_str)
-                && !st.staged.iter().any(|s| s == id)
+                && st.result.is_none()
+                && !st.staged.iter().chain(&st.taken).any(|s| s == id)
             {
                 st.staged.push(id.to_owned());
                 let step = st.steps.iter().filter(|s| s.thread.is_none()).count();
@@ -105,9 +167,6 @@ fn item(st: &mut StreamState, params: &Value, completed: bool) {
         "agentMessage" if completed => {
             let text = field("text").trim();
             st.last_text = Some(text.to_owned());
-            // Whatever reached the turn before its latest message was read by it.
-            st.taken.clone_from(&st.staged);
-            turn::read(st);
             if serde_json::from_str::<Value>(text).is_ok_and(|v| v.is_object()) {
                 return;
             }
@@ -125,5 +184,57 @@ fn item(st: &mut StreamState, params: &Value, completed: bool) {
         }
         t if TOOL_ITEMS.contains(&t) => codex::tool_item(st, it, completed),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn retry_notices_follow_the_root_turn() {
+        let mut st = StreamState::default();
+        let emit = |st: &mut StreamState, method, params| {
+            read_line(st, &json!({"method": method, "params": params}).to_string());
+        };
+        read_line(&mut st, r#"{"id":2,"result":{"thread":{"id":"root"}}}"#);
+        for reason in ["Reconnecting... 2/5", "Reconnecting... 3/5"] {
+            emit(
+                &mut st,
+                "error",
+                json!({"threadId": "root", "willRetry": true, "error": {
+                    "message": reason, "additionalDetails": "Selected model is at capacity."
+                }}),
+            );
+        }
+        emit(
+            &mut st,
+            "item/started",
+            json!({"threadId": "child", "item": {"type": "reasoning", "id": "child-output"}}),
+        );
+        assert!(st.result.is_none());
+        assert!(st.steps.is_empty());
+        let view = turn::turn_of(&st, &Default::default());
+        assert_eq!(view.retry.as_deref(), Some("Reconnecting... 3/5 · Selected model is at capacity."));
+        assert_eq!(view.after.len(), 2);
+        assert!(view.after[0].text.starts_with("Reconnecting... 2/5"));
+
+        emit(
+            &mut st,
+            "item/reasoning/summaryTextDelta",
+            json!({"threadId": "root", "itemId": "root-output", "delta": "Working again"}),
+        );
+        assert_eq!(turn::turn_of(&st, &Default::default()).retry, None);
+
+        emit(&mut st, "error", json!({"threadId": "root", "willRetry": true, "error": {"message": "Disconnected"}}));
+        emit(
+            &mut st,
+            "error",
+            json!({"threadId": "root", "willRetry": false, "error": {"message": "Retries exhausted"}}),
+        );
+        assert_eq!(st.result, Some(Err("Retries exhausted".into())));
+        assert_eq!(turn::turn_of(&st, &Default::default()).retry, None);
     }
 }

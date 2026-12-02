@@ -6,6 +6,8 @@ use mork_core::decide::Decision;
 use mork_core::messages::places::Who;
 use mork_core::post::{Poster, new_agent};
 use mork_core::state::Change;
+use mork_core::views::conversation;
+use mork_types::Command;
 use mork_types::job::{Claim, ExitRecord, JOB_FORMAT, JobKind, JobSpec, Live, RunInfo, WallMode};
 use mork_types::reply::Role;
 use mork_types::state::{AgentStatus, JobStatus, MessageKind, Owed, Sender, Settlement};
@@ -142,6 +144,11 @@ impl Fixture {
         self.output(json!({"method": "item/completed", "params": {"item": item, "threadId": "saved-thread"}}));
     }
 
+    fn echo(&self, seq: u64) {
+        let input = files::read_json::<Delivery>(&self.dir.input().join(format!("{seq}.json"))).unwrap().unwrap();
+        self.item(json!({"type": "userMessage", "id": format!("input-{seq}"), "clientId": input.uuid}));
+    }
+
     fn deliver(&self, engine: &mut Engine, text: &str) -> u64 {
         let mut posted = Poster::for_ctx(&engine.state, engine.decision_ctx(2));
         let seq = posted.post("main", Sender::Operator, Some("echo"), MessageKind::Request, "", text);
@@ -187,6 +194,48 @@ fn running_turn_reattaches_with_its_saved_progress() {
 }
 
 #[test]
+fn live_codex_reasoning_and_tools_acknowledge_steers() {
+    let pending = |engine: &Engine, seq| {
+        conversation::messages(&engine.state, "main", None, None)
+            .messages
+            .into_iter()
+            .find(|message| message.seq == seq)
+            .unwrap()
+            .pending
+    };
+    for kind in ["reasoning", "commandExecution"] {
+        let fixture = Fixture::new();
+        let lock = File::create(fixture.dir.lock()).unwrap();
+        assert!(mork_sys::try_lock_exclusive(&lock).unwrap());
+        let mut engine = fixture.replay();
+        let read = fixture.deliver(&mut engine, "First message");
+        fixture.echo(read);
+        fixture.output(json!({"method": "item/started", "params": {
+            "threadId": "child-thread", "item": {"type": kind, "id": "child-output"}
+        }}));
+        engine.watch_jobs();
+        assert_eq!(pending(&engine, read), Some(true), "{kind}");
+
+        fixture.output(json!({"method": "item/started", "params": {
+            "threadId": "saved-thread", "item": {"type": kind, "id": "output"}
+        }}));
+        let refused = engine
+            .decided(Command::MessageSendNow { place: "main".into(), seq: read }, Sender::Operator, None)
+            .unwrap_err();
+        assert_eq!(refused.message, "the recipient has already read this message", "{kind}");
+        assert_eq!(pending(&engine, read), None, "{kind}");
+        assert_eq!(engine.state.world.live_reads[JOB], [read], "{kind}");
+
+        let late = fixture.deliver(&mut engine, "Second message");
+        fixture.echo(late);
+        fixture.item(json!({"type": kind, "id": "output"}));
+        engine.watch_jobs();
+        assert_eq!(pending(&engine, late), Some(true), "{kind}");
+        assert_eq!(engine.state.world.live_reads[JOB], [read], "{kind}");
+    }
+}
+
+#[test]
 fn completed_turn_applies_its_reply_and_input_receipts_once() {
     let fixture = Fixture::new();
     let mut before = fixture.open();
@@ -194,10 +243,11 @@ fn completed_turn_applies_its_reply_and_input_receipts_once() {
     let missed = fixture.deliver(&mut before, "Second message");
     drop(before);
     let input = |seq| files::read_json::<Delivery>(&fixture.dir.input().join(format!("{seq}.json"))).unwrap().unwrap();
-    fixture.item(json!({"type": "userMessage", "id": "input-1", "clientId": input(read).uuid}));
+    fixture.echo(read);
     fixture.item(
         json!({"type": "agentMessage", "id": "reply", "text": json!({"message": "Recovered reply"}).to_string()}),
     );
+    fixture.echo(missed);
     fixture.output(json!({"method": "turn/completed", "params": {"turn": {"status": "completed"}}}));
     files::write_json(
         &fixture.dir.exit_path(),

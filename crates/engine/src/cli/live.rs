@@ -1,10 +1,14 @@
 //! A live turn's stdin (fac-389): its prompt, then each message delivered while it works, spoken as its CLI reads
 //! them. Claude stages each with `shouldQuery: false` for its next call; Codex's app-server steers its turn.
 
+use std::collections::VecDeque;
+
 use mork_types::config::Effort;
 use mork_types::job::Live;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use super::appserver;
 
 /// A message delivered into a running turn: `input/<seq>.json` in its folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,9 +52,10 @@ pub struct Codex {
     schema: Option<Value>,
     thread: Option<String>,
     turn: Option<String>,
-    waiting: Vec<Delivery>,
+    waiting: VecDeque<Delivery>,
     next_id: u64,
     done: bool,
+    retrying: bool,
     model: Option<String>,
     effort: Option<Effort>,
 }
@@ -76,9 +81,10 @@ impl Driver {
                     schema,
                     thread: None,
                     turn: None,
-                    waiting: Vec::new(),
+                    waiting: VecDeque::new(),
                     next_id: FIRST_STEER,
                     done: false,
+                    retrying: false,
                     model: model.clone(),
                     effort: *effort,
                 };
@@ -103,7 +109,7 @@ impl Driver {
         }
     }
 
-    /// A message delivered: the lines that hand it to the turn, now or once its turn is known.
+    /// A message delivered: Claude's input line, or queued for Codex when its turn can take it.
     pub fn deliver(&mut self, d: Delivery) -> Vec<String> {
         match self {
             Self::Claude { done: true, .. } => Vec::new(),
@@ -116,10 +122,25 @@ impl Driver {
             }
             Self::Codex(c) if c.done => Vec::new(),
             Self::Codex(c) => {
-                c.waiting.push(d);
-                c.flush()
+                c.waiting.push_back(d);
+                Vec::new()
             }
         }
+    }
+
+    /// Whether a queued steer can begin writing to the turn now.
+    pub fn can_steer(&self) -> bool {
+        matches!(self, Self::Codex(c) if c.thread.is_some() && c.turn.is_some() && !c.done && !c.retrying)
+    }
+
+    /// The next steer, if the turn is taking them.
+    pub fn steer(&mut self) -> Option<String> {
+        if self.can_steer()
+            && let Self::Codex(c) = self
+        {
+            return c.steer();
+        }
+        None
     }
 
     /// Nothing more is written: its stdin is closed.
@@ -173,11 +194,7 @@ impl Codex {
             {
                 return Vec::new();
             }
-            match method {
-                "turn/started" => return self.turn_known(ev.pointer("/params/turn/id")),
-                "turn/completed" => self.done = true,
-                _ => {}
-            }
+            self.notification(method, &ev["params"]);
             return Vec::new();
         }
         match id.and_then(Value::as_u64) {
@@ -195,8 +212,21 @@ impl Codex {
                 self.done = true;
                 Vec::new()
             }
-            Some(TURN_ID) => self.turn_known(ev.pointer("/result/turn/id")),
+            Some(TURN_ID) => {
+                self.turn_known(ev.pointer("/result/turn/id"));
+                Vec::new()
+            }
             _ => Vec::new(),
+        }
+    }
+
+    fn notification(&mut self, method: &str, params: &Value) {
+        match method {
+            "turn/started" => self.turn_known(params.pointer("/turn/id")),
+            "turn/completed" => self.done = true,
+            "error" if appserver::will_retry(params) => self.retrying = true,
+            _ if self.retrying && appserver::model_progress(method, params).is_some() => self.retrying = false,
+            _ => {}
         }
     }
 
@@ -216,27 +246,22 @@ impl Codex {
         json!({"jsonrpc": "2.0", "id": TURN_ID, "method": "turn/start", "params": params}).to_string()
     }
 
-    fn turn_known(&mut self, turn: Option<&Value>) -> Vec<String> {
+    fn turn_known(&mut self, turn: Option<&Value>) {
         if self.turn.is_none() {
             self.turn = turn.and_then(Value::as_str).map(str::to_owned);
         }
-        self.flush()
     }
 
-    // Each waiting message steers the turn, its id the message's, so the stream says when the model took it.
-    fn flush(&mut self) -> Vec<String> {
-        let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) else { return Vec::new() };
-        let mut lines = Vec::new();
-        for d in std::mem::take(&mut self.waiting) {
-            let mut input = vec![json!({"type": "text", "text": d.text})];
-            input.extend(d.images.iter().map(|p| json!({"type": "localImage", "path": p})));
-            let params =
-                json!({"threadId": thread, "expectedTurnId": turn, "input": input, "clientUserMessageId": d.uuid});
-            lines.push(
-                json!({"jsonrpc": "2.0", "id": self.next_id, "method": "turn/steer", "params": params}).to_string(),
-            );
-            self.next_id += 1;
-        }
-        lines
+    // The input id ties the stream's read receipt back to the original message.
+    fn steer(&mut self) -> Option<String> {
+        let (thread, turn) = (self.thread.as_deref()?, self.turn.as_deref()?);
+        let delivery = self.waiting.pop_front()?;
+        let mut input = vec![json!({"type": "text", "text": delivery.text})];
+        input.extend(delivery.images.iter().map(|p| json!({"type": "localImage", "path": p})));
+        let params =
+            json!({"threadId": thread, "expectedTurnId": turn, "input": input, "clientUserMessageId": delivery.uuid});
+        let id = self.next_id;
+        self.next_id += 1;
+        Some(json!({"jsonrpc": "2.0", "id": id, "method": "turn/steer", "params": params}).to_string())
     }
 }

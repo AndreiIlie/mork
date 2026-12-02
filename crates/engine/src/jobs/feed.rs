@@ -17,12 +17,50 @@ use crate::files;
 pub struct Feed {
     driver: Driver,
     pipe: Option<ChildStdin>,
-    pending: Vec<u8>,
-    // A line partly written is finished even once the driver is done: a torn line would fail the turn.
-    mid_line: bool,
+    pending: Pending,
+    steer: Pending,
     read_at: u64,
     partial: Vec<u8>,
     sent: BTreeSet<u64>,
+}
+
+#[derive(Default)]
+struct Pending {
+    bytes: Vec<u8>,
+    mid_line: bool,
+}
+
+impl Pending {
+    fn push(&mut self, line: String) {
+        self.bytes.extend(line.into_bytes());
+        self.bytes.push(b'\n');
+    }
+
+    fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    // Completing a partly written line keeps stdin valid even when everything behind it is discarded.
+    fn end(&mut self) {
+        let rest = if self.mid_line { self.bytes.iter().position(|b| *b == b'\n').map_or(0, |i| i + 1) } else { 0 };
+        self.bytes.truncate(rest);
+    }
+
+    fn write(&mut self, pipe: &mut impl Write) -> io::Result<()> {
+        while !self.bytes.is_empty() {
+            match pipe.write(&self.bytes) {
+                Ok(0) => return Ok(()),
+                Ok(n) => {
+                    self.mid_line = self.bytes[n - 1] != b'\n';
+                    self.bytes.drain(..n);
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Feed {
@@ -35,8 +73,8 @@ impl Feed {
         let mut feed = Self {
             driver,
             pipe: None,
-            pending: Vec::new(),
-            mid_line: false,
+            pending: Pending::default(),
+            steer: Pending::default(),
             read_at: 0,
             partial: Vec::new(),
             sent: BTreeSet::new(),
@@ -57,9 +95,7 @@ impl Feed {
     /// One pass: the stream's new lines answered, new messages handed on, what waits written as far as the pipe
     /// takes it; the turn's stdin closed once the driver is done, and no line is half written.
     pub fn step(&mut self, job: &JobDir) {
-        if self.pipe.is_none() {
-            return;
-        }
+        let Some(mut pipe) = self.pipe.take() else { return };
         for line in self.new_lines(job) {
             let out = self.driver.output(&line);
             self.queue(out);
@@ -71,39 +107,40 @@ impl Feed {
         }
         if self.driver.done() {
             // Whatever the turn would read after its end is for its next turn's news, not this one.
-            let rest =
-                if self.mid_line { self.pending.iter().position(|b| *b == b'\n').map_or(0, |i| i + 1) } else { 0 };
-            self.pending.truncate(rest);
+            self.pending.end();
+            self.steer.end();
         }
-        self.write();
-        if self.driver.done() && self.pending.is_empty() {
-            self.pipe = None;
+        if self.write(&mut pipe).is_ok() && !(self.driver.done() && self.pending.is_empty() && self.steer.is_empty()) {
+            self.pipe = Some(pipe);
         }
     }
 
     fn queue(&mut self, lines: Vec<String>) {
         for line in lines {
-            self.pending.extend_from_slice(line.as_bytes());
-            self.pending.push(b'\n');
+            self.pending.push(line);
         }
     }
 
-    fn write(&mut self) {
-        let Some(pipe) = self.pipe.as_mut() else { return };
-        while !self.pending.is_empty() {
-            match pipe.write(&self.pending) {
-                Ok(n) => {
-                    self.mid_line = self.pending.get(..n).and_then(<[u8]>::last).map_or(self.mid_line, |b| *b != b'\n');
-                    self.pending.drain(..n);
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return,
-                // The turn closed its stdin: nothing more reaches it.
-                Err(_) => {
-                    self.pipe = None;
-                    self.pending.clear();
-                    return;
-                }
+    fn write(&mut self, pipe: &mut impl Write) -> io::Result<()> {
+        if self.steer.mid_line {
+            self.steer.write(pipe)?;
+            if !self.steer.is_empty() {
+                return Ok(());
+            }
+        }
+        self.pending.write(pipe)?;
+        // Opening and server replies still flow while an untouched steer waits for recovery.
+        if !self.pending.is_empty() || !self.driver.can_steer() {
+            return Ok(());
+        }
+        loop {
+            if self.steer.is_empty() {
+                let Some(line) = self.driver.steer() else { return Ok(()) };
+                self.steer.push(line);
+            }
+            self.steer.write(pipe)?;
+            if !self.steer.is_empty() {
+                return Ok(());
             }
         }
     }
@@ -133,5 +170,100 @@ impl Feed {
             .collect();
         seqs.sort_unstable();
         seqs.into_iter().map(|s| (s, files::read_json(&job.input().join(format!("{s}.json"))).ok().flatten())).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mork_types::job::Live;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn codex_feed() -> Feed {
+        let live = Live::Codex { thread: None, images: vec![], model: None, effort: None };
+        let (mut driver, _) = Driver::start(&live, "Prompt", None);
+        driver.output(r#"{"id":2,"result":{"thread":{"id":"thread"}}}"#);
+        driver.output(r#"{"id":3,"result":{"turn":{"id":"turn"}}}"#);
+        Feed {
+            driver,
+            pipe: None,
+            pending: Pending::default(),
+            steer: Pending::default(),
+            read_at: 0,
+            partial: Vec::new(),
+            sent: BTreeSet::new(),
+        }
+    }
+
+    fn deliver(feed: &mut Feed, uuid: &str) {
+        assert!(feed.driver.deliver(Delivery { uuid: uuid.into(), text: uuid.into(), images: vec![] }).is_empty());
+    }
+
+    fn output(feed: &mut Feed, event: Value) {
+        let replies = feed.driver.output(&event.to_string());
+        feed.queue(replies);
+    }
+
+    #[test]
+    fn codex_steers_wait_for_recovery_even_after_a_blocked_write() {
+        let mut feed = codex_feed();
+        deliver(&mut feed, "first");
+        feed.write(&mut &mut [][..]).unwrap();
+        assert!(!feed.steer.is_empty());
+
+        let retry = || json!({"method": "error", "params": {"willRetry": true, "threadId": "thread"}});
+        let progress = |thread| {
+            json!({"method": "item/started", "params": {
+                "threadId": thread, "item": {"type": "reasoning", "id": "new-output"}
+            }})
+        };
+        output(&mut feed, retry());
+        deliver(&mut feed, "second");
+        output(&mut feed, progress("child"));
+        output(
+            &mut feed,
+            json!({"method": "item/completed", "params": {
+                "threadId": "thread", "item": {"type": "commandExecution", "id": "old-command"}
+            }}),
+        );
+        output(&mut feed, json!({"method": "server/request", "id": "server"}));
+        let mut wire = Vec::new();
+        feed.write(&mut wire).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&wire).unwrap()["id"], "server");
+
+        wire.clear();
+        output(&mut feed, progress("thread"));
+        output(&mut feed, retry());
+        feed.write(&mut wire).unwrap();
+        assert!(wire.is_empty());
+
+        output(
+            &mut feed,
+            json!({"method": "item/agentMessage/delta", "params": {
+                "threadId": "thread", "itemId": "new-output", "delta": "resumed"
+            }}),
+        );
+        feed.write(&mut wire).unwrap();
+        let sent: Vec<Value> = serde_json::Deserializer::from_slice(&wire).into_iter().map(Result::unwrap).collect();
+        assert_eq!(sent.len(), 2);
+        for (request, uuid) in sent.iter().zip(["first", "second"]) {
+            assert_eq!(request["method"], "turn/steer");
+            assert_eq!(request["params"]["expectedTurnId"], "turn");
+            assert_eq!(request["params"]["clientUserMessageId"], uuid);
+        }
+
+        wire.clear();
+        output(&mut feed, retry());
+        deliver(&mut feed, "third");
+        output(
+            &mut feed,
+            json!({"method": "turn/completed", "params": {
+                "threadId": "thread", "turn": {"id": "turn", "status": "failed"}
+            }}),
+        );
+        feed.write(&mut wire).unwrap();
+        assert!(wire.is_empty());
+        assert!(feed.driver.done());
     }
 }
