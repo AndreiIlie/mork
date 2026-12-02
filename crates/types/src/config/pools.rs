@@ -56,10 +56,11 @@ impl Config {
     /// Display label for a pool key: configured `label`, trimmed, or its pool ID `claude <name>` for Claude pools.
     pub fn pool_label(&self, name: &str) -> String {
         if let Some(pool) = self.claude_pool(name) {
-            return pool.label.as_deref().map(str::trim).map_or_else(
-                || crate::usage::pool_key(Cli::Claude, "account", Some(name)),
-                str::to_owned,
-            );
+            return pool
+                .label
+                .as_deref()
+                .map(str::trim)
+                .map_or_else(|| crate::usage::pool_key(Cli::Claude, "account", Some(name)), str::to_owned);
         }
         name.to_owned()
     }

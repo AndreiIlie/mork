@@ -225,7 +225,11 @@ fn claude_seat_is_sticky_until_limit_then_switches_account_with_fresh_session() 
     assert!(switch_msg.text.contains("claude max") && switch_msg.text.contains("claude team"), "{}", switch_msg.text);
     assert!(s.journal.iter().any(|(_, kind, _, data)| kind == "pick.switch" && data["account"] == "team"));
 
-    // Changing effort on the same Claude account resumes without starting fresh.
+    same_account_pick_resumes(&mut s, j2);
+}
+
+// Changing effort on the same Claude account resumes without starting fresh.
+fn same_account_pick_resumes(s: &mut Sim, j2: mork_types::JobId) {
     let session = SessionSeen { started: true, ..Default::default() };
     s.apply(Event::JobEnded { id: j2, end: JobEnd::Finished { reply: Ok(reply("working", "Done")), session } });
     s.take(CARD, "h2", "base1", &[]);
@@ -237,11 +241,14 @@ fn claude_seat_is_sticky_until_limit_then_switches_account_with_fresh_session() 
     assert_eq!(same["pick"]["fresh"], false);
     assert_eq!(same["pick"]["account"], "team");
     let switches = |s: &Sim| s.messages(CARD).iter().filter(|m| m.text.contains("fresh session")).count();
-    let before = switches(&s);
+    let before = switches(s);
     let j3 = s.turn_started(BUILDER);
     let a = &s.state.agents[BUILDER];
-    assert_eq!((s.state.jobs[&j3].account.as_deref(), a.choice.as_ref().map(|c| c.effort)), (Some("team"), Some(Effort::Max)));
-    assert_eq!((a.session.as_ref().map(|x| x.as_str()), switches(&s)), (Some("team-session"), before));
+    assert_eq!(
+        (s.state.jobs[&j3].account.as_deref(), a.choice.as_ref().map(|c| c.effort)),
+        (Some("team"), Some(Effort::Max))
+    );
+    assert_eq!((a.session.as_ref().map(|x| x.as_str()), switches(s)), (Some("team-session"), before));
 }
 
 fn set_claude_seat(s: &mut Sim, agent: &str, account: &str, by: &str) {

@@ -62,7 +62,12 @@ pub(crate) fn wait_for_sign_in(a: &mut Agent, pool: String, now: i64) {
 
 // Marks a Claude pool auth-expired for the credentials its turn launched on, notifying main once per failed stamp.
 // None when they changed since: the turn just runs again on the new ones.
-pub(crate) fn mark_auth_expired(p: &mut Poster<'_>, ctx: Ctx<'_>, account: &str, launched: Option<&str>) -> Option<String> {
+pub(crate) fn mark_auth_expired(
+    p: &mut Poster<'_>,
+    ctx: Ctx<'_>,
+    account: &str,
+    launched: Option<&str>,
+) -> Option<String> {
     let pool = pool_key(Cli::Claude, "account", Some(account));
     let current = ctx.claude_accounts.get(account).and_then(|s| s.stamp.as_deref());
     if launched.is_some() && launched != current {
@@ -263,9 +268,9 @@ fn gate(
     };
     let fable = cli == Cli::Claude && model.contains("fable");
     let mut gate = Gate { spare: 100, shut: auth_blocked, gap: false, short: 0, reached: false, weeks: Vec::new() };
-    let has_week = rows.clone().any(|l| {
-        l.bucket == bucket && short_name(&l.window) == "week" && (l.percent.is_some() || l.reached)
-    });
+    let has_week = rows
+        .clone()
+        .any(|l| l.bucket == bucket && short_name(&l.window) == "week" && (l.percent.is_some() || l.reached));
     // Authenticated Claude pools have no background poller, so unread week opens at neutral pace and zero spare (fac-856).
     let week = if cli == Cli::Claude && !auth_blocked && !has_week {
         Some(Weekly { spare: 0, left: None })
