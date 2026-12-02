@@ -9,7 +9,7 @@
 
 Website: [https://mork.sh](https://mork.sh) · [Architecture](ARCHITECTURE.md) · [Security Model](SECURITY.md) · [What review caught](docs/review-evidence.md) · [One card from spec to merge](docs/walkthrough-fac-806.md)
 
-Mork drives the coding CLIs (Claude Code, OpenAI Codex, Gemini) through a deterministic Rust state machine: about 85k lines of non-test Rust across 7 crates, and about 7k lines of React/TypeScript. Each work card runs in its own git clone inside a Linux sandbox. Fresh read-only reviewers audit it. It lands through a serialized merge queue after checks and tests pass. The cards behind the numbers below are Mork's own development.
+Mork runs coding CLIs (Claude Code, Codex and Antigravity) from a deterministic Rust state machine. Each card of work gets its own git clone in a Linux sandbox and is reviewed by fresh read-only reviewers. It lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. Mork is about 87k lines of non-test Rust in 7 crates and 7.5k lines of React/TypeScript, and the numbers below come from its own cards.
 
 ![Mork Board](docs/screenshots/board.png)
 
@@ -17,71 +17,67 @@ Mork drives the coding CLIs (Claude Code, OpenAI Codex, Gemini) through a determ
 
 ### Models and quotas
 
-The CLIs run on subscriptions, so a launch costs a share of a weekly or five-hour window. Whoever starts a seat rates how hard its task is, per topic for builders, researchers and reviewers: the orchestrator or the operator for a card's builder or foreman, the builder for its researchers, its baseline seat, its next deliverable and its review foreman, the review foreman for its reviewers. The engine picks the model and effort. Each pair scores its Elo, from a table shipped with Mork, less its price times the Elo a dollar must buy at that rating. The price is in the operator's subscription dollars, weighed up when the pool's weekly quota is going faster than the week. The highest score runs. When a pool closes under a seat, the engine chooses again at the same rating. The operator alone can override it with any model and effort.
+The CLIs run on subscriptions, so each launch spends part of a five-hour or weekly quota. Whoever starts a seat rates how hard its task is, and the engine picks the model and effort from a score table shipped with Mork, each model's price and how fast each pool's weekly quota is going. The operator can override it.
 
 ### Blind code review
 
-A builder's own session stays anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat or the room's discussion. The review foreman rates each reviewer's topic, and the engine chooses its model and effort.
+A builder's session is anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat. Every finding carries a file, a line, a failure path and a proof.
 
-Every finding carries a file, a line, a failure path and a proof. A proof is often a test that still passes after one line of the code is changed. A review foreman that disputes a finding gets one reply from its reviewer before it decides whether to drop it. A failed round's findings are marked Fix, Decline or Builder decides. With delegation off, the operator makes that triage. On a delegated card they go to the builder marked Builder decides, unless two failed rounds in a row stall and the operator is asked. The results and their caveats are under [Evidence](#evidence-from-morks-own-cards).
+A failed round's findings are marked Fix, Decline or Builder decides. With delegation off, the operator marks them. On a delegated card they go straight to the builder as Builder decides, unless two failed rounds in a row stall and the operator is asked.
 
 ### Sandboxing and the door
 
-Seats run with permission prompts off so they never stall, so the boundary is enforced outside the model. A walled turn runs under Bubblewrap with Landlock and a seccomp-bpf filter (`crates/engine/src/jobs/wall.rs`, `wall_exec.rs`, `crates/sys/src/{landlock,seccomp}.rs`). The host is read-only. Network goes only through a host proxy that checks an allowlist before DNS, plus the local ports a project, a card's preview or a mock is given. The writable places are the card's clone, the seat's own home, scratch folders, and the shared CLI logins and caches listed in `mork.toml`. Reviewers and researchers get the clone read-only. A seat can also be configured to run without a wall.
+Seats run with permission prompts off, so the boundary is enforced outside the model. Each walled turn runs under Bubblewrap with Landlock and a seccomp-bpf filter. The host is read-only, and network goes only through a host proxy that checks an allowlist, plus the local ports a project or card is given. A seat writes only to its card's clone (read-only for reviewers and researchers), its own home, scratch folders, its CLI's login and the caches listed in `mork.toml`. A seat can also be configured to run without a wall.
 
-Every seat gets its own writable home (`crates/engine/src/seat_homes.rs`), so a builder cannot plant instructions, hooks or history that a blind reviewer later reads. On the host side, the engine never runs git with an agent's clone as its repository. It writes into a clone only through `openat`-rooted helpers, because a seat can plant a symlink anywhere in its tree. What a seat needs from outside goes through the door (`crates/engine/src/door/`), a Unix socket that knows which turn is calling. Requests inside a target's allowlist run directly, and anything outside it is refused. `misc.run`, where a target permits it, waits for the operator's approval. The door's own credentials stay on the host. See the [Security Model](SECURITY.md) for the limits.
+Each seat has its own home, so a builder cannot leave instructions or hooks for a later reviewer. On the host side, the engine never runs git with an agent's clone as its repository, and writes into a clone only through symlink-safe helpers. What a seat needs from outside goes through the door, a Unix socket: requests a target allows run on the host, others are refused, and `misc.run` waits for the operator. The door's own credentials stay on the host. [SECURITY.md](SECURITY.md) has the details and limits.
 
-### Async asks and delegation
+### Asks and delegation
 
-Seats stay quiet while they work and raise a hand only when a decision needs a person: a specification choice, plan approval, mock approval or failed-round triage. Each card has a delegation level. At **off**, every ask goes to the operator. At **delegated**, the engine hands each seat's answer ask and each non-visual plan-approval ask to the project's orchestrator session, which runs outside Mork. That orchestrator answers what the operator's own words already cover and leaves for him anything that departs from them. At **self-sustained**, it answers all of them, departures included. Visual plan and mock approvals stay with the operator at every level.
+Seats raise a hand only when a decision needs a person: a specification choice, plan approval, mock approval or triage of a failed round. Each card has a delegation level:
 
-A settled decision goes on the card as a marked note, so a session that compacts or restarts rereads the specification, and a reviewer sees what was decided. [fac-806](docs/walkthrough-fac-806.md) ran this way: no specification question reached the operator, and the card landed in 96 minutes.
+- **off**: every ask goes to the operator.
+- **delegated**: seat questions and non-visual plan approvals go to the project's orchestrator, a session the operator runs outside Mork. It answers what the operator's words already cover and leaves him the rest.
+- **self-sustained**: the orchestrator answers all of them.
+
+Visual plans and mocks are always approved by the operator. Settled decisions go on the card, so a restarted session and the reviewers see them. [fac-806](docs/walkthrough-fac-806.md) landed in 96 minutes without a specification question reaching the operator.
 
 ![Mork Card Room](docs/screenshots/card-room.png)
 ![Mork Usage and Quotas](docs/screenshots/usage.png)
 
 ## Evidence from Mork's own cards
 
-Over 41 days (2026-10-19 to 2026-11-29), 494 branches of this repository went through blind review after the builder's own tests were green. **221 of them (44.7%) failed the first round.** Reviewers raised 788 findings, 3.55 per branch that failed in any round, and 773 (98.1%) were fixed before merge. 15 were declined.
+Over 41 days (2026-10-19 to 2026-11-29), 494 branches of this repository went through blind review after the builder's own tests passed. **221 of them (44.7%) failed the first round.** Reviewers raised 788 findings (3.55 per branch that failed any round); 773 (98.1%) were fixed before merge and 15 were declined.
 
-These figures come from my local journal, so read them as a report and not a benchmark. [What review caught](docs/review-evidence.md) gives the counting rules, the selection-bias and tightening-standards caveats, a split by builder family, and the bugs behind the numbers. [One card from spec to merge](docs/walkthrough-fac-806.md) follows a router card through five rounds of plan objections, ten review findings and its landing.
+These figures come from my local journal: a report, not a benchmark. [What review caught](docs/review-evidence.md) has the counting rules, the caveats, a split by builder family and the bugs found. [One card from spec to merge](docs/walkthrough-fac-806.md) follows one card through five rounds of plan objections, ten review findings and its landing.
 
 ## Architecture
 
-Mork is a 7-crate Rust workspace with a dependency graph and boundary rules enforced by `cargo xtask check` (`crates/xtask/src/graph.rs`):
+`cargo xtask check` enforces the crate graph and boundary rules (`crates/xtask/src/graph.rs`). [ARCHITECTURE.md](ARCHITECTURE.md) has the design.
 
 | Path | Role |
 | --- | --- |
-| `crates/types/` | Wire protocol, view models, modular provider config schema (`board`, `forge`, `tickets`), and domain identifiers (`CardId`, `AskId`, `JobId`). |
-| `crates/core/` | Pure deterministic state machine: card lifecycle, review rounds, triage, merge queue, SQL/file door rules, and view builders (zero I/O). |
-| `crates/engine/` | Runtime loop, SQLite event journal (`store/`), Bubblewrap + Landlock + seccomp-bpf sandboxing (`jobs/`), per-seat homes (`seat_homes.rs`), modular `board`/`forge`/`tickets` traits, CLI drivers (`cli/`), live test-suite watcher, Vite visual mock host, and keyed localhost web bridge (`web/`). |
-| `crates/sys/` | Isolated OS primitives (Landlock and seccomp-bpf syscall bindings and `openat`-rooted symlink-safe file helpers; the only crate permitted to use `unsafe`). |
-| `crates/app/` | Main binary (`mork`), CLI control client (`mork ctl`, `mork ctl search`), and embedded roles/manuals/skills. |
-| `crates/fakes/` | Fake CLI/forge harnesses used by integration tests. |
-| `crates/xtask/` | Workspace verification: rustfmt, comments, clippy, crate-graph and capability audits, file/function size caps, test-assertion diff checks, web Tailwind/TS checks, and parallel test runner. |
-| `web/` | Local web UI (React 19, TypeScript, Tailwind CSS v4, Vite). |
-| `manuals/`, `roles/`, `skills/` | Operating manuals and on-demand skills loaded into agent seats. |
-| `orchestrator-skills/` | Skills for the orchestrator sessions you run outside Mork: link each skill folder into your CLI's skills folder (`~/.claude/skills/`, `~/.agents/skills/`). |
-
-## Security Model and Current Limitations
-
-- **Filesystem, syscall, and per-seat isolation:** File isolation is enforced by Bubblewrap mounts (`--ro-bind / /`, tmpfs over host home directories, read-write only inside the card's clone and scratch paths) with `--unshare-user/pid/ipc`, `--cap-drop ALL`, a minimal seccomp-bpf filter denying x32 ABI, `io_uring_setup`, `userfaultfd`, and `ptrace`, and private per-seat home directories (`homes/`).
-- **Network egress:** Walled agent turns run with `--unshare-net` and private loopback. Configure `domains` for the model APIs and registries your seats use. A host-side CONNECT proxy checks the requested host and port before DNS. Project `host_ports` and card preview and mock ports are bridged, excluding the web bridge and SSH tunnels.
-- **Autonomous CLI execution:** Inside the sandbox, seats run with CLI permission prompts disabled so work does not stall waiting on interactive shell prompts. The sandbox wall, fail-closed `PreToolUse` hooks, and door allowlists are the enforcement boundary.
-- **Hosted forge support:** Local git merge-queue landings work with any git repository. Mork supports hosted pull request automation on Bitbucket and GitHub through the `ForgeRead` and `ForgeWrite` traits.
+| `crates/types/` | Wire types, view models, config schema and identifiers. |
+| `crates/core/` | The pure state machine: card lifecycle, review rounds, triage, merge queue and door rules. No I/O. |
+| `crates/engine/` | Runtime loop, SQLite journal, sandbox, seat homes, CLI drivers, board and forge adapters, mock host and web bridge. |
+| `crates/sys/` | Landlock and seccomp bindings and symlink-safe file helpers; the only crate allowed `unsafe`. |
+| `crates/app/` | The `mork` binary, `mork ctl`, and the embedded manuals, roles and skills. |
+| `crates/fakes/` | Fake CLIs and forges for tests. |
+| `crates/xtask/` | The checks and the test runner. |
+| `web/` | The web UI (React 19, TypeScript, Tailwind CSS v4, Vite). |
+| `manuals/`, `roles/`, `skills/` | What agent seats read. |
+| `orchestrator-skills/` | Skills for your orchestrator sessions: link each folder into your CLI's skills folder (`~/.claude/skills/`, `~/.agents/skills/`). |
 
 ## Quick Start (Linux)
 
 ### Prerequisites
 
-- **Linux** with user namespaces enabled, `bwrap` (Bubblewrap), and Landlock ABI 6+
-- **Git** for managing project repositories
+- Linux with user namespaces, `bwrap` (Bubblewrap) and Landlock ABI 6+
+- Git, and a checkout with a committed branch and a Git `user.name` and `user.email`
 - At least one of `claude`, `codex` or `agy` on your PATH
-- A checkout with a committed branch and a Git `user.name` and `user.email`
 
 ### Install a prebuilt release (x86_64 Linux)
 
-Each release includes the `mork` executable built on Ubuntu 24.04, the dashboard in `web/dist`, and a matching example config. Choose a version and check its release notes for supported upgrades and when to start fresh. [GitHub Releases](https://github.com/AndreiIlie/mork/releases)
+Each release has the `mork` binary (built on Ubuntu 24.04), the dashboard in `web/dist` and an example config. Its release notes say which versions it upgrades from. [GitHub Releases](https://github.com/AndreiIlie/mork/releases)
 
 ```bash
 tag="RELEASE_TAG"  # Use a release that includes mork init
@@ -95,23 +91,18 @@ cd ~/.local/opt/"$bundle"
 ./mork login codex  # Repeat for each CLI that init lists; Claude takes the pool: ./mork login claude <name>
 ```
 
-Init writes `~/.config/mork/mork.toml` and creates the project’s board under Mork’s data directory. It detects `cargo test` or an npm test script. For other projects, pass `--test 'your test command'`. For tests that need dependencies, set `install`. Init sets it to `npm ci` for a root `package-lock.json`. Before starting a card, give each quota pool its monthly price as `monthly` in `[pools.<name>]` in `mork.toml` (`codex`, `"agy gemini"`, `"agy 3p"`, and each Claude subscription with `cli = "claude"`): a pool without a price never runs an engine choice. `mork init` writes none. See `mork.example.toml` for the configuration examples and `mork manual reference` for the keys.
+Init writes `~/.config/mork/mork.toml` and creates the project's board. It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting a card, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `mork manual reference`.
 
-Run `./mork` in the extracted directory to start the engine and open the dashboard in your browser. On your first visit, run `./mork web` in a second terminal and open the printed link to connect. Use `./mork --no-browser` to start the engine alone.
+Run `./mork` to start the engine and open the dashboard. On your first visit, run `./mork web` in a second terminal and open the link it prints. `./mork --no-browser` starts the engine alone.
 
-### Build and run from source
+### Build from source
 
-Building from source also requires the Rust toolchain (`cargo`, `rustc`) and Node.js 22+.
+This also needs the Rust toolchain and Node.js 22.12+.
 
 ```bash
-# 1. Clone the repository
 git clone https://github.com/AndreiIlie/mork.git
 cd mork
-
-# 2. Build the web UI
 cargo xtask web
-
-# 3. Build the engine and register the checkout you want to work on
 cargo build --release -p mork-app
 ./target/release/mork init /path/to/repo
 # For Claude, first add a [pools.<name>] entry with cli = "claude" to mork.toml
@@ -119,7 +110,7 @@ cargo build --release -p mork-app
 ./target/release/mork
 ```
 
-The engine opens the dashboard in your browser. On your first visit, open the link printed by `./target/release/mork web` in a second terminal. Give each pool its monthly price in `[pools.<name>]` in `mork.toml` before starting a card. You can also control cards from the CLI.
+Set the pool prices and connect as above, with `./target/release/mork web`. Cards can also be driven from the CLI:
 
 ```bash
 mork ctl card.create my-app "Short title" "Problem statement and evidence"
@@ -131,9 +122,9 @@ mork status
 ## Development Checks
 
 ```bash
-cargo xtask web        # Tailwind class audit, TypeScript typecheck, and Vite production build
-cargo xtask check      # rustfmt, comments, clippy, crate graph, size caps, and web checks
-cargo xtask test       # Parallel workspace test runner (set MORK_UNWALLED=1 inside containers without bwrap)
+cargo xtask web        # web UI: install, tests, class checks, typecheck and production build
+cargo xtask check      # generated web types, rustfmt, comments, clippy, crate graph, size caps and web checks
+cargo xtask test       # the full test suite (set MORK_UNWALLED=1 in containers without bwrap)
 ```
 
 ## License
