@@ -109,6 +109,8 @@ fn clean(r: &mut Reply) {
     for s in r.next_difficulty.iter_mut().chain(&mut r.handoff) {
         *s = scrub(s);
     }
+    // Only a closing turn's feedback is read, from its raw reply: an ordinary turn's is dropped, never stored.
+    (r.feedback, r.mork_feedback) = (None, None);
     for m in &mut r.messages {
         m.to = scrub(&m.to);
         m.text = scrub(&m.text);

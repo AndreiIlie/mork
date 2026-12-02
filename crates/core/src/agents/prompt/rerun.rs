@@ -42,6 +42,9 @@ pub(in crate::agents) fn rerun(
     if restore {
         text.push_str(AGAIN);
         fixed(state, a, &mut s, &mut text);
+    }
+    // A correction launches with the outcomes its card allows now, which may differ from the refused turn's (fac-872).
+    if restore || correction {
         reply_reminder(state, a, &mut s, &mut text);
     }
     // A retry's session holds what its earlier prompt sent, unless it lost it: then only what is given again counts.

@@ -133,12 +133,13 @@ fn the_builders_schema_holds_for_its_session_and_its_outcomes_are_read_at_launch
     let mut s = Sim::new();
     start(&mut s);
     cut(&mut s, &["Engine"]);
-    let planning = s.turn_started(BUILDER);
+    // A session the engine tracks holds what it was sent, so a correction resends only what changed.
+    let planning = s.turn_started_with_argv(BUILDER, &["agy"]).0;
     let schema = s.state.jobs[&planning].io_files["schema.json"].clone();
     let mut recap = draft();
     recap["messages"] = json!([{"to": "builder", "kind": "update", "text": "Read the parser again."}]);
     with_tools(&mut s, planning, recap);
-    let reading = s.turn_started(BUILDER);
+    let reading = s.turn_started_with_argv(BUILDER, &["agy"]).0;
     assert_eq!(s.state.jobs[&reading].outcomes, [Outcome::Working, Outcome::BriefReady, Outcome::Blocked]);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     with_tools(&mut s, reading, reply("built", "Built before the build"));
@@ -148,7 +149,9 @@ fn the_builders_schema_holds_for_its_session_and_its_outcomes_are_read_at_launch
         }
         other => panic!("a `built` launched at brief wasn't refused: {other:?}"),
     }
-    let correcting = s.turn_started(BUILDER);
+    assert!(!s.state.agents[BUILDER].held.is_empty());
+    let (correcting, prompt) = s.turn_started_with_argv(BUILDER, &["agy"]);
+    assert!(prompt.contains("Your outcomes: working, built, blocked."), "the correction says what it may end with now");
     assert_eq!(s.state.jobs[&correcting].outcomes, [Outcome::Working, Outcome::Built, Outcome::Blocked]);
     assert_eq!(s.state.jobs[&correcting].io_files["schema.json"], schema, "the build keeps the brief's schema");
     with_tools(&mut s, correcting, reply("working", "Building"));
