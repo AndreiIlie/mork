@@ -128,7 +128,7 @@ pub struct TurnPlan {
 }
 
 // The owed turn as it would launch, its pending pair switched in and any fresh-session boundary applied, if its
-// checkout lets it start. A prepared job's resumed session stands, whatever the clock reads since its plan.
+// checkout lets it start. A prepared job's choice, resumed or new session, stands whatever the clock reads since.
 fn launchable(
     state: &State,
     stored: &Agent,
@@ -139,7 +139,7 @@ fn launchable(
     let mut switch = None;
     if a.retiring.is_none() {
         switch = super::models::launch(state, ctx.config, &mut a, ctx.now);
-        super::fresh::at_boundary(state, &mut a, ctx, prepared.is_some_and(|j| !j.opening));
+        super::fresh::at_boundary(state, &mut a, ctx, prepared.map(|j| !j.opening));
     }
     super::checkout::launchable(state, &a).then_some((a, switch))
 }

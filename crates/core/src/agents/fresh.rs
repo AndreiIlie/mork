@@ -12,9 +12,9 @@ use crate::messages::places::{self, MAIN};
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// A wake at a boundary (a builder's fix or join, a review seat's later round) starts fresh from a stale session,
-/// unless `kept`: its prepared job resumes it. A fix or join is consumed only on the wake that reads it.
-pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>, kept: bool) {
+/// A boundary wake (a builder's fix or join, a review seat's later round) starts fresh from a stale session, or as
+/// `planned`, its prepared job's choice (true: resumes), says. Only the wake reading a fix or join consumes it.
+pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>, planned: Option<bool>) {
     if !matches!(a.owed, Some(Owed::Wake)) {
         return;
     }
@@ -30,7 +30,8 @@ pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>, kept: bool
     // The session the last deliverable's rollover started saw none of the earlier ones.
     let partial =
         builder.is_some_and(|c| c.plan.as_ref().is_some_and(|p| p.deliverables.len() > 1) && !a.ran.took_fix_or_join);
-    if super::prompt::resumes(a) && !kept && (partial || stale(ctx, a)) {
+    let new_session = planned.map_or_else(|| partial || stale(ctx, a), |resumed| !resumed);
+    if super::prompt::resumes(a) && new_session {
         let fresh = Fresh {
             replaces: a.session.clone(),
             by: Sender::Engine.label(),

@@ -148,6 +148,21 @@ fn a_job_planned_to_resume_keeps_its_session_when_the_cache_expires_before_it_is
 }
 
 #[test]
+fn a_job_planned_fresh_starts_fresh_when_the_clock_reads_warm_at_recording() {
+    let mut s = claude_fix();
+    let last = s.state.agents[BUILDER].last_turn_ms.unwrap();
+    s.now = last + cache::CLAUDE_MS;
+    let (job, named, _) = s.turn_planned(BUILDER, &["x"]);
+    assert!(job.opening, "planned once cold, the turn opens a new session");
+    // `apply` moves the clock a second on: the recording reads it a millisecond before the expiry.
+    s.now = last + cache::CLAUDE_MS - 1_001;
+    s.apply(Event::TurnPrepared { job: Box::new(job), session: named.clone() });
+    let a = &s.state.agents[BUILDER];
+    assert!(!a.session_started && a.fresh.is_some(), "the recorded seat leaves the session its job leaves");
+    assert_eq!(a.session.as_ref().map(|s| s.as_str()), named.as_deref(), "it takes the job's new session");
+}
+
+#[test]
 fn a_codex_builder_past_the_percentage_of_its_uncapped_window_starts_fresh_at_a_fix() {
     let mut s = agy_fix();
     s.config.mork.context_cap = 200_000;
