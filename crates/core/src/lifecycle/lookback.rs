@@ -1,12 +1,17 @@
 //! Look-back report cards have no board file; each run owns its range until its completion advances the cursor.
 
+use std::collections::BTreeMap;
+
 use mork_types::card::{Card, Mode};
+use mork_types::decisions::is_withdrawal;
 use mork_types::lookback::{Baseline, Counts, Cursor, INPUT_FILE, Read, Run, Trigger};
 use mork_types::{CardId, ProjectId, Sha};
 use serde_json::{Value, json};
 
 use crate::agents::choice::{self, Why};
 use crate::agents::foremen;
+use crate::board::notes::split;
+use crate::board::writes::written_note;
 use crate::decide::{Ctx, Decision};
 use crate::post::Poster;
 use crate::state::{Change, State};
@@ -154,11 +159,19 @@ fn window(state: &State, project: &ProjectId, read: Read, trigger: Trigger, now:
     run
 }
 
-/// A card's withdrawal notes as its board holds them now, newest first: Dream reads them as corrections.
-pub fn withdrawals(state: &State, card: &CardId) -> Vec<String> {
-    let Some(board) = state.board.get(card) else { return Vec::new() };
-    let notes = crate::board::notes::apart(state, Some(board), &board.description).0;
-    notes.into_iter().filter(|n| mork_types::decisions::is_withdrawal(n)).collect()
+/// Each of these cards' withdrawal notes as its board holds them now, newest first: Dream reads them as corrections.
+pub fn withdrawals(state: &State, project: &ProjectId, cards: &[CardId]) -> BTreeMap<CardId, Vec<String>> {
+    // One pass over the recorded board writes serves every card, as a Dream window can hold many.
+    let records: Vec<_> =
+        state.actions.values().filter_map(written_note).filter(|(p, _)| *p == project).map(|(_, w)| w).collect();
+    let one = |id: &CardId| {
+        let board = state.board.get(id)?;
+        let mine: Vec<_> = records.iter().filter(|w| w.of(&board.file)).cloned().collect();
+        let lines: Vec<&str> = board.description.lines().collect();
+        let notes = split(&lines, &mine).notes.into_iter().filter(|n| is_withdrawal(n));
+        Some((id.clone(), notes.collect()))
+    };
+    cards.iter().filter_map(one).collect()
 }
 
 /// Pins the report's read to the commit selected for its clone, independently of later base refreshes.

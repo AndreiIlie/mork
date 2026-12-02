@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use super::Engine;
 use crate::git::{self, mirror};
 
+const CORRECTIONS_FILE: &str = "corrections.json";
+
 impl Engine {
     pub(super) fn write_lookback(&self, card: &Card, run: &Run, at: &str, dir: &Path) -> Result<Option<Sha>, String> {
         let mut inputs = json!({"read": run.read, "through": at, "started_ms": card.started_ms});
@@ -20,7 +22,7 @@ impl Engine {
             inputs["last"] = json!(self.state.lookbacks.get(&card.project).and_then(|m| m.get(&Read::Dream)));
             let since = run.since_ms.ok_or("dream has no starting time for landed cards")?;
             inputs["corrections_since_ms"] = json!(since);
-            inputs["corrections"] = json!(self.corrections(&card.project, since, card.started_ms)?);
+            inputs["corrections_file"] = json!(self.write_corrections(card, since)?);
         } else {
             inputs["open_cards"] = json!(self.open_cards(card));
         }
@@ -74,13 +76,26 @@ impl Engine {
         Ok(from)
     }
 
+    // Kept in the card's own work folder, never its clone: every wall shows every clone, and these are room words.
+    fn write_corrections(&self, card: &Card, since: i64) -> Result<String, String> {
+        let corrections = self.corrections(&card.project, since, card.started_ms)?;
+        let root = self.opts.home.work();
+        let rel = Path::new(card.id.as_str()).join(CORRECTIONS_FILE);
+        crate::seat_homes::mkdir(&root, Path::new(card.id.as_str())).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec_pretty(&corrections).map_err(|e| e.to_string())?;
+        mork_sys::write_beneath(&root, &rel, &bytes).map_err(|e| format!("{CORRECTIONS_FILE}: {e}"))?;
+        Ok(root.join(rel).display().to_string())
+    }
+
     // The operator's corrections on each card landed in the window, leaving out cards with none.
     fn corrections(&self, project: &ProjectId, since: i64, until: i64) -> Result<Vec<Value>, String> {
         let landed = self.store.landed_between(project, since, until).map_err(|e| e.to_string())?;
+        let ids: Vec<CardId> = landed.iter().map(|(card, _)| CardId::new(card.as_str())).collect();
+        let mut withdrawn_by = withdrawals(&self.state, project, &ids);
         let mut out = Vec::new();
         for (card, landed_ms) in landed {
             let id = CardId::new(card.as_str());
-            let withdrawn = withdrawals(&self.state, &id);
+            let withdrawn = withdrawn_by.remove(&id).unwrap_or_default();
             let declined = self.store.operator_declines(&card).map_err(|e| e.to_string())?;
             let said = self.store.operator_said(&card).map_err(|e| e.to_string())?;
             if withdrawn.is_empty() && declined.is_empty() && said.is_empty() {

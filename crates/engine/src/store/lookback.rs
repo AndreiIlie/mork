@@ -101,16 +101,13 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The findings the operator himself declined in the card's triages, with their round and place.
+    /// The findings the operator himself declined in the card's triages, as each triage recorded them.
     pub(crate) fn operator_declines(&self, card: &str) -> Result<Vec<Value>> {
-        let sql = "SELECT json_extract(t.data, '$.round'), json_extract(f.value, '$.file'),
-                          json_extract(f.value, '$.line'), json_extract(f.value, '$.summary')
-                   FROM events AS t, json_each(t.data, '$.decline') AS d
-                   JOIN entities AS rc ON rc.kind = 'card' AND rc.id = json_extract(t.data, '$.review'),
-                   json_each(rc.data, '$.review.raised') AS f
+        let sql = "SELECT json_extract(t.data, '$.round'), json_extract(d.value, '$.file'),
+                          json_extract(d.value, '$.line'), json_extract(d.value, '$.summary')
+                   FROM events AS t, json_each(t.data, '$.declined') AS d
                    WHERE t.card = ?1 AND t.kind = 'review.triaged' AND json_extract(t.data, '$.by') = 'operator'
-                     AND json_extract(f.value, '$.n') = d.value
-                   ORDER BY t.seq, d.value";
+                   ORDER BY t.seq, d.key";
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(params![card], |r| {
             Ok(json!({
