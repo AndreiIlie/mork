@@ -48,6 +48,7 @@ GitHub lists fork pull requests in `prs` and excludes them from review, verifica
 Every eligible open pull request into the base gets its review card by itself (`pr-<project>-<n>`), a colleague's or the operator's own; our card's only at a head no verification passed.
 On a project with `forge.review_tag` configured, an eligible pull request whose title contains that tag gets this same review whatever its destination; untagged non-base pull requests do not.
 Eligible pull requests are verified off the merge queue on its destination's tip, its destination merged into its head: its checks, taking no test slot, then its round and its whole suite side by side, only the suite waiting for a test slot.
+When each PR review round starts, the review bot posts `Review started on <short-hash>.` on the PR, using the first seven characters of the PR’s source commit.
 A failed round still owes its suite, and the results are posted once both ended.
 Its foreman reviews it as the "Review cards" skill says.
 A push is reviewed from the last reviewed source head to the new one, including after a failed round, rebase, force-push or revert.
