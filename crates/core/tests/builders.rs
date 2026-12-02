@@ -378,7 +378,12 @@ fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
 
 #[test]
 fn back_to_brief_while_planning_a_later_deliverable_starts_a_new_spec() {
-    let mut s = building(&["Engine", "Window"]);
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine", "Window"]);
+    let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
+    s.turn(BUILDER, draft());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     s.operator(json!({"brief": {"card": CARD}})).unwrap();
@@ -387,6 +392,11 @@ fn back_to_brief_while_planning_a_later_deliverable_starts_a_new_spec() {
     let (passed, current) = (OverviewStageAt::Passed, OverviewStageAt::Current);
     // The plan is withdrawn with the submission, so the Build it ran in stands whole.
     assert_eq!(labels, [("Spec", passed), ("Build", passed), ("Spec", current)]);
+    // The brief's researcher, ended at the approve, stays under the Spec it was spawned in.
+    assert_eq!(
+        stages[0].seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
+        [spawned["spawn"]["agent"].as_str().unwrap()]
+    );
     assert_eq!(pipeline.iter().find(|m| m.at == StageAt::Current).map(|m| m.label.as_str()), Some("Spec"));
 }
 

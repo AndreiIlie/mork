@@ -96,36 +96,42 @@ interface TreeProps {
   markOf: (key: string) => string | undefined;
 }
 
-// A seat the card spawned sits under the stage it was spawned in, live or ended. The current deliverable's row is the
-// builder; with an outline and none current, the builder is a seat of the latest stage the card reached.
+// A seat the card spawned sits under the stage it was spawned in, live or ended, beneath the builder where it sits too.
+// The current deliverable's row is the builder; else it sits under the Spec or, with an outline, the latest stage.
 function stageSeats(nodes: StageNode[], seats: AgentRow[], card: CardHeader, review?: string) {
   const groups: Record<string, SeatNode[]> = {};
   const working = nodes.find((n) => n.kind === "deliverable" && n.at === "current");
-  const latest = nodes.filter((n) => n.at !== "to-come").at(-1)?.key;
+  const latest = nodes.filter((n) => n.at !== "to-come").at(-1);
   const listed = nodes.some((n) => n.kind === "deliverable");
-  const build = listed ? (working?.key ?? latest) : (lastKey(nodes, "build", true) ?? lastKey(nodes, "spec"));
+  const build = working?.key ?? (listed || latest?.kind === "spec" ? latest?.key : (lastKey(nodes, "build", true) ?? lastKey(nodes, "spec")));
   const own = card.mode === "report" ? lastKey(nodes, "report") : card.mode === "review" ? lastKey(nodes, "review") : build;
   const verify = lastKey(nodes, "verify", true) ?? lastKey(nodes, "verify");
-  const builder = working !== undefined ? `${card.id}/builder` : undefined;
+  const builder = `${card.id}/builder`;
+  const hidden = working !== undefined;
   const claimed = new Map<string, string>();
   for (const n of nodes) for (const s of n.stage?.seats ?? []) claimed.set(s, n.key);
   const byId = new Map(seats.map((s) => [s.agent, s]));
-  const children = new Map<string, AgentRow[]>();
-  const roots: [string | undefined, AgentRow][] = [];
+  const children = new Map<string, string[]>();
+  const nest = (parent: string, agent: string) => children.set(parent, [...(children.get(parent) ?? []), agent]);
+  const roots: [string | undefined, string][] = [];
+  // Only the builder spawns on a full card: its seats nest under its row when it sits in their stage.
+  for (const [agent, stage] of claimed) {
+    if (!hidden && byId.has(builder) && stage === own) nest(builder, agent);
+    else roots.push([stage, agent]);
+  }
   for (const row of seats) {
-    if (row.agent === builder || claimed.has(row.agent)) continue;
+    if ((hidden && row.agent === builder) || claimed.has(row.agent)) continue;
     const dmOf = row.agent.endsWith("/dm") ? row.agent.slice(0, -3) : undefined;
     const parent = dmOf ?? row.parent;
     const folded = review && row.agent.startsWith(review + "/");
-    if (parent && parent !== builder && byId.has(parent)) children.set(parent, [...(children.get(parent) ?? []), row]);
-    else roots.push([folded ? verify : own, row]);
+    if (parent && !(hidden && parent === builder) && byId.has(parent)) nest(parent, row.agent);
+    else roots.push([folded ? verify : own, row.agent]);
   }
   const append = (stage: string, agent: string, depth: number) => {
     (groups[stage] ??= []).push({ agent, row: byId.get(agent), depth });
-    for (const child of children.get(agent) ?? []) append(stage, child.agent, depth + 1);
+    for (const child of children.get(agent) ?? []) append(stage, child, depth + 1);
   };
-  for (const [agent, stage] of claimed) append(stage, agent, 1);
-  for (const [stage, row] of roots) if (stage) append(stage, row.agent, 1);
+  for (const [stage, agent] of roots) if (stage) append(stage, agent, 1);
   return groups;
 }
 
@@ -293,8 +299,8 @@ export function CardTree({ nodes, card, plan, seats, review, steps, status, sele
         if (n.kind === "deliverable") {
           const current = n.at === "current";
           const rows = under[n.key] ?? [];
-          // A toggle holds while the row stands where it did: finishing folds it again.
-          const fold = `${n.key}:${n.at}`;
+          // A toggle holds while the row stands where it did: finishing, or a replacement outline's row, folds anew.
+          const fold = `${n.key}:${n.stage?.start_ms ?? 0}:${n.at}`;
           const open = folds[fold] ?? current;
           const target = current && builder ? `seat ${builder.agent}` : `stage ${n.key}`;
           return (

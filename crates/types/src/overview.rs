@@ -45,8 +45,7 @@ pub struct OverviewStage {
     /// A deliverable stage's number, phase and builder session pick (fac-859).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deliverable: Option<OverviewDeliverable>,
-    /// The seats the card spawned in this stage's window, live or ended: a full card's Spec and deliverables, once it
-    /// has an outline.
+    /// The seats the card spawned in this stage's window, live or ended: a full card's Specs and deliverables.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seats: Vec<crate::AgentKey>,
 }
