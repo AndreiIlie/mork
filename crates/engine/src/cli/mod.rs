@@ -15,7 +15,7 @@ mod usage;
 
 use serde_json::Value;
 
-/// What a stream showed, read line by line. Reading it twice changes nothing (1.4.7.2).
+/// What a stream showed, reconstructed by reading its recorded lines in order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StreamState {
     /// The Claude account captured before this job started, retained across engine restarts.
@@ -84,8 +84,8 @@ pub struct StreamState {
     codex_output: std::collections::BTreeSet<String>,
     // The active retry stays visible even as older notices move through the turn stream.
     retry: Option<String>,
-    // Separate stalls can report the same reconnect attempt.
-    retry_notices: usize,
+    // Older servers omit emission time, so each recorded retry line has its own identity.
+    unstamped_retries: usize,
     /// The model answered the turn's prompt: an output of its own on the main thread (fac-620).
     pub answered: bool,
     /// The session's context was compacted during the turn (fac-620).

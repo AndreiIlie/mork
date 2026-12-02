@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{StreamState, codex, turn};
 
-/// Reads one complete line of the stream into the state. Reading a line twice changes nothing.
+/// Reads the next complete line of the app-server stream into the turn state.
 pub fn read_line(st: &mut StreamState, line: &str) {
     let Ok(ev) = serde_json::from_str::<Value>(line) else { return };
     let params = ev.get("params").unwrap_or(&Value::Null);
@@ -31,7 +31,7 @@ pub fn read_line(st: &mut StreamState, line: &str) {
         Some("item/started") => item(st, params, false),
         Some("item/completed") => item(st, params, true),
         Some("turn/completed") => completed(st, params.get("turn").unwrap_or(&Value::Null)),
-        Some("error") if will_retry(params) => retry(st, params),
+        Some("error") if will_retry(params) => retry(st, params, ev.get("emittedAtMs").and_then(Value::as_i64)),
         Some("error") => failed(st, codex::error_words(params)),
         Some(_) => {}
         None => answered(st, &ev),
@@ -42,7 +42,7 @@ pub(super) fn will_retry(params: &Value) -> bool {
     params.get("willRetry").and_then(Value::as_bool) == Some(true)
 }
 
-fn retry(st: &mut StreamState, params: &Value) {
+fn retry(st: &mut StreamState, params: &Value, emitted_at: Option<i64>) {
     if st.result.is_some() {
         return;
     }
@@ -53,12 +53,15 @@ fn retry(st: &mut StreamState, params: &Value) {
         None => message,
     };
     let words = words.trim();
-    let current = turn::cut_to(words, turn::DETAIL_MAX).0;
-    if st.retry.as_ref() != Some(&current) {
-        st.retry_notices += 1;
-        turn::detail(st, &format!("retry\0{}", st.retry_notices), None, DetailKind::Text, words);
-        st.retry = Some(current);
-    }
+    let key = match emitted_at {
+        Some(at) => format!("retry\0emitted\0{at}\0{words}"),
+        None => {
+            st.unstamped_retries += 1;
+            format!("retry\0line\0{}", st.unstamped_retries)
+        }
+    };
+    turn::detail(st, &key, None, DetailKind::Text, words);
+    st.retry = Some(turn::cut_to(words, turn::DETAIL_MAX).0);
 }
 
 // The thread's opening answers with its id; a refused thread or turn ends it.
@@ -200,12 +203,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn identical_retry_notices_survive_separate_stalls() {
+    fn identical_retry_notices_survive_successive_emissions() {
+        let mut st = StreamState::default();
+        let retry = |at| {
+            json!({"method": "error", "emittedAtMs": at, "params": {
+                "willRetry": true, "error": {"message": "Reconnecting... waiting for network"}
+            }})
+            .to_string()
+        };
+        for at in [1_000, 1_000, 6_000] {
+            read_line(&mut st, &retry(at));
+        }
+
+        let view = turn::turn_of(&st, &Default::default());
+        assert_eq!(view.after.len(), 2);
+        assert_eq!(view.after[0].text, view.after[1].text);
+        assert_ne!(view.after[0].id, view.after[1].id);
+    }
+
+    #[test]
+    fn unstamped_retry_notices_keep_stream_order() {
         let mut st = StreamState::default();
         let retry = r#"{"method":"error","params":{"willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}"#;
         read_line(&mut st, retry);
-        read_line(&mut st, retry);
-        read_line(&mut st, r#"{"method":"item/started","params":{"item":{"type":"reasoning","id":"resumed"}}}"#);
         read_line(&mut st, retry);
 
         let view = turn::turn_of(&st, &Default::default());
