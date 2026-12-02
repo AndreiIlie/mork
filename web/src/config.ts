@@ -40,11 +40,17 @@ function same(a: ConfigValue, b: ConfigValue) {
 
 type Draft = Record<string, { read: ConfigValue; value: ConfigValue; label: string; baseline: ConfigSection }>;
 
-function submission(draft: Draft) {
+function submission(draft: Draft, opened?: ConfigSection) {
   const fields: ConfigChange["fields"] = {};
   const labels: Record<string, string> = {};
+  // A reused tunnel name can have the same value for the field being edited.
+  for (const { key, value } of opened?.fields ?? []) {
+    if (!value) continue;
+    fields[key] = { read: value, value };
+    labels[key] = key;
+  }
   for (const [key, { read, value, label }] of Object.entries(draft)) {
-    fields[key] = { read, value };
+    fields[key] = { read: fields[key]?.read ?? read, value };
     labels[key] = label;
   }
   for (const [key, { value, label, baseline }] of Object.entries(draft)) {
@@ -70,7 +76,8 @@ function shown(field: ConfigField, value: ConfigValue) {
   return value.text || (field.key.startsWith("passes.") ? "off" : "empty");
 }
 
-export function useConfigSection(section: ConfigSection, refresh: RefreshConfig) {
+export function useConfigSection(section: ConfigSection, refresh: RefreshConfig, opened?: ConfigSection) {
+  const compared = useRef(opened);
   const [draft, setDraft] = useState<Draft>({});
   const [refusal, setRefusal] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,11 +101,9 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig)
   async function save() {
     if (busy) return;
     setBusy(true);
-    const submitted = submission(draft);
+    const submitted = submission(draft, compared.current);
     try {
-      const change: ConfigChange = {
-        section: section.section, project: section.project, tunnel_id: section.tunnel_id, fields: submitted.fields,
-      };
+      const change: ConfigChange = { section: section.section, project: section.project, fields: submitted.fields };
       await sendCommand({ "config.change": { change } });
       setDraft({});
       setRefusal("");
@@ -106,8 +111,7 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig)
       return true;
     } catch (e) {
       const latest = await refresh().catch(() => null);
-      const fresh = latest?.sections.find(s =>
-        s.section === section.section && s.project === section.project && s.tunnel_id === section.tunnel_id);
+      const fresh = latest?.sections.find(s => s.section === section.section && s.project === section.project);
       const differences: string[] = [];
       if (fresh && !latest?.stale) {
         const next = { ...draft };
@@ -119,7 +123,10 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig)
           }
           if (draft[field.key]) next[field.key] = { ...draft[field.key], read: field.value, baseline: fresh };
         }
-        if (differences.length) setDraft(next);
+        if (differences.length) {
+          if (compared.current) compared.current = fresh;
+          setDraft(next);
+        }
       }
       setRefusal(differences.length ? differences.join(" ") + " Your edit is kept: check it and save again." : e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }

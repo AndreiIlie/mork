@@ -38,9 +38,6 @@ pub struct Config {
     /// Configured SSH web forwards, keyed by name (fac-721).
     #[serde(default)]
     pub tunnels: BTreeMap<String, TunnelConfig>,
-    /// Settings drafts belong to one binding of a tunnel name in the running engine.
-    #[serde(skip)]
-    pub tunnel_ids: BTreeMap<String, String>,
     /// The projects in the file's order, for every project list; empty, their names' order.
     #[serde(skip)]
     pub project_order: Vec<crate::ProjectId>,

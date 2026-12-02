@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelView {
-    pub tunnel_id: String,
     pub name: String,
     pub url: Option<String>,
     pub status: TunnelStatus,

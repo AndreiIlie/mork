@@ -1,20 +1,8 @@
 use mork_types::config::Config;
 use mork_types::config::view::{ConfigChange, ConfigValue};
-use std::collections::BTreeMap;
 use toml_edit::Value;
 
 use super::document;
-
-pub(crate) fn assign_ids(cfg: &mut Config, previous: &BTreeMap<String, String>) -> Result<(), String> {
-    for name in cfg.tunnels.keys() {
-        let id = match previous.get(name) {
-            Some(id) => id.clone(),
-            None => crate::random::uuid().map_err(|e| e.to_string())?,
-        };
-        cfg.tunnel_ids.insert(name.clone(), id);
-    }
-    Ok(())
-}
 
 pub(super) fn rename(text: &mut String, old: &str, new: &str) -> Result<(), String> {
     let parsed = document::doc(text)?;

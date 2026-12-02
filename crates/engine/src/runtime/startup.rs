@@ -284,7 +284,6 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
     };
     let mut t = Timer::new(&opts);
     let (mut engine, rx, reload_note, fallback) = open(opts, &mut t, lock_file, sock_fds)?;
-    crate::config_edit::tunnels::assign_ids(&mut engine.ctx.config, &Default::default())?;
     engine.views_cache.claude_accounts = crate::claude_accounts::Accounts::read(
         &engine.opts.home.login_home(),
         engine.ctx.config.claude_accounts.clone(),

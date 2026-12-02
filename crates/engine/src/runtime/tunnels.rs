@@ -37,16 +37,13 @@ impl Tunnels {
         self.updates.clear();
     }
 
-    pub(super) fn rows(&self, cfg: &Config) -> Vec<TunnelView> {
+    pub(super) fn rows(&self) -> Vec<TunnelView> {
         self.urls
             .iter()
-            .filter_map(|(name, url)| {
-                Some(TunnelView {
-                    tunnel_id: cfg.tunnel_ids.get(name)?.clone(),
-                    name: name.clone(),
-                    url: url.clone(),
-                    status: self.states.get(name).cloned().unwrap_or_default(),
-                })
+            .map(|(name, url)| TunnelView {
+                name: name.clone(),
+                url: url.clone(),
+                status: self.states.get(name).cloned().unwrap_or_default(),
             })
             .collect()
     }

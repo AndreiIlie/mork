@@ -375,7 +375,7 @@ impl Engine {
         let outside = self.outside(None);
         let mut s = mork_core::views::screen::screen(&self.state, &outside, self.ctx_now());
         if watched.operator {
-            s.tunnels = self.tunnels.rows(&self.ctx.config);
+            s.tunnels = self.tunnels.rows();
         }
         bounded_screen(s)
     }

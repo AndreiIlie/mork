@@ -160,25 +160,29 @@ fn tunnel_edits_compare_saved_fields_and_preserve_unrelated_toml() {
 #[test]
 fn tunnel_draft_cannot_save_to_a_reused_name() {
     let text = format!(
-        "{BASE}[tunnels.production]\nalias='host'\nport=4001\nremote_port=80\nurl='http://localhost:4001'\n\
-         [tunnels.staging]\nalias='host'\nport=4002\nremote_port=80\nurl='http://localhost:4002'\n"
+        "{BASE}[tunnels.production]\nalias='host'\nport=4001\nremote_port=80\nurl='http://localhost:80'\n\
+         [tunnels.staging]\nalias='host'\nport=4002\nremote_port=80\nurl='http://localhost:80'\n"
     );
-    let mut cfg = config::parse(&text).unwrap();
-    tunnels::assign_ids(&mut cfg, &Default::default()).unwrap();
+    let cfg = config::parse(&text).unwrap();
     let secrets = Secrets::default();
     let view = read(&cfg, &secrets, false);
     let original = view.sections.iter().find(|s| s.section == "tunnel.production").unwrap();
     let mut draft = change("tunnel.production", "auto_open", json!({"text":"false"}), json!({"text":"true"}));
-    draft.tunnel_id = original.tunnel_id.clone();
+    for field in &original.fields {
+        if let Some(read) = &field.value {
+            draft
+                .fields
+                .entry(field.key.clone())
+                .or_insert_with(|| FieldChange { read: read.clone(), value: read.clone() });
+        }
+    }
+    let reloaded = config::parse(&text).unwrap();
+    assert!(candidate(&text, &reloaded, &draft, &secrets).unwrap().1.tunnels["production"].auto_open);
     let rename =
         |from: &str, to: &str| change(&format!("tunnel.{from}"), "name", json!({"text":from}), json!({"text":to}));
     let (text, cfg) = candidate(&text, &cfg, &rename("production", "legacy"), &secrets).unwrap();
     let (text, cfg) = candidate(&text, &cfg, &rename("staging", "production"), &secrets).unwrap();
-    assert!(candidate(&text, &cfg, &draft, &secrets).unwrap_err().contains("tunnel definition changed"));
-    draft.tunnel_id = Some(cfg.tunnel_ids["production"].clone());
-    let (_, saved) = candidate(&text, &cfg, &draft, &secrets).unwrap();
-    assert!(saved.tunnels["production"].auto_open);
-    assert_eq!(saved.tunnel_ids, cfg.tunnel_ids);
+    assert!(candidate(&text, &cfg, &draft, &secrets).unwrap_err().contains("port changed to 4002"));
 }
 
 #[test]

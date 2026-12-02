@@ -500,8 +500,8 @@ Existing walls keep their reach.
 Job resources apply at the next reload.
 Auto delegation uses the existing `auto` command.
 A tunnel section is named `tunnel.<name>` and has a null project.
-Pass its `tunnel_id` with an edit to detect a rename or reuse of that name since the section was read.
 It exposes `name`, `alias`, `port`, `remote_port`, `url` and `auto_open` as text fields.
+Settings submits every readable field from the opened tunnel so Save detects a changed definition even if the edited field still matches.
 
 ### tunnel
 

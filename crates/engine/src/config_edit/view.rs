@@ -17,7 +17,7 @@ fn entries(key: &str, values: &[String], default: &[String]) -> ConfigField {
 }
 
 fn section(name: &str, fields: Vec<ConfigField>) -> ConfigSection {
-    ConfigSection { section: name.into(), fields, project: None, tunnel_id: None }
+    ConfigSection { section: name.into(), fields, project: None }
 }
 
 fn system(c: &Config) -> [ConfigSection; 3] {
@@ -94,7 +94,7 @@ fn project(name: &str, p: &ProjectConfig) -> ConfigSection {
         }
     }
     fields.extend([entries("domains", &p.domains, &[]), ports("ports", &p.ports), ports("host_ports", &p.host_ports)]);
-    ConfigSection { section: "project".into(), project: Some(name.into()), fields, tunnel_id: None }
+    ConfigSection { section: "project".into(), project: Some(name.into()), fields }
 }
 
 pub(super) fn build(c: &Config, secrets: &Secrets, stale: bool) -> ConfigView {
@@ -108,7 +108,7 @@ pub(super) fn build(c: &Config, secrets: &Secrets, stale: bool) -> ConfigView {
         if secrets.hit(name).is_some() {
             continue;
         }
-        let mut tunnel = section(
+        sections.push(section(
             &format!("tunnel.{name}"),
             vec![
                 text("name", name, ""),
@@ -118,9 +118,7 @@ pub(super) fn build(c: &Config, secrets: &Secrets, stale: bool) -> ConfigView {
                 text("url", &t.url, ""),
                 text("auto_open", t.auto_open, false),
             ],
-        );
-        tunnel.tunnel_id = c.tunnel_ids.get(name).cloned();
-        sections.push(tunnel);
+        ));
     }
     for group in &mut sections {
         group.fields.retain(|f| secrets.hit(&f.key).is_none());

@@ -21,15 +21,10 @@ pub(crate) fn read(c: &Config, secrets: &Secrets, stale: bool) -> ConfigView {
 }
 
 fn locate<'a>(v: &'a ConfigView, change: &ConfigChange) -> Result<&'a ConfigSection> {
-    let section = v
-        .sections
+    v.sections
         .iter()
         .find(|s| s.section == change.section && s.project == change.project)
-        .ok_or("Unknown settings section.")?;
-    if change.tunnel_id.is_some() && change.tunnel_id != section.tunnel_id {
-        return Err("The tunnel definition changed since this edit was opened.".into());
-    }
-    Ok(section)
+        .ok_or_else(|| "Unknown settings section.".into())
 }
 
 fn compared<'a>(section: &'a ConfigSection, key: &str, update: &FieldChange) -> Result<&'a ConfigField> {
@@ -134,9 +129,8 @@ fn candidate(text: &str, cfg: &Config, change: &ConfigChange, secrets: &Secrets)
     let section = locate(&view, change)?;
     let mut text = text.to_owned();
     apply_settings(&mut text, section, change)?;
-    let mut next = config::parse(&text).map_err(|e| e.to_string())?;
-    tunnels::assign_ids(&mut next, &cfg.tunnel_ids)?;
-    Ok((text, next))
+    let cfg = config::parse(&text).map_err(|e| e.to_string())?;
+    Ok((text, cfg))
 }
 
 fn apply_settings(text: &mut String, section: &ConfigSection, change: &ConfigChange) -> Result<()> {
