@@ -172,6 +172,11 @@ pub enum Event {
     },
     /// The engine started, or a reload took over: leases wait for their holders (4.9.4).
     Started,
+    /// The announced resets feed was read (fac-843): the reset it announces ahead on `pool`, or none.
+    FeedReset {
+        pool: String,
+        entry: Option<mork_types::usage::ResetEntry>,
+    },
     /// The operating material the build before this one gave, as a start journaled it, or `None`
     /// when unknown; `build` is this one's: what changed is announced (fac-14).
     MaterialRead {
@@ -344,5 +349,6 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::Tick => events::tick(state, ctx),
         Event::LeaseClosed { lease } => crate::queue::leases::closed(state, lease, ctx),
         Event::Started => events::started(state, ctx),
+        Event::FeedReset { pool, entry } => crate::agents::resets::feed_seen(state, pool, entry.as_ref(), ctx),
     }
 }

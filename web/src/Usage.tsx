@@ -3,7 +3,7 @@ import { countdown, dollars, plural } from "./format";
 import { RefusalLine, useHandOffers } from "./offers";
 import { EarlyReset } from "./EarlyReset";
 import { effectiveReset, quotaReading } from "./quota";
-import type { DayBurn, PoolView, RecentBurn, Screen, Share, Stance } from "./types";
+import type { DayBurn, PoolView, RecentBurn, ResetEntry, Screen, Share, Stance } from "./types";
 import { Button } from "./ui/Button";
 import { ChartLayout } from "./ui/ChartLayout";
 import { type Kpi, KpiStrip } from "./ui/Kpi";
@@ -205,6 +205,28 @@ function StanceStatus({ held, nowMs }: { held: Held; nowMs: number }) {
   );
 }
 
+function AnnouncedReset({ reset, nowMs }: { reset: ResetEntry; nowMs: number }) {
+  const when = new Date(reset.at_ms).toLocaleString();
+  return (
+    <span className="text-label-12 text-gray-700" title={reset.note === undefined ? when : `${when} · ${reset.note}`}>
+      announced reset in {countdown(reset.at_ms - nowMs)}
+      {reset.url !== undefined && (
+        <>
+          {" · "}
+          <a
+            href={reset.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-gray-1000 underline decoration-gray-500 underline-offset-2 hover:decoration-gray-1000"
+          >
+            source
+          </a>
+        </>
+      )}
+    </span>
+  );
+}
+
 function StanceRow({ held, resetKnown, untilOn, off, onPick, onUntil }: {
   held: Held | null;
   resetKnown: boolean;
@@ -258,6 +280,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
             const view = held.find((v) => v.id === p.id);
             const canReset = view?.can_reset === true;
             const stance = heldOn(view, nowMs);
+            const announced = view?.feed_reset !== undefined && view.feed_reset.at_ms > nowMs ? view.feed_reset : null;
             // The engine's own weekly reset, so the button is offered for the pools the command accepts it for.
             const resetKnown = view?.reset_ms != null && view.reset_ms > nowMs;
             // Until reset counts only while a reset is ahead, so no pick sends one the engine would refuse.
@@ -289,6 +312,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                       {p.signedOut && <span className="text-label-12 text-gray-700">signed out</span>}
                       {p.readAgo !== null && <span className="text-label-12 text-gray-700">read {p.readAgo} ago</span>}
                       {stance !== null && <StanceStatus held={stance} nowMs={nowMs} />}
+                      {announced !== null && <AnnouncedReset reset={announced} nowMs={nowMs} />}
                     </div>
                     <RefusalLine refusal={refusals[`${p.id}\0reset`] ?? null} className="mt-1" />
                     <RefusalLine refusal={refusals[p.id] ?? null} className="mt-1" />

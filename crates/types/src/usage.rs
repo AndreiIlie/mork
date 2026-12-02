@@ -56,13 +56,30 @@ pub fn pool_key(cli: crate::config::Cli, bucket: &str, account: Option<&str>) ->
 #[serde(rename_all = "lowercase")]
 pub enum ResetSource {
     Manual,
+    /// An announced global reset the engine reads from the configured feed (fac-843).
+    Feed,
 }
 
+/// A pending prediction: its deadline in epoch ms, and the feed's own words and link for it, when it gave them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResetEntry {
+    pub at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// A prediction set on one pool and source, or cleared when `at_ms` is none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PoolReset {
     pub pool: String,
     pub source: ResetSource,
     pub at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// The operator’s setting for a quota pool (fac-794).
@@ -261,7 +278,7 @@ pub struct Share {
     /// When it resets, in epoch ms, when known.
     #[serde(default)]
     pub reset_ms: Option<i64>,
-    /// The active early reset on this weekly window, separate from the provider's timer.
+    /// The earliest active prediction on this weekly window, manual or announced, separate from the provider's timer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub early_reset_ms: Option<i64>,
     #[serde(default)]
@@ -294,6 +311,9 @@ pub struct PoolView {
     /// The pending manual prediction, including when the regular weekly reset comes first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub early_reset_ms: Option<i64>,
+    /// The pending announced reset the feed gave, kept apart from the manual prediction (fac-843).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_reset: Option<ResetEntry>,
     /// The pool takes an early reset: Claude's and Codex's do, agy's don't.
     #[serde(default)]
     pub can_reset: bool,

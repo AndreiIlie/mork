@@ -1,15 +1,36 @@
 use mork_types::state::{Agent, AgentStatus, PoolWait, Sender};
-use mork_types::usage::{PoolReset, ResetSource};
+use mork_types::usage::{PoolReset, ResetEntry, ResetSource};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision};
 use crate::post::Poster;
 use crate::state::{Change, State};
 
+fn entry<'a>(state: &'a State, pool: &str, source: ResetSource, now: i64) -> Option<&'a ResetEntry> {
+    state.pool_resets.get(&(pool.to_owned(), source)).filter(|e| e.at_ms > now)
+}
+
 /// The manual prediction in force on this pool at the given instant.
 pub fn manual(state: &State, pool: &str, now: i64) -> Option<i64> {
-    state.pool_resets.get(&(pool.to_owned(), ResetSource::Manual)).copied().filter(|at| *at > now)
+    entry(state, pool, ResetSource::Manual, now).map(|e| e.at_ms)
 }
+
+/// The feed's announced reset in force on this pool at the given instant (fac-843).
+pub fn feed<'a>(state: &'a State, pool: &str, now: i64) -> Option<&'a ResetEntry> {
+    entry(state, pool, ResetSource::Feed, now)
+}
+
+/// The earliest prediction in force on this pool at the given instant, whichever source gave it.
+pub fn predicted(state: &State, pool: &str, now: i64) -> Option<i64> {
+    [ResetSource::Manual, ResetSource::Feed]
+        .into_iter()
+        .filter_map(|s| entry(state, pool, s, now))
+        .map(|e| e.at_ms)
+        .min()
+}
+
+/// The pool the announced resets feed predicts (fac-843).
+pub const FEED_POOL: &str = "codex";
 
 /// The first upcoming deadline supplied by either the provider or the prediction.
 pub fn effective(reported: Option<i64>, predicted: Option<i64>, now: i64) -> Option<i64> {
@@ -37,7 +58,7 @@ pub(super) fn command(state: &State, from: &Sender, pool: &str, timestamp: &str,
         }
         Some(at)
     };
-    let reset = PoolReset { pool: pool.to_owned(), source: ResetSource::Manual, at_ms: at };
+    let reset = PoolReset { pool: pool.to_owned(), source: ResetSource::Manual, at_ms: at, note: None, url: None };
     let mut d = Decision::ok(json!({"pool.reset": &reset}));
     d.journal("pool.reset", None, json!({"pool":pool, "source":reset.source, "at_ms":at, "from":from}));
     let mut p = Poster::for_ctx(state, ctx);
@@ -50,8 +71,8 @@ pub(super) fn command(state: &State, from: &Sender, pool: &str, timestamp: &str,
 // A consumed prediction follows only the owed turn that encountered the limit before that deadline.
 fn retry_at<'a>(state: &State, a: &'a Agent, now: i64) -> Option<(&'a str, i64)> {
     let AgentStatus::Waiting { pool: Some(wait), .. } = &a.status else { return None };
-    let pending = state.pool_resets.get(&(wait.pool.clone(), ResetSource::Manual)).copied();
-    let at = wait.retry_ms.max(pending.filter(|at| wait.since_ms < *at && *at <= now))?;
+    let pending = state.pool_resets.iter().filter(|((pool, _), _)| *pool == wait.pool).map(|(_, e)| e.at_ms);
+    let at = wait.retry_ms.max(pending.filter(|at| wait.since_ms < *at && *at <= now).max())?;
     Some((&wait.pool, at))
 }
 
@@ -67,7 +88,8 @@ pub(super) fn seat_retry(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<i64> 
 }
 
 pub(crate) fn expire(p: &mut Poster<'_>) {
-    for ((pool, source), at) in &p.state.pool_resets {
+    for ((pool, source), entry) in &p.state.pool_resets {
+        let at = &entry.at_ms;
         if *at > p.now {
             continue;
         }
@@ -81,8 +103,38 @@ pub(crate) fn expire(p: &mut Poster<'_>) {
             }
             p.put_agent(a);
         }
-        p.other.push(Change::PoolReset(PoolReset { pool: pool.clone(), source: *source, at_ms: None }));
+        p.other.push(Change::PoolReset(PoolReset {
+            pool: pool.clone(),
+            source: *source,
+            at_ms: None,
+            note: None,
+            url: None,
+        }));
     }
+}
+
+/// The feed's latest read of `pool`: its announced reset ahead, or none. Only a change is applied and journaled.
+pub(crate) fn feed_seen(state: &State, pool: &str, seen: Option<&ResetEntry>, ctx: Ctx<'_>) -> Decision {
+    let mut d = Decision::default();
+    let mut p = Poster::for_ctx(state, ctx);
+    feed_sync(&mut p, &mut d, pool, seen.filter(|e| e.at_ms > ctx.now));
+    p.finish(&mut d);
+    d
+}
+
+// A passed deadline counts as none: Tick expires it, and an equal read changes nothing.
+pub(crate) fn feed_sync(p: &mut Poster<'_>, d: &mut Decision, pool: &str, seen: Option<&ResetEntry>) {
+    if feed(p.state, pool, p.now) == seen {
+        return;
+    }
+    let (at_ms, note, url) = seen.map_or((None, None, None), |e| (Some(e.at_ms), e.note.clone(), e.url.clone()));
+    let reset = PoolReset { pool: pool.to_owned(), source: ResetSource::Feed, at_ms, note, url };
+    let (source, from) = (reset.source, Sender::Engine);
+    let data = json!({"pool": pool, "source": source, "at_ms": at_ms, "note": reset.note, "url": reset.url,
+                      "from": from});
+    d.journal("pool.reset", None, data);
+    expire(p);
+    p.other.push(Change::PoolReset(reset));
 }
 
 fn timestamp_ms(input: &str) -> Option<i64> {

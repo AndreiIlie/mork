@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 65 stores a full card's one builder seat and its deliverable handoffs, which older builds would retire.
-pub const NEWEST: u32 = 65;
+/// Version 66 stores feed-sourced pool resets with an optional note and link, which older builds can't read.
+pub const NEWEST: u32 = 66;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

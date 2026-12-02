@@ -11,6 +11,7 @@ mod claude_accounts;
 pub mod cli;
 pub mod clipboard;
 pub mod clock;
+mod codex_resets;
 pub mod config;
 mod config_checks;
 mod config_edit;

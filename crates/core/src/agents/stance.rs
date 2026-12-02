@@ -50,5 +50,5 @@ pub fn weekly_reset(state: &State, pool: &str, now: i64) -> Option<i64> {
         .filter_map(|l| l.reset_ms())
         .filter(|reset| *reset > now)
         .min();
-    super::resets::effective(reported, super::resets::manual(state, pool, now), now)
+    super::resets::effective(reported, super::resets::predicted(state, pool, now), now)
 }

@@ -400,6 +400,23 @@ mod tests {
     }
 
     #[test]
+    fn codex_resets_url_defaults_to_the_feed_takes_a_web_url_or_turns_off_empty() -> Result<(), ConfigError> {
+        let config = |setting: &str| parse(&format!("[mork]\n{setting}\n[git]\nauthor = \"A <a@b>\"\n"));
+        assert_eq!(config("")?.mork.codex_resets_url, "https://codex-resets.com/api/v1/status");
+        for value in ["", "http://127.0.0.1:8080/status"] {
+            assert_eq!(config(&format!("codex_resets_url = {value:?}"))?.mork.codex_resets_url, value);
+        }
+        for bad in ["ftp://example.com/status", "https://", "https://example.com/a b", "example.com"] {
+            let Err(ConfigError::Value { line, message }) = config(&format!("codex_resets_url = {bad:?}")) else {
+                panic!("expected codex_resets_url={bad} to fail");
+            };
+            assert_eq!(line, 2);
+            assert!(message.contains("codex_resets_url"), "{message}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn optional_mork_project_and_internals_hide_defaults() -> Result<(), ConfigError> {
         let no_project = "[mork]\n[git]\nauthor = \"A <a@b>\"\n";
         let cfg = parse(no_project)?;

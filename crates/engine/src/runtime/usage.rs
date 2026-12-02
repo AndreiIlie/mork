@@ -39,7 +39,7 @@ fn readings<'a>(state: &'a State, now: i64, accounts: &Accounts) -> Vec<Reading<
             let signed_out = l.cli == Cli::Claude && l.account.as_ref().map(|a| &a.id) != active.map(|a| &a.id);
             let window = short_name(&l.window);
             let weekly = window == "fable" || window.starts_with("week");
-            let prediction = weekly.then(|| resets::manual(state, &l.pool_key(), now)).flatten();
+            let prediction = weekly.then(|| resets::predicted(state, &l.pool_key(), now)).flatten();
             let pace = (!stale).then(|| pace_to(l, prediction)).flatten();
             Reading { limit: l, name, window, reset_ms, prediction, stale, signed_out, pace }
         })
@@ -174,6 +174,7 @@ pub(super) fn pools(state: &State, now: i64, accounts: &Accounts) -> Vec<PoolVie
             let reset_ms = mork_core::agents::stance::weekly_reset(state, &p.key, now);
             PoolView {
                 early_reset_ms: resets::manual(state, &p.key, now),
+                feed_reset: resets::feed(state, &p.key, now).cloned(),
                 can_reset: resets::supported(&p.key),
                 id: p.key,
                 name: p.name,
@@ -231,13 +232,19 @@ pub(super) fn answer(
     let readings = readings(state, now, accounts);
     let mut lines: Vec<_> = readings.iter().filter(|r| pool(r)).map(|r| line(r, now)).collect();
     for p in pools {
-        if let (Some(manual), Some(reset)) = (p.early_reset_ms, p.reset_ms) {
+        let Some(reset) = p.reset_ms else { continue };
+        if let Some(manual) = p.early_reset_ms {
             lines.push(format!(
                 "{}: early reset in {}, next weekly reset in {}",
                 p.name,
                 age(manual - now),
                 age(reset - now)
             ));
+        }
+        if let Some(feed) = &p.feed_reset {
+            let note = feed.note.as_ref().map_or_else(String::new, |n| format!(" — {n}"));
+            let (at, next) = (age(feed.at_ms - now), age(reset - now));
+            lines.push(format!("{}: announced reset in {at}, next weekly reset in {next}{note}", p.name));
         }
     }
     let limits = readings
@@ -297,13 +304,13 @@ mod tests {
 
     #[test]
     fn usage_identifies_manual_and_provider_dates_and_an_unread_prediction() {
-        use mork_types::usage::ResetSource::Manual;
+        use mork_types::usage::{ResetEntry, ResetSource::Feed, ResetSource::Manual};
         let mut state = State::default();
         let accounts = Accounts::default();
         let now = 1_800_000_000_000;
         let first = now + 3_600_000;
         let later = first + 86_400_000;
-        state.pool_resets.insert(("codex".into(), Manual), later);
+        state.pool_resets.insert(("codex".into(), Manual), ResetEntry { at_ms: later, note: None, url: None });
         let (lines, _) = answer(&state, now, &accounts, &pools(&state, now, &accounts));
         assert!(lines.iter().any(|l| l == "codex: early reset in 1d, next weekly reset in 1d"));
         let week = Limit {
@@ -322,6 +329,19 @@ mod tests {
         assert_eq!(raw[0].resets_at, Some(first));
         let shares = shares(&state, now, &accounts);
         assert_eq!((shares[0].early_reset_ms, shares[0].reset_ms), (Some(later), Some(first)));
+        assert!(lines.iter().all(|l| !l.contains("announced")));
+        let between = first + 3_600_000;
+        let entry = ResetEntry { at_ms: between, note: Some("banked: x".into()), url: None };
+        state.pool_resets.insert(("codex".into(), Feed), entry.clone());
+        let views = pools(&state, now, &accounts);
+        let codex = views.iter().find(|p| p.id == "codex").unwrap();
+        assert_eq!((codex.early_reset_ms, codex.feed_reset.as_ref()), (Some(later), Some(&entry)));
+        let (lines, _) = answer(&state, now, &accounts, &views);
+        assert!(lines.iter().any(|l| l == "codex: announced reset in 2h, next weekly reset in 1h — banked: x"));
+        assert_eq!(super::shares(&state, now, &accounts)[0].early_reset_ms, Some(between));
+        let gone = pools(&state, between, &accounts);
+        assert!(gone.iter().all(|p| p.feed_reset.is_none()));
+        assert!(answer(&state, between, &accounts, &gone).0.iter().all(|l| !l.contains("announced")));
         assert!(
             answer(&state, later, &accounts, &pools(&state, later, &accounts))
                 .0

@@ -87,7 +87,7 @@ pub fn quote(
     let (account_points, fable_points) = reservations.points(cli, model);
     let reserved = account_points.max(fable_points);
     let key = pool(cli, model, account);
-    let prediction = resets::manual(state, &key, now);
+    let prediction = resets::predicted(state, &key, now);
     let Gate { mut spare, shut, gap, reached, weeks, .. } =
         gate(&state.limits, now, account, cli, model, prediction, retry);
     let stance = state.stances.get(&key).filter(|h| h.in_force(now)).map(|h| h.stance);

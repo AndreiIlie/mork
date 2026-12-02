@@ -440,19 +440,29 @@ mod tests {
     #[allow(clippy::unwrap_used)]
     fn pending_pool_resets_survive_reopen_and_clear_independently() {
         use mork_core::state::Change;
-        use mork_types::usage::{PoolReset, ResetSource::Manual};
+        use mork_types::usage::{PoolReset, ResetEntry, ResetSource::Feed, ResetSource::Manual};
         let db = std::env::temp_dir().join(crate::random::uuid().unwrap());
-        let reset = |pool: &str, at_ms| Change::PoolReset(PoolReset { pool: pool.into(), source: Manual, at_ms });
+        let reset = |pool: &str, at_ms| {
+            Change::PoolReset(PoolReset { pool: pool.into(), source: Manual, at_ms, note: None, url: None })
+        };
+        let (note, url) = (Some("banked: reset".to_owned()), Some("https://example.invalid/post".to_owned()));
+        let feed = |at_ms| {
+            let (note, url) = (note.clone(), url.clone());
+            Change::PoolReset(PoolReset { pool: "codex".into(), source: Feed, at_ms, note, url })
+        };
         Store::open(&db, "test")
             .unwrap()
-            .commit(&[reset("claude a", Some(88)), reset("codex", Some(99))], &[], 1)
+            .commit(&[reset("claude a", Some(88)), reset("codex", Some(99)), feed(Some(77))], &[], 1)
             .unwrap();
         let mut store = Store::open(&db, "test").unwrap();
-        assert_eq!(store.load().unwrap().pool_resets[&("claude a".into(), Manual)], 88);
-        store.commit(&[reset("claude a", None)], &[], 2).unwrap();
+        let loaded = store.load().unwrap().pool_resets;
+        assert_eq!(loaded[&("claude a".into(), Manual)].at_ms, 88);
+        assert_eq!(loaded[&("codex".into(), Feed)], ResetEntry { at_ms: 77, note: note.clone(), url: url.clone() });
+        store.commit(&[reset("claude a", None), feed(None)], &[], 2).unwrap();
         drop(store);
         let entries = Store::open(&db, "test").unwrap().load().unwrap().pool_resets;
-        assert_eq!(entries, [(("codex".into(), Manual), 99)].into());
+        let manual = ResetEntry { at_ms: 99, note: None, url: None };
+        assert_eq!(entries, [(("codex".into(), Manual), manual)].into());
         std::fs::remove_file(db).unwrap();
     }
 

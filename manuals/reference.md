@@ -166,6 +166,16 @@ A `built` that finishes a deliverable another follows starts one whatever the pe
 Claude and agy support the percentage check when both usage and window are known.
 Claude, agy and walled Codex report compaction.
 
+### codex_resets_url
+
+In `mork.toml`, `[mork] codex_resets_url` names the announced Codex resets feed, defaulting to `https://codex-resets.com/api/v1/status`.
+A non-empty value must be an `http://` or `https://` URL with no whitespace, and an empty string turns the polling off.
+The engine reads the feed 5 seconds after start, then every 30 minutes, each read cut at 10 seconds.
+A future `scheduled_for` on a `scheduled` `data.scheduled_reset` sets the `codex` pool's announced reset, kept apart from its manual prediction.
+A null or missing `scheduled_reset`, another `status`, or a missing or passed `scheduled_for` clears it.
+A failed read, a status other than 200 or a malformed answer is logged and leaves the announced reset as it was.
+The announced reset expires at its deadline, and a start with the feed turned off clears it.
+
 ### caches and cache_files
 
 In `[mork]`, `caches` lists directories and `cache_files` lists individual files to share read-write across seat walls.
@@ -498,7 +508,7 @@ The latest 20 historical `route` entries in Recent Router Picks give the past re
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "can_reset", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "feed_reset": {"at_ms", "note", "url"}, "can_reset", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
 `unknown` says why a window has no share.
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each catalog pool for other CLIs that gave no reading, flagged `unread`.
 A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool with no signed-in account.
@@ -506,13 +516,14 @@ An agy turn stopped by its quota leaves a reached `limit` row for its bucket, cl
 A pool takes the highest pace across its weekly windows, each calculated as the share of the week left divided by the share of quota left after reservations, bounded between 0.2 and 4.
 An unread week counts as 1, and no quota left counts as 4.
 A fresh, unreached Codex or agy week at 0% without an upcoming provider reset keeps 50 spare points in the normal stance.
-Its pace is 1 unless a Codex prediction supplies the deadline.
+Its pace is 1 unless a Codex prediction, manual or announced, supplies the deadline.
 Its quota factor, which weighs its price in the engine's choice (see `pick`), is that pace adjusted for stance: `burn` sets it to a fixed 0.2 ignoring pace, and `save` doubles pace.
 Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
 `stance` is present while a stance is in force on the pool, and `until_ms` gives the deadline captured when an Until reset stance was set.
-`reset_ms` is the earlier of the pool’s upcoming weekly reset and its manual prediction.
-Either can supply the deadline alone.
-While the prediction is active, `early_reset_ms` identifies it even when the regular reset comes first.
+`reset_ms` is the earliest of the pool’s upcoming weekly reset, its manual prediction and its announced reset.
+Any of them can supply the deadline alone.
+While the manual prediction is active, `early_reset_ms` identifies it even when another deadline comes first.
+While the announced reset from `codex_resets_url` is active, `feed_reset` gives its deadline in `at_ms`, the feed's `note` and its source `url` when the feed gave one.
 `can_reset` is true for the Claude and Codex pools `pool.reset` accepts, false for agy's.
 The weekly pace calculation uses this deadline for each applicable week, including Claude’s Fable week.
 A Claude `account` holds its `id` and plan (`team` or `max`).
@@ -536,6 +547,7 @@ When that header is also the unsaved live account's name, the live name adds ` (
 Usage measures the rate from the start of the provider window to the reading, then projects use at that rate until the effective reset and rounds to a whole percent.
 A missing share or provider reset leaves the projection unknown, and a passed provider reset shows as `stale`.
 While a manual prediction is active, `by_pool` shows countdowns to both the prediction and the effective weekly reset.
+While an announced reset is active, `by_pool` adds a line like `codex: announced reset in 2h, next weekly reset in 2h — banked: Limits reset`.
 A signed-out saved Claude account keeps its figures with `(read 2d ago)`, until a new turn reads that account again.
 The live account is the one in `login-home/.claude.json`, whether or not it is a saved account.
 In Settings under Usage, Account Quotas shows each pool’s used share, projected use and reset countdown.
@@ -545,6 +557,7 @@ A pool with no reading shows `no reading`.
 Under each pool's windows a stance row offers Burn, Normal, Save and Skip through `stance`.
 Until reset ends the selected stance at the effective weekly deadline and is disabled while that deadline is unknown.
 The pool's header shows the stance in force and when it ends.
+While an announced reset is active, the header shows `announced reset in` its countdown, its local time and note on hover, and a `source` link when the feed gave one.
 A signed-out account shows the age of its reading.
 Switch sends `claude.account` for a saved account.
 A refusal appears beside the account.
@@ -587,6 +600,7 @@ Cancel, Escape or an outside click discards edits.
 The button shows the countdown while the prediction is active.
 
 The manual prediction survives restart and expires at its deadline.
+`pool.reset` changes only the manual prediction, never the announced reset `codex_resets_url` sets.
 Clearing or replacing it before expiry cancels the previous retry time.
 At expiry a turn waiting on that pool can retry against the provider.
 A fresh rejection blocks it again.

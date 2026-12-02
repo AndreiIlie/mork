@@ -22,6 +22,13 @@ pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> 
     }
     check_projects(text, config)?;
     check_tunnels(text, config)?;
+    let feed = &config.mork.codex_resets_url;
+    if !feed.is_empty() && !web_url(feed) {
+        return Err(ConfigError::Value {
+            line: key_line(text, &["mork"], "codex_resets_url"),
+            message: "`codex_resets_url` must be empty or an `http://` or `https://` URL with no whitespace".into(),
+        });
+    }
     Ok(())
 }
 
@@ -29,7 +36,7 @@ fn has_ws_or_ctrl(s: &str) -> bool {
     s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-fn web_url(s: &str) -> bool {
+pub(crate) fn web_url(s: &str) -> bool {
     let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://"));
     rest.is_some_and(|r| !r.is_empty()) && !has_ws_or_ctrl(s)
 }

@@ -12,7 +12,7 @@ use mork_types::choice::{Difficulty, Scores};
 use mork_types::config::{Cli, Effort};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Choice, Owed, Retiring, Sender};
-use mork_types::usage::{LIMIT_WINDOW, Limit, Stance};
+use mork_types::usage::{LIMIT_WINDOW, Limit, ResetEntry, ResetSource, Stance};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
@@ -1012,4 +1012,112 @@ fn a_full_start_whose_backend_is_hardest_runs_backend_s_pair_over_reasoning_s() 
     assert_eq!(s.state.agents[BUILDER].difficulty, Some(rating));
     assert_eq!(next_of(&s, BUILDER), Some(engine(NEON, choice::ENGINE)));
     assert_eq!(start_choice(&s), (json!("backend"), json!(4.8), named(NEON)));
+}
+
+// fac-843: the feed's announced reset is a prediction of its own beside the manual one, the earliest of all counting.
+
+fn feed(s: &mut Sim, at: Option<i64>) -> mork_core::decide::Decision {
+    let entry = at.map(|at_ms| ResetEntry { at_ms, note: Some("banked: x".into()), url: None });
+    s.apply(Event::FeedReset { pool: "codex".into(), entry })
+}
+
+fn resets(s: &Sim) -> Vec<(ResetSource, i64)> {
+    s.state.pool_resets.iter().map(|((_, source), e)| (*source, e.at_ms)).collect()
+}
+
+#[test]
+fn the_earliest_of_the_reported_manual_and_announced_resets_sets_the_pace() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    let a = rated(&s, "backend=3.0");
+    s.state.stances.remove("codex");
+    // Half the quota left: the factor is twice the share of the week left before the earliest deadline.
+    let week = 7 * DAY_MS;
+    let at = |s: &Sim, eighths: i64| s.now + week * eighths / 8;
+    let reported = at(&s, 4);
+    let week_read = reading(Cli::Codex, "week", 50, reported, false, s.now);
+    put(&mut s, week_read);
+    let factor = |s: &Sim| factor_of(&record(s, &a), "gpt-6.2-sol");
+    assert!((factor(&s) - 1.0).abs() < 1e-3);
+    let manual = at(&s, 2);
+    s.operator(common::reset_command("codex", manual)).unwrap();
+    assert!((factor(&s) - 0.5).abs() < 1e-3);
+    let announced = at(&s, 1);
+    feed(&mut s, Some(announced));
+    assert!((factor(&s) - 0.25).abs() < 1e-3);
+    let stance = s.operator(json!({"stance":{"pool":"codex","stance":"save","until-reset":true}})).unwrap();
+    assert_eq!(stance["stance"]["until_ms"], announced);
+    s.state.stances.clear();
+    let after_manual = at(&s, 3);
+    feed(&mut s, Some(after_manual));
+    assert!((factor(&s) - 0.5).abs() < 1e-3);
+    s.operator(json!({"pool.reset":{"pool":"codex","timestamp":"clear"}})).unwrap();
+    assert!((factor(&s) - 0.75).abs() < 1e-3);
+    feed(&mut s, None);
+    assert!((factor(&s) - 1.0).abs() < 1e-3);
+}
+
+#[test]
+fn the_feed_and_the_manual_reset_change_clear_and_expire_apart() {
+    let mut s = Sim::new();
+    let (soon, later) = (s.now + 60_000, s.now + DAY_MS);
+    s.operator(common::reset_command("codex", later)).unwrap();
+    feed(&mut s, Some(soon));
+    assert_eq!(resets(&s), [(ResetSource::Manual, later), (ResetSource::Feed, soon)]);
+    let row = s.journal.last().unwrap();
+    assert_eq!(row.1, "pool.reset");
+    let expected = json!({"pool": "codex", "source": "feed", "at_ms": soon, "note": "banked: x", "url": null,
+                          "from": "engine"});
+    assert_eq!(row.3, expected);
+    // An unchanged read changes and journals nothing.
+    let rows = s.journal.len();
+    let same = feed(&mut s, Some(soon));
+    assert!(same.changes.is_empty() && s.journal.len() == rows);
+    s.operator(common::reset_command("codex", later + 1000)).unwrap();
+    s.operator(json!({"pool.reset":{"pool":"codex","timestamp":"clear"}})).unwrap();
+    assert_eq!(resets(&s), [(ResetSource::Feed, soon)]);
+    s.operator(common::reset_command("codex", later)).unwrap();
+    feed(&mut s, None);
+    assert_eq!(resets(&s), [(ResetSource::Manual, later)]);
+    assert_eq!(s.journal.last().unwrap().3["at_ms"], Value::Null);
+    feed(&mut s, Some(soon));
+    s.now = soon;
+    s.apply(Event::Tick);
+    assert_eq!(resets(&s), [(ResetSource::Manual, later)]);
+    // A deadline already passed counts as none.
+    let (rows, now) = (s.journal.len(), s.now);
+    assert!(feed(&mut s, Some(now)).changes.is_empty() && s.journal.len() == rows);
+}
+
+#[test]
+fn a_waiting_codex_seat_retries_when_the_announced_reset_passes() {
+    let mut s = card("backend=3.0", SOL, "operator");
+    let at = s.now + 30_000;
+    limit_hit(&mut s);
+    let reached = reading(Cli::Codex, "week", 100, at + DAY_MS, true, s.now);
+    put(&mut s, reached);
+    feed(&mut s, Some(at));
+    s.now = at - 1;
+    assert!(!s.owed(BUILDER));
+    s.now = at;
+    assert!(s.owed(BUILDER));
+    s.apply(Event::Tick);
+    assert!(s.state.pool_resets.is_empty());
+    assert!(s.owed(BUILDER));
+}
+
+#[test]
+fn a_start_with_the_feed_turned_off_clears_only_the_announced_reset() {
+    let mut s = Sim::new();
+    let (soon, later) = (s.now + 60_000, s.now + DAY_MS);
+    s.operator(common::reset_command("codex", later)).unwrap();
+    feed(&mut s, Some(soon));
+    s.apply(Event::Started);
+    assert_eq!(resets(&s), [(ResetSource::Manual, later), (ResetSource::Feed, soon)]);
+    s.config.mork.codex_resets_url = String::new();
+    s.apply(Event::Started);
+    assert_eq!(resets(&s), [(ResetSource::Manual, later)]);
+    let cleared = |j: &&(i64, String, Option<String>, Value)| j.3["source"] == "feed" && j.3["at_ms"].is_null();
+    assert_eq!(s.journal.iter().filter(cleared).count(), 1);
 }

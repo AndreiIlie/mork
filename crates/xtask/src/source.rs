@@ -32,9 +32,12 @@ impl Kind {
             Self::ProcessStart => &["crates/engine/src/jobs/"],
             Self::ProcessType => &["crates/engine/src/jobs/", "crates/sys/src/"],
             Self::Sqlite => &["crates/engine/src/store/"],
-            Self::Http => {
-                &["crates/engine/src/bitbucket/", "crates/engine/src/azure.rs", "crates/engine/src/github/client.rs"]
-            }
+            Self::Http => &[
+                "crates/engine/src/bitbucket/",
+                "crates/engine/src/azure.rs",
+                "crates/engine/src/github/client.rs",
+                "crates/engine/src/codex_resets.rs",
+            ],
             Self::Clock => &["crates/engine/src/clock.rs"],
             Self::Unsafe => &["crates/sys/src/"],
         }

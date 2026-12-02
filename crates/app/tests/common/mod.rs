@@ -74,7 +74,7 @@ impl Rig {
 
     pub fn config(&self, extra: &str) -> String {
         format!(
-            "[mork]\nproject = \"mork\"\ntoolchains = [{{ path = \"{bin}\", bin = \".\" }}]\n\
+            "[mork]\nproject = \"mork\"\ncodex_resets_url = \"\"\ntoolchains = [{{ path = \"{bin}\", bin = \".\" }}]\n\
              env = {{ FAKE_SCENARIO = \"{sc}\", FAKE_LOG = \"{log}\" }}\n\
              [git]\nauthor = \"Mork Test <test@example.invalid>\"\n\
              [projects.mork]\nrepo = \"{repo}\"\nboard = {{ kind = \"markdown\", path = \"{repo}\" }}\ntest = \"true\"\n{extra}\n\

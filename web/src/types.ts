@@ -1159,6 +1159,7 @@ export type PoolView = {
   until_ms?: number;
   reset_ms?: number;
   early_reset_ms?: number;
+  feed_reset?: ResetEntry;
   can_reset: boolean;
   unread: boolean;
 };
@@ -1302,6 +1303,12 @@ export type Request = {
   id: number;
   cmd: unknown;
   as?: string;
+};
+
+export type ResetEntry = {
+  at_ms: number;
+  note?: string;
+  url?: string;
 };
 
 export type Resources = {

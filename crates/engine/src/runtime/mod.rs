@@ -10,6 +10,7 @@ mod bundles;
 mod burn;
 mod candidate_read;
 mod chat;
+mod codex_resets;
 mod commands;
 mod deliver;
 mod door;
@@ -227,6 +228,8 @@ pub struct Engine {
     pub mocks: mocks::Mocks,
     /// The live cards' suite runs, read as they run (fac-697).
     pub suites: BTreeMap<JobId, suite_watch::SuiteRead>,
+    /// The announced Codex resets feed's poll (fac-843).
+    pub codex_resets: codex_resets::Poller,
 }
 
 pub enum Input {
@@ -430,6 +433,7 @@ impl Engine {
         self.hooks_tick();
         self.wakes_tick();
         self.read_limits();
+        self.poll_codex_resets();
         self.previews_tick();
         self.mocks_tick();
         self.restore_turns();

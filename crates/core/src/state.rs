@@ -35,7 +35,7 @@ pub struct State {
     pub limits: BTreeMap<String, Limit>,
     /// The stance held on each pool, by [`mork_types::usage::pool_key`] (fac-794): absent is normal.
     pub stances: BTreeMap<String, mork_types::usage::Held>,
-    pub pool_resets: BTreeMap<(String, mork_types::usage::ResetSource), i64>,
+    pub pool_resets: BTreeMap<(String, mork_types::usage::ResetSource), mork_types::usage::ResetEntry>,
     /// Outward actions, by id (2.5).
     pub actions: BTreeMap<mork_types::ActionId, Action>,
     /// Test leases, by id (4.9), and the suite passes remembered (4.9.6).
@@ -241,8 +241,9 @@ impl State {
 
     fn apply_reset(&mut self, r: &mork_types::usage::PoolReset) {
         let key = (r.pool.clone(), r.source);
-        if let Some(at) = r.at_ms {
-            self.pool_resets.insert(key, at);
+        if let Some(at_ms) = r.at_ms {
+            let entry = mork_types::usage::ResetEntry { at_ms, note: r.note.clone(), url: r.url.clone() };
+            self.pool_resets.insert(key, entry);
         } else {
             self.pool_resets.remove(&key);
         }
