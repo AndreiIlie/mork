@@ -89,7 +89,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    A proof that needs a browser launches Chromium from `$PLAYWRIGHT_BROWSERS_PATH`, never from a path under `$HOME`.
    When the project has a preview skill of its own among your skills, follow its rendering rules when proving what a page shows.
    A fake module starts from the real one's exports and overrides only what the finding needs, so the fixed code's new calls still resolve.
-   The fix is the foreman's, never part of a finding.
+   The fix is the card's builder's, never part of a finding.
    If a requirement is unsettled, say it in your hand.
 8. **A later round gives you your earlier rounds and open findings:** Mork's "Your earlier rounds" section lists each earlier round you reviewed with your verdict, the findings you reported, and what became of each kept finding under your name (open, resolved, declined, dropped, withdrawn, or none), and your foreman gives your open findings by number with this round's listed files and any listed in rounds your topic skipped since your last reviewed round.
    Trace fixes and merged base changes into affected callers and dependents, including approved, carried and other unlisted files.

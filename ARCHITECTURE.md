@@ -22,7 +22,7 @@ Enforced workspace invariants (`Cargo.toml` + `crates/xtask/`):
 
 ## 2. Pure State Machine (`core::decide`)
 
-Every lifecycle transition (card start, spec brief, plan challenge, approval, build submission, review round dispatch, finding triage, stalemate detection, merge-queue verification, and landing) runs through a pure reducer in `crates/core/src/decide.rs`:
+Every lifecycle transition (card start, spec brief, approval, deliverable rollover, build submission, review round dispatch, finding triage, stalemate detection, merge-queue verification, and landing) runs through a pure reducer in `crates/core/src/decide.rs`:
 
 ```text
 (State, Event) -> (NewState, Vec<Effect>)
@@ -34,19 +34,19 @@ Because `core` has no I/O, the full state-machine suite in `crates/core/tests/` 
 
 ```text
 Card
-  └──► Foreman (card room: specification, raised hands, submission)
+  └──► Builder (card room: specification, raised hands, build, submission)
         ├── Baseline (visual cards: today's UI snapshot)
         ├── Researcher (bounded scout, read-only clone)
-        └── Builders (one DM per deliverable)
-             ├── Challenge the plan before approval
-             └── Build and fix in the same session, one writer at a time
+        ├── Brief: plan the deliverable, checkout read-only
+        ├── Build: same session after approval, checkout writable
+        └── Next deliverable: fresh session from the handoff
                               │
                    Secret scan and checks
                               │
                    Review Foreman (separate review card)
                      └── Parallel blind reviewers
                               │
-          Fixes to Foreman ◄──┴──► Verified candidate
+          Fixes to Builder ◄──┴──► Verified candidate
                                           │
                                  Serialized merge queue
                                           │
@@ -54,7 +54,7 @@ Card
 ```
 
 Key properties:
-- **Full-card seats:** The foreman owns the specification and submission. Each deliverable has a builder that challenges its recap before approval, then builds and fixes it in the same session. Writable turns hold the checkout through head capture.
+- **Full-card seat:** One builder owns the specification, the build and the submission. It plans each deliverable with its checkout read-only, then builds and fixes it in the same session once the plan is approved. A deliverable another follows ends with a handoff, and the builder plans the next in a fresh session. Writable turns hold the checkout through head capture.
 - **Card as memory:** Agreed specification decisions are recorded directly on the card (`card.change --decision`). When any CLI compacts context, the prompt builder automatically prepends the verbatim specification and standing decisions on the next turn.
 - **Modular providers (`crates/engine/src/{board,forge,tickets}.rs`):** Read and write traits (`BoardRead`/`BoardWrite`, `ForgeRead`/`ForgeWrite`, `TicketsRead`) isolate markdown boards, local/hosted forges, and external issue trackers from `core`.
 - **Raised Hands:** Agents stay silent during normal execution and surface a structured ask (`answer`, `approve-brief`, `triage`, `blocked`) only when human judgment is needed.

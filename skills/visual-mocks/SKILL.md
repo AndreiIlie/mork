@@ -20,11 +20,11 @@ A project may say more on what a render loads in a preview skill of its own amon
 
 Build one shared mock from the baseline.
 At each deliverable, change the screens it touches and have the operator approve those changes with its plan.
-Once the clone is made, the foreman receives “Build the baseline.”
-The foreman reads the card and the code, names the pages the card changes and spawns its baseline seat (`mork ctl spawn <card> baseline '<task>' --difficulty <rating>`, one number rated as the instance's guideline says, its task the pages to reproduce, the mock's link, and "keep what the folder holds, fill what it lacks"), which reproduces each as it stands today in the clone's `.git/mork-mock/`, untracked and never committed; the foreman writes nothing there during the baseline step.
-With no existing page to reproduce, the foreman spawns nothing and ends `built` at once, saying so.
-After the baseline seat reports, the foreman's built ends the step and releases the seat.
-The foreman then holds the mock and settles the specification.
+Once the clone is made, the card's builder receives “Build the baseline.”
+The builder reads the card and the code, names the pages the card changes and spawns its baseline seat (`mork ctl spawn <card> baseline '<task>' --difficulty <rating>`, one number rated as the instance's guideline says, its task the pages to reproduce, the mock's link, and "keep what the folder holds, fill what it lacks"), which reproduces each as it stands today in the clone's `.git/mork-mock/`, untracked and never committed; the builder writes nothing there during the baseline step.
+With no existing page to reproduce, the builder spawns nothing and ends `built` at once, saying so.
+After the baseline seat reports, the builder's built ends the step and releases the seat.
+The builder then holds the mock and settles the specification.
 Its host reads the clone and writes only `.git/mork-mock-host/`, its log in `host.log` there.
 When the request gives a link, the engine serves it there from the step's opening; no seat starts or stops its host.
 When it gives none, nothing serves the mock: the specification holder raises that in its flagged hand message.
@@ -32,7 +32,7 @@ Follow the project's written rules for its look (`web/DESIGN.md` for Mork web pa
 A mock sets no `<base>`; a project file's address is written in full, starting `/@fs/<the clone's path>/`.
 
 The baseline seat renders each page it reproduced once at its path under the mock link before it reports.
-Once the baseline ends, the foreman holds the visual brief in two steps.
+Once the baseline ends, the builder holds the visual brief in two steps.
 
 1. **Read the card against the baseline**
 
@@ -54,25 +54,23 @@ Once the baseline ends, the foreman holds the visual brief in two steps.
    Record decisions settled by answers as the mock is refined.
 
 Before each recap, render the mock once from the link exactly as the request gives it, with nothing added.
-Leave the served mock untouched while a recap is under challenge or waits for approve; edit it only once his comment withdrew the recap or its builder’s objections arrived, then recap again.
+Leave the served mock untouched while a recap waits for approve; edit it only once his comment withdrew the recap, then recap again.
 The link keeps showing what he was shown.
 After the first draft, apply each agreed refinement in place in the turn it is recorded.
 Put any new or alternative draft at a sub-path linked from it.
 A recap includes the plan and mock.
-Each builder challenges its deliverable and receives the mock's link when it is served.
-That approve is the operator's alone at every delegation level, never given; it ends the mock and asks the foreman for the build.
-After a verified handoff, the next deliverable’s planning opens the shared mock again.
+That approve is the operator's alone at every delegation level, never given; it ends the mock and asks the builder for the build.
+Once a deliverable another follows is captured clean, the next deliverable’s planning opens the shared mock again.
 
 Turning visual mode on at brief withdraws any waiting recap.
 Update the shared mock for the current deliverable, building its baseline first if missing or skipped.
-The builder challenges the revised plan before the operator approves it with the mock.
 Turning visual mode off at brief ends the open mock and releases the baseline seat.
 Turning it on during an approved build takes effect when planning next begins.
 
 The operator's `mock <card>` reopens an approved mock in the same run until the card's final landing starts.
 The card's whole submission is withdrawn and it returns to build.
 Running turns finish.
-The foreman makes and offers the reopened mock in the card's room.
+The builder makes and offers the reopened mock in the card's room.
 It records the operator's decisions and edits only the mock folder.
 
 No `brief` is sent while the reopened mock is open.
@@ -82,8 +80,7 @@ The offer and its approve ask close whenever a turn of the mock holder starts.
 Its next clear `brief-ready` raises a new ask and notifies the operator again, unless a message to it was left unread: that message already owes it another turn.
 Approve is refused while the offer is down.
 Every reply then names the mock's link first, when the request gave one.
-Builder turns wait for the new approval.
-On every card the approve asks the foreman to "Continue the build", naming the decisions recorded since the reopen, and only a `built` from a turn that read that request submits.
+On every card the approve asks the builder to "Continue the build", naming the decisions recorded since the reopen, and only a `built` from a turn that read that request submits.
 Before a card's clone is removed, its mock is kept in Mork's home.
 The card's next run gets it back in its new clone, for its baseline seat to keep and its specification holder to carry on from at brief; its link may change.
 

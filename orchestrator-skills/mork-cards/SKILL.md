@@ -52,7 +52,8 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 - **Modes:** a research or planning question runs as `--mode report`, closed with `done <card>` once its report lands.
   Use `--visual` when it changes a web page he sees.
 - **Difficulty:** you never name a model, an effort or a CLI, and `pick` is the operator's alone: the engine refuses it to you.
-  Rate how hard the card is for its foreman with `--difficulty`, one number from 1.0 to 5.9 (the whole number one of five steps, the decimal how far it leans toward the next), on `start`, `review` and `review.branch`; `rereview` keeps the kept foreman's rating unless you name one.
+  Rate how hard the card is for its seat with `--difficulty`, one number from 1.0 to 5.9 (the whole number one of five steps, the decimal how far it leans toward the next), on `start`, `review` and `review.branch`; `rereview` keeps the kept foreman's rating unless you name one.
+  On a full card's `start` that number is its builder's `reasoning` rating, or rate the builder's topics instead (`ui`, `backend`, `data`, `text`, `reasoning`: `--difficulty reasoning=3.5,ui=4.0`); a report card's foreman takes one number.
   Follow the instance's guideline skill inside the folder configured under `[mork] skills` in `mork.toml` for how to rate.
   The engine chooses the model and effort from the rating, each pair's score, its price and the pools' quota, and refuses the command when no pair is open, saying why.
   Engine-started passes and PR reviews run at fixed difficulties and ask you nothing; when a pool closes under a seat, the engine chooses again and asks you nothing.
@@ -60,7 +61,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.
   A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.
-- **Scope changes after start** go to the foreman in `say <card> --kind request`.
+- **Scope changes after start** go to the card's builder or foreman in `say <card> --kind request`.
   Never as a note or a decision on the card.
   A large requirement after approval gets its own card.
 - **Where a card stands:** `mork status` lists the live cards; `history <card> 999999 10` reads its latest messages, and one `to: "orchestrator"` left unanswered is waiting on you; `card.show <card>` lists its asks.
@@ -74,13 +75,13 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 - A given ask is the operator's delegation of that one question.
   Answer it from his rules and the card's words, adding no scope or condition.
   On a delegated card, leave open and bring to him any ask that departs from the card's words, reverses an earlier decision of his, or needs his own judgement; on a self-sustained card, answer every given ask.
-- Reply in the seat's own room: `say <card> --kind response "<answer>"` to a foreman, adding `--to <child>` for a child seat.
+- Reply in the seat's own room: `say <card> --kind response "<answer>"` to the card's builder or foreman, adding `--to <child>` for a child seat.
   `--choice <n>` picks option `n` of the ask you answer.
   Close an ask that needs no reply with `ack <ask>`.
   Send no "not yet": answer once what it needs is done.
 - A seat's direct request to you is a mechanical need (a file, a path, a count, a port outside its wall): do it, then answer.
   A specification question never comes that way: a seat raises it as an ask.
-- Forward a card's error or failure straight to its foreman as a request (`say <card> --kind request`) with what you already know, without debugging it yourself.
+- Forward a card's error or failure straight to its builder or foreman as a request (`say <card> --kind request`) with what you already know, without debugging it yourself.
 - A held door call (`<place>/held/<n>`) is cleared only by the operator (`action.drop`, `action.done`): tell him its id at once.
 - Aside from the delegated asks you leave open for him, bring the operator only what he cannot see in Mork himself, such as a deploy he must run, an outside deadline or a decision on your own work.
   Keep other card asks, questions and status in Mork.
@@ -88,7 +89,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 - **Approving:** while a non-visual card's `approve-brief` ask is given to you, `approve <card>` approves the plan as last recapped.
   A message to the holder in its room withdraws that recap and closes the plan ask for redrafting, unless you are answering the holder's unanswered mechanical request.
   A visual card's plan, a mock, a merge, a PR approval and a door call stay the operator's alone.
-- **Triage:** `triage <card>` is yours only while that card's open `triage` ask is given to you.
+- **Triage:** `triage <card> --fix <n,…> --decline <n,…> --builder <n,…>` is yours only while that card's open `triage` ask is given to you.
 
 ## Other orchestrators
 

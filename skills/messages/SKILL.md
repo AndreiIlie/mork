@@ -6,7 +6,6 @@ description: "Use when writing a message to another agent or an orchestrator, or
 # Messages
 
 The Mork manual's “Messages” describes how a message reaches a running turn or wakes its recipient.
-A foreman's live answer to the current assignment's question also schedules a writable continuation when its builder is in a read-only turn.
 
 **Kinds.**
 `request` asks and wants a response; `response` answers one and wants nothing back; `update` informs and wants nothing back.
@@ -22,14 +21,12 @@ Questions nest:
 To show the operator a layout or a mechanism, or to hand an agent a picture, put a screenshot or a diagram in your seat's `io/` (`MORK_IO`) and list its full path in the `images` of your hand (shown beside the hand's message) or of a message (carried into its recipient's turn).
 The engine copies each file, so later edits don't change it.
 `mork ctl say <place> --kind <kind> <text>` gives it too.
-The news says each message with its kind's verb: `ex-550/foreman asks researcher-1: …`, `ex-550/researcher-1 answers foreman: …`, `ex-550/researcher-1 notes to foreman: …`.
+The news says each message with its kind's verb: `ex-550/builder asks researcher-1: …`, `ex-550/researcher-1 answers builder: …`, `ex-550/researcher-1 notes to builder: …`.
 
 A parent seat's message to its child lands in the child's DM.
 A child's message to its parent lands in its parent's room.
 A researcher's parent is the seat that spawned it.
-A builder and its foreman exchange messages in the builder's DM.
-The current builder’s objections reach the foreman when it answers its challenge.
-The foreman holds the specification and raises open questions in its flagged hand.
+A full card's builder holds its specification and raises open questions in its flagged hand.
 
 Your session's start says exactly whom you reach from where you are; a change comes as a Mork announcement.
 Nothing counts an exchange's turns or stops it: loops are discouraged by what the kinds mean.

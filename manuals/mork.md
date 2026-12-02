@@ -36,23 +36,17 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   A seat's `request` to `orchestrator` wakes it; an update or a response doesn't.
   An orchestrator's message answers only an ask given to it, and that answer carries his authority, specification decisions included: the engine marks it in your news as `orchestrator:<project>, on the operator's delegation, answering <ask>`.
   Anything else it says settles no specification, carrying only his words.
-- **A full card's foreman** settles its specification in its card's room and owns its submission.
-  At brief it scouts, records decisions, and cuts the deliverables.
-  It saves each standalone plan in turn, then rates and spawns that deliverable’s builder.
-  The builder challenges the plan before approval and builds it on assignment.
-  The foreman verifies the full captured diff and reported checks and tests before planning the next.
+- **A full card's builder** (`ex-550/builder`) settles its specification in its card's room, builds it and owns its submission.
+  At brief it scouts, records decisions, cuts the deliverables and recaps each standalone plan in turn, its checkout read-only.
+  After approval it builds that deliverable in the same session, its checkout writable, and keeps its seat for fixes until the card ends.
+  A deliverable another follows ends with a handoff and a fresh session of its own for the next.
   It merges the base for joins, runs the checks gate and submits the head.
-  Report and review foremen run their cards from the start.
-- **A builder** (`builder-1`) is a numbered child tied to one deliverable.
-  It reads the checkout at brief to challenge its deliverable.
-  After approval it builds that deliverable in the same session and keeps its seat for fixes until the card ends.
-  It writes and commits during its assigned build turns.
-  Its foreman rates how hard its deliverable is, and the engine chooses its model and effort.
+- **A foreman** (`ex-550/foreman`) runs a report card, a project look-back pass or a review card from the start.
 - **A review card's reviewers** (`reviewer-1`) each review one topic of a round its foreman gives them, blind: the specification and the code, nothing of the room's discussion nor of each other's conclusions.
   Their verdicts return to the foreman, and move nothing.
 - **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
 - **A visual card's baseline seat** (`baseline-1`) reproduces the pages the card changes, as they stand today, in the clone's `.git/mork-mock/`, the one folder it writes; the rest of the clone is its to read only.
-  Its foreman spawns it at the card's baseline step, rating its difficulty, and it reports to the foreman, whose `built` ends the step and releases it.
+  Its builder spawns it at the card's baseline step, rating its difficulty, and it reports to the builder, whose `built` ends the step and releases it.
 - **The engine** (`engine`) is Mork itself.
   Its requests ask an agent for work and wake it.
   Its updates tell an agent something without waking it.
@@ -62,8 +56,9 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 
 Each agent is a seat in one role at one place, with a session of its own, and reads only its own place's messages.
 No agent or orchestrator names a model, an effort or a CLI.
-Whoever starts or submits a seat rates how hard its task is (`--difficulty`, from 1.0 to 5.9), per topic for a builder, researcher or reviewer and as one number for any other seat, and the engine chooses the model and effort from that rating, each pair's score, its price and the pools' quota.
-Whoever starts a card rates its foreman, a full card's foreman rates its builders, researchers, baseline seat and, on its `built`, its linked review card's foreman, and a review card's foreman rates its reviewers and researchers; look-back passes and automatic PR reviews run at fixed difficulties.
+Whoever starts or submits a seat rates how hard its task is (`--difficulty`, from 1.0 to 5.9), per topic for a builder, researcher or reviewer (a full card's start may give its builder one number, its `reasoning` topic's) and as one number for any other seat, and the engine chooses the model and effort from that rating, each pair's score, its price and the pools' quota.
+Whoever starts a card rates its builder or foreman, and a review card's foreman rates its reviewers and researchers; look-back passes and automatic PR reviews run at fixed difficulties.
+A full card's builder rates its researchers and baseline seat, the next deliverable on a `built` that finishes one another follows (`next_difficulty`, per builder topic: `ui`, `backend`, `data`, `text`, `reasoning`), and its linked review card's foreman on the `built` that submits the card (`review`).
 Every parent rates following the instance's guideline, a skill in the operator's configured skills folder.
 The operator alone may override the engine with any model and effort (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
 A change of CLI starts a fresh session on the next turn.
@@ -72,10 +67,10 @@ A change of model or effort on the same CLI resumes the session.
 ## Places
 
 - **main**: the operator and the orchestrators.
-- **A card's room** (`ex-550`) holds the card's foreman and the operator.
-  His unnamed words reach the foreman at every stage.
-- **A foreman's DM** (`ex-550/foreman/dm`) holds the operator and that DM's foreman.
-- **A child's DM** (`ex-550/researcher-2/dm`): a researcher, reviewer, baseline seat or builder.
+- **A card's room** (`ex-550`) holds the operator and the card's seat: a full card's builder, or another card's foreman.
+  His unnamed words reach that seat at every stage.
+- **A builder's or foreman's DM** (`ex-550/builder/dm`, `ex-550/foreman/dm`) holds the operator and that DM's seat.
+- **A child's DM** (`ex-550/researcher-2/dm`): a researcher, reviewer or baseline seat.
   Its parent seat's tasks and the operator's words reach it there, and its session is its own.
 
 ## Your wall
@@ -91,7 +86,9 @@ It shows the machine outside the operator's home read-only, including its progra
 Inside his home it shows the folders listed in `mork.toml`'s global and per-project `toolchains`, Work when listed there, and every card's clone that exists when the wall starts, read-only.
 Your own working folder keeps its role's permissions: a card's clone or a folder of your own.
 A report foreman reads the clone and writes only its `.git/mork/handoff/` inside the wall.
-While its card's mock is open, at brief once its baseline is built or at build on the operator's reopen, the foreman writes the clone's `.git/mork-mock/`; a baseline seat reads the clone and writes only that folder, never the handoff; the mock host reads the clone and writes only its own `.git/mork-mock-host/`.
+A full card's builder only reads the clone at brief, its baseline step included, unless its mock is open.
+While its card's mock is open, at brief once its baseline is built or at build on the operator's reopen, the builder writes the clone's `.git/mork-mock/` and `.git/mork/handoff/` alone; a baseline seat reads the clone and writes only `.git/mork-mock/`, never the handoff; the mock host reads the clone and writes only its own `.git/mork-mock-host/`.
+From its plan's approval through merging, no mock open, the builder writes the whole clone, except while the engine captures its head; a turn in its DM only reads it.
 Mork's binary, builds, installed browsers and skills, your project's checks checkout and its data folder at `/data`, and your seat's credentials remain bound as before.
 
 A listed folder's `hide` names are shown empty and read-only wherever that folder is shown, `/data` included.
@@ -102,7 +99,7 @@ Seats share the active CLI logins read-write so renewals reach every seat.
 Only the engine reads the saved Claude accounts.
 The folders in `[mork] caches` and files in `[mork] cache_files` appear read-write at the same relative paths in every seat's wall.
 A cached source may have been changed by another seat.
-A card's foreman, builders and researchers share `work/<card>/` under Mork home.
+A card's builder or foreman and its researchers share `work/<card>/` under Mork home.
 A seat without a card sees only its own work folder.
 An unwalled seat also gets its own HOME and retains normal host filesystem access.
 Your seat's `io/` (`MORK_IO`) and the wall's own temporary folders stay writable.
@@ -129,19 +126,17 @@ This applies to every seat.
 
 ## A card's life
 
-A card starts in a mode: **full** (the engine seats the foreman at start.
+A card starts in a mode: **full** (the engine seats the builder at start.
 It agrees an ordered outline of titles and intents plus shared or unresolved rough sketches.
 One deliverable is usual.
 Split large cards and those needing different models by dependency or whole feature.
-For each deliverable it reads the base or preceding captured diff, settles questions, saves the standalone plan and seats its builder for a read-only challenge.
+For each deliverable it reads the base or the finished deliverables' diff and handoffs, settles questions and recaps the standalone plan, its checkout read-only.
 On a visual card the baseline seat reproduces today’s pages once.
-The foreman changes the shared mock for each deliverable and the operator approves that stage with its plan.
-Approval releases the brief researchers.
-Each builder builds its approved deliverable in the session it used to challenge it.
+The builder changes the shared mock for each deliverable and the operator approves that stage with its plan.
+Approval releases the brief researchers and makes the builder's checkout writable in the same session, and it builds the deliverable.
 One writer holds the checkout through head capture.
-The foreman checks each successful clean capture from the assignment’s starting commit against the reported commit, checks and targeted tests.
-Failures return to the same builder.
-The foreman keeps its session across handoffs and submits the finished build, rating its linked review card foreman's difficulty on its `built` reply.
+A `built` that finishes a deliverable another follows rates the next one (`next_difficulty`) and says what it must know (`handoff`): once its head is captured clean, the card returns to brief and the builder plans the next deliverable in a fresh session at that rating.
+The last deliverable's `built` submits the finished build, rating its linked review card foreman's difficulty (`review`).
 For every project with configured checks, the engine first scans the submitted commits and their final diff for known secrets.
 The same scan runs on an integration candidate when its checks run.
 A match stops checks before review and reports the kind of secret, file, line and commit.
@@ -152,30 +147,30 @@ Once verified, it enters the merge queue, which lands only what its review card 
 
 A full card's stages are `starting`, `brief`, `build`, `checks`, `ready`, `merging` (verifying, in the merge queue, or waiting outside the queue for a published PR to merge), and `done`.
 Review cards have a `review` stage, report cards have a `report` stage, and a card closed early is `closed`.
-Failed checks, a failed suite and a failed review round come back to the card's foreman to fix; checks and suite failures without a failed review round are fixed at once at every level.
-With delegation off, a failed round's findings first wait on a `triage` ask in the card's room: the operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Foreman decides for each finding.
-On a delegated or self-sustained card they go straight to the foreman, each marked Foreman decides, unless the engine detects a stalemate of two consecutive failed rounds and opens a red `triage` ask for the operator.
-A foreman raises no ask to weigh a failed round's findings, fixes none before the request arrives, fixes each Fix finding, and for a Foreman decides finding either fixes it or closes it itself with `resolve --declined`, saying in its reply which it did and why.
+Failed checks, a failed suite and a failed review round come back to the card's builder to fix; checks and suite failures without a failed review round are fixed at once at every level.
+With delegation off, a failed round's findings first wait on a `triage` ask in the card's room: the operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Builder decides for each finding.
+On a delegated or self-sustained card they go straight to the builder, each marked Builder decides, unless the engine detects a stalemate of two consecutive failed rounds and opens a red `triage` ask for the operator.
+A builder raises no ask to weigh a failed round's findings, fixes none before the request arrives, fixes each Fix finding, and for a Builder decides finding either fixes it or closes it itself with `resolve --declined`, saying in its reply which it did and why.
 The `joins-and-the-train` skill's "A failed round with findings" has the whole procedure.
-Before checking a submitted head, the engine requires it to hold the newest base tip it has seen; otherwise it imports the tip and asks the foreman for its merge in (a join).
+Before checking a submitted head, the engine requires it to hold the newest base tip it has seen; otherwise it imports the tip and asks the builder for its merge in (a join).
 A join is also asked when the base moves on the card's files or a merge conflicts.
 
 **Carried cards.**
 A full run may carry other board cards of its project, named after its own in its `start`: one specification, plan, room, clone, branch, review and merge covers them all, and decisions stay on the run's card.
 Its seats read each carried card after the run's, its edits are announced in the run's rooms, its standing decisions are part of the review's specification, and its board follows the run's: started with it, merged when it lands.
 
-**The code's shape,** on a full card, is part of its specification, carried in its recap: the standalone plan its builder challenges and the reviewers read the change against.
+**The code's shape,** on a full card, is part of its specification, carried in its recap: the standalone plan its builder builds and the reviewers read the change against.
 The recap's hand carries the shape's sketch in its own fields: `changes`, then `code_shape` for the modules.
 It uses fixed forms for tables, screens, what reads or writes what, and what is removed.
 With delegation off, if no ask opened the card, the first line of `changes` says where it lands.
 The plan's approve ask shows the sketch for the operator to read and correct.
 The long plan in the hand's `message` is for the agents and never departs from it.
 It stops no build.
-The foreman changes any module the agreed behaviour needs.
+The builder changes any module the agreed behaviour needs.
 A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, under the rule on additions outside the agreed behaviour.
 
-**Back to brief:** the card's foreman, or the operator, sends `brief <card> [words]` on a full card with an approved plan, from build until its final landing starts, no mock open.
-It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, keeping commits and matching builders while agreeing its replacement outline.
+**Back to brief:** the card's builder, or the operator, sends `brief <card> [words]` on a full card with an approved plan, from build until its final landing starts, no mock open.
+It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, keeping its commits while agreeing its replacement outline.
 
 **Visual mode,** on a full card, makes the mock part of the specification: agreed at brief beside the plan, and approved with it.
 That approve is the operator's alone at every delegation level: never on delegation, never given, never an orchestrator's.
@@ -183,8 +178,8 @@ The operator's `mock` reopens the approved mock at any stage until the card's fi
 It withdraws the card's whole submission and returns it to build.
 The `visual-mocks` skill's "Visual mode" has the baseline step, how the mock is agreed and how it is reopened.
 
-At brief the foreman settles the shared outline, following the `agreeing-a-specification` skill.
-The foreman settles each later deliverable’s questions after reading the preceding verified diff.
+At brief the builder settles the shared outline, following the `agreeing-a-specification` skill.
+The builder settles each later deliverable’s questions in a fresh session, after reading the finished deliverables' diff and handoffs.
 That skill says when a detail is an ask and when it is a default stated in the recap for `approve`.
 Request a necessary host fact outside the wall directly from the project's orchestrator.
 The card's current delegation level governs who answers those asks and approves non-visual plans.
@@ -196,7 +191,7 @@ The card's current delegation level governs who answers those asks and approves 
 
 A delegated plan never approves itself.
 Step 3 of the `agreeing-a-specification` skill has how a seat words an ask at each level.
-After approval, the foreman still settles specification questions and records the decisions.
+After approval, the builder still settles specification questions and records the decisions.
 A mechanical need outside a seat's wall, a file, a path or a count from the machine, is a direct request message to the project's orchestrator.
 A seat never sends the orchestrator a specification question as a direct message (`say` or a reply's `messages`): every specification question goes in its flagged hand message.
 
@@ -216,7 +211,7 @@ A decision the operator disowns is withdrawn by its number (`card.change --withd
 What is not on the card or in the clone is lost with a session.
 The card stays the memory of its decisions; the shared memory holds lessons across cards, never a card's.
 
-The work is cut on the card too, never numbered: the foreman's named deliverables (`deliverables`), each with its tasks (`plan`, `plan.task`), with no approval; `card.show` returns them.
+The work is cut on the card too, never numbered: the builder's named deliverables (`deliverables`), each with its tasks (`plan`, `plan.task`), with no approval; `card.show` returns them.
 Commit messages carry no path inside Mork's home.
 When `[internals] hide` is on in `mork.toml`, build submission and push also refuse the configured word list, generation markers, the whole word `mork` in any letter case and seat-name patterns.
 
@@ -275,8 +270,6 @@ Messages a child writes to its parent, in a reply or with `say`, wait for the pa
 A message reaching you so ("A new message arrived while you work") is for the turn you are in: take it into account there.
 Your next turn's news gives a missed delivery again and says your turn ended before reading it.
 Act on the message once.
-When the foreman answers the current build assignment's question during its builder's read-only turn, the builder also gets a writable continuation.
-Its assignment carries the clarification even if it already read the answer live.
 A message does nothing else: no message approves, merges, starts, stops or changes a card, whatever it says.
 Each carries its `kind`, `request`, `response` or `update`, and a response or an update is never answered.
 Message an agent when it has something to do; send nothing to wake it for nothing.
@@ -287,7 +280,7 @@ From a card's rooms or any of its DMs, a seat may name its card's own orchestrat
 **You reach the operator only by raising your hand:** write what is for him in `hand.message` and set `hand.ask` to true, then you end your turn and wait for his answer.
 Routine progress raises no ask: the board shows it.
 Raise anything beyond the approved brief and any public content a seat chooses (product or policy wording) in a flagged hand message, given automatically to the orchestrator on a delegated card.
-At brief the foreman puts in-scope wording that follows established practice in the recap for `approve` instead.
+At brief the builder puts in-scope wording that follows established practice in the recap for `approve` instead.
 Silence is no consent.
 The engine's messages and its automatic actions are outside this rule.
 A visual card's recap at brief is its plan and its mock together, its approve ask carrying the mock's link.
@@ -311,9 +304,9 @@ For a web page, use the wall's headless Chromium, as the `visual-mocks` skill sa
 When a project has a preview skill of its own among your skills, follow its rendering rules.
 
 A child's flagged message or red hand reaches its parent as a request in its parent's room, in the parent's running turn or by waking it.
-The foreman raises asks to the operator in the card's room.
+A card's builder or foreman raises asks to the operator in the card's room.
 
-**Raising a hand,** the operator's words, means putting what you raise in your flagged hand message: a foreman's reaches him as an ask, and a child's reaches its parent as a request.
+**Raising a hand,** the operator's words, means putting what you raise in your flagged hand message: a builder's or foreman's reaches him as an ask, and a child's reaches its parent as a request.
 With `ask` false, the words in `message` alone raise nothing, however they are phrased.
 When asked to report by raising a hand, write the report in `message` and set `ask` to true.
 
@@ -322,19 +315,19 @@ When asked to report by raising a hand, write the report in `message` and set `a
 - **The operator alone** approves a visual card's plan, its mock included, approves and reopens mocks, merges and answers the door's asks.
   The `approve` command stays his, or its project's orchestrator's only while a card's open `approve-brief` ask is given to it, never a visual card's; he may still approve a given plan.
   Words in a room never approve.
-  `brief` is his or the card's own foreman's.
+  `brief` is his or the card's own builder's.
   `triage` is his, or the card's project's orchestrator's only while the card's open `triage` ask is given to it.
-  The reviewed card's foreman may close a finding of its linked review card with `resolve --declined` only when it reached the foreman marked Foreman decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
-  A card's foreman spawns a baseline seat only at its visual card's baseline step.
+  The reviewed card's builder may close a finding of its linked review card with `resolve --declined` only when it reached the builder marked Builder decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
+  A card's builder spawns a baseline seat only at its visual card's baseline step.
   `pick` is his alone: no agent or orchestrator changes a seat's model or effort.
-  Other commands are kept for him, an orchestrator or a card's own foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
+  Other commands are kept for him, an orchestrator or a card's own builder or foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
 - **Any seat** may send every other command.
   Being able to is not being asked to: do what your role and your requests ask.
   Anything consequential nobody asked for is a question to the operator first.
 
 ## Verification and the merge queue
 
-What a full card's foreman may run to show its build works is in the foreman's manual, "Submitting the build".
+What a full card's builder may run to show its build works is in the builder's manual, "Submitting the build".
 
 **Only verification runs the suite:** before it, an agent tests only what it touched and runs the checks gate before it hands on, with the `mork test` forms the `testing-in-a-slot` skill gives.
 The `joins-and-the-train` skill has its steps, the `pull-requests` skill what a repository with PRs does.
@@ -346,8 +339,8 @@ Your reply ends the turn and any background work inside its job.
 Wait for any results you need from work inside that job before replying.
 A child seat has a job of its own and can keep working after your reply.
 Its report reaches your running turn or wakes you for a new one.
-A builder's build report reaches the foreman's next turn after checkout capture.
-Between a foreman's turns, a plain completion waits while another numbered child is at work.
+A full card's builder's turns wait while the engine captures its head after a writable turn.
+Between a parent's turns, a plain completion waits while another numbered child is at work.
 A reviewer's verdict with `ask` false counts as a completion even with a red hand.
 Between rounds, reviewers stay idle until asked to review an applicable topic or verify their open findings, and they close with the review card.
 A question, `blocked`, or any other red hand wakes the parent when its report reaches it.
@@ -358,14 +351,15 @@ A session's start gives you this manual, your role's, who you are, the reply con
 A foreman's or builder's later turn repeats a standing section, its plan and the reply's reminder only when changed or after compaction: one left out still stands.
 Every turn reports the context size when known.
 Any seat can finish its work in hand and use `mork ctl fresh <your key>`.
-A full card’s foreman automatically starts fresh when taking a fix or “Join the base” request if its session has compacted or its stored usage exceeds `[mork] fresh_context_percent` of its effective window (default 70%).
+A full card’s builder automatically starts fresh when taking a fix or “Join the base” request if its session has compacted or its stored usage exceeds `[mork] fresh_context_percent` of its effective window (default 70%).
 Setting the percentage to zero leaves the compaction trigger active.
 The new session receives the current card, approved plan, standing decisions and pending request.
+A deliverable's rollover also starts one, at the rating its `built` gave, with the finished deliverables' handoffs.
 
 ## When things go wrong
 
 Raise one question at a time in your flagged hand message.
-A foreman raising an `answer` ask ends `working`.
+A builder or foreman raising an `answer` ask ends `working`.
 When blocked, state what you need in `message`, set `ask` to true and end `blocked`.
 One correction is allowed; a second refusal is the turn's error.
 A topic reviewer's first valid `review-fail` with empty `findings` gets one confirmation prompt, including when it follows a malformed reply.

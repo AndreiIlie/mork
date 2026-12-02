@@ -7,8 +7,8 @@ use crate::decide::{Ctx, Decision};
 use crate::lifecycle::facts::{clear, mode_word};
 use crate::state::State;
 
-// A card's brief as it stands: the draft, waiting for its challenge until it is offered and then for approval,
-// else the approved one, which says when its build started with nothing to clarify (fac-24, fac-597).
+// A card's brief as it stands: the draft, offered and waiting for approval, else the approved one, which says
+// when its build started with nothing to clarify (fac-24, fac-597).
 fn brief(run: Option<&Card>) -> Value {
     let Some(c) = run else { return Value::Null };
     let pending = c.stage == Stage::Brief && c.draft.is_some();
@@ -17,12 +17,11 @@ fn brief(run: Option<&Card>) -> Value {
     let Some(message) = (if pending { c.draft.as_ref() } else { approved.or(c.brief.as_ref()) }) else {
         return Value::Null;
     };
-    let state = match (pending, c.recap, clear(c)) {
-        (true, false, _) => "waiting for challenge",
-        (true, true, _) => "waiting for approval",
-        (false, _, true) => "nothing to clarify",
-        (false, _, false) if approved.is_none() && current.is_some_and(|d| !d.intent.is_empty()) => "outline",
-        (false, _, false) => "approved",
+    let state = match (pending, clear(c)) {
+        (true, _) => "waiting for approval",
+        (false, true) => "nothing to clarify",
+        (false, false) if approved.is_none() && current.is_some_and(|d| !d.intent.is_empty()) => "outline",
+        (false, false) => "approved",
     };
     json!({"state": state, "message": message})
 }

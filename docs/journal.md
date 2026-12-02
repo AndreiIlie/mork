@@ -103,7 +103,7 @@ A submission that would start the checks requests a fresh take, even when an
 earlier bundle recorded the same head. `built` requires a clean tree and a
 committed change, leaving an unchanged head already at review or beyond in place.
 If the fresh take's branch point differs from the mirror's base tip, a full card
-imports the tip and asks its foreman for a join before the checks. The joined head
+imports the tip and asks its builder for a join before the checks. The joined head
 returns with `built` and is taken afresh
 ([lifecycle/gates.rs: `bundle_ended`, `built`, `taken`](../crates/core/src/lifecycle/gates.rs)).
 
@@ -132,10 +132,10 @@ from today's approval ([lifecycle/brief.rs: `approved`](../crates/core/src/lifec
 A visual card's mock opens at its baseline step when its clone is made, or when
 visual mode turns on at brief: `mock.opened` with `baseline: true` and its `port`
 ([lifecycle/baseline.rs: `open`](../crates/core/src/lifecycle/baseline.rs)). The
-foreman's `built` that ends the step emits `mock.baseline-ended`, the baseline
+builder's `built` that ends the step emits `mock.baseline-ended`, the baseline
 seat retiring through the existing `closing.owed` and `closing.ended` rows when owed
 a closing turn ([lifecycle/baseline.rs: `built`](../crates/core/src/lifecycle/baseline.rs)).
-A visual recap from a foreman turn launched before the step ended, or made during
+A visual recap from a builder turn launched before the step ended, or made during
 it, is not offered: `brief.withheld` with `baseline: true`
 ([lifecycle/baseline.rs: `recap_withheld`](../crates/core/src/lifecycle/baseline.rs)).
 The plan's approval ends the mock in the same transaction, `mock.ended` with step
@@ -204,7 +204,7 @@ A `memory.skipped` row keeps the proposed `after`, file name, memory, seat and r
 A turn's `cost` row carries its job and, when the CLI stream was read, `tools` with total calls, failed calls and failed counts by tool name in `by`.
 A measured turn with no calls records zero. Older or unread streams have no tool counts.
 
-An accepted submission records `build.requested` with the foreman's job. Taking its clean head through the build gates records `build.submitted` with that head.
+An accepted `built`, a submission or a rollover, records `build.requested` with the builder's job. Taking its clean head through the build gates records `build.submitted` with that head.
 The linked review's `review.asked` records the submitted head alongside its integration commit and the first round's measured `lines` and `files`.
 A reviewer's `child.spawned` records the topic. The `named` list on an accepted `review.verdict` identifies each kept finding by number, origin round and raiser.
 A delegated stalemate records `review.stalemate` on the subject with the review card, round and repeated finding numbers.

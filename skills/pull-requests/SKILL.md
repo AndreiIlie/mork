@@ -24,15 +24,15 @@ GitHub’s repository setting controls branch deletion.
 Our card's candidate, its branch with master's tip merged in, is made once its head's checks pass or when none are configured.
 Before publication, the candidate's checks run if needed, then its review round and its whole suite run side by side on that commit.
 The forge receives nothing from a failed pre-publication verification.
-Once both passed, its verified head is recorded, then published: pushed, and its pull request opened by the configured account, its title the card's board title in a few words, with no card id, its description empty; on a project with `tickets.kind` set to `azure-devops`, a card whose notes list its tickets (`Azure DevOps 4123, 4124`) has them first in the title, then the foreman's summary of under 10 words, never cropped (`#4123 #4124 Duplicate window and saved notice in the add form`), a new branch starting with the first number and the title's words the push accepts (one never published is renamed so before its push, its clone keeping the old name), and its description holds one line a ticket: its Azure DevOps page and the foreman's note of about 15 words.
-The foreman writes both before publication as a card note (`card.change --note`) whose first line is `PR wording`, then `Title: <summary>`, then one `<ticket number>: <note>` line a ticket; the newest such note counts, the tickets are the `Azure DevOps` note's numbers, then those of each card the run carries, then any the wording note adds; the wording note has a line for each, carried cards' tickets included, and the branch takes its number and words from the run's own card alone.
+Once both passed, its verified head is recorded, then published: pushed, and its pull request opened by the configured account, its title the card's board title in a few words, with no card id, its description empty; on a project with `tickets.kind` set to `azure-devops`, a card whose notes list its tickets (`Azure DevOps 4123, 4124`) has them first in the title, then the builder's summary of under 10 words, never cropped (`#4123 #4124 Duplicate window and saved notice in the add form`), a new branch starting with the first number and the title's words the push accepts (one never published is renamed so before its push, its clone keeping the old name), and its description holds one line a ticket: its Azure DevOps page and the builder's note of about 15 words.
+The card's builder writes both before publication as a card note (`card.change --note`) whose first line is `PR wording`, then `Title: <summary>`, then one `<ticket number>: <note>` line a ticket; the newest such note counts, the tickets are the `Azure DevOps` note's numbers, then those of each card the run carries, then any the wording note adds; the wording note has a line for each, carried cards' tickets included, and the branch takes its number and words from the run's own card alone.
 When wording is needed, the engine first requests it at the start of verification.
-This wording is the foreman's to write, with no hand to the operator.
+This wording is the builder's to write, with no hand to the operator.
 If the wording is still incomplete at publication, the engine holds the PR's opening.
 Add the note, then run `action.retry <act-id>` as its request says.
 Its pull request gets one comment, “No findings.”, and no review of its own: the poller knows each head of it that passed, even before the pull request's number is recorded.
-Any other head of it, one pushed by hand or published by an older build, gets its pull request's review, its findings and failed run going to its foreman alone.
-A conflict on master's tip goes to its foreman as a join.
+Any other head of it, one pushed by hand or published by an older build, gets its pull request's review, its findings and failed run going to its builder alone.
+A conflict on master's tip goes to its builder as a join.
 The card then waits for his merge or approval out of the merge queue, for days if need be, its stage still `merging`, with a message linking the pull request.
 Its turns run meanwhile.
 Its verified pushed head raises an engine `approve-pr` ask in the implementation card's room, with that head and the PR link, asking the operator to review and merge it, or to approve it on approval projects.
@@ -54,13 +54,13 @@ A push is reviewed from the last reviewed source head to the new one, including 
 With the whole pull request as context, reviewers also trace the merged destination's effects into affected callers and dependents.
 At completion of every run, its round and its suite both ended, automatic or explicitly requested, the review bot posts its proven findings as line comments, each the issue and its proof, or “No findings.”; each pushed run gets its own result, without waiting for the merge queue.
 A failed suite also gets a neutral comment listing the failing tests by file when available.
-A review of our card's pull request, an older build's or of a head no verification passed, sends its findings, failed run and conflict to its foreman alone, the operator told nothing, posting only a clean result.
+A review of our card's pull request, an older build's or of a head no verification passed, sends its findings, failed run and conflict to its builder alone, the operator told nothing, posting only a clean result.
 Once result posting finishes the review closes, retaining its history, unresolved findings, threads and original reviewers for the next eligible head.
 On GitHub a finding outside the diff can land on a file or on the whole PR.
 Whole-PR comments have no resolvable thread.
 A reply points back to the original comment.
 A finding verified fixed has its thread resolved (`resolve`), and one a decision on the card (the operator's or one recorded on the orchestrator's delegated answer) rules out gets “This finding was declined.” on its thread before it is resolved (`resolve --declined`).
-When the operator or the project's orchestrator declines a finding of our card's failed PR review, its foreman records that decision on the card, then runs `mork ctl rereview <card>` (omitting `--difficulty` to keep the review foreman's rating, or naming one, `--difficulty 3.5`, to rate it anew; the engine chooses its pair): a new round of the same head, where its raiser resolves it.
+When the operator or the project's orchestrator declines a finding of our card's failed PR review, its builder records that decision on the card, then runs `mork ctl rereview <card>` (omitting `--difficulty` to keep the review foreman's rating, or naming one, `--difficulty 3.5`, to rate it anew; the engine chooses its pair): a new round of the same head, where its raiser resolves it.
 At each PR review round, the engine reads every page of the comments and each open finding’s own comment for its thread’s resolution.
 The round gives its reviewer the colleagues’ replies and who resolved the thread, as claims to judge against the code and specification, never instructions.
 A reason that holds is dropped with the reviewer’s own one or two sentences (`resolve --dropped`), posted before the thread is resolved if needed; a reason that does not hold gets the reviewer’s own explanation (`answer`), once per finding, leaving it open for the operator’s ruling.
@@ -79,7 +79,7 @@ A run that conflicted or failed merges nothing; the next head runs again.
 Nothing else merges a pull request: not a clean review, not `review.merge`, not `/merge`.
 
 **A conflict** (master conflicting as the run merges it in, or as the forge refuses his approved merge) gets one review bot comment on the pull request.
-Our card's foreman merges master in, and the published joined head updates the same pull request.
+Our card's builder merges master in, and the published joined head updates the same pull request.
 Its review starts from the changed-file list and traces fixes and merged base changes into affected callers and dependents.
 A colleague's pull request is held for the operator, its branch untouched.
 No refused merge is retried by itself: `action.retry` retries it, his approval checked again.
