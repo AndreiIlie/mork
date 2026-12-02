@@ -29,11 +29,6 @@ pub struct PoolConfig {
 }
 
 impl PoolConfig {
-    /// Convenience constructor for a built-in pool priced at `monthly` dollars with default rates.
-    pub fn priced(monthly: u32) -> Self {
-        Self { monthly: Some(monthly), ..Self::default() }
-    }
-
     /// Convenience constructor for a configured Claude subscription pool with optional monthly price.
     pub fn claude(label: Option<String>, monthly: Option<u32>) -> Self {
         Self { cli: Some(Cli::Claude), label, monthly, ..Self::default() }
@@ -58,10 +53,13 @@ impl Config {
         self.pools.get(name).filter(|p| p.cli == Some(Cli::Claude))
     }
 
-    /// Display label for a pool key: configured `label` or `claude <name>` for Claude pools.
+    /// Display label for a pool key: configured `label`, trimmed, or its pool ID `claude <name>` for Claude pools.
     pub fn pool_label(&self, name: &str) -> String {
         if let Some(pool) = self.claude_pool(name) {
-            return pool.label.clone().unwrap_or_else(|| format!("claude {name}"));
+            return pool.label.as_deref().map(str::trim).map_or_else(
+                || crate::usage::pool_key(Cli::Claude, "account", Some(name)),
+                str::to_owned,
+            );
         }
         name.to_owned()
     }

@@ -356,6 +356,8 @@ fn complete_manual_pass(s: &mut Sim, read: &str) {
 #[test]
 fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
     let mut s = pass_sim();
+    // Claude signed out, so Codex's stance alone gives the quota.
+    s.claude_accounts.clear();
     auto(&mut s);
     set_pass(&mut s, PROJECT, Read::DeepSweep, json!({"mode":"auto"}));
     stance(&mut s, "codex", "burn");
@@ -908,7 +910,10 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     assert!(pass_row(&s, PROJECT, Read::DeepSweep).auto.is_none());
     assert!(pass_row(&s, PROJECT, Read::Dream).auto.is_none());
 
-    // No reading yet gives no spare quota.
+    // A signed-in Claude pool with no reading yet opens with no spare quota.
+    let no_spare = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert_eq!((no_spare.target, no_spare.waiting.as_deref()), (Some(100), Some("below target")));
+    s.claude_accounts.clear();
     let no_quota = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
     assert_eq!((no_quota.target, no_quota.waiting.as_deref()), (None, Some("no spare quota")));
 

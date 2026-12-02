@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use mork_types::config::{Cli, Config, ReviewKind, Wall, agy_bucket, bench};
-use mork_types::state::{AgentStatus, MessageKind, Sender};
+use mork_types::state::{Agent, AgentStatus, MessageKind, PoolWait, Sender};
 use mork_types::usage::{
     ClaudeAccountStatus, ClaudeAuth, LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name,
 };
@@ -51,10 +51,24 @@ fn stamp_expired(state: &State, name: &str, stamp: Option<&str>) -> bool {
     state.auth_expired.get(name).is_some_and(|failed| failed == stamp.unwrap_or(""))
 }
 
-// Marks one Claude pool auth-expired for its current credential stamp, notifying main once per failed stamp.
-pub(crate) fn mark_auth_expired(p: &mut Poster<'_>, ctx: Ctx<'_>, account: &str) -> String {
+// A seat waiting on an expired Claude pool's sign-in has no deadline: new credentials wake it.
+pub(crate) const AUTH_WAIT: i64 = i64::MAX;
+
+// Holds a seat on a Claude pool until its credentials change.
+pub(crate) fn wait_for_sign_in(a: &mut Agent, pool: String, now: i64) {
+    a.not_before = Some(AUTH_WAIT);
+    a.status = AgentStatus::Waiting { until: now, pool: Some(PoolWait { pool, since_ms: now, retry_ms: None }) };
+}
+
+// Marks a Claude pool auth-expired for the credentials its turn launched on, notifying main once per failed stamp.
+// None when they changed since: the turn just runs again on the new ones.
+pub(crate) fn mark_auth_expired(p: &mut Poster<'_>, ctx: Ctx<'_>, account: &str, launched: Option<&str>) -> Option<String> {
     let pool = pool_key(Cli::Claude, "account", Some(account));
-    let stamp = ctx.claude_accounts.get(account).and_then(|s| s.stamp.as_deref()).unwrap_or("").to_owned();
+    let current = ctx.claude_accounts.get(account).and_then(|s| s.stamp.as_deref());
+    if launched.is_some() && launched != current {
+        return None;
+    }
+    let stamp = current.unwrap_or("").to_owned();
     let recorded = p.state.auth_expired.get(account).is_some_and(|s| *s == stamp)
         || p.other
             .iter()
@@ -68,7 +82,7 @@ pub(crate) fn mark_auth_expired(p: &mut Poster<'_>, ctx: Ctx<'_>, account: &str)
         );
         p.post(crate::messages::places::MAIN, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
     }
-    pool
+    Some(pool)
 }
 
 // Clears stored auth-expired stamps once credentials change on disk (or the pool is removed) and wakes waiting seats.
@@ -93,8 +107,11 @@ pub(crate) fn clear_refreshed_auth(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             continue;
         }
         let pool = pool_key(Cli::Claude, "account", Some(&account));
-        let waiting =
-            p.agents_where(|a| matches!(&a.status, AgentStatus::Waiting { pool: Some(w), .. } if w.pool == pool));
+        // A quota wait on the same pool keeps its reset.
+        let waiting = p.agents_where(|a| {
+            a.not_before == Some(AUTH_WAIT)
+                && matches!(&a.status, AgentStatus::Waiting { pool: Some(w), .. } if w.pool == pool)
+        });
         for mut a in waiting {
             a.status = AgentStatus::Idle;
             a.not_before = None;
@@ -246,7 +263,9 @@ fn gate(
     };
     let fable = cli == Cli::Claude && model.contains("fable");
     let mut gate = Gate { spare: 100, shut: auth_blocked, gap: false, short: 0, reached: false, weeks: Vec::new() };
-    let has_week = rows.clone().any(|l| l.bucket == bucket && short_name(&l.window) == "week");
+    let has_week = rows.clone().any(|l| {
+        l.bucket == bucket && short_name(&l.window) == "week" && (l.percent.is_some() || l.reached)
+    });
     // Authenticated Claude pools have no background poller, so unread week opens at neutral pace and zero spare (fac-856).
     let week = if cli == Cli::Claude && !auth_blocked && !has_week {
         Some(Weekly { spare: 0, left: None })

@@ -56,11 +56,6 @@ pub struct ClaudeAccountStatus {
 }
 
 impl ClaudeAccountStatus {
-    /// A ready Claude pool with no credential stamp (for tests or unseeded pools).
-    pub fn ready() -> Self {
-        Self { auth: ClaudeAuth::Ready, stamp: None }
-    }
-
     /// A ready Claude pool carrying the current credential file fingerprint.
     pub fn ready_with(stamp: impl Into<String>) -> Self {
         Self { auth: ClaudeAuth::Ready, stamp: Some(stamp.into()) }

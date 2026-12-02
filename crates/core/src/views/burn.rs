@@ -288,7 +288,10 @@ fn matches_pool(pool: &WeekPool, data: &Value) -> bool {
         Cli::Agy => data.get("model").and_then(Value::as_str).is_some_and(|m| agy_bucket(m) == pool.bucket),
         Cli::Claude => {
             data.get("pool").and_then(Value::as_str) == Some(pool.id.as_str())
-                || data.get("account").and_then(Value::as_str).is_some_and(|acc| pool.id == format!("claude {acc}"))
+                || data
+                    .get("account")
+                    .and_then(Value::as_str)
+                    .is_some_and(|acc| pool.id == mork_types::usage::pool_key(Cli::Claude, "account", Some(acc)))
         }
         Cli::Codex => true,
     }

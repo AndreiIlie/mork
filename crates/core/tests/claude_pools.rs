@@ -107,6 +107,11 @@ fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations()
         Some("team")
     );
 
+    // A cheaper monthly price routes to its own pool against file order.
+    s.config.pools.get_mut("max").unwrap().monthly = Some(50);
+    assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.account.as_deref(), Some("max"));
+    s.config.pools.get_mut("max").unwrap().monthly = Some(200);
+
     // A live seat holding reservations on `team` raises only `team`'s factor, routing the next seat to `max`.
     s.config.pool_order = vec!["codex".into(), "team".into(), "max".into()];
     let other = s.state.agents.get_mut("web-2/builder").unwrap();
@@ -221,9 +226,22 @@ fn claude_seat_is_sticky_until_limit_then_switches_account_with_fresh_session() 
     assert!(s.journal.iter().any(|(_, kind, _, data)| kind == "pick.switch" && data["account"] == "team"));
 
     // Changing effort on the same Claude account resumes without starting fresh.
+    let session = SessionSeen { started: true, ..Default::default() };
+    s.apply(Event::JobEnded { id: j2, end: JobEnd::Finished { reply: Ok(reply("working", "Done")), session } });
+    s.take(CARD, "h2", "base1", &[]);
+    let a = s.state.agents.get_mut(BUILDER).unwrap();
+    a.session = Some(mork_types::SessionId::new("team-session"));
+    a.session_started = true;
+    a.owed = Some(Owed::Wake);
     let same = s.operator(json!({"pick": {"agent": BUILDER, "effort": "max"}})).unwrap();
     assert_eq!(same["pick"]["fresh"], false);
     assert_eq!(same["pick"]["account"], "team");
+    let switches = |s: &Sim| s.messages(CARD).iter().filter(|m| m.text.contains("fresh session")).count();
+    let before = switches(&s);
+    let j3 = s.turn_started(BUILDER);
+    let a = &s.state.agents[BUILDER];
+    assert_eq!((s.state.jobs[&j3].account.as_deref(), a.choice.as_ref().map(|c| c.effort)), (Some("team"), Some(Effort::Max)));
+    assert_eq!((a.session.as_ref().map(|x| x.as_str()), switches(&s)), (Some("team-session"), before));
 }
 
 fn set_claude_seat(s: &mut Sim, agent: &str, account: &str, by: &str) {
@@ -438,4 +456,46 @@ fn room_row_lists_claude_pools_in_order_and_names_the_seat_pool() {
 
     s.operator(json!({"pick": {"agent": BUILDER, "account": "team"}})).unwrap();
     assert_eq!(row(&s).pending.and_then(|x| x.account), Some(pool("team", "claude team")));
+}
+
+#[test]
+fn sign_in_waits_follow_their_own_credentials_and_leave_quota_waits_alone() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.through_brief("web-2", "web");
+    s.scores = claude_scores(&[("builder.reasoning", "claude", OPUS, "high", 1200.0, 2.0)]);
+    claude_week(&mut s, "max", "week", 20, false);
+    claude_week(&mut s, "team", "week", 20, false);
+    set_claude_seat(&mut s, BUILDER, "max", "operator");
+    let expired = SessionSeen { started: true, auth_expired: true, ..Default::default() };
+
+    // A refusal of credentials the operator has since replaced expires nothing: the turn just runs again.
+    let j1 = s.turn_started(BUILDER);
+    s.claude_accounts.insert("max".into(), ClaudeAccountStatus::ready_with("s2"));
+    let end = JobEnd::Finished { reply: Err("401".into()), session: expired.clone() };
+    s.apply(Event::JobEnded { id: j1, end });
+    s.take(CARD, "h1", "base1", &[]);
+    assert!(s.state.auth_expired.is_empty());
+    assert_eq!((&s.state.agents[BUILDER].status, s.owed(BUILDER)), (&AgentStatus::Idle, true));
+
+    // Another seat's quota wait on the same pool keeps its reset through a re-login.
+    let reset = s.now + DAY_MS;
+    let quota = mork_types::state::PoolWait { pool: "claude max".into(), since_ms: s.now, retry_ms: None };
+    let other = s.state.agents.get_mut("web-2/builder").unwrap();
+    other.status = AgentStatus::Waiting { until: reset, pool: Some(quota) };
+    other.not_before = Some(reset);
+    let j2 = s.turn_started(BUILDER);
+    s.apply(Event::JobEnded { id: j2, end: JobEnd::Finished { reply: Err("401".into()), session: expired } });
+    assert_eq!(s.state.auth_expired.get("max").map(String::as_str), Some("s2"));
+    assert_eq!(s.state.agents[BUILDER].not_before, Some(i64::MAX));
+
+    // Picking a pool not yet signed in leaves the sign-in wait; that pool's own login holds the turn.
+    s.claude_accounts.insert("team".into(), ClaudeAccountStatus { auth: ClaudeAuth::Missing, stamp: None });
+    s.operator(json!({"pick": {"agent": BUILDER, "account": "team"}})).unwrap();
+    assert_eq!((&s.state.agents[BUILDER].status, s.state.agents[BUILDER].not_before), (&AgentStatus::Idle, None));
+    s.claude_accounts.insert("max".into(), ClaudeAccountStatus::ready_with("s3"));
+    s.apply(Event::Tick);
+    assert!(s.state.auth_expired.is_empty());
+    let other = &s.state.agents["web-2/builder"];
+    assert!(matches!(other.status, AgentStatus::Waiting { .. }) && other.not_before == Some(reset));
 }

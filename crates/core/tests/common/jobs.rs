@@ -56,6 +56,7 @@ impl Sim {
             purpose: None,
             chosen_by: None,
             account: None,
+            auth_stamp: None,
             limits_at: 0,
             head: None,
             checks_at: None,

@@ -110,8 +110,9 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
         }
     }
     let mut config: Config = toml::from_str(text).map_err(|e| located(text, &e))?;
-    config.project_order = check_projects(text)?;
-    config.pool_order = pool_order(text)?;
+    let table = toml::de::DeTable::parse(text).map_err(|e| located(text, &e))?;
+    config.project_order = check_projects(text, table.get_ref())?;
+    config.pool_order = file_order(table.get_ref(), "pools");
     config.seats.remove("planner");
     for name in config.seats.keys() {
         if !SEAT_NAMES.contains(&name.as_str()) {
@@ -183,10 +184,8 @@ fn slice(text: &str, s: &mork_types::config::SliceConfig) -> Result<(), ConfigEr
     Ok(())
 }
 
-fn check_projects(text: &str) -> Result<Vec<mork_types::ProjectId>, ConfigError> {
-    let table = toml::de::DeTable::parse(text).map_err(|e| located(text, &e))?;
-    let projects = table.get_ref().get("projects").and_then(|v| v.get_ref().as_table());
-    let mut found = Vec::new();
+fn check_projects(text: &str, table: &toml::de::DeTable<'_>) -> Result<Vec<mork_types::ProjectId>, ConfigError> {
+    let projects = table.get("projects").and_then(|v| v.get_ref().as_table());
     for (key, value) in projects.into_iter().flat_map(|p| p.iter()) {
         let name = key.get_ref().as_ref();
         if let Some(project) = value.get_ref().as_table()
@@ -198,22 +197,17 @@ fn check_projects(text: &str) -> Result<Vec<mork_types::ProjectId>, ConfigError>
                 message: format!("project `{name}` must choose either `orchestrator_waits` or `orchestrator_session`"),
             });
         }
-        found.push((key.span().start, mork_types::ProjectId::new(name)));
     }
-    found.sort_by_key(|(at, _)| *at);
-    Ok(found.into_iter().map(|(_, n)| n).collect())
+    Ok(file_order(table, "projects").into_iter().map(mork_types::ProjectId::new).collect())
 }
 
-fn pool_order(text: &str) -> Result<Vec<String>, ConfigError> {
-    let table = toml::de::DeTable::parse(text).map_err(|e| located(text, &e))?;
-    let pools = table.get_ref().get("pools").and_then(|v| v.get_ref().as_table());
-    let mut found: Vec<_> = pools
-        .into_iter()
-        .flat_map(|p| p.iter())
-        .map(|(k, _)| (k.span().start, k.get_ref().as_ref().to_owned()))
-        .collect();
+// A top-level table's keys in the order the file gives them, which the parsed maps lose.
+fn file_order(table: &toml::de::DeTable<'_>, name: &str) -> Vec<String> {
+    let entries = table.get(name).and_then(|v| v.get_ref().as_table());
+    let mut found: Vec<_> =
+        entries.into_iter().flat_map(|t| t.iter()).map(|(k, _)| (k.span().start, k.get_ref().to_string())).collect();
     found.sort_by_key(|(at, _)| *at);
-    Ok(found.into_iter().map(|(_, n)| n).collect())
+    found.into_iter().map(|(_, n)| n).collect()
 }
 
 // The top-level tables, and each project, seat, tunnel, pool and tickets entry, must be tables: a scalar there

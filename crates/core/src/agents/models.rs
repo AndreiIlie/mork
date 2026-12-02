@@ -92,6 +92,15 @@ pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     })
 }
 
+// Its next turn's Claude pool can't sign in, so that turn waits for the operator's login, however long.
+pub(super) fn sign_in_blocked(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
+    turn_pair(state, a, ctx).is_some_and(|c| {
+        c.cli == Cli::Claude
+            && (a.role != Role::Echo || c.account.is_some())
+            && c.account.as_deref().is_none_or(|name| !pools::claude_auth_ok(state, ctx, name))
+    })
+}
+
 /// The next turn's seat on the chosen pair.
 pub fn launching(state: &State, config: &Config, a: &Agent) -> Option<Seat> {
     let at = standing(state, a);
@@ -300,7 +309,9 @@ fn selection(
     cli: Option<&str>,
     account: Option<&str>,
 ) -> Result<(Setting, Option<String>), String> {
-    let now = next(config, a, at);
+    // An account alone may move a Claude pair off a pool that has left the configuration.
+    let unoffered = || a.pending.as_ref().or(a.choice.as_ref()).filter(|c| c.cli == Cli::Claude && account.is_some());
+    let now = next(config, a, at).or_else(unoffered);
     let m = match model.map(str::trim) {
         None if cli.is_some() => return Err("`cli` names a model's CLI: name the model too".into()),
         None => {
@@ -320,6 +331,19 @@ fn selection(
     }
     let account = resolve_pick_account(config, m.cli, now, account)?;
     Ok((Setting { model: m, effort, account: None }, account))
+}
+
+// An open pick runs at once, a wait on its own pool kept for that pool's retries. A wait on another pool is left when
+// the pick is open or the wait is for a sign-in, the new pool's login then holding the turn.
+fn leave_wait(a: &mut Agent, picked_pool: &str, open: bool) {
+    let AgentStatus::Waiting { pool, .. } = &a.status else { return };
+    let elsewhere = pool.as_ref().is_none_or(|w| w.pool != picked_pool);
+    if elsewhere && (open || a.not_before == Some(pools::AUTH_WAIT)) {
+        a.status = AgentStatus::Idle;
+        a.not_before = None;
+    } else if open {
+        a.not_before = None;
+    }
 }
 
 pub(crate) fn apply_pick(a: &mut Agent, choice: Choice) {
@@ -361,11 +385,8 @@ pub(super) fn pick(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
         &mut a,
         Choice { cli: m.cli, account: account.clone(), model: m.model.clone(), effort, by: "operator".into() },
     );
-    let left_wait =
-        matches!(&a.status, AgentStatus::Waiting { pool, .. } if pool.as_ref().is_none_or(|w| w.pool != picked_pool));
-    if open && a.retiring.is_none() && left_wait {
-        a.status = AgentStatus::Idle;
-        a.not_before = None;
+    if a.retiring.is_none() {
+        leave_wait(&mut a, &picked_pool, open);
     }
     let fresh = a.pending.is_some() && switches(agent, m.cli, account.as_deref());
     let mut body = json!({"agent": key.as_str(), "cli": m.cli.as_str(), "model": m.model, "effort": effort.as_str(),

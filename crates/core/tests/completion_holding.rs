@@ -264,6 +264,7 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
         purpose: None,
         chosen_by: None,
         account: None,
+        auth_stamp: None,
         limits_at: 0,
         head: None,
         checks_at: None,

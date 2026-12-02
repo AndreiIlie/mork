@@ -26,8 +26,8 @@ pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
         .rows("foreman", None)
         .flat_map(|(key, _)| pool_accounts(ctx.config, key.cli).into_iter().map(move |account| (key, account)))
         .filter_map(|(key, account)| match eligible(state, ctx, "foreman", None, key, account, &reserved, None) {
-            Eligible::Runs { pool, quote, .. } if quote.spare > 0 => Some(Headroom { pool, spare: quote.spare }),
-            Eligible::Runs { .. } | Eligible::Barred | Eligible::Unpriced(_) | Eligible::Closed => None,
+            Eligible::Runs { pool, quote, .. } => Some(Headroom { pool, spare: quote.spare }),
+            Eligible::Barred | Eligible::Unpriced(_) | Eligible::Closed => None,
         })
         .max_by_key(|headroom| headroom.spare)
 }

@@ -1092,7 +1092,7 @@ A turn running when it is sent finishes in the old session; the session is repla
 It wakes nobody, and works on any seat, mid-card included: whoever sends it carries the new session's reading.
 A retry or a correction owed for the old session becomes a fresh turn with its news given back.
 The `fresh` command keeps the seat's selection.
-A change of CLI at a turn's launch also starts one fresh, its opening line naming the new CLI; a model change on the same CLI keeps the session.
+A change of CLI or of Claude pool at a turn's launch also starts one fresh, its opening line naming the new CLI; a model change on the same CLI and pool keeps the session.
 A turn whose CLI can't find its session raises an error ask saying so, offering `fresh` beside `resume`.
 Answers `{"fresh": {"agent", "replaces", "pending"}}`, `pending` true while the old session's turn runs.
 Refused for an unknown agent, or one with no session yet.
@@ -1155,7 +1155,7 @@ While a Claude model is selected, an Account row lists the Claude pools by label
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool from the one the session runs next: its last turn's.
-Refused for a sender other than the operator, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, or neither model nor effort named (or naming only one when the seat has no pair yet).
+Refused for a sender other than the operator, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high`
 
@@ -2004,7 +2004,7 @@ A concurrent init holding either lock causes a refusal.
 Restart a running Mork to load the added project.
 
 Init prints the config, project and board details and, on first setup, the detected tools and sign-in commands.
-Run `mork login <cli>` for each listed CLI (`mork login claude <pool>` for each Claude pool), price each pool in `[pools.<name>]` in `mork.toml` before starting a card, then run `mork`.
+Add a `[pools.<name>]` entry with `cli = "claude"` for each Claude subscription, then run `mork login <cli>` for each listed CLI (`mork login claude <pool>` for each Claude pool), price each pool in `[pools.<name>]` in `mork.toml` before starting a card, then run `mork`.
 Invalid arguments exit with code 2.
 A refused registration prints its reason and exits with code 1.
 

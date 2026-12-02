@@ -91,7 +91,8 @@ mkdir -p ~/.local/opt
 tar -xzf "$bundle.tar.gz" -C ~/.local/opt
 cd ~/.local/opt/"$bundle"
 ./mork init /path/to/repo
-./mork login codex  # Repeat for each CLI that init lists, using its name
+# For Claude, first add a [pools.<name>] entry with cli = "claude" to mork.toml
+./mork login codex  # Repeat for each CLI that init lists; Claude takes the pool: ./mork login claude <name>
 ```
 
 Init writes `~/.config/mork/mork.toml` and creates the project’s board under Mork’s data directory. It detects `cargo test` or an npm test script. For other projects, pass `--test 'your test command'`. For tests that need dependencies, set `install`. Init sets it to `npm ci` for a root `package-lock.json`. Before starting a card, give each quota pool its monthly price as `monthly` in `[pools.<name>]` in `mork.toml` (`codex`, `"agy gemini"`, `"agy 3p"`, and each Claude subscription with `cli = "claude"`): a pool without a price never runs an engine choice. `mork init` writes none. See `mork.example.toml` for the configuration examples and `mork manual reference` for the keys.
@@ -113,7 +114,8 @@ cargo xtask web
 # 3. Build the engine and register the checkout you want to work on
 cargo build --release -p mork-app
 ./target/release/mork init /path/to/repo
-./target/release/mork login codex  # Use each CLI name printed by init
+# For Claude, first add a [pools.<name>] entry with cli = "claude" to mork.toml
+./target/release/mork login codex  # Use each CLI name printed by init; Claude takes the pool: login claude <name>
 ./target/release/mork
 ```
 

@@ -275,6 +275,7 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     let mut job = job.clone();
     job.chosen_by = a.choice.as_ref().map(|c| c.by.clone());
     job.account = a.choice.as_ref().and_then(|c| c.account.clone());
+    job.auth_stamp = job.account.as_ref().and_then(|acc| ctx.claude_accounts.get(acc)).and_then(|s| s.stamp.clone());
     job.head = asked_head(state, agent, &a);
     job.checkout_writer = super::checkout::writes(state, agent);
     job.seen = news_reached(state, agent, &a);

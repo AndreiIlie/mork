@@ -201,11 +201,9 @@ fn failed_or_waits(
     ctx: Ctx<'_>,
 ) -> Settlement {
     if session.auth_expired
-        && let Some(account) = job.account.clone().or_else(|| {
-            a.choice.as_ref().filter(|c| c.cli == mork_types::config::Cli::Claude).and_then(|c| c.account.clone())
-        })
+        && let Some(account) = job.account.as_deref()
     {
-        wait_for_auth(p, a, job, &account, ctx);
+        wait_for_auth(p, a, job, account, ctx);
         return Settlement::Failed { words: words.to_owned() };
     }
     match super::usage::limit_reset(p.state, a, session, ctx) {
@@ -218,18 +216,18 @@ fn failed_or_waits(
 }
 
 fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, account: &str, ctx: Ctx<'_>) {
-    let pool = super::pools::mark_auth_expired(p, ctx, account);
     a.owed = Some(retry_of(p.state, a, job, false));
-    let moved = super::models::pending_on_open_pool(p.state, a, ctx, Some(&pool))
-        || super::choice::after_limit(p, a, ctx, true);
-    if a.retiring.is_none() && moved {
-        a.status = AgentStatus::Idle;
-        a.not_before = None;
-        return;
+    let pool = super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref());
+    let moved = pool.as_deref().is_none_or(|pool| {
+        super::models::pending_on_open_pool(p.state, a, ctx, Some(pool)) || super::choice::after_limit(p, a, ctx, true)
+    });
+    match pool {
+        Some(pool) if a.retiring.is_some() || !moved => super::pools::wait_for_sign_in(a, pool, ctx.now),
+        _ => {
+            a.status = AgentStatus::Idle;
+            a.not_before = None;
+        }
     }
-    let wait = mork_types::state::PoolWait { pool, since_ms: ctx.now, retry_ms: None };
-    a.not_before = Some(i64::MAX);
-    a.status = AgentStatus::Waiting { until: ctx.now, pool: Some(wait) };
 }
 
 // Its news is given back so a message retries it (1.4.10.1, 4.13.3).

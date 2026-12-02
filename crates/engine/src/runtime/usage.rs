@@ -68,7 +68,6 @@ fn readings<'a>(state: &'a State, now: i64, claude: Claude<'_>) -> Vec<Reading<'
         let agy_3p = r.limit.cli == Cli::Agy && r.limit.bucket != ACCOUNT;
         (
             r.limit.cli != Cli::Claude,
-            r.signed_out,
             r.limit.cli.as_str(),
             agy_3p,
             r.order,
@@ -453,7 +452,7 @@ mod tests {
         assert_eq!(auth(&state)[..3], [("claude team".to_owned(), ready), ("claude max".to_owned(), ready), codex]);
         // The stamp its turn failed on expires the pool until its login changes.
         state.auth_expired.insert("team".into(), "s1".into());
-        assert_eq!(names(&state), [("claude max".to_owned(), false), ("claude team".to_owned(), true)]);
-        assert_eq!(auth(&state)[1], ("claude team".to_owned(), Some(ClaudeAuth::Expired)));
+        assert_eq!(names(&state), [("claude team".to_owned(), true), ("claude max".to_owned(), false)]);
+        assert_eq!(auth(&state)[0], ("claude team".to_owned(), Some(ClaudeAuth::Expired)));
     }
 }

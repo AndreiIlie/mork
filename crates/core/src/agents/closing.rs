@@ -253,15 +253,17 @@ fn waits(
     session: &SessionSeen,
     ctx: Ctx<'_>,
 ) -> Option<Settlement> {
+    // A refused sign-in waits for new credentials as a reached limit waits for its reset.
     if session.auth_expired {
-        let cli = a.choice.as_ref().map(|c| c.cli).or_else(|| session.selection.as_ref().map(|s| s.cli));
-        let account = job.account.clone().or_else(|| a.choice.as_ref().and_then(|c| c.account.clone()));
-        if cli == Some(mork_types::config::Cli::Claude)
-            && let Some(account) = account
-        {
-            super::pools::mark_auth_expired(p, ctx, &account);
+        let account = job.account.as_deref()?;
+        match super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref()) {
+            Some(pool) => super::pools::wait_for_sign_in(a, pool, ctx.now),
+            None => {
+                a.status = AgentStatus::Idle;
+                a.not_before = None;
+            }
         }
-        return None;
+        return Some(Settlement::Failed { words: words.to_owned() });
     }
     let until = super::usage::limit_reset(p.state, a, session, ctx)?;
     super::usage::wait(a, session, until, ctx);

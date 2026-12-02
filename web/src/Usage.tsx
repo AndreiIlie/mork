@@ -316,7 +316,6 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
                       {announced !== null && <AnnouncedReset reset={announced} nowMs={nowMs} />}
                     </div>
                     <RefusalLine refusal={refusals[`${p.id}\0reset`] ?? null} className="mt-1" />
-                    <RefusalLine refusal={refusals[p.id] ?? null} className="mt-1" />
                     <RefusalLine refusal={refusals[`${p.id}\0stance`] ?? null} className="mt-1" />
                   </div>
                 </Row>

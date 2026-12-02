@@ -93,6 +93,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         purpose: None,
         chosen_by: None,
         account: None,
+        auth_stamp: None,
         limits_at: 0,
         head: None,
         checks_at: None,

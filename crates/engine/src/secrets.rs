@@ -119,7 +119,7 @@ impl Secrets {
             self.add_claude_logins(
                 &claude,
                 &["/claudeAiOauth/accessToken", "/claudeAiOauth/refreshToken", "/primaryApiKey"],
-                2,
+                16,
             );
         }
         let shared = |rel| login_files::regular(logins, Path::new(rel));

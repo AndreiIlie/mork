@@ -273,7 +273,10 @@ impl Context {
     }
 
     fn hidden_names(&self, extra: &[Toolchain]) -> Result<Vec<files::HiddenPath>, String> {
-        let mut hidden = Vec::new();
+        // Saved logins an older layout left in the login home stay hidden from every wall that shows it.
+        let accounts = self.home.login_home().join(".claude/accounts");
+        let mut hidden =
+            vec![files::HiddenPath { path: std::fs::canonicalize(&accounts).unwrap_or(accounts), directory: true }];
         let tokens = self
             .config
             .projects

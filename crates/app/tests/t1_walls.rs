@@ -1282,6 +1282,7 @@ exit:
         assert_eq!(probe["exists"][b.display().to_string()], false, "another pool's login is in the wall: {probe}");
         assert_eq!(probe["writable"][a.display().to_string()], "WROTE", "{probe}");
         let runs = rig.runs("claude");
+        assert_eq!(runs.len(), 1);
         assert_eq!(runs[0]["argv"], json!(["claude", "auth", "login"]), "{runs:?}");
         assert_eq!(runs[0]["cwd"], rig.fhome().join("login-home").display().to_string());
         let login: Vec<_> = rig.processes().into_iter().filter(|p| p["kind"] == "login").collect();

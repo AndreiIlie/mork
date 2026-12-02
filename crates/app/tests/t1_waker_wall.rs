@@ -68,8 +68,8 @@ fn plant(rig: &Rig) {
     std::fs::write(home.join("dummy-secret"), "a dummy secret").unwrap();
     std::fs::write(runtime.join("other-file"), "a dummy secret").unwrap();
     // The waker must read only its own credentials and settings.
-    std::fs::create_dir_all(rig.fhome().join("logins/claude")).unwrap();
-    std::fs::write(rig.fhome().join("logins/claude/.credentials.json"), "a dummy login").unwrap();
+    std::fs::create_dir_all(rig.fhome().join("logins/claude/max")).unwrap();
+    std::fs::write(rig.fhome().join("logins/claude/max/.credentials.json"), "a dummy login").unwrap();
     std::fs::write(shared.join(".claude/settings.json"), "a dummy hook").unwrap();
     std::fs::write(waker.join(".claude/settings.json"), "the waker's own").unwrap();
     std::fs::write(waker.join(".claude/.credentials.json"), "the waker's login").unwrap();
@@ -94,7 +94,7 @@ fn fac_265_only_the_waker_sees_the_sessions_and_sockets() {
     let what = json!({
         "read": [s(sessions.join("4242.json")), s(waker.join(".claude/.credentials.json")),
                  s(waker.join(".claude/settings.json")), s(shared.join(".claude/settings.json")),
-                 s(rig.fhome().join("logins/claude/.credentials.json")), s(home.join(".claude/sessions/4242.json")),
+                 s(rig.fhome().join("logins/claude/max/.credentials.json")), s(home.join(".claude/sessions/4242.json")),
                  s(home.join(".claude/.credentials.json")), s(home.join("dummy-secret")), s(runtime.join("other-file"))],
         "exists": [s(waker.clone())],
         "unix": [peer, s(runtime.join("bus"))],
@@ -112,7 +112,7 @@ fn fac_265_only_the_waker_sees_the_sessions_and_sockets() {
     // Its home is its own: a seat's writable config, is not in its wall.
     for hidden in [
         shared.join(".claude/settings.json"),
-        rig.fhome().join("logins/claude/.credentials.json"),
+        rig.fhome().join("logins/claude/max/.credentials.json"),
         home.join(".claude/sessions/4242.json"),
         home.join(".claude/.credentials.json"),
         home.join("dummy-secret"),

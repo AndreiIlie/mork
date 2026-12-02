@@ -61,8 +61,8 @@ Whoever starts a card rates its builder or foreman, and a review card's foreman 
 A full card's builder rates its researchers and baseline seat, the next deliverable on a `built` that finishes one another follows (`next_difficulty`, per builder topic: `ui`, `backend`, `data`, `text`, `reasoning`), and its linked review card's foreman on the `built` that submits the card (`review`).
 Every parent rates following the instance's guideline, a skill in the operator's configured skills folder.
 The operator alone may override the engine with any model and effort (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
-A change of CLI starts a fresh session on the next turn.
-A change of model or effort on the same CLI resumes the session.
+A change of CLI, or of Claude pool, starts a fresh session on the next turn.
+A change of model or effort on the same CLI and pool resumes the session.
 
 ## Places
 

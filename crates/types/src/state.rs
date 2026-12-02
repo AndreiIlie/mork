@@ -391,6 +391,9 @@ pub struct Job {
     /// Configured Claude subscription pool name when this turn runs on Claude (fac-856).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// That pool's credential stamp at launch, so a refused sign-in expires only the credentials it ran on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_stamp: Option<String>,
     pub id: JobId,
     pub kind: JobKind,
     pub owner: AgentKey,
