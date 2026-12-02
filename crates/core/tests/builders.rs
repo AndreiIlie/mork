@@ -216,12 +216,23 @@ fn spawn(role: &str, difficulty: &str) -> Value {
 fn the_builder_spawns_researchers_but_no_other_card_seat() {
     let mut s = Sim::new();
     start(&mut s);
+    for (memory, name) in [("general", "shared"), ("web", "local")] {
+        s.operator(json!({"memory.write": {"memory": memory, "name": name, "description": "Lesson", "text": "Body"}}))
+            .unwrap();
+    }
+    let entries = "general/shared: Lesson\nweb/local: Lesson\n";
+    let prompt = turns::plan(&s.state, &BUILDER.into(), s.ctx(), false).unwrap().prompt;
+    assert!(prompt.contains(entries) && prompt.contains("## A card's life\n"));
+    assert!(!prompt.contains("## Places\n"));
     for (role, difficulty) in [("builder", "backend=3.5"), ("foreman", "3.5"), ("reviewer", "correctness=3.5")] {
         assert!(as_builder(&mut s, spawn(role, difficulty)).is_err(), "{role}");
     }
     let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
     let child = spawned["spawn"]["agent"].as_str().unwrap().to_owned();
     assert_eq!(s.state.agents[child.as_str()].parent.as_ref().map(|k| k.as_str()), Some(BUILDER));
+    let prompt = turns::plan(&s.state, &child.as_str().into(), s.ctx(), false).unwrap().prompt;
+    assert!(prompt.contains(entries) && prompt.contains("# The researcher\n"));
+    assert!(!prompt.contains("## A card's life\n") && !prompt.contains("## Verification and the merge queue\n"));
     assert!(s.operator(spawn("researcher", "code=3.0")).is_err());
 }
 

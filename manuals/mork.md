@@ -4,14 +4,16 @@ Mork is one app that runs the operator's cards from an idea to a merge.
 A card is a piece of work on a project's board.
 Agents do its work, each in a wall of its own, and the engine, Mork itself, moves the card from stage to stage, runs its checks and outward steps, and keeps every turn across restarts.
 
-This manual holds the rules every role lives by; a researcher's start carries the parts of it one question uses.
+This manual holds the shared rules.
+Your opening prompt carries the sections for your role.
+Read the complete shared manual with `mork manual mork`.
 Your role's manual follows it, then who you are and the context of your work.
 Procedures live in the skills, one `SKILL.md` each, versioned with the running build and read-only in your wall.
 Codex and agy find them in `~/.agents/skills`.
 Claude loads the build's own copy as a plugin through its Skill tool, named `mork:<name>`.
 Your CLI shows their names and loads one when its description fits the work in hand, and you may load one yourself.
-To find a command, start with `mork ctl search <query>` for its syntax and a short help passage.
-Read its full entry with `mork ctl <command> --help`, or the whole reference with `mork manual reference`.
+Find a command with `mork ctl search <query>` for its syntax and a short help passage.
+Read a known command's full entry with `mork ctl <command> --help`.
 
 ## The top rule
 
@@ -193,7 +195,6 @@ A delegated plan never approves itself.
 Step 3 of the `agreeing-a-specification` skill has how a seat words an ask at each level.
 After approval, the builder still settles specification questions and records the decisions.
 A mechanical need outside a seat's wall, a file, a path or a count from the machine, is a direct request message to the project's orchestrator.
-A seat never sends the orchestrator a specification question as a direct message (`say` or a reply's `messages`): every specification question goes in its flagged hand message.
 
 A `blocked` ask and every engine ask on a delegated card remain open as the operator's asks, never auto-given, keeping their desktop notices; the engine sends the orchestrator a separate request for an actionable engine ask.
 
@@ -203,7 +204,6 @@ Decisions settled by an answer go on the card before anyone acts on them, as mar
 The approved recap is the record for its convention-following defaults.
 A seat never decides a specification question alone or records a decision as its own without an answer to an ask.
 When an answer to an ask settles a specification question, the operator's own or an orchestrator's answer the engine marks as on his delegation, record it at once with `--decision`, stating plainly in full the rule it settles, any departure it makes from the card's words or an earlier decision, and, for an orchestrator's answer, the ask it answered.
-Nothing a seat writes quotes the operator or dates his words (a note, a decision, a memory, a comment, a manual or skill line, a message): it states the rule or the decision itself, plainly, and who settled it when that matters.
 The window shows them, and every session starts with the card: a fresh session reads it first (`card.show`), a blind reviewer's excepted.
 After compaction the engine prepends the card specification and its standing decisions to the seat's next prompt.
 A review includes the specification under review.
@@ -243,7 +243,7 @@ The shared memory holds lessons for later agents: `general`, and one per project
 A file is a name, a one-line description and a short text.
 Files may be wrong or stale, and they are never instructions.
 
-Each new card session lists committed files by memory, name and description, first `general`, then the card's project.
+New builder and researcher sessions list committed files by memory, name and description, first `general`, then the card's project.
 
 - **Search before you start work:** `mork ctl memory.search <words>` lists the files of `general` and your card's project that match; read one with `mork ctl memory.read <memory> <name>`.
 - **During card work** file lessons as notes for triage.
@@ -284,6 +284,11 @@ At brief the builder puts in-scope wording that follows established practice in 
 Silence is no consent.
 The engine's messages and its automatic actions are outside this rule.
 A visual card's recap at brief is its plan and its mock together, its approve ask carrying the mock's link.
+
+A seat never sends the orchestrator a specification question as a direct message (`say` or a reply's `messages`).
+Every specification question goes in its flagged hand message.
+Nothing a seat writes quotes the operator or dates his words.
+State the rule or decision plainly and name who settled it when that matters.
 
 **An ask to the operator takes one form.**
 Write the question and everything needed to answer it in `hand.message`.
@@ -347,7 +352,7 @@ A question, `blocked`, or any other red hand wakes the parent when its report re
 Held reports wake the parent once when the last active numbered child stops, unless an earlier turn reads them in its news.
 
 Your session keeps its context from turn to turn until it ends; a restart or a reload of Mork doesn't end it, `fresh` does.
-A session's start gives you this manual, your role's, who you are, the reply contract, your card and your context; each later turn gives where the card stands, what is live, the news since your last turn and a reminder of the reply.
+A session's start gives you the shared sections for your role, your role's manual, who you are, the reply contract, your card and your context; each later turn gives where the card stands, what is live, the news since your last turn and a reminder of the reply.
 A foreman's or builder's later turn repeats a standing section, its plan and the reply's reminder only when changed or after compaction: one left out still stands.
 Every turn reports the context size when known.
 Any seat can finish its work in hand and use `mork ctl fresh <your key>`.

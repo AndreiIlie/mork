@@ -123,8 +123,18 @@ fn assert_held_history(s: &Sim) {
     assert_eq!(rows(s, "memory.staged", Some(CARD)), [json!({"by":BUILDER,"op":"write"})]);
 }
 
+fn assert_reviewer_opening(s: &Sim, reviewer: &str) {
+    let prompt = turns::plan(&s.state, &reviewer.into(), s.ctx(), false).unwrap().prompt;
+    assert!(prompt.contains("# The reviewer\n") && prompt.contains("## Under review\n"));
+    assert!(prompt.contains("## Verification and the merge queue\n") && prompt.contains("Review tests"));
+    assert!(prompt.contains("mork ctl memory.search") && prompt.contains("mork ctl <command> --help"));
+    for absent in ["## A card's life\n", "general/shared:", "web/alpha:", "ex/elsewhere", "withheld"] {
+        assert!(!prompt.contains(absent), "unexpected {absent:?} in reviewer opening");
+    }
+}
+
 #[test]
-fn committed_index_and_blind_reviewer_reads_exclude_held_lessons_until_landing() {
+fn review_openings_use_memory_search_and_exclude_held_lessons_until_landing() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     for (memory, name) in [("general", "shared"), ("web", "zulu"), ("web", "alpha"), ("ex", "elsewhere")] {
@@ -143,16 +153,17 @@ fn committed_index_and_blind_reviewer_reads_exclude_held_lessons_until_landing()
     let review = s.review_card(CARD);
     let foreman = format!("{review}/foreman");
     let reviewer = format!("{review}/reviewer-1");
+    let prompt = turns::plan(&s.state, &foreman.as_str().into(), s.ctx(), false).unwrap().prompt;
+    assert!(prompt.contains("# The foreman\n") && prompt.contains("## The card is the memory\n"));
+    assert!(prompt.contains("## Under review\n") && prompt.contains("mork ctl memory.search"));
+    assert!(!prompt.contains("## A card's life\n") && !prompt.contains("general/shared:"));
     s.turn_sending(
         &foreman,
         &[json!({"spawn": {"card":review,"role":"reviewer","topic":"tests","task":"Review tests", "difficulty": "correctness=3.5"}})],
         reply("working", "Review"),
     );
-    let prompt = turns::plan(&s.state, &reviewer.as_str().into(), s.ctx(), false).unwrap().prompt;
-    assert!(prompt.contains(
-        "general/shared: Visible description\nweb/alpha: Visible description\nweb/zulu: Visible description\n"
-    ));
-    assert!(!prompt.contains("ex/elsewhere") && !prompt.contains("withheld"));
+    assert_reviewer_opening(&s, &reviewer);
+    assert_eq!(names(&mut s, seat(&reviewer), "Visible description"), ["shared", "alpha", "zulu"]);
     assert!(names(&mut s, seat(&reviewer), "withheld").is_empty());
     assert!(s.cmd(seat(&reviewer), json!({"memory.read":{"memory":"web","name":"withheld"}})).is_err());
     for cmd in [json!({"memory.stats":{"memory":"web"}}), json!({"card.show":{"card":CARD}})] {

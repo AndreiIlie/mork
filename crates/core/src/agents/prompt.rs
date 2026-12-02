@@ -71,7 +71,7 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         out.push_str(&crate::reviews::history::first_task(state, a));
     }
     let project = card_of(state, a).map(|c| c.project.as_str());
-    out.push_str(&crate::memory::index(state, project, ctx.config.mork.project.as_ref()));
+    out.push_str(&crate::memory::index(state, project, ctx.config.mork.project.as_ref(), a.role));
     live(state, a, ctx, s, &mut out);
     let outcomes: Vec<&str> = super::reply::outcomes(state, a).iter().map(|o| o.as_str()).collect();
     let _ = write!(
