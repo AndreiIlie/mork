@@ -340,7 +340,8 @@ fn scratch_config(real: &toml::Table, root: &Path, foreman_walled: bool) -> Resu
         toml::Value::Table(toml::Table::from_iter([("author".to_owned(), "Live Check <live@example.invalid>".into())]))
     });
     out.insert("git".into(), git);
-    out.insert("pool_prices".into(), toml::Value::Table(toml::Table::from_iter([("codex".into(), 200.into())])));
+    let codex = toml::Table::from_iter([("monthly".to_owned(), 200.into())]);
+    out.insert("pools".into(), toml::Value::Table(toml::Table::from_iter([("codex".into(), codex.into())])));
     let mut seats = real.get("seats").and_then(toml::Value::as_table).cloned().unwrap_or_default();
     let foreman = seats.entry("foreman").or_insert_with(|| toml::Table::new().into());
     if let Some(t) = foreman.as_table_mut() {

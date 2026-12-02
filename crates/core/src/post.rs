@@ -24,7 +24,7 @@ use crate::state::{Change, State};
 pub struct Poster<'a> {
     pub state: &'a State,
     pub now: i64,
-    /// The decision's context: its config, clock and signed-in Claude account.
+    /// The decision's context: its config, clock and configured Claude accounts.
     pub ctx: crate::decide::Ctx<'a>,
     pub(crate) next_seq: u64,
     messages: Vec<Message>,

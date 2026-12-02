@@ -184,6 +184,7 @@ fn context_line_uses_effective_cap_for_agy_and_claude_and_keeps_codex_unknown() 
     let a = s.state.agents.get_mut(BUILDER).unwrap();
     a.choice = Some(mork_types::state::Choice {
         cli: Cli::Claude,
+        account: Some("live".into()),
         model: "claude-opus-5-5".into(),
         effort: Effort::High,
         by: "operator".into(),

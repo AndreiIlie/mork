@@ -62,6 +62,10 @@ pub(super) fn note(a: &mut Agent, s: &SessionSeen, job: &Job, now: i64, replied:
         "cli": selection.as_ref().map(|s| s.cli), "model": selection.as_ref().map(|s| s.model.as_str()),
         "effort": selection.as_ref().map(|s| s.effort), "delta": delta.unwrap_or(0), "unknown": delta.is_none(),
     });
+    if let Some(account) = job.account.as_deref() {
+        line["account"] = json!(account);
+        line["pool"] = json!(mork_types::usage::pool_key(Cli::Claude, "account", Some(account)));
+    }
     if let Some(tools) = &s.tool_counts {
         line["tools"] = json!(tools);
     }

@@ -337,10 +337,13 @@ impl Ran {
     }
 }
 
-/// A model and effort selected for one session, under its CLI.
+/// A model and effort selected for one session, under its CLI and Claude subscription pool.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Choice {
     pub cli: crate::config::Cli,
+    /// Configured Claude subscription pool name when `cli == Cli::Claude` (fac-856).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     pub model: String,
     pub effort: crate::config::Effort,
     /// `operator`, the picking agent's key, or `orchestrator:<project>`.
@@ -385,6 +388,9 @@ pub enum Settlement {
 pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_by: Option<String>,
+    /// Configured Claude subscription pool name when this turn runs on Claude (fac-856).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     pub id: JobId,
     pub kind: JobKind,
     pub owner: AgentKey,

@@ -326,16 +326,41 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             let (project, why) = serde_json::from_str(data)?;
             s.world.token_refused.insert(project, why);
         }
-        "memory-file" | "memory-tally" => memory::load(s, kind, data)?,
-        "owed-work" => {
-            let v: serde_json::Value = serde_json::from_str(data)?;
-            if !retired::research_purpose(&v) {
-                let w: mork_types::work::Purpose = serde_json::from_value(v)?;
-                s.owed_work.insert(w.key(), w);
-            }
+        "auth-expired" => {
+            let (account, stamp) = serde_json::from_str(data)?;
+            s.auth_expired.insert(account, stamp);
         }
+        "memory-file" | "memory-tally" => memory::load(s, kind, data)?,
+        "owed-work" => load_owed_work(s, data)?,
         _ => {}
     }
+    Ok(())
+}
+
+fn load_owed_work(s: &mut State, data: &str) -> Result<()> {
+    let v: serde_json::Value = serde_json::from_str(data)?;
+    if !retired::research_purpose(&v) {
+        let w: mork_types::work::Purpose = serde_json::from_value(v)?;
+        s.owed_work.insert(w.key(), w);
+    }
+    Ok(())
+}
+
+fn write_auth_expired(tx: &rusqlite::Transaction<'_>, account: &str, stamp: Option<&str>) -> Result<()> {
+    if let Some(stamp) = stamp {
+        put_entity(tx, "auth-expired", account, &serde_json::to_string(&(account, stamp))?)?;
+    } else {
+        tx.execute("DELETE FROM entities WHERE kind = 'auth-expired' AND id = ?1", params![account])?;
+    }
+    Ok(())
+}
+
+fn write_action(tx: &rusqlite::Transaction<'_>, a: &mork_types::action::Action) -> Result<()> {
+    let status = serde_json::to_value(a.status)?.as_str().unwrap_or("").to_owned();
+    tx.execute(
+        "INSERT OR REPLACE INTO actions (id, natural_key, status, data) VALUES (?1, ?2, ?3, ?4)",
+        params![a.id.as_str(), a.key, status, serde_json::to_string(a)?],
+    )?;
     Ok(())
 }
 
@@ -383,13 +408,9 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::RemoveStance { pool } => {
             tx.execute("DELETE FROM entities WHERE kind = 'stance' AND id = ?1", params![pool])?;
         }
-        Change::PutAction(a) => {
-            let status = serde_json::to_value(a.status)?.as_str().unwrap_or("").to_owned();
-            tx.execute(
-                "INSERT OR REPLACE INTO actions (id, natural_key, status, data) VALUES (?1, ?2, ?3, ?4)",
-                params![a.id.as_str(), a.key, status, serde_json::to_string(a)?],
-            )?;
-        }
+        Change::PutAuthExpired { account, stamp } => write_auth_expired(tx, account, Some(stamp))?,
+        Change::ClearAuthExpired { account } => write_auth_expired(tx, account, None)?,
+        Change::PutAction(a) => write_action(tx, a)?,
         Change::PutLease(l) => put_entity(tx, "lease", &l.id, &serde_json::to_string(l)?)?,
         Change::RemoveLease { id } => {
             tx.execute("DELETE FROM entities WHERE kind = 'lease' AND id = ?1", params![id.as_str()])?;
@@ -434,6 +455,34 @@ fn put_entity(tx: &rusqlite::Transaction<'_>, kind: &str, id: &str, data: &str) 
 #[cfg(test)]
 mod tests {
     use super::{Store, StoreError, schema};
+
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn auth_expired_stamps_survive_reopen_and_clear() {
+        use mork_core::state::Change;
+        let db = std::env::temp_dir().join(crate::random::uuid().unwrap());
+        Store::open(&db, "test")
+            .unwrap()
+            .commit(
+                &[
+                    Change::PutAuthExpired { account: "max".into(), stamp: "s1".into() },
+                    Change::PutAuthExpired { account: "team".into(), stamp: "s2".into() },
+                ],
+                &[],
+                1,
+            )
+            .unwrap();
+        let mut store = Store::open(&db, "test").unwrap();
+        assert_eq!(store.version, schema::NEWEST);
+        let loaded = store.load().unwrap().auth_expired;
+        assert_eq!(loaded, [("max".into(), "s1".into()), ("team".into(), "s2".into())].into());
+        store.commit(&[Change::ClearAuthExpired { account: "max".into() }], &[], 2).unwrap();
+        drop(store);
+        let remaining = Store::open(&db, "test").unwrap().load().unwrap().auth_expired;
+        assert_eq!(remaining, [("team".into(), "s2".into())].into());
+        std::fs::remove_file(db).unwrap();
+    }
 
     #[test]
     // why: a failed database operation fails this test.

@@ -181,7 +181,7 @@ pub(super) fn ended(p: &mut Poster<'_>, mut a: Agent, job: &Job, end: &JobEnd, c
         settled(p, a, &Settlement::Stopped);
         return Settlement::Stopped;
     }
-    if let Some(how) = again(p, &mut a, end, ctx) {
+    if let Some(how) = again(p, &mut a, job, end, ctx) {
         p.journal("job.settled", None, json!({"job": job.id.as_str(), "how": how}));
         p.put_agent(a);
         return how;
@@ -227,10 +227,10 @@ fn stopped(a: &mut Agent, job: &Job) {
 
 // A limit reached waits for its reset, and a first cut runs once more (1.4.6.4): the closing turn
 // is owed again, asked anew.
-fn again(p: &Poster<'_>, a: &mut Agent, end: &JobEnd, ctx: Ctx<'_>) -> Option<Settlement> {
+fn again(p: &mut Poster<'_>, a: &mut Agent, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Option<Settlement> {
     let how = match end {
-        JobEnd::Failed { words } => waits(p, a, words, &SessionSeen::default(), ctx)?,
-        JobEnd::Finished { reply: Err(words), session } => waits(p, a, words, session, ctx)?,
+        JobEnd::Failed { words } => waits(p, a, job, words, &SessionSeen::default(), ctx)?,
+        JobEnd::Finished { reply: Err(words), session } => waits(p, a, job, words, session, ctx)?,
         JobEnd::Cut { .. } if a.cuts == 0 => {
             a.cuts = 1;
             a.status = AgentStatus::Idle;
@@ -245,7 +245,24 @@ fn again(p: &Poster<'_>, a: &mut Agent, end: &JobEnd, ctx: Ctx<'_>) -> Option<Se
     Some(how)
 }
 
-fn waits(p: &Poster<'_>, a: &mut Agent, words: &str, session: &SessionSeen, ctx: Ctx<'_>) -> Option<Settlement> {
+fn waits(
+    p: &mut Poster<'_>,
+    a: &mut Agent,
+    job: &Job,
+    words: &str,
+    session: &SessionSeen,
+    ctx: Ctx<'_>,
+) -> Option<Settlement> {
+    if session.auth_expired {
+        let cli = a.choice.as_ref().map(|c| c.cli).or_else(|| session.selection.as_ref().map(|s| s.cli));
+        let account = job.account.clone().or_else(|| a.choice.as_ref().and_then(|c| c.account.clone()));
+        if cli == Some(mork_types::config::Cli::Claude)
+            && let Some(account) = account
+        {
+            super::pools::mark_auth_expired(p, ctx, &account);
+        }
+        return None;
+    }
     let until = super::usage::limit_reset(p.state, a, session, ctx)?;
     super::usage::wait(a, session, until, ctx);
     Some(Settlement::Failed { words: words.to_owned() })

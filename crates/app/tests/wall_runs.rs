@@ -40,7 +40,7 @@ fn request_at(config: &Config, stage: Stage, (project, mode, role): (&str, Mode,
             now: 1,
             config,
             faults: true,
-            claude_account: None,
+            claude_accounts: &Default::default(),
         },
     )
 }

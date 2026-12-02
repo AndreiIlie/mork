@@ -1,0 +1,420 @@
+// fac-856: concurrent Claude subscription pools in config, routing, stickiness, auth-expiry failover, pick, and burn.
+
+// why: test code: a failed unwrap is the test failing.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::BTreeMap;
+
+use common::{Sim, reply};
+use mork_core::agents::choice::{self, Why};
+use mork_core::agents::pools;
+use mork_core::decide::{Event, JobEnd, SessionSeen};
+use mork_core::views::burn;
+use mork_types::choice::{Difficulty, Scores};
+use mork_types::config::{Cli, Effort, OPUS, SOL};
+use mork_types::lookback::Read;
+use mork_types::state::{Agent, AgentStatus, Choice, Owed, Sender};
+use mork_types::usage::{Account, ClaudeAccountStatus, ClaudeAuth, Limit};
+use serde_json::{Value, json};
+
+const CARD: &str = "web-1";
+const BUILDER: &str = "web-1/builder";
+const FABLE: &str = "claude-fable-5-2";
+const DAY_MS: i64 = 24 * 3600 * 1000;
+
+fn claude_scores(rows: &[(&str, &str, &str, &str, f64, f64)]) -> Scores {
+    let entries: Vec<Value> = rows
+        .iter()
+        .map(|(seat, cli, model, effort, elo, price)| {
+            json!({"seat": seat, "cli": cli, "model": model, "effort": effort, "elo": elo, "price": price})
+        })
+        .collect();
+    let table = json!({
+        "demand": {"default": [100, 100, 100, 100, 100]},
+        "fixed": {"pulse": 2.5, "deep-sweep": 3.5, "dream": 2.5, "pr-review": 3.0},
+        "scores": entries
+    });
+    Scores::parse(&table.to_string()).unwrap()
+}
+
+fn two_claude_sim() -> Sim {
+    let mut s = Sim::new();
+    s.state.stances.retain(|pool, _| pool == "codex");
+    s.config.pools.remove("live");
+    s.config.pool_order.retain(|p| p != "live");
+    s.claude_accounts.clear();
+    s.add_claude_pool("max", Some(200), Some("claude max"));
+    s.add_claude_pool("team", Some(200), Some("claude team"));
+    s
+}
+
+fn claude_week(s: &mut Sim, account: &str, window: &str, percent: u32, reached: bool) {
+    let limit = Limit {
+        cli: Cli::Claude,
+        account: Some(Account { id: account.into(), plan: "max".into() }),
+        bucket: "account".into(),
+        window: window.into(),
+        percent: Some(percent),
+        resets_at: Some((s.now + 7 * DAY_MS / 2) / 1000),
+        reached,
+        seen_ms: s.now,
+    };
+    s.state.limits.insert(limit.key(), limit);
+}
+
+fn rated_builder(s: &Sim, words: &str) -> Agent {
+    let mut a = s.state.agents[BUILDER].clone();
+    a.difficulty = Some(Difficulty::parse(words).unwrap());
+    a
+}
+
+#[test]
+fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.through_brief("web-2", "web");
+    s.state.agents.get_mut("web-2/builder").unwrap().owed = None;
+    s.scores = claude_scores(&[
+        ("builder.backend", "claude", OPUS, "high", 1200.0, 2.0),
+        ("builder.backend", "claude", FABLE, "high", 1200.0, 2.0),
+    ]);
+    s.config.pools.get_mut("max").unwrap().points_per_dollar = Some(0.05);
+    s.config.pools.get_mut("max").unwrap().fable_points_per_dollar = Some(0.08);
+    s.config.pools.get_mut("team").unwrap().points_per_dollar = Some(0.15);
+    s.config.pools.get_mut("team").unwrap().fable_points_per_dollar = Some(0.02);
+    claude_week(&mut s, "max", "week", 20, false);
+    claude_week(&mut s, "team", "week", 20, false);
+    claude_week(&mut s, "max", "seven_day_overage_included", 20, false);
+    claude_week(&mut s, "team", "seven_day_overage_included", 20, false);
+
+    let a = rated_builder(&s, "backend=3.0");
+    // Fable on `team` uses `fable_points_per_dollar = 0.02`, cheaper than Opus on `max` (0.05).
+    let chosen = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
+    assert_eq!((chosen.choice.account.as_deref(), chosen.choice.model.as_str()), (Some("team"), FABLE));
+    assert_eq!(chosen.record["chosen"]["pool"], "claude team");
+    assert_eq!(chosen.record["chosen"]["account"], "team");
+
+    // Equal rates and prices break ties by `pool_order`.
+    s.scores = claude_scores(&[("builder.backend", "claude", OPUS, "high", 1200.0, 2.0)]);
+    s.config.pools.get_mut("max").unwrap().points_per_dollar = Some(0.05);
+    s.config.pools.get_mut("team").unwrap().points_per_dollar = Some(0.05);
+    assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.account.as_deref(), Some("max"));
+    s.config.pool_order = vec!["codex".into(), "team".into(), "max".into()];
+    assert_eq!(
+        choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.account.as_deref(),
+        Some("team")
+    );
+
+    // A live seat holding reservations on `team` raises only `team`'s factor, routing the next seat to `max`.
+    s.config.pool_order = vec!["codex".into(), "team".into(), "max".into()];
+    let other = s.state.agents.get_mut("web-2/builder").unwrap();
+    other.choice = Some(Choice {
+        cli: Cli::Claude,
+        account: Some("team".into()),
+        model: OPUS.into(),
+        effort: Effort::High,
+        by: choice::ENGINE.into(),
+    });
+    other.pending = None;
+    other.status = AgentStatus::Idle;
+    other.owed = Some(Owed::Wake);
+    s.reservation_costs = Some(mork_types::routing::Costs {
+        pairs: BTreeMap::new(),
+        roles: [("builder".into(), mork_types::routing::Estimate { sum: 500.0, weight: 1.0 })].into(),
+    });
+    let balanced = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
+    assert_eq!(balanced.choice.account.as_deref(), Some("max"));
+
+    // Per-pool Skip closes `max` while leaving `team` open.
+    s.operator(json!({"stance": {"pool": "claude max", "stance": "skip"}})).unwrap();
+    let skipped = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
+    assert_eq!(skipped.choice.account.as_deref(), Some("team"));
+}
+
+#[test]
+fn unread_authenticated_claude_opens_neutral_while_fable_and_unauth_stay_closed() {
+    let mut s = two_claude_sim();
+    s.state.stances.clear();
+    let q_opus = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, OPUS, &Default::default(), None);
+    assert_eq!((q_opus.open, q_opus.spare, q_opus.factor, q_opus.auth_blocked), (true, 0, 1.0, false));
+
+    // Fable still requires a fable reading or Burn.
+    let q_fable = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, FABLE, &Default::default(), None);
+    assert!(!q_fable.open);
+    s.operator(json!({"stance": {"pool": "claude max", "stance": "burn"}})).unwrap();
+    assert!(pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, FABLE, &Default::default(), None).open);
+
+    // Missing, Expired, and Duplicate Claude accounts stay closed even under Burn.
+    for auth in [ClaudeAuth::Missing, ClaudeAuth::Expired, ClaudeAuth::Duplicate] {
+        s.claude_accounts.insert("max".into(), ClaudeAccountStatus { auth, stamp: Some("s1".into()) });
+        let q = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, OPUS, &Default::default(), None);
+        assert_eq!((q.open, q.auth_blocked), (false, true), "{auth:?} must close even under Burn");
+    }
+
+    // Non-Claude unread pools remain closed without Burn.
+    assert!(!pools::quote(&s.state, s.ctx(), None, Cli::Codex, SOL, &Default::default(), None).open);
+}
+
+#[test]
+fn claude_seat_is_sticky_until_limit_then_switches_account_with_fresh_session() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.scores = claude_scores(&[("builder.reasoning", "claude", OPUS, "high", 1200.0, 2.0)]);
+    claude_week(&mut s, "max", "week", 20, false);
+    claude_week(&mut s, "team", "week", 20, false);
+    let a = s.state.agents.get_mut(BUILDER).unwrap();
+    a.difficulty = Some(Difficulty::parse("reasoning=3.5").unwrap());
+    a.choice = Some(Choice {
+        cli: Cli::Claude,
+        account: Some("max".into()),
+        model: OPUS.into(),
+        effort: Effort::High,
+        by: choice::ENGINE.into(),
+    });
+    a.pending = None;
+    a.session_started = true;
+    a.owed = Some(Owed::Wake);
+
+    // Even if `team` becomes much cheaper and `max` crosses the 5h ceiling (unreached), the launched seat stays on `max`.
+    s.config.pools.get_mut("team").unwrap().monthly = Some(50);
+    let short = Limit {
+        cli: Cli::Claude,
+        account: Some(Account { id: "max".into(), plan: "max".into() }),
+        bucket: "account".into(),
+        window: "5h".into(),
+        percent: Some(95),
+        resets_at: Some((s.now + 3_600_000) / 1000),
+        reached: false,
+        seen_ms: s.now,
+    };
+    s.state.limits.insert(short.key(), short);
+    s.apply(Event::Tick);
+    assert!(!choice::held(&s.state, &s.state.agents[BUILDER], s.ctx()));
+    assert_eq!(s.state.agents[BUILDER].choice.as_ref().and_then(|c| c.account.as_deref()), Some("max"));
+    assert!(s.state.agents[BUILDER].pending.is_none());
+
+    // Reaching a limit on `max` fails over the engine-chosen seat to `team`.
+    let j1 = s.turn_started(BUILDER);
+    assert_eq!(s.state.jobs[&j1].account.as_deref(), Some("max"));
+    claude_week(&mut s, "max", "week", 100, true);
+    let session = SessionSeen {
+        started: true,
+        limit_reached: true,
+        limit_reset: Some((s.now + 3_600_000) / 1000),
+        rejected_pool: Some("claude max".into()),
+        ..Default::default()
+    };
+    s.apply(Event::JobEnded { id: j1, end: JobEnd::Finished { reply: Err("quota".into()), session } });
+    s.take(CARD, "h1", "base1", &[]);
+    let pending = s.state.agents[BUILDER].pending.as_ref().unwrap();
+    assert_eq!((pending.cli, pending.account.as_deref()), (Cli::Claude, Some("team")));
+    assert_eq!(s.state.agents[BUILDER].status, AgentStatus::Idle);
+
+    // Launching on `team` starts a fresh session and posts a room line naming both Claude pool labels.
+    let j2 = s.turn_started(BUILDER);
+    assert_eq!(s.state.jobs[&j2].account.as_deref(), Some("team"));
+    assert!(!s.state.agents[BUILDER].session_started);
+    let switch_msg = s.messages(CARD).into_iter().rev().find(|m| m.text.contains("fresh session")).unwrap();
+    assert!(switch_msg.text.contains("claude max") && switch_msg.text.contains("claude team"), "{}", switch_msg.text);
+    assert!(s.journal.iter().any(|(_, kind, _, data)| kind == "pick.switch" && data["account"] == "team"));
+
+    // Changing effort on the same Claude account resumes without starting fresh.
+    let same = s.operator(json!({"pick": {"agent": BUILDER, "effort": "max"}})).unwrap();
+    assert_eq!(same["pick"]["fresh"], false);
+    assert_eq!(same["pick"]["account"], "team");
+}
+
+fn set_claude_seat(s: &mut Sim, agent: &str, account: &str, by: &str) {
+    let a = s.state.agents.get_mut(agent).unwrap();
+    a.difficulty = Some(Difficulty::parse("reasoning=3.5").unwrap());
+    a.choice = Some(Choice {
+        cli: Cli::Claude,
+        account: Some(account.into()),
+        model: OPUS.into(),
+        effort: Effort::High,
+        by: by.into(),
+    });
+    a.pending = None;
+    a.session_started = true;
+    a.owed = Some(Owed::Wake);
+}
+
+#[test]
+fn auth_expiry_notifies_once_fails_over_engine_holds_picked_and_reopens_on_refresh() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.scores = claude_scores(&[("builder.reasoning", "claude", OPUS, "high", 1200.0, 2.0)]);
+    claude_week(&mut s, "max", "week", 20, false);
+    claude_week(&mut s, "team", "week", 20, false);
+
+    // Engine-chosen builder on `max` plus operator-picked second card builder on `max`.
+    s.through_brief("web-2", "web");
+    set_claude_seat(&mut s, BUILDER, "max", choice::ENGINE);
+    set_claude_seat(&mut s, "web-2/builder", "max", "operator");
+
+    let (j_eng, j_op) = (s.turn_started(BUILDER), s.turn_started("web-2/builder"));
+    let expired = SessionSeen { started: true, auth_expired: true, ..Default::default() };
+    s.apply(Event::JobEnded {
+        id: j_eng,
+        end: JobEnd::Finished { reply: Err("401".into()), session: expired.clone() },
+    });
+    s.apply(Event::JobEnded { id: j_op, end: JobEnd::Finished { reply: Err("401".into()), session: expired } });
+    s.take("web-2", "h1", "base1", &[]);
+
+    // Stored stamp, one `main` notice, engine seat failed over to `team`, operator seat waiting.
+    assert_eq!(s.state.auth_expired.get("max").map(String::as_str), Some("stamp-max"));
+    let notices = s.messages("main").into_iter().filter(|m| m.text.contains("mork login claude max")).count();
+    assert_eq!(notices, 1);
+    assert_eq!(
+        (s.state.agents[BUILDER].pending.as_ref().and_then(|c| c.account.as_deref()), &s.state.agents[BUILDER].status),
+        (Some("team"), &AgentStatus::Idle)
+    );
+    let op = &s.state.agents["web-2/builder"];
+    assert!(matches!(&op.status, AgentStatus::Waiting { pool: Some(w), .. } if w.pool == "claude max"));
+    assert_eq!((op.not_before, s.owed("web-2/builder")), (Some(i64::MAX), false));
+
+    // Refreshing credentials on disk clears `auth_expired`, reopens the pool, and wakes the waiting seat.
+    s.claude_accounts.insert("max".into(), ClaudeAccountStatus::ready_with("stamp-max-refreshed"));
+    s.apply(Event::Tick);
+    let op = &s.state.agents["web-2/builder"];
+    assert!(!s.state.auth_expired.contains_key("max"));
+    assert_eq!((&op.status, op.not_before, s.owed("web-2/builder")), (&AgentStatus::Idle, None, true));
+    assert!(pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, OPUS, &Default::default(), None).open);
+}
+
+#[test]
+fn pick_account_defaults_resolves_labels_refuses_ambiguity_and_drops_claude_account_cmd() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    // Sole Claude pool defaults automatically.
+    let sole =
+        s.operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "opus", "effort": "high"}})).unwrap();
+    assert_eq!(sole["pick"]["account"], "live");
+
+    // With two Claude pools, picking Claude from Codex without `--account` is refused.
+    s.add_claude_pool("work", Some(200), Some("Claude Work"));
+    s.operator(json!({"pick": {"agent": BUILDER, "cli": "codex", "model": SOL, "effort": "xhigh"}})).unwrap();
+    let ambig = s
+        .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "opus", "effort": "high"}}))
+        .unwrap_err();
+    assert!(ambig.message.contains("live") && ambig.message.contains("work"), "{}", ambig.message);
+
+    // Accepting a label, switching account alone, and refusing `--account` on Codex.
+    let by_label = s
+        .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "account": "Claude Work", "model": "opus", "effort": "high"}}))
+        .unwrap();
+    assert_eq!(by_label["pick"]["account"], "work");
+    s.turn_started(BUILDER);
+    let switch_only = s.operator(json!({"pick": {"agent": BUILDER, "account": "live"}})).unwrap();
+    assert_eq!(
+        (switch_only["pick"]["account"].as_str(), switch_only["pick"]["fresh"].as_bool()),
+        (Some("live"), Some(true))
+    );
+    let bad_cli = s
+        .operator(
+            json!({"pick": {"agent": BUILDER, "cli": "codex", "model": SOL, "effort": "xhigh", "account": "work"}}),
+        )
+        .unwrap_err();
+    assert!(bad_cli.message.contains("applies only to Claude"), "{}", bad_cli.message);
+    let unknown = s.operator(json!({"pick": {"agent": BUILDER, "account": "nope"}})).unwrap_err();
+    assert!(unknown.message.contains("no Claude pool"), "{}", unknown.message);
+
+    // `claude.account` is gone from the command catalog.
+    assert!(mork_types::Command::parse(&json!({"claude.account": {"name": "work"}}), false).is_err());
+}
+
+fn claude_burn_pool(id: &str, now: i64) -> burn::WeekPool {
+    burn::WeekPool {
+        id: id.into(),
+        name: id.into(),
+        cli: Cli::Claude,
+        bucket: "account".into(),
+        percent: Some(50),
+        reached: false,
+        stale: false,
+        signed_out: false,
+        reset_ms: Some(now + DAY_MS),
+        length_ms: Some(7 * DAY_MS),
+    }
+}
+
+#[test]
+fn auto_pass_headroom_and_burn_separate_concurrent_claude_pools() {
+    let mut s = two_claude_sim();
+    s.state.stances.clear();
+    s.scores = claude_scores(&[("builder.reasoning", "claude", OPUS, "high", 1200.0, 2.0)]);
+    let pass: mork_types::lookback::PassConfig = serde_json::from_value(json!({"mode": "auto"})).unwrap();
+    s.config.projects.get_mut("web").unwrap().passes.insert(Read::Pulse, pass);
+    s.apply(Event::Tick);
+    s.state.landings.insert("web".into(), 100);
+    claude_week(&mut s, "max", "week", 20, false);
+    claude_week(&mut s, "team", "week", 5, false);
+    s.apply(Event::Tick);
+    let start = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
+    assert_eq!(start["pool"], "claude team");
+
+    // Cost rows record `"account"` and `"pool"`, and burn attributes cards_left per Claude pool separately.
+    for card in [CARD, "web-2", "web-3"] {
+        s.through_brief(card, "web");
+    }
+    s.journal.clear();
+    for (agent, account, micros) in
+        [(BUILDER, "max", 3_000_000_u64), ("web-2/builder", "max", 2_000_000), ("web-3/builder", "team", 1_000_000)]
+    {
+        set_claude_seat(&mut s, agent, account, "operator");
+        let j = s.turn_started(agent);
+        let selection =
+            Some(mork_types::cost::Selection { cli: Cli::Claude, model: OPUS.into(), effort: Effort::High });
+        let session = SessionSeen { started: true, cost_micros: Some(micros), selection, ..Default::default() };
+        s.apply(Event::JobEnded { id: j, end: JobEnd::Finished { reply: Ok(reply("working", "Done")), session } });
+    }
+    let costs: Vec<_> = s.journal.iter().filter(|(_, kind, _, _)| kind == "cost").collect();
+    assert_eq!(costs.len(), 3);
+    assert_eq!((costs[0].3["account"].as_str(), costs[0].3["pool"].as_str()), (Some("max"), Some("claude max")));
+    assert_eq!((costs[2].3["account"].as_str(), costs[2].3["pool"].as_str()), (Some("team"), Some("claude team")));
+
+    let rows: Vec<burn::Row<'_>> = s.journal.iter().map(|(t, k, c, d)| (*t, c.as_deref(), k.as_str(), d)).collect();
+    let max_only =
+        burn::recent(0, &rows, &[], &BTreeMap::new(), &BTreeMap::new(), &[claude_burn_pool("claude max", s.now)]);
+    let team_only =
+        burn::recent(0, &rows, &[], &BTreeMap::new(), &BTreeMap::new(), &[claude_burn_pool("claude team", s.now)]);
+    assert_eq!(max_only.total_cents, 600);
+    assert_eq!(max_only.cards_left.as_ref().map(|c| (c.pool_id.as_str(), c.cards)), Some(("claude max", 2)));
+    assert_eq!(team_only.cards_left.as_ref().map(|c| (c.pool_id.as_str(), c.cards)), Some(("claude team", 1)));
+}
+
+#[test]
+fn auth_expired_child_holds_no_sibling_report_and_removed_pool_clears_stamp() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    let builder = Sender::Agent(BUILDER.into());
+    for task in ["First", "Second"] {
+        s.cmd(
+            builder.clone(),
+            json!({"spawn": {"card": CARD, "role": "researcher", "task": task, "difficulty": "code=3.0"}}),
+        )
+        .unwrap();
+    }
+    let (r1, r2) = ("web-1/researcher-1", "web-1/researcher-2");
+    s.operator(json!({"pick": {"agent": r1, "cli": "claude", "account": "max", "model": "opus", "effort": "high"}}))
+        .unwrap();
+    let j1 = s.turn_started(r1);
+    let j2 = s.turn_started(r2);
+    let expired = SessionSeen { started: true, auth_expired: true, ..Default::default() };
+    s.apply(Event::JobEnded { id: j1, end: JobEnd::Finished { reply: Err("401".into()), session: expired } });
+    assert_eq!(s.state.agents[r1].not_before, Some(i64::MAX));
+
+    // Sibling report wakes builder immediately despite r1 waiting on expired auth.
+    let ok = SessionSeen { started: true, ..Default::default() };
+    s.apply(Event::JobEnded { id: j2, end: JobEnd::Finished { reply: Ok(reply("reported", "Found")), session: ok } });
+    assert!(s.state.agents[BUILDER].held_reports.is_none());
+    assert!(s.owed(BUILDER));
+
+    // Removing `max` from config cleans up its stored auth-expired stamp on the next tick.
+    s.config.pools.remove("max");
+    s.config.pool_order.retain(|p| p != "max");
+    s.apply(Event::Tick);
+    assert!(!s.state.auth_expired.contains_key("max"));
+}

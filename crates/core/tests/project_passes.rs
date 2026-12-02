@@ -27,7 +27,9 @@ const DAY: i64 = 86_400_000;
 fn pass_sim() -> Sim {
     let mut sim = Sim::new();
     sim.state.stances.clear();
-    sim.config.pool_prices.extend([("claude live".into(), 200), ("agy gemini".into(), 200), ("agy 3p".into(), 200)]);
+    for pool in ["claude live", "agy gemini", "agy 3p"] {
+        sim.price_pool(pool, 200);
+    }
     sim.scores = common::scores_with(&[
         json!({"seat":"builder.reasoning", "cli":"claude", "model":OPUS, "effort":"xhigh", "elo":1000, "price":1}),
         json!({"seat":"builder.reasoning", "cli":"agy", "model":"gemini-4-neon", "effort":"high", "elo":1000, "price":1}),
@@ -160,7 +162,6 @@ fn days_use_existing_completed_cursor_on_first_tick() {
 }
 
 fn auto(s: &mut Sim) {
-    s.claude_account = Some("live");
     set_pass(s, PROJECT, Read::Pulse, json!({"mode":"auto"}));
     tick(s);
 }
@@ -417,7 +418,11 @@ fn quota_uses_the_signed_in_account_and_any_selectable_pool() {
 }
 
 fn quote(s: &Sim, cli: Cli, model: &str) -> pools::Quote {
-    pools::quote(&s.state, s.now, s.claude_account, cli, model, &Default::default(), None)
+    quote_account(s, (cli == Cli::Claude).then_some("live"), cli, model)
+}
+
+fn quote_account(s: &Sim, account: Option<&str>, cli: Cli, model: &str) -> pools::Quote {
+    pools::quote(&s.state, s.ctx(), account, cli, model, &Default::default(), None)
 }
 
 #[test]
@@ -517,7 +522,6 @@ fn untouched_stale_and_measured_zero_have_distinct_quotes() {
 #[test]
 fn claude_resets_reopen_fable_with_zero_spare() {
     let mut s = pass_sim();
-    s.claude_account = Some("live");
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
     limit(&mut s, Cli::Claude, "account", "seven_day_overage_included", Some(100), true, Some("live"));
     let fable = "claude-fable-5-2";
@@ -771,8 +775,8 @@ fn burn_keeps_reached_windows_the_five_hour_ceiling_and_a_missing_claude_account
 
     let mut s = pass_sim();
     auto(&mut s);
-    s.claude_account = None;
-    stance(&mut s, "claude", "burn");
+    s.claude_accounts.clear();
+    stance(&mut s, "claude live", "burn");
     assert!(!quote(&s, Cli::Claude, OPUS).open, "no signed-in account, no pool");
 }
 
@@ -790,12 +794,12 @@ fn an_expired_stance_counts_as_normal_and_a_claude_stance_stays_with_its_account
 
     let mut s = pass_sim();
     auto(&mut s);
+    s.add_claude_pool("other", Some(200), None);
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
     limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("other"));
     stance(&mut s, "claude live", "skip");
-    assert!(!quote(&s, Cli::Claude, OPUS).open);
-    s.claude_account = Some("other");
-    let q = quote(&s, Cli::Claude, OPUS);
+    assert!(!quote_account(&s, Some("live"), Cli::Claude, OPUS).open);
+    let q = quote_account(&s, Some("other"), Cli::Claude, OPUS);
     assert!(q.open && q.stance.is_none(), "another account inherited the stance");
 }
 
@@ -934,7 +938,6 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
 #[test]
 fn screen_projects_reports_cross_pass_and_running_states() {
     let mut s = pass_sim();
-    s.claude_account = Some("live");
     set_pass(&mut s, PROJECT, Read::Pulse, json!({"mode":"auto"}));
     set_pass(&mut s, PROJECT, Read::Dream, json!({"mode":"auto"}));
     set_pass(&mut s, "ex", Read::Pulse, json!({"mode":"auto"}));

@@ -47,7 +47,7 @@ fn card(words: &str, pair: (&str, &str, &str), by: &str) -> Sim {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     s.journal.clear();
-    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.price_pool("agy gemini", 200);
     let a = s.state.agents.get_mut(BUILDER).unwrap();
     a.difficulty = Some(Difficulty::parse(words).unwrap());
     a.choice = Some(engine(pair, by));
@@ -57,7 +57,9 @@ fn card(words: &str, pair: (&str, &str, &str), by: &str) -> Sim {
 }
 
 fn engine((cli, model, effort): (&str, &str, &str), by: &str) -> Choice {
-    Choice { cli: Cli::parse(cli).unwrap(), model: model.into(), effort: Effort::parse(effort).unwrap(), by: by.into() }
+    let cli = Cli::parse(cli).unwrap();
+    let account = (cli == Cli::Claude).then(|| "live".into());
+    Choice { cli, account, model: model.into(), effort: Effort::parse(effort).unwrap(), by: by.into() }
 }
 
 fn rated(s: &Sim, words: &str) -> Agent {
@@ -138,7 +140,7 @@ fn an_unscored_pair_never_runs_and_an_unpriced_pool_is_out() {
     s.scores = table(&[("builder.data", opus, 2000.0, 1.0)], json!({}));
     let e = refusal(&s, &a);
     assert!(e.contains("none of its 1 scored pairs is on an open, priced pool"), "{e}");
-    assert!(e.contains("[pool_prices] has no price for claude live"), "{e}");
+    assert!(e.contains("[pools] has no monthly price for claude live"), "{e}");
 }
 
 #[test]
@@ -263,7 +265,7 @@ fn in_review(rows: &[ScoreRow<'_>]) -> Sim {
     s.candidate(CARD);
     s.round_asked(CARD);
     for pool in ["claude live", "agy gemini", "agy 3p"] {
-        s.config.pool_prices.insert(pool.into(), 200);
+        s.price_pool(pool, 200);
     }
     s.scores = table(rows, json!({}));
     s
@@ -659,7 +661,7 @@ const DM: &str = "web-1/builder/dm";
 fn dm_on_sol(rows: &[ScoreRow<'_>]) -> Sim {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.price_pool("agy gemini", 200);
     s.scores = table(rows, json!({}));
     let room = s.state.agents.get_mut(ROOM).unwrap();
     (room.difficulty, room.choice, room.pending) =
@@ -758,7 +760,7 @@ fn with_nothing_open_a_dm_and_its_room_hold_until_the_tick_finds_the_room_a_pair
 fn an_agy_quota_stop_closes_its_bucket_for_every_seat_until_the_reset_it_reported() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
-    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.price_pool("agy gemini", 200);
     s.scores = table(&[("builder.backend", NEON, 1100.0, 1.0), ("builder.backend", SOL, 1000.0, 1.0)], json!({}));
     let a = rated(&s, "backend=3.0");
     assert_eq!(chosen(&record(&s, &a)), named(NEON));
@@ -808,11 +810,12 @@ fn start_and_spawn_require_a_valid_difficulty_and_an_open_scored_pair() {
         assert!(s.operator(json!({"start": start})).unwrap_err().message.contains("difficulty"));
         assert!(!s.state.cards.contains_key(CARD));
     }
-    let prices = std::mem::take(&mut s.config.pool_prices);
+    let pools = s.config.pools.clone();
+    s.clear_prices();
     let start = json!({"start": {"card": CARD, "difficulty": "3.5"}});
     assert!(s.operator(start).unwrap_err().message.contains("codex"));
     assert!(!s.state.cards.contains_key(CARD));
-    s.config.pool_prices = prices;
+    s.config.pools = pools;
     s.through_brief(CARD, "web");
 
     let from = Sender::Agent("web-1/builder".into());
@@ -821,7 +824,7 @@ fn start_and_spawn_require_a_valid_difficulty_and_an_open_scored_pair() {
     spawn["spawn"]["difficulty"] = json!("ui=4.5");
     assert!(s.cmd(from.clone(), spawn.clone()).unwrap_err().message.contains("researcher topic"));
     spawn["spawn"]["difficulty"] = json!("code=4.5");
-    s.config.pool_prices.clear();
+    s.clear_prices();
     assert!(s.cmd(from, spawn).unwrap_err().message.contains("codex"));
     assert!(!s.state.agents.contains_key("web-1/researcher-1"));
 }
@@ -829,11 +832,12 @@ fn start_and_spawn_require_a_valid_difficulty_and_an_open_scored_pair() {
 #[test]
 fn manual_lookback_requires_an_open_pair_and_uses_its_fixed_rating() {
     let mut s = Sim::new();
-    let prices = std::mem::take(&mut s.config.pool_prices);
+    let pools = s.config.pools.clone();
+    s.clear_prices();
     let command = json!({"lookback": {"project": "web", "read": "deep-sweep"}});
     assert!(s.operator(command.clone()).unwrap_err().message.contains("codex"));
     assert!(s.state.cards.is_empty());
-    s.config.pool_prices = prices;
+    s.config.pools = pools;
     let out = s.operator(command).unwrap();
     let card = out["lookback"]["card"].as_str().unwrap();
     let key = format!("{card}/foreman");
@@ -862,7 +866,7 @@ fn operator_override_keeps_the_pair_when_a_review_accepts_a_new_rating() {
         assert!(err.message.contains("operator"));
     }
     s.operator(pick).unwrap();
-    s.config.pool_prices.clear();
+    s.clear_prices();
     s.operator(review("4.5")).unwrap();
     let a = &s.state.agents[key];
     assert_eq!(a.difficulty.as_ref().unwrap().to_string(), "4.5");
@@ -921,7 +925,7 @@ fn resubmitting_rates_the_linked_review_foreman_without_switching_its_open_pair(
     s.turn(&key, common::reply("working", "Reviewing"));
     let before = s.state.agents[key.as_str()].choice.clone().unwrap();
 
-    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.price_pool("agy gemini", 200);
     s.scores = common::scores_with(&[
         json!({"seat": "review-foreman", "cli": "agy", "model": "gemini-4-neon", "effort": "high", "elo": 2000, "price": 1}),
     ]);
@@ -982,10 +986,11 @@ fn rereview_reuses_the_kept_rating_and_an_explicit_rating_can_replace_it() {
     failed(&mut s);
 
     let repeat = json!({"rereview": {"card": "ex-1"}});
-    let prices = std::mem::take(&mut s.config.pool_prices);
+    let pools = s.config.pools.clone();
+    s.clear_prices();
     assert!(s.operator(repeat.clone()).unwrap_err().message.contains("codex"));
     assert_eq!(s.card("pr-ex-7").run, 1);
-    s.config.pool_prices = prices;
+    s.config.pools = pools;
     s.operator(repeat.clone()).unwrap();
     assert_eq!(s.state.agents[key].difficulty.as_ref().unwrap().to_string(), "2.5");
 
@@ -1003,7 +1008,7 @@ const TERRA: (&str, &str, &str) = ("codex", "gpt-6.1-terra", "high");
 fn started_at(words: &str) -> Sim {
     let row = |seat: &str, (cli, model, effort): (&str, &str, &str)| json!({"seat": seat, "cli": cli, "model": model, "effort": effort, "elo": 2000, "price": 1});
     let mut s = Sim::new();
-    s.config.pool_prices.insert("agy gemini".into(), 200);
+    s.price_pool("agy gemini", 200);
     s.scores = common::scores_with(&[row("builder.reasoning", TERRA), row("builder.backend", NEON)]);
     s.board(CARD, "web");
     s.operator(json!({"start": {"card": CARD, "difficulty": words}})).unwrap();

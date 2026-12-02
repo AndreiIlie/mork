@@ -20,6 +20,8 @@ pub struct SessionSeen {
     pub thread: Option<String>,
     /// Claude's stream showed a reached limit (`rejected`).
     pub limit_reached: bool,
+    /// Claude's turn failed authentication (expired/revoked OAuth token, fac-856).
+    pub auth_expired: bool,
     /// That limit's reset, in epoch seconds, when the stream gave one.
     pub limit_reset: Option<i64>,
     pub rejected_pool: Option<String>,
@@ -294,6 +296,7 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     a.io.get_or_insert_with(|| job.id.as_str().to_owned());
     let mut job = job.clone();
     job.chosen_by = a.choice.as_ref().map(|c| c.by.clone());
+    job.account = a.choice.as_ref().and_then(|c| c.account.clone());
     job.head = asked_head(state, agent, &a);
     job.checkout_writer = super::checkout::writes(state, agent);
     job.seen = news_reached(state, agent, &a);

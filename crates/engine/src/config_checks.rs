@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::config::Config;
+use mork_types::config::{BUILT_IN_POOLS, Cli, Config, PoolConfig};
 
 use crate::config::{ConfigError, key_line, table_line};
 
 pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> {
     check_skills(text, config)?;
-    check_claude_accounts(text, config)?;
+    check_pools(text, config)?;
     check_domains(text, &["mork"], &config.mork.domains)?;
     for (name, project) in &config.projects {
         let table = ["projects", name.as_str()];
@@ -84,37 +84,122 @@ fn check_skills(text: &str, config: &Config) -> Result<(), ConfigError> {
     Ok(())
 }
 
-fn check_claude_accounts(text: &str, config: &Config) -> Result<(), ConfigError> {
-    let mut headers = BTreeMap::new();
-    for (name, header) in &config.claude_accounts {
-        let valid_name = !name.is_empty()
-            && name != "."
-            && name != ".."
-            && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
-        if !valid_name {
+fn check_pools(text: &str, config: &Config) -> Result<(), ConfigError> {
+    let mut labels = BTreeMap::new();
+    for (name, pool) in &config.pools {
+        if BUILT_IN_POOLS.contains(&name.as_str()) {
+            check_built_in_pool(text, name, pool)?;
+        } else {
+            check_claude_pool(text, config, name, pool, &mut labels)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_built_in_pool(text: &str, name: &str, pool: &PoolConfig) -> Result<(), ConfigError> {
+    for (field, present) in [
+        ("cli", pool.cli.is_some()),
+        ("label", pool.label.is_some()),
+        ("fable_points_per_dollar", pool.fable_points_per_dollar.is_some()),
+    ] {
+        if present {
             return Err(ConfigError::Value {
-                line: key_line(text, &["claude_accounts"], name),
-                message: format!("invalid Claude account name `{name}`: use `[A-Za-z0-9._-]`, not `.` or `..`"),
+                line: key_line(text, &["pools", name], field),
+                message: format!("built-in pool `{name}` does not take `{field}`"),
             });
         }
-        if header.trim().is_empty() {
+    }
+    check_rate(text, name, "points_per_dollar", pool.points_per_dollar)
+}
+
+fn check_claude_pool<'a>(
+    text: &str,
+    config: &'a Config,
+    name: &'a str,
+    pool: &'a PoolConfig,
+    labels: &mut BTreeMap<String, &'a str>,
+) -> Result<(), ConfigError> {
+    let valid_name = !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    match pool.cli {
+        None => {
             return Err(ConfigError::Value {
-                line: key_line(text, &["claude_accounts"], name),
-                message: format!("Claude account `{name}` must have a non-empty header"),
+                line: key_line(text, &["pools"], name),
+                message: format!("unknown pool `{name}`: use a built-in pool or set `cli = \"claude\"`"),
             });
         }
-        if matches!(header.as_str(), "codex" | "agy gemini" | "agy 3p") {
+        Some(cli) if cli != Cli::Claude => {
             return Err(ConfigError::Value {
-                line: key_line(text, &["claude_accounts"], name),
-                message: format!("Claude account `{name}` uses the built-in pool header `{header}`"),
+                line: key_line(text, &["pools", name], "cli"),
+                message: format!("pool `{name}`: only `cli = \"claude\"` may define named pools"),
             });
         }
-        if let Some(other) = headers.insert(header, name) {
+        Some(_) => {}
+    }
+    if !valid_name {
+        return Err(ConfigError::Value {
+            line: key_line(text, &["pools"], name),
+            message: format!("invalid Claude pool name `{name}`: use `[A-Za-z0-9._-]`, not `.` or `..`"),
+        });
+    }
+    check_claude_label(text, config, name, pool, labels)?;
+    check_rate(text, name, "points_per_dollar", pool.points_per_dollar)?;
+    check_rate(text, name, "fable_points_per_dollar", pool.fable_points_per_dollar)
+}
+
+fn check_claude_label<'a>(
+    text: &str,
+    config: &'a Config,
+    name: &'a str,
+    pool: &'a PoolConfig,
+    labels: &mut BTreeMap<String, &'a str>,
+) -> Result<(), ConfigError> {
+    let label_line = || {
+        if pool.label.is_some() { key_line(text, &["pools", name], "label") } else { key_line(text, &["pools"], name) }
+    };
+    if let Some(label) = pool.label.as_deref() {
+        let trimmed = label.trim();
+        if trimmed.is_empty() {
             return Err(ConfigError::Value {
-                line: key_line(text, &["claude_accounts"], name),
-                message: format!("Claude accounts `{other}` and `{name}` share the pool header `{header}`"),
+                line: key_line(text, &["pools", name], "label"),
+                message: format!("Claude pool `{name}` must have a non-empty label"),
             });
         }
+        if BUILT_IN_POOLS.contains(&trimmed) {
+            return Err(ConfigError::Value {
+                line: key_line(text, &["pools", name], "label"),
+                message: format!("Claude pool `{name}` uses the built-in pool label `{trimmed}`"),
+            });
+        }
+    }
+    let display = config.pool_label(name);
+    let collides = (display != name && config.claude_pool(&display).is_some())
+        || display.strip_prefix("claude ").is_some_and(|other| other != name && config.claude_pool(other).is_some());
+    if collides {
+        return Err(ConfigError::Value {
+            line: label_line(),
+            message: format!("Claude pool `{name}` label `{display}` collides with another Claude pool name"),
+        });
+    }
+    if let Some(other) = labels.insert(display.clone(), name) {
+        return Err(ConfigError::Value {
+            line: label_line(),
+            message: format!("Claude pools `{other}` and `{name}` share the pool label `{display}`"),
+        });
+    }
+    Ok(())
+}
+
+fn check_rate(text: &str, name: &str, key: &str, rate: Option<f64>) -> Result<(), ConfigError> {
+    if let Some(value) = rate
+        && !(value.is_finite() && value > 0.0)
+    {
+        return Err(ConfigError::Value {
+            line: key_line(text, &["pools", name], key),
+            message: format!("pool `{name}` `{key}` must be a finite number greater than 0"),
+        });
     }
     Ok(())
 }

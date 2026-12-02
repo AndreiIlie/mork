@@ -31,6 +31,42 @@ pub struct Account {
     pub plan: String,
 }
 
+/// Authentication health of a configured Claude subscription pool (fac-856).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClaudeAuth {
+    /// Login files exist and hold a unique Anthropic account.
+    #[default]
+    Ready,
+    /// Login directory is missing `.credentials.json` or `.claude.json`.
+    Missing,
+    /// The credentials file's current stamp failed authentication and needs `mork login claude <name>`.
+    Expired,
+    /// Another configured Claude pool holds the same Anthropic organization and account UUID.
+    Duplicate,
+}
+
+/// Live readiness and credential fingerprint of one configured Claude subscription pool (fac-856).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ClaudeAccountStatus {
+    pub auth: ClaudeAuth,
+    /// Fingerprint of the account's `.credentials.json` file; changes when refreshed on disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
+}
+
+impl ClaudeAccountStatus {
+    /// A ready Claude pool with no credential stamp (for tests or unseeded pools).
+    pub fn ready() -> Self {
+        Self { auth: ClaudeAuth::Ready, stamp: None }
+    }
+
+    /// A ready Claude pool carrying the current credential file fingerprint.
+    pub fn ready_with(stamp: impl Into<String>) -> Self {
+        Self { auth: ClaudeAuth::Ready, stamp: Some(stamp.into()) }
+    }
+}
+
 /// The window an agy turn's own quota stop is kept under, reached until the reset it reported (fac-835).
 pub const LIMIT_WINDOW: &str = "limit";
 

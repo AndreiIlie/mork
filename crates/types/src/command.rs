@@ -85,8 +85,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<String>,
     },
-    #[serde(rename = "claude.account")]
-    ClaudeAccount { name: String },
     #[serde(rename = "pool.reset")]
     PoolReset { pool: String, timestamp: String },
     #[serde(rename = "stance")]
@@ -213,6 +211,9 @@ pub enum Command {
         /// The model's CLI, where seats run the same model text on both.
         #[serde(skip_serializing_if = "Option::is_none")]
         cli: Option<String>,
+        /// The configured Claude subscription pool name or label (fac-856).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
     },
     #[serde(rename = "close")]
     Close {

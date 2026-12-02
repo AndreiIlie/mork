@@ -100,6 +100,9 @@ impl Cli {
 pub struct Seat {
     pub name: String,
     pub cli: Cli,
+    /// Configured Claude subscription pool name when `cli == Cli::Claude` (fac-856).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     pub model: String,
     pub effort: Effort,
     pub label: String,
@@ -228,6 +231,7 @@ impl Config {
         Seat {
             name: name.to_owned(),
             cli,
+            account: None,
             model,
             effort,
             label,

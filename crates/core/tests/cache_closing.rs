@@ -127,15 +127,26 @@ fn only_the_rejecting_account_can_retry_an_ordinary_or_closing_quota_wait() {
             rejected_pool: Some("claude live".into()),
             ..Default::default()
         };
-        s.claude_account = Some("other");
+        s.add_claude_pool("other", Some(200), None);
+        s.operator(json!({"stance": {"pool": "claude other", "stance": "skip"}})).unwrap();
         s.apply(Event::JobEnded { id: job, end: JobEnd::Finished { reply: Err("quota".into()), session } });
         s.operator(common::reset_command("claude other", early - 10_000)).unwrap();
         s.operator(common::reset_command("claude live", early)).unwrap();
+        let pick = |s: &mut Sim, account| s.operator(json!({"pick": {"agent": FOREMAN, "account": account}})).unwrap();
+        if closing {
+            s.claude_accounts.remove("live");
+        } else {
+            pick(&mut s, "other");
+        }
         s.now = early - 10_000;
         assert!(!s.owed(FOREMAN));
         s.now = early;
         assert!(!s.owed(FOREMAN));
-        s.claude_account = Some("live");
+        if closing {
+            s.claude_accounts.insert("live".into(), mork_types::usage::ClaudeAccountStatus::ready_with("stamp-live"));
+        } else {
+            pick(&mut s, "live");
+        }
         assert!(s.owed(FOREMAN));
         let limit = mork_types::usage::Limit {
             cli: Cli::Claude,

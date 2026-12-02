@@ -153,7 +153,6 @@ impl Engine {
             Command::ConfigChange { change } => self.config_change(&change),
             Command::Quality { project } => return self.quality(conn, id, project),
             Command::Usage {} => Ok(self.usage()),
-            Command::ClaudeAccount { name } => self.claude_account(&name),
             cmd @ (Command::Stance { .. } | Command::PoolReset { .. }) => self.pool_command(cmd, from, job.as_ref()),
             Command::DebugSleep { ms } => return self.debug_sleep(conn, id, ms),
             Command::Build { commit } => self.start_build(&commit, None),
@@ -188,25 +187,6 @@ impl Engine {
         None
     }
 
-    fn claude_account(&mut self, name: &str) -> Result<Value, ErrorBody> {
-        let refused = |message| ErrorBody::new(ErrorCode::Refused, message);
-        let home = self.opts.home.login_home();
-        let switch = crate::claude_accounts::Switch::prepare(
-            &home,
-            &self.opts.home.logins(),
-            name,
-            &self.ctx.config.claude_accounts,
-        )
-        .map_err(refused)?;
-        self.forget_claude_readings().map_err(refused)?;
-        let result = switch.apply();
-        self.views_cache.claude_accounts.reload(&home);
-        self.align_claude_readings();
-        self.publish_screen();
-        result.map_err(refused)?;
-        Ok(json!({"claude.account": {"account": switch.account, "replaced": switch.replaced}}))
-    }
-
     // Core uses the same ID as the quota readings. The reply echoes the selector the caller sent.
     fn pool_command(&mut self, mut cmd: Command, from: Sender, job: Option<&JobId>) -> Result<Value, ErrorBody> {
         let name = cmd.name();
@@ -230,33 +210,6 @@ impl Engine {
             || crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry),
             cmd,
         )
-    }
-
-    fn forget_claude_readings(&mut self) -> Result<(), String> {
-        for job in self.state.jobs.values().filter(|job| {
-            job.settled.is_none()
-                && job.kind == mork_types::job::JobKind::Turn
-                && job.spec.argv.first().map(String::as_str) == Some("claude")
-        }) {
-            JobDir::new(self.opts.home.job(job.id.as_str()))
-                .forget_usage_account()
-                .map_err(|e| format!("could not discard {}'s Claude reading account: {e}", job.id))?;
-            if let Some(live) = self.live.get_mut(&job.id) {
-                live.stream.account = None;
-                live.stream.limits.clear();
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn align_claude_readings(&mut self) {
-        let active = self.views_cache.claude_accounts.live.as_ref().map(|a| &a.id);
-        for live in self.live.values_mut().filter(|live| live.cli == Some(mork_types::config::Cli::Claude)) {
-            if live.stream.account.as_ref().map(|a| &a.id) != active {
-                live.stream.account = None;
-                live.stream.limits.clear();
-            }
-        }
     }
 
     fn debug_sleep(&self, conn: &Arc<Conn>, id: u64, ms: u64) -> Option<Result<Value, ErrorBody>> {

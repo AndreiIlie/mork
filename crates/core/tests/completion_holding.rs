@@ -263,6 +263,7 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
         io_copies: BTreeMap::new(),
         purpose: None,
         chosen_by: None,
+        account: None,
         limits_at: 0,
         head: None,
         checks_at: None,
@@ -360,7 +361,12 @@ fn rejected_reviewer_left_its_pool(switch_account: bool) -> (Sim, String, mork_t
     let early = sim.now + 60_000;
     sim.operator(common::reset_command("claude live", early)).unwrap();
     if switch_account {
-        sim.claude_account = Some("other");
+        sim.add_claude_pool("other", Some(200), None);
+        sim.operator(json!({"stance": {"pool": "claude other", "stance": "skip"}})).unwrap();
+        sim.operator(
+            json!({"pick": {"agent": r1, "cli": "claude", "account": "other", "model": "opus", "effort": "high"}}),
+        )
+        .unwrap();
     } else {
         sim.operator(json!({"stance": {"pool": "codex", "stance": "skip"}})).unwrap();
         sim.operator(json!({"pick": {"agent": r1, "cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh"}}))

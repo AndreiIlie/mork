@@ -46,9 +46,13 @@ skills = "/srv/mork/skills"
 [git]
 author = "Test <test@example.invalid>"
 
-[claude_accounts]
-personal = "Claude · personal"
-work-1 = "Claude · work"
+[pools.personal]
+cli = "claude"
+label = "Claude · personal"
+
+[pools.work-1]
+cli = "claude"
+label = "Claude · work"
 
 [projects."example.com"]
 repo = "/r/example"
@@ -80,8 +84,8 @@ url = "http://localhost:4001"
 "#;
     let c = parse(text).unwrap();
     assert_eq!(c.mork.skills.as_deref(), Some("/srv/mork/skills"));
-    assert_eq!(c.claude_accounts.get("personal").map(String::as_str), Some("Claude · personal"));
-    assert_eq!(c.claude_accounts.get("work-1").map(String::as_str), Some("Claude · work"));
+    assert_eq!(c.pool_label("personal"), "Claude · personal");
+    assert_eq!(c.pool_label("work-1"), "Claude · work");
     let p = &c.projects["example.com"];
     assert!(p.forge.has_review_trigger());
     assert!(!p.forge.merges_on_approval());
@@ -94,35 +98,97 @@ url = "http://localhost:4001"
 }
 
 #[test]
-fn saved_claude_headers_distinguish_accounts_and_builtin_pools() {
+fn pool_order_monthly_and_rates_parse_from_pools_table() {
+    use mork_types::config::Cli;
+    let c = parse_with(
+        r#"
+[pools.codex]
+monthly = 200
+points_per_dollar = 0.02
+
+[pools.personal]
+cli = "claude"
+label = "Claude · personal"
+monthly = 200
+points_per_dollar = 0.08
+fable_points_per_dollar = 0.04
+
+[pools.work-1]
+cli = "claude"
+monthly = 150
+"#,
+    )
+    .unwrap();
+    assert_eq!(c.pool_order, vec!["codex", "personal", "work-1"]);
+    assert_eq!(
+        (c.pool_monthly("codex"), c.pool_monthly("claude personal"), c.pool_monthly("claude work-1")),
+        (Some(200), Some(200), Some(150))
+    );
+    assert_eq!(c.pool_points_per_dollar(Cli::Codex, "account", None), 0.02);
+    assert_eq!(c.pool_points_per_dollar(Cli::Claude, "account", Some("personal")), 0.08);
+    assert_eq!(c.pool_points_per_dollar(Cli::Claude, "fable", Some("personal")), 0.04);
+}
+
+#[test]
+fn pool_labels_rates_and_built_in_rules_are_validated() {
     for reserved in ["codex", "agy gemini", "agy 3p"] {
-        let err = parse_with(&format!("[claude_accounts]\nwork = \"{reserved}\"")).unwrap_err();
+        let err = parse_with(&format!("[pools.work]\ncli = \"claude\"\nlabel = \"{reserved}\"")).unwrap_err();
         assert!(err.to_string().contains(reserved));
     }
-    let duplicate = parse_with("[claude_accounts]\npersonal = \"Shared\"\nwork = \"Shared\"").unwrap_err().to_string();
+    let duplicate = parse_with(
+        "[pools.personal]\ncli = \"claude\"\nlabel = \"Shared\"\n[pools.work]\ncli = \"claude\"\nlabel = \"Shared\"",
+    )
+    .unwrap_err()
+    .to_string();
     for word in ["personal", "work", "Shared"] {
         assert!(duplicate.contains(word));
     }
-    assert!(parse_with("[claude_accounts]\npersonal = \"claude max\"\nwork = \"claude team\"").is_ok());
+    let collision = parse_with(
+        "[pools.personal]\ncli = \"claude\"\nlabel = \"work\"\n[pools.work]\ncli = \"claude\"\nlabel = \"Work Team\"",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(collision.contains("collides"), "{collision}");
+    assert!(
+        parse_with("[pools.personal]\ncli = \"claude\"\nlabel = \"claude max\"\n[pools.work]\ncli = \"claude\"\nlabel = \"claude team\"")
+            .is_ok()
+    );
+    for bad in [
+        "[pools.codex]\ncli = \"codex\"\n",
+        "[pools.codex]\nlabel = \"Codex\"\n",
+        "[pools.codex]\nfable_points_per_dollar = 0.05\n",
+        "[pools.codex]\npoints_per_dollar = 0.0\n",
+        "[pools.codex]\npoints_per_dollar = -1.0\n",
+        "[pools.other]\nmonthly = 200\n",
+        "[pools.other]\ncli = \"codex\"\nmonthly = 200\n",
+        "[pools.work]\ncli = \"claude\"\npoints_per_dollar = 0.0\n",
+        "[pools.work]\ncli = \"claude\"\nfable_points_per_dollar = -0.1\n",
+    ] {
+        assert!(parse_with(bad).is_err(), "expected refusal for:\n{bad}");
+    }
+    // Preserves file order for tie-breaking.
+    let ordered = parse_with("[pools.zeta]\ncli = \"claude\"\n[pools.alpha]\ncli = \"claude\"\n").unwrap();
+    assert_eq!(ordered.pool_order, vec!["zeta", "alpha"]);
+    assert_eq!(ordered.claude_pools().map(|(n, _)| n).collect::<Vec<_>>(), vec!["zeta", "alpha"]);
 }
 
 const VALUE_CASES: &[(&str, usize, &str)] = &[
     ("[mork]\nproject = \"mork\"\nskills = \"relative/path\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n", 3, "skills"),
     ("[mork]\nproject = \"mork\"\nskills = \"/srv/../skills\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n", 3, "skills"),
     (
-        "[mork]\nproject = \"mork\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n\n[claude_accounts]\n\"bad/name\" = \"Header\"\n",
-        8,
-        "invalid Claude account name",
+        "[mork]\nproject = \"mork\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n\n[pools.\"bad/name\"]\ncli = \"claude\"\n",
+        7,
+        "invalid Claude pool name",
     ),
     (
-        "[mork]\nproject = \"mork\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n\n[claude_accounts]\n\"..\" = \"Header\"\n",
-        8,
-        "invalid Claude account name",
+        "[mork]\nproject = \"mork\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n\n[pools.\"..\"]\ncli = \"claude\"\n",
+        7,
+        "invalid Claude pool name",
     ),
     (
-        "[mork]\nproject = \"mork\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n\n[claude_accounts]\npersonal = \"   \"\n",
-        8,
-        "non-empty header",
+        "[mork]\nproject = \"mork\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n\n[pools.personal]\ncli = \"claude\"\nlabel = \"   \"\n",
+        9,
+        "non-empty label",
     ),
     (
         "[mork]\nproject = \"mork\"\n\n[git]\nauthor = \"T <t@e.invalid>\"\n\n[projects.ex]\nrepo = \"/r\"\nboard = { kind = \"markdown\", path = \"/b\" }\ntest = \"t\"\n[projects.ex.forge]\nkind = \"bitbucket\"\nworkspace = \"ws\"\nslug = \"ex\"\nreview_tag = \"  \"\n",
@@ -178,7 +244,8 @@ const VALUE_CASES: &[(&str, usize, &str)] = &[
 
 #[test]
 fn config_parse_rejects_non_tables_and_invalid_values_with_lines() {
-    assert!(matches!(parse(&format!("claude_accounts = \"bad\"\n{BASE}")), Err(ConfigError::NotATable { .. })));
+    assert!(matches!(parse(&format!("pools = \"bad\"\n{BASE}")), Err(ConfigError::NotATable { .. })));
+    assert!(matches!(parse_with("[pools]\ncodex = 200\n"), Err(ConfigError::NotATable { .. })));
     assert!(matches!(parse(&format!("tunnels = \"bad\"\n{BASE}")), Err(ConfigError::NotATable { .. })));
     assert!(matches!(parse_with("[tunnels]\nproduction = \"bad\"\n"), Err(ConfigError::NotATable { .. })));
     assert!(matches!(parse_with("tickets = \"bad\"\n"), Err(ConfigError::NotATable { .. })));

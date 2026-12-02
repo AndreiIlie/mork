@@ -41,6 +41,16 @@ impl Engine {
         if previous.tunnels != self.ctx.config.tunnels {
             self.apply_tunnel_edit(&previous, change, &secrets);
         }
+        if previous.pools != self.ctx.config.pools {
+            let claude_pools = self
+                .ctx
+                .config
+                .claude_pools()
+                .map(|(name, _)| (name.to_owned(), self.ctx.config.pool_label(name).to_owned()))
+                .collect();
+            self.views_cache.claude_accounts =
+                crate::claude_accounts::Accounts::read(&self.opts.home.login_home(), claude_pools);
+        }
         self.refresh_routing(crate::clock::now_ms());
         self.pipe.slots.freed = true;
         self.publish_screen();

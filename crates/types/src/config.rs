@@ -5,17 +5,19 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub mod bench;
+mod pools;
 mod seats;
 pub mod view;
 
 pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
+pub use pools::{BUILT_IN_POOLS, PoolConfig};
 pub use seats::{
     AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES,
     SOL, Seat, SeatOverride, Wall, agy_bucket, cli_of_model, foreman_seat, offered,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub mork: MorkConfig,
@@ -28,19 +30,18 @@ pub struct Config {
     pub seats: BTreeMap<String, SeatOverride>,
     #[serde(default)]
     pub projects: BTreeMap<crate::ProjectId, ProjectConfig>,
-    /// Saved Claude accounts: `<name> = "<pool header>"` (fac-721).
+    /// Quota pools: built-in pools (`codex`, `agy gemini`, `agy 3p`) and configured Claude subscriptions (fac-856).
     #[serde(default)]
-    pub claude_accounts: BTreeMap<String, String>,
-    /// Each quota pool's subscription price in whole dollars a month, by its pool id; an unpriced pool never runs
-    /// an engine choice (fac-835).
-    #[serde(default)]
-    pub pool_prices: BTreeMap<String, u32>,
+    pub pools: BTreeMap<String, PoolConfig>,
     /// Configured SSH web forwards, keyed by name (fac-721).
     #[serde(default)]
     pub tunnels: BTreeMap<String, TunnelConfig>,
     /// The projects in the file's order, for every project list; empty, their names' order.
     #[serde(skip)]
     pub project_order: Vec<crate::ProjectId>,
+    /// The pools in the file's order, for tie-breaking and lists; empty, their names' order.
+    #[serde(skip)]
+    pub pool_order: Vec<String>,
 }
 
 /// A toolchain bound read-only into every wall; `bin`, a folder inside it, joins `PATH`.

@@ -33,12 +33,15 @@ pub(crate) fn snapshot_of<'a, 'c>(
             continue;
         }
         let picked = job
-            .and_then(|j| Selection::from_argv(&j.spec.argv))
-            .map(|s| Arm { cli: s.cli, model: s.model, effort: s.effort })
+            .and_then(|j| {
+                Selection::from_argv(&j.spec.argv)
+                    .map(|s| (Arm { cli: s.cli, model: s.model, effort: s.effort }, j.account.clone()))
+            })
             .or_else(|| {
-                models::launching(state, ctx.config, a).map(|s| Arm { cli: s.cli, model: s.model, effort: s.effort })
+                models::launching(state, ctx.config, a)
+                    .map(|s| (Arm { cli: s.cli, model: s.model, effort: s.effort }, s.account))
             });
-        let Some(arm) = picked else { continue };
+        let Some((arm, account)) = picked else { continue };
         let role = match a.seat.as_str() {
             "foreman" if c.mode == mork_types::card::Mode::Report => "foreman.report",
             "foreman" => "foreman.work",
@@ -46,7 +49,7 @@ pub(crate) fn snapshot_of<'a, 'c>(
         };
         let expected = ctx.reservation_costs.map_or(0.0, |costs| costs.expected(role, &arm));
         let spent = a.costs.values().map(|v| *v as f64 / 1e6).sum::<f64>();
-        reserved.0.insert(a.key.to_string(), (arm.cli, arm.model, (expected - spent).max(0.0)));
+        reserved.0.insert(a.key.to_string(), (arm.cli, account, arm.model, (expected - spent).max(0.0)));
     }
     reserved
 }

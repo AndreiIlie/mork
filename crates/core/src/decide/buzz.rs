@@ -103,7 +103,6 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
     orchestrator_buzz(from, cmd)
         .or_else(|| triage_buzz(state, from, cmd))
         .or_else(|| memory_buzz(state, from, cmd, ctx))
-        .or_else(|| claude_account_buzz(from, cmd))
         .or_else(|| stance_buzz(from, cmd))
         .or_else(|| alarm_buzz(state, from, cmd))
         .or_else(|| spawn_buzz(from, cmd))
@@ -201,17 +200,7 @@ fn memory_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opt
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-fn claude_account_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
-    if !matches!(cmd, Command::ClaudeAccount { .. }) || *from == Sender::Operator || from.is_orchestrator() {
-        return None;
-    }
-    Some(ErrorBody::new(
-        ErrorCode::Buzz,
-        "Switching the shared Claude account is the operator's or an orchestrator's: every seat is refused.",
-    ))
-}
-
-// A pool's stance governs its quota availability (fac-794): the operator's or an orchestrator's, like the account's.
+// A pool's stance governs its quota availability (fac-794): the operator's or an orchestrator's.
 fn stance_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     if !matches!(cmd, Command::Stance { .. } | Command::PoolReset { .. })
         || *from == Sender::Operator

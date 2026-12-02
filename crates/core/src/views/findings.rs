@@ -329,13 +329,14 @@ mod tests {
         .unwrap();
         let outside = crate::views::outside::Outside::default();
         let scores = mork_types::choice::Scores::default();
+        let claude_accounts = std::collections::BTreeMap::new();
         let ctx = crate::decide::Ctx {
             reservation_costs: None,
             scores: &scores,
             now: 0,
             config: &cfg,
             faults: false,
-            claude_account: None,
+            claude_accounts: &claude_accounts,
         };
 
         let build = crate::views::place::place(&s, "fac-1", None, &outside, ctx);

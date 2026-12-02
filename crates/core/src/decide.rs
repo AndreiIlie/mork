@@ -25,7 +25,7 @@ pub use crate::agents::turns::SessionSeen;
 pub struct Ctx<'a> {
     pub now: i64,
     pub config: &'a Config,
-    pub claude_account: Option<&'a str>,
+    pub claude_accounts: &'a std::collections::BTreeMap<String, mork_types::usage::ClaudeAccountStatus>,
     pub reservation_costs: Option<&'a mork_types::routing::Costs>,
     /// The score table every engine choice of a model and effort reads (fac-835).
     pub scores: &'a mork_types::choice::Scores,

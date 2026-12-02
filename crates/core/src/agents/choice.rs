@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mork_types::card::Card;
 use mork_types::choice::{Deciding, Difficulty, Key, Row, Topic};
-use mork_types::config::ReviewKind;
+use mork_types::config::{Cli, Config, ReviewKind};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Choice};
 use mork_types::{AgentKey, CardId};
@@ -50,6 +50,9 @@ pub struct Chosen {
 
 struct Candidate<'a> {
     key: &'a Key,
+    account: Option<&'a str>,
+    pool: String,
+    pool_order: usize,
     row: &'a Row,
     price: f64,
     factor: f64,
@@ -72,6 +75,11 @@ pub fn maker(model: &str) -> Option<&'static str> {
         .map(|(_, m)| m)
 }
 
+/// Account options to evaluate for a CLI: every configured Claude subscription in file order, or `[None]`.
+pub(crate) fn pool_accounts(config: &Config, cli: Cli) -> Vec<Option<&str>> {
+    if cli == Cli::Claude { config.claude_pools().map(|(name, _)| Some(name)).collect() } else { vec![None] }
+}
+
 /// The highest-scoring open, priced pair scored for `a` at its rating, leaving out the pool `without`; else why none.
 pub fn choose(state: &State, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, String> {
     choose_in(&Poster::for_ctx(state, ctx), ctx, a, why, without)
@@ -86,8 +94,13 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
     let to = For { seat: a.seat.as_str(), role: a.role, card: card_of(p, a), me: Some(&a.key) };
     let field = field(p, ctx, &to, &d, demand, without);
     let Some(best) = best(&field.open) else { return Err(none_open(a, &d, field.scored, &field.unpriced)) };
-    let choice =
-        Choice { cli: best.key.cli, model: best.key.model.clone(), effort: best.key.effort, by: ENGINE.into() };
+    let choice = Choice {
+        cli: best.key.cli,
+        account: best.account.map(str::to_owned),
+        model: best.key.model.clone(),
+        effort: best.key.effort,
+        by: ENGINE.into(),
+    };
     let record = record(a, difficulty, &d, demand, &field.open, &choice, why);
     Ok(Chosen { choice, record })
 }
@@ -129,12 +142,15 @@ pub(crate) enum Eligible {
 
 /// The one rule for a scored pair: the catalog offers its model on its CLI, which takes its effort and the seat's wall
 /// keeps, and its pool is priced and open.
+// why: shared eligibility check across choice, held, and lookback headroom without a wrapper struct.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn eligible(
     state: &State,
     ctx: Ctx<'_>,
     seat: &str,
     at: Option<ReviewKind>,
     key: &Key,
+    account: Option<&str>,
     reserved: &Reservations,
     retry: Option<i64>,
 ) -> Eligible {
@@ -143,9 +159,9 @@ pub(crate) fn eligible(
     if !offered || !key.cli.takes(&key.model, key.effort) || !walled {
         return Eligible::Barred;
     }
-    let pool = pools::pool(key.cli, &key.model, ctx.claude_account);
-    let Some(monthly) = ctx.config.pool_prices.get(&pool).copied() else { return Eligible::Unpriced(pool) };
-    let quote = pools::quote(state, ctx.now, ctx.claude_account, key.cli, &key.model, reserved, retry);
+    let pool = pools::pool(key.cli, &key.model, account);
+    let Some(monthly) = ctx.config.pool_monthly(&pool) else { return Eligible::Unpriced(pool) };
+    let quote = pools::quote(state, ctx, account, key.cli, &key.model, reserved, retry);
     if quote.open { Eligible::Runs { pool, monthly, quote } } else { Eligible::Closed }
 }
 
@@ -160,10 +176,18 @@ struct Scored {
 
 // A scored pair's score on an open, priced pool: its Elo less its penalty and less demand times its price in the
 // operator's dollars times its pool's quota factor.
-fn scored(key: &Key, row: &Row, (monthly, quote): (u32, &pools::Quote), demand: f64, penalty: f64) -> Scored {
+fn scored(
+    config: &Config,
+    key: &Key,
+    account: Option<&str>,
+    row: &Row,
+    (monthly, quote): (u32, &pools::Quote),
+    demand: f64,
+    penalty: f64,
+) -> Scored {
     // The operator's dollars: API dollars as quota points, a point a hundredth of the pool's week.
     let point = f64::from(monthly) * 12.0 / 52.0 / 100.0;
-    let price = row.price * pools::points_per_dollar(key.cli, &key.model) * point;
+    let price = row.price * pools::points_per_dollar(config, key.cli, account, &key.model) * point;
     let factor = quote.factor;
     Scored { price, factor, penalty, score: row.elo - penalty - demand * price * factor }
 }
@@ -174,7 +198,7 @@ fn reserved(p: &Poster<'_>, view: &[&Agent], ctx: Ctx<'_>) -> Reservations {
     crate::routing::reservations::snapshot_of(p.state, view.iter().copied(), on, ctx)
 }
 
-// The scored pairs a seat's choice weighs, the open ones in file order.
+// The scored pairs a seat's choice weighs, the open ones in score-file then pool order.
 fn field<'a>(
     p: &Poster<'_>,
     ctx: Ctx<'a>,
@@ -190,26 +214,27 @@ fn field<'a>(
     let penalties = penalties(p, &view, to);
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
-        let eligible = eligible(p.state, ctx, seat, at, key, &reserved, None);
-        if !matches!(eligible, Eligible::Barred) {
-            field.scored += 1;
-        }
-        let (pool, monthly, quote) = match eligible {
-            Eligible::Barred | Eligible::Closed => continue,
-            Eligible::Unpriced(pool) => {
-                field.unpriced.insert(pool);
-                continue;
+        let penalty = penalties.of(&key.model);
+        for (pool_order, account) in pool_accounts(ctx.config, key.cli).into_iter().enumerate() {
+            let check = eligible(p.state, ctx, seat, at, key, account, &reserved, None);
+            if !matches!(check, Eligible::Barred) {
+                field.scored += 1;
             }
-            Eligible::Runs { pool, monthly, quote } => (pool, monthly, quote),
-        };
-        if without == Some(pool.as_str()) {
-            continue;
+            match check {
+                Eligible::Barred | Eligible::Closed => {}
+                Eligible::Unpriced(pool) => {
+                    field.unpriced.insert(pool);
+                }
+                Eligible::Runs { pool, monthly, quote } if without != Some(pool.as_str()) => {
+                    let Scored { price, factor, penalty, score } =
+                        scored(ctx.config, key, account, row, (monthly, &quote), demand, penalty);
+                    field.open.push(Candidate { key, account, pool, pool_order, row, price, factor, penalty, score });
+                }
+                Eligible::Runs { .. } => {}
+            }
         }
-        let Scored { price, factor, penalty, score } =
-            scored(key, row, (monthly, &quote), demand, penalties.of(&key.model));
-        field.open.push(Candidate { key, row, price, factor, penalty, score });
     }
-    field.open.sort_by_key(|c| c.row.index);
+    field.open.sort_by_key(|c| (c.row.index, c.pool_order));
     field
 }
 
@@ -276,8 +301,11 @@ fn none_open(a: &Agent, d: &Deciding, scored: usize, unpriced: &BTreeSet<String>
         format!("none of its {scored} scored pairs is on an open, priced pool")
     };
     let names: Vec<&str> = unpriced.iter().map(String::as_str).collect();
-    let unpriced =
-        if names.is_empty() { String::new() } else { format!("; [pool_prices] has no price for {}", names.join(", ")) };
+    let unpriced = if names.is_empty() {
+        String::new()
+    } else {
+        format!("; [pools] has no monthly price for {}", names.join(", "))
+    };
     format!("the engine can't choose a model and effort for `{}` at {at}: {why}{unpriced}", a.key)
 }
 
@@ -293,14 +321,24 @@ fn record(
     let candidates: Vec<Value> = open
         .iter()
         .map(|c| {
-            json!({"cli": c.key.cli.as_str(), "model": c.key.model, "effort": c.key.effort.as_str(), "elo": c.row.elo,
-                   "price": c.price, "factor": c.factor, "penalty": c.penalty, "score": c.score})
+            let mut row = json!({"cli": c.key.cli.as_str(), "pool": c.pool, "model": c.key.model,
+                "effort": c.key.effort.as_str(), "elo": c.row.elo, "price": c.price, "factor": c.factor,
+                "penalty": c.penalty, "score": c.score});
+            if let Some(acc) = c.account {
+                row["account"] = json!(acc);
+            }
+            row
         })
         .collect();
+    let pool = pools::pool(chosen.cli, &chosen.model, chosen.account.as_deref());
+    let mut picked = json!({"cli": chosen.cli.as_str(), "pool": pool, "model": chosen.model,
+                            "effort": chosen.effort.as_str()});
+    if let Some(acc) = &chosen.account {
+        picked["account"] = json!(acc);
+    }
     json!({"agent": a.key.as_str(), "why": why.as_str(), "ratings": difficulty.to_string(),
            "topic": d.topic.map(Topic::as_str), "given": d.given, "capped": d.capped, "demand": demand,
-           "candidates": candidates,
-           "chosen": {"cli": chosen.cli.as_str(), "model": chosen.model, "effort": chosen.effort.as_str()}})
+           "candidates": candidates, "chosen": picked})
 }
 
 /// Chooses for `a` and queues the pair for its next turn, journaling `seat.choice` on its card.
@@ -313,7 +351,7 @@ pub fn assign(p: &mut Poster<'_>, a: &mut Agent, why: Why, without: Option<&str>
 }
 
 /// Whether a rated seat waits on the engine: no usable pair, or its engine choice's pool closed under it. An unlaunched
-/// choice must still be eligible; one its session launched moves only for a reached window.
+/// choice must still be eligible; one its session launched moves only for a reached window or expired auth.
 pub fn held(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     if a.difficulty.is_none() || super::closing::ending_turn(a) {
         return false;
@@ -323,15 +361,17 @@ pub fn held(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     if c.by != ENGINE {
         return false;
     }
-    let retry = super::resets::retry(state, a, ctx, c.cli, &c.model);
+    let retry = super::resets::retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model);
     if a.pending.as_ref() == Some(c) || !a.session_started {
         let d = a.difficulty.as_ref().and_then(|d| d.deciding(&a.seat, ctx.scores));
         let mut rows = d.iter().flat_map(|d| ctx.scores.rows(&a.seat, d.topic));
         let key = rows.find(|(k, _)| (k.cli, k.model.as_str(), k.effort) == (c.cli, c.model.as_str(), c.effort));
-        let runs = |k: &Key| eligible(state, ctx, &a.seat, at, k, &Reservations::default(), retry);
+        let runs =
+            |k: &Key| eligible(state, ctx, &a.seat, at, k, c.account.as_deref(), &Reservations::default(), retry);
         return !key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }));
     }
-    pools::quote(state, ctx.now, ctx.claude_account, c.cli, &c.model, &Reservations::default(), retry).reached
+    let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
+    q.reached || q.auth_blocked
 }
 
 /// Each held seat owed a turn is chosen again at its rating, a limit's wait included; with none open it keeps waiting,
@@ -368,9 +408,12 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
 fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Option<&str>, ctx: Ctx<'_>) -> bool {
     let Some(mut room) = p.agent(room) else { return false };
     let Some(mut pair) = super::foremen::rooms_pair(&room) else { return false };
-    let same = |c: &Choice| (c.cli, &c.model, c.effort) == (pair.cli, &pair.model, pair.effort);
+    let same = |c: &Choice| {
+        (c.cli, c.account.as_deref(), &c.model, c.effort)
+            == (pair.cli, pair.account.as_deref(), &pair.model, pair.effort)
+    };
     if dm.pending.as_ref().or(dm.choice.as_ref()).is_some_and(same) {
-        let hit = pools::pool(pair.cli, &pair.model, ctx.claude_account);
+        let hit = pools::pool(pair.cli, &pair.model, pair.account.as_deref());
         if !room_moves(p.state, &room, &pair, reported == Some(hit.as_str()), ctx) {
             return false;
         }
@@ -390,8 +433,8 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
     true
 }
 
-// The room's own rule: a launched pair moves only for a reached window of its pool, which the DM's turn reporting it
-// shows too; an unlaunched one for any closed pool.
+// The room's own rule: a launched pair moves only for a reached window or expired auth, which the DM's turn reporting
+// it shows too; an unlaunched one for any closed pool.
 fn room_moves(state: &State, room: &Agent, pair: &Choice, reported: bool, ctx: Ctx<'_>) -> bool {
     let rated = pair.by == ENGINE && room.difficulty.is_some();
     room.retiring.is_none() && (held(state, room, ctx) || rated && reported)
@@ -407,19 +450,17 @@ fn may_wait(a: &Agent, now: i64) -> bool {
     a.owed.is_some() && !a.paused && a.retiring.is_none() && free
 }
 
-/// A turn that hit its limit, as it reported or a reached window of its own pool shows: an engine choice is made
-/// again at once, leaving out that pool.
+/// A turn that hit its limit or expired auth: an engine choice is made again at once, leaving out that pool.
 pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, reported: bool) -> bool {
     if a.pending.as_ref().is_some_and(|c| c.by != ENGINE) {
         return false;
     }
     let Some(c) = a.choice.as_ref().filter(|c| c.by == ENGINE && a.difficulty.is_some()) else { return false };
-    if !reported
-        && !pools::quote(p.state, ctx.now, ctx.claude_account, c.cli, &c.model, &Reservations::default(), None).reached
-    {
+    let q = pools::quote(p.state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), None);
+    if !reported && !q.reached && !q.auth_blocked {
         return false;
     }
-    let hit = pools::pool(c.cli, &c.model, ctx.claude_account);
+    let hit = pools::pool(c.cli, &c.model, c.account.as_deref());
     if let Some(room) = a.key.as_str().strip_suffix("/dm") {
         return follow_room(p, a, &AgentKey::new(room), reported.then_some(hit.as_str()), ctx);
     }

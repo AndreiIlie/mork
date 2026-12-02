@@ -78,7 +78,7 @@ impl Rig {
              env = {{ FAKE_SCENARIO = \"{sc}\", FAKE_LOG = \"{log}\" }}\n\
              [git]\nauthor = \"Mork Test <test@example.invalid>\"\n\
              [projects.mork]\nrepo = \"{repo}\"\nboard = {{ kind = \"markdown\", path = \"{repo}\" }}\ntest = \"true\"\n{extra}\n\
-             [pool_prices]\ncodex = 200\n",
+             [pools.codex]\nmonthly = 200\n",
             bin = self.t.bin().display(),
             sc = self.scenario_path().display(),
             log = self.log_path().display(),
@@ -380,6 +380,7 @@ impl Rig {
             let mut agent = mork_core::post::new_agent(&who);
             agent.choice = Some(mork_types::state::Choice {
                 cli: mork_types::config::Cli::Codex,
+                account: None,
                 model: mork_types::config::SOL.into(),
                 effort: mork_types::config::Effort::High,
                 by: "operator".into(),

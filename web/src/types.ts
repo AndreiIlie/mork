@@ -266,9 +266,6 @@ export type Command =
   | { quality: {
       project?: string;
     } }
-  | { "claude.account": {
-      name: string;
-    } }
   | { "pool.reset": {
       pool: string;
       timestamp: string;
@@ -359,6 +356,7 @@ export type Command =
       model?: string;
       effort?: string;
       cli?: string;
+      account?: string;
     } }
   | { close: {
       card: CardId;

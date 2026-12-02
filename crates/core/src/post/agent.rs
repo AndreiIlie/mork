@@ -37,6 +37,7 @@ pub fn new_agent(who: &Who) -> Agent {
         confirm_empty_review: None,
         choice: (who.role == mork_types::reply::Role::Echo).then(|| mork_types::state::Choice {
             cli: mork_types::config::Cli::Claude,
+            account: None,
             model: "claude-sonnet-5-5".into(),
             effort: mork_types::config::Effort::Low,
             by: "operator".into(),

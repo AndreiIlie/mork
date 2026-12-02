@@ -553,7 +553,7 @@ fn adopt_and_branch_repeat_still_supersede() {
     let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == rc))[0].clone();
     sim.end_job(&clone, json!({"at": head}));
     assert!(!sim.owed(foreman));
-    sim.config.pool_prices.insert("claude live".into(), 200);
+    sim.price_pool("claude live", 200);
     sim.apply(Event::Tick);
     let a = &sim.state.agents[foreman];
     assert_eq!(a.difficulty.as_ref().unwrap().to_string(), "3.5");

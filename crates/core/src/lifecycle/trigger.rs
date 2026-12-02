@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::lookback::{self, Start};
-use crate::agents::choice::{Eligible, eligible};
+use crate::agents::choice::{Eligible, eligible, pool_accounts};
 use crate::agents::turns;
 use crate::decide::Ctx;
 use crate::post::Poster;
@@ -26,9 +26,10 @@ pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
     let reserved = crate::routing::reservations::snapshot(state, ctx);
     ctx.scores
         .rows("foreman", None)
-        .filter_map(|(key, _)| match eligible(state, ctx, "foreman", None, key, &reserved, None) {
-            Eligible::Runs { pool, quote, .. } => Some(Headroom { pool, spare: quote.spare }),
-            Eligible::Barred | Eligible::Unpriced(_) | Eligible::Closed => None,
+        .flat_map(|(key, _)| pool_accounts(ctx.config, key.cli).into_iter().map(move |account| (key, account)))
+        .filter_map(|(key, account)| match eligible(state, ctx, "foreman", None, key, account, &reserved, None) {
+            Eligible::Runs { pool, quote, .. } if quote.spare > 0 => Some(Headroom { pool, spare: quote.spare }),
+            Eligible::Runs { .. } | Eligible::Barred | Eligible::Unpriced(_) | Eligible::Closed => None,
         })
         .max_by_key(|headroom| headroom.spare)
 }

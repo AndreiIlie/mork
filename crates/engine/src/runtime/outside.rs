@@ -54,7 +54,6 @@ impl Engine {
     /// `date` never hold the engine's loop (1.5). Their result comes back as an input.
     pub(super) fn refresh_outside(&mut self) {
         if self.views_cache.claude_accounts.refresh(&self.opts.home.login_home()) {
-            self.align_claude_readings();
             self.publish_screen();
         }
         if self.views_cache.busy || self.views_cache.read.is_some_and(|t| clock::elapsed(t) < EVERY) {

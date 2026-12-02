@@ -116,7 +116,14 @@ fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
                     format!("resets {y:04}-{mo:02}-{day:02} {h:02}:{mi:02} UTC")
                 },
             );
-            let label = if l.cli == Cli::Agy { l.pool_name() } else { format!("{} {}", l.cli.as_str(), l.bucket) };
+            let label = match l.cli {
+                Cli::Agy => l.pool_name(),
+                Cli::Claude => l
+                    .account
+                    .as_ref()
+                    .map_or_else(|| format!("{} {}", l.cli.as_str(), l.bucket), |a| p.ctx.config.pool_label(&a.id)),
+                Cli::Codex => format!("{} {}", l.cli.as_str(), l.bucket),
+            };
             format!("{label} {} ({reset})", l.window)
         })
         .collect();
@@ -132,8 +139,11 @@ fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
 pub(super) fn wait(a: &mut Agent, session: &SessionSeen, until: i64, ctx: Ctx<'_>) {
     let pool = a.choice.as_ref().and_then(|c| match c.cli {
         Cli::Codex => Some(super::pools::pool(c.cli, &c.model, None)),
-        Cli::Claude => session.rejected_pool.clone(),
-        _ => None,
+        Cli::Claude => session
+            .rejected_pool
+            .clone()
+            .or_else(|| c.account.as_deref().map(|acc| super::pools::pool(c.cli, &c.model, Some(acc)))),
+        Cli::Agy => None,
     });
     let pool = pool.map(|pool| mork_types::state::PoolWait { pool, since_ms: ctx.now, retry_ms: None });
     a.not_before = Some(until);

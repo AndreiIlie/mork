@@ -36,6 +36,8 @@ pub struct State {
     /// The stance held on each pool, by [`mork_types::usage::pool_key`] (fac-794): absent is normal.
     pub stances: BTreeMap<String, mork_types::usage::Held>,
     pub pool_resets: BTreeMap<(String, mork_types::usage::ResetSource), mork_types::usage::ResetEntry>,
+    /// Claude subscription pools whose latest credential stamp failed authentication (fac-856).
+    pub auth_expired: BTreeMap<String, String>,
     /// Outward actions, by id (2.5).
     pub actions: BTreeMap<mork_types::ActionId, Action>,
     /// Test leases, by id (4.9), and the suite passes remembered (4.9.6).
@@ -110,6 +112,15 @@ pub enum Change {
     /// A pool's stance, cleared.
     RemoveStance {
         pool: String,
+    },
+    /// A Claude pool's credential stamp failed authentication (fac-856).
+    PutAuthExpired {
+        account: String,
+        stamp: String,
+    },
+    /// A Claude pool's failed auth stamp cleared after refresh or config removal (fac-856).
+    ClearAuthExpired {
+        account: String,
     },
     PutAction(Box<Action>),
     PutLease(Lease),
@@ -205,10 +216,12 @@ impl State {
             Change::PutAsk(a) => {
                 self.asks.insert(a.id.clone(), a.clone());
             }
-            Change::PutLimit(l) => self.limits.extend([(l.key(), l.clone())]),
-            Change::PoolReset(r) => self.apply_reset(r),
-            Change::PutStance(h) => self.stances.extend([(h.pool.clone(), h.clone())]),
-            Change::RemoveStance { pool } => self.stances.retain(|key, _| key != pool),
+            Change::PutLimit(_)
+            | Change::PoolReset(_)
+            | Change::PutStance(_)
+            | Change::RemoveStance { .. }
+            | Change::PutAuthExpired { .. }
+            | Change::ClearAuthExpired { .. } => self.apply_pool(c),
             Change::PutAction(a) => {
                 self.actions.insert(a.id.clone(), (**a).clone());
             }
@@ -236,6 +249,22 @@ impl State {
             | Change::SetTokenRefused { .. }
             | Change::SetOpenPrs { .. }
             | Change::SetChecksFolder { .. } => self.apply_world(c),
+        }
+    }
+
+    fn apply_pool(&mut self, c: &Change) {
+        if let Change::PutLimit(l) = c {
+            self.limits.insert(l.key(), l.clone());
+        } else if let Change::PoolReset(r) = c {
+            self.apply_reset(r);
+        } else if let Change::PutStance(h) = c {
+            self.stances.insert(h.pool.clone(), h.clone());
+        } else if let Change::RemoveStance { pool } = c {
+            self.stances.remove(pool);
+        } else if let Change::PutAuthExpired { account, stamp } = c {
+            self.auth_expired.insert(account.clone(), stamp.clone());
+        } else if let Change::ClearAuthExpired { account } = c {
+            self.auth_expired.remove(account);
         }
     }
 

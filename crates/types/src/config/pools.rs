@@ -1,0 +1,103 @@
+// Unified per-pool configuration under `[pools.<name>]` (fac-856).
+
+use serde::{Deserialize, Serialize};
+
+use super::{Cli, Config, bench};
+
+/// Built-in non-Claude quota pool keys.
+pub const BUILT_IN_POOLS: &[&str] = &["codex", "agy gemini", "agy 3p"];
+
+/// One `[pools.<name>]` entry: pricing, quota conversion rates, and Claude subscription metadata.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolConfig {
+    /// Set to `claude` for a configured Claude subscription pool; omitted for built-in pools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<Cli>,
+    /// Display label in Usage and the model picker; defaults to `claude <name>` for Claude pools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Monthly subscription price in whole dollars; omitted leaves the pool unpriced for engine choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly: Option<u32>,
+    /// Quota percentage points burned per API dollar; defaults to `bench::points_per_dollar`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points_per_dollar: Option<f64>,
+    /// Claude Fable weekly sub-cap points per API dollar; defaults to `bench::points_per_dollar`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fable_points_per_dollar: Option<f64>,
+}
+
+impl PoolConfig {
+    /// Convenience constructor for a built-in pool priced at `monthly` dollars with default rates.
+    pub fn priced(monthly: u32) -> Self {
+        Self { monthly: Some(monthly), ..Self::default() }
+    }
+
+    /// Convenience constructor for a configured Claude subscription pool with optional monthly price.
+    pub fn claude(label: Option<String>, monthly: Option<u32>) -> Self {
+        Self { cli: Some(Cli::Claude), label, monthly, ..Self::default() }
+    }
+}
+
+impl Config {
+    /// Configured pool keys in `mork.toml` order, then any omitted keys alphabetically.
+    pub fn ordered_pool_names(&self) -> impl Iterator<Item = &String> {
+        let rest = self.pools.keys().filter(|name| !self.pool_order.contains(name));
+        self.pool_order.iter().filter(|name| self.pools.contains_key(*name)).chain(rest)
+    }
+
+    /// Configured Claude subscription pools `(name, config)` in file order.
+    pub fn claude_pools(&self) -> impl Iterator<Item = (&str, &PoolConfig)> {
+        self.ordered_pool_names()
+            .filter_map(|name| self.pools.get(name).filter(|p| p.cli == Some(Cli::Claude)).map(|p| (name.as_str(), p)))
+    }
+
+    /// A configured Claude subscription pool by its config key.
+    pub fn claude_pool(&self, name: &str) -> Option<&PoolConfig> {
+        self.pools.get(name).filter(|p| p.cli == Some(Cli::Claude))
+    }
+
+    /// Display label for a pool key: configured `label` or `claude <name>` for Claude pools.
+    pub fn pool_label(&self, name: &str) -> String {
+        if let Some(pool) = self.claude_pool(name) {
+            return pool.label.clone().unwrap_or_else(|| format!("claude {name}"));
+        }
+        name.to_owned()
+    }
+
+    /// Monthly subscription price for a runtime pool key (`codex`, `agy gemini`, `agy 3p`, or `claude <name>`).
+    pub fn pool_monthly(&self, pool: &str) -> Option<u32> {
+        if let Some(name) = pool.strip_prefix("claude ") {
+            self.claude_pool(name)?.monthly
+        } else {
+            self.pools.get(pool)?.monthly
+        }
+    }
+
+    /// Quota percentage points burned per API dollar for `(cli, bucket, account)`, falling back to `bench`.
+    pub fn pool_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
+        let configured = if cli == Cli::Claude {
+            account
+                .and_then(|name| self.claude_pool(name))
+                .and_then(|p| if bucket == "fable" { p.fable_points_per_dollar } else { p.points_per_dollar })
+        } else {
+            self.pools.get(&crate::usage::pool_name(cli, bucket)).and_then(|p| p.points_per_dollar)
+        };
+        configured.unwrap_or_else(|| bench::points_per_dollar(cli, bucket))
+    }
+
+    /// Resolves a Claude subscription selector by exact config name, `claude <name>` key, or display label.
+    pub fn resolve_claude_account(&self, selector: &str) -> Option<&str> {
+        let selector = selector.trim();
+        if self.claude_pool(selector).is_some() {
+            return self.pools.get_key_value(selector).map(|(k, _)| k.as_str());
+        }
+        if let Some(name) = selector.strip_prefix("claude ")
+            && self.claude_pool(name).is_some()
+        {
+            return self.pools.get_key_value(name).map(|(k, _)| k.as_str());
+        }
+        self.claude_pools().find(|(name, _)| self.pool_label(name) == selector).map(|(name, _)| name)
+    }
+}

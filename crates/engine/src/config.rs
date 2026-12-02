@@ -111,6 +111,7 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
     }
     let mut config: Config = toml::from_str(text).map_err(|e| located(text, &e))?;
     config.project_order = check_projects(text)?;
+    config.pool_order = pool_order(text)?;
     config.seats.remove("planner");
     for name in config.seats.keys() {
         if !SEAT_NAMES.contains(&name.as_str()) {
@@ -203,24 +204,28 @@ fn check_projects(text: &str) -> Result<Vec<mork_types::ProjectId>, ConfigError>
     Ok(found.into_iter().map(|(_, n)| n).collect())
 }
 
-// The top-level tables, and each project, seat, tunnel and tickets entry, must be tables: a scalar there
+fn pool_order(text: &str) -> Result<Vec<String>, ConfigError> {
+    let table = toml::de::DeTable::parse(text).map_err(|e| located(text, &e))?;
+    let pools = table.get_ref().get("pools").and_then(|v| v.get_ref().as_table());
+    let mut found: Vec<_> = pools
+        .into_iter()
+        .flat_map(|p| p.iter())
+        .map(|(k, _)| (k.span().start, k.get_ref().as_ref().to_owned()))
+        .collect();
+    found.sort_by_key(|(at, _)| *at);
+    Ok(found.into_iter().map(|(_, n)| n).collect())
+}
+
+// The top-level tables, and each project, seat, tunnel, pool and tickets entry, must be tables: a scalar there
 // is a wrong type, named with its line, not a missing key (M1.27).
 fn tables_are_tables(text: &str, table: &toml::Table) -> Result<(), ConfigError> {
-    for name in REQUIRED.iter().map(|r| r.0).chain([
-        "internals",
-        "projects",
-        "seats",
-        "slice",
-        "claude_accounts",
-        "pool_prices",
-        "tunnels",
-    ]) {
+    for name in REQUIRED.iter().map(|r| r.0).chain(["internals", "projects", "seats", "slice", "pools", "tunnels"]) {
         if let Some(v) = table.get(name).filter(|v| !v.is_table()) {
             let line = key_line(text, &[], name);
             return Err(ConfigError::NotATable { line, name: name.to_owned(), found: v.type_str() });
         }
     }
-    for outer in ["projects", "seats", "tunnels"] {
+    for outer in ["projects", "seats", "tunnels", "pools"] {
         for (name, v) in table.get(outer).and_then(|v| v.as_table()).into_iter().flatten() {
             if !v.is_table() {
                 let line = key_line(text, &[outer], name);

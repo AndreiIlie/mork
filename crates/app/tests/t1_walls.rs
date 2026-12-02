@@ -21,6 +21,7 @@ fn agy_echo(rig: &Rig) {
     let mut echo = mork_core::post::new_agent(&who);
     echo.choice = Some(mork_types::state::Choice {
         cli: mork_types::config::Cli::Agy,
+        account: None,
         model: "gemini-4-neon".into(),
         effort: mork_types::config::Effort::High,
         by: "operator".into(),

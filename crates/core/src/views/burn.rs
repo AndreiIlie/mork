@@ -284,8 +284,12 @@ fn matches_pool(pool: &WeekPool, data: &Value) -> bool {
     if cli != Some(pool.cli) {
         return false;
     }
-    if pool.cli == Cli::Agy {
-        return data.get("model").and_then(Value::as_str).is_some_and(|m| agy_bucket(m) == pool.bucket);
+    match pool.cli {
+        Cli::Agy => data.get("model").and_then(Value::as_str).is_some_and(|m| agy_bucket(m) == pool.bucket),
+        Cli::Claude => {
+            data.get("pool").and_then(Value::as_str) == Some(pool.id.as_str())
+                || data.get("account").and_then(Value::as_str).is_some_and(|acc| pool.id == format!("claude {acc}"))
+        }
+        Cli::Codex => true,
     }
-    true
 }

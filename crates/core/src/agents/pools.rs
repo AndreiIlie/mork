@@ -1,11 +1,16 @@
 //! Quota headroom for the pools a seat can use.
 
+use std::collections::BTreeMap;
+
+use mork_types::config::{Cli, Config, ReviewKind, Wall, agy_bucket, bench};
+use mork_types::state::{AgentStatus, MessageKind, Sender};
+use mork_types::usage::{ClaudeAuth, LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name};
+use serde_json::json;
+
 use super::{resets, usage::pace};
 use crate::decide::Ctx;
-use crate::state::State;
-use mork_types::config::{Cli, ReviewKind, Wall, agy_bucket, bench};
-use mork_types::usage::{LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name};
-use std::collections::BTreeMap;
+use crate::post::Poster;
+use crate::state::{Change, State};
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
 pub(crate) fn walls_kept(wall: Wall, seat: &str, review: Option<ReviewKind>, cli: Cli) -> bool {
@@ -14,8 +19,80 @@ pub(crate) fn walls_kept(wall: Wall, seat: &str, review: Option<ReviewKind>, cli
     wall != Wall::None || cli == Cli::Claude || cli == Cli::Codex && !claude_only
 }
 
-pub(crate) fn open(state: &State, ctx: Ctx<'_>, cli: Cli, model: &str) -> bool {
-    quote(state, ctx.now, ctx.claude_account, cli, model, &Reservations::default(), None).open
+pub(crate) fn open(state: &State, ctx: Ctx<'_>, cli: Cli, account: Option<&str>, model: &str) -> bool {
+    quote(state, ctx, account, cli, model, &Reservations::default(), None).open
+}
+
+/// Whether a configured Claude pool is authenticated and not marked expired for its current credential stamp.
+pub fn claude_auth_ok(state: &State, ctx: Ctx<'_>, name: &str) -> bool {
+    if ctx.config.claude_pool(name).is_none() {
+        return false;
+    }
+    let Some(status) = ctx.claude_accounts.get(name) else { return false };
+    status.auth == ClaudeAuth::Ready && !stamp_expired(state, name, status.stamp.as_deref())
+}
+
+/// Whether a configured Claude pool's active credentials failed authentication.
+pub fn claude_auth_expired(state: &State, ctx: Ctx<'_>, name: &str) -> bool {
+    let Some(status) = ctx.claude_accounts.get(name) else { return false };
+    status.auth == ClaudeAuth::Expired
+        || status.auth == ClaudeAuth::Ready && stamp_expired(state, name, status.stamp.as_deref())
+}
+
+fn stamp_expired(state: &State, name: &str, stamp: Option<&str>) -> bool {
+    state.auth_expired.get(name).is_some_and(|failed| failed == stamp.unwrap_or(""))
+}
+
+// Marks one Claude pool auth-expired for its current credential stamp, notifying main once per failed stamp.
+pub(crate) fn mark_auth_expired(p: &mut Poster<'_>, ctx: Ctx<'_>, account: &str) -> String {
+    let pool = pool_key(Cli::Claude, "account", Some(account));
+    let stamp = ctx.claude_accounts.get(account).and_then(|s| s.stamp.as_deref()).unwrap_or("").to_owned();
+    let recorded = p.state.auth_expired.get(account).is_some_and(|s| *s == stamp)
+        || p.other
+            .iter()
+            .any(|c| matches!(c, Change::PutAuthExpired { account: a, stamp: s } if a == account && *s == stamp));
+    if !recorded {
+        p.other.push(Change::PutAuthExpired { account: account.to_owned(), stamp });
+        p.journal("auth.expired", None, json!({"account": account, "pool": pool}));
+        let label = ctx.config.pool_label(account);
+        let text = format!(
+            "Claude pool `{label}` (`{account}`) needs re-authentication: run `mork login claude {account}`. Its pool is closed until credentials refresh; engine-chosen seats move to another open pool."
+        );
+        p.post(crate::messages::places::MAIN, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
+    }
+    pool
+}
+
+// Clears stored auth-expired stamps once credentials change on disk (or the pool is removed) and wakes waiting seats.
+pub(crate) fn clear_refreshed_auth(p: &mut Poster<'_>, ctx: Ctx<'_>) {
+    let stale: Vec<(String, bool)> =
+        p.state
+            .auth_expired
+            .iter()
+            .filter_map(|(account, failed)| {
+                if ctx.config.claude_pool(account).is_none() {
+                    return Some((account.clone(), false));
+                }
+                let refreshed = ctx.claude_accounts.get(account).is_some_and(|s| {
+                    s.auth == ClaudeAuth::Ready && s.stamp.as_deref().unwrap_or("") != failed.as_str()
+                });
+                refreshed.then(|| (account.clone(), true))
+            })
+            .collect();
+    for (account, wake) in stale {
+        p.other.push(Change::ClearAuthExpired { account: account.clone() });
+        if !wake {
+            continue;
+        }
+        let pool = pool_key(Cli::Claude, "account", Some(&account));
+        let waiting =
+            p.agents_where(|a| matches!(&a.status, AgentStatus::Waiting { pool: Some(w), .. } if w.pool == pool));
+        for mut a in waiting {
+            a.status = AgentStatus::Idle;
+            a.not_before = None;
+            p.put_agent(a);
+        }
+    }
 }
 
 const POLLED_MAX_AGE: i64 = 10 * 60_000;
@@ -24,18 +101,18 @@ const UNTOUCHED_SPARE: u32 = 50;
 const SEED_MS: f64 = 2.0 * 3_600_000.0;
 
 #[derive(Debug, Default, Clone)]
-pub struct Reservations(pub BTreeMap<String, (Cli, String, f64)>);
+pub struct Reservations(pub BTreeMap<String, (Cli, Option<String>, String, f64)>);
 
 impl Reservations {
-    // The points held against a pair's account windows, all its bucket's seats at the account rate, and against
-    // Claude Fable's own week, its Fable seats at the Fable rate.
-    fn points(&self, cli: Cli, model: &str) -> (f64, f64) {
+    // The points held against a pair's account windows, all its pool's seats at the pool rate, and against
+    // Claude Fable's own week, its Fable seats on that same account at the account's Fable rate.
+    fn points(&self, config: &Config, cli: Cli, account: Option<&str>, model: &str) -> (f64, f64) {
         let bucket = bucket(cli, model);
-        let week = bench::points_per_dollar(cli, bucket);
+        let week = config.pool_points_per_dollar(cli, bucket, account);
         let mut total = 0.0;
         let mut fable = 0.0;
-        for (vendor, m, amount) in self.0.values() {
-            if *vendor == cli && self::bucket(cli, m) == bucket {
+        for (vendor, acc, m, amount) in self.0.values() {
+            if *vendor == cli && (cli != Cli::Claude || acc.as_deref() == account) && self::bucket(cli, m) == bucket {
                 total += amount;
                 if m.contains("fable") {
                     fable += amount;
@@ -43,7 +120,7 @@ impl Reservations {
             }
         }
         let special = if cli == Cli::Claude && model.contains("fable") {
-            fable * bench::points_per_dollar(cli, "fable")
+            fable * config.pool_points_per_dollar(cli, "fable", account)
         } else {
             0.0
         };
@@ -60,9 +137,9 @@ pub(crate) fn pool(cli: Cli, model: &str, account: Option<&str>) -> String {
 }
 
 /// Quota points a pair burns per API dollar: Claude Fable at its own week's rate.
-pub(crate) fn points_per_dollar(cli: Cli, model: &str) -> f64 {
+pub(crate) fn points_per_dollar(config: &Config, cli: Cli, account: Option<&str>, model: &str) -> f64 {
     let bucket = if cli == Cli::Claude && model.contains("fable") { "fable" } else { bucket(cli, model) };
-    bench::points_per_dollar(cli, bucket)
+    config.pool_points_per_dollar(cli, bucket, account)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -71,6 +148,8 @@ pub struct Quote {
     pub open: bool,
     /// A window it reads is reached and unexpired: a running engine choice on it is chosen again (fac-835).
     pub reached: bool,
+    /// A Claude pool is missing, duplicate, unconfigured, or expired on its current credentials (fac-856).
+    pub auth_blocked: bool,
     /// Its bounded pace weighed by its stance, or fixed at 0.2 for burn.
     pub factor: f64,
     pub reserved: f64,
@@ -79,20 +158,21 @@ pub struct Quote {
 
 pub fn quote(
     state: &State,
-    now: i64,
+    ctx: Ctx<'_>,
     account: Option<&str>,
     cli: Cli,
     model: &str,
     reservations: &Reservations,
     retry: Option<i64>,
 ) -> Quote {
-    let (account_points, fable_points) = reservations.points(cli, model);
+    let (account_points, fable_points) = reservations.points(ctx.config, cli, account, model);
     let reserved = account_points.max(fable_points);
     let key = pool(cli, model, account);
-    let prediction = resets::predicted(state, &key, now);
+    let prediction = resets::predicted(state, &key, ctx.now);
+    let auth_blocked = cli == Cli::Claude && account.is_none_or(|name| !claude_auth_ok(state, ctx, name));
     let Gate { mut spare, shut, gap, reached, weeks, .. } =
-        gate(&state.limits, now, account, cli, model, prediction, retry);
-    let stance = state.stances.get(&key).filter(|h| h.in_force(now)).map(|h| h.stance);
+        gate(&state.limits, ctx.now, account, cli, model, auth_blocked, prediction, retry);
+    let stance = state.stances.get(&key).filter(|h| h.in_force(ctx.now)).map(|h| h.stance);
     let mut open = !shut && !gap;
     match stance {
         Some(Stance::Skip) => open = false,
@@ -109,7 +189,7 @@ pub fn quote(
         Some(Stance::Save) => pace * 2.0,
         _ => pace,
     };
-    Quote { spare, open, reached, factor, reserved, stance }
+    Quote { spare, open, reached, auth_blocked, factor, reserved, stance }
 }
 
 // The most constrained week's pace governs the pool: its burn rate over the rate its quota left after reservations
@@ -125,7 +205,7 @@ fn factor(weeks: &[Week], account: f64, fable: f64) -> f64 {
     weeks.iter().map(factor).reduce(f64::max).map_or(1.0, |f| f.clamp(bench::FACTOR_FLOOR, bench::FACTOR_CEILING))
 }
 
-// A reached window always closes the pool. Burn can open it when the weekly reading is missing.
+// A reached window or auth block always closes the pool. Burn can open it when a required weekly reading is missing.
 struct Gate {
     spare: u32,
     shut: bool,
@@ -135,12 +215,15 @@ struct Gate {
     weeks: Vec<Week>,
 }
 
+// why: pure helper threading quota gate inputs without allocating an intermediate context struct.
+#[allow(clippy::too_many_arguments)]
 fn gate(
     limits: &BTreeMap<String, Limit>,
     now: i64,
     account: Option<&str>,
     cli: Cli,
     model: &str,
+    auth_blocked: bool,
     prediction: Option<i64>,
     retry: Option<i64>,
 ) -> Gate {
@@ -154,15 +237,15 @@ fn gate(
         if old_rejection(row) { Some(Weekly { spare: 0, left: None }) } else { weekly(row, now, prediction) }
     };
     let fable = cli == Cli::Claude && model.contains("fable");
-    let mut gate = Gate {
-        spare: 100,
-        shut: cli == Cli::Claude && account.is_none(),
-        gap: false,
-        short: 0,
-        reached: false,
-        weeks: Vec::new(),
+    let mut gate = Gate { spare: 100, shut: auth_blocked, gap: false, short: 0, reached: false, weeks: Vec::new() };
+    let has_week = rows.clone().any(|l| l.bucket == bucket && short_name(&l.window) == "week");
+    // Authenticated Claude pools have no background poller, so unread week opens at neutral pace and zero spare (fac-856).
+    let week = if cli == Cli::Claude && !auth_blocked && !has_week {
+        Some(Weekly { spare: 0, left: None })
+    } else {
+        required("week")
     };
-    gate.constrain(required("week"), false);
+    gate.constrain(week, false);
     if fable {
         gate.constrain(required("fable"), true);
     }

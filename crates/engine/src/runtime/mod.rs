@@ -324,7 +324,7 @@ impl Engine {
             reservation_costs: self.routing.costs.as_deref(),
             scores: &self.scores,
             faults: self.faults(),
-            claude_account: self.views_cache.claude_accounts.live.as_ref().map(|a| a.id.as_str()),
+            claude_accounts: &self.views_cache.claude_accounts.statuses,
         }
     }
 

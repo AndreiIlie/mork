@@ -14,10 +14,11 @@ use mork_core::decide::{Ctx, Decision, Event, Intent, decide};
 use mork_types::Command;
 use mork_types::action::{Action, ActionWhat};
 use mork_types::card::{BoardCard, Card, Stage};
-use mork_types::config::Config;
+use mork_types::config::{Cli, Config, PoolConfig};
 use mork_types::protocol::ErrorBody;
 use mork_types::routing::Costs;
 use mork_types::state::{Message, Sender};
+use mork_types::usage::ClaudeAccountStatus;
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
@@ -36,7 +37,10 @@ pub fn config() -> Config {
     let c = json!({
         "mork": {"project": "mork"},
         "git": {"author": "Mork Test <t@example.invalid>"},
-        "pool_prices": {"codex": 200},
+        "pools": {
+            "codex": {"monthly": 200},
+            "live": {"cli": "claude"}
+        },
         "projects": {
             "web": {"repo": "/r/web", "board": {"kind": "markdown", "path": "/b/web"}, "test": "npm test",
                     "checks": {"command": "checks", "folder": "/c/web"}},
@@ -45,7 +49,9 @@ pub fn config() -> Config {
                    "checks": {"command": "checks", "folder": "/c/ex"}}
         }
     });
-    serde_json::from_value(c).unwrap()
+    let mut cfg: Config = serde_json::from_value(c).unwrap();
+    cfg.pool_order = vec!["codex".into(), "live".into()];
+    cfg
 }
 
 /// The test score table: one codex gpt-6.2-sol xhigh row for each seat and topic, so every engine choice is that pair.
@@ -105,7 +111,7 @@ pub struct Sim {
     pub state: mork_core::state::State,
     pub config: Config,
     pub now: i64,
-    pub claude_account: Option<&'static str>,
+    pub claude_accounts: BTreeMap<String, ClaudeAccountStatus>,
     pub reservation_costs: Option<Costs>,
     /// The score table engine choices read.
     pub scores: mork_types::choice::Scores,
@@ -139,13 +145,51 @@ impl Sim {
             },
             config: config(),
             now: 1_792_000_000_000,
-            claude_account: Some("live"),
+            claude_accounts: [("live".into(), ClaudeAccountStatus::ready_with("stamp-live"))].into(),
             reservation_costs: None,
             scores: scores(),
             intents: Vec::new(),
             journal: Vec::new(),
             tip: "base1",
             next: 0,
+        }
+    }
+
+    pub fn price_pool(&mut self, pool: &str, monthly: u32) {
+        if let Some(name) = pool.strip_prefix("claude ") {
+            let entry = self
+                .config
+                .pools
+                .entry(name.into())
+                .or_insert_with(|| PoolConfig { cli: Some(Cli::Claude), ..Default::default() });
+            entry.cli = Some(Cli::Claude);
+            entry.monthly = Some(monthly);
+            if !self.config.pool_order.iter().any(|p| p == name) {
+                self.config.pool_order.push(name.into());
+            }
+        } else {
+            let entry = self.config.pools.entry(pool.into()).or_default();
+            entry.monthly = Some(monthly);
+            if !self.config.pool_order.iter().any(|p| p == pool) {
+                self.config.pool_order.push(pool.into());
+            }
+        }
+    }
+
+    pub fn add_claude_pool(&mut self, name: &str, monthly: Option<u32>, label: Option<&str>) {
+        self.config.pools.insert(
+            name.into(),
+            PoolConfig { cli: Some(Cli::Claude), label: label.map(str::to_owned), monthly, ..Default::default() },
+        );
+        if !self.config.pool_order.iter().any(|p| p == name) {
+            self.config.pool_order.push(name.into());
+        }
+        self.claude_accounts.insert(name.into(), ClaudeAccountStatus::ready_with(format!("stamp-{name}")));
+    }
+
+    pub fn clear_prices(&mut self) {
+        for pool in self.config.pools.values_mut() {
+            pool.monthly = None;
         }
     }
 
@@ -156,7 +200,7 @@ impl Sim {
             now: self.now,
             config: &self.config,
             faults: false,
-            claude_account: self.claude_account,
+            claude_accounts: &self.claude_accounts,
         }
     }
 

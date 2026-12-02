@@ -76,15 +76,22 @@ fn retry_at<'a>(state: &State, a: &'a Agent, now: i64) -> Option<(&'a str, i64)>
     Some((&wait.pool, at))
 }
 
-pub(super) fn retry(state: &State, a: &Agent, ctx: Ctx<'_>, cli: mork_types::config::Cli, model: &str) -> Option<i64> {
+pub(super) fn retry(
+    state: &State,
+    a: &Agent,
+    ctx: Ctx<'_>,
+    cli: mork_types::config::Cli,
+    account: Option<&str>,
+    model: &str,
+) -> Option<i64> {
     let (pool, at) = retry_at(state, a, ctx.now)?;
-    (pool == super::pools::pool(cli, model, ctx.claude_account)).then_some(at)
+    (pool == super::pools::pool(cli, model, account)).then_some(at)
 }
 
 // A retry counts only on the pool the seat's own next turn would run on, as the scheduler reads it.
 pub(super) fn seat_retry(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<i64> {
     let c = super::models::turn_pair(state, a, ctx)?;
-    retry(state, a, ctx, c.cli, &c.model)
+    retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model)
 }
 
 pub(crate) fn expire(p: &mut Poster<'_>) {

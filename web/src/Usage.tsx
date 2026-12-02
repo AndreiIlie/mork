@@ -125,7 +125,6 @@ interface PoolGroup {
   id: string;
   name: string;
   readAgo: string | null;
-  switchAccount: string | null;
   signedOut: boolean;
   windows: Share[];
 }
@@ -138,18 +137,17 @@ function groupPools(shares: Share[], unread: PoolView[]): PoolGroup[] {
       pool.windows.push(share);
     } else {
       groups.set(share.pool_id, {
-        id: share.pool_id, name: share.cli, readAgo: null, switchAccount: null, signedOut: true, windows: [share],
+        id: share.pool_id, name: share.cli, readAgo: null, signedOut: true, windows: [share],
       });
     }
   }
   for (const g of groups.values()) {
     g.readAgo = g.windows.find((w) => w.read_ago != null)?.read_ago ?? null;
-    g.switchAccount = g.windows.find((w) => w.switch_account !== undefined)?.switch_account ?? null;
     g.signedOut = g.windows.every((w) => w.signed_out === true);
   }
   for (const pool of unread) {
     if (!groups.has(pool.id)) {
-      groups.set(pool.id, { id: pool.id, name: pool.name, readAgo: null, switchAccount: null, signedOut: false, windows: [] });
+      groups.set(pool.id, { id: pool.id, name: pool.name, readAgo: null, signedOut: false, windows: [] });
     }
   }
   return [...groups.values()];
@@ -276,7 +274,6 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
       ) : (
         <List>
           {pools.map((p) => {
-            const account = p.switchAccount;
             const view = held.find((v) => v.id === p.id);
             const canReset = view?.can_reset === true;
             const stance = heldOn(view, nowMs);
@@ -288,23 +285,13 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
             return (
               <div key={p.id} className="divide-y divide-gray-400">
                 <Row
-                  actions={account !== null || canReset ? <>
-                    {account !== null && (
-                      <Button
-                        tier="secondary"
-                        size="sm"
-                        disabled={!live || busy}
-                        onClick={() => press(p.id, { label: "Switch", command: { "claude.account": { name: account } } })}
-                      >
-                        {pending[p.id] !== undefined ? "Switching…" : "Switch"}
-                      </Button>
-                    )}
-                    {canReset && <EarlyReset name={p.name} deadline={view?.early_reset_ms} disabled={!live || busy}
+                  actions={canReset ? (
+                    <EarlyReset name={p.name} deadline={view?.early_reset_ms} disabled={!live || busy}
                       nowMs={nowMs} save={(at) => press(`${p.id}\0reset`, {
                         label: at === null ? "Clear" : "Set",
                         command: { "pool.reset": { pool: p.id, timestamp: at === null ? "clear" : new Date(at).toISOString() } },
-                      })} />}
-                  </> : undefined}
+                      })} />
+                  ) : undefined}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-3">
