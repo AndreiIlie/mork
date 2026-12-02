@@ -44,7 +44,7 @@ pub(super) fn overview(state: &State, card: &Card, outside: &Outside, config: &C
     let last_spec = raw.iter().rposition(|s| s.kind == RawKind::Spec);
     let last_build = raw.iter().rposition(|s| s.kind == RawKind::Build);
     let review_ref = review.map(|(_, r)| r);
-    let stages = raw
+    let mut stages: Vec<OverviewStage> = raw
         .iter()
         .enumerate()
         .map(|(i, st)| {
@@ -59,9 +59,11 @@ pub(super) fn overview(state: &State, card: &Card, outside: &Outside, config: &C
                 end_ms: st.end_ms,
                 summary: stage_summary(state, card, review_ref, outside, st.kind, flags, config),
                 round: stage_round(st.kind, review_ref),
+                deliverable: None,
             }
         })
         .collect();
+    super::deliverables::split_build(card, &mut stages, last_spec, last_build, points);
     // A card sent back from Verify to fix its findings is at work again, its spine still ending at Verify.
     let verifying =
         card.triage.is_some() || matches!(card.stage, Stage::Merging | Stage::Ready | Stage::Review | Stage::Second);
@@ -127,6 +129,8 @@ fn review_entries(points: &[Point]) -> Vec<i64> {
             | Mark::Mocking
             | Mark::Mocked
             | Mark::Verified
+            | Mark::Rolled { .. }
+            | Mark::Spawned(_)
             | Mark::End => {}
         }
     }
@@ -173,6 +177,7 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, pt: &Point) {
             }
         }
         Mark::Verified => push_if_diff(out, RawKind::Land, pt.at),
+        Mark::Rolled { .. } => fold_rollover(out, pt.at),
         Mark::End => {
             if let Some(last) = out.last_mut() {
                 last.end_ms = Some(pt.at);
@@ -186,7 +191,19 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, pt: &Point) {
         | Mark::Planning
         | Mark::Planned
         | Mark::Mocking
-        | Mark::Mocked => {}
+        | Mark::Mocked
+        | Mark::Spawned(_) => {}
+    }
+}
+
+// A rollover's brief, journaled just before it, plans the next deliverable inside the Build it continues.
+fn fold_rollover(out: &mut Vec<RawStage>, at: i64) {
+    let n = out.len();
+    if n >= 2 && out[n - 1].kind == RawKind::Spec && out[n - 1].start_ms == at && out[n - 2].kind == RawKind::Build {
+        out.pop();
+        if let Some(build) = out.last_mut() {
+            build.end_ms = None;
+        }
     }
 }
 
@@ -382,7 +399,11 @@ fn stage_summary(
 
 fn spec_summary(state: &State, card: &Card) -> String {
     let n = standing(state, card).len();
-    if n == 0 { String::new() } else { format!("{n} {}", if n == 1 { "decision" } else { "decisions" }) }
+    let decided = (n > 0).then(|| format!("{n} {}", if n == 1 { "decision" } else { "decisions" }));
+    let parts = card.plan.as_ref().map_or(0, |p| p.deliverables.len());
+    let outline = (parts > 0 && card.mode == Mode::Full)
+        .then(|| format!("{parts} {}", if parts == 1 { "deliverable" } else { "deliverables" }));
+    [decided, outline].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 /// The card's standing decisions' words, oldest first (fac-691).

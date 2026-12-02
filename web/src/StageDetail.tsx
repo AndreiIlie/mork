@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Markdown } from "./Markdown";
 import { FindingCount } from "./FindingCount";
-import { clockTime, plural, took } from "./format";
+import { clockTime, highestRating, plural, took } from "./format";
 import { ChevronIcon } from "./icons";
-import type { Color, FindingView, LiveRow, PlanView, SuiteProgress } from "./types";
+import type { Color, DeliverableView, FindingView, LiveRow, PlanView, SessionPick, SuiteProgress } from "./types";
 import { Dot } from "./ui/Dot";
 import { PaneList, Row } from "./ui/List";
 import { ProgressBar } from "./ui/ProgressBar";
@@ -58,6 +58,101 @@ function PlanRows({ plan }: { plan: PlanView }) {
         );
       })}
     </PaneList>
+  );
+}
+
+const MARK = { passed: "✓", current: "›", "to-come": "·" } as const;
+
+// The specification as it stands: the outline, each deliverable's intent under its name.
+function Outline({ plan }: { plan: PlanView }) {
+  return (
+    <>
+      <h3 className={HEAD}>Outline</h3>
+      <ol className="border-y border-gray-400 divide-y divide-gray-400">
+        {plan.deliverables.map((d, i) => {
+          const at = i < plan.current ? "passed" : i === plan.current ? "current" : "to-come";
+          return (
+            <li key={d.name} className="flex gap-3 px-gutter py-3">
+              <span className={`w-3 shrink-0 font-mono text-label-12 leading-5 ${at === "passed" ? "text-green-700" : "text-gray-1000"}`}>{MARK[at]}</span>
+              <span className="w-3 shrink-0 font-mono text-label-12 tabular-nums leading-5 text-gray-700">{i + 1}</span>
+              <span className="flex min-w-0 max-w-[86ch] flex-col gap-1">
+                <span className={`text-label-14 ${at === "to-come" ? "text-gray-900" : "text-gray-1000"}`}>{d.name}</span>
+                {d.intent && <span className="text-copy-14 text-gray-900">{d.intent}</span>}
+              </span>
+              <span className="ml-auto shrink-0 font-mono text-label-12 tabular-nums leading-5 text-gray-700">{d.tasks.length > 0 ? `${d.done}/${d.tasks.length}` : ""}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
+function Fold({ title, note, children, open: initial = false }: { title: string; note?: string; children: ReactNode; open?: boolean }) {
+  const [open, setOpen] = useState(initial);
+  return (
+    <div className="border-b border-gray-400">
+      <Row pane expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronIcon open={open} className="text-gray-700" />
+        <span className="text-heading-14 text-gray-1000">{title}</span>
+        {note && <span className="ml-auto font-mono text-label-12 tabular-nums text-gray-700">{note}</span>}
+      </Row>
+      {open && <div className={`${DEEP} pb-4`}>{children}</div>}
+    </div>
+  );
+}
+
+// How a deliverable was done: its builder session, its window, its tasks, what it left and the plan it was built to.
+function Record({ d, node, pick, tzOffsetMin }: { d: DeliverableView; node: StageNode; pick?: SessionPick; tzOffsetMin: number }) {
+  const st = node.stage && node.stage.start_ms > 0 ? node.stage : undefined;
+  if (node.at === "to-come") {
+    return (
+      <div className="flex flex-col gap-2 px-gutter py-5">
+        {d.intent && <p className="max-w-[86ch] text-copy-14 text-gray-1000">{d.intent}</p>}
+        <p className="text-copy-14 text-gray-700">Not started yet.</p>
+      </div>
+    );
+  }
+  const facts: [string, string][] = [
+    ["Builder", pick ? `${pick.difficulty ? highestRating(pick.difficulty) + " · " : ""}${pick.label} · ${pick.effort}` : "builder"],
+    ["Ran", st ? `${clockTime(st.start_ms, tzOffsetMin)} → ${st.end_ms ? clockTime(st.end_ms, tzOffsetMin) : "now"}` : ""],
+    ["Tasks", `${d.done}/${d.tasks.length}`],
+    ...(d.approved?.verified ? [["Head", d.approved.verified.slice(0, 7)] as [string, string]] : []),
+  ];
+  return (
+    <>
+      {d.intent && <p className="max-w-[86ch] px-gutter pt-5 text-copy-14 text-gray-900">{d.intent}</p>}
+      <dl className="grid grid-cols-[96px_1fr] gap-x-4 gap-y-2 px-gutter py-5">
+        {facts.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-label-13 text-gray-700">{k}</dt>
+            <dd className="font-mono text-label-13 tabular-nums text-gray-1000">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="border-t border-gray-400">
+        <Fold title="Tasks" note={`${d.done}/${d.tasks.length}`} open>
+          <div className="flex flex-col gap-1">
+            {d.tasks.map((task, t) => (
+              <div key={task} className={`flex gap-2 text-label-13 ${t < d.done ? "text-gray-700" : "text-gray-900"}`}>
+                <span className="w-3 shrink-0 font-mono">{t < d.done ? "✓" : "·"}</span>
+                <span className="min-w-0">{task}</span>
+              </div>
+            ))}
+          </div>
+        </Fold>
+        {d.handoff && (
+          <Fold title="Handoff" note="to the next deliverable" open>
+            <Markdown text={d.handoff} className="text-gray-900" />
+          </Fold>
+        )}
+        {d.approved && (
+          <Fold title="Approved plan" note={clockTime(d.approved.approval.at_ms, tzOffsetMin)}>
+            <Markdown text={d.approved.text} className="text-gray-900" />
+          </Fold>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -151,6 +246,7 @@ export function StageDetail({
   decisions,
   triageRound,
   plan,
+  pick,
   steps,
   tzOffsetMin,
   nowMs,
@@ -160,6 +256,7 @@ export function StageDetail({
   decisions: string[];
   triageRound?: number;
   plan: PlanView | undefined;
+  pick?: SessionPick;
   steps: LiveRow[];
   tzOffsetMin: number;
   nowMs: number;
@@ -168,7 +265,7 @@ export function StageDetail({
   const findings = st?.round?.n === triageRound ? [] : st?.round?.findings ?? [];
   const round = st?.round;
   const reviewers = Object.entries(round?.reviewers ?? {});
-  const empty = node.at === "to-come" || (node.kind !== "spec" && plan === undefined && findings.length === 0 && steps.length === 0 && reviewers.length === 0);
+  const empty = node.kind !== "deliverable" && (node.at === "to-come" || (node.kind !== "spec" && plan === undefined && findings.length === 0 && steps.length === 0 && reviewers.length === 0));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b border-gray-400 px-gutter py-3">
@@ -177,16 +274,18 @@ export function StageDetail({
           {node.at === "failed" && <span className="text-red-700">✕</span>}
           {node.at === "current" && <Dot color={status} pulse={status === "green"} />}
         </span>
+        {node.n !== undefined && <span className="font-mono text-label-12 tabular-nums text-gray-700">{node.n}</span>}
         <h2 className="text-label-14 font-medium text-gray-1000">{node.label}</h2>
         {st?.summary !== undefined && <span className="text-label-13 text-gray-900">{st.summary}</span>}
         {st?.round !== undefined && <span className="font-mono text-label-12 text-gray-700">{st.round.commit}</span>}
-        {st !== undefined && (
+        {st !== undefined && st.start_ms > 0 && (
           <span className="ml-auto font-mono text-label-12 tabular-nums text-gray-900">
             {clockTime(st.start_ms, tzOffsetMin)} · {minutes((st.end_ms ?? nowMs) - st.start_ms)}
           </span>
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {node.kind === "spec" && plan !== undefined && plan.deliverables.length > 0 && <Outline plan={plan} />}
         {node.kind === "spec" && (
           <>
             <h3 className={HEAD}>Decisions</h3>
@@ -199,6 +298,9 @@ export function StageDetail({
               ))}
             </ol>
           </>
+        )}
+        {node.kind === "deliverable" && plan !== undefined && node.n !== undefined && plan.deliverables[node.n - 1] !== undefined && (
+          <Record d={plan.deliverables[node.n - 1]} node={node} pick={pick} tzOffsetMin={tzOffsetMin} />
         )}
         {steps.length > 0 && (
           <>

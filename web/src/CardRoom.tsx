@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ownHands } from "./alerts";
 import { CardControls } from "./CardControls";
-import { CardTree, lastKey, stageNodes } from "./CardTree";
+import { CardTree, lastKey, sessionPick, stageNodes } from "./CardTree";
 import { StageDetail } from "./StageDetail";
 import { SeatChat } from "./SeatChat";
 import { watchPlace } from "./bridge";
@@ -28,6 +28,13 @@ function ownRoomLabel(card: CardHeader): string {
   if (card.mode === "report") return "Report";
   const atBrief = card.stage === "starting" || card.stage === "brief";
   return card.mode === "full" && atBrief ? "Spec" : "Build";
+}
+
+// The builder's chat names the deliverable its session works on.
+function builderRoom(view: PlaceView, card: CardHeader): string | undefined {
+  const plan = view.plan;
+  if (plan === undefined || plan.deliverables.length === 0 || card.pipeline.find((s) => s.at === "current")?.kind !== "build") return undefined;
+  return `Deliverable ${plan.current + 1} of ${plan.deliverables.length}`;
 }
 
 function seatRoomLabel(seat: string, place: string, card: CardHeader, reviewCard: string | undefined): string {
@@ -123,14 +130,14 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
     <main className="flex min-w-0 flex-1 flex-col">
       <CardControls card={card} status={status} live={live} />
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <CardTree card={card} nodes={nodes} seats={seats} review={review?.card} steps={steps} status={status}
-          selected={stage ? `stage ${stage.key}` : `seat ${openSeat}`} pick={pick} seatName={seatName} markOf={markOf} />
+        <CardTree card={card} nodes={nodes} plan={buildView.plan} seats={seats} review={review?.card} steps={steps} status={status}
+          selected={stage ? `stage ${stage.key}` : `seat ${openSeat}`} nowMs={nowMs} pick={pick} seatName={seatName} markOf={markOf} />
         <div className={stage ? "hidden" : "flex min-w-0 flex-1 flex-col overflow-hidden"}>
           <SeatChat
             seat={seats.find((s) => s.agent === openSeat)}
             place={openPlace}
             name={seatName(openSeat)}
-            room={seatRoomLabel(openSeat, openPlace, card, review?.card)}
+            room={(openSeat === roomSeat && openPlace === card.id && builderRoom(buildView, card)) || seatRoomLabel(openSeat, openPlace, card, review?.card)}
             view={views[openPlace]}
             answering={answering}
             asks={{ hands, triage: buildView.triage, jump: linked?.seq }}
@@ -141,7 +148,8 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
         </div>
         {stage && <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <StageDetail node={stage} status={status} decisions={buildView.decisions ?? []} triageRound={buildView.triage?.round}
-            plan={stage.key === lastKey(nodes, "build", true) ? buildView.plan : undefined}
+            plan={stage.kind === "deliverable" || stage.kind === "spec" || stage.key === lastKey(nodes, "build", true) ? buildView.plan : undefined}
+            pick={sessionPick(stage, nodes, seats.find((s) => s.agent === `${card.id}/builder`))}
             steps={stage.at === "current" ? steps : []} tzOffsetMin={screen.tz_offset_min} nowMs={nowMs} />
         </div>}
       </div>

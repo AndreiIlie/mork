@@ -9,12 +9,15 @@ mod common;
 use common::{Sim, reply, sha};
 use mork_core::agents::{reply::outcomes, turns};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
+use mork_core::views::outside::Outside;
+use mork_core::views::place::place;
 use mork_types::action::ActionWhat;
 use mork_types::ask::{Ask, AskKind};
 use mork_types::card::{Mock, MockStep, Stage};
 use mork_types::choice::{Difficulty, Rating, Topic};
 use mork_types::reply::Outcome;
 use mork_types::state::{Owed, Sender};
+use mork_types::view::{OverviewStage, OverviewStageAt, StageAt};
 use mork_types::work::{Purpose, Taken};
 use serde_json::{Value, json};
 
@@ -221,6 +224,53 @@ fn the_next_deliverable_is_planned_fresh_and_its_built_submits_the_card() {
     assert_eq!((c.stage, plan.current), (Stage::Checks, 1));
     assert_eq!(c.head, Some(sha("h2")));
     assert_eq!(plan.deliverables[1].approved.as_ref().unwrap().verified, Some(sha("h2")));
+}
+
+// The card room's stages and pipeline, its timeline read from the Sim's journal as the engine reads it.
+fn rail(s: &Sim) -> (Vec<OverviewStage>, Vec<mork_types::view::StageMark>) {
+    let rows: Vec<(i64, &str, &Value)> = s
+        .journal
+        .iter()
+        .filter(|(_, _, c, _)| c.as_deref() == Some(CARD))
+        .map(|(t, k, _, d)| (*t, k.as_str(), d))
+        .collect();
+    let mut o = Outside::default();
+    o.timelines.insert(CARD.into(), mork_core::views::timeline::points(&rows).0);
+    let view = place(&s.state, CARD, None, &o, s.ctx());
+    (view.overview.unwrap().stages, view.card.unwrap().pipeline)
+}
+
+fn rows(stages: &[OverviewStage]) -> Vec<(&str, OverviewStageAt, &str)> {
+    stages.iter().map(|st| (st.label.as_str(), st.at, st.summary.as_str())).collect()
+}
+
+#[test]
+fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
+    let mut s = building(&["Engine", "Window"]);
+    let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
+    let child = spawned["spawn"]["agent"].as_str().unwrap().to_owned();
+    let picked = s.state.agents[BUILDER].choice.clone().unwrap();
+    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    let (stages, pipeline) = rail(&s);
+    let (passed, current) = (OverviewStageAt::Passed, OverviewStageAt::Current);
+    assert_eq!(
+        rows(&stages),
+        [("Spec", passed, "2 deliverables"), ("Engine", passed, ""), ("Window", current, "plan")]
+    );
+    let engine = stages[1].deliverable.as_ref().unwrap();
+    assert_eq!(engine.seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(), [child.as_str()]);
+    assert_eq!(engine.pick.as_ref().map(|p| p.effort.as_str()), Some(picked.effort.as_str()));
+    assert_eq!(stages[2].deliverable.as_ref().unwrap().phase.as_deref(), Some("plan"));
+    let step = pipeline.iter().find(|m| m.at == StageAt::Current).unwrap();
+    assert_eq!((step.label.as_str(), step.sub.as_deref()), ("Build", Some("Plan")));
+    let (planning, _) = s.turn_started_with_argv(BUILDER, &["x"]);
+    finish(&mut s, planning, draft());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    let (stages, pipeline) = rail(&s);
+    assert_eq!(rows(&stages), [("Spec", passed, "2 deliverables"), ("Engine", passed, ""), ("Window", current, "")]);
+    assert_eq!(stages[2].deliverable.as_ref().unwrap().phase.as_deref(), Some("build"));
+    assert!(pipeline.iter().any(|m| m.at == StageAt::Current && m.label == "Build" && m.sub.is_none()));
 }
 
 #[test]

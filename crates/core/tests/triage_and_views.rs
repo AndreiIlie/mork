@@ -339,7 +339,7 @@ fn overview_marks_interrupted_land_visits_and_the_eventual_landing() {
     };
 
     for (exit, data, stage, label, status, summary) in [
-        ("card.stage", json!({"stage": "build"}), Stage::Build, "Build", Failed, ""),
+        ("card.stage", json!({"stage": "build"}), Stage::Build, "Implementation", Failed, ""),
         ("merge.reverify", json!({}), Stage::Merging, "Verify", Failed, ""),
         ("merge.reverify", json!({"base_moved": true}), Stage::Merging, "Verify", BaseMoved, "base moved"),
     ] {
@@ -372,7 +372,7 @@ fn overview_stages_carry_a_failed_round_and_its_successor() {
 
     let pv = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx());
     let ov = pv.overview.as_ref().expect("card room carries overview");
-    assert_eq!(overview_labels(ov), vec!["Spec", "Build", "Verify · Round 1"]);
+    assert_eq!(overview_labels(ov), vec!["Spec", "Implementation", "Verify · Round 1"]);
     assert_eq!(ov.stages[2].at, OverviewStageAt::Current);
     assert_eq!(ov.stages[2].summary, "2 to triage");
     assert!(place(&s.state, &format!("{CARD}/spec"), Some(100), &timeline_outside(&s), s.ctx()).overview.is_none());
@@ -386,7 +386,7 @@ fn overview_stages_carry_a_failed_round_and_its_successor() {
 
     let pv2 = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx());
     let ov2 = pv2.overview.as_ref().unwrap();
-    assert_eq!(overview_labels(ov2), vec!["Spec", "Build", "Verify · Round 1", "Verify · Round 2"]);
+    assert_eq!(overview_labels(ov2), vec!["Spec", "Implementation", "Verify · Round 1", "Verify · Round 2"]);
     assert_eq!(ov2.stages[2].at, OverviewStageAt::Failed);
     assert_eq!(ov2.stages[2].summary, "1 declined, 1 open");
 }
@@ -397,11 +397,11 @@ fn overview_checks_failure_unasked_round_and_restarted_review_run() {
     s.through_brief(CARD, "web");
     s.built(CARD, "h1", "base1");
     let ov_checks = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx()).overview.unwrap();
-    assert_eq!(overview_labels(&ov_checks), vec!["Spec", "Build"]);
+    assert_eq!(overview_labels(&ov_checks), vec!["Spec", "Implementation"]);
 
     s.checks(CARD, 1, &[f("src/a.rs", 1, "fmt", "diff")]);
     let ov_back = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx()).overview.unwrap();
-    assert_eq!(overview_labels(&ov_back), vec!["Spec", "Build"]);
+    assert_eq!(overview_labels(&ov_back), vec!["Spec", "Implementation"]);
 
     s.built(CARD, "h2", "base1");
     s.checks(CARD, 0, &[]);
@@ -417,7 +417,7 @@ fn overview_checks_failure_unasked_round_and_restarted_review_run() {
     s.candidate(CARD);
 
     let ov_unasked = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx()).overview.unwrap();
-    assert_eq!(overview_labels(&ov_unasked), vec!["Spec", "Build", "Verify · Round 1", "Verify · Round 2"]);
+    assert_eq!(overview_labels(&ov_unasked), vec!["Spec", "Implementation", "Verify · Round 1", "Verify · Round 2"]);
 
     // Stopping and resuming while R2 is unasked must not shift R2's start.
     s.operator(json!({"stop": {"card": CARD}})).unwrap();
@@ -453,7 +453,7 @@ fn overview_pause_in_land_and_reopened_standalone_review_drop_prior_rounds() {
     s.operator(json!({"stop": {"card": CARD}})).unwrap();
     s.operator(json!({"resume": {"card": CARD}})).unwrap();
     let ov_land = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx()).overview.unwrap();
-    assert_eq!(overview_labels(&ov_land), vec!["Spec", "Build", "Verify · Round 1", "Land"]);
+    assert_eq!(overview_labels(&ov_land), vec!["Spec", "Implementation", "Verify · Round 1", "Land"]);
 
     // A reopened standalone review card carrying run 1's finished round must not show R1 as run 2's milestone.
     let rc_id = CardId::new("pr-web-9");
