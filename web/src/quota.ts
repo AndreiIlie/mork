@@ -22,12 +22,14 @@ export interface QuotaReading {
   resetLeft: string | null;
 }
 
-/** The share of the window already gone, from its reset time: live with the clock, right at 0% used. */
+/** The share gone of the window from the provider's start to the effective reset: live with the clock. */
 export function elapsedPercent(w: Share, nowMs: number): number | null {
   const length = WINDOW_MS[w.window];
-  if (length === undefined || w.reset_ms == null) return null;
-  const left = w.reset_ms - nowMs;
-  return left > 0 && left < length ? ((length - left) / length) * 100 : null;
+  if (length === undefined || w.reset_ms == null || w.reset_ms <= nowMs) return null;
+  const start = w.reset_ms - length;
+  const span = (effectiveReset(w, nowMs) ?? w.reset_ms) - start;
+  const gone = nowMs - start;
+  return gone > 0 && gone < span ? (gone / span) * 100 : null;
 }
 
 export function effectiveReset(w: Share, nowMs: number): number | null {

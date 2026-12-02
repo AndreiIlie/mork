@@ -351,6 +351,30 @@ mod tests {
     }
 
     #[test]
+    fn elapsed_share_and_projection_run_from_the_provider_start_to_an_early_reset() {
+        let mut state = State::default();
+        let (now, hour) = (1_800_000_000_000, 3_600_000);
+        let week = Limit {
+            cli: Cli::Codex,
+            account: None,
+            bucket: ACCOUNT.into(),
+            window: "week".into(),
+            seen_ms: now,
+            percent: Some(20),
+            resets_at: Some(now - 6 * hour + 7 * 24 * hour),
+            reached: false,
+        };
+        state.limits.insert(week.key(), week);
+        let early = mork_types::usage::ResetEntry { at_ms: now + 18 * hour, note: None, url: None };
+        state.pool_resets.insert(("codex".into(), mork_types::usage::ResetSource::Manual), early);
+        let accounts = Accounts::default();
+        let (lines, _) = answer(&state, now, &accounts, &pools(&state, now, &accounts));
+        let line = "codex week: 20% used, 25% of the week gone: ends near 80%, resets in 18h";
+        assert!(lines.iter().any(|l| l == line), "{lines:?}");
+        assert_eq!(shares(&state, now, &accounts)[0].ends_percent, Some(80));
+    }
+
+    #[test]
     fn a_pool_name_resolves_to_its_key_or_lists_what_usage_shows() {
         let mut state = State::default();
         let week = Limit {

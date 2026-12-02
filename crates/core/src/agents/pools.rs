@@ -20,6 +20,8 @@ pub(crate) fn open(state: &State, ctx: Ctx<'_>, cli: Cli, model: &str) -> bool {
 
 const POLLED_MAX_AGE: i64 = 10 * 60_000;
 const UNTOUCHED_SPARE: u32 = 50;
+// Two hours at normal weekly pace seed a week's measured burn, so its first readings move the factor little.
+const SEED_MS: f64 = 2.0 * 3_600_000.0;
 
 #[derive(Debug, Default, Clone)]
 pub struct Reservations(pub BTreeMap<String, (Cli, String, f64)>);
@@ -110,13 +112,14 @@ pub fn quote(
     Quote { spare, open, reached, factor, reserved, stance }
 }
 
-// The most constrained week's pace governs the pool after reservations. A week without a usable pace counts as 1.
+// The most constrained week's pace governs the pool: its burn rate over the rate its quota left after reservations
+// allows until the deadline. A week without a usable pace counts as 1.
 fn factor(weeks: &[Week], account: f64, fable: f64) -> f64 {
     let factor = |w: &Week| match *w {
         Week::Fresh => 1.0,
-        Week::Pace { time, used, fable: own } => {
-            let quota = (100.0 - f64::from(used) - if own { fable } else { account }) / 100.0;
-            if quota <= 0.0 { bench::FACTOR_CEILING } else { time / quota }
+        Week::Pace { burn, fable: own } => {
+            let quota = (100.0 - f64::from(burn.used) - if own { fable } else { account }) / 100.0;
+            if quota <= 0.0 { bench::FACTOR_CEILING } else { burn.rate * burn.time / quota }
         }
     };
     weeks.iter().map(factor).reduce(f64::max).map_or(1.0, |f| f.clamp(bench::FACTOR_FLOOR, bench::FACTOR_CEILING))
@@ -174,7 +177,7 @@ impl Gate {
         self.gap |= week.is_none();
         self.spare = self.spare.min(week.as_ref().map_or(0, |w| w.spare));
         let left = week.and_then(|w| w.left);
-        self.weeks.push(left.map_or(Week::Fresh, |(time, used)| Week::Pace { time, used, fable }));
+        self.weeks.push(left.map_or(Week::Fresh, |burn| Week::Pace { burn, fable }));
     }
 
     fn read(&mut self, row: &Limit, now: i64, cli: Cli, model: &str, prediction: Option<i64>) {
@@ -214,14 +217,21 @@ impl Gate {
 
 struct Weekly {
     spare: u32,
-    // The time left in weeks and the reported percent used determine pace independently of spare.
-    left: Option<(f64, u32)>,
+    left: Option<Burn>,
+}
+
+// A week's pace, independent of spare: time left before its deadline and burn rate, both per week, and percent used.
+#[derive(Clone, Copy)]
+struct Burn {
+    time: f64,
+    rate: f64,
+    used: u32,
 }
 
 // A weekly window the quota factor reads: its pace, Fable's own week's apart, or fresh.
 #[derive(Clone, Copy)]
 enum Week {
-    Pace { time: f64, used: u32, fable: bool },
+    Pace { burn: Burn, fable: bool },
     Fresh,
 }
 
@@ -250,5 +260,14 @@ fn weekly(row: &Limit, now: i64, prediction: Option<i64>) -> Option<Weekly> {
         _ => return None,
     };
     let time = (reset - now) as f64 / length as f64;
-    Some(Weekly { spare: u32::try_from(spare).ok()?, left: Some((time, used)) })
+    let rate = burn_rate(row.seen_ms, used, reported.filter(|at| *at > now), length);
+    Some(Weekly { spare: u32::try_from(spare).ok()?, left: Some(Burn { time, rate, used }) })
+}
+
+// Use per week since the provider's start, seeded at normal pace. Normal pace (1) without a running provider window
+// that holds the reading.
+fn burn_rate(seen: i64, used: u32, reported: Option<i64>, length: i64) -> f64 {
+    let Some(gone) = reported.map(|at| seen - (at - length)).filter(|gone| *gone >= 0) else { return 1.0 };
+    let seed = SEED_MS / length as f64;
+    (f64::from(used) / 100.0 + seed) / (gone as f64 / length as f64 + seed)
 }

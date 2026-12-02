@@ -26,17 +26,13 @@ pub fn pace(percent: Option<u32>, reset_ms: Option<i64>, length_ms: Option<i64>,
     Some((u32::try_from(gone).ok()?, u64::try_from(end).ok()?))
 }
 
-/// The observed rate through the predicted deadline, measured from the provider's window start.
+/// `pace` over the window from the provider's start to the earlier of its reset and the predicted deadline.
 pub fn pace_to(row: &Limit, prediction: Option<i64>) -> Option<(u32, u64)> {
     let length = mork_types::usage::length_ms(&row.window)?;
     let reported = row.reset_ms()?;
-    let (gone, regular) = pace(row.percent, Some(reported), Some(length), row.seen_ms)?;
-    let Some(end) = prediction.filter(|end| *end < reported) else { return Some((gone, regular)) };
     let start = reported.checked_sub(length)?;
-    let elapsed = u128::try_from(row.seen_ms.checked_sub(start)?).ok()?;
-    let span = u128::try_from(end.checked_sub(start)?).ok()?;
-    let projected = (u128::from(row.percent?) * span + elapsed / 2) / elapsed;
-    Some((gone, u64::try_from(projected).ok()?))
+    let end = prediction.filter(|end| *end < reported).unwrap_or(reported);
+    pace(row.percent, Some(end), Some(end.checked_sub(start)?), row.seen_ms)
 }
 
 /// A read of some windows: each that differs is put, with one journal line and a stream's position (1.4.7.2). A whole

@@ -22,6 +22,7 @@ const NEON: (&str, &str, &str) = ("agy", "gemini-4-neon", "high");
 const OPUS: (&str, &str, &str) = ("claude", "claude-opus-5-5", "high");
 const AGY_OPUS: (&str, &str, &str) = ("agy", "claude-opus-5-5", "high");
 const DAY_MS: i64 = 24 * 3600 * 1000;
+const HOUR_MS: i64 = 3600 * 1000;
 
 // A score row: its seat key, its CLI, model and effort, its Elo and its API dollars per task.
 type ScoreRow<'a> = (&'a str, (&'a str, &'a str, &'a str), f64, f64);
@@ -171,10 +172,13 @@ fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
         put(&mut s, l);
         factor_of(&record(&s, &a), "gpt-6.2-sol")
     };
-    // Half the week left over half, a fifth and a hundredth of the quota left; a seventh over nine tenths.
+    // Half the quota over half the week is normal pace; four fifths outruns a fifth left, and a hundredth caps.
     assert!(near(factor(50, 7 * DAY_MS / 2), 1.0));
-    assert!(near(factor(80, 7 * DAY_MS / 2), 2.5));
+    assert!(near(factor(80, 7 * DAY_MS / 2), paced(0.8, 0.5, 0.5)));
     assert!(near(factor(99, 7 * DAY_MS / 2), 4.0));
+    // A fresh week stays calm: 0.66 an hour in at 0%, 1.77 six minutes in at 1%. Late unused quota burns.
+    assert!(near(factor(0, 7 * DAY_MS - HOUR_MS), paced(0.0, 1.0 / 168.0, 167.0 / 168.0)));
+    assert!(near(factor(1, 7 * DAY_MS - HOUR_MS / 10), paced(0.01, 0.1 / 168.0, 167.9 / 168.0)));
     assert!(near(factor(10, DAY_MS), 0.2));
 
     factor(50, 7 * DAY_MS / 2);
@@ -192,6 +196,34 @@ fn the_quota_factor_is_the_weeks_pace_bounded_then_weighed_by_the_stance() {
 
 fn near(x: f64, y: f64) -> bool {
     (x - y).abs() < 1e-9
+}
+
+// fac-867: the burn rate since the week's start, seeded by two hours at normal pace, over the rate its quota left
+// allows; `gone` and `time` left in weeks.
+fn paced(used: f64, gone: f64, time: f64) -> f64 {
+    let seed = 2.0 / 168.0;
+    (used + seed) / (gone + seed) * time / (1.0 - used)
+}
+
+#[test]
+fn an_early_resets_fresh_window_takes_the_floor_and_its_pace_rises_smoothly_around_full_use() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    let a = rated(&s, "backend=3.0");
+    s.state.stances.remove("codex");
+    let factor = |s: &mut Sim, used: u32, gone: i64| {
+        put(s, reading(Cli::Codex, "week", used, s.now - gone + 7 * DAY_MS, false, s.now));
+        factor_of(&record(s, &a), "gpt-6.2-sol")
+    };
+    s.operator(common::reset_command("codex", s.now + DAY_MS)).unwrap();
+    assert!(near(factor(&mut s, 0, HOUR_MS), 0.2));
+    // Five hours into a 25-hour window, 19%, 20% and 21% used project 95%, 100% and 105%: 0.71, 0.76 and 0.80.
+    s.operator(common::reset_command("codex", s.now + 20 * HOUR_MS)).unwrap();
+    for (used, share) in [(19, 0.19), (20, 0.2), (21, 0.21)] {
+        let f = factor(&mut s, used, 5 * HOUR_MS);
+        assert!((f - paced(share, 5.0 / 168.0, 20.0 / 168.0)).abs() < 1e-4, "{used}: {f}");
+    }
 }
 
 #[test]

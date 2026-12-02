@@ -541,10 +541,14 @@ Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day
 
 Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "feed_reset": {"at_ms", "note", "url"}, "can_reset", "unread"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
 `unknown` says why a window has no share.
+A `by_pool` line's elapsed share and projected use run at the reading's time, from the provider's window start to the earliest of its reset, the manual prediction and the announced reset; Settings Usage and the sidebar move their elapsed tick along the same window with the clock.
 `pools` lists every pool Usage shows, then the live and saved Claude accounts and each catalog pool for other CLIs that gave no reading, flagged `unread`.
 A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool with no signed-in account.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
-A pool takes the highest pace across its weekly windows, each calculated as the share of the week left divided by the share of quota left after reservations, bounded between 0.2 and 4.
+A pool takes the highest pace across its weekly windows, bounded between 0.2 and 4.
+Each window's pace is its burn rate divided by the rate its quota left after reservations allows until its deadline.
+The burn rate is the window's use since the provider's window start at the reading, with two hours at normal weekly pace (2/168 of the week) added to both use and time.
+Without a provider window running at the decision that holds the reading, the burn rate is normal weekly pace.
 An unread week counts as 1, and no quota left counts as 4.
 A fresh, unreached Codex or agy week at 0% without an upcoming provider reset keeps 50 spare points in the normal stance.
 Its pace is 1 unless a Codex prediction, manual or announced, supplies the deadline.
