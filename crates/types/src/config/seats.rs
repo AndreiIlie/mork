@@ -120,6 +120,7 @@ pub struct Seat {
 /// The tools a Claude seat never gets, by name: they wait on someone, outlive the turn or leave its
 /// folder, which a headless engine can't follow (fac-127).
 pub const CLAUDE_BLOCKED: &[&str] = &[
+    "Agent",
     "AskUserQuestion",
     "EnterPlanMode",
     "ExitPlanMode",

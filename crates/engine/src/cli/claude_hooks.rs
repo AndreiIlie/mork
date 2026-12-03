@@ -6,13 +6,16 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 const INVALID: &str = "Cannot verify the Claude tool request.";
+const NO_SUBAGENTS: &str =
+    "Built-in subagents are not allowed. Delegate with `mork ctl spawn`, and never wait on hidden work.";
 const PROTECTED: &str = "The request could access ACCESS.md or files under .ssh.";
 
 type Input = Map<String, Value>;
 
-/// The Agent restriction applies on every Claude seat. The path restriction belongs to unwalled seats.
+/// The Agent refusal applies on every Claude seat, including one whose own tools list names Agent.
+/// The path restriction belongs to unwalled seats.
 pub enum Hook {
-    Agent { fable: bool },
+    Agent,
     Path,
 }
 
@@ -23,15 +26,8 @@ impl Hook {
         let name = event["tool_name"].as_str().ok_or(INVALID)?;
         let input = event["tool_input"].as_object().ok_or(INVALID)?;
         match self {
-            Self::Agent { fable } if name == "Agent" => {
-                let model = optional(input, "model")?;
-                let kind = optional(input, "subagent_type")?;
-                match mork_core::agents::subagents::refusal(model, kind, fable) {
-                    Some(reason) => Err(reason),
-                    None => Ok(()),
-                }
-            }
-            Self::Agent { .. } => Err(INVALID),
+            Self::Agent if name == "Agent" => Err(NO_SUBAGENTS),
+            Self::Agent => Err(INVALID),
             Self::Path => check_path(name, input, event["cwd"].as_str()),
         }
     }
@@ -118,19 +114,18 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn malformed_requests_and_disallowed_models_are_refused() {
-        for hook in [Hook::Path, Hook::Agent { fable: false }] {
+    fn malformed_requests_and_every_agent_call_are_refused() {
+        for hook in [Hook::Path, Hook::Agent] {
             assert!(hook.check(&b"{"[..]).is_err());
         }
-        let agent = |input: Value, fable| {
+        let agent = |input: Value| {
             let event = json!({"tool_name":"Agent", "tool_input":input});
-            Hook::Agent { fable }.check(event.to_string().as_bytes())
+            Hook::Agent.check(event.to_string().as_bytes())
         };
-        assert!(agent(Value::Null, false).is_err());
-        assert!(agent(json!({"model":1}), false).is_err());
-        assert!(agent(json!({"model":"fable"}), false).is_err());
-        assert!(agent(json!({}), true).is_err());
-        assert!(agent(json!({"model":"sonnet"}), true).is_ok());
+        assert!(agent(Value::Null).is_err());
+        for input in [json!({}), json!({"model":"sonnet"}), json!({"subagent_type":"fork"}), json!({"model":"fable"})] {
+            assert!(agent(input).unwrap_err().contains("mork ctl spawn"));
+        }
     }
 
     #[test]

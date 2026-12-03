@@ -58,6 +58,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 
 Each agent is a seat in one role at one place, with a session of its own, and reads only its own place's messages.
 No agent or orchestrator names a model, an effort or a CLI.
+A seat delegates only with `mork ctl spawn`, never through its CLI's own subagent tool: Mork blocks Claude's `Agent` tool and turns Codex's off, and an agy seat never calls its `invoke_subagent` or `manage_subagents`.
 Whoever starts or submits a seat rates how hard its task is (`--difficulty`, from 1.0 to 5.9), per topic for a builder, researcher or reviewer (a full card's start may give its builder one number, its `reasoning` topic's) and as one number for any other seat, and the engine chooses the model and effort from that rating, each pair's score, its price and the pools' quota.
 Whoever starts a card rates its builder or foreman, and a review card's foreman rates its reviewers and researchers; look-back passes and automatic PR reviews run at fixed difficulties.
 A full card's builder rates its researchers and baseline seat, the next deliverable on a `built` that finishes one another follows (`next_difficulty`, per builder topic: `ui`, `backend`, `data`, `text`, `reasoning`), and its linked review card's foreman on the `built` that submits the card (`review`).

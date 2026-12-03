@@ -55,6 +55,8 @@ fn fac_25_an_unwalled_seats_settings_deny_access_md_and_ssh() {
     assert_eq!(settings["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
     assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "Agent");
     assert_eq!(settings["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"], "block");
+    let blocked = &argv[argv.iter().position(|a| a == "--disallowedTools").unwrap() + 1];
+    assert!(blocked.split(',').any(|tool| tool == "Agent"));
     assert!(settings.as_object_mut().unwrap().remove("hooks").is_some());
     assert_eq!(settings, serde_json::from_str::<serde_json::Value>(claude::SETTINGS).unwrap());
     let foreman = "[seats.foreman]\nwall = \"none\"\nadvisor = \"claude-fable-5-1\"\n";

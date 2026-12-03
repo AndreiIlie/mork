@@ -21,7 +21,6 @@ pub mod resets;
 pub mod seats;
 pub mod stalled;
 pub mod stance;
-pub mod subagents;
 pub mod turns;
 pub mod usage;
 
