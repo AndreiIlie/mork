@@ -309,9 +309,12 @@ impl<'a> Poster<'a> {
     fn answered(&mut self, who: &Who, from: &Sender) {
         if *from == Sender::Operator || from.is_orchestrator() {
             // Only the operator's message closes an ask at will; an orchestrator's closes just those given to it (fac-288).
-            let intent = self.messages.iter().rev().find(|m| m.from == *from).and_then(|m| m.intent);
+            let last = self.messages.iter().rev().find(|m| m.from == *from);
+            let (intent, choice) = (last.and_then(|m| m.intent), last.and_then(|m| m.choice));
             let mut given = crate::lifecycle::brief::close_given_plan(self, who, from, intent);
-            given.extend(self.close_answers(&who.key, Some(from), true));
+            if choice.is_some() || !crate::lifecycle::brief::answering_mechanical(self, who, from, intent) {
+                given.extend(self.close_answers(&who.key, Some(from), true));
+            }
             given.extend(self.close_by_message(who, from));
             // An orchestrator's message that closes a given ask is marked with it: plan or answer ask first (fac-160).
             if from.is_orchestrator()
