@@ -143,6 +143,7 @@ function FoldedRow({
   const line = (
     <>
       <span className="shrink-0 font-mono">{label}</span>
+      {m.intent !== undefined && <span className="shrink-0">{m.intent}</span>}
       {preview !== "" && <span className="min-w-0 truncate">{preview}</span>}
       <span className="h-px min-w-6 flex-1 bg-gray-400" />
       <span className="shrink-0 font-mono tabular-nums">{clockTime(m.time_ms, tzOffsetMin)}</span>
@@ -266,6 +267,7 @@ function MessageRow({ m, place, reviewForeman, tzOffsetMin, nowMs, live, hand, t
       )}
       {hand !== undefined && <AskLabel hand={hand} nowMs={nowMs} />}
       <span className="font-mono text-label-12 tabular-nums text-gray-700">{clockTime(m.time_ms, tzOffsetMin)}</span>
+      {m.intent !== undefined && <span className="text-label-12 text-gray-700">{m.intent}</span>}
       {delivery}
     </div>
   );

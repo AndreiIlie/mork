@@ -211,7 +211,7 @@ impl Secrets {
     }
 }
 
-pub use mork_core::internals::internals;
+pub use mork_core::internals::{in_commits, internals};
 
 // As its walls see it (3.7.3, M3.5): a symlink is never followed, in or out of the set; the depth
 // is bounded.

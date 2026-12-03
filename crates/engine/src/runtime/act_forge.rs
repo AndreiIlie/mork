@@ -167,7 +167,14 @@ fn push(c: &Call, card: &CardId, branch: &str, commit: &Sha) -> Result<Value, Ac
     }
     let base = format!("refs/heads/{}", p.base);
     let messages = mirror::messages(&c.home, &m, &from, commit.as_str(), &base).map_err(failed)?;
-    check(c, &messages, "a commit message")?;
+    let joined: String = messages.iter().map(|(_, m)| m.as_str()).collect::<Vec<_>>().join("\n");
+    if let Some(kind) = c.secrets().hit(&joined) {
+        return Err(ActionFailure::Leak { words: format!("leak: this would publish {kind}, in a commit message") });
+    }
+    let home = c.home.root().display().to_string();
+    if let Some(found) = secrets::in_commits(&c.config.internals, &home, &messages) {
+        return Err(ActionFailure::Internals { words: format!("internals: {found}, in the commit messages") });
+    }
     check(c, branch, "the branch's name")?;
     let (to, env) = source(&p).map_err(failed)?;
     match mirror::push(&c.home, &m, &to, commit.as_str(), branch, &env).map_err(String::from) {

@@ -175,7 +175,16 @@ fn checks_run(state: &State, key: &AgentKey, project: &str, ctx: Ctx<'_>) -> ser
         "base": config.map(|p| p.base.clone()),
         "fork": fork_of(state, key),
         "checks": config.and_then(|p| p.checks.as_ref()).map(|k| json!({"command": k.command, "folder": k.folder})),
+        "internals": hide_for(state, key, ctx),
     })
+}
+
+// The hide list a full card's builder checks its commit messages against before `built` (fac-852); none when
+// hide is off or the clone is no full card's, whose commits the engine never checks.
+fn hide_for(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Option<mork_types::config::Internals> {
+    let agent = state.agents.get(key)?;
+    let card = crate::messages::places::card_of(state, &agent.place).and_then(|c| state.cards.get(&c))?;
+    (card.mode == mork_types::card::Mode::Full && ctx.config.internals.hide).then(|| ctx.config.internals.clone())
 }
 
 // Review clones lack `origin/<base>`: their checks compare against the card's fork or base tip.
