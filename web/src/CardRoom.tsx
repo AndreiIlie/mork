@@ -30,8 +30,9 @@ function ownRoomLabel(card: CardHeader): string {
   return card.mode === "full" && atBrief ? "Spec" : "Build";
 }
 
-// The builder's chat names the deliverable its session works on: the rail's current one.
-function builderRoom(parts: StageNode[]): string | undefined {
+// The builder's chat names the deliverable its session works on, or Fix between verify rounds.
+function builderRoom(nodes: StageNode[], parts: StageNode[]): string | undefined {
+  if (nodes.some((n) => n.kind === "fix" && n.at === "current")) return "Fix";
   const working = parts.find((n) => n.at === "current");
   return working && `Deliverable ${working.n} of ${parts.length}`;
 }
@@ -146,7 +147,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
             seat={seats.find((s) => s.agent === openSeat)}
             place={openPlace}
             name={seatName(openSeat)}
-            room={(openSeat === roomSeat && openPlace === card.id && builderRoom(parts)) || seatRoomLabel(openSeat, openPlace, card, review?.card)}
+            room={(openSeat === roomSeat && openPlace === card.id && builderRoom(nodes, parts)) || seatRoomLabel(openSeat, openPlace, card, review?.card)}
             view={views[openPlace]}
             answering={answering}
             asks={{ hands, triage: buildView.triage, jump: linked?.seq }}
