@@ -87,10 +87,18 @@ impl Sim {
     /// The review card's foreman ends its round, having verified and resolved the fixes of its findings numbered
     /// `fixed`: `review-pass`, or `review-fail` with `findings`.
     pub fn round_ends(&mut self, card: &str, fixed: &[u64], findings: &[Value]) -> Decision {
+        self.round_rated(card, fixed, findings, json!("reasoning=3.0"))
+    }
+
+    /// `round_ends`, a `review-fail` rating the builder's fix `fix`.
+    pub fn round_rated(&mut self, card: &str, fixed: &[u64], findings: &[Value], fix: Value) -> Decision {
         let rc = self.review_card(card);
         let resolves: Vec<Value> = fixed.iter().map(|n| json!({"resolve": {"card": rc, "n": n}})).collect();
         let mut r = reply(if findings.is_empty() { "review-pass" } else { "review-fail" }, "The round");
         r["findings"] = json!(findings);
+        if !findings.is_empty() {
+            r["fix_difficulty"] = fix;
+        }
         let d = self.turn_sending(&format!("{rc}/foreman"), &resolves, r);
         self.settle_actions();
         d

@@ -103,6 +103,9 @@ fn start_in(
     }
     c.visual = visual;
     c.first_seq = p.state.next_seq;
+    if mode == Mode::Full {
+        c.peak_difficulty.clone_from(&agent.difficulty);
+    }
     p.put_card(c.clone());
     choice::assign(p, &mut agent, Why::Start, None, ctx)?;
     start_seats(p, &c, agent);

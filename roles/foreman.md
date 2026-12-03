@@ -47,5 +47,6 @@ A manually started pass waits for the operator’s done.
 
 `working` (a question in your flagged hand message, a child's report still outstanding or other work in progress), `report-ready` and `blocked`.
 The outcomes `review-pass` and `review-fail` with its findings move a review card only.
+A `review-fail` that returns its round to a full card's builder rates that builder's fix in `fix_difficulty`, per builder topic; every other reply leaves it null.
 
 What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, the one folder of a report card's clone you may write: the engine copies them into the project's records as a handoff note of the card.

@@ -106,7 +106,7 @@ fn clean(r: &mut Reply) {
     for s in h.options.iter_mut().chain(&mut h.changes).chain(&mut h.code_shape) {
         *s = scrub(s);
     }
-    for s in r.next_difficulty.iter_mut().chain(&mut r.handoff) {
+    for s in r.next_difficulty.iter_mut().chain(&mut r.handoff).chain(&mut r.fix_difficulty) {
         *s = scrub(s);
     }
     // Only a closing turn's feedback is read, from its raw reply: an ordinary turn's is dropped, never stored.

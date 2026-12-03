@@ -2,6 +2,7 @@
 //! other is stale. A pass approves the files reviewed; a fail's findings go to the reviewed card's foreman for fixes.
 
 use mork_types::card::{Card, Mode, Stage};
+use mork_types::choice::Difficulty;
 use mork_types::ids::{CardId, Sha};
 use mork_types::reply::{Finding, Outcome, Reply, Role};
 use mork_types::review::{Proofs, Raised, Round, Verdict};
@@ -9,6 +10,7 @@ use mork_types::state::Job;
 use serde_json::json;
 
 use crate::decide::{Ctx, Intent};
+use crate::messages::places::Who;
 use crate::post::Poster;
 
 /// Where a review clone's reviewers save their executable proofs, in its `.git` (fac-263).
@@ -98,6 +100,7 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
         json!({"named": kept, "n": open.n, "commit": open.commit, "passed": passed, "findings": raised.findings.len()});
     p.journal("review.verdict", Some(id.as_str()), data);
     if let Some(card) = fixer {
+        rate_fix(p, &card, r);
         return p.intent(Intent::CopyProofs { review: id, card, round: open.n });
     }
     let Some(card) = super::gate::subject(p, &rc).filter(|c| c.stage.is_live()) else { return };
@@ -112,6 +115,27 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
     // Its verification completes if its suite ended too (fac-375).
     crate::queue::runs::reviewed(p, &card.id, ctx);
     crate::queue::train::maintain(p, card.project.as_str(), ctx);
+}
+
+/// Whether `who`'s reply gives review card `rc`'s round its verdict: its room foreman's, never its DM's.
+pub(crate) fn gives_verdict(who: &Who, rc: &Card) -> bool {
+    who.role == Role::Foreman && !who.key.as_str().ends_with("/dm") && rc.mode == Mode::Review
+}
+
+/// The full card whose builder fixes a failed round of `rc`, rated by its `fix_difficulty`; a report card has none.
+pub(crate) fn rated_fixer(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
+    fixer_of(p, rc).filter(|id| builds(p, id))
+}
+
+fn builds(p: &Poster<'_>, card: &CardId) -> bool {
+    p.card(card).is_some_and(|c| c.mode == Mode::Full)
+}
+
+// The foreman's rating of the builder's fix stays on the fixing card for the fix and join requests that follow.
+fn rate_fix(p: &mut Poster<'_>, card: &CardId, r: &Reply) {
+    let Some(mut c) = p.card(card).filter(|_| builds(p, card)) else { return };
+    c.fix_difficulty = r.fix_difficulty.as_deref().and_then(|w| Difficulty::for_seat("builder", w).ok());
+    p.put_card(c);
 }
 
 fn say_passed(p: &mut Poster<'_>, id: &CardId, open: &Round) {
