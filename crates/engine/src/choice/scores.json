@@ -23,39 +23,31 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "max",
-   "elo": 1404,
-   "price": 17.07
+   "elo": 1411,
+   "price": 20.54
   },
   {
    "seat": "builder.reasoning",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "xhigh",
-   "elo": 1373,
-   "price": 9.54
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "claude",
-   "model": "claude-fable-5-2",
-   "effort": "high",
-   "elo": 1359,
-   "price": 5.84
+   "elo": 1371,
+   "price": 11.48
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
-   "elo": 1332,
-   "price": 2.74
+   "elo": 1331,
+   "price": 2.89
   },
   {
    "seat": "builder.reasoning",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "max",
-   "elo": 1328,
+   "elo": 1321,
    "price": 5.09
   },
   {
@@ -64,14 +56,22 @@
    "model": "gemini-4-neon",
    "effort": "high",
    "elo": 1319,
-   "price": 1.59
+   "price": 1.68
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "claude",
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "elo": 1309,
+   "price": 7.03
   },
   {
    "seat": "builder.reasoning",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
-   "elo": 1315,
+   "elo": 1306,
    "price": 3.07
   },
   {
@@ -79,167 +79,167 @@
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "high",
-   "elo": 1313,
-   "price": 4.99
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "max",
-   "elo": 1307,
-   "price": 3.48
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "claude",
-   "model": "claude-fable-5-2",
-   "effort": "medium",
-   "elo": 1305,
-   "price": 2.44
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "xhigh",
-   "elo": 1304,
-   "price": 2.19
+   "elo": 1303,
+   "price": 2.85
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "medium",
-   "elo": 1302,
-   "price": 4.24
+   "elo": 1292,
+   "price": 2.42
   },
   {
    "seat": "builder.reasoning",
    "cli": "codex",
    "model": "gpt-6.2-astra",
-   "effort": "high",
-   "elo": 1296,
-   "price": 1.8
+   "effort": "xhigh",
+   "elo": 1287,
+   "price": 3.02
   },
   {
    "seat": "builder.reasoning",
    "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "max",
+   "model": "claude-fable-5-2",
+   "effort": "medium",
    "elo": 1286,
-   "price": 4.77
+   "price": 2.94
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "medium",
-   "elo": 1283,
-   "price": 0.81
+   "elo": 1285,
+   "price": 0.85
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "max",
+   "elo": 1273,
+   "price": 1.03
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "max",
+   "elo": 1272,
+   "price": 4.82
   },
   {
    "seat": "builder.reasoning",
    "cli": "codex",
    "model": "gpt-6.2-astra",
-   "effort": "medium",
-   "elo": 1282,
-   "price": 1.41
+   "effort": "max",
+   "elo": 1272,
+   "price": 4.79
   },
   {
    "seat": "builder.reasoning",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "low",
-   "elo": 1274,
-   "price": 1.99
+   "elo": 1270,
+   "price": 2.4
   },
   {
    "seat": "builder.reasoning",
-   "cli": "agy",
-   "model": "gemini-4-hydrogen",
-   "effort": "xhigh",
-   "elo": 1274,
-   "price": 2.03
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "high",
+   "elo": 1265,
+   "price": 2.48
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "medium",
+   "elo": 1263,
+   "price": 1.94
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "low",
-   "elo": 1273,
-   "price": 4.62
+   "elo": 1263,
+   "price": 2.64
   },
   {
    "seat": "builder.reasoning",
    "cli": "codex",
    "model": "gpt-6.2-sol",
-   "effort": "max",
-   "elo": 1271,
-   "price": 1.03
+   "effort": "xhigh",
+   "elo": 1261,
+   "price": 0.66
   },
   {
    "seat": "builder.reasoning",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1266,
-   "price": 1.99
+   "cli": "agy",
+   "model": "gemini-4-hydrogen",
+   "effort": "xhigh",
+   "elo": 1260,
+   "price": 2.25
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "high",
-   "elo": 1266,
-   "price": 1.99
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "xhigh",
-   "elo": 1260,
-   "price": 0.66
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1257,
-   "price": 0.57
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "xhigh",
-   "elo": 1251,
-   "price": 1.95
+   "elo": 1256,
+   "price": 2.46
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "high",
-   "elo": 1251,
-   "price": 1.2
+   "elo": 1239,
+   "price": 1.33
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "xhigh",
+   "elo": 1238,
+   "price": 1.97
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "high",
+   "elo": 1236,
+   "price": 0.57
   },
   {
    "seat": "builder.reasoning",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "medium",
-   "elo": 1248,
+   "elo": 1233,
    "price": 0.42
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "low",
+   "elo": 1231,
+   "price": 0.79
   },
   {
    "seat": "builder.reasoning",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "max",
-   "elo": 1242,
+   "elo": 1230,
    "price": 0.82
   },
   {
@@ -247,55 +247,55 @@
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "medium",
-   "elo": 1235,
-   "price": 1.41
+   "elo": 1217,
+   "price": 1.74
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "medium",
-   "elo": 1235,
-   "price": 1.41
+   "elo": 1217,
+   "price": 1.74
   },
   {
    "seat": "builder.reasoning",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "low",
-   "elo": 1210,
-   "price": 0.57
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "xhigh",
-   "elo": 1201,
-   "price": 0.34
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1213,
+   "price": 2.46
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "low",
-   "elo": 1200,
-   "price": 0.37
+   "elo": 1213,
+   "price": 0.39
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "low",
+   "elo": 1195,
+   "price": 0.18
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "xhigh",
+   "elo": 1194,
+   "price": 0.34
   },
   {
    "seat": "builder.reasoning",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "high",
-   "elo": 1190,
-   "price": 0.67
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "high",
-   "elo": 1190,
+   "elo": 1179,
    "price": 0.67
   },
   {
@@ -303,24 +303,24 @@
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "high",
-   "elo": 1183,
+   "elo": 1179,
    "price": 0.23
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "agy",
+   "model": "claude-sonnet-5-5",
+   "effort": "high",
+   "elo": 1179,
+   "price": 0.67
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "medium",
-   "elo": 1178,
-   "price": 0.51
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "low",
    "elo": 1171,
-   "price": 0.18
+   "price": 0.57
   },
   {
    "seat": "builder.reasoning",
@@ -333,25 +333,9 @@
   {
    "seat": "builder.reasoning",
    "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1125,
-   "price": 0.56
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1125,
-   "price": 0.56
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1109,
+   "elo": 1101,
    "price": 0.32
   },
   {
@@ -359,39 +343,55 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1109,
+   "elo": 1101,
    "price": 0.32
-  },
-  {
-   "seat": "builder.reasoning",
-   "cli": "codex",
-   "model": "gpt-6-luna",
-   "effort": "max",
-   "elo": 1100,
-   "price": 0.09
   },
   {
    "seat": "builder.reasoning",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "low",
-   "elo": 1091,
+   "elo": 1099,
    "price": 0.06
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1098,
+   "price": 0.7
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1098,
+   "price": 0.7
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6-luna",
+   "effort": "max",
+   "elo": 1097,
+   "price": 0.09
   },
   {
    "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "low",
-   "elo": 1068,
-   "price": 0.24
+   "elo": 1069,
+   "price": 0.26
   },
   {
    "seat": "builder.reasoning",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1065,
+   "elo": 1059,
    "price": 0.21
   },
   {
@@ -399,7 +399,7 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1065,
+   "elo": 1059,
    "price": 0.21
   },
   {
@@ -407,7 +407,7 @@
    "cli": "codex",
    "model": "gpt-6-luna",
    "effort": "low",
-   "elo": 1010,
+   "elo": 1007,
    "price": 0.01
   },
   {
@@ -415,32 +415,32 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "max",
-   "elo": 1404,
-   "price": 17.07
+   "elo": 1411,
+   "price": 20.54
   },
   {
    "seat": "review-foreman",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "xhigh",
-   "elo": 1373,
-   "price": 9.54
+   "elo": 1371,
+   "price": 11.48
   },
   {
    "seat": "review-foreman",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "high",
-   "elo": 1359,
-   "price": 5.84
+   "elo": 1346,
+   "price": 7.03
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
-   "elo": 1332,
-   "price": 2.74
+   "elo": 1331,
+   "price": 2.89
   },
   {
    "seat": "review-foreman",
@@ -455,15 +455,15 @@
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "high",
-   "elo": 1319,
-   "price": 1.59
+   "elo": 1321,
+   "price": 1.68
   },
   {
    "seat": "review-foreman",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
-   "elo": 1315,
+   "elo": 1312,
    "price": 3.07
   },
   {
@@ -471,167 +471,175 @@
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "high",
-   "elo": 1313,
-   "price": 4.99
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "max",
-   "elo": 1307,
-   "price": 3.48
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "claude",
-   "model": "claude-fable-5-2",
-   "effort": "medium",
-   "elo": 1305,
-   "price": 2.44
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "xhigh",
-   "elo": 1304,
-   "price": 2.19
+   "elo": 1303,
+   "price": 2.85
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "medium",
-   "elo": 1302,
-   "price": 4.24
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "high",
-   "elo": 1296,
-   "price": 1.8
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "max",
-   "elo": 1286,
-   "price": 4.77
+   "elo": 1292,
+   "price": 2.42
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "medium",
-   "elo": 1283,
-   "price": 0.81
+   "elo": 1288,
+   "price": 0.85
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "claude",
+   "model": "claude-fable-5-2",
+   "effort": "medium",
+   "elo": 1284,
+   "price": 2.94
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "max",
+   "elo": 1272,
+   "price": 4.82
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "max",
+   "elo": 1272,
+   "price": 4.79
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "xhigh",
+   "elo": 1270,
+   "price": 3.02
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "high",
+   "elo": 1265,
+   "price": 2.48
   },
   {
    "seat": "review-foreman",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "medium",
-   "elo": 1282,
-   "price": 1.41
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "claude",
-   "model": "claude-fable-5-2",
-   "effort": "low",
-   "elo": 1274,
-   "price": 1.99
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "agy",
-   "model": "gemini-4-hydrogen",
-   "effort": "xhigh",
-   "elo": 1274,
-   "price": 2.03
+   "elo": 1263,
+   "price": 1.94
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "low",
-   "elo": 1273,
-   "price": 4.62
+   "elo": 1263,
+   "price": 2.64
   },
   {
    "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "max",
-   "elo": 1271,
-   "price": 1.03
+   "cli": "agy",
+   "model": "gemini-4-hydrogen",
+   "effort": "xhigh",
+   "elo": 1260,
+   "price": 2.25
   },
   {
    "seat": "review-foreman",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "high",
-   "elo": 1266,
-   "price": 1.99
+   "elo": 1256,
+   "price": 2.46
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "high",
-   "elo": 1266,
-   "price": 1.99
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "xhigh",
-   "elo": 1260,
-   "price": 0.66
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1257,
-   "price": 0.57
+   "elo": 1256,
+   "price": 2.46
   },
   {
    "seat": "review-foreman",
    "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "xhigh",
-   "elo": 1251,
-   "price": 1.95
+   "model": "claude-fable-5-2",
+   "effort": "low",
+   "elo": 1245,
+   "price": 2.4
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "max",
+   "elo": 1241,
+   "price": 1.03
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "high",
-   "elo": 1251,
-   "price": 1.2
+   "elo": 1239,
+   "price": 1.33
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "xhigh",
+   "elo": 1238,
+   "price": 1.97
   },
   {
    "seat": "review-foreman",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "medium",
-   "elo": 1248,
+   "elo": 1233,
    "price": 0.42
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "high",
+   "elo": 1233,
+   "price": 0.57
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "elo": 1232,
+   "price": 0.66
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "low",
+   "elo": 1231,
+   "price": 0.79
   },
   {
    "seat": "review-foreman",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "max",
-   "elo": 1242,
+   "elo": 1230,
    "price": 0.82
   },
   {
@@ -639,55 +647,47 @@
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "medium",
-   "elo": 1235,
-   "price": 1.41
+   "elo": 1217,
+   "price": 1.74
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "medium",
-   "elo": 1235,
-   "price": 1.41
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "low",
-   "elo": 1210,
-   "price": 0.57
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "xhigh",
-   "elo": 1201,
-   "price": 0.34
+   "elo": 1217,
+   "price": 1.74
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "low",
-   "elo": 1200,
-   "price": 0.37
+   "elo": 1213,
+   "price": 0.39
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "low",
+   "elo": 1195,
+   "price": 0.18
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "xhigh",
+   "elo": 1194,
+   "price": 0.34
   },
   {
    "seat": "review-foreman",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "high",
-   "elo": 1190,
-   "price": 0.67
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "high",
-   "elo": 1190,
+   "elo": 1179,
    "price": 0.67
   },
   {
@@ -695,24 +695,24 @@
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "high",
-   "elo": 1183,
+   "elo": 1179,
    "price": 0.23
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "agy",
+   "model": "claude-sonnet-5-5",
+   "effort": "high",
+   "elo": 1179,
+   "price": 0.67
   },
   {
    "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "medium",
-   "elo": 1178,
-   "price": 0.51
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "low",
    "elo": 1171,
-   "price": 0.18
+   "price": 0.57
   },
   {
    "seat": "review-foreman",
@@ -725,25 +725,9 @@
   {
    "seat": "review-foreman",
    "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1125,
-   "price": 0.56
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1125,
-   "price": 0.56
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1109,
+   "elo": 1101,
    "price": 0.32
   },
   {
@@ -751,39 +735,55 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1109,
+   "elo": 1101,
    "price": 0.32
-  },
-  {
-   "seat": "review-foreman",
-   "cli": "codex",
-   "model": "gpt-6-luna",
-   "effort": "max",
-   "elo": 1100,
-   "price": 0.09
   },
   {
    "seat": "review-foreman",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "low",
-   "elo": 1091,
+   "elo": 1099,
    "price": 0.06
   },
   {
    "seat": "review-foreman",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1098,
+   "price": 0.7
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1098,
+   "price": 0.7
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6-luna",
+   "effort": "max",
+   "elo": 1097,
+   "price": 0.09
+  },
+  {
+   "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "low",
-   "elo": 1068,
-   "price": 0.24
+   "elo": 1069,
+   "price": 0.26
   },
   {
    "seat": "review-foreman",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1065,
+   "elo": 1059,
    "price": 0.21
   },
   {
@@ -791,7 +791,7 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1065,
+   "elo": 1059,
    "price": 0.21
   },
   {
@@ -799,7 +799,7 @@
    "cli": "codex",
    "model": "gpt-6-luna",
    "effort": "low",
-   "elo": 1010,
+   "elo": 1007,
    "price": 0.01
   },
   {
@@ -807,7 +807,7 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "max",
-   "elo": 1819,
+   "elo": 1829,
    "price": 21.28
   },
   {
@@ -815,7 +815,7 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "xhigh",
-   "elo": 1812,
+   "elo": 1823,
    "price": 11.89
   },
   {
@@ -823,7 +823,7 @@
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "max",
-   "elo": 1807,
+   "elo": 1814,
    "price": 8.97
   },
   {
@@ -831,7 +831,7 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "high",
-   "elo": 1803,
+   "elo": 1811,
    "price": 7.28
   },
   {
@@ -839,7 +839,7 @@
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
-   "elo": 1789,
+   "elo": 1791,
    "price": 5.41
   },
   {
@@ -847,39 +847,31 @@
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "max",
-   "elo": 1783,
+   "elo": 1790,
    "price": 7.45
-  },
-  {
-   "seat": "baseline",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "high",
-   "elo": 1770,
-   "price": 1.98
-  },
-  {
-   "seat": "baseline",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "xhigh",
-   "elo": 1769,
-   "price": 2.46
   },
   {
    "seat": "baseline",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "medium",
-   "elo": 1767,
+   "elo": 1771,
    "price": 3.05
+  },
+  {
+   "seat": "baseline",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "xhigh",
+   "elo": 1770,
+   "price": 3.04
   },
   {
    "seat": "baseline",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "max",
-   "elo": 1766,
+   "elo": 1768,
    "price": 5.5
   },
   {
@@ -887,71 +879,79 @@
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "xhigh",
-   "elo": 1764,
+   "elo": 1766,
    "price": 3.46
   },
   {
    "seat": "baseline",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
+   "cli": "agy",
+   "model": "gemini-4-neon",
    "effort": "xhigh",
-   "elo": 1763,
-   "price": 3.04
+   "elo": 1765,
+   "price": 2.46
   },
   {
    "seat": "baseline",
    "cli": "agy",
    "model": "gemini-4-carbon",
-   "effort": "medium",
+   "effort": "high",
+   "elo": 1763,
+   "price": 1.98
+  },
+  {
+   "seat": "baseline",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "high",
    "elo": 1761,
-   "price": 1.68
+   "price": 2.85
+  },
+  {
+   "seat": "baseline",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "medium",
+   "elo": 1759,
+   "price": 2.23
   },
   {
    "seat": "baseline",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "high",
-   "elo": 1760,
+   "elo": 1756,
    "price": 1.43
-  },
-  {
-   "seat": "baseline",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "high",
-   "elo": 1759,
-   "price": 2.85
-  },
-  {
-   "seat": "baseline",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "max",
-   "elo": 1757,
-   "price": 1.49
-  },
-  {
-   "seat": "baseline",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "medium",
-   "elo": 1754,
-   "price": 2.23
   },
   {
    "seat": "baseline",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "low",
-   "elo": 1751,
+   "elo": 1753,
    "price": 2.49
+  },
+  {
+   "seat": "baseline",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "medium",
+   "elo": 1753,
+   "price": 1.68
+  },
+  {
+   "seat": "baseline",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "max",
+   "elo": 1751,
+   "price": 1.49
   },
   {
    "seat": "baseline",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "high",
-   "elo": 1751,
+   "elo": 1749,
    "price": 3.09
   },
   {
@@ -959,7 +959,7 @@
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "high",
-   "elo": 1751,
+   "elo": 1749,
    "price": 3.09
   },
   {
@@ -967,7 +967,7 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "xhigh",
-   "elo": 1749,
+   "elo": 1743,
    "price": 0.96
   },
   {
@@ -975,23 +975,15 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "high",
-   "elo": 1747,
+   "elo": 1741,
    "price": 0.83
-  },
-  {
-   "seat": "baseline",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "low",
-   "elo": 1742,
-   "price": 1.83
   },
   {
    "seat": "baseline",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "medium",
-   "elo": 1740,
+   "elo": 1736,
    "price": 0.73
   },
   {
@@ -999,15 +991,23 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "medium",
-   "elo": 1738,
+   "elo": 1733,
    "price": 0.6
+  },
+  {
+   "seat": "baseline",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "low",
+   "elo": 1733,
+   "price": 1.83
   },
   {
    "seat": "baseline",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "medium",
-   "elo": 1729,
+   "elo": 1724,
    "price": 2.19
   },
   {
@@ -1015,7 +1015,7 @@
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "medium",
-   "elo": 1729,
+   "elo": 1724,
    "price": 2.19
   },
   {
@@ -1023,23 +1023,15 @@
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "low",
-   "elo": 1715,
+   "elo": 1722,
    "price": 0.91
-  },
-  {
-   "seat": "baseline",
-   "cli": "agy",
-   "model": "gemini-4-hydrogen",
-   "effort": "xhigh",
-   "elo": 1713,
-   "price": 1.22
   },
   {
    "seat": "baseline",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "high",
-   "elo": 1711,
+   "elo": 1712,
    "price": 1.29
   },
   {
@@ -1047,31 +1039,31 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "high",
-   "elo": 1711,
+   "elo": 1712,
    "price": 1.29
+  },
+  {
+   "seat": "baseline",
+   "cli": "agy",
+   "model": "gemini-4-hydrogen",
+   "effort": "xhigh",
+   "elo": 1699,
+   "price": 1.22
   },
   {
    "seat": "baseline",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "max",
-   "elo": 1699,
-   "price": 0.7
-  },
-  {
-   "seat": "baseline",
-   "cli": "agy",
-   "model": "gemini-4-hydrogen",
-   "effort": "high",
    "elo": 1698,
-   "price": 0.72
+   "price": 0.7
   },
   {
    "seat": "baseline",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "low",
-   "elo": 1696,
+   "elo": 1692,
    "price": 0.34
   },
   {
@@ -1079,39 +1071,23 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "low",
-   "elo": 1694,
+   "elo": 1690,
    "price": 0.27
   },
   {
    "seat": "baseline",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1671,
-   "price": 0.88
-  },
-  {
-   "seat": "baseline",
    "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1671,
-   "price": 0.88
-  },
-  {
-   "seat": "baseline",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "xhigh",
-   "elo": 1669,
-   "price": 0.29
+   "model": "gemini-4-hydrogen",
+   "effort": "high",
+   "elo": 1683,
+   "price": 0.72
   },
   {
    "seat": "baseline",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "medium",
-   "elo": 1668,
+   "elo": 1674,
    "price": 0.12
   },
   {
@@ -1124,26 +1100,50 @@
   },
   {
    "seat": "baseline",
-   "cli": "agy",
-   "model": "gemini-4-hydrogen",
-   "effort": "medium",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "xhigh",
+   "elo": 1666,
+   "price": 0.29
+  },
+  {
+   "seat": "baseline",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "low",
    "elo": 1665,
-   "price": 0.31
+   "price": 0.88
+  },
+  {
+   "seat": "baseline",
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1665,
+   "price": 0.88
   },
   {
    "seat": "baseline",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "low",
-   "elo": 1649,
+   "elo": 1661,
    "price": 0.05
+  },
+  {
+   "seat": "baseline",
+   "cli": "agy",
+   "model": "gemini-4-hydrogen",
+   "effort": "medium",
+   "elo": 1652,
+   "price": 0.31
   },
   {
    "seat": "baseline",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1647,
+   "elo": 1642,
    "price": 0.61
   },
   {
@@ -1151,7 +1151,7 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1647,
+   "elo": 1642,
    "price": 0.61
   },
   {
@@ -1159,7 +1159,7 @@
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1623,
+   "elo": 1616,
    "price": 0.4
   },
   {
@@ -1167,7 +1167,7 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1623,
+   "elo": 1616,
    "price": 0.4
   },
   {
@@ -1175,15 +1175,23 @@
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "low",
-   "elo": 1615,
+   "elo": 1605,
    "price": 0.14
   },
   {
    "seat": "builder.ui",
    "cli": "claude",
    "model": "claude-fable-5-2",
+   "effort": "medium",
+   "elo": 1829,
+   "price": 3.05
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "claude",
+   "model": "claude-fable-5-2",
    "effort": "max",
-   "elo": 1819,
+   "elo": 1829,
    "price": 21.28
   },
   {
@@ -1191,199 +1199,167 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "xhigh",
-   "elo": 1812,
+   "elo": 1823,
    "price": 11.89
   },
   {
    "seat": "builder.ui",
    "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "max",
-   "elo": 1807,
-   "price": 8.97
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "high",
-   "elo": 1803,
+   "elo": 1811,
    "price": 7.28
   },
   {
    "seat": "builder.ui",
    "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "xhigh",
-   "elo": 1789,
-   "price": 5.41
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "max",
-   "elo": 1783,
+   "elo": 1790,
    "price": 7.45
   },
   {
    "seat": "builder.ui",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "high",
-   "elo": 1770,
-   "price": 1.98
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "xhigh",
+   "elo": 1790,
+   "price": 3.46
   },
   {
    "seat": "builder.ui",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "xhigh",
-   "elo": 1769,
-   "price": 2.46
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "max",
+   "elo": 1783,
+   "price": 1.49
   },
   {
    "seat": "builder.ui",
    "cli": "claude",
    "model": "claude-fable-5-2",
-   "effort": "medium",
-   "elo": 1767,
-   "price": 3.05
+   "effort": "low",
+   "elo": 1778,
+   "price": 2.49
   },
   {
    "seat": "builder.ui",
    "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "max",
-   "elo": 1766,
-   "price": 5.5
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
+   "model": "gpt-6.2-sol",
    "effort": "xhigh",
-   "elo": 1764,
-   "price": 3.46
+   "elo": 1772,
+   "price": 0.96
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "max",
+   "elo": 1771,
+   "price": 8.97
   },
   {
    "seat": "builder.ui",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "xhigh",
-   "elo": 1763,
+   "elo": 1770,
    "price": 3.04
   },
   {
    "seat": "builder.ui",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "medium",
-   "elo": 1761,
-   "price": 1.68
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "max",
+   "elo": 1768,
+   "price": 5.5
   },
   {
    "seat": "builder.ui",
    "cli": "agy",
    "model": "gemini-4-neon",
+   "effort": "xhigh",
+   "elo": 1765,
+   "price": 2.46
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
    "effort": "high",
-   "elo": 1760,
-   "price": 1.43
+   "elo": 1763,
+   "price": 1.98
   },
   {
    "seat": "builder.ui",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "high",
-   "elo": 1759,
+   "elo": 1761,
    "price": 2.85
   },
   {
    "seat": "builder.ui",
    "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "max",
-   "elo": 1757,
-   "price": 1.49
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "medium",
-   "elo": 1754,
+   "elo": 1759,
    "price": 2.23
   },
   {
    "seat": "builder.ui",
-   "cli": "claude",
-   "model": "claude-fable-5-2",
-   "effort": "low",
-   "elo": 1751,
-   "price": 2.49
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "medium",
+   "elo": 1753,
+   "price": 1.68
   },
   {
    "seat": "builder.ui",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1751,
-   "price": 3.09
+   "effort": "xhigh",
+   "elo": 1750,
+   "price": 5.41
   },
   {
    "seat": "builder.ui",
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "high",
-   "elo": 1751,
+   "elo": 1749,
    "price": 3.09
   },
   {
    "seat": "builder.ui",
    "cli": "codex",
    "model": "gpt-6.2-sol",
-   "effort": "xhigh",
-   "elo": 1749,
-   "price": 0.96
+   "effort": "high",
+   "elo": 1744,
+   "price": 0.83
   },
   {
    "seat": "builder.ui",
    "cli": "codex",
    "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1747,
-   "price": 0.83
+   "effort": "medium",
+   "elo": 1733,
+   "price": 0.6
   },
   {
    "seat": "builder.ui",
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "low",
-   "elo": 1742,
+   "elo": 1733,
    "price": 1.83
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "medium",
-   "elo": 1740,
-   "price": 0.73
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "medium",
-   "elo": 1738,
-   "price": 0.6
   },
   {
    "seat": "builder.ui",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "medium",
-   "elo": 1729,
+   "elo": 1724,
    "price": 2.19
   },
   {
@@ -1391,7 +1367,7 @@
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "medium",
-   "elo": 1729,
+   "elo": 1724,
    "price": 2.19
   },
   {
@@ -1399,55 +1375,63 @@
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "low",
-   "elo": 1715,
+   "elo": 1722,
    "price": 0.91
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "high",
+   "elo": 1712,
+   "price": 1.29
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "agy",
+   "model": "claude-sonnet-5-5",
+   "effort": "high",
+   "elo": 1712,
+   "price": 1.29
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1706,
+   "price": 3.09
   },
   {
    "seat": "builder.ui",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "xhigh",
-   "elo": 1713,
+   "elo": 1699,
    "price": 1.22
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "high",
-   "elo": 1711,
-   "price": 1.29
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "high",
-   "elo": 1711,
-   "price": 1.29
   },
   {
    "seat": "builder.ui",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "max",
-   "elo": 1699,
+   "elo": 1698,
    "price": 0.7
   },
   {
    "seat": "builder.ui",
    "cli": "agy",
-   "model": "gemini-4-hydrogen",
+   "model": "gemini-4-neon",
    "effort": "high",
-   "elo": 1698,
-   "price": 0.72
+   "elo": 1696,
+   "price": 1.43
   },
   {
    "seat": "builder.ui",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "low",
-   "elo": 1696,
+   "elo": 1692,
    "price": 0.34
   },
   {
@@ -1455,39 +1439,31 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "low",
-   "elo": 1694,
+   "elo": 1690,
    "price": 0.27
   },
   {
    "seat": "builder.ui",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1671,
-   "price": 0.88
+   "cli": "agy",
+   "model": "gemini-4-hydrogen",
+   "effort": "high",
+   "elo": 1683,
+   "price": 0.72
   },
   {
    "seat": "builder.ui",
    "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1671,
-   "price": 0.88
-  },
-  {
-   "seat": "builder.ui",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "xhigh",
-   "elo": 1669,
-   "price": 0.29
+   "model": "gemini-4-neon",
+   "effort": "medium",
+   "elo": 1676,
+   "price": 0.73
   },
   {
    "seat": "builder.ui",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "medium",
-   "elo": 1668,
+   "elo": 1674,
    "price": 0.12
   },
   {
@@ -1500,26 +1476,50 @@
   },
   {
    "seat": "builder.ui",
-   "cli": "agy",
-   "model": "gemini-4-hydrogen",
-   "effort": "medium",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "xhigh",
+   "elo": 1666,
+   "price": 0.29
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "low",
    "elo": 1665,
-   "price": 0.31
+   "price": 0.88
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1665,
+   "price": 0.88
   },
   {
    "seat": "builder.ui",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "low",
-   "elo": 1649,
+   "elo": 1661,
    "price": 0.05
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "agy",
+   "model": "gemini-4-hydrogen",
+   "effort": "medium",
+   "elo": 1652,
+   "price": 0.31
   },
   {
    "seat": "builder.ui",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1647,
+   "elo": 1642,
    "price": 0.61
   },
   {
@@ -1527,7 +1527,7 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1647,
+   "elo": 1642,
    "price": 0.61
   },
   {
@@ -1535,7 +1535,7 @@
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1623,
+   "elo": 1616,
    "price": 0.4
   },
   {
@@ -1543,7 +1543,7 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1623,
+   "elo": 1616,
    "price": 0.4
   },
   {
@@ -1551,7 +1551,7 @@
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "low",
-   "elo": 1615,
+   "elo": 1605,
    "price": 0.14
   },
   {
@@ -1559,391 +1559,391 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "max",
-   "elo": 1430,
-   "price": 27.86
+   "elo": 1420,
+   "price": 44.22
   },
   {
    "seat": "builder.backend",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "xhigh",
-   "elo": 1398,
-   "price": 15.57
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "claude",
-   "model": "claude-fable-5-2",
-   "effort": "high",
-   "elo": 1381,
-   "price": 9.53
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "max",
-   "elo": 1357,
-   "price": 7.99
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "xhigh",
-   "elo": 1344,
-   "price": 4.81
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "xhigh",
-   "elo": 1339,
-   "price": 4.73
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "max",
-   "elo": 1334,
-   "price": 5.9
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "xhigh",
-   "elo": 1331,
-   "price": 3.72
+   "elo": 1408,
+   "price": 15.47
   },
   {
    "seat": "builder.backend",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "medium",
-   "elo": 1329,
-   "price": 3.99
+   "elo": 1393,
+   "price": 2.89
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "claude",
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "elo": 1391,
+   "price": 7.51
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
    "model": "gemini-4-neon",
-   "effort": "high",
-   "elo": 1329,
-   "price": 2.75
+   "effort": "xhigh",
+   "elo": 1351,
+   "price": 6.86
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.2-astra",
-   "effort": "high",
-   "elo": 1324,
-   "price": 3.05
+   "effort": "xhigh",
+   "elo": 1344,
+   "price": 3.23
   },
   {
    "seat": "builder.backend",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "max",
-   "elo": 1316,
-   "price": 7.94
+   "elo": 1342,
+   "price": 11.4
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "max",
+   "elo": 1333,
+   "price": 12.61
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "max",
+   "elo": 1322,
+   "price": 5.12
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "xhigh",
+   "elo": 1321,
+   "price": 7.6
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "high",
+   "elo": 1320,
+   "price": 9.75
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "high",
    "elo": 1316,
-   "price": 10.04
+   "price": 2.65
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "medium",
-   "elo": 1312,
-   "price": 2.39
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "medium",
-   "elo": 1305,
-   "price": 8.53
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1299,
-   "price": 4.89
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "medium",
-   "elo": 1299,
-   "price": 1.4
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1299,
-   "price": 4.89
+   "elo": 1314,
+   "price": 2.07
   },
   {
    "seat": "builder.backend",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "low",
-   "elo": 1297,
-   "price": 3.25
+   "elo": 1313,
+   "price": 2.36
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "xhigh",
+   "elo": 1311,
+   "price": 4.65
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "max",
-   "elo": 1289,
+   "elo": 1311,
    "price": 1.74
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
    "model": "gemini-4-carbon",
-   "effort": "low",
-   "elo": 1286,
-   "price": 9.3
+   "effort": "medium",
+   "elo": 1311,
+   "price": 8.28
   },
   {
    "seat": "builder.backend",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "xhigh",
-   "elo": 1284,
-   "price": 3.24
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1311,
+   "price": 4.35
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "low",
+   "elo": 1301,
+   "price": 9.03
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "xhigh",
-   "elo": 1280,
+   "elo": 1300,
    "price": 1.12
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "agy",
+   "model": "gemini-4-neon",
+   "effort": "high",
+   "elo": 1283,
+   "price": 3.98
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "max",
-   "elo": 1278,
+   "elo": 1282,
    "price": 1.7
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1277,
-   "price": 0.96
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "medium",
-   "elo": 1269,
-   "price": 0.71
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "medium",
-   "elo": 1268,
-   "price": 3.46
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "medium",
-   "elo": 1268,
-   "price": 3.46
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "xhigh",
-   "elo": 1264,
-   "price": 4.09
+   "elo": 1275,
+   "price": 4.45
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "high",
+   "elo": 1274,
+   "price": 0.96
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "medium",
+   "elo": 1273,
+   "price": 3.08
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "medium",
+   "elo": 1273,
+   "price": 3.08
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "medium",
+   "elo": 1271,
+   "price": 0.71
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1268,
+   "price": 4.35
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "high",
-   "elo": 1246,
-   "price": 2.42
+   "elo": 1260,
+   "price": 2.63
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "agy",
+   "model": "gemini-4-neon",
+   "effort": "medium",
+   "elo": 1258,
+   "price": 2.02
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "high",
+   "elo": 1257,
+   "price": 1.87
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "agy",
+   "model": "claude-sonnet-5-5",
+   "effort": "high",
+   "elo": 1257,
+   "price": 1.87
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "low",
-   "elo": 1241,
-   "price": 0.97
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "xhigh",
-   "elo": 1237,
-   "price": 0.71
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "high",
-   "elo": 1228,
-   "price": 1.3
+   "elo": 1250,
+   "price": 0.84
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "low",
-   "elo": 1228,
-   "price": 0.65
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "high",
-   "elo": 1228,
-   "price": 1.3
+   "elo": 1250,
+   "price": 0.94
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.1-terra",
-   "effort": "high",
-   "elo": 1219,
-   "price": 0.34
+   "effort": "xhigh",
+   "elo": 1243,
+   "price": 0.71
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "low",
-   "elo": 1206,
+   "elo": 1227,
    "price": 0.31
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "high",
+   "elo": 1225,
+   "price": 0.34
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "medium",
-   "elo": 1194,
-   "price": 1.04
+   "elo": 1224,
+   "price": 1.13
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "medium",
-   "elo": 1190,
+   "elo": 1197,
    "price": 0.22
   },
   {
    "seat": "builder.backend",
    "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1166,
-   "price": 1.39
+   "model": "claude-sonnet-5-5",
+   "effort": "medium",
+   "elo": 1180,
+   "price": 0.89
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1166,
-   "price": 1.39
+   "model": "claude-sonnet-5-5",
+   "effort": "medium",
+   "elo": 1180,
+   "price": 0.89
   },
   {
    "seat": "builder.backend",
    "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "medium",
-   "elo": 1153,
-   "price": 0.62
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1161,
+   "price": 1.23
   },
   {
    "seat": "builder.backend",
    "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "medium",
-   "elo": 1153,
-   "price": 0.62
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1161,
+   "price": 1.23
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "agy",
+   "model": "gemini-4-hydrogen",
+   "effort": "low",
+   "elo": 1144,
+   "price": 0.52
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "low",
-   "elo": 1131,
+   "elo": 1140,
    "price": 0.09
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "low",
+   "elo": 1136,
+   "price": 0.58
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "agy",
+   "model": "claude-sonnet-5-5",
+   "effort": "low",
+   "elo": 1136,
+   "price": 0.58
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6-luna",
    "effort": "max",
-   "elo": 1122,
+   "elo": 1108,
    "price": 0.14
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "low",
-   "elo": 1113,
-   "price": 0.4
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "low",
-   "elo": 1113,
-   "price": 0.4
-  },
-  {
-   "seat": "builder.backend",
-   "cli": "agy",
-   "model": "gemini-4-hydrogen",
-   "effort": "low",
-   "elo": 1105,
-   "price": 0.48
   },
   {
    "seat": "builder.backend",
    "cli": "codex",
    "model": "gpt-6-luna",
    "effort": "low",
-   "elo": 1034,
+   "elo": 1020,
    "price": 0.01
   },
   {
@@ -1951,391 +1951,391 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "max",
-   "elo": 1430,
-   "price": 27.86
+   "elo": 1420,
+   "price": 44.22
   },
   {
    "seat": "builder.data",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "xhigh",
-   "elo": 1398,
-   "price": 15.57
-  },
-  {
-   "seat": "builder.data",
-   "cli": "claude",
-   "model": "claude-fable-5-2",
-   "effort": "high",
-   "elo": 1381,
-   "price": 9.53
-  },
-  {
-   "seat": "builder.data",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "max",
-   "elo": 1357,
-   "price": 7.99
-  },
-  {
-   "seat": "builder.data",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "xhigh",
-   "elo": 1344,
-   "price": 4.81
-  },
-  {
-   "seat": "builder.data",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "xhigh",
-   "elo": 1339,
-   "price": 4.73
-  },
-  {
-   "seat": "builder.data",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "max",
-   "elo": 1334,
-   "price": 5.9
-  },
-  {
-   "seat": "builder.data",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "xhigh",
-   "elo": 1331,
-   "price": 3.72
+   "elo": 1408,
+   "price": 15.47
   },
   {
    "seat": "builder.data",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "medium",
-   "elo": 1329,
-   "price": 3.99
+   "elo": 1393,
+   "price": 2.89
+  },
+  {
+   "seat": "builder.data",
+   "cli": "claude",
+   "model": "claude-fable-5-2",
+   "effort": "high",
+   "elo": 1391,
+   "price": 7.51
   },
   {
    "seat": "builder.data",
    "cli": "agy",
    "model": "gemini-4-neon",
-   "effort": "high",
-   "elo": 1329,
-   "price": 2.75
+   "effort": "xhigh",
+   "elo": 1351,
+   "price": 6.86
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.2-astra",
-   "effort": "high",
-   "elo": 1324,
-   "price": 3.05
+   "effort": "xhigh",
+   "elo": 1344,
+   "price": 3.23
   },
   {
    "seat": "builder.data",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "max",
-   "elo": 1316,
-   "price": 7.94
+   "elo": 1342,
+   "price": 11.4
+  },
+  {
+   "seat": "builder.data",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "max",
+   "elo": 1333,
+   "price": 12.61
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "max",
+   "elo": 1322,
+   "price": 5.12
+  },
+  {
+   "seat": "builder.data",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "xhigh",
+   "elo": 1321,
+   "price": 7.6
   },
   {
    "seat": "builder.data",
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "high",
+   "elo": 1320,
+   "price": 9.75
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "high",
    "elo": 1316,
-   "price": 10.04
+   "price": 2.65
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "medium",
-   "elo": 1312,
-   "price": 2.39
-  },
-  {
-   "seat": "builder.data",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "medium",
-   "elo": 1305,
-   "price": 8.53
-  },
-  {
-   "seat": "builder.data",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1299,
-   "price": 4.89
-  },
-  {
-   "seat": "builder.data",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "medium",
-   "elo": 1299,
-   "price": 1.4
-  },
-  {
-   "seat": "builder.data",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1299,
-   "price": 4.89
+   "elo": 1314,
+   "price": 2.07
   },
   {
    "seat": "builder.data",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "low",
-   "elo": 1297,
-   "price": 3.25
+   "elo": 1313,
+   "price": 2.36
+  },
+  {
+   "seat": "builder.data",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "xhigh",
+   "elo": 1311,
+   "price": 4.65
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "max",
-   "elo": 1289,
+   "elo": 1311,
    "price": 1.74
   },
   {
    "seat": "builder.data",
    "cli": "agy",
    "model": "gemini-4-carbon",
-   "effort": "low",
-   "elo": 1286,
-   "price": 9.3
+   "effort": "medium",
+   "elo": 1311,
+   "price": 8.28
   },
   {
    "seat": "builder.data",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "xhigh",
-   "elo": 1284,
-   "price": 3.24
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1311,
+   "price": 4.35
+  },
+  {
+   "seat": "builder.data",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "low",
+   "elo": 1301,
+   "price": 9.03
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "xhigh",
-   "elo": 1280,
+   "elo": 1300,
    "price": 1.12
+  },
+  {
+   "seat": "builder.data",
+   "cli": "agy",
+   "model": "gemini-4-neon",
+   "effort": "high",
+   "elo": 1283,
+   "price": 3.98
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "max",
-   "elo": 1278,
+   "elo": 1282,
    "price": 1.7
-  },
-  {
-   "seat": "builder.data",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1277,
-   "price": 0.96
-  },
-  {
-   "seat": "builder.data",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "medium",
-   "elo": 1269,
-   "price": 0.71
-  },
-  {
-   "seat": "builder.data",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "medium",
-   "elo": 1268,
-   "price": 3.46
-  },
-  {
-   "seat": "builder.data",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "medium",
-   "elo": 1268,
-   "price": 3.46
   },
   {
    "seat": "builder.data",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "xhigh",
-   "elo": 1264,
-   "price": 4.09
+   "elo": 1275,
+   "price": 4.45
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "high",
+   "elo": 1274,
+   "price": 0.96
+  },
+  {
+   "seat": "builder.data",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "medium",
+   "elo": 1273,
+   "price": 3.08
+  },
+  {
+   "seat": "builder.data",
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "medium",
+   "elo": 1273,
+   "price": 3.08
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "medium",
+   "elo": 1271,
+   "price": 0.71
+  },
+  {
+   "seat": "builder.data",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1268,
+   "price": 4.35
   },
   {
    "seat": "builder.data",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "high",
-   "elo": 1246,
-   "price": 2.42
+   "elo": 1260,
+   "price": 2.63
+  },
+  {
+   "seat": "builder.data",
+   "cli": "agy",
+   "model": "gemini-4-neon",
+   "effort": "medium",
+   "elo": 1258,
+   "price": 2.02
+  },
+  {
+   "seat": "builder.data",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "high",
+   "elo": 1257,
+   "price": 1.87
+  },
+  {
+   "seat": "builder.data",
+   "cli": "agy",
+   "model": "claude-sonnet-5-5",
+   "effort": "high",
+   "elo": 1257,
+   "price": 1.87
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "low",
-   "elo": 1241,
-   "price": 0.97
-  },
-  {
-   "seat": "builder.data",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "xhigh",
-   "elo": 1237,
-   "price": 0.71
-  },
-  {
-   "seat": "builder.data",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "high",
-   "elo": 1228,
-   "price": 1.3
+   "elo": 1250,
+   "price": 0.84
   },
   {
    "seat": "builder.data",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "low",
-   "elo": 1228,
-   "price": 0.65
-  },
-  {
-   "seat": "builder.data",
-   "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "high",
-   "elo": 1228,
-   "price": 1.3
+   "elo": 1250,
+   "price": 0.94
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.1-terra",
-   "effort": "high",
-   "elo": 1219,
-   "price": 0.34
+   "effort": "xhigh",
+   "elo": 1243,
+   "price": 0.71
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "low",
-   "elo": 1206,
+   "elo": 1227,
    "price": 0.31
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "high",
+   "elo": 1225,
+   "price": 0.34
   },
   {
    "seat": "builder.data",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "medium",
-   "elo": 1194,
-   "price": 1.04
+   "elo": 1224,
+   "price": 1.13
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "medium",
-   "elo": 1190,
+   "elo": 1197,
    "price": 0.22
   },
   {
    "seat": "builder.data",
    "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1166,
-   "price": 1.39
+   "model": "claude-sonnet-5-5",
+   "effort": "medium",
+   "elo": 1180,
+   "price": 0.89
   },
   {
    "seat": "builder.data",
    "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "low",
-   "elo": 1166,
-   "price": 1.39
+   "model": "claude-sonnet-5-5",
+   "effort": "medium",
+   "elo": 1180,
+   "price": 0.89
   },
   {
    "seat": "builder.data",
    "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "medium",
-   "elo": 1153,
-   "price": 0.62
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1161,
+   "price": 1.23
   },
   {
    "seat": "builder.data",
    "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "medium",
-   "elo": 1153,
-   "price": 0.62
+   "model": "claude-opus-5-5",
+   "effort": "low",
+   "elo": 1161,
+   "price": 1.23
+  },
+  {
+   "seat": "builder.data",
+   "cli": "agy",
+   "model": "gemini-4-hydrogen",
+   "effort": "low",
+   "elo": 1144,
+   "price": 0.52
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "low",
-   "elo": 1131,
+   "elo": 1140,
    "price": 0.09
+  },
+  {
+   "seat": "builder.data",
+   "cli": "claude",
+   "model": "claude-sonnet-5-5",
+   "effort": "low",
+   "elo": 1136,
+   "price": 0.58
+  },
+  {
+   "seat": "builder.data",
+   "cli": "agy",
+   "model": "claude-sonnet-5-5",
+   "effort": "low",
+   "elo": 1136,
+   "price": 0.58
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6-luna",
    "effort": "max",
-   "elo": 1122,
+   "elo": 1108,
    "price": 0.14
-  },
-  {
-   "seat": "builder.data",
-   "cli": "claude",
-   "model": "claude-sonnet-5-5",
-   "effort": "low",
-   "elo": 1113,
-   "price": 0.4
-  },
-  {
-   "seat": "builder.data",
-   "cli": "agy",
-   "model": "claude-sonnet-5-5",
-   "effort": "low",
-   "elo": 1113,
-   "price": 0.4
-  },
-  {
-   "seat": "builder.data",
-   "cli": "agy",
-   "model": "gemini-4-hydrogen",
-   "effort": "low",
-   "elo": 1105,
-   "price": 0.48
   },
   {
    "seat": "builder.data",
    "cli": "codex",
    "model": "gpt-6-luna",
    "effort": "low",
-   "elo": 1034,
+   "elo": 1020,
    "price": 0.01
   },
   {
@@ -2343,7 +2343,7 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "max",
-   "elo": 1422,
+   "elo": 1409,
    "price": 21.66
   },
   {
@@ -2351,64 +2351,56 @@
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "xhigh",
-   "elo": 1384,
+   "elo": 1373,
    "price": 12.1
   },
   {
    "seat": "builder.text",
    "cli": "claude",
    "model": "claude-fable-5-2",
-   "effort": "high",
-   "elo": 1361,
-   "price": 7.41
-  },
-  {
-   "seat": "builder.text",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "max",
-   "elo": 1316,
-   "price": 6.04
-  },
-  {
-   "seat": "builder.text",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "xhigh",
-   "elo": 1309,
-   "price": 3.15
-  },
-  {
-   "seat": "builder.text",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "xhigh",
-   "elo": 1304,
-   "price": 3.64
+   "effort": "medium",
+   "elo": 1355,
+   "price": 3.1
   },
   {
    "seat": "builder.text",
    "cli": "claude",
    "model": "claude-fable-5-2",
-   "effort": "medium",
-   "elo": 1303,
-   "price": 3.1
+   "effort": "high",
+   "elo": 1351,
+   "price": 7.41
   },
   {
    "seat": "builder.text",
    "cli": "agy",
    "model": "gemini-4-neon",
-   "effort": "high",
-   "elo": 1299,
-   "price": 1.83
+   "effort": "xhigh",
+   "elo": 1310,
+   "price": 3.15
   },
   {
    "seat": "builder.text",
    "cli": "agy",
    "model": "gemini-4-carbon",
    "effort": "high",
-   "elo": 1291,
-   "price": 5.38
+   "elo": 1296,
+   "price": 3.6
+  },
+  {
+   "seat": "builder.text",
+   "cli": "claude",
+   "model": "claude-fable-5-2",
+   "effort": "low",
+   "elo": 1287,
+   "price": 2.53
+  },
+  {
+   "seat": "builder.text",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "medium",
+   "elo": 1286,
+   "price": 3.06
   },
   {
    "seat": "builder.text",
@@ -2420,83 +2412,67 @@
   },
   {
    "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "xhigh",
+   "elo": 1276,
+   "price": 2.74
+  },
+  {
+   "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "max",
+   "elo": 1275,
+   "price": 1.23
+  },
+  {
+   "seat": "builder.text",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "max",
+   "elo": 1269,
+   "price": 6.04
+  },
+  {
+   "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "xhigh",
+   "elo": 1263,
+   "price": 0.79
+  },
+  {
+   "seat": "builder.text",
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1261,
+   "price": 3.15
+  },
+  {
+   "seat": "builder.text",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "xhigh",
+   "elo": 1260,
+   "price": 3.64
+  },
+  {
+   "seat": "builder.text",
    "cli": "agy",
    "model": "gemini-4-carbon",
-   "effort": "medium",
-   "elo": 1282,
-   "price": 4.57
+   "effort": "low",
+   "elo": 1260,
+   "price": 3.34
   },
   {
    "seat": "builder.text",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "max",
-   "elo": 1277,
+   "elo": 1254,
    "price": 4.35
-  },
-  {
-   "seat": "builder.text",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "xhigh",
-   "elo": 1275,
-   "price": 2.74
-  },
-  {
-   "seat": "builder.text",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "high",
-   "elo": 1269,
-   "price": 2.25
-  },
-  {
-   "seat": "builder.text",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "medium",
-   "elo": 1268,
-   "price": 0.93
-  },
-  {
-   "seat": "builder.text",
-   "cli": "claude",
-   "model": "claude-fable-5-2",
-   "effort": "low",
-   "elo": 1265,
-   "price": 2.53
-  },
-  {
-   "seat": "builder.text",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1264,
-   "price": 2.4
-  },
-  {
-   "seat": "builder.text",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1264,
-   "price": 2.4
-  },
-  {
-   "seat": "builder.text",
-   "cli": "codex",
-   "model": "gpt-6.2-astra",
-   "effort": "medium",
-   "elo": 1262,
-   "price": 1.76
-  },
-  {
-   "seat": "builder.text",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "low",
-   "elo": 1259,
-   "price": 4.99
   },
   {
    "seat": "builder.text",
@@ -2509,58 +2485,66 @@
   {
    "seat": "builder.text",
    "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "max",
-   "elo": 1244,
-   "price": 1.23
+   "model": "gpt-6.2-astra",
+   "effort": "high",
+   "elo": 1246,
+   "price": 2.25
   },
   {
    "seat": "builder.text",
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "xhigh",
-   "elo": 1243,
-   "price": 2.19
+   "elo": 1242,
+   "price": 2.58
+  },
+  {
+   "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.2-astra",
+   "effort": "medium",
+   "elo": 1239,
+   "price": 1.76
+  },
+  {
+   "seat": "builder.text",
+   "cli": "agy",
+   "model": "gemini-4-neon",
+   "effort": "high",
+   "elo": 1239,
+   "price": 1.83
   },
   {
    "seat": "builder.text",
    "cli": "codex",
    "model": "gpt-6.1-terra",
    "effort": "max",
-   "elo": 1239,
+   "elo": 1238,
    "price": 1.06
-  },
-  {
-   "seat": "builder.text",
-   "cli": "claude",
-   "model": "claude-opus-5-5",
-   "effort": "medium",
-   "elo": 1235,
-   "price": 1.7
-  },
-  {
-   "seat": "builder.text",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "xhigh",
-   "elo": 1235,
-   "price": 0.79
-  },
-  {
-   "seat": "builder.text",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "medium",
-   "elo": 1235,
-   "price": 1.7
   },
   {
    "seat": "builder.text",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "high",
-   "elo": 1234,
+   "elo": 1236,
    "price": 0.68
+  },
+  {
+   "seat": "builder.text",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "medium",
+   "elo": 1234,
+   "price": 2.23
+  },
+  {
+   "seat": "builder.text",
+   "cli": "agy",
+   "model": "claude-opus-5-5",
+   "effort": "medium",
+   "elo": 1234,
+   "price": 2.23
   },
   {
    "seat": "builder.text",
@@ -2576,15 +2560,31 @@
    "model": "gemini-4-hydrogen",
    "effort": "high",
    "elo": 1226,
-   "price": 1.3
+   "price": 1.53
+  },
+  {
+   "seat": "builder.text",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1218,
+   "price": 3.15
   },
   {
    "seat": "builder.text",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "low",
-   "elo": 1209,
+   "elo": 1208,
    "price": 0.72
+  },
+  {
+   "seat": "builder.text",
+   "cli": "agy",
+   "model": "gemini-4-neon",
+   "effort": "medium",
+   "elo": 1207,
+   "price": 0.93
   },
   {
    "seat": "builder.text",
@@ -2639,8 +2639,8 @@
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "medium",
-   "elo": 1167,
-   "price": 0.55
+   "elo": 1168,
+   "price": 0.65
   },
   {
    "seat": "builder.text",
@@ -2655,7 +2655,7 @@
    "cli": "claude",
    "model": "claude-haiku-5-5",
    "effort": "max",
-   "elo": 1148,
+   "elo": 1149,
    "price": 0.28
   },
   {
@@ -2663,23 +2663,23 @@
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "low",
-   "elo": 1138,
-   "price": 0.68
+   "elo": 1141,
+   "price": 0.89
   },
   {
    "seat": "builder.text",
    "cli": "agy",
    "model": "claude-opus-5-5",
    "effort": "low",
-   "elo": 1138,
-   "price": 0.68
+   "elo": 1141,
+   "price": 0.89
   },
   {
    "seat": "builder.text",
    "cli": "claude",
    "model": "claude-haiku-5-5",
    "effort": "xhigh",
-   "elo": 1134,
+   "elo": 1136,
    "price": 0.17
   },
   {
@@ -2687,7 +2687,7 @@
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1122,
+   "elo": 1123,
    "price": 0.46
   },
   {
@@ -2695,7 +2695,7 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "medium",
-   "elo": 1122,
+   "elo": 1123,
    "price": 0.46
   },
   {
@@ -2703,8 +2703,16 @@
    "cli": "claude",
    "model": "claude-haiku-5-5",
    "effort": "high",
-   "elo": 1105,
+   "elo": 1106,
    "price": 0.11
+  },
+  {
+   "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "low",
+   "elo": 1103,
+   "price": 0.07
   },
   {
    "seat": "builder.text",
@@ -2716,18 +2724,10 @@
   },
   {
    "seat": "builder.text",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "low",
-   "elo": 1102,
-   "price": 0.07
-  },
-  {
-   "seat": "builder.text",
    "cli": "claude",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1082,
+   "elo": 1084,
    "price": 0.3
   },
   {
@@ -2735,7 +2735,7 @@
    "cli": "agy",
    "model": "claude-sonnet-5-5",
    "effort": "low",
-   "elo": 1082,
+   "elo": 1084,
    "price": 0.3
   },
   {
@@ -2743,15 +2743,15 @@
    "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "low",
-   "elo": 1076,
-   "price": 0.26
+   "elo": 1080,
+   "price": 0.3
   },
   {
    "seat": "builder.text",
    "cli": "claude",
    "model": "claude-haiku-5-5",
    "effort": "medium",
-   "elo": 1068,
+   "elo": 1070,
    "price": 0.06
   },
   {
@@ -2759,7 +2759,7 @@
    "cli": "claude",
    "model": "claude-haiku-5-5",
    "effort": "low",
-   "elo": 1027,
+   "elo": 1031,
    "price": 0.03
   },
   {
@@ -3631,8 +3631,16 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "max",
-   "elo": 1371,
+   "elo": 1374,
    "price": 1.12
+  },
+  {
+   "seat": "reviewer.correctness",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "high",
+   "elo": 1363,
+   "price": 0.62
   },
   {
    "seat": "reviewer.correctness",
@@ -3647,24 +3655,16 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "xhigh",
-   "elo": 1360,
+   "elo": 1356,
    "price": 0.72
-  },
-  {
-   "seat": "reviewer.correctness",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1354,
-   "price": 0.62
   },
   {
    "seat": "reviewer.correctness",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "max",
-   "elo": 1351,
-   "price": 4.33
+   "effort": "xhigh",
+   "elo": 1345,
+   "price": 2.61
   },
   {
    "seat": "reviewer.correctness",
@@ -3676,39 +3676,39 @@
   },
   {
    "seat": "reviewer.correctness",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "medium",
+   "elo": 1326,
+   "price": 3.6
+  },
+  {
+   "seat": "reviewer.correctness",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "high",
+   "elo": 1309,
+   "price": 4.24
+  },
+  {
+   "seat": "reviewer.correctness",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "xhigh",
-   "elo": 1340,
-   "price": 2.61
+   "effort": "max",
+   "elo": 1308,
+   "price": 4.33
   },
   {
    "seat": "reviewer.correctness",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "medium",
-   "elo": 1338,
+   "elo": 1302,
    "price": 0.45
   },
   {
    "seat": "reviewer.correctness",
    "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "high",
-   "elo": 1320,
-   "price": 4.24
-  },
-  {
-   "seat": "reviewer.correctness",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "medium",
-   "elo": 1308,
-   "price": 3.6
-  },
-  {
-   "seat": "reviewer.correctness",
-   "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "high",
    "elo": 1300,
@@ -3719,24 +3719,8 @@
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
-   "elo": 1300,
+   "elo": 1286,
    "price": 2.46
-  },
-  {
-   "seat": "reviewer.correctness",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1300,
-   "price": 1.11
-  },
-  {
-   "seat": "reviewer.correctness",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "high",
-   "elo": 1288,
-   "price": 2.1
   },
   {
    "seat": "reviewer.correctness",
@@ -3749,10 +3733,10 @@
   {
    "seat": "reviewer.correctness",
    "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "low",
-   "elo": 1278,
-   "price": 3.93
+   "model": "gemini-4-neon",
+   "effort": "high",
+   "elo": 1283,
+   "price": 2.1
   },
   {
    "seat": "reviewer.correctness",
@@ -3796,11 +3780,27 @@
   },
   {
    "seat": "reviewer.correctness",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1247,
+   "price": 1.11
+  },
+  {
+   "seat": "reviewer.correctness",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "max",
    "elo": 1233,
    "price": 2.19
+  },
+  {
+   "seat": "reviewer.correctness",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "max",
+   "elo": 1232,
+   "price": 0.52
   },
   {
    "seat": "reviewer.correctness",
@@ -3829,18 +3829,18 @@
   {
    "seat": "reviewer.correctness",
    "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "low",
+   "elo": 1218,
+   "price": 3.93
+  },
+  {
+   "seat": "reviewer.correctness",
+   "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "high",
    "elo": 1208,
    "price": 1.02
-  },
-  {
-   "seat": "reviewer.correctness",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "max",
-   "elo": 1200,
-   "price": 0.52
   },
   {
    "seat": "reviewer.correctness",
@@ -4047,8 +4047,16 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "max",
-   "elo": 1371,
+   "elo": 1374,
    "price": 1.12
+  },
+  {
+   "seat": "reviewer.design",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "high",
+   "elo": 1363,
+   "price": 0.62
   },
   {
    "seat": "reviewer.design",
@@ -4063,24 +4071,16 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "xhigh",
-   "elo": 1360,
+   "elo": 1356,
    "price": 0.72
-  },
-  {
-   "seat": "reviewer.design",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1354,
-   "price": 0.62
   },
   {
    "seat": "reviewer.design",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "max",
-   "elo": 1351,
-   "price": 4.33
+   "effort": "xhigh",
+   "elo": 1345,
+   "price": 2.61
   },
   {
    "seat": "reviewer.design",
@@ -4092,39 +4092,39 @@
   },
   {
    "seat": "reviewer.design",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "medium",
+   "elo": 1326,
+   "price": 3.6
+  },
+  {
+   "seat": "reviewer.design",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "high",
+   "elo": 1309,
+   "price": 4.24
+  },
+  {
+   "seat": "reviewer.design",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "xhigh",
-   "elo": 1340,
-   "price": 2.61
+   "effort": "max",
+   "elo": 1308,
+   "price": 4.33
   },
   {
    "seat": "reviewer.design",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "medium",
-   "elo": 1338,
+   "elo": 1302,
    "price": 0.45
   },
   {
    "seat": "reviewer.design",
    "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "high",
-   "elo": 1320,
-   "price": 4.24
-  },
-  {
-   "seat": "reviewer.design",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "medium",
-   "elo": 1308,
-   "price": 3.6
-  },
-  {
-   "seat": "reviewer.design",
-   "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "high",
    "elo": 1300,
@@ -4135,24 +4135,8 @@
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
-   "elo": 1300,
+   "elo": 1286,
    "price": 2.46
-  },
-  {
-   "seat": "reviewer.design",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1300,
-   "price": 1.11
-  },
-  {
-   "seat": "reviewer.design",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "high",
-   "elo": 1288,
-   "price": 2.1
   },
   {
    "seat": "reviewer.design",
@@ -4165,10 +4149,10 @@
   {
    "seat": "reviewer.design",
    "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "low",
-   "elo": 1278,
-   "price": 3.93
+   "model": "gemini-4-neon",
+   "effort": "high",
+   "elo": 1283,
+   "price": 2.1
   },
   {
    "seat": "reviewer.design",
@@ -4212,11 +4196,27 @@
   },
   {
    "seat": "reviewer.design",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1247,
+   "price": 1.11
+  },
+  {
+   "seat": "reviewer.design",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "max",
    "elo": 1233,
    "price": 2.19
+  },
+  {
+   "seat": "reviewer.design",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "max",
+   "elo": 1232,
+   "price": 0.52
   },
   {
    "seat": "reviewer.design",
@@ -4245,18 +4245,18 @@
   {
    "seat": "reviewer.design",
    "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "low",
+   "elo": 1218,
+   "price": 3.93
+  },
+  {
+   "seat": "reviewer.design",
+   "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "high",
    "elo": 1208,
    "price": 1.02
-  },
-  {
-   "seat": "reviewer.design",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "max",
-   "elo": 1200,
-   "price": 0.52
   },
   {
    "seat": "reviewer.design",
@@ -4463,8 +4463,16 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "max",
-   "elo": 1371,
+   "elo": 1374,
    "price": 1.12
+  },
+  {
+   "seat": "reviewer.integrity",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "high",
+   "elo": 1363,
+   "price": 0.62
   },
   {
    "seat": "reviewer.integrity",
@@ -4479,24 +4487,16 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "xhigh",
-   "elo": 1360,
+   "elo": 1356,
    "price": 0.72
-  },
-  {
-   "seat": "reviewer.integrity",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1354,
-   "price": 0.62
   },
   {
    "seat": "reviewer.integrity",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "max",
-   "elo": 1351,
-   "price": 4.33
+   "effort": "xhigh",
+   "elo": 1345,
+   "price": 2.61
   },
   {
    "seat": "reviewer.integrity",
@@ -4508,39 +4508,39 @@
   },
   {
    "seat": "reviewer.integrity",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "medium",
+   "elo": 1326,
+   "price": 3.6
+  },
+  {
+   "seat": "reviewer.integrity",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "high",
+   "elo": 1309,
+   "price": 4.24
+  },
+  {
+   "seat": "reviewer.integrity",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "xhigh",
-   "elo": 1340,
-   "price": 2.61
+   "effort": "max",
+   "elo": 1308,
+   "price": 4.33
   },
   {
    "seat": "reviewer.integrity",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "medium",
-   "elo": 1338,
+   "elo": 1302,
    "price": 0.45
   },
   {
    "seat": "reviewer.integrity",
    "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "high",
-   "elo": 1320,
-   "price": 4.24
-  },
-  {
-   "seat": "reviewer.integrity",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "medium",
-   "elo": 1308,
-   "price": 3.6
-  },
-  {
-   "seat": "reviewer.integrity",
-   "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "high",
    "elo": 1300,
@@ -4551,24 +4551,8 @@
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
-   "elo": 1300,
+   "elo": 1286,
    "price": 2.46
-  },
-  {
-   "seat": "reviewer.integrity",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1300,
-   "price": 1.11
-  },
-  {
-   "seat": "reviewer.integrity",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "high",
-   "elo": 1288,
-   "price": 2.1
   },
   {
    "seat": "reviewer.integrity",
@@ -4581,10 +4565,10 @@
   {
    "seat": "reviewer.integrity",
    "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "low",
-   "elo": 1278,
-   "price": 3.93
+   "model": "gemini-4-neon",
+   "effort": "high",
+   "elo": 1283,
+   "price": 2.1
   },
   {
    "seat": "reviewer.integrity",
@@ -4628,11 +4612,27 @@
   },
   {
    "seat": "reviewer.integrity",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1247,
+   "price": 1.11
+  },
+  {
+   "seat": "reviewer.integrity",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "max",
    "elo": 1233,
    "price": 2.19
+  },
+  {
+   "seat": "reviewer.integrity",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "max",
+   "elo": 1232,
+   "price": 0.52
   },
   {
    "seat": "reviewer.integrity",
@@ -4661,18 +4661,18 @@
   {
    "seat": "reviewer.integrity",
    "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "low",
+   "elo": 1218,
+   "price": 3.93
+  },
+  {
+   "seat": "reviewer.integrity",
+   "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "high",
    "elo": 1208,
    "price": 1.02
-  },
-  {
-   "seat": "reviewer.integrity",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "max",
-   "elo": 1200,
-   "price": 0.52
   },
   {
    "seat": "reviewer.integrity",
@@ -4879,8 +4879,16 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "max",
-   "elo": 1371,
+   "elo": 1374,
    "price": 1.12
+  },
+  {
+   "seat": "reviewer.performance",
+   "cli": "codex",
+   "model": "gpt-6.2-sol",
+   "effort": "high",
+   "elo": 1363,
+   "price": 0.62
   },
   {
    "seat": "reviewer.performance",
@@ -4895,24 +4903,16 @@
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "xhigh",
-   "elo": 1360,
+   "elo": 1356,
    "price": 0.72
-  },
-  {
-   "seat": "reviewer.performance",
-   "cli": "codex",
-   "model": "gpt-6.2-sol",
-   "effort": "high",
-   "elo": 1354,
-   "price": 0.62
   },
   {
    "seat": "reviewer.performance",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "max",
-   "elo": 1351,
-   "price": 4.33
+   "effort": "xhigh",
+   "elo": 1345,
+   "price": 2.61
   },
   {
    "seat": "reviewer.performance",
@@ -4924,39 +4924,39 @@
   },
   {
    "seat": "reviewer.performance",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "medium",
+   "elo": 1326,
+   "price": 3.6
+  },
+  {
+   "seat": "reviewer.performance",
+   "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "high",
+   "elo": 1309,
+   "price": 4.24
+  },
+  {
+   "seat": "reviewer.performance",
    "cli": "claude",
    "model": "claude-opus-5-5",
-   "effort": "xhigh",
-   "elo": 1340,
-   "price": 2.61
+   "effort": "max",
+   "elo": 1308,
+   "price": 4.33
   },
   {
    "seat": "reviewer.performance",
    "cli": "codex",
    "model": "gpt-6.2-sol",
    "effort": "medium",
-   "elo": 1338,
+   "elo": 1302,
    "price": 0.45
   },
   {
    "seat": "reviewer.performance",
    "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "high",
-   "elo": 1320,
-   "price": 4.24
-  },
-  {
-   "seat": "reviewer.performance",
-   "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "medium",
-   "elo": 1308,
-   "price": 3.6
-  },
-  {
-   "seat": "reviewer.performance",
-   "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "high",
    "elo": 1300,
@@ -4967,24 +4967,8 @@
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
-   "elo": 1300,
+   "elo": 1286,
    "price": 2.46
-  },
-  {
-   "seat": "reviewer.performance",
-   "cli": "agy",
-   "model": "claude-opus-5-5",
-   "effort": "high",
-   "elo": 1300,
-   "price": 1.11
-  },
-  {
-   "seat": "reviewer.performance",
-   "cli": "agy",
-   "model": "gemini-4-neon",
-   "effort": "high",
-   "elo": 1288,
-   "price": 2.1
   },
   {
    "seat": "reviewer.performance",
@@ -4997,10 +4981,10 @@
   {
    "seat": "reviewer.performance",
    "cli": "agy",
-   "model": "gemini-4-carbon",
-   "effort": "low",
-   "elo": 1278,
-   "price": 3.93
+   "model": "gemini-4-neon",
+   "effort": "high",
+   "elo": 1283,
+   "price": 2.1
   },
   {
    "seat": "reviewer.performance",
@@ -5044,11 +5028,27 @@
   },
   {
    "seat": "reviewer.performance",
+   "cli": "claude",
+   "model": "claude-opus-5-5",
+   "effort": "high",
+   "elo": 1247,
+   "price": 1.11
+  },
+  {
+   "seat": "reviewer.performance",
    "cli": "codex",
    "model": "gpt-6.2-astra",
    "effort": "max",
    "elo": 1233,
    "price": 2.19
+  },
+  {
+   "seat": "reviewer.performance",
+   "cli": "codex",
+   "model": "gpt-6.1-terra",
+   "effort": "max",
+   "elo": 1232,
+   "price": 0.52
   },
   {
    "seat": "reviewer.performance",
@@ -5077,18 +5077,18 @@
   {
    "seat": "reviewer.performance",
    "cli": "agy",
+   "model": "gemini-4-carbon",
+   "effort": "low",
+   "elo": 1218,
+   "price": 3.93
+  },
+  {
+   "seat": "reviewer.performance",
+   "cli": "agy",
    "model": "gemini-4-hydrogen",
    "effort": "high",
    "elo": 1208,
    "price": 1.02
-  },
-  {
-   "seat": "reviewer.performance",
-   "cli": "codex",
-   "model": "gpt-6.1-terra",
-   "effort": "max",
-   "elo": 1200,
-   "price": 0.52
   },
   {
    "seat": "reviewer.performance",
