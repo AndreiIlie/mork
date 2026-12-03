@@ -1084,6 +1084,7 @@ export type OverviewStageAt =
   | "passed"
   | "failed"
   | "base-moved"
+  | "closed"
   | "current"
   | "to-come";
 

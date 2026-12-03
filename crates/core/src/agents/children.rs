@@ -54,6 +54,18 @@ fn role_order(role: Role) -> usize {
     ROLES.iter().take_while(|r| **r != role).count()
 }
 
+/// Sorts child seat keys in lifecycle role order (baseline, researcher, reviewer), then by numeric suffix.
+pub(crate) fn sort_keys(keys: &mut Vec<AgentKey>) {
+    keys.sort_by(|a, b| key_order(a).cmp(&key_order(b)));
+    keys.dedup();
+}
+
+fn key_order(key: &AgentKey) -> (usize, u32, &str) {
+    let name = key.as_str().rsplit_once('/').map_or(key.as_str(), |(_, n)| n);
+    let role = role_of(name).map_or(ROLES.len(), role_order);
+    (role, number(key).unwrap_or(u32::MAX), key.as_str())
+}
+
 /// Whether an agent is a numbered child of its card's seat.
 pub fn is_child(a: &Agent) -> bool {
     a.parent.is_some() && ROLES.contains(&a.role)

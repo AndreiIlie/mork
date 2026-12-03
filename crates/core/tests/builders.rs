@@ -879,3 +879,80 @@ fn a_held_fix_whose_join_import_failed_still_runs() {
     assert!(last.text.contains("couldn't be brought into its clone"), "{}", last.text);
     assert!(s.owed(BUILDER));
 }
+
+#[test]
+fn stage_seats_are_sorted_by_role_then_number() {
+    let mut s = Sim::new();
+    start(&mut s);
+    let t = s.now + 100;
+    for seat in ["researcher-2", "baseline-1", "researcher-1", "researcher-10"] {
+        s.now = t;
+        s.journal.push((s.now, "child.spawned".into(), Some(CARD.into()), json!({"agent": format!("{CARD}/{seat}")})));
+    }
+    let (stages, _) = rail(&s);
+    let got: Vec<&str> = stages[0].seats.iter().map(|a| a.as_str()).collect();
+    assert_eq!(
+        got,
+        [
+            format!("{CARD}/baseline-1"),
+            format!("{CARD}/researcher-1"),
+            format!("{CARD}/researcher-2"),
+            format!("{CARD}/researcher-10"),
+        ]
+    );
+}
+
+#[test]
+fn last_deliverable_keeps_its_recorded_pick_after_post_verify_fix_rerates_builder() {
+    let mut s = round_failed(0);
+    let before = place(&s.state, CARD, None, &Outside::default(), s.ctx());
+    let seat = before.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
+    let last_pick =
+        SessionPick { label: seat.label.clone(), effort: seat.effort.clone(), difficulty: seat.difficulty.clone() };
+    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
+    s.imported(CARD);
+    let _fix_job = s.turn_started(BUILDER);
+
+    let (stages, _) = rail(&s);
+    let last = stages.iter().filter(|st| st.deliverable.is_some()).next_back().unwrap();
+    assert_eq!(last.deliverable.as_ref().unwrap().pick.as_ref(), Some(&last_pick));
+    let after = place(&s.state, CARD, None, &Outside::default(), s.ctx());
+    let live = after.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
+    assert_ne!(live.difficulty, last_pick.difficulty, "builder was re-rated for post-verify Fix");
+}
+
+#[test]
+fn closed_mid_work_marks_unfinished_spec_build_and_report_neutrally() {
+    use mork_types::view::OverviewStageAt::{Closed, Passed, ToCome};
+
+    let mut at_spec = Sim::new();
+    start(&mut at_spec);
+    at_spec.operator(json!({"close": {"card": CARD, "why": "dropped"}})).unwrap();
+    let (stages, pipeline) = rail(&at_spec);
+    assert_eq!(stages[0].at, Closed);
+    assert_eq!(pipeline[0].at, StageAt::ToCome);
+
+    let mut at_build = building(&["Engine", "Window", "Polish"]);
+    at_build.turn(BUILDER, rollover(Value::Null, json!("ui=3.0"), json!(HANDOFF)));
+    at_build.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    let (planning, _) = at_build.turn_started_with_argv(BUILDER, &["x"]);
+    finish(&mut at_build, planning, draft());
+    at_build.operator(json!({"approve": {"card": CARD}})).unwrap();
+    at_build.operator(json!({"close": {"card": CARD, "why": "superseded"}})).unwrap();
+    let (stages, pipeline) = rail(&at_build);
+    assert_eq!(
+        stages.iter().map(|st| (st.label.as_str(), st.at)).collect::<Vec<_>>(),
+        [("Spec", Passed), ("Engine", Passed), ("Window", Closed), ("Polish", ToCome)]
+    );
+    assert_eq!(pipeline[0].at, StageAt::Passed);
+    assert_eq!(pipeline[1].at, StageAt::ToCome);
+
+    let mut at_report = Sim::new();
+    at_report.board(CARD, "web");
+    at_report.operator(json!({"start": {"card": CARD, "mode": "report", "difficulty": "2.0"}})).unwrap();
+    at_report.settle_actions();
+    at_report.operator(json!({"close": {"card": CARD, "why": "not needed"}})).unwrap();
+    let (r_stages, r_pipeline) = rail(&at_report);
+    assert_eq!((r_stages[0].at, r_stages[0].summary.as_str()), (Closed, "closed"));
+    assert_eq!(r_pipeline[0].at, StageAt::ToCome);
+}

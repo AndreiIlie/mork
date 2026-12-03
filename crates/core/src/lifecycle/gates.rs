@@ -102,7 +102,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         return crate::queue::joins::through_foreman(p, card, why, tip.clone(), ctx);
     }
     card.join = None;
-    finish_deliverable(&mut card);
+    finish_deliverable(p, &mut card);
     crate::reviews::picks::submitted(p, &mut card, ctx);
     // A failed round's fix rating covered the requests until this submission; later ones take the peak again.
     card.fix_difficulty = None;
@@ -110,14 +110,18 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
     start_checks(p, card, ctx);
 }
 
-// The last deliverable's work ends at the head its `built` submits; a later fix keeps that first head.
-fn finish_deliverable(card: &mut Card) {
-    let head = card.head.clone();
+// The last deliverable's work ends at the head its `built` submits; a later fix keeps that first head and pick.
+fn finish_deliverable(p: &mut Poster<'_>, card: &mut Card) {
+    let Some(head) = card.head.clone() else { return };
+    let from = super::handoff::started_at(card);
+    let id = card.id.clone();
     let Some(plan) = card.plan.as_mut() else { return };
     let i = plan.current;
-    let approved = plan.deliverables.get_mut(i).and_then(|d| d.approved.as_mut());
-    if let Some(a) = approved.filter(|a| a.verified.is_none()) {
-        a.verified = head;
+    let Some(d) = plan.deliverables.get_mut(i) else { return };
+    let name = d.name.clone();
+    if let Some(a) = d.approved.as_mut().filter(|a| a.verified.is_none()) {
+        a.verified = Some(head.clone());
+        super::handoff::record_completed(p, &id, &name, &head, from.as_ref());
     }
 }
 

@@ -40,9 +40,9 @@ export function stageNodes(view: PlaceView, card: CardHeader): StageNode[] {
   }));
   const listed = visited.some((st) => st.kind === "deliverable");
   const lastRound = Math.max(0, ...visited.map((st) => st.round?.n ?? 0));
-  const fixing = visited.some((st) => st.kind === "fix" && st.at === "current");
+  const inVerify = visited.some((st) => st.kind === "verify" && st.at === "current");
   for (const p of card.pipeline) {
-    if (p.at !== "to-come" && !(p.kind === "verify" && fixing)) continue;
+    if (p.at !== "to-come" && !(p.kind === "verify" && p.at === "current" && !inVerify)) continue;
     if (listed && p.kind === "build") continue;
     const label = p.kind === "verify" && lastRound > 0 ? `Verify · Round ${lastRound + 1}` : p.label;
     nodes.push({ key: `${p.kind}:next`, kind: p.kind, label, at: "to-come", note: "" });
@@ -55,10 +55,13 @@ export function liveDeliverable(nodes: StageNode[]): StageNode | undefined {
   return nodes.filter((n) => n.kind === "deliverable" && n.at !== "to-come").at(-1);
 }
 
-// A deliverable's builder session pick: its finished row's, else the live builder seat's for the last one started.
+// A deliverable's builder session pick: its finished row's, else the live builder seat's while it owns the session.
 export function sessionPick(node: StageNode, nodes: StageNode[], builder?: AgentRow): SessionPick | undefined {
   const recorded = node.stage?.deliverable?.pick;
-  if (recorded !== undefined || builder === undefined || liveDeliverable(nodes)?.key !== node.key) return recorded;
+  if (recorded !== undefined || builder === undefined) return recorded;
+  if (node.at !== "current" && (liveDeliverable(nodes)?.key !== node.key || nodes.some((n) => n.kind === "fix"))) {
+    return undefined;
+  }
   return { label: builder.label, effort: builder.effort, difficulty: builder.difficulty };
 }
 
@@ -79,6 +82,7 @@ const STAGE_TONE: Record<StageNode["at"], string> = {
   passed: "text-gray-950",
   failed: "text-gray-950",
   "base-moved": "text-gray-950",
+  closed: "text-gray-950",
   current: "font-medium text-gray-1000",
   "to-come": "text-gray-600",
 };
@@ -226,6 +230,7 @@ interface DeliverableProps {
   plan?: PlanView;
   session?: SessionPick;
   live?: AgentRow;
+  mark?: string;
   status: Color;
   on: boolean;
   open: boolean;
@@ -236,7 +241,7 @@ interface DeliverableProps {
 }
 
 // One deliverable is one builder session: its pick, its time, its tasks; folded to a checked row once finished.
-function DeliverableRow({ node, plan, session: pickOf, live, status, on, open, nowMs, toggle, pick, children }: DeliverableProps) {
+function DeliverableRow({ node, plan, session: pickOf, live, mark, status, on, open, nowMs, toggle, pick, children }: DeliverableProps) {
   const d = plan?.deliverables[(node.n ?? 0) - 1];
   const current = node.at === "current";
   const ahead = node.at === "to-come";
@@ -253,6 +258,11 @@ function DeliverableRow({ node, plan, session: pickOf, live, status, on, open, n
             <StageMarkCell at={node.at} status={status} />
             <span className="w-3 shrink-0 text-center font-mono text-label-12 tabular-nums text-gray-700">{node.n}</span>
             <span className={`min-w-0 truncate ${on && !ahead ? "font-medium text-gray-1000" : STAGE_TONE[node.at]}`}>{node.label}</span>
+            {mark !== undefined && (
+              <span aria-label="Raised Hand" className={`shrink-0 ${mark}`}>
+                <HandIcon className="h-3 w-3" />
+              </span>
+            )}
           </span>
           {!ahead && (
             <span className="flex w-full items-center gap-2 pl-10 font-mono text-label-12 tabular-nums text-gray-700">
@@ -314,7 +324,8 @@ export function CardTree({ nodes, card, plan, seats, review, steps, status, sele
           const open = folds[fold] ?? current;
           const target = current && builder ? `seat ${builder.agent}` : `stage ${n.key}`;
           return (
-            <DeliverableRow key={n.key} node={n} plan={plan} session={sessionPick(n, nodes, builder)} live={builder} status={status} nowMs={nowMs}
+            <DeliverableRow key={n.key} node={n} plan={plan} session={sessionPick(n, nodes, builder)} live={builder}
+              mark={current ? markOf(`${card.id}/builder`) : undefined} status={status} nowMs={nowMs}
               on={selected === target} open={open} toggle={() => setFolds((p) => ({ ...p, [fold]: !open }))} pick={() => pick(target)}>
               {rows.length > 0 ? rows.map((seat) => seatButton({ ...seat, depth: seat.depth + 1 }, undefined)) : null}
             </DeliverableRow>
