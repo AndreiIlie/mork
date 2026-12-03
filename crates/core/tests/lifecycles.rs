@@ -7,7 +7,7 @@ use common::{Sim, reply, sha};
 use mork_core::decide::{Decision, Event, Intent};
 use mork_core::queue::order::in_queue;
 use mork_core::state::Change;
-use mork_types::action::ActionWhat;
+use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{Landing, Stage};
 use mork_types::lease::Pass;
 use mork_types::lookback::Read;
@@ -752,6 +752,28 @@ fn waiting_pr_auto_join_skips_stale_head_paused_card_and_started_merge() {
 }
 
 #[test]
+fn waiting_pr_auto_join_drops_a_pending_merge() {
+    let mut s = Sim::new();
+    publish_waiting_pr(&mut s, PR, "h1");
+    let pushed = s.card(PR).pushed.unwrap();
+    let approved = s.pr_read(PR, true);
+    assert!(merge_asked(&approved));
+    let merge = s.action_of(|w| matches!(w, ActionWhat::Merge { card, .. } if card == PR));
+    assert_eq!(merge.status, ActionStatus::Pending);
+
+    s.now += 5 * 60 * 1000;
+    s.apply(Event::Tick);
+    let fetch = s.action_of(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex"));
+    s.returned(
+        &fetch.id,
+        Ok(json!({"base_tip": sha("base2"), "pr_conflicts": { PR: [pushed, ["package-lock.json"]] }})),
+    );
+    assert_eq!(s.stage(PR), Stage::Build);
+    assert!(s.card(PR).landing.is_none());
+    assert_eq!(s.state.actions[&merge.id].status, ActionStatus::Dropped);
+}
+
+#[test]
 fn approval_merge_landing_fetches_when_another_pr_is_waiting() {
     let mut s = Sim::new();
     let other = "ex-99";
@@ -763,5 +785,7 @@ fn approval_merge_landing_fetches_when_another_pr_is_waiting() {
     let merge = s.action_of(|w| matches!(w, ActionWhat::Merge { card, .. } if card == PR));
     s.returned(&merge.id, Ok(json!({"commit": sha("merged")})));
     assert_eq!(s.stage(PR), Stage::Done);
-    assert!(s.has_action(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex")));
+    // A new pending Fetch: the setup's Done ones don't count.
+    let fetching = s.pending().iter().any(|a| matches!(&a.what, ActionWhat::Fetch { project, .. } if project == "ex"));
+    assert!(fetching);
 }

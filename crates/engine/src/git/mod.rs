@@ -166,4 +166,21 @@ pub fn head_of(dir: &Path) -> Option<String> {
     refs::head(|path| std::fs::File::open(dir.join(".git").join(path))).ok().map(|h| h.0)
 }
 
+/// Reads `git merge-tree --write-tree -z` output: the merged tree and, when `conflicted`, the sorted,
+/// deduplicated conflicted paths (`--name-only`); `None` when no tree id leads the output.
+pub(crate) fn parse_merge_tree(text: &str, conflicted: bool) -> Option<(String, Vec<String>)> {
+    let mut parts = text.split('\0');
+    let tree = parts.next()?.trim();
+    if tree.len() < 40 || !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut conflicts = Vec::new();
+    if conflicted {
+        conflicts.extend(parts.take_while(|p| !p.is_empty()).map(str::to_owned));
+        conflicts.sort();
+        conflicts.dedup();
+    }
+    Some((tree.to_owned(), conflicts))
+}
+
 mod refs;

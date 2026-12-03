@@ -181,21 +181,28 @@ pub fn tree(home: &Home, mirror: &Path, commit: &str) -> Option<String> {
     git(home, mirror, &["rev-parse", "--verify", "-q", &spec], FETCH).ok()
 }
 
+// Runs `git merge-tree --write-tree` in the mirror, its raw exit status kept for conflict detection.
+fn merge_tree(home: &Home, mirror: &Path, flags: &[&str], head: &str, base: &str) -> Option<std::process::Output> {
+    // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
+    let env = [
+        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+        ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+        ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
+    ];
+    let mut args = vec!["git", "merge-tree", "--write-tree"];
+    args.extend_from_slice(flags);
+    args.extend(["--", head, base]);
+    crate::jobs::launch::short_env(home.root(), &args, mirror, FETCH, &env).ok()
+}
+
 /// Reads the tree a PR head would have after integrating its destination.
 pub(crate) fn integrated_tree(home: &Home, mirror: &Path, head: &str, base: &str) -> Option<String> {
     // The candidate leaves a head already behind its destination at the head.
     if is_ancestor(home, mirror, head, base) {
         return tree(home, mirror, head);
     }
-    // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
-    git_env(
-        home,
-        mirror,
-        &["merge-tree", "--write-tree", "--no-messages", "--", head, base],
-        FETCH,
-        &[("GIT_CONFIG_NOSYSTEM".into(), "1".into()), ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into())],
-    )
-    .ok()
+    let out = merge_tree(home, mirror, &["--no-messages"], head, base)?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
 /// Conflicted file paths when integrating `base` into `head`, or `None` when the merge is clean
@@ -204,31 +211,11 @@ pub(crate) fn merge_conflicts(home: &Home, mirror: &Path, head: &str, base: &str
     if is_ancestor(home, mirror, base, head) {
         return None;
     }
-    // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
-    let env = [
-        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
-        ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
-        ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
-    ];
-    let args = ["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "--", head, base];
-    let out = crate::jobs::launch::short_env(home.root(), &args, mirror, FETCH, &env).ok()?;
+    let out = merge_tree(home, mirror, &["--name-only", "--no-messages", "-z"], head, base)?;
     if out.status.code() != Some(1) {
         return None;
     }
-    parse_conflict_paths(&out.stdout)
-}
-
-fn parse_conflict_paths(stdout: &[u8]) -> Option<Vec<String>> {
-    let text = String::from_utf8_lossy(stdout);
-    let mut parts = text.split('\0');
-    let tree = parts.next()?.trim();
-    if tree.len() < 40 || !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let mut conflicts: Vec<String> = parts.take_while(|p| !p.is_empty()).map(str::to_owned).collect();
-    conflicts.sort();
-    conflicts.dedup();
-    Some(conflicts)
+    super::parse_merge_tree(&String::from_utf8_lossy(&out.stdout), true).map(|(_, files)| files)
 }
 
 pub fn parents(home: &Home, mirror: &Path, commit: &str) -> Vec<String> {
@@ -417,5 +404,14 @@ mod tests {
         assert_eq!(merge_conflicts(&home, &dir, &head, &base_conflict), Some(vec!["shared.txt".to_owned()]));
         assert_eq!(merge_conflicts(&home, &dir, &head, "0000000000000000000000000000000000000000"), None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parse_merge_tree_handles_clean_conflicted_and_invalid_output() {
+        let oid = "a".repeat(40);
+        assert_eq!(crate::git::parse_merge_tree(&format!("{oid}\0"), false), Some((oid.clone(), Vec::new())));
+        let raw = format!("{oid}\0b.rs\0a.rs\0a.rs\0\0CONFLICT\0msg\0");
+        assert_eq!(crate::git::parse_merge_tree(&raw, true), Some((oid, vec!["a.rs".into(), "b.rs".into()])));
+        assert_eq!(crate::git::parse_merge_tree("not-an-oid\0", false), None);
     }
 }

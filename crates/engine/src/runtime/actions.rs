@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use mork_core::decide::{Decision, Event};
 use mork_types::action::{Action, ActionStatus, ActionWhat};
-use mork_types::card::{Landing, Mode, Stage};
+use mork_types::card::Stage;
 
 use super::act_run::Call;
 use super::{Engine, Input};
@@ -38,11 +38,9 @@ fn waiting_prs(
     state
         .cards
         .values()
-        .filter(|c| c.project == *project && c.mode == Mode::Full && c.stage == Stage::Merging)
-        .filter(|c| !c.alarm && !c.paused)
         .filter_map(|c| {
-            let Landing::Approval { base, .. } = c.landing.as_ref()? else { return None };
-            Some((c.id.clone(), (c.pushed.clone()?, base.clone())))
+            let (pushed, base) = mork_core::queue::approval::waiting_pr(c, project.as_str())?;
+            Some((c.id.clone(), (pushed.clone(), base.clone())))
         })
         .collect()
 }

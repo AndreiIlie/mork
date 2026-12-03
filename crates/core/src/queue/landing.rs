@@ -345,13 +345,6 @@ fn after_landing(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, keep: bool, ctx
 fn has_waiting_pr(p: &Poster<'_>, landed: &CardId, project: &str) -> bool {
     p.state.cards.values().any(|other| {
         other.id != *landed
-            && other.project == project
-            && p.card(&other.id).is_some_and(|other| {
-                other.mode == Mode::Full
-                    && other.stage == Stage::Merging
-                    && !other.alarm
-                    && !other.paused
-                    && super::approval::waiting(&other)
-            })
+            && p.card(&other.id).is_some_and(|other| super::approval::waiting_pr(&other, project).is_some())
     })
 }

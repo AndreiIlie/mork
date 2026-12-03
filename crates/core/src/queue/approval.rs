@@ -259,29 +259,15 @@ pub fn fetched(p: &mut Poster<'_>, project: &str, tip: &Sha, v: &Value, ctx: Ctx
 }
 
 fn auto_join_ready(p: &Poster<'_>, c: &Card, project: &str, tip: &Sha, head: &Sha) -> bool {
-    let Some(Landing::Approval { base, .. }) = c.landing.as_ref() else { return false };
-    c.project == project
-        && c.mode == Mode::Full
-        && c.stage == Stage::Merging
-        && !c.alarm
-        && !c.paused
-        && c.pushed.as_ref() == Some(head)
-        && base != tip
-        && !super::pr::calling(p, &c.id)
+    waiting_pr(c, project).is_some_and(|(pushed, base)| pushed == head && base != tip) && !super::pr::calling(p, &c.id)
 }
 
 fn conflict_reason(c: &Card, tip: &Sha, files: &[String], ctx: Ctx<'_>) -> String {
     let base = super::joins::base(c, ctx);
     let pr = c.pr.map_or_else(|| "its PR".to_owned(), |n| format!("PR {n}"));
     let mut why = format!("{pr} conflicts with {base}'s tip {}", tip.short());
-    let shown: Vec<&str> = files.iter().take(10).map(String::as_str).collect();
-    let more = files.len().saturating_sub(shown.len());
-    if !shown.is_empty() {
-        if more > 0 {
-            why.push_str(&format!(" in {} and {more} more", shown.join(", ")));
-        } else {
-            why.push_str(&format!(" in {}", shown.join(", ")));
-        }
+    if !files.is_empty() {
+        why.push_str(&format!(" in {}", super::candidates::list(files)));
     }
     why
 }
@@ -409,6 +395,14 @@ pub fn approval_read(p: &mut Poster<'_>, c: &mut Card, seen: &PrSeen, ctx: Ctx<'
 /// poller, and a new head takes it back through its gates.
 pub fn waiting(c: &Card) -> bool {
     matches!(c.landing, Some(Landing::Approval { .. }))
+}
+
+/// The pushed head and verified base of a live, unpaused full card's PR waiting for the operator
+/// on `project`: the PRs a moved base can conflict with.
+pub fn waiting_pr<'a>(c: &'a Card, project: &str) -> Option<(&'a Sha, &'a Sha)> {
+    let Some(Landing::Approval { base, .. }) = c.landing.as_ref() else { return None };
+    let live = c.project == project && c.mode == Mode::Full && c.stage == Stage::Merging && !c.alarm && !c.paused;
+    live.then_some(c.pushed.as_ref()).flatten().map(|pushed| (pushed, base))
 }
 
 fn link(c: &Card, pr: u64, ctx: Ctx<'_>) -> String {
