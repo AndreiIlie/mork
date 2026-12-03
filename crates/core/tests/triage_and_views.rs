@@ -66,17 +66,27 @@ fn triage_offers_pause_resume_and_give() {
     let labels: Vec<&str> = hand.offers.iter().map(|o| o.label.as_str()).collect();
     assert!(labels.contains(&"Orchestrator answers") && labels.contains(&"Opinion from orchestrator"));
     assert!(!labels.contains(&"ack"));
+    let assert_waiting_on_rail = |s: &Sim| {
+        let overview = place(&s.state, CARD, Some(100), &timeline_outside(s), s.ctx()).overview.unwrap();
+        assert_eq!(overview_labels(&overview), ["Spec", "Implementation", "Verify · Round 1"]);
+        assert_eq!(overview.stages[2].at, mork_types::view::OverviewStageAt::Current);
+    };
+    assert_waiting_on_rail(&s);
 
     s.operator(json!({"stop": {"card": CARD}})).unwrap();
     assert!(s.card(CARD).triage.is_some(), "stop must keep triage open");
+    assert_waiting_on_rail(&s);
     assert!(s.operator(json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).is_err());
     s.operator(json!({"resume": {"card": CARD}})).unwrap();
     assert!(s.card(CARD).triage.is_some(), "resume must keep triage open");
+    assert_waiting_on_rail(&s);
 
     s.operator(json!({"give": {"ask": ask_id}})).unwrap();
     s.cmd(Sender::Orchestrator("web".into()), json!({"triage": {"card": CARD, "fix": ["1"], "builder": ["2"]}}))
         .unwrap();
     assert!(s.card(CARD).triage.is_none());
+    let overview = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx()).overview.unwrap();
+    assert_eq!(overview_labels(&overview), ["Spec", "Implementation", "Verify · Round 1", "Fix"]);
 }
 
 #[test]
@@ -861,6 +871,9 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     sv.proofs_copied();
     sv.suite(CARD, 0);
     assert!(sv.card(CARD).triage.is_none(), "delegated round 1 dispatches directly");
+    let overview = place(&sv.state, CARD, Some(100), &timeline_outside(&sv), sv.ctx()).overview.unwrap();
+    assert!(overview_labels(&overview).ends_with(&["Verify · Round 1", "Fix"]));
+    assert_eq!(overview.stages.last().unwrap().at, mork_types::view::OverviewStageAt::Current);
     sv.imported(CARD);
 
     sv.built(CARD, "h2", "base1");
@@ -882,6 +895,10 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     sv.operator(json!({"mock": {"card": CARD}})).unwrap();
     sv.settle_actions();
     assert!(sv.card(CARD).triage.is_none());
+    let overview = place(&sv.state, CARD, Some(100), &timeline_outside(&sv), sv.ctx()).overview.unwrap();
+    let stages = overview_labels(&overview);
+    assert_eq!(stages.iter().filter(|label| **label == "Fix").count(), 1);
+    assert!(stages.ends_with(&["Verify · Round 2", "Build"]), "{stages:?}");
     let vrev = sv.card(&vrc).review.unwrap();
     assert!(!vrev.raised[0].resolved && !vrev.raised[0].withdrawn, "already-sent finding #1 stays open");
     assert!(vrev.raised[1].resolved && vrev.raised[1].withdrawn, "unsent triage finding #2 is withdrawn");

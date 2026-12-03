@@ -70,7 +70,6 @@ pub(super) fn overview(state: &State, card: &Card, outside: &Outside, config: &C
         })
         .collect();
     super::deliverables::split_build(card, &mut stages, last_spec, worked, points);
-    // A card sent back from Verify to fix its findings is at work again, its spine still ending at Verify.
     let verifying =
         card.triage.is_some() || matches!(card.stage, Stage::Merging | Stage::Ready | Stage::Review | Stage::Second);
     let live = match raw.last().map(|s| s.kind) {
@@ -175,7 +174,7 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, points: &[Point], i: usize) {
             if out.last().is_none_or(|s| matches!(s.kind, RawKind::Spec | RawKind::Land)) {
                 push_phase(out, RawKind::Build, pt.at);
             } else if out.last().is_some_and(|s| matches!(s.kind, RawKind::Verify(_)))
-                && !super::timeline::opens_triage(points, i)
+                && super::timeline::starts_fix(points, i)
             {
                 push_phase(out, RawKind::Fix, pt.at);
             }
@@ -198,6 +197,9 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, points: &[Point], i: usize) {
             } else {
                 push_phase(out, RawKind::Verify(None), pt.at);
             }
+        }
+        Mark::Mocking if out.last().is_some_and(|s| matches!(s.kind, RawKind::Verify(_))) => {
+            push_phase(out, RawKind::Build, pt.at)
         }
         Mark::Verified => push_if_diff(out, RawKind::Land, pt.at),
         Mark::Rebriefed => push_if_diff(out, RawKind::Spec, pt.at),

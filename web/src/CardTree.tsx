@@ -5,7 +5,7 @@ import { FindingCount } from "./FindingCount";
 import { PROGRESS_MARK, PROGRESS_TONE, highestRating, minutes, taskProgress } from "./format";
 import { SeatDot } from "./SeatChat";
 import { Dot } from "./ui/Dot";
-import type { AgentRow, CardHeader, Color, DeliverableView, LiveRow, OverviewStage, PlaceView, PlanView, SessionPick, StageMark } from "./types";
+import type { AgentRow, CardHeader, Color, DeliverableView, LiveRow, OverviewStage, PlaceView, PlanView, SessionPick } from "./types";
 
 export interface StageNode {
   key: string;
@@ -40,7 +40,9 @@ export function stageNodes(view: PlaceView, card: CardHeader): StageNode[] {
   }));
   const listed = visited.some((st) => st.kind === "deliverable");
   const lastRound = Math.max(0, ...visited.map((st) => st.round?.n ?? 0));
-  for (const p of card.pipeline.filter((s: StageMark) => s.at === "to-come")) {
+  const fixing = visited.some((st) => st.kind === "fix" && st.at === "current");
+  for (const p of card.pipeline) {
+    if (p.at !== "to-come" && !(p.kind === "verify" && fixing)) continue;
     if (listed && p.kind === "build") continue;
     const label = p.kind === "verify" && lastRound > 0 ? `Verify · Round ${lastRound + 1}` : p.label;
     nodes.push({ key: `${p.kind}:next`, kind: p.kind, label, at: "to-come", note: "" });

@@ -272,17 +272,17 @@ pub(crate) fn rollover_brief(points: &[Point], i: usize) -> bool {
         .any(|q| matches!(q.mark, Mark::Rolled { .. }))
 }
 
-/// Whether the `Stage(Build)` at `i` opens a triage ask in the same decision (waiting for triage, not fixing).
-pub(crate) fn opens_triage(points: &[Point], i: usize) -> bool {
+/// A return to Build can wait for triage or open a mock in the same decision.
+pub(crate) fn starts_fix(points: &[Point], i: usize) -> bool {
     let Some(p) = points.get(i).filter(|p| p.mark == Mark::Stage(Stage::Build)) else { return false };
-    same_time(points, i, p.at).iter().any(|q| q.mark == Mark::TriageOpen)
+    !same_time(points, i, p.at).iter().any(|q| matches!(q.mark, Mark::TriageOpen | Mark::Mocking))
 }
 
 /// Whether the `TriageClosed` at `i` stays in Build to fix rather than moving on or ending in the same decision.
 pub(crate) fn triage_stays_build(points: &[Point], i: usize) -> bool {
     let Some(p) = points.get(i).filter(|p| p.mark == Mark::TriageClosed) else { return false };
     !same_time(points, i, p.at).iter().any(|q| {
-        matches!(q.mark, Mark::Rebriefed | Mark::Verified | Mark::End)
+        matches!(q.mark, Mark::Rebriefed | Mark::Verified | Mark::Mocking | Mark::End)
             || matches!(q.mark, Mark::Stage(s) if s != Stage::Build)
     })
 }
