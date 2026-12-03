@@ -184,15 +184,11 @@ pub fn tree(home: &Home, mirror: &Path, commit: &str) -> Option<String> {
 // Runs `git merge-tree --write-tree` in the mirror, its raw exit status kept for conflict detection.
 fn merge_tree(home: &Home, mirror: &Path, flags: &[&str], head: &str, base: &str) -> Option<std::process::Output> {
     // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
-    let env = [
-        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
-        ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
-        ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
-    ];
-    let mut args = vec!["git", "merge-tree", "--write-tree"];
+    let env = [("GIT_CONFIG_NOSYSTEM".into(), "1".into()), ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into())];
+    let mut args = vec!["merge-tree", "--write-tree"];
     args.extend_from_slice(flags);
     args.extend(["--", head, base]);
-    crate::jobs::launch::short_env(home.root(), &args, mirror, FETCH, &env).ok()
+    super::run_output(Some(home), mirror, &args, FETCH, &env).ok()
 }
 
 /// Reads the tree a PR head would have after integrating its destination.

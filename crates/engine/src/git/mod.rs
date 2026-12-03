@@ -5,6 +5,7 @@ pub mod checkout;
 pub mod mirror;
 
 use std::path::Path;
+use std::process::Output;
 use std::time::Duration;
 
 use crate::jobs::launch;
@@ -81,20 +82,30 @@ fn run(
     timeout: Duration,
     env: &[(String, String)],
 ) -> Result<Vec<u8>, GitError> {
-    let mut argv = vec!["git"];
-    argv.extend_from_slice(args);
-    let mut all: Vec<(String, String)> = vec![("GIT_TERMINAL_PROMPT".into(), "0".into())];
-    all.extend_from_slice(env);
-    let out = match home {
-        Some(home) => launch::short_env(home.root(), &argv, dir, timeout, &all),
-        None => launch::short_unlogged(&argv, dir, timeout, &all),
-    }
-    .map_err(|source| GitError::Run { args: args.join(" "), source })?;
+    let out = run_output(home, dir, args, timeout, env)?;
     if out.status.success() {
         Ok(out.stdout)
     } else {
         Err(GitError::Failed { args: args.join(" "), stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned() })
     }
+}
+
+fn run_output(
+    home: Option<&Home>,
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    env: &[(String, String)],
+) -> Result<Output, GitError> {
+    let mut argv = vec!["git"];
+    argv.extend_from_slice(args);
+    let mut all: Vec<(String, String)> = vec![("GIT_TERMINAL_PROMPT".into(), "0".into())];
+    all.extend_from_slice(env);
+    match home {
+        Some(home) => launch::short_env(home.root(), &argv, dir, timeout, &all),
+        None => launch::short_unlogged(&argv, dir, timeout, &all),
+    }
+    .map_err(|source| GitError::Run { args: args.join(" "), source })
 }
 
 /// The environment that gives git a token's header for one command (`GIT_CONFIG_*`), so the
