@@ -5,6 +5,7 @@ pub mod checkout;
 pub mod mirror;
 
 use std::path::Path;
+use std::process::Output;
 use std::time::Duration;
 
 use crate::jobs::launch;
@@ -81,20 +82,30 @@ fn run(
     timeout: Duration,
     env: &[(String, String)],
 ) -> Result<Vec<u8>, GitError> {
-    let mut argv = vec!["git"];
-    argv.extend_from_slice(args);
-    let mut all: Vec<(String, String)> = vec![("GIT_TERMINAL_PROMPT".into(), "0".into())];
-    all.extend_from_slice(env);
-    let out = match home {
-        Some(home) => launch::short_env(home.root(), &argv, dir, timeout, &all),
-        None => launch::short_unlogged(&argv, dir, timeout, &all),
-    }
-    .map_err(|source| GitError::Run { args: args.join(" "), source })?;
+    let out = run_output(home, dir, args, timeout, env)?;
     if out.status.success() {
         Ok(out.stdout)
     } else {
         Err(GitError::Failed { args: args.join(" "), stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned() })
     }
+}
+
+fn run_output(
+    home: Option<&Home>,
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    env: &[(String, String)],
+) -> Result<Output, GitError> {
+    let mut argv = vec!["git"];
+    argv.extend_from_slice(args);
+    let mut all: Vec<(String, String)> = vec![("GIT_TERMINAL_PROMPT".into(), "0".into())];
+    all.extend_from_slice(env);
+    match home {
+        Some(home) => launch::short_env(home.root(), &argv, dir, timeout, &all),
+        None => launch::short_unlogged(&argv, dir, timeout, &all),
+    }
+    .map_err(|source| GitError::Run { args: args.join(" "), source })
 }
 
 /// The environment that gives git a token's header for one command (`GIT_CONFIG_*`), so the
@@ -164,6 +175,23 @@ pub fn archive(home: &Home, repo: &Path, commit: &str, tar: &Path) -> Result<(),
 /// every two seconds): `None` when it can't be read so.
 pub fn head_of(dir: &Path) -> Option<String> {
     refs::head(|path| std::fs::File::open(dir.join(".git").join(path))).ok().map(|h| h.0)
+}
+
+/// Reads `git merge-tree --write-tree -z` output: the merged tree and, when `conflicted`, the sorted,
+/// deduplicated conflicted paths (`--name-only`); `None` when no tree id leads the output.
+pub(crate) fn parse_merge_tree(text: &str, conflicted: bool) -> Option<(String, Vec<String>)> {
+    let mut parts = text.split('\0');
+    let tree = parts.next()?.trim();
+    if tree.len() < 40 || !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut conflicts = Vec::new();
+    if conflicted {
+        conflicts.extend(parts.take_while(|p| !p.is_empty()).map(str::to_owned));
+        conflicts.sort();
+        conflicts.dedup();
+    }
+    Some((tree.to_owned(), conflicts))
 }
 
 mod refs;

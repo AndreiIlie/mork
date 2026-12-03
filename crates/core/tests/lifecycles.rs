@@ -7,7 +7,7 @@ use common::{Sim, reply, sha};
 use mork_core::decide::{Decision, Event, Intent};
 use mork_core::queue::order::in_queue;
 use mork_core::state::Change;
-use mork_types::action::ActionWhat;
+use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{Landing, Stage};
 use mork_types::lease::Pass;
 use mork_types::lookback::Read;
@@ -629,4 +629,163 @@ fn a_checks_report_without_a_findings_list_is_untrusted_on_exit_0() {
         assert_eq!(s.card(LOCAL).gates.checks_waiting, Some(sha("h1")));
         assert!(s.open_jobs(|p| matches!(p, Purpose::Candidate { .. })).is_empty());
     }
+}
+
+fn publish_waiting_pr(s: &mut Sim, card: &str, head: &str) {
+    s.through_brief(card, "ex");
+    s.built(card, head, "base1");
+    verifying(s, card);
+    s.round_asked(card);
+    s.round_ends(card, &[], &[]);
+    s.suite(card, 0);
+    assert!(matches!(s.card(card).landing, Some(Landing::Approval { verified: true, .. })));
+}
+
+#[test]
+fn waiting_pr_auto_joins_on_conflicting_base_advance_and_stays_put_when_clean() {
+    for manual in [false, true] {
+        let mut s = Sim::new();
+        if manual {
+            s.config.projects.get_mut("ex").unwrap().forge = serde_json::from_value(json!({
+                "kind":"github","owner":"example","repo":"repo","token":"/token"
+            }))
+            .unwrap();
+        }
+        publish_waiting_pr(&mut s, PR, "h1");
+        let pushed = s.card(PR).pushed.unwrap();
+        let approve_open = |s: &Sim| {
+            s.state.asks.values().any(|a| a.open && a.place == PR && a.kind == mork_types::ask::AskKind::ApprovePr)
+        };
+        assert!(approve_open(&s));
+
+        // Non-conflicting base advance leaves the waiting PR untouched.
+        s.now += 5 * 60 * 1000;
+        s.apply(Event::Tick);
+        let fetch = s.action_of(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex"));
+        s.returned(&fetch.id, Ok(json!({"base_tip": sha("base2"), "pr_conflicts": {}})));
+        assert_eq!(s.stage(PR), Stage::Merging);
+        assert!(matches!(s.card(PR).landing, Some(Landing::Approval { verified: true, .. })));
+        assert!(approve_open(&s));
+        assert!(s.card(PR).join.is_none());
+        s.answer_job(
+            "refresh",
+            |p| matches!(p, Purpose::Bundle { card, refresh: Some(_), .. } if card == PR),
+            json!({}),
+        );
+
+        // Conflicting base advance drops the approval wait, closes ApprovePr, and sends Join the base.
+        s.now += 5 * 60 * 1000;
+        s.apply(Event::Tick);
+        let fetch = s.action_of(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex"));
+        s.returned(
+            &fetch.id,
+            Ok(json!({
+                "base_tip": sha("base3"),
+                "pr_conflicts": { PR: [pushed, ["package-lock.json"]] }
+            })),
+        );
+        assert_eq!(s.stage(PR), Stage::Build);
+        assert!(s.card(PR).landing.is_none());
+        assert!(!approve_open(&s));
+        assert_eq!(s.card(PR).join.as_ref().map(|j| j.tip.clone()), Some(sha("base3")));
+        let import = s.open_jobs(
+            |p| matches!(p, Purpose::Bundle { card, base_in: Some(t), .. } if card == PR && *t == sha("base3")),
+        );
+        assert_eq!(import.len(), 1);
+        s.imported(PR);
+        seat_asked(&s, PR, "package-lock.json");
+    }
+}
+
+#[test]
+fn waiting_pr_auto_join_skips_stale_head_paused_card_and_started_merge() {
+    let mut s = Sim::new();
+    publish_waiting_pr(&mut s, PR, "h1");
+    let pushed = s.card(PR).pushed.unwrap();
+
+    // Stale pushed head in fetch result does not trigger a join.
+    s.now += 5 * 60 * 1000;
+    s.apply(Event::Tick);
+    let fetch = s.action_of(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex"));
+    s.returned(
+        &fetch.id,
+        Ok(json!({
+            "base_tip": sha("base2"),
+            "pr_conflicts": { PR: [sha("other-push"), ["a.rs"]] }
+        })),
+    );
+    assert_eq!(s.stage(PR), Stage::Merging);
+
+    // Paused card does not trigger a join.
+    s.operator(json!({"stop": {"card": PR}})).unwrap();
+    s.now += 5 * 60 * 1000;
+    s.apply(Event::Tick);
+    let fetch = s.action_of(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex"));
+    s.returned(
+        &fetch.id,
+        Ok(json!({
+            "base_tip": sha("base3"),
+            "pr_conflicts": { PR: [pushed, ["a.rs"]] }
+        })),
+    );
+    assert_eq!(s.stage(PR), Stage::Merging);
+    assert!(s.card(PR).join.is_none());
+    s.operator(json!({"resume": {"card": PR}})).unwrap();
+
+    // A Started Merge action is not interrupted by a fetch conflict.
+    let approved = s.pr_read(PR, true);
+    assert!(merge_asked(&approved));
+    let merge = s.action_of(|w| matches!(w, ActionWhat::Merge { card, .. } if card == PR));
+    s.apply(Event::ActionStarted { id: merge.id.clone(), prepared: None });
+    s.now += 5 * 60 * 1000;
+    s.apply(Event::Tick);
+    let fetch = s.action_of(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex"));
+    s.returned(
+        &fetch.id,
+        Ok(json!({
+            "base_tip": sha("base4"),
+            "pr_conflicts": { PR: [pushed, ["a.rs"]] }
+        })),
+    );
+    assert_eq!(s.stage(PR), Stage::Merging);
+    assert!(s.card(PR).join.is_none());
+}
+
+#[test]
+fn waiting_pr_auto_join_drops_a_pending_merge() {
+    let mut s = Sim::new();
+    publish_waiting_pr(&mut s, PR, "h1");
+    let pushed = s.card(PR).pushed.unwrap();
+    let approved = s.pr_read(PR, true);
+    assert!(merge_asked(&approved));
+    let merge = s.action_of(|w| matches!(w, ActionWhat::Merge { card, .. } if card == PR));
+    assert_eq!(merge.status, ActionStatus::Pending);
+
+    s.now += 5 * 60 * 1000;
+    s.apply(Event::Tick);
+    let fetch = s.action_of(|w| matches!(w, ActionWhat::Fetch { project, .. } if project == "ex"));
+    s.returned(
+        &fetch.id,
+        Ok(json!({"base_tip": sha("base2"), "pr_conflicts": { PR: [pushed, ["package-lock.json"]] }})),
+    );
+    assert_eq!(s.stage(PR), Stage::Build);
+    assert!(s.card(PR).landing.is_none());
+    assert_eq!(s.state.actions[&merge.id].status, ActionStatus::Dropped);
+}
+
+#[test]
+fn approval_merge_landing_fetches_when_another_pr_is_waiting() {
+    let mut s = Sim::new();
+    let other = "ex-99";
+    s.board(other, "ex");
+    publish_waiting_pr(&mut s, PR, "h1");
+    publish_waiting_pr(&mut s, other, "h2");
+    let approved = s.pr_read(PR, true);
+    assert!(merge_asked(&approved));
+    let merge = s.action_of(|w| matches!(w, ActionWhat::Merge { card, .. } if card == PR));
+    s.returned(&merge.id, Ok(json!({"commit": sha("merged")})));
+    assert_eq!(s.stage(PR), Stage::Done);
+    // A new pending Fetch: the setup's Done ones don't count.
+    let fetching = s.pending().iter().any(|a| matches!(&a.what, ActionWhat::Fetch { project, .. } if project == "ex"));
+    assert!(fetching);
 }

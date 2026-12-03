@@ -151,7 +151,7 @@ pub fn stale(p: &mut Poster<'_>, c: &Card, purpose: &Purpose) -> bool {
     true
 }
 
-fn list(paths: &[String]) -> String {
+pub(super) fn list(paths: &[String]) -> String {
     let shown: Vec<&str> = paths.iter().take(10).map(String::as_str).collect();
     let more = paths.len().saturating_sub(shown.len());
     if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") }

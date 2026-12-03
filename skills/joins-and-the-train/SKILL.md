@@ -37,7 +37,7 @@ A colleague's pull request and a branch review are verified the same way off the
 
 **A join.**
 "Join the base" reaches the card's builder before the checks when its submitted head lacks the newest base tip the engine has seen, whatever files it changes.
-It also comes when a peer lands on the card's files, the merge queue's merge of the base conflicts, or the card's pull request conflicts with the base, in its run or in the operator's approved merge.
+It also comes when a peer lands on the card's files, the merge queue's merge of the base conflicts, or the card's pull request conflicts with the base, in its run, on a moved base while waiting, or in the operator's approved merge.
 Use `git merge <base tip>` with the message `Merge <base> into <branch>`, resolve the conflicts, commit, then run the checks and the tests of what the join touched (until the merge is committed, the checks read the old branch point, so the base's changes look like the card's), end `built`.
 To check a join, compare per file `git diff -U0 <old base> <old head>` with `git diff -U0 <incoming base> <merge head>`: every remaining difference is a conflict resolution to inspect.
 With several merge bases `A...B` picks one and the base's changes look new: diff named commits, `<previously reviewed head> <candidate>`, the head found from the merge's real parents.

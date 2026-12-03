@@ -261,7 +261,8 @@ fn project_previous(dir: &Path, io: &Path, rp: &RebasePrevious) -> Result<(), Wo
         Some(1) => true,
         _ => return Ok(()),
     };
-    let Some((tree, conflicts)) = parse_merge_tree(&out.stdout, conflicted) else { return Ok(()) };
+    let Ok(text) = std::str::from_utf8(&out.stdout) else { return Ok(()) };
+    let Some((tree, conflicts)) = crate::git::parse_merge_tree(text, conflicted) else { return Ok(()) };
     let commit_args = [
         "-c",
         "user.name=review",
@@ -281,24 +282,6 @@ fn project_previous(dir: &Path, io: &Path, rp: &RebasePrevious) -> Result<(), Wo
         return Ok(());
     }
     write(io, "rebased.json", &json!({"status": "projected", "conflicted": conflicted, "conflicts": conflicts}))
-}
-
-fn parse_merge_tree(stdout: &[u8], conflicted: bool) -> Option<(String, Vec<String>)> {
-    let text = std::str::from_utf8(stdout).ok()?;
-    let mut parts = text.split('\0');
-    let tree = parts.next()?.trim();
-    if tree.len() < 40 || !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let mut conflicts = Vec::new();
-    if conflicted {
-        for path in parts.take_while(|p| !p.is_empty()) {
-            conflicts.push(path.to_owned());
-        }
-        conflicts.sort();
-        conflicts.dedup();
-    }
-    Some((tree.to_owned(), conflicts))
 }
 
 fn status(dir: &Path, io: &Path, base_tip: &str, diff: bool) -> Result<(String, Option<String>, usize), WorkError> {
@@ -398,15 +381,6 @@ mod tests {
         git(repo, &["update-ref", r#ref, commit]).unwrap();
         git(repo, &["bundle", "create", "-q", &path.display().to_string(), r#ref]).unwrap();
         BundleIn { bundle: path.display().to_string(), r#ref: r#ref.into(), into: into.into() }
-    }
-
-    #[test]
-    fn parse_merge_tree_handles_clean_conflicted_and_invalid_output() {
-        let oid = "a".repeat(40);
-        assert_eq!(parse_merge_tree(format!("{oid}\0").as_bytes(), false), Some((oid.clone(), Vec::new())));
-        let raw = format!("{oid}\0b.rs\0a.rs\0a.rs\0\0CONFLICT\0msg\0");
-        assert_eq!(parse_merge_tree(raw.as_bytes(), true), Some((oid, vec!["a.rs".into(), "b.rs".into()])));
-        assert_eq!(parse_merge_tree(b"not-an-oid\0", false), None);
     }
 
     fn run_rebased_clone(
