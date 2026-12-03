@@ -28,7 +28,7 @@ In `mork.toml`, `[internals] hide` (default `false`) enables the outward provena
 When `hide` is `true`, the engine refuses the configured `[internals] words` (with their defaults), generation markers (`Co-Authored-By:`, `Generated with`, the robot emoji), the whole word `mork` in any letter case and seat-name patterns.
 When `hide` is `false`, none of those refuse anything; secret scanning and refusal of paths inside Mork's home stay on always.
 A build submission checks the commit messages it adds against the same wording rule as a push.
-A refusal goes to the card's builder before checks, verification or the next deliverable.
+A refusal goes to the card's builder before checks, verification or the next deliverable, and names every word it found with the commits that hold it.
 
 ### Project maintenance passes
 
@@ -370,6 +370,7 @@ A page of a place's messages, latest by default.
 An archived card's spec room and challenge place remain readable at `<card>/spec` and `<card>/challenge`.
 
 Answers `{"history": {"place", "messages": [...], "earlier": n}}`: up to `count` of the place's messages just before the one numbered `before`, oldest first, as a view shows them, and how many came before them.
+Each message carries its stored `intent` (`request`, `update` or `response`) when its agent gave one, and none otherwise; `watch` and the window's messages carry it the same way.
 Omit `before` for the latest page and `count` for up to 100 messages.
 An explicit `before` of `0` reads none.
 A seat reads only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
@@ -2092,6 +2093,7 @@ Example: `mork test --run npm test -- src/reader.test.js`
 Runs the project's checks command on your clone as it stands, uncommitted changes and new files included, in a test slot: `mork test --checks`.
 The checks command runs from the clone's root with the gate's arguments: `--base` the branch point of your HEAD with `origin/<base>` (in a clone with none, a review round's, the card's fork), `--json` its report, and no paths (paths given are ignored, and it says so).
 The engine scans the submitted commits for known secrets when the card reaches checks.
+When `[internals] hide` is on, a full card's run also checks the commit messages from that branch point to HEAD against the hide list, as the submission does, and prints each word found with the commits holding it; any hit makes it exit 1 even when the checks pass.
 Its checks folder's git checkout is mounted read-only in the wall (the folder alone when it is in none), so they can read their own commit.
 
 The output names the checks command, the checks folder's commit and whether it is clean, then the checks' exit and the findings their report names; nothing it finds is kept.

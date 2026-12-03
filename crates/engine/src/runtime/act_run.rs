@@ -344,5 +344,5 @@ fn commit_internals(
     let from = card.pushed.as_ref().map_or(base, Sha::as_str);
     let messages = mirror::messages(&c.home, mirror, from, head, base).map_err(failed)?;
     let home = c.home.root().display().to_string();
-    Ok(crate::secrets::internals(&c.config.internals, &home, &messages))
+    Ok(crate::secrets::in_commits(&c.config.internals, &home, &messages))
 }

@@ -395,3 +395,23 @@ fn an_image_only_say_exposes_pasted_images_in_the_stream_and_history() {
         assert!(row.images[1..].iter().all(|image| image.url.is_none()));
     }
 }
+
+// why: the fixture requires a successful post and a stored message to change.
+#[allow(clippy::expect_used)]
+#[test]
+fn a_messages_stored_intent_shows_in_every_conversation_view_and_is_absent_when_none() {
+    let mut s = start_at_brief();
+    post_for_builder(&mut s, "plain");
+    post_for_builder(&mut s, "noted");
+    s.state.messages.last_mut().expect("posted").intent = Some(mork_types::reply::Intent::Update);
+    let current = mork_core::views::conversation::messages(&s.state, CARD, None, None);
+    let history = mork_core::views::conversation::history(&s.state, CARD, u64::MAX, 100, None);
+    for messages in [&current.messages, &history.messages] {
+        let noted = messages.iter().find(|m| m.text == "noted").expect("noted");
+        let plain = messages.iter().find(|m| m.text == "plain").expect("plain");
+        assert_eq!(noted.intent, Some(mork_types::reply::Intent::Update));
+        assert_eq!(plain.intent, None);
+        assert_eq!(serde_json::to_value(noted).expect("json")["intent"], "update");
+        assert!(serde_json::to_value(plain).expect("json").get("intent").is_none());
+    }
+}

@@ -244,10 +244,17 @@ pub fn past(home: &Home, mirror: &Path, head: &str, not: &[String]) -> Result<Ve
     Ok(git(home, mirror, &args, FETCH)?.lines().map(str::to_owned).collect())
 }
 
-/// Commit messages for the submission and push checks (3.8, 3.10.6): `to`'s
+/// Commit hashes (abbreviated) and messages for the submission and push checks (3.8, 3.10.6): `to`'s
 /// commits reachable from neither `from` nor `base`, so the base's merged-in history isn't checked.
-pub fn messages(home: &Home, mirror: &Path, from: &str, to: &str, base: &str) -> Result<String, GitError> {
-    git(home, mirror, &["log", "--format=%B", to, "--not", from, base], FETCH)
+pub fn messages(
+    home: &Home,
+    mirror: &Path,
+    from: &str,
+    to: &str,
+    base: &str,
+) -> Result<Vec<(String, String)>, GitError> {
+    let out = git(home, mirror, &["log", "--format=%x00%h%n%B", to, "--not", from, base], FETCH)?;
+    Ok(mork_core::internals::split_log(&out))
 }
 
 /// The kind and location of a known secret added by any commit in the range or its final diff.

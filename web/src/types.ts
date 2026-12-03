@@ -969,6 +969,7 @@ export type MessageView = {
   from: Author;
   to: string | null;
   kind: LineKind;
+  intent?: Intent;
   headline: string;
   text: string;
   cut: boolean;

@@ -247,25 +247,17 @@ pub fn prepare(
     let id = crate::random::job_id(now, &owner).map_err(io("build job id"))?;
     let src = home.builds().join("src").join(&full);
     let target = home.builds().join("target");
-    let _ = std::fs::remove_dir_all(&src);
-    std::fs::create_dir_all(&src).map_err(io(src.display().to_string()))?;
+    let build_home = home.build_home();
+    extract_source(home, &repo, &full, &src)?;
     std::fs::create_dir_all(&target).map_err(io(target.display().to_string()))?;
-    let tar = home.builds().join("src").join(format!(".{full}.tar"));
-    let tar_s = tar.display().to_string();
-    git::archive(home, &repo, &full, &tar)?;
-    // `-m`: files dated now, not at their commit. Cargo names a crate's artifacts the same in every folder, so in
-    // the shared target an older commit time would keep the last build's crates.
-    let out =
-        launch::short(home.root(), &["tar", "-xmf", &tar_s], &src, Duration::from_secs(120)).map_err(io("tar"))?;
-    let _ = std::fs::remove_file(&tar);
-    if !out.status.success() {
-        return Err(BuildError::Bad(format!("tar: {}", String::from_utf8_lossy(&out.stderr).trim())));
-    }
+    std::fs::create_dir_all(&build_home).map_err(io(build_home.display().to_string()))?;
     let io = home.job(id.as_str()).join("io");
     // Mork's repo is a project like any other: its toolchains and ports (1.8.1).
     let project = Some(id_project.as_str());
     let toolchains = ctx.project_toolchains(project);
+    let build_home_s = build_home.display().to_string();
     let mut env = ctx.env(&id, &owner, None, &toolchains, &io);
+    env.insert("HOME".into(), build_home_s.clone());
     env.insert("MORK_BUILD_COMMIT".into(), full.clone());
     // A commit with web pages must bring them: install refuses its build without them.
     let with_web = src.join("web/package.json").is_file();
@@ -273,9 +265,11 @@ pub fn prepare(
         env.insert(WEB_ENV.into(), "1".into());
     }
     let argv = vec!["/bin/sh".into(), "-c".into(), script(&target, &io, with_web)];
-    let places = ctx
+    let mut places = ctx
         .places(&io, Vec::new(), vec![src.display().to_string(), target.display().to_string()], None, &toolchains)
         .map_err(BuildError::Bad)?;
+    // Keep self-builds off the shared agent-home so card jobs cannot poison cargo or npm config.
+    places.agent_home = build_home_s;
     let src_s = src.display().to_string();
     Ok(ctx.spec(
         &id,
@@ -288,6 +282,22 @@ pub fn prepare(
         Some(ctx.ports(project)),
         now,
     ))
+}
+
+fn extract_source(home: &Home, repo: &Path, full: &str, src: &Path) -> Result<(), BuildError> {
+    let _ = std::fs::remove_dir_all(src);
+    std::fs::create_dir_all(src).map_err(io(src.display().to_string()))?;
+    let tar = home.builds().join("src").join(format!(".{full}.tar"));
+    let tar_s = tar.display().to_string();
+    git::archive(home, repo, full, &tar)?;
+    // `-m`: files dated now, not at their commit. Cargo names a crate's artifacts the same in every folder, so in
+    // the shared target an older commit time would keep the last build's crates.
+    let out = launch::short(home.root(), &["tar", "-xmf", &tar_s], src, Duration::from_secs(120)).map_err(io("tar"))?;
+    let _ = std::fs::remove_file(&tar);
+    if !out.status.success() {
+        return Err(BuildError::Bad(format!("tar: {}", String::from_utf8_lossy(&out.stderr).trim())));
+    }
+    Ok(())
 }
 
 const WEB_ENV: &str = "MORK_BUILD_WEB";
