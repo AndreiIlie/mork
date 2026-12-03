@@ -11,7 +11,7 @@ Website: [https://mork.sh](https://mork.sh) Â· [Architecture](ARCHITECTURE.md) Â
 
 When a coding agent builds a change and its own tests pass, a second agent reading the same change cold still finds real problems in close to half of them. In Mork's own development, 221 of 494 reviewed branches (44.7%) failed their first independent review round after the builder's tests were green.
 
-Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh read-only reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 84k lines of Rust outside tests, in 7 crates, and 7.5k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
+Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh read-only reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 84k lines of Rust outside tests, in 7 crates, and 7.6k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
 
 ![Mork Console](docs/screenshots/console.png)
 
@@ -19,7 +19,7 @@ Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigrav
 
 ### Models and quotas
 
-A seat is one agent session in one role on a card: a builder, a reviewer or a researcher. The CLIs run on subscriptions, and each subscription's quota is a pool, so each launch spends part of a pool's five-hour or weekly quota. Whoever starts a seat rates how hard its task is, and Mork's engine picks the model and effort from a score table shipped with Mork, each model's price and how fast each pool's weekly quota is going. The operator, the person running Mork, can override it.
+A seat is one agent session in one role on a card: a builder, a reviewer or a researcher. The CLIs run on subscriptions, and each separately tracked quota (a subscription, or a separate bucket within one) is a pool, so each launch spends part of a pool's five-hour or weekly quota. Whoever starts a seat rates how hard its task is, and Mork's engine picks the model and effort from a score table shipped with Mork, each model's price and how fast each pool's weekly quota is going. The operator, the person running Mork, can override it.
 
 ### Blind code review
 
@@ -48,7 +48,7 @@ Visual plans and mocks are always approved by the operator. Settled decisions go
 
 ## Evidence from Mork's own cards
 
-Over 41 days (2026-10-19 to 2026-11-29), 494 branches of this repository went through blind review after the builder's own tests passed. **221 of them (44.7%) failed the first round.** Each counted branch is one card's change whose review card returned at least one verdict; cards that never reached review, and 13 early cards whose reviews stored no findings, are left out. Reviewers raised 788 findings (3.55 per branch that failed any round); 773 (98.1%) were fixed before merge and 15 were declined.
+Over 41 days (2026-10-19 to 2026-11-29), 494 branches of this repository went through blind review after the builder's own tests passed. **221 of them (44.7%) failed the first round.** Each counted branch is one card's change whose review card returned at least one verdict; report cards, colleague reviews, cards that never reached review, and 13 early cards whose reviews stored no findings are left out. Reviewers raised 788 findings (3.55 per branch that failed any round); 773 (98.1%) were fixed before merge and 15 were declined.
 
 These figures come from my local journal: a report, not a benchmark. [What review caught](docs/review-evidence.md) has the counting rules, the caveats, a split by builder family and the bugs found. [One card from spec to merge](docs/walkthrough-fac-806.md) follows one card through five rounds of plan objections, ten review findings and its landing.
 
@@ -56,7 +56,7 @@ These figures come from my local journal: a report, not a benchmark. [What revie
 
 `cargo xtask check` enforces the crate graph and boundary rules (`crates/xtask/src/graph.rs`). [ARCHITECTURE.md](ARCHITECTURE.md) has the design.
 
-Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure leaves out `tests/` folders and `#[cfg(test)]` modules (107k lines with them), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.2k lines with it).
+Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure leaves out `tests/` folders and `#[cfg(test)]` modules (108k lines with them), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.2k lines with it).
 
 | Path | Role |
 | --- | --- |

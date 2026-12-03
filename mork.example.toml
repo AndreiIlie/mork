@@ -26,7 +26,7 @@ web_assets = "/path/to/mork/web/dist"
 [git]
 author = "Your Name <you@example.com>"
 
-# One entry per subscription: `monthly` is its price in whole dollars a month, and the engine
+# One entry per quota pool: `monthly` is its price in whole dollars a month, and the engine
 # chooses models only in pools that have one. Prices below are examples.
 # A Claude subscription takes any name with cli = "claude"; sign in with `mork login claude max`.
 [pools.max]
