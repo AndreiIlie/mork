@@ -110,7 +110,7 @@ Finding at `crates/core/tests/routing.rs:223`: the proof "still passes with the 
 
 ### Dropping the planner's learning rows (fac-806)
 
-Card: the router's contextual auto-routing core, which picks each seat's model and effort from quota price and past outcomes. Builder: Codex. Reviewers: Claude. Two rounds, 10 findings, all fixed.
+Card: an earlier contextual auto-routing core (since replaced by the Elo and quota-priced scorer in `crates/core/src/agents/choice.rs`), which picked each seat's model and effort from quota price and past outcomes. Builder: Codex. Reviewers: Claude. Two rounds, 10 findings, all fixed.
 
 - Finding at `crates/core/src/routing/observe.rs:98`: the builder wrapped planner learning in a builder-match guard, so "Verified runs with an approved planner but no matched builder lose their planner row, which the base kept."
 - Why the tests missed it: the suite had no case for a verified run without a matched builder, which is what a visual card's baseline, a resubmission before round 1 or a superseded round produces. The reviewer counted it on the real journal: 3 of the 11 verified planner runs from card 736 to 804 would have lost their row. It began as a reviewer's non-blocking note, and the review foreman sent it back for a count against the plan's exact words.

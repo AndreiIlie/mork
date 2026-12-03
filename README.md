@@ -21,7 +21,7 @@ Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigrav
 
 ### Models and quotas
 
-A seat is one agent session in one role on a card: a builder, a reviewer or a researcher. The CLIs run on subscriptions, and each separately tracked quota (a subscription, or a separate bucket within one) is a pool, so each launch spends part of a pool's five-hour or weekly quota. Whoever starts a seat rates how hard its task is, and Mork's engine picks the model and effort from a score table shipped with Mork, each model's price and how fast each pool's weekly quota is going. The operator, the person running Mork, can override it.
+A seat is one agent session in one role on a card: a builder, a reviewer or a researcher. The CLIs run on subscriptions, and each separately tracked quota (a subscription, or a separate bucket within one) is a pool, so each launch spends part of a pool's five-hour or weekly quota. Whoever starts a seat rates how hard its task is (1.0 to 5.9, see [skills/picking-models/SKILL.md](skills/picking-models/SKILL.md)), and Mork's engine picks the model and effort from a score table shipped with Mork, each model's price and how fast each pool's weekly quota is going. The operator, the person running Mork, can override it.
 
 ### Blind code review
 

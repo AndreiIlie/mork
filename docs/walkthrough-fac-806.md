@@ -4,6 +4,8 @@ This follows a single card through Mork, with the real timestamps and the real o
 
 All times are UTC on 2026-11-28. Quotes are from the card's rooms and review findings.
 
+> Historical note: fac-806 built an earlier Bayesian auto-router (`routing/choose.rs`). That router was later replaced by the Elo and quota-priced scorer currently in [`crates/core/src/agents/choice.rs`](../crates/core/src/agents/choice.rs).
+
 ## The card
 
 fac-806 is the first stage of contextual auto-routing: a router core with a hardness input, live quota reservations, safe exploration of untried models and clean outcome records. It changes how Mork picks a model and effort for each seat: choose the cheapest pair likely to finish cleanly, price the subscription quota each choice would burn, and learn from review and test outcomes. The earlier router treated every card as equally hard, priced a pool at its floor whenever it had spare weekly quota, cut a pool off abruptly at 60% of its five-hour window, and ignored seats already running when pricing a new launch.
