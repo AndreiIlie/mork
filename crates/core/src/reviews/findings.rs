@@ -5,7 +5,7 @@ use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::protocol::{ErrorBody, ErrorCode};
-use mork_types::reply::Finding;
+use mork_types::reply::{Finding, Role};
 use mork_types::review::{Raised, Review, Round, Verdict};
 use mork_types::state::{AgentStatus, MessageKind, Sender};
 use mork_types::{ActionId, CardId, Sha};
@@ -241,25 +241,35 @@ fn reviewed_builder(from: &Sender, rc: &Card) -> bool {
     matches!(from, Sender::Agent(key) if of.is_some_and(|of| key.as_str() == format!("{of}/builder")))
 }
 
-/// Whether `resolve` is buzzed: only the raiser of a finding verifies its fix and resolves it, the
-/// review's foreman its own; the operator may resolve any, and the reviewed card's builder decline any.
-pub fn buzz(state: &State, from: &Sender, card: &CardId, n: u64, declines: bool) -> Option<ErrorBody> {
+pub(super) fn seat_name<'a>(rc: &Card, from: &'a Sender) -> Option<&'a str> {
+    let Sender::Agent(key) = from else { return None };
+    key.as_str().strip_prefix(&format!("{}/", rc.id))
+}
+
+pub(super) fn foreman_can_drop(rc: &Card, seat: Option<&str>, finding: &Raised) -> bool {
+    rc.pr.is_none()
+        && seat == Some("foreman")
+        && crate::agents::children::role_of(&finding.by) == Some(Role::Reviewer)
+        && rc.review.as_deref().and_then(Review::open).is_some_and(|round| finding.round < round.n)
+}
+
+/// Checks who may resolve or answer a finding, including the branch foreman's earlier-round drop exception.
+pub fn buzz(state: &State, from: &Sender, card: &CardId, n: u64, declines: bool, drops: bool) -> Option<ErrorBody> {
     let id = CardId::new(card.as_str().to_lowercase());
     let rc = state.cards.get(&id)?;
     let x = rc.review.as_ref()?.raised.iter().find(|x| u64::from(x.n) == n)?;
     if declines && reviewed_builder(from, rc) {
         return None;
     }
-    let name = match from {
-        Sender::Operator | Sender::Orchestrator(_) | Sender::Pa => return None,
-        Sender::Agent(key) => key.as_str().strip_prefix(&format!("{id}/")).unwrap_or_default(),
-        Sender::Engine => "",
-    };
-    if !name.is_empty() && name == x.by {
+    if matches!(from, Sender::Operator | Sender::Orchestrator(_) | Sender::Pa) {
+        return None;
+    }
+    let seat = seat_name(rc, from);
+    if seat == Some(x.by.as_str()) || (drops && foreman_can_drop(rc, seat, x)) {
         return None;
     }
     let words = format!(
-        "#{n} is {}'s finding: only the reviewer that raised a finding verifies its fix, resolves it or drops it; the operator may resolve any, and the reviewed card's builder decline any with `--declined`.",
+        "#{n} is {}'s finding. On a branch review, its foreman may drop a reviewer's earlier-round finding with `--dropped` only. The operator may resolve any finding, and the reviewed card's builder may decline one with `--declined`.",
         x.by
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))

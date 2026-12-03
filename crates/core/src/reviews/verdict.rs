@@ -376,8 +376,7 @@ pub(crate) fn under_way(rc: &Card) -> String {
     }
 }
 
-// Our card's pass while a finding waits for its raiser counts for nothing (fac-111): its round stays
-// asked, for each raiser to verify and resolve its findings in a turn of it before a verdict.
+// Our card's pass cannot count while any finding stays open (fac-111).
 fn premature(p: &mut Poster<'_>, rc: &Card, round: &Round) {
     let open: Vec<&Raised> = rc.review.iter().flat_map(|r| r.open_findings()).collect();
     let ns: Vec<u32> = open.iter().map(|f| f.n).collect();
@@ -394,11 +393,14 @@ fn premature(p: &mut Poster<'_>, rc: &Card, round: &Round) {
         )
     };
     let mut text = format!(
-        "That pass counts for nothing: round {} can't pass while a finding waits for its raiser to verify its fix. Each reviewer verifies its own and resolves each one fixed, `mork ctl resolve {} <n>`{ways}, in a turn of this round; yours you {own} yourself. Then give your verdict again, failing with what isn't fixed:",
+        "That pass counts for nothing: round {} can't pass while a finding stays open. Each reviewer verifies its own and resolves each one fixed, `mork ctl resolve {} <n>`{ways}, in a turn of this round; yours you {own} yourself. Then give your verdict again, failing with what stays open:",
         round.n, rc.id
     );
     for f in open {
         text.push_str(&super::findings::open_line(f));
+    }
+    if rc.pr.is_none() {
+        text.push_str(super::rounds::BRANCH_FOREMAN_DROP);
     }
     crate::messages::requests::ask_agent(
         p,
