@@ -58,7 +58,7 @@ Nothing reviews a review card in turn.
    Keep a finding only once you hold it proven and it breaks the agreed specification, does real damage in normal use, is a duplicate implementation of a rule, an unrequested mechanism or abstraction or a broken module boundary the design and simplicity topic proves, or is an unrequested extra to delete.
    Keep it only when it is inside the scope, the threat model and the topic step 3 of the `reviewing-a-topic` skill gives its reviewer.
    An edge case, a failure that needs two or more unusual events together, blocks only when that sequence happens in normal use and does real damage there, or the approved plan names that very sequence.
-   A mechanism a fix round added that neither the plan nor a decision agreed is one finding to remove it: drop the findings about its edge cases.
+   A mechanism a fix round added that neither the plan, a decision, nor a prior-round kept finding required is one finding to remove it: drop the findings about its edge cases.
    Weigh a reviewer's note outside its topic like any discrepancy in its message, and keep one that blocks as your own finding.
    A failure that needs a crash or infrastructure fault outside the threat model stays a note in your message, filed as no project note even when the base has it; file each other proven defect the base already has that the change neither widens nor fails its contract by as one smell note (`mork ctl notes.add smell`), never as a finding.
    A purely local readability point, a plainer form of code that adds no mechanism, never blocks: keep it as a note in your message.
@@ -121,7 +121,7 @@ Nothing reviews a review card in turn.
    Reviewers on current topics read the whole change against the new plan and trace the round's changes.
    Earlier findings keep their dispositions.
    The foreman and each returning reviewer receive the replacement specification under “Under review” when their sessions next read the new round, even if a reviewer skipped a round.
-   A later round's request lists each kept reviewer's topic and last reviewed round, and Mork gives each returning reviewer its own earlier verdicts and findings; to read a reviewer's original spawning task in full after your context compacts, use `mork ctl history <card>/<reviewer>/dm 999999 <count>`, paging back from the oldest message shown until that request.
+   A later round's request lists each kept reviewer's topic and last reviewed round, and Mork gives each returning reviewer its own earlier verdicts and findings, plus unattributed summaries of other prior-round kept findings (open and resolved, under the current plan) to every Round 2+ reviewer; to read a reviewer's original spawning task in full after your context compacts, use `mork ctl history <card>/<reviewer>/dm 999999 <count>`, paging back from the oldest message shown until that request.
    Spawn a reviewer only for a topic nobody holds, with the first-pass task in step 3.
 
    The engine keeps every spawned reviewer until the review card ends.

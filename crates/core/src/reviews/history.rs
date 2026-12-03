@@ -29,7 +29,8 @@ pub(crate) fn record(p: &mut Poster<'_>, id: &CardId, round_n: u32, reviewer: &s
     p.put_card(rc);
 }
 
-/// What a returning reviewer is told on every turn of its earlier completed rounds and kept findings.
+/// What a reviewer is told on every turn of its earlier completed rounds, kept findings under its name,
+/// and unattributed summaries of other prior-round kept findings on Round 2+.
 pub(crate) fn for_reviewer(rc: &Card, a: &Agent) -> String {
     if rc.mode != Mode::Review || a.role != Role::Reviewer {
         return String::new();
@@ -46,15 +47,20 @@ pub(crate) fn for_reviewer(rc: &Card, a: &Agent) -> String {
             (v.is_some() || !kept.is_empty()).then_some((r, v, kept))
         })
         .collect();
-    if entries.is_empty() {
+    let other = other_kept(review, name);
+    if entries.is_empty() && other.is_empty() {
         return String::new();
     }
-    let mut out = String::from(
-        "\n## Your earlier rounds\n\nWhat Mork recorded of your earlier rounds on this card, and what became of findings kept under your name:\n",
-    );
-    for (r, v, kept) in entries {
-        write_round(&mut out, review, r, v, &kept);
+    let mut out = String::new();
+    if !entries.is_empty() {
+        out.push_str(
+            "\n## Your earlier rounds\n\nWhat Mork recorded of your earlier rounds on this card, and what became of findings kept under your name:\n",
+        );
+        for (r, v, kept) in entries {
+            write_round(&mut out, review, r, v, &kept);
+        }
     }
+    write_other_kept(&mut out, &other);
     out
 }
 
@@ -73,9 +79,39 @@ pub(crate) fn first_task(state: &State, a: &Agent) -> String {
     }
 }
 
-// Single blindness filter: only findings kept under `name` belong in that reviewer's view.
+// Findings kept under `name` for that reviewer's own round history; other topics appear unattributed below.
 fn kept_for<'a>(review: &'a Review, r: &Round, name: &str) -> Vec<&'a Raised> {
     review.raised.iter().filter(|f| f.by == name && (f.round == r.n || r.named.contains(&f.n))).collect()
+}
+
+// Unattributed open and verified-resolved findings from earlier completed rounds under the current plan (fac-895).
+fn other_kept<'a>(review: &'a Review, name: &str) -> Vec<&'a Raised> {
+    let completed = |n: u32| review.rounds.iter().any(|r| !r.is_pending() && r.n == n);
+    review
+        .raised
+        .iter()
+        .filter(|f| {
+            f.by != name
+                && !f.declined
+                && !f.is_dropped()
+                && !f.withdrawn
+                && review.afresh.is_none_or(|from| f.round >= from)
+                && completed(f.round)
+        })
+        .collect()
+}
+
+fn write_other_kept(out: &mut String, other: &[&Raised]) {
+    if other.is_empty() {
+        return;
+    }
+    out.push_str(
+        "\n## Other prior-round kept findings\n\nUnattributed summaries of kept findings from earlier rounds outside your own, so you know which changes were required by other topics. Do not flag a fix addressing one as an unrequested addition or demand a contradictory reversal; still report genuine defects in your own topic that a fix introduces:\n",
+    );
+    for f in other {
+        let status = if f.resolved { "resolved" } else { "open" };
+        let _ = writeln!(out, "- Round {} ({status}) {}: {}", f.round, at(&f.file, f.line), f.summary);
+    }
 }
 
 fn write_round(out: &mut String, review: &Review, r: &Round, v: Option<&ReviewerVerdict>, kept: &[&Raised]) {
@@ -160,7 +196,7 @@ pub(super) fn kept_reviewers(state: &State, rc: &Card, n: u32) -> String {
         return String::new();
     }
     let mut out = String::from(
-        "\n\nKept reviewers from earlier rounds (each is also told its own earlier verdict and findings by Mork):",
+        "\n\nKept reviewers from earlier rounds (Mork also tells each reviewer its own earlier verdicts and findings, plus unattributed summaries of other prior-round kept findings):",
     );
     for a in kept {
         let name = a.key.as_str().rsplit('/').next().unwrap_or_default();

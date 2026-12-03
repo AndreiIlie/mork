@@ -379,18 +379,15 @@ fn stage_at(kind: RawKind, last_stage: Option<Stage>, to_fix: bool, review: Opti
     if kind == RawKind::LandBaseMoved {
         return OverviewStageAt::BaseMoved;
     }
-    if kind == RawKind::Land && last_stage != Some(Stage::Done) {
-        return OverviewStageAt::Failed;
-    }
-    if matches!(kind, RawKind::Verify(_)) && to_fix {
-        return OverviewStageAt::Failed;
-    }
-    if let RawKind::Verify(Some(n)) | RawKind::Review(Some(n)) = kind
-        && review.and_then(|r| r.rounds.iter().find(|x| x.n == n)).is_some_and(|r| r.verdict == Some(Verdict::Failed))
+    let failed_round = matches!(kind, RawKind::Verify(Some(n)) | RawKind::Review(Some(n))
+        if review.and_then(|r| r.rounds.iter().find(|x| x.n == n)).is_some_and(|r| r.verdict == Some(Verdict::Failed)));
+    if (kind == RawKind::Land && last_stage != Some(Stage::Done))
+        || (matches!(kind, RawKind::Verify(_)) && to_fix)
+        || failed_round
     {
         return OverviewStageAt::Failed;
     }
-    OverviewStageAt::Passed
+    if last_stage == Some(Stage::Closed) { OverviewStageAt::Closed } else { OverviewStageAt::Passed }
 }
 
 fn stage_summary(

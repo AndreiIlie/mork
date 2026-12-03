@@ -1106,3 +1106,132 @@ fn still_open_pr_reply_includes_updated_explanation_and_respects_suppression() {
     assert_round_two_still_open_replies(&mut sim, RC, FOREMAN, &mut next_id);
     assert_round_three_and_kept_head_replies(&mut sim, RC, FOREMAN, &mut next_id);
 }
+
+fn setup_other_prior_kept_round_two(sim: &mut Sim, card: &str) -> String {
+    let rc = start_round_one(sim, card, "h1");
+    let foreman = format!("{rc}/foreman");
+    sim.turn_sending(
+        &foreman,
+        &[
+            spawn_cmd(&rc, "correctness and tests", "Check correctness"),
+            spawn_cmd(&rc, "design and simplicity", "Check design"),
+        ],
+        reply("working", "Spawned round 1"),
+    );
+    let r1 = format!("{rc}/reviewer-1");
+    let r2 = format!("{rc}/reviewer-2");
+    let p1_r1 = run_turn(sim, &r1, &[], verdict_reply("review-fail", "Bug", vec![finding("src/a.rs", 10, "ttl bug")]));
+    assert!(!p1_r1.contains("## Other prior-round kept findings"), "round 1 saw other findings: {p1_r1}");
+    run_turn(sim, &r2, &[], verdict_reply("review-pass", "Clean", vec![]));
+
+    sim.round_ends(
+        card,
+        &[],
+        &[
+            finding("src/a.rs", 10, "[reviewer-1] Enforce Redis TTL on session keys"),
+            finding("src/b.rs", 20, "Cap ONNX intra-op thread count"),
+            finding("src/c.rs", 30, "[reviewer-1] Declined style complaint"),
+            finding("src/d.rs", 40, "[reviewer-2] Mistaken design finding"),
+            finding("src/e.rs", 50, "[reviewer-1] Withdrawn parser finding"),
+        ],
+    );
+    resubmit_after_triage(sim, card, "h2", &["1", "2", "4", "5"], &["3"]);
+
+    // Seed a withdrawal without a replan so the plan cutoff cannot hide it.
+    let mut review_card = sim.card(&rc);
+    let withdrawn = review_card.review.as_deref_mut().unwrap().raised.iter_mut().find(|f| f.n == 5).unwrap();
+    withdrawn.resolved = true;
+    withdrawn.withdrawn = true;
+    sim.state.cards.insert(CardId::new(&rc), review_card);
+
+    // Drop #4 before tasking round 2 reviewers; spawn a new reviewer-3 on round 2.
+    sim.turn_sending(
+        &foreman,
+        &[
+            json!({"resolve": {"card": rc, "n": 4, "dropped": "Mistaken on re-read"}}),
+            say_cmd(&rc, "reviewer-1", "Verify #1 and check round 2"),
+            say_cmd(&rc, "reviewer-2", "Check round 2 design"),
+            spawn_cmd(&rc, "performance", "Check performance"),
+        ],
+        reply("working", "Tasked round 2"),
+    );
+    rc
+}
+
+fn assert_round_three_and_afresh_other_kept(sim: &mut Sim, card: &str, rc: &str) {
+    let foreman = format!("{rc}/foreman");
+    let r2 = format!("{rc}/reviewer-2");
+    sim.round_ends(card, &[], &[finding("src/b.rs", 20, "#2 Cap ONNX intra-op thread count")]);
+    resubmit_after_triage(sim, card, "h3", &["2"], &[]);
+    sim.turn_sending(&foreman, &[say_cmd(rc, "reviewer-2", "Check round 3")], reply("working", "Tasked round 3"));
+    let p2_r3 = run_turn(sim, &r2, &[], verdict_reply("review-pass", "Clean", vec![]));
+    assert_contains_all(
+        &p2_r3,
+        &[
+            "## Other prior-round kept findings",
+            "- Round 1 (resolved) src/a.rs:10: Enforce Redis TTL on session keys",
+            "- Round 1 (open) src/b.rs:20: Cap ONNX intra-op thread count",
+        ],
+    );
+
+    // Sending the card back to brief sets afresh and excludes pre-replan findings.
+    sim.round_ends(card, &[], &[finding("src/b.rs", 20, "#2 Still open")]);
+    sim.suite(card, 0);
+    sim.operator(json!({"brief": {"card": card, "words": "Replan"}})).unwrap();
+    sim.settle_actions();
+    replan_and_ask_next_round(sim, card, "h4");
+    sim.turn_sending(&foreman, &[say_cmd(rc, "reviewer-2", "Check after replan")], reply("working", "Tasked"));
+    let p2_r4 = run_turn(sim, &r2, &[], verdict_reply("review-pass", "Clean", vec![]));
+    assert!(!p2_r4.contains("## Other prior-round kept findings"), "pre-afresh findings leaked: {p2_r4}");
+}
+
+#[test]
+fn round_two_plus_reviewers_see_unattributed_other_prior_kept_findings() {
+    let mut sim = Sim::new();
+    let rc = setup_other_prior_kept_round_two(&mut sim, "web-4");
+    let (r1, r2, r3) = (format!("{rc}/reviewer-1"), format!("{rc}/reviewer-2"), format!("{rc}/reviewer-3"));
+
+    // Check peer findings before reviewer-1 verifies its fix.
+    let p2_r2 = run_turn(&mut sim, &r2, &[], verdict_reply("review-pass", "Clean design", vec![]));
+    assert_contains_all(
+        &p2_r2,
+        &[
+            "## Other prior-round kept findings",
+            "- Round 1 (open) src/a.rs:10: Enforce Redis TTL on session keys",
+            "- Round 1 (open) src/b.rs:20: Cap ONNX intra-op thread count",
+        ],
+    );
+    assert!(!p2_r2.contains("Declined style complaint") && !p2_r2.contains("Withdrawn parser finding"), "{p2_r2}");
+    assert!(!p2_r2.contains("reviewer-1") && !p2_r2.contains("correctness and tests"), "{p2_r2}");
+    assert!(!p2_r2.contains("#1") && !p2_r2.contains("#2"), "{p2_r2}");
+
+    // Returning reviewer-1 sees foreman's #2 unattributed, not its own #1 or dropped #4.
+    let p1_r2 = run_turn(
+        &mut sim,
+        &r1,
+        &[json!({"resolve": {"card": rc, "n": 1}})],
+        verdict_reply("review-pass", "Fixed #1", vec![]),
+    );
+    assert_contains_all(
+        &p1_r2,
+        &["## Other prior-round kept findings", "- Round 1 (open) src/b.rs:20: Cap ONNX intra-op thread count"],
+    );
+    assert!(!p1_r2.contains("- Round 1 (open) src/a.rs:10"), "own finding duplicated in other section: {p1_r2}");
+    assert!(!p1_r2.contains("Mistaken design finding"), "dropped finding leaked: {p1_r2}");
+    assert!(!p1_r2.contains("#2"), "other finding number leaked: {p1_r2}");
+
+    // Newly spawned reviewer-3 on round 2 gets Other prior-round kept findings without Your earlier rounds.
+    let p3_r2 = run_turn(&mut sim, &r3, &[], verdict_reply("review-pass", "Clean perf", vec![]));
+    assert!(!p3_r2.contains("## Your earlier rounds"), "new round 2 reviewer saw Your earlier rounds: {p3_r2}");
+    assert_contains_all(
+        &p3_r2,
+        &[
+            "## Other prior-round kept findings",
+            "- Round 1 (resolved) src/a.rs:10: Enforce Redis TTL on session keys",
+            "- Round 1 (open) src/b.rs:20: Cap ONNX intra-op thread count",
+        ],
+    );
+    assert!(!p3_r2.contains("Declined style complaint") && !p3_r2.contains("Mistaken design finding"), "{p3_r2}");
+
+    assert_round_three_and_afresh_other_kept(&mut sim, "web-4", &rc);
+}

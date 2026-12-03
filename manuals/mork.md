@@ -44,7 +44,9 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   A deliverable another follows ends with a handoff and a fresh session of its own for the next.
   It merges the base for joins, runs the checks gate and submits the head.
 - **A foreman** (`ex-550/foreman`) runs a report card, a project look-back pass or a review card from the start.
-- **A review card's reviewers** (`reviewer-1`) each review one topic of a round its foreman gives them, blind: the specification and the code, nothing of the room's discussion nor of each other's conclusions.
+- **A review card's reviewers** (`reviewer-1`) each review one topic of a round its foreman gives them, with the specification and the code.
+  They review independently of the room's discussion and each other's verdicts.
+  From Round 2, Mork supplies unattributed summaries of open and resolved kept findings from earlier rounds under the current plan raised outside each reviewer's own name.
   Their verdicts return to the foreman, and move nothing.
 - **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
 - **A visual card's baseline seat** (`baseline-1`) reproduces the pages the card changes, as they stand today, in the clone's `.git/mork-mock/`, the one folder it writes; the rest of the clone is its to read only.

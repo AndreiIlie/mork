@@ -816,7 +816,7 @@ An agent reaches the operator only by raising its hand: its plain words in main,
 The message is a request: the agent is owed a turn, an error, cut or stopped agent is retried, and a paused card's agents wait for its `resume`.
 Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `images` must be: each is copied as you send the message, which carries that copy whatever the folder holds later, and one that can't be copied refuses it.
 An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
-From the operator, it answers the agent's open `answer`, `blocked` and `error` asks; from an orchestrator, only those given to it (`give`, or auto-given on a delegated card), whatever the message's `kind`: any other ask stays open.
+From the operator, it answers the agent's open `answer`, `blocked` and `error` asks; from an orchestrator, only those given to it (`give`, or auto-given on a delegated card), whatever the message's `kind`, except that a response (`--kind response` or no `--kind`) without `--choice` answering the addressed seat's unanswered mechanical request leaves its open given `answer` asks open: any other ask stays open.
 From the operator, in its own room, a recap waiting from the agent holding the specification is withdrawn.
 From the card's own project's orchestrator, in the specification holder's own room while that card's open `approve-brief` ask is given to it (never on a visual card) and it is not answering the holder's unanswered mechanical request, its message withdraws the waiting recap, closes that plan ask and is marked as answering it on the operator's delegation; any other orchestrator message (an ungiven plan ask, a visual card's, another project's orchestrator, or an answer to an unanswered mechanical request) leaves a standing recap as it was.
 A message answers no engine question: words in a room, a plain yes included, never approve.
@@ -907,7 +907,7 @@ A review card's reviewer (`pr-ex-12/reviewer-1`) is one of its blind reviewers, 
 Its `review-pass`, `review-fail` or `blocked` reports to the foreman with its findings and decides nothing.
 A verdict the foreman gives for its round drops a wake caused only by queued reports, which stay in the room's history.
 A report delivered into the foreman's running turn still wakes it if left unread.
-The reviewer stays between rounds to verify its findings' fixes (`resolve`) and review changes since its own last reviewed round, including the files from skipped rounds and the merged base; in later rounds Mork tells it its own earlier verdicts, reported findings, and kept findings' statuses.
+The reviewer stays between rounds to verify its findings' fixes (`resolve`) and review changes since its own last reviewed round, including the files from skipped rounds and the merged base; in later rounds Mork tells it its own earlier verdicts, reported findings, and kept findings' statuses, plus unattributed summaries of other prior-round kept findings (open and resolved, under the current plan).
 It traces those changes for its topic into affected callers and dependents, including unlisted files.
 It stays idle until its topic applies or it has open findings to verify, and closes with the review card.
 Answers `{"spawn": {"agent", "place"}}`.

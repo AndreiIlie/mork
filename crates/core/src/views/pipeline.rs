@@ -479,7 +479,7 @@ fn stage_step(mode: Mode, stage: Stage) -> Option<Step> {
 }
 
 fn closed_reached(mode: Mode, own: &[Step], points: &[Point]) -> usize {
-    step_sequence(mode, points).last().and_then(|s| own.iter().position(|o| o == s)).map_or(0, |i| i + 1)
+    step_sequence(mode, points).last().and_then(|s| own.iter().position(|o| o == s)).unwrap_or(0)
 }
 
 fn entries(mode: Mode, points: &[Point], step: Step) -> u32 {

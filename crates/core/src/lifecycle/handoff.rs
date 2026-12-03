@@ -34,16 +34,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     super::fix_rating::raise_peak(&mut card, &next.next_difficulty);
     super::baseline::planning(p, card, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
-    let mut row = json!({"deliverable": name, "head": head, "from": from});
-    // The finished session's pick, kept before `roll` rates the next one anew, so the rail can show it (fac-859).
-    if let Some(a) = p.agent(&agent_of(&id, Role::Builder).key) {
-        if let Some(c) = &a.choice {
-            row["cli"] = json!(c.cli);
-            (row["model"], row["effort"]) = (json!(c.model), json!(c.effort));
-        }
-        row["difficulty"] = json!(a.difficulty);
-    }
-    p.journal("deliverable.completed", Some(id.as_str()), row);
+    record_completed(p, &id, &name, &head, from.as_ref());
     roll(p, &id, next.next_difficulty, ctx);
     let text = format!(
         "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
@@ -55,8 +46,21 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     ask_agent(p, &id, Role::Builder, HEADLINE, &text);
 }
 
+/// Journals a finished deliverable with its builder session's pick so later re-ratings never overwrite it.
+pub(super) fn record_completed(p: &mut Poster<'_>, id: &CardId, name: &str, head: &Sha, from: Option<&Sha>) {
+    let mut row = json!({"deliverable": name, "head": head, "from": from});
+    if let Some(a) = p.agent(&agent_of(id, Role::Builder).key) {
+        if let Some(c) = &a.choice {
+            row["cli"] = json!(c.cli);
+            (row["model"], row["effort"]) = (json!(c.model), json!(c.effort));
+        }
+        row["difficulty"] = json!(a.difficulty);
+    }
+    p.journal("deliverable.completed", Some(id.as_str()), row);
+}
+
 // Where the current deliverable's commits begin: the previous deliverable's finished head, or the card's fork.
-fn started_at(card: &Card) -> Option<Sha> {
+pub(super) fn started_at(card: &Card) -> Option<Sha> {
     let plan = card.plan.as_ref()?;
     let previous = plan.current.checked_sub(1).and_then(|i| plan.deliverables.get(i));
     previous.and_then(|d| d.approved.as_ref()?.verified.clone()).or_else(|| card.fork.clone())
