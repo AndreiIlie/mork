@@ -688,7 +688,9 @@ fn waiting_pr_auto_joins_on_conflicting_base_advance_and_stays_put_when_clean() 
         assert!(s.card(PR).landing.is_none());
         assert!(!approve_open(&s));
         assert_eq!(s.card(PR).join.as_ref().map(|j| j.tip.clone()), Some(sha("base3")));
-        let import = s.open_jobs(|p| matches!(p, Purpose::Bundle { card, base_in: Some(t), .. } if card == PR && *t == sha("base3")));
+        let import = s.open_jobs(
+            |p| matches!(p, Purpose::Bundle { card, base_in: Some(t), .. } if card == PR && *t == sha("base3")),
+        );
         assert_eq!(import.len(), 1);
         s.imported(PR);
         seat_asked(&s, PR, "package-lock.json");
