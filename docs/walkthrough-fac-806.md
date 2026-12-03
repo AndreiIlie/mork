@@ -4,7 +4,7 @@ This follows a single card through Mork, with the real timestamps and the real o
 
 All times are UTC on 2026-11-28. Quotes are from the card's rooms and review findings.
 
-> Historical note: fac-806 built an earlier Bayesian auto-router (`routing/choose.rs`). That router was later replaced by the Elo and quota-priced scorer currently in [`crates/core/src/agents/choice.rs`](../crates/core/src/agents/choice.rs).
+> Historical note: fac-806 ran under Mork's earlier separate planner and second-model plan-challenge flow (since simplified to a single builder holding brief and build), and built an earlier Bayesian auto-router (`routing/choose.rs`, since replaced by the Elo and quota-priced scorer in [`crates/core/src/agents/choice.rs`](../crates/core/src/agents/choice.rs)).
 
 ## The card
 

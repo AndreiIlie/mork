@@ -45,6 +45,14 @@ Seats raise a hand only when a decision needs a person: a specification choice, 
 
 Visual plans and mocks are always approved by the operator. Settled decisions go on the card, so a restarted session and the reviewers see them. [fac-806](docs/walkthrough-fac-806.md) landed in 96 minutes without a specification question reaching the operator.
 
+### Other pieces worth looking at
+
+- **Per-file approval ledger** (`crates/core/src/reviews/gate.rs`, `crates/core/src/reviews/findings.rs`): passing rounds record each file's blob hash, so later rounds only re-review files whose contents changed, and only the reviewer that raised a finding can resolve it.
+- **Flagging edits to existing tests** (`crates/xtask/src/checks/test_changes.rs`): `cargo xtask checks` reports every modified or deleted `#[test]` and assertion against base to the correctness reviewer, so weakening existing coverage requires a written reason.
+- **Finding admission and fix bounds** (`skills/reviewing-a-topic/SKILL.md`, `skills/review-cards/SKILL.md`): separates blocking findings from off-topic notes, requires executable proofs on findings, and forbids fix rounds from adding unagreed mechanisms without returning to the spec.
+- **Cache-aware session renewal** (`crates/core/src/agents/fresh.rs`): at boundary wakes (fixes, joins, later review rounds), starts a fresh session once a seat's prompt cache has gone cold instead of paying full input cost to replay a stale transcript.
+- **Vocabulary:** **seat** (one agent session in one role on a card), **hand** (a seat's status signal, raised when a decision needs a person), **wall** (the `bwrap`/Landlock/seccomp sandbox around a turn), **door** (the host Unix socket for allowlisted outside commands with host-side credentials), **train** (the serialized merge queue).
+
 ![Mork Card Room](docs/screenshots/card-room.png)
 ![Mork Usage and Quotas](docs/screenshots/usage.png)
 
