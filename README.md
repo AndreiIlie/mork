@@ -84,7 +84,7 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 Each release has the `mork` binary (built on Ubuntu 24.04), the dashboard in `web/dist` and an example config. Its release notes say which versions it upgrades from. [GitHub Releases](https://github.com/AndreiIlie/mork/releases)
 
 ```bash
-tag="RELEASE_TAG"  # Use a release that includes mork init
+tag="v0.2.0"
 bundle="mork-${tag}-linux-x86_64"
 curl -fLO "https://github.com/AndreiIlie/mork/releases/download/$tag/$bundle.tar.gz"
 mkdir -p ~/.local/opt
