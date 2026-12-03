@@ -84,6 +84,7 @@ impl Existing {
 struct Setup {
     tools: detect::Tools,
     assets: Option<PathBuf>,
+    bundled: bool,
     author: String,
 }
 
@@ -99,7 +100,10 @@ impl Setup {
                 .ok_or("set git config user.name and git config user.email before running init")
         };
         let author = format!("{} <{}>", identity("user.name")?, identity("user.email")?);
-        Ok(Self { tools, assets: detect::web_assets(bin), author })
+        // Pages beside the binary need no setting: the bridge serves each build's own, which a set path would pin.
+        let bundled = crate::web::resolve_assets(bin, None).is_some();
+        let assets = if bundled { None } else { detect::web_assets(bin) };
+        Ok(Self { tools, assets, bundled, author })
     }
 
     fn check_links(&self, tools: &Path) -> Result<(), String> {
@@ -300,7 +304,7 @@ impl Registration {
             let clis = setup.tools.clis.iter().map(|cli| cli.as_str()).collect::<Vec<_>>();
             lines.push(format!("CLIs: {}", clis.join(", ")));
             lines.extend(config.mork.toolchains.iter().map(|t| format!("Toolchain: {}", t.path)));
-            if setup.assets.is_none() {
+            if setup.assets.is_none() && !setup.bundled {
                 lines
                     .push("Set [mork] web_assets to the absolute path of the built web/dist for the dashboard.".into());
             }

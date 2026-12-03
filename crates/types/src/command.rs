@@ -138,7 +138,6 @@ pub enum Command {
     Spawn {
         card: CardId,
         role: Role,
-        #[serde(default, skip_serializing_if = "String::is_empty")]
         task: String,
         difficulty: String,
         /// What a reviewer reviews, in its foreman's words (fac-559): required of a reviewer, refused of others.

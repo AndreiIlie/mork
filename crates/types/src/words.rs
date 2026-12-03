@@ -109,7 +109,7 @@ fn positional_option(command: &str, field: &Field) -> bool {
         ("notes.add", "title")
         | (_, "difficulty")
         | ("start", "fixes")
-        | ("spawn", "deliverable" | "topic")
+        | ("spawn", "topic")
         | ("deliverables", "sketch")
         | ("close", "fault") => false,
         ("notes.add", "file") => true,

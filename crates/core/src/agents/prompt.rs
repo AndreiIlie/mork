@@ -295,7 +295,7 @@ fn brief_heading(c: &Card) -> &'static str {
 
 // A turn's messages: none of its own but its own request; a review card's reviewer its DM's alone (fac-95); a
 // new session no announcement, its start being newer; a role manual's change, its role's seats alone (fac-621).
-pub(super) fn eligible(a: &Agent, m: &Message, addressed_only: bool) -> bool {
+fn eligible(a: &Agent, m: &Message) -> bool {
     // One its last turn read while it ran is in its session already (fac-389).
     if m.seq < a.seen || a.taken.contains(&m.seq) {
         return false;
@@ -304,7 +304,7 @@ pub(super) fn eligible(a: &Agent, m: &Message, addressed_only: bool) -> bool {
     let name = a.key.as_str().rsplit('/').next().unwrap_or_default();
     let manual = crate::maintenance::material::audience(m);
     let addressed = m.to.as_deref().is_some_and(|t| t == name || t == a.key.as_str()) || manual == Some(a.role);
-    if (addressed_only && !addressed) || (m.from == own && !(addressed && m.kind == MessageKind::Request)) {
+    if m.from == own && !(addressed && m.kind == MessageKind::Request) {
         return false;
     }
     let announced = announce::is(m);
@@ -317,7 +317,7 @@ pub(super) fn eligible(a: &Agent, m: &Message, addressed_only: bool) -> bool {
 }
 
 fn read<'a>(state: &'a State, a: &Agent) -> Vec<&'a Message> {
-    state.messages_in(&a.place).filter(|m| eligible(a, m, false)).collect()
+    state.messages_in(&a.place).filter(|m| eligible(a, m)).collect()
 }
 
 pub(crate) fn unread_request(state: &State, a: &Agent) -> bool {

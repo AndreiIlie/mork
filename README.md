@@ -11,7 +11,7 @@ Website: [https://mork.sh](https://mork.sh) Â· [Architecture](ARCHITECTURE.md) Â
 
 When a coding agent builds a change and its own tests pass, a second agent reading the same change cold still finds real problems in close to half of them. In Mork's own development, 221 of 494 reviewed branches (44.7%) failed their first independent review round after the builder's tests were green.
 
-Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh read-only reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 84k lines of Rust outside tests, in 7 crates, and 7.6k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
+Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 84k lines of Rust outside tests, in 7 crates, and 7.6k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
 
 ![Mork Console](docs/screenshots/console.png)
 
@@ -23,13 +23,13 @@ A seat is one agent session in one role on a card: a builder, a reviewer or a re
 
 ### Blind code review
 
-A builder's session is anchored on its own assumptions, so review is a separate card. One reviewer per topic reads a clean read-only clone with the specification and the code, and none of the builder's chat. Every finding carries a file, a line, a failure path and a proof.
+A builder's session is anchored on its own assumptions, so review is a separate card. One reviewer per topic gets a fresh clone of the change with the specification and the code, and none of the builder's chat; it changes no tracked file and saves its executable proofs in the clone. Every finding carries a file, a line, a failure path and a proof.
 
 A failed round's findings are marked Fix, Decline or Builder decides. With delegation off, the operator marks them. On a delegated card they go straight to the builder as Builder decides, unless two failed rounds in a row stall and the operator is asked.
 
 ### Sandboxing and the door
 
-Seats run with permission prompts off, so the boundary is enforced outside the model. Each agent turn runs in a sandbox under Bubblewrap with Landlock and a seccomp-bpf filter. The host is read-only, and a turn's network goes only through a host proxy that checks an allowlist, plus the local ports a project or card is given. Test and check runs are sandboxed too but share the host's network, one of the limits [SECURITY.md](SECURITY.md) lists. A seat writes only to its card's clone (read-only for reviewers and researchers), its own home, scratch folders, its CLI's login and the caches listed in `mork.toml`. A seat can also be configured to run without the sandbox.
+Seats run with permission prompts off, so the boundary is enforced outside the model. Each agent turn runs in a sandbox under Bubblewrap with Landlock and a seccomp-bpf filter. The host is read-only, and a turn's network goes only through a host proxy that checks an allowlist, plus the local ports a project or card is given. Test and check runs are sandboxed too but share the host's network, one of the limits [SECURITY.md](SECURITY.md) lists. A seat writes only to its card's clone (read-only for researchers; a review card's seats keep their proofs there), its own home, scratch folders, its CLI's login and the caches listed in `mork.toml`. A seat can also be configured to run without the sandbox.
 
 Each seat has its own home, so a builder cannot leave instructions or hooks for a later reviewer. On the host side, the engine never runs git with an agent's clone as its repository, and writes into a clone only through symlink-safe helpers. What a seat needs from outside goes through the door, a Unix socket: requests a target allows run on the host, others are refused, and `misc.run` waits for the operator. The door's own credentials stay on the host. [SECURITY.md](SECURITY.md) has the details and limits.
 

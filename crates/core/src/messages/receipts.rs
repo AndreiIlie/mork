@@ -25,7 +25,12 @@ pub(crate) fn recipients<'a>(state: &'a State, place: &str) -> Vec<Recipient<'a>
                 return None;
             }
             let short = key.trim_end_matches("/dm").rsplit('/').next()?;
-            let mut taken = acknowledged(state, agent);
+            let mut taken = agent.taken.clone();
+            if let Some(job) = current_job(state, agent)
+                && let Some(read) = state.world.live_reads.get(&job.id)
+            {
+                taken.extend(read.iter().filter(|seq| job.delivered.contains(seq)));
+            }
             taken.retain(|seq| *seq >= agent.seen);
             taken.sort_unstable();
             taken.dedup();
@@ -40,16 +45,6 @@ pub(crate) fn recipients<'a>(state: &'a State, place: &str) -> Vec<Recipient<'a>
             })
         })
         .collect()
-}
-
-pub(crate) fn acknowledged(state: &State, a: &Agent) -> Vec<u64> {
-    let mut taken = a.taken.clone();
-    if let Some(job) = current_job(state, a)
-        && let Some(read) = state.world.live_reads.get(&job.id)
-    {
-        taken.extend(read.iter().filter(|seq| job.delivered.contains(seq)));
-    }
-    taken
 }
 
 fn current_job<'a>(state: &'a State, a: &Agent) -> Option<&'a Job> {

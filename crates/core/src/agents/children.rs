@@ -148,14 +148,13 @@ pub(crate) fn child(state: &State, c: &Card, role: Role) -> (Who, Agent) {
 }
 
 /// Gives a child a task in its DM, as a request that wakes it.
-pub(crate) fn task(p: &mut Poster<'_>, who: &Who, from: &Sender, text: &str) -> u64 {
+pub(crate) fn task(p: &mut Poster<'_>, who: &Who, from: &Sender, text: &str) {
     let name = who.key.as_str().rsplit('/').next().unwrap_or_default().to_owned();
-    let seq = p.post(who.place.as_str(), from.clone(), Some(&name), MessageKind::Request, "", text);
+    p.post(who.place.as_str(), from.clone(), Some(&name), MessageKind::Request, "", text);
     if let Some(m) = p.last_message() {
         m.intent = Some(Intent::Request);
     }
     p.wake(who, from);
-    seq
 }
 
 pub(super) const EMPTY_REVIEW: &str = "your review-fail has empty findings. Put each blocking finding in `findings`, or repeat `review-fail` with empty `findings` to confirm the failure";

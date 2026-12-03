@@ -74,34 +74,21 @@ pub fn merge_base(home: &Home, mirror: &Path, a: &str, b: &str) -> Result<String
     git(home, mirror, &["merge-base", a, b], FETCH)
 }
 
-/// The files `head` changes against `fork`, and how many lines.
+/// The files `head` changes against `fork`, as git names them, unquoted, and how many lines: a rename is a deletion
+/// and an addition, and a binary file counts none.
 pub fn changed(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<(Vec<String>, u64), GitError> {
-    let stats = numstat(home, mirror, fork, head)?;
-    let lines = stats.iter().map(|s| s.added + s.removed).sum();
-    Ok((stats.into_iter().map(|s| s.path).collect(), lines))
-}
-
-// A file a diff changes, as git names it, unquoted, and its lines added and removed; a binary file's count none.
-struct Stat {
-    path: String,
-    added: u64,
-    removed: u64,
-}
-
-// Each file `to` changes against `from`, a rename as a deletion and an addition, as git's numstat counts it.
-fn numstat(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<Stat>, GitError> {
-    let out = git(home, mirror, &["diff", "--numstat", "-z", "--no-renames", from, to], FETCH)?;
-    out.split('\0').filter(|e| !e.is_empty()).map(stat).collect()
-}
-
-// One `--numstat -z` entry, `added<TAB>removed<TAB>path`, a binary file's counts `-`.
-fn stat(entry: &str) -> Result<Stat, GitError> {
-    let mut parts = entry.splitn(3, '\t');
-    let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
-        return Err(GitError::Refused(format!("git's numstat entry `{entry}` names no file")));
-    };
-    let count = |n: &str| n.parse().unwrap_or(0);
-    Ok(Stat { path: path.to_owned(), added: count(added), removed: count(removed) })
+    let out = git(home, mirror, &["diff", "--numstat", "-z", "--no-renames", fork, head], FETCH)?;
+    let (mut files, mut lines) = (Vec::new(), 0u64);
+    // Each entry is `added<TAB>removed<TAB>path`, a binary file's counts `-`.
+    for entry in out.split('\0').filter(|e| !e.is_empty()) {
+        let mut parts = entry.splitn(3, '\t');
+        let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(GitError::Refused(format!("git's numstat entry `{entry}` names no file")));
+        };
+        lines += added.parse::<u64>().unwrap_or(0) + removed.parse::<u64>().unwrap_or(0);
+        files.push(path.to_owned());
+    }
+    Ok((files, lines))
 }
 
 /// The paths `to` changes against `from`, as git names them, unquoted; a rename is a deletion and

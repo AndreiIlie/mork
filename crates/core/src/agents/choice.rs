@@ -91,9 +91,13 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
     let difficulty = a.difficulty.as_ref().ok_or_else(unrated)?;
     let d = difficulty.deciding(a.seat.as_str(), ctx.scores).ok_or_else(unrated)?;
     let demand = ctx.scores.demand(a.seat.as_str(), d.topic, d.capped);
-    let to = For { seat: a.seat.as_str(), role: a.role, card: card_of(p, a), me: Some(&a.key) };
-    let field = field(p, ctx, &to, &d, demand, without);
-    let Some(best) = best(&field.open) else { return Err(none_open(a, &d, field.scored, &field.unpriced)) };
+    let field = field(p, ctx, a, &d, demand, without);
+    // Of the open candidates, in their order, the highest score: a later one wins only by a strictly higher one.
+    let best = field.open.iter().fold(None::<&Candidate<'_>>, |best, c| match best {
+        Some(b) if b.score >= c.score => Some(b),
+        _ => Some(c),
+    });
+    let Some(best) = best else { return Err(none_open(a, &d, field.scored, &field.unpriced)) };
     let choice = Choice {
         cli: best.key.cli,
         account: best.account.map(str::to_owned),
@@ -103,22 +107,6 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
     };
     let record = record(a, difficulty, &d, demand, &field.open, &choice, why);
     Ok(Chosen { choice, record })
-}
-
-// Of the open candidates, in file order, the highest score: a later row wins only by a strictly higher one.
-fn best<'c, 'a>(open: &'c [Candidate<'a>]) -> Option<&'c Candidate<'a>> {
-    open.iter().fold(None::<&Candidate<'_>>, |best, c| match best {
-        Some(b) if b.score >= c.score => Some(b),
-        _ => Some(c),
-    })
-}
-
-// Whom a choice is for: its seat and role, its card as the decision has it, and its own key, its penalties' exception.
-struct For<'s> {
-    seat: &'s str,
-    role: Role,
-    card: Option<Card>,
-    me: Option<&'s AgentKey>,
 }
 
 // A seat's card by its key, as the decision has it: a card started in it included.
@@ -165,33 +153,6 @@ pub(crate) fn eligible(
     if quote.open { Eligible::Runs { pool, monthly, quote } } else { Eligible::Closed }
 }
 
-// A pair's score as the choice weighs it, and the parts it is made of.
-struct Scored {
-    // Its row's API dollars per task in the operator's dollars.
-    price: f64,
-    factor: f64,
-    penalty: f64,
-    score: f64,
-}
-
-// A scored pair's score on an open, priced pool: its Elo less its penalty and less demand times its price in the
-// operator's dollars times its pool's quota factor.
-fn scored(
-    config: &Config,
-    key: &Key,
-    account: Option<&str>,
-    row: &Row,
-    (monthly, quote): (u32, &pools::Quote),
-    demand: f64,
-    penalty: f64,
-) -> Scored {
-    // The operator's dollars: API dollars as quota points, a point a hundredth of the pool's week.
-    let point = f64::from(monthly) * 12.0 / 52.0 / 100.0;
-    let price = row.price * pools::points_per_dollar(config, key.cli, account, &key.model) * point;
-    let factor = quote.factor;
-    Scored { price, factor, penalty, score: row.elo - penalty - demand * price * factor }
-}
-
 // What the live seats, as the decision has them, hold against their pools.
 fn reserved(p: &Poster<'_>, view: &[&Agent], ctx: Ctx<'_>) -> Reservations {
     let on = |o: &Agent| o.key.as_str().split_once('/').and_then(|(card, _)| p.card_ref(card));
@@ -199,19 +160,13 @@ fn reserved(p: &Poster<'_>, view: &[&Agent], ctx: Ctx<'_>) -> Reservations {
 }
 
 // The scored pairs a seat's choice weighs, the open ones in score-file then pool order.
-fn field<'a>(
-    p: &Poster<'_>,
-    ctx: Ctx<'a>,
-    to: &For<'_>,
-    d: &Deciding,
-    demand: f64,
-    without: Option<&str>,
-) -> Field<'a> {
-    let seat = to.seat;
-    let at = to.card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
+fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64, without: Option<&str>) -> Field<'a> {
+    let seat = a.seat.as_str();
+    let card = card_of(p, a);
+    let at = card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
-    let penalties = penalties(p, &view, to, at, ctx.config);
+    let penalties = penalties(p, &view, a, card.as_ref(), at, ctx.config);
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
         let penalty = penalties.of(&key.model);
@@ -226,8 +181,13 @@ fn field<'a>(
                     field.unpriced.insert(pool);
                 }
                 Eligible::Runs { pool, monthly, quote } if without != Some(pool.as_str()) => {
-                    let Scored { price, factor, penalty, score } =
-                        scored(ctx.config, key, account, row, (monthly, &quote), demand, penalty);
+                    // Elo less penalty and demand times the price in the operator's dollars, a quota point being a
+                    // hundredth of the pool's week, times the pool's quota factor.
+                    let price = row.price
+                        * pools::points_per_dollar(ctx.config, key.cli, account, &key.model)
+                        * (f64::from(monthly) * 12.0 / 52.0 / 100.0);
+                    let factor = quote.factor;
+                    let score = row.elo - penalty - demand * price * factor;
                     field.open.push(Candidate { key, account, pool, pool_order, row, price, factor, penalty, score });
                 }
                 Eligible::Runs { .. } => {}
@@ -260,14 +220,15 @@ impl Penalties<'_> {
 fn penalties<'a>(
     p: &Poster<'_>,
     view: &[&'a Agent],
-    to: &For<'_>,
+    a: &Agent,
+    card: Option<&Card>,
     at: Option<ReviewKind>,
     config: &Config,
 ) -> Penalties<'a> {
-    let Some(rc) = to.card.as_ref().filter(|_| to.role == Role::Reviewer) else { return Penalties::default() };
+    let Some(rc) = card.filter(|_| a.role == Role::Reviewer) else { return Penalties::default() };
     let live = |id: &&CardId| p.card(id).is_some_and(|c| c.stage.is_live());
     let reviewed = crate::reviews::gate::reviewed_card_id(p.state, rc).filter(live);
-    Penalties { builders: builders(view, reviewed), reviewers: reviewers(view, to.me, &rc.id, at, config) }
+    Penalties { builders: builders(view, reviewed), reviewers: reviewers(view, &a.key, &rc.id, at, config) }
 }
 
 fn on_card(a: &Agent, card: &CardId) -> bool {
@@ -290,14 +251,14 @@ fn builders<'a>(view: &[&'a Agent], card: Option<&CardId>) -> BTreeSet<&'a str> 
 // The review card's other live reviewers, counted by the maker of the offered pair each runs next.
 fn reviewers(
     view: &[&Agent],
-    me: Option<&AgentKey>,
+    me: &AgentKey,
     card: &CardId,
     at: Option<ReviewKind>,
     config: &Config,
 ) -> BTreeMap<&'static str, u32> {
     let mut out = BTreeMap::new();
     for o in view {
-        let other = o.role == Role::Reviewer && Some(&o.key) != me && o.retiring.is_none() && on_card(o, card);
+        let other = o.role == Role::Reviewer && &o.key != me && o.retiring.is_none() && on_card(o, card);
         if let Some(m) = super::models::next(config, o, at).and_then(|c| maker(&c.model)).filter(|_| other) {
             *out.entry(m).or_insert(0) += 1;
         }

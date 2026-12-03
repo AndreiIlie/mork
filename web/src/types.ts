@@ -321,7 +321,7 @@ export type Command =
   | { spawn: {
       card: CardId;
       role: Role;
-      task?: string;
+      task: string;
       difficulty: string;
       topic?: string;
     } }
@@ -1065,7 +1065,6 @@ export type OutputFile = {
 
 export type OverviewDeliverable = {
   n: number;
-  phase?: string;
   pick?: SessionPick;
 };
 

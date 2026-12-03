@@ -280,7 +280,7 @@ impl Unrated {
     }
 }
 
-/// A score row's key: the seat, its topic, and the pair it scores. An install's row can later replace one by its key.
+/// A score row's key: the seat, its topic, and the pair it scores.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Key {
     pub seat: String,

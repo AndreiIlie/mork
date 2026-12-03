@@ -86,7 +86,6 @@ pub(super) fn stages(card: &Card, plan: &Plan, phase: Option<Phase>, points: &[P
         } else {
             format!("{}/{total}", d.done)
         };
-        let phase_word = started.map(|_| if planning { "plan" } else { "build" }.to_owned());
         out.push(OverviewStage {
             kind: OverviewStageKind::Deliverable,
             label: d.deliverable.name.clone(),
@@ -97,7 +96,6 @@ pub(super) fn stages(card: &Card, plan: &Plan, phase: Option<Phase>, points: &[P
             round: None,
             deliverable: Some(OverviewDeliverable {
                 n: u32::try_from(i + 1).unwrap_or(u32::MAX),
-                phase: phase_word,
                 pick: finished.and_then(|r| r.pick.cloned()),
             }),
             seats: from.map(|f| spawned(points, f, end)).unwrap_or_default(),

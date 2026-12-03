@@ -66,13 +66,6 @@ impl Engine {
         }
     }
 
-    // A response can arrive on the command socket before the next poll of its sender's read receipts.
-    pub(super) fn refresh_sender_reads(&mut self, id: &JobId) {
-        if self.state.jobs.get(id).is_some_and(|j| j.settled.is_none() && !j.delivered.is_empty()) {
-            self.read_lines(id, &self.job_dir(id), false);
-        }
-    }
-
     fn watch_one(&mut self, id: &JobId) {
         let dir = self.job_dir(id);
         let launching = self.state.jobs.get(id).is_some_and(|j| j.status == JobStatus::Launching);

@@ -161,20 +161,16 @@ impl Engine {
         started: Option<&str>,
     ) -> JobEnd {
         let report = read_report(io, "checks.json");
-        let (dir, project) = (self.clone_dir(card.as_str()), self.card(card).map(|c| c.project).unwrap_or_default());
-        let mut run = self.final_checks(project.as_str(), head, &dir, code, report, started);
+        let mut run = self.final_checks(card, head, &self.clone_dir(card.as_str()), code, report, started);
         self.keep_checks_failure(&mut run, words);
         finished(serde_json::to_value(run).unwrap_or_default())
     }
 
     /// The checks folder's commit, and whether it has uncommitted changes (4.7.2).
     pub(super) fn checks_folder(&self, card: &CardId) -> (String, bool) {
-        self.card(card).map(|c| self.project_checks_folder(c.project.as_str())).unwrap_or_default()
-    }
-
-    /// A project's checks folder's commit, and whether it has uncommitted changes.
-    pub(super) fn project_checks_folder(&self, project: &str) -> (String, bool) {
-        let Some(folder) = self.project(project).ok().and_then(|p| p.checks).map(|k| k.folder) else {
+        let Some(folder) =
+            self.card(card).ok().and_then(|c| self.project(&c.project).ok()).and_then(|p| p.checks).map(|k| k.folder)
+        else {
             return (String::new(), false);
         };
         let t = std::time::Duration::from_secs(30);

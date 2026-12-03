@@ -3,26 +3,21 @@
 
 use mork_core::state::State;
 use mork_types::action::{Action, ActionWhat};
-use mork_types::card::{Card, Stage};
 use mork_types::state::Sender;
-use rusqlite::{Transaction, params};
+use rusqlite::Transaction;
 use serde_json::Value;
 
-// A new run must not make archived seats eligible for live loading; its own room builder, written first, stays.
-pub(super) fn drop_archived_seats(tx: &Transaction<'_>, card: &Card) -> super::Result<()> {
-    if card.stage == Stage::Starting && card.run > 1 {
-        tx.execute(
-            "DELETE FROM entities
-             WHERE kind = 'agent' AND id > ?1 || '/' AND id < ?1 || '0'
-             AND (json_extract(data, '$.role') = 'planner'
-                 OR json_extract(data, '$.role') = 'builder' AND json_extract(data, '$.parent') IS NOT NULL)
-             AND EXISTS (SELECT 1 FROM entities AS prior WHERE prior.kind = 'card' AND prior.id = ?1
-                 AND json_extract(prior.data, '$.stage') IN ('done', 'closed')
-                 AND json_extract(prior.data, '$.run') < ?2)",
-            params![card.id.as_str(), card.run],
-        )?;
-    }
-    Ok(())
+/// The version whose upgrade deletes the retired seats below: planners and a card's numbered builder children.
+pub(super) const SEATS_GONE: u32 = 70;
+
+// INVARIANT: no role decodes `planner` and no build makes a builder with a parent, so these rows would stop a load.
+// Room builders and their DMs have no parent; places, messages and events stay, so the seats' history still reads.
+pub(super) fn drop_old_seats(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
+    tx.execute(
+        "DELETE FROM entities WHERE kind = 'agent' AND (json_extract(data, '$.role') = 'planner'
+             OR json_extract(data, '$.role') = 'builder' AND json_extract(data, '$.parent') IS NOT NULL)",
+        [],
+    )
 }
 
 const PURPOSES: [&str; 2] = ["research", "research-install"];
@@ -80,21 +75,6 @@ fn research_door(s: &State, a: &Action) -> bool {
     research_place(s, call.place.as_str()) || matches!(&call.from, Sender::Agent(k) if research_place(s, k.as_str()))
 }
 
-/// Archive seats keep their message places even when their old seat records are retired: a card's builder children
-/// went with the room builder that replaced them.
-pub(super) fn old_seat(s: &State, agent: &Value) -> bool {
-    match agent.get("role").and_then(Value::as_str) {
-        Some("builder") => agent.get("parent").is_some_and(|p| !p.is_null()),
-        Some("planner") => agent
-            .get("key")
-            .and_then(Value::as_str)
-            .and_then(|k| k.split_once('/'))
-            .and_then(|(card, _)| s.cards.get(card))
-            .is_some_and(|c| !c.stage.is_live()),
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use mork_core::messages::places::Who;
@@ -104,92 +84,54 @@ mod tests {
 
     use super::super::Store;
 
-    fn seat(key: &str, parent: Option<&str>) -> Change {
-        let who = Who { key: key.into(), seat: "builder".into(), role: Role::Builder, place: "web-1".into() };
-        let mut a = mork_core::post::new_agent(&who);
-        a.parent = parent.map(Into::into);
-        Change::PutAgent(a)
-    }
-
-    fn card(run: u32, stage: Stage) -> Change {
-        let mut c = Card::new("web-1".into(), "web", "A card", Mode::Full, run, 10);
+    fn card(id: &str, stage: Stage) -> Change {
+        let mut c = Card::new(id.into(), "web", "A card", Mode::Full, 1, 10);
         c.stage = stage;
         Change::PutCard(Box::new(c))
     }
 
-    #[test]
-    // why: a failed database operation fails this test.
-    #[allow(clippy::unwrap_used)]
-    fn a_new_run_keeps_its_room_builder_and_retires_the_last_runs_builder_children() {
-        let dir = std::env::temp_dir().join(format!("mork-state-seats-{}", crate::random::uuid().unwrap()));
-        std::fs::create_dir(&dir).unwrap();
-        let db = dir.join("state.db");
-        let mut store = Store::open(&db, "test").unwrap();
-        let old = [card(1, Stage::Done), seat("web-1/builder", None), seat("web-1/builder-1", Some("web-1/foreman"))];
-        store.commit(&old, &[], 1).unwrap();
-        // The new run's start writes its room builder before its card, as a decision's changes come.
-        store.commit(&[seat("web-1/builder", None), card(2, Stage::Starting)], &[], 2).unwrap();
-        let rows: i64 =
-            store.conn.query_row("SELECT count(*) FROM entities WHERE kind = 'agent'", [], |r| r.get(0)).unwrap();
-        assert_eq!(rows, 1, "only the new run's room builder stays stored");
-        drop(store);
-        let state = Store::open(&db, "test").unwrap().load().unwrap();
-        assert_eq!(state.agents.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["web-1/builder"]);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    // why: a failed database operation fails this test.
-    #[allow(clippy::unwrap_used)]
-    fn a_live_cards_builder_child_is_skipped_as_it_loads_and_its_room_builder_kept() {
-        let dir = std::env::temp_dir().join(format!("mork-state-children-{}", crate::random::uuid().unwrap()));
-        std::fs::create_dir(&dir).unwrap();
-        let db = dir.join("state.db");
-        let mut store = Store::open(&db, "test").unwrap();
-        let live = [card(1, Stage::Build), seat("web-1/builder", None), seat("web-1/builder-1", Some("web-1/foreman"))];
-        store.commit(&live, &[], 1).unwrap();
-        drop(store);
-        let state = Store::open(&db, "test").unwrap().load().unwrap();
-        assert_eq!(state.agents.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["web-1/builder"]);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    // An agent row as a version 64 state kept it, with the fields this build no longer reads.
-    fn old_row(key: &str, role: Role, parent: Option<&str>) -> String {
-        let who = Who { key: key.into(), seat: role.as_str().into(), role, place: "web-1".into() };
+    // An agent row as a version 69 state kept it: a role this build may no longer decode, and an optional parent.
+    fn row(key: &str, role: &str, parent: Option<&str>) -> String {
+        let place = key.split('/').next().unwrap_or_default();
+        let who = Who { key: key.into(), seat: role.into(), role: Role::Builder, place: place.into() };
         let mut v = serde_json::to_value(mork_core::post::new_agent(&who)).unwrap();
+        v["role"] = serde_json::json!(role);
         v["parent"] = serde_json::json!(parent);
-        if parent.is_some() {
-            v["deliverable"] = serde_json::json!("Implementation");
-            v["builder_news"] = serde_json::json!([]);
-        }
         v.to_string()
     }
 
     #[test]
     // why: a failed database operation fails this test.
     #[allow(clippy::unwrap_used)]
-    fn a_drained_version_64_state_opens_at_newest_with_its_done_cards_old_seats() {
-        let dir = std::env::temp_dir().join(format!("mork-state-v64-{}", crate::random::uuid().unwrap()));
+    fn a_version_69_state_opens_at_70_without_its_planners_and_builder_children() {
+        let dir = std::env::temp_dir().join(format!("mork-state-v69-{}", crate::random::uuid().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let db = dir.join("state.db");
         let mut store = Store::open(&db, "test").unwrap();
-        store.commit(&[card(1, Stage::Done)], &[], 1).unwrap();
+        store.commit(&[card("web-1", Stage::Done), card("web-2", Stage::Build)], &[], 1).unwrap();
         let rows = [
-            ("web-1/foreman", old_row("web-1/foreman", Role::Foreman, None)),
-            ("web-1/builder-1", old_row("web-1/builder-1", Role::Builder, Some("web-1/foreman"))),
+            ("web-1/foreman", row("web-1/foreman", "foreman", None)),
+            ("web-1/planner", row("web-1/planner", "planner", None)),
+            ("web-1/builder-1", row("web-1/builder-1", "builder", Some("web-1/foreman"))),
+            ("web-2/builder", row("web-2/builder", "builder", None)),
+            ("web-2/builder/dm", row("web-2/builder/dm", "builder", None)),
+            ("web-2/builder-1", row("web-2/builder-1", "builder", Some("web-2/builder"))),
         ];
         for (id, data) in rows {
             store.conn.execute("INSERT INTO entities (kind, id, data) VALUES ('agent', ?1, ?2)", [id, &data]).unwrap();
         }
-        store.conn.pragma_update(None, "user_version", 64).unwrap();
+        store.conn.pragma_update(None, "user_version", 69).unwrap();
         drop(store);
         let store = Store::open(&db, "test").unwrap();
-        assert_eq!(store.version, super::super::schema::NEWEST);
-        assert!(store.version > 64);
+        assert_eq!(store.version, super::SEATS_GONE);
+        let mut kept = store.conn.prepare("SELECT id FROM entities WHERE kind = 'agent' ORDER BY id").unwrap();
+        let kept: Vec<String> = kept.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(kept, ["web-1/foreman", "web-2/builder", "web-2/builder/dm"]);
         let state = store.load().unwrap();
-        assert!(state.unloaded.cards.contains_key("web-1") && state.agents.is_empty());
-        // The done card's records, as a view of it reads them, keep its room seat and leave the retired child out.
+        assert!(state.unloaded.cards.contains_key("web-1"));
+        let live: Vec<&str> = state.agents.keys().map(|k| k.as_str()).collect();
+        assert_eq!(live, ["web-2/builder", "web-2/builder/dm"]);
+        // The done card's records, as a view of it reads them, keep only its room seat.
         let (_, records) = store.cards_records(&[mork_types::CardId::new("web-1")].into()).unwrap().remove(0);
         assert_eq!(records.card.unwrap().stage, Stage::Done);
         assert_eq!(records.agents.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(), ["web-1/foreman"]);

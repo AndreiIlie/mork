@@ -501,7 +501,6 @@ fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
     assert_eq!(stages[1].seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(), [child.as_str()]);
     let engine = stages[1].deliverable.as_ref().unwrap();
     assert_eq!(engine.pick.as_ref(), Some(&picked), "the finished session's pick, not the next one's rating");
-    assert_eq!(stages[2].deliverable.as_ref().unwrap().phase.as_deref(), Some("plan"));
     let step = pipeline.iter().find(|m| m.at == StageAt::Current).unwrap();
     assert_eq!((step.label.as_str(), step.sub.as_deref()), ("Build", Some("Plan")));
     let (planning, _) = s.turn_started_with_argv(BUILDER, &["x"]);
@@ -513,7 +512,6 @@ fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
         rows(&stages),
         [("Spec", passed, "2 deliverables"), ("Engine", passed, "2/2"), ("Window", current, "0/2")]
     );
-    assert_eq!(stages[2].deliverable.as_ref().unwrap().phase.as_deref(), Some("build"));
     assert!(pipeline.iter().any(|m| m.at == StageAt::Current && m.label == "Build" && m.sub.is_none()));
 }
 
