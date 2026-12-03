@@ -213,7 +213,14 @@ fn internals_all_lists_every_match_once_and_internals_is_its_first() {
     let text = "Generated with Claude. mork, Mork, reviewer-2 and baseline-1, Claude again, gemini";
     assert_eq!(
         all(&on, "/f", text),
-        ["`Generated with`", "`mork`", "the agent name `baseline-1`", "the agent name `reviewer-2`", "`Claude`", "`Gemini`"]
+        [
+            "`Generated with`",
+            "`mork`",
+            "the agent name `baseline-1`",
+            "the agent name `reviewer-2`",
+            "`Claude`",
+            "`Gemini`"
+        ]
     );
     assert_eq!(internals(&on, "/f", text).as_deref(), Some("`Generated with`"));
     assert!(all(&on, "/f", "plain").is_empty());
@@ -235,7 +242,10 @@ fn in_commits_groups_each_match_with_every_commit_holding_it() {
     );
     assert_eq!(in_commits(&on, "", &commits[1..2]), None);
     let log = "\0aaa1111\nAdd mork thing\n\n\0bbb2222\nclean\n";
-    assert_eq!(mork_core::internals::split_log(log), [("aaa1111".to_owned(), "Add mork thing\n\n".to_owned()), ("bbb2222".to_owned(), "clean\n".to_owned())]);
+    assert_eq!(
+        mork_core::internals::split_log(log),
+        [("aaa1111".to_owned(), "Add mork thing\n\n".to_owned()), ("bbb2222".to_owned(), "clean\n".to_owned())]
+    );
 }
 
 #[test]

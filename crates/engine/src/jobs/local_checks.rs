@@ -64,7 +64,9 @@ fn hide_scan(root: &Path, fork: &str, internals: &Value) -> bool {
     let commits = mork_core::internals::split_log(&log);
     match mork_core::internals::in_commits(&cfg, "", &commits) {
         Some(found) => {
-            println!("hide list: the commit messages hold {found}. Reword them before `built`: the submission refuses them.");
+            println!(
+                "hide list: the commit messages hold {found}. Reword them before `built`: the submission refuses them."
+            );
             true
         }
         None => false,

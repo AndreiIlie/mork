@@ -7,9 +7,8 @@ pub fn internals(cfg: &Internals, home_root: &str, text: &str) -> Option<String>
     all(cfg, home_root, text).into_iter().next()
 }
 
-/// Everything the internals check refuses in `text`, each once: a path inside Mork's home always, and
-/// provenance markers, `mork` in any letter case, seat names and configured words when `[internals] hide` is on
-/// (fac-722, fac-725, fac-852).
+/// Everything the internals check refuses in `text`, each once: a path in Mork's home always, the hide
+/// list's markers, `mork`, seat names and words when `[internals] hide` is on.
 pub fn all(cfg: &Internals, home_root: &str, text: &str) -> Vec<String> {
     let mut found = Vec::new();
     if cfg.hide {
