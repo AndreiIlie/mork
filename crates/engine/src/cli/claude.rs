@@ -410,8 +410,7 @@ pub fn settings(seat: &Seat) -> String {
     let mut v: Value = serde_json::from_str(SETTINGS).unwrap_or_else(|_| serde_json::json!({}));
     let bin = std::env::current_exe().unwrap_or_default();
     let bin = bin.to_string_lossy().replace('\'', "'\\''");
-    let flag = if seat.model.to_ascii_lowercase().contains("fable") { " --seat-fable" } else { "" };
-    let command = format!("'{bin}' claude-agent-hook{flag}");
+    let command = format!("'{bin}' claude-agent-hook");
     let hook = |matcher: &str, command: String| {
         serde_json::json!({
             "matcher": matcher, "hooks": [{"type": "command", "command": command, "onFailure": "block"}]

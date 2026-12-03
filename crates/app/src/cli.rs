@@ -61,7 +61,7 @@ pub fn run(args: &[String]) -> i32 {
         },
         Some("test") => jobs::slot_client::run(rest, &commit()),
         Some("manual") => manual(rest),
-        Some("claude-agent-hook") => claude_hook(Hook::Agent { fable: rest.iter().any(|arg| arg == "--seat-fable") }),
+        Some("claude-agent-hook") => claude_hook(Hook::Agent),
         Some("claude-path-hook") => claude_hook(Hook::Path),
         // The door's dispatcher (fac-1, fac-86): the engine's own local child, reaching a target
         // over the operator's ssh alias with the box's own tools, nothing of Mork's installed there.
