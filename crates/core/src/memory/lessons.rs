@@ -196,7 +196,7 @@ pub(super) fn stats(state: &State, only: Option<&str>, config: &Config, full: bo
                 .filter(|f| f.memory == m)
                 .map(|f| {
                     if !full {
-                        return json!(format!("{}: {}", f.name, f.description));
+                        return json!(super::search::file_row(f, false));
                     }
                     json!({"name": f.name, "description": f.description, "writer": f.writer, "origin": f.origin,
                            "written_ms": f.written_ms, "reads": f.reads, "last_read_ms": f.last_read_ms})

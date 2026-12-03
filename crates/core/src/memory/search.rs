@@ -21,10 +21,15 @@ pub(crate) fn index(state: &State, project: Option<&str>, mork: Option<&ProjectI
     }
     for memory in std::iter::once(GENERAL).chain(project.filter(|p| *p != GENERAL)) {
         for f in state.memory_files.values().filter(|f| f.memory == memory) {
-            let _ = writeln!(index, "{memory}/{}: {}", f.name, f.description);
+            let _ = writeln!(index, "{}", file_row(f, true));
         }
     }
     index
+}
+
+pub(super) fn file_row(file: &MemoryFile, qualified: bool) -> String {
+    let name = if qualified { format!("{}/{}", file.memory, file.name) } else { file.name.clone() };
+    format!("{name}: {}", file.description)
 }
 
 fn tokens(lowercase: &str) -> impl Iterator<Item = &str> {
@@ -89,7 +94,7 @@ pub(super) fn search(state: &State, from: &Sender, words: &str, full: bool) -> V
         if full {
             json!({"memory": f.memory, "name": f.name, "description": f.description})
         } else {
-            json!(format!("{}/{}: {}", f.memory, f.name, f.description))
+            json!(file_row(f, true))
         }
     };
     let files: Vec<_> = hits.into_iter().take(SEARCH_MAX).map(|(_, f)| row(f)).collect();

@@ -1036,7 +1036,7 @@ Sends a full card with an approved plan back to brief in the same run, the optio
 The card's whole submission is withdrawn, as `mock` withdraws it: a `built` waiting on its bundle or take, its checks, its review round, its verification, its place in the merge queue and a PR's wait all count for nothing, and a fix request held for its import is dropped.
 The review round is superseded; a failed round's findings not yet sent go with it, and earlier rounds' findings stay open.
 The clone and its commits stay as they are.
-While the replacement is being drafted, the previous outline and standalone plans are available as withdrawn in the builder’s context and in `card.show` under `previous_plan`.
+While the replacement is being drafted, the previous outline and standalone plans are available as withdrawn in the builder’s context and under `previous_plan` in `card.show <card> --full`.
 The card returns to brief to replace its outline; one in the merge queue leaves it, saying so in its room.
 A running builder turn finishes.
 Old-plan retries and corrections for the builder are dropped, including any owed when a running turn ends.

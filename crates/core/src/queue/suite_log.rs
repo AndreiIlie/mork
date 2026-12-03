@@ -83,7 +83,7 @@ fn failures(whole: &str, plain: bool) -> Vec<String> {
             kept.push(l.to_owned());
             kept.extend(block);
             i += used;
-        } else if in_failed && (l.contains("panicked at ") || plain && l.starts_with("error")) {
+        } else if in_failed && is_diagnostic(l, plain) {
             let (said, used) = under(lines.get(i - 1..).unwrap_or_default());
             kept.extend(said);
             i += used - 1;
@@ -105,12 +105,16 @@ fn block(rest: &[&str]) -> (Vec<String>, usize) {
     (cap(said.map(|l| (*l).to_owned()).collect()), end)
 }
 
+fn is_diagnostic(line: &str, include_errors: bool) -> bool {
+    line.contains("panicked at ") || include_errors && line.starts_with("error")
+}
+
 // An error's first line rarely says enough: rustc's span and a panic's message sit under it.
 fn errors(lines: &[&str]) -> Vec<String> {
     let mut kept = Vec::new();
     let mut i = 0;
     while let Some(l) = lines.get(i) {
-        if l.starts_with("error") || l.contains("panicked at ") {
+        if is_diagnostic(l, true) {
             let (said, used) = under(lines.get(i..).unwrap_or_default());
             kept.extend(said);
             i += used;
