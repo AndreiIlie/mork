@@ -119,12 +119,12 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Both require a person’s reply read on the thread and keep resolve’s ownership and round-turn guards.
    Use your own one or two sentences.
    Words caught by the engine’s outward check count nothing: reword that reply.
-   Later replies may still justify a drop, but get no second rebuttal.
+   Later replies may still justify a drop, but get no second rebuttal; if the finding stays open on a new commit, raise it again by its number with your updated explanation so Mork posts it on the unresolved thread (on a head where your `answer` was posted, the answer alone is the reply).
    A person resolving a thread alone closes no finding.
    A failed thread read retains the last successful contents, marked as stale.
    Findings listed as dropped are settled: do not raise them again.
    A change reverted since is a fix too: verify it.
-   Raise again in your verdict what isn't fixed, by its number: begin its summary with `#<n>` (`#5 …`), so it stays that finding wherever its line moved or however you word it now.
+   Raise again in your verdict what isn't fixed, by its number: begin its summary with `#<n>` (`#5 …`), so it stays that finding wherever its line moved or however you word it now, and update its summary and proof to explain why it is still open on this commit (including why any attempted or claimed fix does not resolve it): on a pull request, Mork posts that updated explanation on its unresolved thread, except on a head where an `answer` was already posted.
 9. **Report blocking findings** in `findings`, with the discrepancy and why it blocks in `summary`, and the evidence in `file`, `line` and `proof`.
    For each proved discrepancy you judge nonblocking, give its file:line, code proof and reason in `hand.message`.
    On reconsideration, limit `hand.message` to the disputed points, giving the evidence and your blocking judgment for each.

@@ -44,7 +44,7 @@ pub(super) fn context(f: &Raised) -> String {
         text.push_str("\n  No thread contents were read.");
     }
     if f.answer.is_some() {
-        text.push_str("\n  Its one answer has already been requested; judge later replies too, but give no second rebuttal. A later reason may still justify dropping it.");
+        text.push_str("\n  Its one answer has already been requested; judge later replies too, but give no second rebuttal. A later reason may still justify dropping it; if it stays open on a new commit, raise it again by its number with your updated explanation so Mork posts it on the unresolved thread.");
     }
     text
 }
