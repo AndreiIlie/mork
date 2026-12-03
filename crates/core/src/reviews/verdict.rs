@@ -10,6 +10,7 @@ use mork_types::state::Job;
 use serde_json::json;
 
 use crate::decide::{Ctx, Intent};
+use crate::messages::places::Who;
 use crate::post::Poster;
 
 /// Where a review clone's reviewers save their executable proofs, in its `.git` (fac-263).
@@ -116,9 +117,23 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
     crate::queue::train::maintain(p, card.project.as_str(), ctx);
 }
 
+/// Whether `who`'s reply gives review card `rc`'s round its verdict: its room foreman's, never its DM's.
+pub(crate) fn gives_verdict(who: &Who, rc: &Card) -> bool {
+    who.role == Role::Foreman && !who.key.as_str().ends_with("/dm") && rc.mode == Mode::Review
+}
+
+/// The full card whose builder fixes a failed round of `rc`, rated by its `fix_difficulty`; a report card has none.
+pub(crate) fn rated_fixer(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
+    fixer_of(p, rc).filter(|id| builds(p, id))
+}
+
+fn builds(p: &Poster<'_>, card: &CardId) -> bool {
+    p.card(card).is_some_and(|c| c.mode == Mode::Full)
+}
+
 // The foreman's rating of the builder's fix stays on the fixing card for the fix and join requests that follow.
 fn rate_fix(p: &mut Poster<'_>, card: &CardId, r: &Reply) {
-    let Some(mut c) = p.card(card) else { return };
+    let Some(mut c) = p.card(card).filter(|_| builds(p, card)) else { return };
     c.fix_difficulty = r.fix_difficulty.as_deref().and_then(|w| Difficulty::for_seat("builder", w).ok());
     p.put_card(c);
 }
@@ -292,7 +307,7 @@ fn raiser(summary: &str) -> (&str, &str) {
 
 // The card whose clone fixes a failed round, and gets its proofs before a next round's clone replaces them
 // (fac-263): our card's, or our PR's owner; a colleague's PR or branch has no fixer, nor has a card past its life.
-pub(crate) fn fixer_of(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
+fn fixer_of(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
     let live = super::gate::subject(p, rc).is_some_and(|c| c.stage.is_live());
     let fixer = match rc.pr.filter(|_| super::gate::entry(rc)) {
         Some(pr) => crate::queue::approval::owner(p.state, rc.project.as_str(), pr).map(|c| c.id.clone()),

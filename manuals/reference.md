@@ -1126,7 +1126,7 @@ Without it, a Claude pick keeps the seat's Claude pool, else takes the only conf
 **The engine's choice.**
 Every other pair is the engine's: whoever starts or spawns a seat rates its difficulty (`start`, `spawn`, the `built` reply's `review` and `next_difficulty`, the `review-fail` reply's `fix_difficulty`, `review`, `review.merge`, `review.branch`, `rereview`), and look-back passes and automatic PR reviews run at their kind's fixed difficulty.
 A full card's builder is rated per topic over `ui`, `backend`, `data`, `text` and `reasoning`, as `start` says, and its `built` that finishes a deliverable rates the next one, as `next_difficulty`; a report or look-back foreman reads the table's `builder.reasoning` rows.
-Each fix or join request on its last deliverable rates it again: at its last failed round's `fix_difficulty` until its next submission, else at the highest rating per topic its deliverables had.
+Each fix or join request on its last deliverable rates it again: at its last failed round's `fix_difficulty` until its next submission or a triage that declines every finding, else at the highest rating per topic its deliverables had.
 A seat rated per topic is decided by its highest topic, each topic first held to its cap when the score table has one, ties going to the earlier topic in the seat's list.
 The candidates are the shipped score table's rows for that seat and topic whose model the model catalog offers on its CLI, whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a `monthly` price in `[pools.<name>]`.
 A Claude row is a candidate on each configured Claude pool, and of two tied pools the earlier in `mork.toml` runs.

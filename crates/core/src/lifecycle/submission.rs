@@ -7,9 +7,9 @@ use mork_types::choice::{Difficulty, Rating};
 use mork_types::reply::{Outcome, Reply, Role};
 use mork_types::state::Job;
 
-use crate::messages::places::Who;
+use crate::messages::places::{self, Who};
 use crate::post::Poster;
-use crate::reviews::verdict::fixer_of;
+use crate::reviews::verdict;
 
 /// An accepted `built`'s fields, for the card's gates once its checkout is captured.
 #[derive(Debug, Default)]
@@ -20,9 +20,12 @@ pub(crate) struct Submission {
 
 /// Whether the card's `built` now finishes a deliverable another follows, rather than submitting the card.
 pub(crate) fn rolls_over(c: &Card) -> bool {
-    c.stage == Stage::Build
-        && !super::mock::open(c)
-        && c.plan.as_ref().is_some_and(|p| p.current + 1 < p.deliverables.len())
+    c.stage == Stage::Build && !super::mock::open(c) && another_follows(c)
+}
+
+/// Whether another deliverable of the card's plan follows its current one.
+pub(crate) fn another_follows(c: &Card) -> bool {
+    c.plan.as_ref().is_some_and(|p| p.current + 1 < p.deliverables.len())
 }
 
 const NULLS: &str =
@@ -54,11 +57,11 @@ pub(crate) fn fields(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Result<
     Ok(Submission { review: None, rollover: Some(PendingRollover { next_difficulty, handoff: handoff.to_owned() }) })
 }
 
-// A review card's room foreman rates the builder's fix on a `review-fail` a full card fixes; every other reply can't.
+// A review card's verdict rates the builder's fix on a `review-fail` a full card fixes; every other reply can't.
 fn fix_rating(p: &Poster<'_>, who: &Who, r: &Reply) -> Result<(), String> {
-    let room = who.role == Role::Foreman && !who.key.as_str().ends_with("/dm");
-    let review = p.card(&CardId::new(who.place.as_str())).filter(|c| room && c.mode == Mode::Review);
-    let fixer = review.filter(|_| r.outcome == Outcome::ReviewFail).and_then(|rc| fixer_of(p, &rc));
+    let rc = places::card_of(p.state, &who.place).and_then(|c| p.card(&c));
+    let failed = rc.filter(|rc| r.outcome == Outcome::ReviewFail && verdict::gives_verdict(who, rc));
+    let fixer = failed.and_then(|rc| verdict::rated_fixer(p, &rc));
     match (r.fix_difficulty.as_deref(), fixer) {
         (None, None) => Ok(()),
         (Some(_), None) => Err(

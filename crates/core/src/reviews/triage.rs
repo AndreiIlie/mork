@@ -376,8 +376,10 @@ fn send_chosen(
     ctx: Ctx<'_>,
 ) {
     let id = c.id.clone();
+    if chosen.is_empty() {
+        crate::lifecycle::fix_rating::round_declined(p, &mut c);
+    }
     if chosen.is_empty() && pending.suite_failure.is_none() {
-        c.fix_difficulty = None;
         crate::queue::suite_news::told(p, &id);
         if c.paused {
             c.gates.checks_waiting = c.head.clone();

@@ -157,7 +157,6 @@ pub fn carried_on(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 /// What an accepted reply of a card's agent moves.
 pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent: Submission, ctx: Ctx<'_>) {
     let Some(card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
-    let dm = who.key.as_str().ends_with("/dm");
     if super::mock::replied(p, &card, who, r, job)
         || crate::agents::children::replied(p, &card, who, r, job)
         || super::baseline::built(p, &card, (who, r, job), ctx)
@@ -179,7 +178,7 @@ pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent:
             return;
         }
         // A gate round's verdict counts for its round only, as `reviews::verdict` guards (fac-95).
-        (Role::Foreman, Outcome::ReviewPass | Outcome::ReviewFail) if !dm && card.mode == Mode::Review => {
+        (_, Outcome::ReviewPass | Outcome::ReviewFail) if crate::reviews::verdict::gives_verdict(who, &card) => {
             crate::reviews::verdict::verdict(p, card.clone(), r, job, ctx);
         }
         // Guards decide the arms above, so this one stands for every reply that moves no stage: `working`, `built`
