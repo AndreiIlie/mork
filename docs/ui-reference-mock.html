@@ -645,7 +645,7 @@ Known mock quirks already flagged by the operator (do NOT copy these two bugs in
 
       <div class="nav-group">
         <div class="nav-group-head"><span>my-app</span><span class="cnt mono">0</span></div>
-        <button class="nav-orch" id="nav-orch-cong" onclick="showOrchestrator('my-app')">
+        <button class="nav-orch" id="nav-orch-app" onclick="showOrchestrator('my-app')">
           <span class="dot grey"></span><span>Orchestrator</span><span class="orch-tag mono">idle</span>
         </button>
       </div>
@@ -1367,7 +1367,7 @@ Known mock quirks already flagged by the operator (do NOT copy these two bugs in
     showPage('orch');
     document.getElementById('orch-proj-crumb').textContent = project;
     document.getElementById('orch-title').textContent = project + ' Orchestrator';
-    const map = { 'example.com': 'nav-orch-ex', 'mork': 'nav-orch-fac', 'my-app': 'nav-orch-cong' };
+    const map = { 'example.com': 'nav-orch-ex', 'mork': 'nav-orch-fac', 'my-app': 'nav-orch-app' };
     if (map[project]) document.getElementById(map[project]).classList.add('active');
   }
 

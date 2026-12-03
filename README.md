@@ -9,7 +9,9 @@
 
 Website: [https://mork.sh](https://mork.sh) · [Architecture](ARCHITECTURE.md) · [Security Model](SECURITY.md) · [What review caught](docs/review-evidence.md) · [One card from spec to merge](docs/walkthrough-fac-806.md)
 
-Mork runs coding CLIs (Claude Code, Codex and Antigravity) from a deterministic Rust state machine. Each card of work gets its own git clone in a Linux sandbox and is reviewed by fresh read-only reviewers. It lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. Mork is about 87k lines of non-test Rust in 7 crates and 7.5k lines of React/TypeScript, and the numbers below come from its own cards.
+When a coding agent builds a change and its own tests pass, a second agent reading the same change cold still finds real problems in close to half of them. In Mork's own development, 221 of 494 reviewed branches (44.7%) failed their first independent review round after the builder's tests were green.
+
+Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh read-only reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 84k lines of Rust outside tests, in 7 crates, and 7.5k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
 
 ![Mork Board](docs/screenshots/board.png)
 
@@ -17,7 +19,7 @@ Mork runs coding CLIs (Claude Code, Codex and Antigravity) from a deterministic 
 
 ### Models and quotas
 
-The CLIs run on subscriptions, so each launch spends part of a five-hour or weekly quota. Whoever starts a seat rates how hard its task is, and the engine picks the model and effort from a score table shipped with Mork, each model's price and how fast each pool's weekly quota is going. The operator can override it.
+A seat is one agent session in one role on a card: a builder, a reviewer or a researcher. The CLIs run on subscriptions, and each subscription's quota is a pool, so each launch spends part of a pool's five-hour or weekly quota. Whoever starts a seat rates how hard its task is, and Mork's engine picks the model and effort from a score table shipped with Mork, each model's price and how fast each pool's weekly quota is going. The operator, the person running Mork, can override it.
 
 ### Blind code review
 
@@ -27,7 +29,7 @@ A failed round's findings are marked Fix, Decline or Builder decides. With deleg
 
 ### Sandboxing and the door
 
-Seats run with permission prompts off, so the boundary is enforced outside the model. Each walled turn runs under Bubblewrap with Landlock and a seccomp-bpf filter. The host is read-only, and network goes only through a host proxy that checks an allowlist, plus the local ports a project or card is given. A seat writes only to its card's clone (read-only for reviewers and researchers), its own home, scratch folders, its CLI's login and the caches listed in `mork.toml`. A seat can also be configured to run without a wall.
+Seats run with permission prompts off, so the boundary is enforced outside the model. Each agent turn runs in a sandbox under Bubblewrap with Landlock and a seccomp-bpf filter. The host is read-only, and a turn's network goes only through a host proxy that checks an allowlist, plus the local ports a project or card is given. Test and check runs are sandboxed too but share the host's network, one of the limits [SECURITY.md](SECURITY.md) lists. A seat writes only to its card's clone (read-only for reviewers and researchers), its own home, scratch folders, its CLI's login and the caches listed in `mork.toml`. A seat can also be configured to run without the sandbox.
 
 Each seat has its own home, so a builder cannot leave instructions or hooks for a later reviewer. On the host side, the engine never runs git with an agent's clone as its repository, and writes into a clone only through symlink-safe helpers. What a seat needs from outside goes through the door, a Unix socket: requests a target allows run on the host, others are refused, and `misc.run` waits for the operator. The door's own credentials stay on the host. [SECURITY.md](SECURITY.md) has the details and limits.
 
@@ -46,13 +48,15 @@ Visual plans and mocks are always approved by the operator. Settled decisions go
 
 ## Evidence from Mork's own cards
 
-Over 41 days (2026-10-19 to 2026-11-29), 494 branches of this repository went through blind review after the builder's own tests passed. **221 of them (44.7%) failed the first round.** Reviewers raised 788 findings (3.55 per branch that failed any round); 773 (98.1%) were fixed before merge and 15 were declined.
+Over 41 days (2026-10-19 to 2026-11-29), 494 branches of this repository went through blind review after the builder's own tests passed. **221 of them (44.7%) failed the first round.** Each counted branch is one card's change whose review card returned at least one verdict; cards that never reached review, and 13 early cards whose reviews stored no findings, are left out. Reviewers raised 788 findings (3.55 per branch that failed any round); 773 (98.1%) were fixed before merge and 15 were declined.
 
 These figures come from my local journal: a report, not a benchmark. [What review caught](docs/review-evidence.md) has the counting rules, the caveats, a split by builder family and the bugs found. [One card from spec to merge](docs/walkthrough-fac-806.md) follows one card through five rounds of plan objections, ten review findings and its landing.
 
 ## Architecture
 
 `cargo xtask check` enforces the crate graph and boundary rules (`crates/xtask/src/graph.rs`). [ARCHITECTURE.md](ARCHITECTURE.md) has the design.
+
+Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure leaves out `tests/` folders and `#[cfg(test)]` modules (107k lines with them), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.2k lines with it).
 
 | Path | Role |
 | --- | --- |
@@ -124,8 +128,10 @@ mork status
 ```bash
 cargo xtask web        # web UI: install, tests, class checks, typecheck and production build
 cargo xtask check      # generated web types, rustfmt, comments, clippy, crate graph, size caps and web checks
-cargo xtask test       # the full test suite (set MORK_UNWALLED=1 in containers without bwrap)
+cargo xtask test       # the full test suite (set MORK_UNWALLED=1 without bwrap; CI does, so the sandbox tests skip there)
 ```
+
+Built by [Andrei Ilie](https://github.com/AndreiIlie).
 
 ## License
 

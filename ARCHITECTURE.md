@@ -1,6 +1,8 @@
 # Mork Architecture
 
-Mork is a local Linux orchestrator (~90k lines of Rust across 7 crates, ~7k lines of React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
+Mork is a local Linux orchestrator (about 84k lines of Rust outside tests, in 7 crates, and 7.5k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
+
+Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure leaves out `tests/` folders and `#[cfg(test)]` modules (107k lines with them), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.2k lines with it).
 
 ## 1. Crate Dependency Graph
 
@@ -76,7 +78,7 @@ jobs/<job-id>/
 A non-blocking feed (`crates/engine/src/jobs/feed.rs`) watches `input/` and translates messages through a thin per-CLI driver (`crates/engine/src/cli/live.rs`, `claude.rs`, `codex.rs`, `agy.rs`):
 - **Claude Code:** stages mid-turn messages on live `stream-json` stdin with `shouldQuery: false`, fail-closed `PreToolUse` hooks (`onFailure: "block"`), and `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME=1`.
 - **Codex:** steers active turns over the Codex app-server JSON-RPC stream.
-- **Gemini (`agy`):** queues messages for the next turn while parsing the structured event stream.
+- **Antigravity (`agy`):** queues messages for the next turn while parsing the structured event stream.
 
 This single file boundary provides two guarantees:
 1. Adding a new CLI vendor requires one small adapter and stream parser in `crates/engine/src/cli/`.

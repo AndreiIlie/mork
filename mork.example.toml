@@ -26,6 +26,20 @@ web_assets = "/path/to/mork/web/dist"
 [git]
 author = "Your Name <you@example.com>"
 
+# One entry per subscription: `monthly` is its price in whole dollars a month, and the engine
+# chooses models only in pools that have one. Prices below are examples.
+# A Claude subscription takes any name with cli = "claude"; sign in with `mork login claude max`.
+[pools.max]
+cli = "claude"
+monthly = 200
+
+# Built-in pools: codex, "agy gemini" (Gemini models) and "agy 3p" (Claude and GPT models through Antigravity).
+[pools.codex]
+monthly = 200
+
+[pools."agy gemini"]
+monthly = 20
+
 [projects.my-app]
 repo = "/path/to/my-app"
 base = "main"

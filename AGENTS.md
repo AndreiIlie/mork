@@ -20,7 +20,7 @@ A card changes only what its agreed specification asks; this says, of each path,
 | `manuals/mork.md`, `roles/`, `skills/` | a card's, to keep their text true to what its agreed change does; a new rule or procedure only when the card agreed it with the operator | compiled in, every seat reads them |
 | `orchestrator-skills/` | a card's, to keep their text true to what its agreed change does; a new rule or procedure only when the card agreed it with the operator | linked into orchestrator CLIs, never compiled in |
 | `AGENTS.md`: "Build, test, run" | a card's, kept true to what it changes | how the code is built and tested |
-| `AGENTS.md`: this table, "Tests", "Rules the code is held to (1.12)", "Comments"; `clippy.toml`, `rustfmt.toml` | the operator's | the rules the code is held to |
+| `AGENTS.md`: this table, "Tests", "Rules the code is held to", "Comments"; `clippy.toml`, `rustfmt.toml` | the operator's | the rules the code is held to |
 
 ## Build, test, run
 
@@ -28,9 +28,9 @@ A card changes only what its agreed specification asks; this says, of each path,
 cargo build --workspace
 cargo xtask web-types      # regenerate web/src/types.ts from the Rust wire types
 cargo xtask web            # install web/ when needed, test and run the class checker, typecheck, and build web/dist
-cargo xtask check          # generated web types, rustfmt, the comment rules, clippy -D warnings (all features, then the suite's production test targets without faults), the audits (1.12.8), and web/
+cargo xtask check          # generated web types, rustfmt, the comment rules, clippy -D warnings (all features, then the suite's production test targets without faults), the audits, and web/
 cargo xtask checks --base <b> --json <report> # the same checks, with located findings and advisory changes to existing Rust tests and assertions against base
-cargo xtask test           # verification's and the merge queue's alone: the suite once with `faults`, its test binaries side by side, each pass's test count printed first and each test's result as it lands, timed (T6.8), the build without it and its production-only tests, then the hygiene step; with MORK_TRAIN_PHASE=walled its skipped wall tests are recorded, and =unwalled runs them alone, timed within 3 minutes
+cargo xtask test           # verification's and the merge queue's alone: the suite once with `faults`, its test binaries side by side, each pass's test count printed first and each test's result as it lands, timed, the build without it and its production-only tests, then the hygiene step; with MORK_TRAIN_PHASE=walled its skipped wall tests are recorded, and =unwalled runs them alone, timed within 3 minutes
 cargo run -p mork-app -- --no-browser
 MORK_WEB_PORT=<port> npm --prefix web run dev # web UI dev server by hand, proxying /ws to the bridge
 ```
@@ -51,7 +51,7 @@ Four things are tested: the wall (what a seat's job can see, reach and write), t
 
 No other integration test is added: none for crash recovery, timing, or the window. A change to the wall, the door, a `mork-core` transition, or a tested `crates/engine` parser, safety helper, or turn recovery path keeps its tests true. When a test flakes, fix the source of nondeterminism or use a deterministic fixture that exercises the same behavior. Never mask a flake with sleeps or retries.
 
-## Rules the code is held to (1.12)
+## Rules the code is held to
 
 - `core` is pure: no clock, randomness, file, process, network or database.
 - One module per outside world in `engine`; processes start only in `engine::jobs`; `unsafe` only in `sys`.

@@ -38,7 +38,7 @@ The journal records which model ran a seat only from 2026-11-17 (card `fac-534`)
 
 The 295 earlier branches, with no model recorded, failed round 1 in 95 cases (32.2%).
 
-The family is the model of the card's foreman seat at its first recorded turn. Read these rows with the caveats below. They say nothing about which model is better.
+The family is the model of the card's foreman seat at its first recorded turn. Gemini models ran through the Antigravity CLI (`agy`). Read these rows with the caveats below. They say nothing about which model is better.
 
 ## Caveats
 
