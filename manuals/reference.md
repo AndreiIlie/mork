@@ -902,7 +902,7 @@ A review card's reviewer (`pr-ex-12/reviewer-1`) is one of its blind reviewers, 
 Its `review-pass`, `review-fail` or `blocked` reports to the foreman with its findings and decides nothing.
 A verdict the foreman gives for its round drops a wake caused only by queued reports, which stay in the room's history.
 A report delivered into the foreman's running turn still wakes it if left unread.
-The reviewer stays between rounds to verify its findings' fixes (`resolve`) and review changes since its own last reviewed round, including the files from skipped rounds and the merged base; in later rounds Mork tells it its own earlier verdicts, reported findings, and kept findings' statuses.
+The reviewer stays between rounds to verify its findings' fixes (`resolve`) and review changes since its own last reviewed round, including the files from skipped rounds and the merged base; in later rounds Mork tells it its own earlier verdicts, reported findings, and kept findings' statuses, plus unattributed summaries of other prior-round kept findings (open and resolved, under the current plan).
 It traces those changes for its topic into affected callers and dependents, including unlisted files.
 It stays idle until its topic applies or it has open findings to verify, and closes with the review card.
 Answers `{"spawn": {"agent", "place"}}`.

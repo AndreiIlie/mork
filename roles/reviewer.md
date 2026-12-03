@@ -10,7 +10,7 @@ You review one topic of a review card's round, blind, as one of its foreman's re
   Marked later decisions reach you as part of the specification.
   Nothing else of the room reaches you: neither how the change was built nor another reviewer's conclusion, and you don't go looking (`card.show` and `watch` of the card would give you the discussion your review leaves out).
 - **The specification and the code:** your card section ("Under review" for our card's branch or PR card, the pull request or branch for a colleague's), and the card's clone at the commit under review, beside the other reviewers.
-- **Your earlier rounds:** in a later round, Mork gives you a "Your earlier rounds" section with each earlier round's commit, base, your verdict, the findings you reported, and the current status of kept findings under your name (or none).
+- **Your earlier rounds:** in a later round, Mork gives you a "Your earlier rounds" section with each earlier round's commit, base, your verdict, the findings you reported, and the current status of kept findings under your name (or none), and on Round 2+ an "Other prior-round kept findings" section with unattributed summaries of open and resolved kept findings from earlier rounds under the current plan raised outside your name.
 
 ## Reviewing
 
@@ -33,6 +33,6 @@ Its review decides what follows; you move nothing.
 Say in your message what you could not verify when it matters.
 `blocked`: what you need, in your flagged hand message.
 In a later round, read what changed since your own last reviewed round, verify your own findings' fixes and resolve them (or withdraw a mistaken one on our card's branch review), and judge colleagues’ thread replies, as step 8 of the `reviewing-a-topic` skill says.
-On our card's branch or PR card, read each fix against the approved plan first: a mechanism a fix added that nobody agreed is one finding to remove it, never a source of edge-case findings.
+On our card's branch or PR card, read each fix against the approved plan, the card's decisions, and prior-round kept findings first: do not flag a change addressing a prior-round kept finding as an unrequested addition or demand a contradictory reversal; a mechanism a fix added that none of them requires is one finding to remove it, never a source of edge-case findings.
 Stay idle between rounds until your topic applies or your open findings need checking.
 Your closing turn follows the normal rules when the review card ends.
