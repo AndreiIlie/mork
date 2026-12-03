@@ -14,6 +14,8 @@ pub enum OverviewStageKind {
     Review,
     /// One deliverable of a full card's outline, standing in for its Build (fac-859).
     Deliverable,
+    /// Builder fixing checks, suite, or review findings between verify rounds (fac-884).
+    Fix,
 }
 
 /// Where a stage milestone stands in the Overview spine.

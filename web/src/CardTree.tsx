@@ -97,13 +97,21 @@ interface TreeProps {
 }
 
 // A seat the card spawned sits under the stage it was spawned in, live or ended, beneath the builder where it sits too.
-// The current deliverable's row is the builder; else it sits under the Spec or, with an outline, the latest stage.
+// The current deliverable's row is the builder; else it sits under Fix, Spec, or Build, never inside Verify or Land.
 function stageSeats(nodes: StageNode[], seats: AgentRow[], card: CardHeader, review?: string) {
   const groups: Record<string, SeatNode[]> = {};
   const working = nodes.find((n) => n.kind === "deliverable" && n.at === "current");
+  const fixing = nodes.find((n) => n.kind === "fix" && n.at === "current");
   const latest = nodes.filter((n) => n.at !== "to-come").at(-1);
   const listed = nodes.some((n) => n.kind === "deliverable");
-  const build = working?.key ?? (listed || latest?.kind === "spec" ? latest?.key : (lastKey(nodes, "build", true) ?? lastKey(nodes, "spec")));
+  const build =
+    working?.key ??
+    fixing?.key ??
+    (latest?.kind === "spec" || latest?.kind === "build"
+      ? latest.key
+      : listed
+        ? undefined
+        : (lastKey(nodes, "build", true) ?? lastKey(nodes, "spec")));
   const own = card.mode === "report" ? lastKey(nodes, "report") : card.mode === "review" ? lastKey(nodes, "review") : build;
   const verify = lastKey(nodes, "verify", true) ?? lastKey(nodes, "verify");
   const builder = `${card.id}/builder`;

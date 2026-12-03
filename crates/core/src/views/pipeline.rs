@@ -452,6 +452,8 @@ fn step_sequence(mode: Mode, points: &[Point]) -> Vec<Step> {
             | Mark::Mocked
             | Mark::Rolled { .. }
             | Mark::Spawned(_)
+            | Mark::TriageOpen
+            | Mark::TriageClosed
             | Mark::End => None,
         };
         if let Some(step) = next

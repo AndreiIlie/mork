@@ -16,6 +16,7 @@ use crate::state::State;
 enum RawKind {
     Spec,
     Build,
+    Fix,
     Verify(Option<u32>),
     Land,
     LandBaseMoved,
@@ -52,7 +53,8 @@ pub(super) fn overview(state: &State, card: &Card, outside: &Outside, config: &C
         .enumerate()
         .map(|(i, st)| {
             let is_last = i + 1 == raw.len();
-            let at = stage_at(st.kind, is_last.then_some(card.stage), review_ref);
+            let to_fix = raw.get(i + 1).is_some_and(|n| n.kind == RawKind::Fix);
+            let at = stage_at(st.kind, is_last.then_some(card.stage), to_fix, review_ref);
             let flags = (at == OverviewStageAt::Current, is_last, Some(i) == last_spec, Some(i) == last_build);
             OverviewStage {
                 kind: stage_kind(st.kind),
@@ -136,6 +138,8 @@ fn review_entries(points: &[Point]) -> Vec<i64> {
             | Mark::Rolled { .. }
             | Mark::Spawned(_)
             | Mark::Rebriefed
+            | Mark::TriageOpen
+            | Mark::TriageClosed
             | Mark::End => {}
         }
     }
@@ -157,18 +161,30 @@ fn phase_intervals(card: &Card, review: Option<(&Card, &Review)>, points: &[Poin
             stage = Some(s);
         }
         if !super::timeline::rollover_brief(points, i) {
-            apply_phase_mark(&mut out, pt);
+            apply_phase_mark(&mut out, points, i);
         }
     }
     if out.is_empty() { fallback_phases(card, review) } else { out }
 }
 
-fn apply_phase_mark(out: &mut Vec<RawStage>, pt: &Point) {
+fn apply_phase_mark(out: &mut Vec<RawStage>, points: &[Point], i: usize) {
+    let pt = &points[i];
     match pt.mark {
         Mark::Stage(Stage::Starting | Stage::Brief) => push_if_diff(out, RawKind::Spec, pt.at),
         Mark::Stage(Stage::Build) => {
             if out.last().is_none_or(|s| matches!(s.kind, RawKind::Spec | RawKind::Land)) {
                 push_phase(out, RawKind::Build, pt.at);
+            } else if out.last().is_some_and(|s| matches!(s.kind, RawKind::Verify(_)))
+                && !super::timeline::opens_triage(points, i)
+            {
+                push_phase(out, RawKind::Fix, pt.at);
+            }
+        }
+        Mark::TriageClosed => {
+            if out.last().is_some_and(|s| matches!(s.kind, RawKind::Verify(_)))
+                && super::timeline::triage_stays_build(points, i)
+            {
+                push_phase(out, RawKind::Fix, pt.at);
             }
         }
         Mark::Stage(Stage::Merging | Stage::Review | Stage::Second) | Mark::Reverify { .. } => {
@@ -200,7 +216,8 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, pt: &Point) {
         | Mark::Mocking
         | Mark::Mocked
         | Mark::Rolled { .. }
-        | Mark::Spawned(_) => {}
+        | Mark::Spawned(_)
+        | Mark::TriageOpen => {}
     }
 }
 
@@ -231,6 +248,9 @@ fn fallback_phases(card: &Card, review: Option<(&Card, &Review)>) -> Vec<RawStag
     });
     if has_rounds || card.triage.is_some() || matches!(card.stage, Stage::Review | Stage::Second | Stage::Merging) {
         push_phase(&mut out, RawKind::Verify(None), t);
+        if card.stage == Stage::Build && card.triage.is_none() {
+            push_phase(&mut out, RawKind::Fix, t);
+        }
     }
     if matches!(card.stage, Stage::Done) || crate::queue::order::in_queue(card) {
         push_phase(&mut out, RawKind::Land, t);
@@ -322,6 +342,7 @@ fn stage_kind(kind: RawKind) -> OverviewStageKind {
     match kind {
         RawKind::Spec => OverviewStageKind::Spec,
         RawKind::Build => OverviewStageKind::Build,
+        RawKind::Fix => OverviewStageKind::Fix,
         RawKind::Verify(_) => OverviewStageKind::Verify,
         RawKind::Land | RawKind::LandBaseMoved => OverviewStageKind::Land,
         RawKind::Report => OverviewStageKind::Report,
@@ -339,6 +360,7 @@ fn stage_label(kind: RawKind) -> String {
     match kind {
         RawKind::Spec => "Spec".to_owned(),
         RawKind::Build => "Build".to_owned(),
+        RawKind::Fix => "Fix".to_owned(),
         RawKind::Verify(None) => "Verify".to_owned(),
         RawKind::Verify(Some(n)) => format!("Verify · Round {n}"),
         RawKind::Land | RawKind::LandBaseMoved => "Land".to_owned(),
@@ -348,7 +370,7 @@ fn stage_label(kind: RawKind) -> String {
     }
 }
 
-fn stage_at(kind: RawKind, last_stage: Option<Stage>, review: Option<&Review>) -> OverviewStageAt {
+fn stage_at(kind: RawKind, last_stage: Option<Stage>, to_fix: bool, review: Option<&Review>) -> OverviewStageAt {
     if last_stage.is_some_and(Stage::is_live) {
         return OverviewStageAt::Current;
     }
@@ -356,6 +378,9 @@ fn stage_at(kind: RawKind, last_stage: Option<Stage>, review: Option<&Review>) -
         return OverviewStageAt::BaseMoved;
     }
     if kind == RawKind::Land && last_stage != Some(Stage::Done) {
+        return OverviewStageAt::Failed;
+    }
+    if matches!(kind, RawKind::Verify(_)) && to_fix {
         return OverviewStageAt::Failed;
     }
     if let RawKind::Verify(Some(n)) | RawKind::Review(Some(n)) = kind
@@ -381,7 +406,7 @@ fn stage_summary(
         RawKind::Build if is_last_build => {
             plan_progress(card).map(|(d, t)| format!("{d}/{t} tasks")).unwrap_or_default()
         }
-        RawKind::Spec | RawKind::Build => String::new(),
+        RawKind::Spec | RawKind::Build | RawKind::Fix => String::new(),
         RawKind::Verify(None) if current => verify_sub(state, card, outside, config).unwrap_or_default(),
         RawKind::Verify(Some(n)) if current => current_round_summary(state, card, outside, n, config),
         RawKind::Review(_) if current => review_sub(state, card, outside).unwrap_or_default(),
