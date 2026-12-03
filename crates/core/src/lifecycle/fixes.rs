@@ -29,7 +29,7 @@ pub fn send_back(p: &mut Poster<'_>, mut card: Card, text: &str) {
     }
 }
 
-fn ordinal(n: u32) -> String {
+pub(crate) fn ordinal(n: u32) -> String {
     let suffix = match (n % 10, n % 100) {
         (_, 11..=13) => "th",
         (1, _) => "st",

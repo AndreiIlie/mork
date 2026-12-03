@@ -193,7 +193,8 @@ pub struct Card {
     /// A visual card's mock (fac-413, fac-636): its baseline, made at brief, or reopened at build; this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mock: Option<Mock>,
-    /// Its foreman or the operator sent it back to brief after its plan's approval (fac-638): this run's only.
+    /// Its builder, its project's orchestrator or the operator sent it back to brief after its plan's approval
+    /// (fac-638, fac-877): this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebrief: Option<Rebrief>,
     /// The seqs of the hands kept as recaps of the plan in brief, the latest last (fac-618): a foreman's news shortens
@@ -215,7 +216,8 @@ pub struct Card {
     /// reason other than the nudged seat's own turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<u64>,
-    /// A failed review round waiting for triage before waking the foreman, when delegation is off or on a delegated stalemate (fac-680, fac-689, fac-694).
+    /// A failed review round waiting for triage before waking the foreman, when delegation is off or on a delegated
+    /// stalemate or loop not converging (fac-680, fac-689, fac-694, fac-877).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triage: Option<crate::review::PendingTriage>,
 }

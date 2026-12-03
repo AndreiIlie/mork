@@ -166,7 +166,7 @@ At 70% of 200,000 tokens, 140,000 keeps the current session and 140,001 starts a
 Zero disables the percentage trigger.
 Reported compaction independently triggers a fresh session at the next boundary, even after intervening turns, as does a prompt cache already cold there (Claude 60 minutes, Codex 30, agy 20 after the session's last turn; a session with no recorded last turn counts as cold).
 On a card of several deliverables, the builder's session also starts fresh at its first fix or join; a warm session past one keeps its later ones.
-A `built` that finishes a deliverable another follows starts one whatever the percentage, as `start` says.
+A `built` that finishes a deliverable another follows starts one whatever the percentage, as `start` says, and so does `brief`.
 Claude, agy and Codex's app-server support the percentage check when both usage and window are known; `codex exec` reports no usage.
 Claude, agy and walled Codex report compaction.
 
@@ -1031,6 +1031,7 @@ Old-plan retries and corrections for the builder are dropped, including any owed
 Pending requests and unread news stay available.
 `built` is refused until the new plan is approved.
 The builder's open asks stay open, answered or withdrawn as at any time.
+The builder's session is replaced: it agrees the replacement plan in a fresh session, started at its next turn, once any running turn ends.
 The builder agrees a replacement plan in the card room, its checkout read-only; on a visual card the shared mock opens again.
 Only a recap from a turn that read that request counts.
 The recap is offered under the card's delegation level.
@@ -1040,7 +1041,7 @@ The rounds before approve nothing more and count for no all-declined pass, and t
 The strip shows `brief` again.
 Answers `{"brief": {"card"}}`.
 Refused for a card not in the state, not full, ended, without an approved plan or already back at brief, with its mock open, and once its final landing has started, as for `mock`.
-The operator's or the card's own builder's (buzz).
+The operator's, the card's own builder's or the card's project's orchestrator's (buzz); a waiting `triage` ask is withdrawn with the submission.
 
 Example: `mork ctl brief ex-120 'The fix belongs in the parser, not the view.'`, or unquoted: every word after the card is the words.
 
@@ -1311,6 +1312,8 @@ Example: `mork ctl findings ex-550`, or `mork ctl findings pr-web-42`
 
 Answers an open findings `triage` ask for `card`, assigning every finding of the failed review round to `--fix`, `--decline` or `--builder`.
 A `triage` ask opens when delegation is off, or as a red stalemate escalation on a delegated or self-sustained card when two consecutive completed non-superseded rounds under the current plan both fail with findings, none of the prior round's unresolved findings were resolved and every one repeats unresolved; otherwise on delegated and self-sustained cards, failed-round findings go straight to the builder as Builder decides.
+A failed round with findings that is the 6th or later failed one in a row among the completed non-superseded rounds under the current plan (a passed round ends the run; a failed round with no findings counts in it but still goes straight to the builder) flags its review loop as not converging: with delegation off its `triage` ask is red, and on a delegated or self-sustained card it opens a red `triage` ask instead of going straight to the builder, the stalemate's wording taking precedence when both apply.
+On a delegated or self-sustained card a red `triage` ask is given to the card's project's orchestrator automatically, without a desktop notice; `brief` also withdraws it.
 
 Each list holds finding numbers `#n` on the card's linked review card (comma-separated or a JSON array of strings).
 Every finding of the triage ask must appear in exactly one list; a missing, doubled, unknown or non-numeric entry is refused with nothing applied, as is a paused card or a card with no open triage.
@@ -1693,18 +1696,18 @@ An unchanged level or an ended card posts no update.
 
 At brief, the builder puts convention-following defaults in the recap.
 A specification question calls for two defensible options with a real tradeoff or a proposed departure from the card or a standing decision.
-On a delegated or self-sustained card, seats never decide specification questions alone, never raise an ask to weigh failed review findings, and never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room, given to the card's project's orchestrator automatically without a desktop notice (including design-tagged asks), while failed review rounds with findings skip triage and go straight to the card's builder as Builder decides (waiting for any candidate suite run so both results travel in one request), except that a consecutive-round stalemate where none of the prior round's unresolved findings were resolved and all repeat opens a red `triage` ask for the operator instead of looping.
+On a delegated or self-sustained card, seats never decide specification questions alone, never raise an ask to weigh failed review findings, and never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room, given to the card's project's orchestrator automatically without a desktop notice (including design-tagged asks), while failed review rounds with findings skip triage and go straight to the card's builder as Builder decides (waiting for any candidate suite run so both results travel in one request), except that a consecutive-round stalemate where none of the prior round's unresolved findings were resolved and all repeat, or the 6th or later failed round in a row under the current plan, opens a red `triage` ask given to the orchestrator automatically without a desktop notice instead of looping.
 At the first level (`delegated`), the seat names in the ask's text when an answer would depart from the card's words, reverse an earlier decision of the operator's or need his own words, and the orchestrator leaves that ask open for the operator and brings it to him.
 At the second level (`self-sustained`), the orchestrator answers all given asks, departures and reversals included; the wake line carries the card's level (`(delegated)` or `(self-sustained)`).
 Our card's branch review card starts at its card's level.
 
 A delegated plan never approves itself: once offered, its `approve-brief` ask opens and, on a non-visual card, the engine gives it to the card's project's orchestrator automatically without a desktop notice, so the orchestrator or the operator approves it with `approve`.
 When the card's project's orchestrator writes to the specification holder in its room while that plan ask is given (and is not answering the holder's unanswered mechanical request), the waiting recap is withdrawn, the ask closes and the message is marked as on the operator's delegation.
-Turning delegation on from off gives the card's open ungiven `answer` asks and waiting non-visual `approve-brief` ask (journaling `give`) without approving the plan, and closes any open ungiven non-stalemate `triage` ask, sending its findings straight to the card's builder as Builder decides.
-Switching from `delegated` to `self-sustained` re-emits `given` stream lines for the card's open already-given `answer` and non-visual `approve-brief` asks so the orchestrator wakes under the new level for asks it left to the operator.
-Asks already given stay given until they close, even after delegation is turned off; a stalemate `triage` ask stays open on the operator across `delegate` toggles, and an already-given `triage` ask stays with the orchestrator.
+Turning delegation on from off gives the card's open ungiven `answer` asks and waiting non-visual `approve-brief` ask (journaling `give`) without approving the plan, gives its open red `triage` ask, and closes any other open ungiven `triage` ask, sending its findings straight to the card's builder as Builder decides.
+Switching from `delegated` to `self-sustained` re-emits `given` stream lines for the card's open already-given `answer`, non-visual `approve-brief` and red `triage` asks so the orchestrator wakes under the new level for asks it left to the operator.
+Asks already given stay given until they close, even after delegation is turned off; an already-given `triage` ask stays with the orchestrator.
 
-A `blocked` ask, a visual card's plan, a mock, a merge, a PR approval, a door call and every engine ask are never auto-given and keep their desktop notices.
+A `blocked` ask, a visual card's plan, a mock, a merge, a PR approval, a door call and every engine ask but a red `triage` ask are never auto-given and keep their desktop notices.
 Direct request messages to the orchestrator are for mechanical needs only.
 For each newly opened actionable engine ask on a delegated card, error, cut, stuck, checks, held or alarm, the engine posts a waking request to its project's orchestrator in the card's room with the ask's words and answer commands.
 The ask stays open, the operator's, never marked sent to orchestrator; a command that answers it closes it.

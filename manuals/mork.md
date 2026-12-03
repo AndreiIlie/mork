@@ -152,7 +152,8 @@ A full card's stages are `starting`, `brief`, `build`, `checks`, `ready`, `mergi
 Review cards have a `review` stage, report cards have a `report` stage, and a card closed early is `closed`.
 Failed checks, a failed suite and a failed review round come back to the card's builder to fix; checks and suite failures without a failed review round are fixed at once at every level.
 With delegation off, a failed round's findings first wait on a `triage` ask in the card's room: the operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Builder decides for each finding.
-On a delegated or self-sustained card they go straight to the builder, each marked Builder decides, unless the engine detects a stalemate of two consecutive failed rounds and opens a red `triage` ask for the operator.
+From the 6th failed round in a row since its plan's approval, that ask is red: the review loop isn't converging.
+On a delegated or self-sustained card they go straight to the builder, each marked Builder decides, unless the engine detects a stalemate of two consecutive failed rounds or a loop not converging and opens a red `triage` ask, given to the card's project's orchestrator automatically.
 A builder raises no ask to weigh a failed round's findings, fixes none before the request arrives, fixes each Fix finding, and for a Builder decides finding either fixes it or closes it itself with `resolve --declined`, saying in its reply which it did and why.
 A fix stays inside the approved plan: one that needs a mechanism, a state or a rule the plan lacks is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief.
 The `joins-and-the-train` skill's "A failed round with findings" has the whole procedure.
@@ -172,8 +173,8 @@ It stops no build.
 The builder changes any module the agreed behaviour needs.
 A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, a fix round's included, under the rule on additions outside the agreed behaviour.
 
-**Back to brief:** the card's builder, or the operator, sends `brief <card> [words]` on a full card with an approved plan, from build until its final landing starts, no mock open.
-It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, keeping its commits while agreeing its replacement outline.
+**Back to brief:** the card's builder, the operator or the card's project's orchestrator sends `brief <card> [words]` on a full card with an approved plan, from build until its final landing starts, no mock open.
+It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, keeping its commits while its builder agrees its replacement outline in a fresh session.
 
 **Visual mode,** on a full card, makes the mock part of the specification: agreed at brief beside the plan, and approved with it.
 That approve is the operator's alone at every delegation level: never on delegation, never given, never an orchestrator's.
@@ -188,7 +189,7 @@ Request a necessary host fact outside the wall directly from the project's orche
 The card's current delegation level governs who answers those asks and approves non-visual plans.
 
 - **Off:** asks stay the operator's with desktop notices, settled with him in an open conversation.
-- **Delegated, the first level:** every seat `answer` ask and non-visual `approve-brief` ask is given to the card's project's orchestrator automatically, with no desktop notice.
+- **Delegated, the first level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.
   The orchestrator leaves open for the operator an ask that departs from the card's words, reverses an earlier decision of his, or needs his own words.
 - **Self-sustained, the second level:** the same asks are given to the card's project's orchestrator automatically, and the orchestrator answers all given asks, departures and reversals included.
 
@@ -197,7 +198,7 @@ Step 3 of the `agreeing-a-specification` skill has how a seat words an ask at ea
 After approval, the builder still settles specification questions and records the decisions.
 A mechanical need outside a seat's wall, a file, a path or a count from the machine, is a direct request message to the project's orchestrator.
 
-A `blocked` ask and every engine ask on a delegated card remain open as the operator's asks, never auto-given, keeping their desktop notices; the engine sends the orchestrator a separate request for an actionable engine ask.
+A `blocked` ask and every engine ask but a red `triage` ask on a delegated card remain open as the operator's asks, never auto-given, keeping their desktop notices; the engine sends the orchestrator a separate request for an actionable engine ask.
 
 ## The card is the memory
 
@@ -320,7 +321,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
 - **The operator alone** approves a visual card's plan, its mock included, approves and reopens mocks, merges and answers the door's asks.
   The `approve` command stays his, or its project's orchestrator's only while a card's open `approve-brief` ask is given to it, never a visual card's; he may still approve a given plan.
   Words in a room never approve.
-  `brief` is his or the card's own builder's.
+  `brief` is his, the card's own builder's or the card's project's orchestrator's.
   `triage` is his, or the card's project's orchestrator's only while the card's open `triage` ask is given to it.
   The reviewed card's builder may close a finding of its linked review card with `resolve --declined` only when it reached the builder marked Builder decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
   A card's builder spawns a baseline seat only at its visual card's baseline step.
@@ -362,6 +363,7 @@ Setting the percentage to zero leaves the other triggers active.
 A returning reviewer's new session is also given the first task its foreman gave it.
 The new session receives the current card, approved plan, standing decisions and pending request.
 A deliverable's rollover also starts one, at the rating its `built` gave, with the finished deliverables' handoffs.
+Sending a card back to brief starts its builder one too, after any running turn.
 
 ## When things go wrong
 

@@ -109,7 +109,7 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| preview_buzz(from, cmd))
         .or_else(|| run_buzz(from, cmd))
         .or_else(|| rereview_buzz(from, cmd))
-        .or_else(|| rebrief_buzz(from, cmd))
+        .or_else(|| rebrief_buzz(state, from, cmd))
         .or_else(|| findings_triage_buzz(state, from, cmd))
 }
 
@@ -287,16 +287,18 @@ fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-// Sending a card back to brief is the operator's or its own builder's (fac-638): an orchestrator's neither.
-fn rebrief_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
+// Sending a card back to brief is the operator's, its builder's (fac-638) or its project's orchestrator's (fac-877).
+fn rebrief_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Brief { card, .. } = cmd else { return None };
     let card = card.as_str().to_lowercase();
     let own = matches!(from, Sender::Agent(a) if a.as_str() == format!("{card}/builder"));
-    if *from == Sender::Operator || own {
+    let project = state.cards.get(card.as_str()).map(|c| &c.project);
+    let orchestrator = matches!(from, Sender::Orchestrator(p) if Some(p) == project);
+    if *from == Sender::Operator || own || orchestrator {
         return None;
     }
     let words = format!(
-        "Sending {card} back to brief is the operator's or its own builder's: a seat suggests it to {card}'s builder, which raises it with the operator."
+        "Sending {card} back to brief is the operator's, its own builder's or its project's orchestrator's: a seat suggests it to {card}'s builder, which raises it with the operator."
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }

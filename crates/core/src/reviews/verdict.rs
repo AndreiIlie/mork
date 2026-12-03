@@ -418,8 +418,8 @@ pub fn moved_on(reviewed: Option<&Sha>, card: &Card) -> String {
     }
 }
 
-// A failed round with findings waits for triage when delegation is off or on a delegated stalemate, and
-// otherwise goes straight to the foreman when delegated; one with no findings always goes straight (fac-680, fac-689, fac-694).
+// A failed round with findings waits for triage with delegation off or when flagged (stalemate, loop not converging),
+// else goes straight to the foreman; one with no findings always does (fac-680, fac-689, fac-694, fac-877).
 fn back(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, (said, positions): (&str, &[u32]), ctx: Ctx<'_>) {
     if !rc.findings.is_empty() {
         return super::triage::from_verdict(p, c, rc, round, positions, ctx);

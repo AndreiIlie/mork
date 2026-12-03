@@ -188,8 +188,7 @@ fn round_row(
         },
         Some(Verdict::Passed) => "passed".to_owned(),
         Some(Verdict::Failed) => match card.triage.as_ref().filter(|t| t.round == round.n) {
-            Some(t) if t.stalemate => format!("stalemate · {} to triage", t.items.len()),
-            Some(t) => format!("failed · {} to triage", t.items.len()),
+            Some(t) => format!("{} · {} to triage", t.label().unwrap_or("failed"), t.items.len()),
             None => "failed".to_owned(),
         },
         Some(Verdict::Superseded) => "superseded".to_owned(),

@@ -93,6 +93,8 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   A message to the holder in its room withdraws that recap and closes the plan ask for redrafting, unless you are answering the holder's unanswered mechanical request.
   A visual card's plan, a mock, a merge, a PR approval and a door call stay the operator's alone.
 - **Triage:** `triage <card> --fix <n,…> --decline <n,…> --builder <n,…>` is yours only while that card's open `triage` ask is given to you.
+  On a delegated or self-sustained card, a red `triage` ask (a review stalemate, or a loop not converging from its 6th failed round in a row) is given to you automatically.
+- **Back to brief:** `brief <card> [words]` sends one of your project's full cards with an approved plan back to brief, wherever the operator may; it withdraws a waiting triage ask with the submission.
 
 ## Other orchestrators
 

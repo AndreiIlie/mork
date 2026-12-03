@@ -401,7 +401,8 @@ pub struct TriageItem {
     pub n: u32,
 }
 
-/// A failed review round of our card held for triage when delegation is off or on a delegated stalemate, or for direct foreman dispatch when delegated (fac-680, fac-689, fac-694).
+/// A failed review round of our card held for triage when delegation is off or on a stalemate or a loop not converging,
+/// or for direct foreman dispatch when delegated (fac-680, fac-689, fac-694, fac-877).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingTriage {
     pub ask: crate::AskId,
@@ -419,6 +420,21 @@ pub struct PendingTriage {
     pub tip: Option<Sha>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stalemate: bool,
+    /// Held as the 6th or later failed round in a row of the plan in force, and no stalemate (fac-877).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_converging: bool,
+}
+
+impl PendingTriage {
+    /// Whether a flag holds it: a stalemate or a loop not converging, red and given on a delegated card (fac-877).
+    pub fn flagged(&self) -> bool {
+        self.label().is_some()
+    }
+
+    /// The flag's words in the window's rows: `stalemate` or `not converging`, a stalemate's first.
+    pub fn label(&self) -> Option<&'static str> {
+        if self.stalemate { Some("stalemate") } else { self.not_converging.then_some("not converging") }
+    }
 }
 
 /// A folded internal review card's seats and current round for its parent card's room (fac-680).

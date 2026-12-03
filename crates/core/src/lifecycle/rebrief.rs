@@ -1,5 +1,5 @@
-//! `brief <card> [words]` (fac-638): an approved full card sent back to brief in the same run by the operator or its own
-//! builder, its whole submission withdrawn and its build held until its new plan's approve.
+//! `brief <card> [words]` (fac-638, fac-877): an approved full card sent back to brief in the same run by the operator,
+//! its builder or its project's orchestrator, its submission withdrawn, its build held until a new plan agreed afresh.
 
 use mork_types::CardId;
 use mork_types::card::{Card, Mode};
@@ -27,6 +27,7 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     let boundary = p.next_seq;
     let builder = crate::messages::requests::agent_of(&id, Role::Builder);
     drop_old_work(&mut p, &builder.key, boundary);
+    renew(&mut p, &builder.key, ctx);
     let asked = ask(&mut p, &c, from, words.map(str::trim).filter(|w| !w.is_empty()));
     if let Some(mut c) = p.card(&id) {
         c.rebrief.iter_mut().for_each(|r| r.asked = Some(asked));
@@ -91,6 +92,13 @@ fn drop_old_work(p: &mut Poster<'_>, key: &mork_types::AgentKey, asked: u64) {
     }
 }
 
+// The replacement plan is agreed in a new session, not the one anchored on the old plan (fac-877).
+fn renew(p: &mut Poster<'_>, key: &mork_types::AgentKey, ctx: Ctx<'_>) {
+    let Some(mut a) = p.agent(key).filter(|a| a.retiring.is_none()) else { return };
+    crate::agents::fresh::renew(p, &mut a, ctx.now);
+    p.put_agent(a);
+}
+
 fn before(asked: u64, seen: Option<u64>) -> bool {
     seen.is_none_or(|seen| seen <= asked)
 }
@@ -123,10 +131,14 @@ fn discard(state: &State, a: &mut Agent) {
 // The builder replaces the approved plan in its own room.
 fn ask(p: &mut Poster<'_>, c: &Card, from: &Sender, words: Option<&str>) -> u64 {
     let id = &c.id;
-    let who = if *from == Sender::Operator { "the operator" } else { "its builder" };
+    let who = match from {
+        Sender::Operator => "the operator".to_owned(),
+        Sender::Orchestrator(_) => from.label(),
+        Sender::Agent(_) | Sender::Engine | Sender::Pa => "its builder".to_owned(),
+    };
     let said = words.map(|w| format!("\n\nThe words it was sent back with:\n\n{w}")).unwrap_or_default();
     let text = format!(
-        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. On visual cards, update the shared mock for each deliverable.{said}"
+        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay, and you agree the new plan in a fresh session. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. On visual cards, update the shared mock for each deliverable.{said}"
     );
     crate::messages::requests::ask_agent(p, id, Role::Builder, "Agree the new plan", &text)
 }

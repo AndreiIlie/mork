@@ -80,8 +80,8 @@ After `route`, [`decide`](../crates/core/src/decide.rs) calls
 [`delegate::give_opened`](../crates/core/src/messages/delegate.rs), then
 [`delegate::request_opened`](../crates/core/src/messages/delegate.rs). The first
 appends orchestrator-stream records without journal rows. The second automatically
-gives each newly opened `answer` ask and non-visual `approve-brief` ask on a
-delegated card: it drops `Intent::Notify`, sets `notice: false` and `given: true`,
+gives each newly opened `answer` ask, non-visual `approve-brief` ask and flagged
+(stalemate or not-converging) `triage` ask on a delegated card: it drops `Intent::Notify`, sets `notice: false` and `given: true`,
 appends a `given` stream record and journals `give`. The third appends a request
 message and its stream record for each actionable engine ask newly opened on a
 delegated card, and journals each as a `message` row after the route's rows,
@@ -218,3 +218,4 @@ An accepted `built`, a submission or a rollover, records `build.requested` with 
 The linked review's `review.asked` records the submitted head alongside its integration commit and the first round's measured `lines` and `files`.
 A reviewer's `child.spawned` records the topic. The `named` list on an accepted `review.verdict` identifies each kept finding by number, origin round and raiser.
 A delegated stalemate records `review.stalemate` on the subject with the review card, round and repeated finding numbers.
+A round held as the 6th or later failed one in a row under the current plan, and no stalemate, records `review.not_converging` on the subject with the review card, round and `failed`, the count of failed rounds in a row.

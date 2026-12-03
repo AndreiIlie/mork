@@ -1,8 +1,8 @@
-//! Engine-native failed-round findings triage (fac-680, fac-689, fac-694): holds a non-delegated
-//! card's failed round or a delegated review stalemate behind a triage ask, else sends findings directly.
+//! Engine-native failed-round findings triage (fac-680, fac-689, fac-694, fac-877): holds a non-delegated card's failed
+//! round, or a delegated review stalemate or loop not converging, behind a triage ask, else sends findings directly.
 
 mod stalemate;
-use stalemate::{stalemate_prev, stalemate_summary};
+use stalemate::{Flag, flag, mark};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,8 +27,8 @@ enum Choice {
     Builder,
 }
 
-/// Holds a failed review round with findings for triage when delegation is off or on a delegated
-/// stalemate, else sends them straight to the builder as builder-decides (fac-680, fac-689, fac-694).
+/// Holds a failed review round with findings for triage when delegation is off or on a delegated stalemate or loop not
+/// converging, else sends them straight to the builder as builder-decides (fac-680, fac-689, fac-694, fac-877).
 pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, named: &[u32], ctx: Ctx<'_>) {
     if !c.stage.is_live() || c.landing == Some(Landing::HandMerged) {
         return;
@@ -51,6 +51,7 @@ pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round
         from_verification: false,
         tip: None,
         stalemate: false,
+        not_converging: false,
     };
     if crate::queue::runs::hold_round(p, &c, HeldRound::Triage(held.clone()), ctx) {
         return;
@@ -60,17 +61,15 @@ pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round
         let held = PendingTriage { from_verification: true, ..held };
         return leave_for_triage(p, c, held, &why, ctx);
     }
-    if c.delegated {
-        if let Some(st) = stalemate_prev(rc, &held) {
-            return open(p, c, rc, held, Some(st));
-        }
+    let flag = flag(rc, &held, c.delegated);
+    if c.delegated && flag.is_none() {
         return dispatch_direct(p, c, &held, None, ctx);
     }
-    open(p, c, rc, held, None);
+    open(p, c, rc, held, flag);
 }
 
-/// Leaves verification for triage when delegation is off or a delegated round stalled, else sends
-/// findings straight to the builder as builder-decides (fac-680, fac-689, fac-694).
+/// Leaves verification for triage when delegation is off or a delegated round stalled or isn't converging, else sends
+/// findings straight to the builder as builder-decides (fac-680, fac-689, fac-694, fac-877).
 pub(crate) fn leave_for_triage(p: &mut Poster<'_>, mut c: Card, mut held: PendingTriage, why: &str, ctx: Ctx<'_>) {
     let project = c.project.clone();
     let tip = crate::queue::members::exit_verification(p, &mut c, why);
@@ -79,28 +78,29 @@ pub(crate) fn leave_for_triage(p: &mut Poster<'_>, mut c: Card, mut held: Pendin
     }
     if c.delegated {
         if let Some(rc) = p.card(&held.review)
-            && let Some(st) = stalemate_prev(&rc, &held)
+            && let Some(flag) = flag(&rc, &held, true)
         {
-            open(p, c, &rc, held, Some(st));
+            open(p, c, &rc, held, Some(flag));
         } else {
             p.put_card(c.clone());
             dispatch_direct(p, c, &held, Some(why), ctx);
         }
     } else if let Some(rc) = p.card(&held.review) {
-        open(p, c, &rc, held, None);
+        let flag = flag(&rc, &held, false);
+        open(p, c, &rc, held, flag);
     } else {
         p.put_card(c);
     }
     crate::queue::train::maintain(p, project.as_str(), ctx);
 }
 
-/// Saves `c`, closing any open ungiven non-stalemate triage ask and sending its findings straight
-/// to the builder as builder-decides when delegation turns on (fac-689, fac-694).
+/// Saves `c`, closing any open ungiven unflagged triage ask and sending its findings straight to the builder as
+/// builder-decides when delegation turns on (fac-689, fac-694, fac-877).
 pub(crate) fn release_on_delegate(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let pending = c
         .triage
         .as_ref()
-        .filter(|t| !t.stalemate && p.get_ask(t.ask.as_str()).is_some_and(|a| a.open && !a.given))
+        .filter(|t| !t.flagged() && p.get_ask(t.ask.as_str()).is_some_and(|a| a.open && !a.given))
         .map(|t| t.ask.clone())
         .and_then(|ask| {
             asks::close_one(p, ask.as_str());
@@ -112,39 +112,15 @@ pub(crate) fn release_on_delegate(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>)
     }
 }
 
-fn open(
-    p: &mut Poster<'_>,
-    mut c: Card,
-    rc: &Card,
-    mut pending: PendingTriage,
-    stalemate: Option<(u32, BTreeSet<u32>)>,
-) {
+fn open(p: &mut Poster<'_>, mut c: Card, rc: &Card, mut pending: PendingTriage, flag: Option<Flag>) {
     let id = c.id.clone();
     asks::close(p, id.as_str(), &[AskKind::Triage]);
-    let stalemate = stalemate.map(|(prev, repeated)| {
-        p.journal(
-            "review.stalemate",
-            Some(id.as_str()),
-            json!({"review": rc.id, "round": pending.round, "findings": repeated}),
-        );
-        (prev, repeated.len())
-    });
-    pending.stalemate = stalemate.is_some();
-    let color = if pending.stalemate { Color::Red } else { Color::Yellow };
-    let text = ask_text(&c, rc, &pending, stalemate);
-    let count = pending.items.len();
-    let (headline, notice) = match stalemate {
-        Some((prev, repeated)) => (
-            "review stalemate waits for triage",
-            format!("Review round {} stalled: {}", pending.round, stalemate_summary(prev, repeated, count)),
-        ),
-        None => {
-            let word = if count == 1 { "finding waits" } else { "findings wait" };
-            ("findings wait for triage", format!("Review round {} failed: {count} {word} for triage.", pending.round))
-        }
-    };
+    let (headline, lead) = mark(p, &id, rc, &mut pending, flag);
+    let color = if pending.flagged() { Color::Red } else { Color::Yellow };
+    let text = ask_text(&c, rc, &pending, &lead);
+    let notice = format!("Review round {} {lead}", pending.round);
     let mut raise = Raise::new(id.as_str(), AskKind::Triage, color, text);
-    raise.seq = Some(crate::queue::members::say(p, &id, headline, &notice));
+    raise.seq = Some(crate::queue::members::say(p, &id, &headline, &notice));
     pending.ask = asks::raise(p, raise);
     c.triage = Some(pending);
     p.put_card(c);
@@ -475,17 +451,8 @@ fn actor(from: &Sender, ask: &AskId) -> String {
     }
 }
 
-fn ask_text(c: &Card, rc: &Card, pending: &PendingTriage, stalemate: Option<(u32, usize)>) -> String {
-    let n = pending.items.len();
-    let mut text = match stalemate {
-        Some((prev, repeated)) => {
-            format!("Review round {} of {} stalled: {}", pending.round, c.id, stalemate_summary(prev, repeated, n))
-        }
-        None => {
-            let word = if n == 1 { "finding waits" } else { "findings wait" };
-            format!("Review round {} of {} failed: {n} {word} for triage.", pending.round, c.id)
-        }
-    };
+fn ask_text(c: &Card, rc: &Card, pending: &PendingTriage, lead: &str) -> String {
+    let mut text = format!("Review round {} of {} {lead}", pending.round, c.id);
     for item in &pending.items {
         if let Some(f) = finding_of(rc, item.n) {
             let loc = if f.line > 0 { format!("{}:{}", f.file, f.line) } else { f.file.clone() };
