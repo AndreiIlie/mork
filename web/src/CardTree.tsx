@@ -5,7 +5,7 @@ import { FindingCount } from "./FindingCount";
 import { PROGRESS_MARK, PROGRESS_TONE, highestRating, minutes, taskProgress } from "./format";
 import { SeatDot } from "./SeatChat";
 import { Dot } from "./ui/Dot";
-import type { AgentRow, CardHeader, Color, DeliverableView, LiveRow, OverviewStage, PlaceView, PlanView, SessionPick, StageMark } from "./types";
+import type { AgentRow, CardHeader, Color, DeliverableView, LiveRow, OverviewStage, PlaceView, PlanView, SessionPick } from "./types";
 
 export interface StageNode {
   key: string;
@@ -40,7 +40,9 @@ export function stageNodes(view: PlaceView, card: CardHeader): StageNode[] {
   }));
   const listed = visited.some((st) => st.kind === "deliverable");
   const lastRound = Math.max(0, ...visited.map((st) => st.round?.n ?? 0));
-  for (const p of card.pipeline.filter((s: StageMark) => s.at === "to-come")) {
+  const fixing = visited.some((st) => st.kind === "fix" && st.at === "current");
+  for (const p of card.pipeline) {
+    if (p.at !== "to-come" && !(p.kind === "verify" && fixing)) continue;
     if (listed && p.kind === "build") continue;
     const label = p.kind === "verify" && lastRound > 0 ? `Verify · Round ${lastRound + 1}` : p.label;
     nodes.push({ key: `${p.kind}:next`, kind: p.kind, label, at: "to-come", note: "" });
@@ -97,13 +99,21 @@ interface TreeProps {
 }
 
 // A seat the card spawned sits under the stage it was spawned in, live or ended, beneath the builder where it sits too.
-// The current deliverable's row is the builder; else it sits under the Spec or, with an outline, the latest stage.
+// The current deliverable's row is the builder; else it sits under Fix, Spec, or Build, never inside Verify or Land.
 function stageSeats(nodes: StageNode[], seats: AgentRow[], card: CardHeader, review?: string) {
   const groups: Record<string, SeatNode[]> = {};
   const working = nodes.find((n) => n.kind === "deliverable" && n.at === "current");
+  const fixing = nodes.find((n) => n.kind === "fix" && n.at === "current");
   const latest = nodes.filter((n) => n.at !== "to-come").at(-1);
   const listed = nodes.some((n) => n.kind === "deliverable");
-  const build = working?.key ?? (listed || latest?.kind === "spec" ? latest?.key : (lastKey(nodes, "build", true) ?? lastKey(nodes, "spec")));
+  const build =
+    working?.key ??
+    fixing?.key ??
+    (latest?.kind === "spec" || latest?.kind === "build"
+      ? latest.key
+      : listed
+        ? undefined
+        : (lastKey(nodes, "build", true) ?? lastKey(nodes, "spec")));
   const own = card.mode === "report" ? lastKey(nodes, "report") : card.mode === "review" ? lastKey(nodes, "review") : build;
   const verify = lastKey(nodes, "verify", true) ?? lastKey(nodes, "verify");
   const builder = `${card.id}/builder`;

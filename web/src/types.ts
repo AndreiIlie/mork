@@ -1094,7 +1094,8 @@ export type OverviewStageKind =
   | "land"
   | "report"
   | "review"
-  | "deliverable";
+  | "deliverable"
+  | "fix";
 
 export type OverviewView = {
   stages: Array<OverviewStage>;
