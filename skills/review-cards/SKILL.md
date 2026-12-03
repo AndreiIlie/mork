@@ -56,6 +56,8 @@ Nothing reviews a review card in turn.
    Every topic's proven findings block the round.
    Keep a finding only once you hold it proven and it breaks the agreed specification, does real damage in normal use, is a duplicate implementation of a rule, an unrequested mechanism or abstraction or a broken module boundary the design and simplicity topic proves, or is an unrequested extra to delete.
    Keep it only when it is inside the scope, the threat model and the topic step 3 of the `reviewing-a-topic` skill gives its reviewer.
+   An edge case, a failure that needs two or more unusual events together, blocks only when that sequence happens in normal use and does real damage there, or the approved plan names that very sequence.
+   A mechanism a fix round added that neither the plan nor a decision agreed is one finding to remove it: drop the findings about its edge cases.
    Weigh a reviewer's note outside its topic like any discrepancy in its message, and keep one that blocks as your own finding.
    A failure that needs a crash or infrastructure fault outside the threat model stays a note in your message, filed as no project note even when the base has it; file each other proven defect the base already has that the change neither widens nor fails its contract by as one smell note (`mork ctl notes.add smell`), never as a finding.
    A purely local readability point, a plainer form of code that adds no mechanism, never blocks: keep it as a note in your message.
@@ -69,7 +71,7 @@ Nothing reviews a review card in turn.
    The card's words, a recorded decision and a tradeoff the approved plan states deliberately are settled, no finding.
    Accept an in-scope, convention-following default stated in the approved plan.
    A missing separate ask or decision note for that default is never a finding.
-   An unforeseen consequence, regression or broken edge case the plan introduces is a finding, even where the plan's text leads to it.
+   An unforeseen consequence or regression the plan introduces is a finding, even where the plan's text leads to it; a broken edge case is one only as the edge-case rule above allows.
    A claim without proof can be dropped or returned to the reviewer for proof.
    If you dispute what a reviewer's proof shows, disagree about whether the discrepancy blocks, or intend to drop or downgrade a proved finding, get one reply before deciding.
    Group the original reviewer's disputed findings in one request and name the exact points you dispute.
@@ -89,7 +91,8 @@ Nothing reviews a review card in turn.
 5. **Give the verdict for the round alone.**
    Before giving a verdict on earlier findings, run `mork ctl findings <card>` on the review card.
    Check each finding's number and recorded state against the reviewer's report.
-   Findings and a clean verdict are normal results, not asks.
+   Findings and a clean verdict are normal results, not asks; a loop that isn't converging is the one exception.
+   On our card's branch review, when a failed round keeps no fewer findings than the failed round before it, for the second round running under the current plan, say so in your verdict's message, with where the findings come from, and raise a red hand (`hand.ask` true) asking that the card go back to brief to redraft those rules as one plan.
    Never decide an open question alone: raise it in `hand.message` with `hand.ask` true (on a delegated or self-sustained card, the engine gives it to the project's orchestrator automatically).
    Keep `hand.ask` false for the verdict itself, use no red hand just for findings, and ask for no approval, no `/done` and no finish of the review, nor to announce a clean verdict.
    Once your round and its suite both ended, the engine posts a colleague's PR findings and reports a colleague's branch's; our card's failed round goes to triage or to its builder as the `joins-and-the-train` skill's "A failed round with findings" says, and our PR gets only “No findings.” when clean.

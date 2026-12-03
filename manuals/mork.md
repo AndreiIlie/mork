@@ -153,6 +153,7 @@ Failed checks, a failed suite and a failed review round come back to the card's 
 With delegation off, a failed round's findings first wait on a `triage` ask in the card's room: the operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Builder decides for each finding.
 On a delegated or self-sustained card they go straight to the builder, each marked Builder decides, unless the engine detects a stalemate of two consecutive failed rounds and opens a red `triage` ask for the operator.
 A builder raises no ask to weigh a failed round's findings, fixes none before the request arrives, fixes each Fix finding, and for a Builder decides finding either fixes it or closes it itself with `resolve --declined`, saying in its reply which it did and why.
+A fix stays inside the approved plan: one that needs a mechanism, a state or a rule the plan lacks is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief.
 The `joins-and-the-train` skill's "A failed round with findings" has the whole procedure.
 Before checking a submitted head, the engine requires it to hold the newest base tip it has seen; otherwise it imports the tip and asks the builder for its merge in (a join).
 A join is also asked when the base moves on the card's files or a merge conflicts.
@@ -163,13 +164,12 @@ Its seats read each carried card after the run's, its edits are announced in the
 
 **The code's shape,** on a full card, is part of its specification, carried in its recap: the standalone plan its builder builds and the reviewers read the change against.
 The recap's hand carries the shape's sketch in its own fields: `changes`, then `code_shape` for the modules.
-It uses fixed forms for tables, screens, what reads or writes what, and what is removed.
-With delegation off, if no ask opened the card, the first line of `changes` says where it lands.
+Its items are plain sentences, one for each choice the operator could correct: a screen, a table, a module, who reads or writes what, what is removed.
 The plan's approve ask shows the sketch for the operator to read and correct.
 The long plan in the hand's `message` is for the agents and never departs from it.
 It stops no build.
 The builder changes any module the agreed behaviour needs.
-A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, under the rule on additions outside the agreed behaviour.
+A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, a fix round's included, under the rule on additions outside the agreed behaviour.
 
 **Back to brief:** the card's builder, or the operator, sends `brief <card> [words]` on a full card with an approved plan, from build until its final landing starts, no mock open.
 It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, keeping its commits while agreeing its replacement outline.
@@ -293,12 +293,11 @@ State the rule or decision plainly and name who settled it when that matters.
 **An ask to the operator takes one form.**
 Write the question and everything needed to answer it in `hand.message`.
 Set `hand.ask` to true.
-An ask that puts a decision to him is a few lines, in this order: (a) only what he must know for this decision, in as few lines as it takes, starting with where the card lands if this ask opens the specification conversation; (b) one question he can answer with yes, no or a number; (c) two or three options when it has any, one line each, in the hand's `options`, which the engine numbers `1.`, `2.`, `3.`; (d) your pick's number in `pick` and its why in `reason`, on one line.
+An ask that puts a decision to him holds, in this order: (a) only what he must know for this decision; (b) one question he can answer with yes, no or a number; (c) two or three options when it has any, one each in the hand's `options`, which the engine numbers `1.`, `2.`, `3.`; (d) your pick's number in `pick` and its why in `reason`.
 The flagged message holds (a) and (b) alone: options and pick never go in it.
 Each ask stands alone: it never opens with a list of the decisions still to come, nor with a recap.
-The question is at most 25 words; every other line of the ask (a line of what he must know, an option, the pick and why) is at most 15 words.
-Where a system prompt carries the operator's output style, it wins over this measure wherever they differ; otherwise this measure wins over every other piece of asking advice: cut what does not fit, never move it to another ask.
-One ask, one decision: two distinct decisions are split, the second asked after the first is answered; excess background is cut, never split.
+Write it as the operator's output style in your system prompt says, in plain whole sentences, never fragments, labels or word counts; without that style, keep it to a few short plain sentences.
+One ask, one decision: two distinct decisions are split, the second asked after the first is answered.
 An ask to the operator never opens by acknowledging the previous decision, puts nothing of the kind between its headline and its question, and never repeats its headline in its body.
 An ask never restates what the card already settles.
 An ask with no decision in it keeps its own rule: an answer to his question is one or two plain sentences, the main catch or tradeoff first when he asks for a decision or an opinion, further detail and reasoning only when he asks, then complete; a report or a demo he asked for is complete; a failure, a blocked seat's need included, is in full.

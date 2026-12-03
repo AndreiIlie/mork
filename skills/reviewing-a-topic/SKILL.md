@@ -21,14 +21,15 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Cite the file and line and show from the code what the change actually does.
    Then apply the blocking criteria for your topic below, giving the reason for your judgment separately from the proof.
    A finding must break the agreed specification or do real damage in normal use; "a seat could deliberately..." or "what if..." is a note in your hand, never a finding.
+   An edge case, a failure that needs two or more unusual events together (a lost reply or a restart, a retarget, a retry or drop of a failed action, a command at an odd moment), is a finding only when that sequence happens in normal use and does real damage there, or the approved plan names that very sequence; otherwise it is a note in your hand, even where a broader rule of the plan covers it.
    A finding is a defect the change introduces, one it widens (a defect the base has that the change makes reachable on a new normal-use path or more damaging), or a defect at its base that makes the change fail its contract: the agreed specification, or the pull request's or branch's intent and tickets.
    For a defect, show what the base does on the same steps: one the base already has there, even in lines the change moves or rewrites, is a note unless the change widens it or it makes the change fail its contract.
-   A failure that needs a crash or an infrastructure fault (a process killed between two writes, a connection dropped after a commit, a lost reply) is a finding only when the code around the change already defends against that fault or the contract names it, the proof naming which; otherwise it is a note in your hand, never filed as a project note.
+   A failure that needs a crash or an infrastructure fault (a process killed between two writes, a connection dropped after a commit, a lost reply) is a finding only when the base's code around the change already defends against that fault or the contract names it, the proof naming which; otherwise it is a note in your hand, never filed as a project note.
    Judge your own topic alone: a discrepancy outside it is a note naming its topic, and never fails your topic.
    The card's words, a recorded decision and a tradeoff the approved plan states deliberately are settled, no finding.
    Accept an in-scope, convention-following default stated in the approved plan.
    A missing separate ask or decision note for that default is never a finding.
-   An unforeseen consequence, regression or broken edge case the plan introduces is a finding, even where the plan's text leads to it.
+   An unforeseen consequence or regression the plan introduces is a finding, even where the plan's text leads to it; a broken edge case is one only as the edge-case rule above allows.
    Every topic's proven findings block the round.
    - **Correctness and tests (our cards)** covers whether it does what was agreed, breaks nothing, and does nothing extra.
      Judge its tests as in step 6.
@@ -98,6 +99,8 @@ description: "Use when you are a review card's blind reviewer with one topic of 
 8. **A later round gives you your earlier rounds and open findings:** Mork's "Your earlier rounds" section lists each earlier round you reviewed with your verdict, the findings you reported, and what became of each kept finding under your name (open, resolved, declined, dropped, withdrawn, or none), and your foreman gives your open findings by number with this round's listed files and any listed in rounds your topic skipped since your last reviewed round.
    Trace fixes and merged base changes into affected callers and dependents, including approved, carried and other unlisted files.
    Findings there count like any other.
+   On our card's branch review, read each fix against the approved plan and the card's decisions first: a fix that adds a mechanism, a state or stored field, a guard, an alarm, a retry or a module none of them has is one finding asking to remove it, raised under correctness or design, and no topic raises that mechanism's own edge cases.
+   When most of your findings come from the previous round's fixes, say so in your hand.
    Compare your last candidate to this one when reachable: for the preceding round, use `git diff refs/rounds/<n>-on-base <commit>` when the round provides it (plus `git diff <prev-base> <curr-base>` for base changes) or `git diff refs/rounds/<n> <commit>` otherwise; for an older round on an unchanged base whose candidate is reachable, compare with it directly.
    The clone imports only the preceding candidate as `refs/rounds/<n>` (and projects it onto the current base as `refs/rounds/<n>-on-base` when the base moved and both candidates contain their bases, named in the round request when available).
    Check older endpoints with `git cat-file -e <sha>^{commit}`.

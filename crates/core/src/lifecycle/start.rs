@@ -378,7 +378,7 @@ pub(super) fn first(card: &Card) -> String {
          never send a specification question as a message to the orchestrator). Direct request messages to the \
          orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \
          decision nor in a recap. Once the current deliverable’s questions are settled, recap it asking nothing, with the sketch of its \
-         shape in the hand's `changes` and `code_shape`, in the skill's plain line forms, the long plan in its \
+         shape in the hand's `changes` and `code_shape`, one plain sentence each, the long plan in its \
          `message`, and end `brief-ready`. First agree the shared outline and record its ordered titles and intents with `deliverables`. \
          Each later deliverable starts in a fresh session after the previous one's `built`, which reads its committed diff and handoff. An offered plan raises an `approve-brief` \
          ask (given to the project's orchestrator automatically on a delegated non-visual card) and waits for \

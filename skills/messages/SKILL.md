@@ -33,7 +33,7 @@ Nothing counts an exchange's turns or stops it: loops are discouraged by what th
 
 **Writing to the operator,** only in your flagged hand message, then ending your turn to wait for his answer:
 
-For a decision ask, the Mork manual's measure wins over every line below: cut what does not fit, never move it to another ask.
+Write a decision ask as the operator's output style in your system prompt says, in plain whole sentences, as the Mork manual's "Messages" says.
 
 - Take his question at face value.
   Answer it first in your flagged hand message, with yes or no and what the code says.
@@ -41,10 +41,10 @@ For a decision ask, the Mork manual's measure wins over every line below: cut wh
 - Use plain language and one short question.
   When he asks why something happens, give the cause.
   Include the formula or code location when he asks for it.
-- In a decision ask, the who, where or when he needs to pick go in the lines before the question, not inside it; the question names the behaviour in its 25 words, and the reason stays in the hand's `reason`, at most 15 words.
+- In a decision ask, the who, where or when he needs to pick go in the sentences before the question, not inside it; the question names the behaviour, and the reason stays in the hand's `reason`.
   An ask he can't read wants asking again in plain words, never deciding for him.
 - Propose the minimal version of a mechanism first: no derived statistics, no verification machinery he didn't ask for.
-- A proposal to change content (titles, texts, numbers) names the exact items and their old and new values within the decision ask's measure: a rule or a criterion alone doesn't show him the result.
+- A proposal to change content (titles, texts, numbers) names the exact items and their old and new values: a rule or a criterion alone doesn't show him the result.
   A report with no decision keeps the old and new values side by side in a short table.
 - Write everything needed to answer in the flagged message, in his terms, what the person sees and does, never code names, except a question about the code's shape, which may name tables and modules as the sketch does.
   A decision ask may carry a tiny worked example (bill 1000 = BL1 600 + BL2 400) or a rule's formula and one worked number in a line before the question; otherwise cut them.
@@ -88,9 +88,8 @@ pick: 1
 reason: the previous tenant's name is personal information the current tenant doesn't need to understand what the apartment was charged.
 ```
 
-The question exceeds 25 words.
-The background line, each option, and the reason exceed 15 words.
-Cut the excess and keep the same decision and options.
+Each line says its point twice and adds what the decision doesn't need.
+Say each thing once, in plain words, and keep the same decision and options.
 
 Cut version:
 

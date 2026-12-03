@@ -87,6 +87,9 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Keep other card asks, questions and status in Mork.
   Anything you bring him is 3 lines at most: the question, your pick, one line why.
 - **Approving:** while a non-visual card's `approve-brief` ask is given to you, `approve <card>` approves the plan as last recapped.
+  Before approving, test every check, guard, alarm, state or recovery path the plan adds: it must stop a failure that happens in normal use, and someone must be able to act when it fires.
+  A race, a rare chain of unusual events, or a check that can only report what already happened (a merge already done) fails it: instead of approving, message the holder to drop it, or leave the ask for the operator.
+  Give a given ask whose option adds such a mechanism the same test.
   A message to the holder in its room withdraws that recap and closes the plan ask for redrafting, unless you are answering the holder's unanswered mechanical request.
   A visual card's plan, a mock, a merge, a PR approval and a door call stay the operator's alone.
 - **Triage:** `triage <card> --fix <n,…> --decline <n,…> --builder <n,…>` is yours only while that card's open `triage` ask is given to you.
@@ -113,6 +116,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Push what you can into the code, its comments, the docs or a skill, so memory stays near empty.
 - **Notes:** `notes <project>` lists its feedback, lessons, code smells, handoffs and proposals.
   Check each against the current code: make a card of an obvious bug, drop stale or trivial notes, fold a sound lesson into memory or a skill, and bring the operator only knife-edge decisions, one at a time.
+  Before turning a Deep Sweep or Pulse proposal into a card, confirm on the current code that its failure happens in normal use: drop one whose harm needs a crash, a race or a rare chain of unusual events, or that hardens what nothing in normal use breaks.
   Delete what you handled with `notes.delete <project> <ids>`, copying any handoff files you need first.
   A handoff a live card cites can't be deleted.
 - **Backlog:** a markdown board's cards are files in its `backlog/tasks/`: `grep -l "^status: *Backlog"` lists those waiting.

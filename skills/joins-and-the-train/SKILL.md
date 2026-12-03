@@ -58,6 +58,7 @@ When every finding is declined and the suite passed, verification starts again o
 On a delegated or self-sustained card, a failed round with findings opens no triage ask and wakes no orchestrator: once any candidate suite finishes, one request goes straight to the card's builder with every finding marked Builder decides plus any suite failure, unless two consecutive completed non-superseded rounds under the current plan both failed with findings, none of the prior round's unresolved findings were resolved and every one repeats unresolved in the new round, in which case the engine detects a stalemate and opens a red `triage` ask for the operator (not auto-given, waking no builder, carrying any suite failure).
 Turning delegation on while an ungiven non-stalemate triage ask waits on the operator closes it and sends its findings straight to the builder as Builder decides; a stalemate triage ask and a triage ask already given to the orchestrator stay open.
 A builder raises no ask to weigh a failed round's findings, fixes none before the request arrives, fixes each Fix finding, and for a Builder decides finding either fixes it or closes it itself with `resolve --declined`, saying in its reply which it did and why.
+A fix stays inside the approved plan: one that needs a mechanism, a state or a rule the plan lacks is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief.
 A round failed with no findings still goes straight to the builder.
 The operator is told from the third round.
 A failed round's findings each carry their place in the round and their number on the review card.
@@ -68,8 +69,11 @@ A PR review entry's failed round still returns directly to the builder without e
 The request names each finding to address by its place in the round (its proofs' `<i>-`), its number `#n` on the review card, and its mark (`fix` or `yours to decide`), and names findings already declined and closed by the engine.
 Fix every finding marked `fix` and any suite failure or checks findings at once.
 A finding marked `yours to decide` (Builder decides) is the builder's to weigh alone: fix it or close it with `mork ctl resolve <review card> <#n> --declined`, without raising an ask, and say in the reply which and why.
+Decline one that is an edge case without real damage in normal use, as step 3 of the `reviewing-a-topic` skill defines it.
 Decline no other finding on your own: the Mork manual's "Who may do what" says when a builder may close one with `--declined`.
-Raise a finding that would change the agreed shape as a specification question.
+A fix stays inside the approved plan and the card's decisions.
+When fixing a finding, a Fix finding included, would add a mechanism, a state or stored field, a guard, an alarm, a retry or a module they don't have, or change a rule they agreed, build none of it: raise it as a specification ask, one decision at a time, and leave that finding open until it is answered.
+When fixing the round's findings would need such additions in several places, or rework rules the plan agreed, stop fixing them one at a time: send the card back to brief (`mork ctl brief <card> --words '<why>'`) and redraft those rules as one plan.
 A review card's finding, or a PR's, names the problem and its proof, no fix.
 The failed round's own executable proofs are copied into the card's clone at `.git/mork/review-proofs/round-<n>/`, a file whose name starts with `<i>-` proving finding <i> of that round, and the request says whether they were copied, none were saved, or the copy failed and why.
 A proof is written to fail on the bug and pass once fixed: run it from the clone's root against the fix, repointing a path in it that names the review clone, and prove the fix with the tests that cover it.

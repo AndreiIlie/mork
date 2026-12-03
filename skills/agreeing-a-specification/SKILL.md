@@ -44,19 +44,14 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    **Draft the questions privately and settle genuine forks one at a time.**
    If consolidating paths that do the same business thing raises a fork, settle it first.
    Settle the overall approach, including any good reason to build nothing, before asking about details that depend on it.
-   **Open the card once, with where it lands.**
-   One line names it.
+   **An ask about something on a screen carries its screenshot.**
    When the project has a preview skill of its own among your skills, follow it for the page's address and screenshot, saved in your seat's `io/` (`MORK_IO`).
-   A card with no page the seat can render names the screen and its words, or the area for back-end work.
    Render a Mork web page like any other page.
-   When an ask opens the conversation, that first ask carries it: the line is the first of what he must know, and counts as a line of the ask, the address itself aside from its 15 words.
-   With delegation off and nothing to ask, the recap opens the card instead (step 5).
-   Later asks follow the standing rule: an ask about something on a screen carries its screenshot.
    **The conversation is open.**
    The same threshold applies to the code's shape (a table, a module, who reads or writes what, what is removed).
    For a genuine choice, propose shapes as numbered options with your pick.
-   A shape proposal uses the sketch's line forms (step 5) and names tables and modules by their names in the code; every other ask stays in his terms.
-   Deciding from the evidence instead of asking, one decision per ask, and the ask's form and measure all stay.
+   A shape proposal names tables and modules by their names in the code; every other ask stays in his terms.
+   Deciding from the evidence instead of asking, one decision per ask, and the ask's form all stay.
    **Challenge a proposal when there is a real tradeoff.**
    Put the proposed approach and its strongest genuine alternative in your hand's `options`.
    Say what each buys and costs, drawing on industry practice where it applies.
@@ -65,10 +60,8 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    If the card's proposal clearly wins, proceed with it and give the reason in one line before the next question or at the start of the recap.
    A question of his is a probe, answered and never pushed back on, and his 1, 2, yes or no to an ask answers it and is no new proposal.
    **Ask one decision at a time,** in your own room, in your flagged hand message, and end `working`.
-   Every ask, delegated or not, follows the Mork manual's form and measure ("Messages").
-   In the manual's form, name the behaviour inside the question's 25 words.
+   Every ask, delegated or not, follows the Mork manual's form ("Messages"), its question naming the behaviour.
    For a consequential tradeoff, include the strongest materially different option and its cost.
-   The manual's form gives that option at most 15 words.
    A design question (where a window lives, what a button does, anything that changes gameplay or existing visuals) gets `design` true in that hand, tagging it "design"; leave every other unmarked; a child's question is its parent's to mark.
    **A message of his that asks something is answered** in your flagged hand message, ending `working`, following the probe rule in the Mork manual's "When things go wrong": never recorded as a decision, never folded into a recap.
    Only what is still open; flag a real gap; propose an addition as its own question, never build it unasked.
@@ -96,23 +89,16 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    Nothing is built before approval.
    **The sketch is the part the operator reads and corrects.**
    Settle any tradeoff about the approach first, at step 3.
-   Each of its lines is one item of `changes` or `code_shape`, one plain line of at most 15 words, with no `- `, no indentation and no markdown marks (bold, backticks): the approve ask lists them as written.
-   `code_shape` holds the module lines, `changes` every other line.
-   Six forms:
-   - `where: <the page's address, or the screen and its words, or the area>`, the first line when delegation is off and the recap opens the card (step 3).
-     Attach its screenshot, if any, in the recap hand's `images`.
-   - `table: <the table, and what it holds or what changes in it>`
-   - `screen: <the screen, and what it shows or what changes on it>`, its parts and clicks right after it, one line each, as `<part or click>: <what it shows or does>`
-   - `<the module>: <what it does or what changes in it>`, in `code_shape`
-   - `<who> reads <what>` and `<who> writes <what>`
-   - `removed: <what goes>`
+   Each item of `changes` or `code_shape` is one plain sentence, with no `- `, no indentation and no markdown marks (bold, backticks): the approve ask lists them as written.
+   `code_shape` holds the modules, one item each, and `changes` every other item, in no fixed form.
+   Every choice the operator could correct is an item: what a changed screen shows and its clicks do, what a table holds, what each changed module does, who reads or writes what, and what is removed.
    Name a screen's words as they appear on it; tables, modules and fields by their names in the code.
-   Every choice the operator could correct is a line: what each changed module, table or screen does, who owns each changed read or write, and what is removed.
+   A recap that changes a page attaches its screenshot in the hand's `images`.
    A big feature gets one block per part of the system (its database, engine, window and so on), each headed by an item holding the part's name alone.
-   The long plan holds only detail under those lines and never departs from them.
+   The long plan holds only detail under those items and never departs from them.
    The engine's "approve the plan" ask shows `changes` and `code_shape`, and the full recap stays in the room.
    With both empty the ask shows no sketch.
-   When the operator corrects a sketch line, the plan is withdrawn as step 6 says, and the next recap changes the long plan to match.
+   When the operator corrects a sketch item, the plan is withdrawn as step 6 says, and the next recap changes the long plan to match.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
 6. **Every offered plan waits for `approve`: a delegated plan never approves itself.**
    A question still open goes in your flagged hand message, ending `working`.

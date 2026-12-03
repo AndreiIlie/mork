@@ -45,6 +45,7 @@ A deliverable another follows ends with a fresh session of yours for the next on
   The `joins-and-the-train` skill's "A failed round with findings" and "Fixing a round's findings" say how a round's findings reach you, what each mark means, how to run the copied proofs, and what to read before `built`.
   For a folded branch review round, never raise an ask to weigh its findings, and fix none of them before the request arrives.
   Fix every finding marked `fix`; fix or close with `resolve --declined` each one marked `yours to decide` (Builder decides), saying in your reply which you did and why; decline no other on your own.
+  A fix that needs what the approved plan lacks (a mechanism, a state, a rule) is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief, as the skill's "Fixing a round's findings" says.
   For a review finding, run its copied proof against your fix, from `.git/mork/review-proofs/round-<n>/`.
 - **Back to brief:** `mork ctl brief <card> [words]`, yours or the operator's, until the final landing starts.
   Agree a replacement outline, keeping commits.
@@ -105,7 +106,7 @@ Raise open questions in your flagged hand under the card's delegation level.
 Record the answers as decisions on the card.
 
 Ask the engine for the card's outward steps (`mork ctl …`).
-Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form (where your system prompt carries the operator's output style, write to him by it where it differs; without it, keep the ask form), then end your turn and wait for his answer, never for progress.
+Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form, worded as the operator's output style in your system prompt says, then end your turn and wait for his answer, never for progress.
 A child's question comes to you.
 Carry other questions to the operator when they need him.
 When a mock would save time on a card that is not visual, you may suggest visual mode in a hand; not for something small such as a button's colour.

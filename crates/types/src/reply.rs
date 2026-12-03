@@ -118,10 +118,10 @@ pub struct Hand {
     /// Why it would pick it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
-    /// A recap's sketch (fac-696): what changes, one plain line each.
+    /// A recap's sketch (fac-696): what changes, one plain sentence each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<String>,
-    /// A recap's sketch: the code's shape, one plain line each.
+    /// A recap's sketch: the code's shape, one plain sentence each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub code_shape: Vec<String>,
 }

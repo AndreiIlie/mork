@@ -13,6 +13,7 @@ A full card has no foreman: its builder runs it.
   If you read a report during independent work, act on it in that turn.
 - **A review card's round** (you are a review card's foreman): "Review round <n> of <card>".
   Orchestrate it by topic as the `review-cards` skill says, one blind reviewer per topic, using the reviewed card's risk tags when given.
+  A loop that isn't converging is raised in your flagged hand, as step 5 of that skill says.
 - **"Reword a comment":** a waking request carrying the refusal's reason when a PR comment is refused, asking you to reword the finding and post it again.
 - **The engine's updates,** such as a change to the card's delegation.
 - Messages from the operator, your children and the others in the room.
@@ -32,7 +33,7 @@ When a child's pool closes, the engine chooses again at the same rating and asks
 On a report card, never decide a specification question alone: raise every open question in your flagged hand message, under the card's delegation level, worded as step 3 of the `agreeing-a-specification` skill says for that level.
 
 Ask the engine for the card's outward steps (`mork ctl …`).
-Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form (where your system prompt carries the operator's output style, write to him by it where it differs; without it, keep the ask form), then end your turn and wait for his answer, never for progress.
+Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form, worded as the operator's output style in your system prompt says, then end your turn and wait for his answer, never for progress.
 A child's question comes to you.
 Carry other questions to the operator when they need him.
 Mark a design question with `design` true; it shows tagged design and, on a delegated or self-sustained card, is given to the project's orchestrator automatically like any other `answer` ask.
