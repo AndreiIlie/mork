@@ -5,29 +5,42 @@ description: "Use before rating `--difficulty` (or a full build's `review` / `ne
 
 # Rating difficulty
 
-When you start a seat you say how hard its task is. The engine picks the model and effort from that.
+When you start a seat you say how hard its task is.
+The engine picks the model and effort from that.
 
 ## Start low
 
-- Start at step 1. Move up a row only while the task fits that row's words better than the row below. When two rows fit, take the lower.
-- Most tasks are step 1 or 2. Step 3 is a feature with decisions of its own. Steps 4 and 5 are rare.
-- A step-2 rating already gets a strong model at moderate effort. A higher step buys more effort at a higher quota price, and buys nothing a task doesn't need.
+- Start at step 1.
+  Move up a row only while the task fits that row's words better than the row below.
+  When two rows fit, take the lower.
+- Most tasks are step 1 or 2.
+  Step 3 is a feature with decisions of its own.
+  Steps 4 and 5 are rare.
+- A step-2 rating already gets a strong model at moderate effort.
+  A higher step buys more effort at a higher quota price, and buys nothing a task doesn't need.
 - These never raise a rating: the task's importance, the domain it lives in, its size alone, how long its discussion took, a wish for a safer model or reviewer, and questions the plan leaves open (fix the plan first).
 
 ## The number
 
 - Write `x.y`, from 1.0 to 5.9, for every topic the task has.
 - `x` is the step: the row of the seat's ladder that fits the task.
-- `y` is how far the task leans toward the next step: `.0` barely in its step, `.9` almost the next one. Always write it.
+- `y` is how far the task leans toward the next step: `.0` barely in its step, `.9` almost the next one.
+  Always write it.
 - Write `.0` to `.4` unless one of these pushes it higher, and you can name which: more parts touched, thinner tests around the change, a mistake that would be harder to spot.
-- Rate how capable a model the task needs, not how big it is. The same edit in 200 files is step 2. One line in the order two locks are taken is step 5.
+- Rate how capable a model the task needs, not how big it is.
+  The same edit in 200 files is step 2.
+  One line in the order two locks are taken is step 5.
 - Rate the difficulty of the actual edit, not the domain it lives in: a simple, directly tested fix inside auth, payments, or a sandbox wall is still step 1 to 2, not step 5.
-- The hardest topic alone decides the pick. Rate each other topic for what it holds itself. Split along a chain of work or by feature, never by layer: two halves of one feature stay with one builder.
-- A builder never gets a task whose right result is undecided. That is a gap in the plan, and the plan is fixed first.
+- The hardest topic alone decides the pick.
+  Rate each other topic for what it holds itself.
+  Split along a chain of work or by feature, never by layer: two halves of one feature stay with one builder.
+- A builder never gets a task whose right result is undecided.
+  That is a gap in the plan, and the plan is fixed first.
 
 ## Builder
 
-Rated by whoever starts a full card (per-topic, or bare which maps to `reasoning`), by the ending builder on `next_difficulty` for multi-deliverable rollovers, and by the review card's foreman on `fix_difficulty` on a `review-fail` of our card. Report and look-back foremen use the `Reasoning` column as a bare rating.
+Rated by whoever starts a full card (per-topic, or bare which maps to `reasoning`), by the ending builder on `next_difficulty` for multi-deliverable rollovers, and by the review card's foreman on `fix_difficulty` on a `review-fail` of our card.
+Report and look-back foremen use the `Reasoning` column as a bare rating.
 
 | Step | Reasoning | Backend | UI | Data | Text |
 | --- | --- | --- | --- | --- | --- |
