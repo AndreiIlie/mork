@@ -26,21 +26,24 @@ pub(crate) fn start_foreman(p: &mut Poster<'_>, card: &Card, mut a: Agent) {
 pub(crate) fn new_dm(p: &Poster<'_>, who: &Who) -> Agent {
     let mut a = crate::post::new_agent(who);
     if let Some(room) = who.key.as_str().strip_suffix("/dm").and_then(|key| p.agent(&AgentKey::new(key))) {
-        a.choice = rooms_pair(&room);
+        a.choice = rooms_pair(p, &room);
         a.difficulty = room.difficulty;
     }
     a
 }
 
-/// The pair a card seat's DM inherits: its room's next pair, a queued one before the one it runs.
-pub(crate) fn rooms_pair(room: &Agent) -> Option<Choice> {
-    room.pending.clone().or_else(|| room.choice.clone())
+// The pair a card seat's DM inherits: its room's offered next pair.
+pub(crate) fn rooms_pair(p: &Poster<'_>, room: &Agent) -> Option<Choice> {
+    let at = crate::messages::places::card_of(p.state, &room.place)
+        .and_then(|c| p.card(&c))
+        .and_then(|c| super::models::standing_on(p.state, &c));
+    super::models::next(p.ctx.config, room, at).cloned()
 }
 
 pub(crate) fn put_picked(p: &mut Poster<'_>, a: Agent) {
     let key = AgentKey::new(format!("{}/dm", a.key));
     if let Some(mut dm) = p.remaining_agent(&key).filter(|dm| dm.choice.is_none() && dm.pending.is_none()) {
-        dm.choice = rooms_pair(&a);
+        dm.choice = rooms_pair(p, &a);
         dm.difficulty.clone_from(&a.difficulty);
         p.put_agent(dm);
     }

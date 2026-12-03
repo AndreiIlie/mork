@@ -337,6 +337,21 @@ fn settling_child_with_wake_after_or_newer_job_holds_parent() {
 }
 
 // Reviewer-1 hits the live Claude account's week while reviewer-2 reviews; an early reset then expires on that pool.
+fn reach_week(sim: &mut Sim, cli: mork_types::config::Cli, account: Option<&str>) {
+    let account = account.map(|id| mork_types::usage::Account { id: id.into(), plan: String::new() });
+    let limit = mork_types::usage::Limit {
+        cli,
+        account,
+        bucket: "account".into(),
+        window: "week".into(),
+        percent: Some(100),
+        resets_at: Some((sim.now + 7 * 86_400_000) / 1000),
+        reached: true,
+        seen_ms: sim.now,
+    };
+    sim.apply(Event::LimitsSeen { limits: vec![limit], at: None, whole: None });
+}
+
 fn rejected_reviewer_left_its_pool(switch_account: bool) -> (Sim, String, mork_types::JobId) {
     let mut sim = Sim::new();
     let card = "web-13";
@@ -365,15 +380,14 @@ fn rejected_reviewer_left_its_pool(switch_account: bool) -> (Sim, String, mork_t
     sim.operator(common::reset_command("claude live", early)).unwrap();
     if switch_account {
         sim.add_claude_pool("other", Some(200), None);
-        sim.operator(json!({"stance": {"pool": "claude other", "stance": "skip"}})).unwrap();
+        reach_week(&mut sim, mork_types::config::Cli::Claude, Some("other"));
         sim.operator(
             json!({"pick": {"agent": r1, "cli": "claude", "account": "other", "model": "opus", "effort": "high"}}),
         )
         .unwrap();
     } else {
-        sim.operator(json!({"stance": {"pool": "codex", "stance": "skip"}})).unwrap();
-        sim.operator(json!({"pick": {"agent": r1, "cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh"}}))
-            .unwrap();
+        reach_week(&mut sim, mork_types::config::Cli::Agy, None);
+        sim.operator(json!({"pick": {"agent": r1, "cli": "agy", "model": "gemini-4-neon", "effort": "high"}})).unwrap();
     }
     sim.now = early;
     sim.apply(Event::Tick);

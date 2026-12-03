@@ -211,7 +211,7 @@ fn field<'a>(
     let at = to.card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
-    let penalties = penalties(p, &view, to);
+    let penalties = penalties(p, &view, to, at, ctx.config);
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
         let penalty = penalties.of(&key.model);
@@ -257,11 +257,17 @@ impl Penalties<'_> {
 
 // A reviewer's penalties, as the decision has its seats: none for any other seat, nor a builder's on a colleague's
 // card or one no longer live.
-fn penalties<'a>(p: &Poster<'_>, view: &[&'a Agent], to: &For<'_>) -> Penalties<'a> {
+fn penalties<'a>(
+    p: &Poster<'_>,
+    view: &[&'a Agent],
+    to: &For<'_>,
+    at: Option<ReviewKind>,
+    config: &Config,
+) -> Penalties<'a> {
     let Some(rc) = to.card.as_ref().filter(|_| to.role == Role::Reviewer) else { return Penalties::default() };
     let live = |id: &&CardId| p.card(id).is_some_and(|c| c.stage.is_live());
     let reviewed = crate::reviews::gate::reviewed_card_id(p.state, rc).filter(live);
-    Penalties { builders: builders(view, reviewed), reviewers: reviewers(view, to.me, &rc.id) }
+    Penalties { builders: builders(view, reviewed), reviewers: reviewers(view, to.me, &rc.id, at, config) }
 }
 
 fn on_card(a: &Agent, card: &CardId) -> bool {
@@ -281,12 +287,18 @@ fn builders<'a>(view: &[&'a Agent], card: Option<&CardId>) -> BTreeSet<&'a str> 
     view.iter().filter(seat).flat_map(makers).collect()
 }
 
-// The review card's other live reviewers, counted by the maker of the pair each runs next.
-fn reviewers(view: &[&Agent], me: Option<&AgentKey>, card: &CardId) -> BTreeMap<&'static str, u32> {
+// The review card's other live reviewers, counted by the maker of the offered pair each runs next.
+fn reviewers(
+    view: &[&Agent],
+    me: Option<&AgentKey>,
+    card: &CardId,
+    at: Option<ReviewKind>,
+    config: &Config,
+) -> BTreeMap<&'static str, u32> {
     let mut out = BTreeMap::new();
     for o in view {
         let other = o.role == Role::Reviewer && Some(&o.key) != me && o.retiring.is_none() && on_card(o, card);
-        if let Some(m) = o.pending.as_ref().or(o.choice.as_ref()).and_then(|c| maker(&c.model)).filter(|_| other) {
+        if let Some(m) = super::models::next(config, o, at).and_then(|c| maker(&c.model)).filter(|_| other) {
             *out.entry(m).or_insert(0) += 1;
         }
     }
@@ -407,12 +419,13 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
 // moves the room, mid-turn or not, only when the room's own rule would; else both hold.
 fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Option<&str>, ctx: Ctx<'_>) -> bool {
     let Some(mut room) = p.agent(room) else { return false };
-    let Some(mut pair) = super::foremen::rooms_pair(&room) else { return false };
+    let Some(mut pair) = super::foremen::rooms_pair(p, &room) else { return false };
     let same = |c: &Choice| {
         (c.cli, c.account.as_deref(), &c.model, c.effort)
             == (pair.cli, pair.account.as_deref(), &pair.model, pair.effort)
     };
-    if dm.pending.as_ref().or(dm.choice.as_ref()).is_some_and(same) {
+    let at = card_of(p, dm).and_then(|c| super::models::standing_on(p.state, &c));
+    if super::models::next(ctx.config, dm, at).is_some_and(same) {
         let hit = pools::pool(pair.cli, &pair.model, pair.account.as_deref());
         if !room_moves(p.state, &room, &pair, reported == Some(hit.as_str()), ctx) {
             return false;
@@ -424,7 +437,7 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
         if matches!(room.status, AgentStatus::Waiting { .. }) {
             (room.status, room.not_before) = (AgentStatus::Idle, None);
         }
-        let Some(next) = super::foremen::rooms_pair(&room) else { return false };
+        let Some(next) = super::foremen::rooms_pair(p, &room) else { return false };
         pair = next;
         p.put_agent(room.clone());
     }

@@ -294,8 +294,12 @@ fn wake_after(a: &mut Agent, woken: bool) {
 // `reported`: the turn's own stream told the limit, not only a stored reading.
 fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, session: &SessionSeen, ctx: Ctx<'_>) {
     a.owed = Some(retry_of(p.state, a, job, false));
+    let hit = session
+        .rejected_pool
+        .clone()
+        .or_else(|| a.choice.as_ref().map(|c| super::pools::pool(c.cli, &c.model, c.account.as_deref())));
     let moved = |p: &mut Poster<'_>, a: &mut Agent| {
-        super::models::pending_on_open_pool(p.state, a, ctx)
+        hit.as_deref().is_some_and(|pool| super::models::turn_elsewhere(p.state, a, ctx, pool))
             || super::choice::after_limit(p, a, ctx, session.limit_reached)
     };
     if a.retiring.is_none() && moved(p, a) {

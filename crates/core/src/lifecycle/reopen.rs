@@ -188,17 +188,17 @@ pub(super) fn continued(p: &mut Poster<'_>, mut c: Card, from: usize, back: Back
     } else {
         format!("The decisions recorded since {event}, newest first:\n\n{}", since.join("\n\n"))
     };
-    let plan = c
-        .plan
-        .as_ref()
-        .and_then(|p| p.deliverable())
-        .and_then(|d| d.approved.as_ref())
-        .map(|a| a.text.as_str())
-        .filter(|_| back == Back::Brief)
-        .map(|b| format!("\n\nThe new plan:\n\n{b}"));
+    let plan = (back == Back::Brief)
+        .then(|| c.plan.as_ref()?.deliverable()?.approved.as_ref().map(|a| format!("\n\nThe new plan:\n\n{}", a.text)))
+        .flatten();
+    let before_built = if super::submission::rolls_over(&c) {
+        "Before answering `built`, commit your changes and run the checks and the tests of what they touched."
+    } else {
+        "Before a `built` that submits the card, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests of what it touched."
+    };
     let text = format!(
         "{settled}{}\n\n{decisions}\n\n\
-         Its earlier submission was withdrawn: from a turn that read this request, {}. Before a `built` that submits the card, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests of what it touched.",
+         Its earlier submission was withdrawn: from a turn that read this request, {}. {before_built}",
         plan.unwrap_or_default(),
         super::brief::finish_words(&c)
     );

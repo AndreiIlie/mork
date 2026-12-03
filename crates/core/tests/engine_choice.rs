@@ -1186,3 +1186,64 @@ fn a_start_with_the_feed_turned_off_drops_a_passed_announced_reset_without_a_ret
     assert!(!s.owed(BUILDER));
     assert_eq!(resets(&s), [(ResetSource::Manual, later)]);
 }
+
+#[test]
+fn unoffered_pending_pairs_are_ignored_for_dm_and_reviewer_diversity() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.scores = table(
+        &[
+            ("builder.reasoning", SOL, 1000.0, 1.0),
+            ("review-foreman", SOL, 1000.0, 1.0),
+            ("reviewer.correctness", SOL, 1000.0, 1.0),
+        ],
+        json!({}),
+    );
+
+    // A room with an unoffered pending pair passes its offered choice to a newly opened DM.
+    let room = s.state.agents.get_mut(BUILDER).unwrap();
+    room.choice = Some(engine(SOL, "operator"));
+    room.pending = Some(Choice {
+        cli: Cli::Claude,
+        account: Some("removed".into()),
+        model: "claude-opus-4-6".into(),
+        effort: Effort::High,
+        by: "operator".into(),
+    });
+    s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
+    assert_eq!(s.state.agents[DM].choice.as_ref().map(|c| c.model.as_str()), Some(SOL.1));
+
+    // A reviewer's diversity penalty reads another reviewer's offered next pair, skipping an unoffered pending pick.
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let rc = s.review_card(CARD);
+    let r1 = format!("{rc}/reviewer-1");
+    let r2 = format!("{rc}/reviewer-2");
+    let mut a1 = mork_core::post::new_agent(&mork_core::messages::places::Who {
+        key: mork_types::AgentKey::new(&r1),
+        seat: mork_types::SeatName::new("reviewer"),
+        role: mork_types::reply::Role::Reviewer,
+        place: mork_types::PlaceId::new(format!("{r1}/dm")),
+    });
+    a1.choice = Some(engine(SOL, choice::ENGINE));
+    a1.pending = Some(Choice {
+        cli: Cli::Claude,
+        account: Some("removed".into()),
+        model: "claude-opus-4-6".into(),
+        effort: Effort::High,
+        by: "operator".into(),
+    });
+    s.state.agents.insert(a1.key.clone(), a1);
+    let mut a2 = mork_core::post::new_agent(&mork_core::messages::places::Who {
+        key: mork_types::AgentKey::new(&r2),
+        seat: mork_types::SeatName::new("reviewer"),
+        role: mork_types::reply::Role::Reviewer,
+        place: mork_types::PlaceId::new(format!("{r2}/dm")),
+    });
+    a2.difficulty = Some(Difficulty::for_seat("reviewer", "correctness=3.0").unwrap());
+    let chosen = choice::choose(&s.state, s.ctx(), &a2, Why::Start, None).unwrap();
+    let sol_penalty = chosen.record["candidates"][0]["penalty"].as_f64().unwrap();
+    assert!(sol_penalty >= 15.0, "other reviewer's offered openai choice must penalize SOL: {}", chosen.record);
+}

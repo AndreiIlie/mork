@@ -86,9 +86,15 @@ pub fn bundle_ran(p: &mut Poster<'_>, id: &CardId, base_in: Option<&Sha>) {
     }
     let mut joined = None;
     if let Some(j) = join.filter(|j| base_in == Some(&j.tip)) {
-        c.join = Some(Join { waiting: false, ..j.clone() });
-        p.put_card(c.clone());
-        request(p, &c, &j);
+        let covered = c.fork.as_ref() == Some(&j.tip) || (c.stage == Stage::Merging && c.landing.is_some());
+        if covered {
+            c.join = None;
+            p.put_card(c.clone());
+        } else {
+            c.join = Some(Join { waiting: false, ..j.clone() });
+            p.put_card(c.clone());
+            request(p, &c, &j);
+        }
         joined = Some(j.tip);
     }
     // A held fix goes once its tip is in, or a join's just asked, never older (fac-144).

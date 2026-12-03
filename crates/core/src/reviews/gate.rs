@@ -96,8 +96,8 @@ pub fn last_read(state: &State, subject: &Card) -> Option<(Sha, Sha)> {
     Some((round.commit.clone(), round.base.clone()))
 }
 
-/// The paths whose content a reviewed card's candidate is read for: each its head touches and each a
-/// passed round approved, so that one whose diff the base caught up with is still compared.
+/// The paths whose content a reviewed card's candidate is read for: each its head touches and each an earlier
+/// passed or failed round read, so files reverted to base or caught up with by base are still compared.
 pub fn paths(state: &State, subject: &Card) -> BTreeSet<String> {
     if !reviewed(subject) {
         return BTreeSet::new();
@@ -105,10 +105,8 @@ pub fn paths(state: &State, subject: &Card) -> BTreeSet<String> {
     let approved = |c: &Card| {
         c.review.as_ref().map(|r| {
             let mut paths: BTreeSet<String> = r.approved.keys().cloned().collect();
-            if entry(c) {
-                let read = r.rounds.iter().filter(|r| matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)));
-                paths.extend(read.flat_map(|round| round.contents().into_keys()));
-            }
+            let read = r.rounds.iter().filter(|r| matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)));
+            paths.extend(read.flat_map(|round| round.contents().into_keys()));
             paths
         })
     };

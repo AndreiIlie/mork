@@ -19,9 +19,11 @@ fn bundle(w: &Purpose, card: &CardId) -> bool {
 pub(crate) fn capture_pending(state: &State, card: &CardId) -> bool {
     state.owed_work.values().any(|w| bundle(w, card))
         || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(|w| bundle(w, card)))
+        || state.cards.get(card).is_some_and(|c| c.failed_job.as_ref().is_some_and(|w| bundle(w, card)))
         || state.actions.values().any(|a| {
             !a.cancelled
-                && matches!(a.status, ActionStatus::Pending | ActionStatus::Started)
+                && !a.withdrawn
+                && matches!(a.status, ActionStatus::Pending | ActionStatus::Started | ActionStatus::Held)
                 && matches!(&a.what, ActionWhat::Take { card: id, .. } if id == card)
         })
 }

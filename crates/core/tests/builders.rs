@@ -769,3 +769,91 @@ fn visual_mode_enabled_during_build_starts_the_baseline_at_the_next_plan() {
         assert_eq!((s.stage(CARD), mock.step, mock.port), (Stage::Build, MockStep::Approved, Some(port)));
     }
 }
+
+#[test]
+fn failed_capture_and_held_take_block_writable_turns_and_dropped_take_clears_rollover() {
+    use mork_types::action::{ActionStatus, ActionWhat};
+
+    // A failed capture bundle holds writable turns while rollover stays armed until resumed.
+    let mut s = building(&["Engine", "Window"]);
+    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    let bundle = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Bundle { card, .. } if card.as_str() == CARD));
+    assert_eq!(bundle.len(), 1);
+    s.apply(Event::JobEnded { id: bundle[0].clone(), end: JobEnd::Failed { words: "disk full".into() } });
+    assert!(s.card(CARD).gates.rollover.is_some());
+    assert!(!mork_core::agents::checkout::writes(&s.state, &s.state.agents[BUILDER]));
+    s.operator(json!({"say": {"place": CARD, "text": "ping"}})).unwrap();
+    assert!(!s.owed(BUILDER), "builder waits while capture bundle is failed");
+
+    // A held take also blocks writable turns, and dropping it clears built_pending and rollover.
+    let mut s = building(&["Engine", "Window"]);
+    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    let bundle = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Bundle { card, .. } if card.as_str() == CARD));
+    s.end_job(&bundle[0], json!({"branch": CARD, "head": sha("h1"), "clean": true, "dirty": [], "bundle": true}));
+    let take_id = s
+        .state
+        .actions
+        .values()
+        .find(|a| matches!(&a.what, ActionWhat::Take { card, .. } if card.as_str() == CARD))
+        .unwrap()
+        .id
+        .clone();
+    s.state.actions.get_mut(&take_id).unwrap().status = ActionStatus::Held;
+    assert!(!mork_core::agents::checkout::writes(&s.state, &s.state.agents[BUILDER]));
+    s.operator(json!({"say": {"place": CARD, "text": "ping"}})).unwrap();
+    assert!(!s.owed(BUILDER), "builder waits while take is held");
+    s.operator(json!({"action.drop": {"action": take_id}})).unwrap();
+    assert!(!s.card(CARD).gates.built_pending && s.card(CARD).gates.rollover.is_none());
+    assert!(mork_core::agents::checkout::writes(&s.state, &s.state.agents[BUILDER]));
+    assert!(s.owed(BUILDER));
+}
+
+#[test]
+fn archived_numbered_builder_turns_stay_out_of_card_room() {
+    let mut s = building(&["Engine"]);
+    let archived = mork_types::AgentKey::new(format!("{CARD}/builder-1"));
+    let mut job = s.state.jobs.values().find(|j| j.kind == mork_types::job::JobKind::Turn).unwrap().clone();
+    job.id = mork_types::JobId::new("archived-turn");
+    job.owner = archived.clone();
+    job.settled = Some(mork_types::state::Settlement::Applied);
+    job.settled_ms = Some(s.now + 10);
+    s.state.jobs.insert(job.id.clone(), job);
+
+    let room_turns = mork_core::views::conversation::turns(&s.state, CARD, &[], None);
+    assert!(room_turns.iter().all(|t| t.agent != archived), "archived builder-1 turn leaked into card room");
+    let dm = format!("{CARD}/builder-1/dm");
+    let dm_turns = mork_core::views::conversation::turns(&s.state, &dm, &[], None);
+    assert!(dm_turns.iter().any(|t| t.agent == archived), "archived builder-1 turn stays in its DM");
+}
+
+#[test]
+fn baseline_built_rejects_non_null_submission_fields() {
+    for bad in [
+        rollover(json!(2.5), Value::Null, Value::Null),
+        rollover(Value::Null, json!("reasoning=3.0"), Value::Null),
+        rollover(Value::Null, Value::Null, json!("notes")),
+    ] {
+        let mut s = visual_at_the_next_plan(false, false);
+        assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Baseline);
+        s.turn(BUILDER, bad);
+        match &s.state.agents[BUILDER].owed {
+            Some(Owed::Correction { reason, .. }) => assert!(reason.contains("null"), "{reason}"),
+            other => panic!("baseline `built` with submission fields wasn't refused: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn reopen_continuation_keeps_commit_and_checks_instructions_on_intermediate_deliverable() {
+    let mut s = visual_at_the_next_plan(true, false);
+    s.turn(BUILDER, rollover(Value::Null, Value::Null, Value::Null));
+    cut(&mut s, &["Engine", "Window"]);
+    s.turn(BUILDER, draft());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.operator(json!({"mock": {"card": CARD}})).unwrap();
+    s.turn(BUILDER, draft());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    let request = s.engine_to(CARD, "builder").pop().unwrap().text;
+    assert!(request.contains("commit your changes and run the checks"), "{request}");
+    assert!(!request.contains("Before a `built` that submits the card"), "{request}");
+}

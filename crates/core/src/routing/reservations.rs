@@ -38,8 +38,8 @@ pub(crate) fn snapshot_of<'a, 'c>(
                     .map(|s| (Arm { cli: s.cli, model: s.model, effort: s.effort }, j.account.clone()))
             })
             .or_else(|| {
-                models::launching(state, ctx.config, a)
-                    .map(|s| (Arm { cli: s.cli, model: s.model, effort: s.effort }, s.account))
+                models::turn_pair_on(state, ctx.config, a, Some(c))
+                    .map(|ch| (Arm { cli: ch.cli, model: ch.model.clone(), effort: ch.effort }, ch.account.clone()))
             });
         let Some((arm, account)) = picked else { continue };
         let role = match a.seat.as_str() {

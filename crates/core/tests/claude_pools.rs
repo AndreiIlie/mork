@@ -543,3 +543,39 @@ fn unknown_launch_credentials_expire_nothing_and_a_queued_pick_waits_on_its_own_
     s.apply(Event::Tick);
     assert!(s.owed(BUILDER));
 }
+
+#[test]
+fn moving_a_quota_waiting_seat_to_another_closed_pool_clears_its_old_wait() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.scores = claude_scores(&[("builder.reasoning", "claude", OPUS, "high", 1200.0, 2.0)]);
+    claude_week(&mut s, "max", "week", 10, false);
+    claude_week(&mut s, "team", "week", 100, true);
+    set_claude_seat(&mut s, BUILDER, "max", "operator");
+
+    // A quota-waiting seat picked onto another closed pool drops the old wait and runs once the new pool opens.
+    let reset = s.now + DAY_MS;
+    let j1 = s.turn_started(BUILDER);
+    claude_week(&mut s, "max", "week", 100, true);
+    let limited =
+        SessionSeen { started: true, limit_reached: true, limit_reset: Some(reset / 1000), ..Default::default() };
+    s.apply(Event::JobEnded { id: j1, end: JobEnd::Finished { reply: Err("429".into()), session: limited.clone() } });
+    s.take(CARD, "h1", "base1", &[]);
+    assert_eq!(s.state.agents[BUILDER].not_before, Some(reset));
+    s.operator(json!({"pick": {"agent": BUILDER, "account": "team"}})).unwrap();
+    assert_eq!((&s.state.agents[BUILDER].status, s.state.agents[BUILDER].not_before), (&AgentStatus::Idle, None));
+    assert!(!s.owed(BUILDER), "team is still reached");
+    claude_week(&mut s, "team", "week", 10, false);
+    assert!(s.owed(BUILDER), "runs as soon as team opens, before max's reset");
+
+    // A turn that hits a quota limit while a pick is already queued on another closed pool leaves no stale wait.
+    let j2 = s.turn_started(BUILDER);
+    claude_week(&mut s, "max", "week", 100, true);
+    s.operator(json!({"pick": {"agent": BUILDER, "account": "max"}})).unwrap();
+    s.apply(Event::JobEnded { id: j2, end: JobEnd::Finished { reply: Err("429".into()), session: limited } });
+    s.take(CARD, "h2", "base1", &[]);
+    assert_eq!((&s.state.agents[BUILDER].status, s.state.agents[BUILDER].not_before), (&AgentStatus::Idle, None));
+    assert!(!s.owed(BUILDER), "max is still reached");
+    claude_week(&mut s, "max", "week", 10, false);
+    assert!(s.owed(BUILDER));
+}

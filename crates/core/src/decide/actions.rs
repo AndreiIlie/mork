@@ -397,6 +397,12 @@ pub fn settle_held(state: &State, id: &str, how: &str, note: Option<&str>, ctx: 
             crate::door::approval::refuse(&mut p, a, DROPPED_BY_OPERATOR)
         }
         "drop" => {
+            if let ActionWhat::Take { card, job, .. } = &a.what
+                && let Some(mut c) = p.card(card).filter(|c| !c.retired.contains(job))
+            {
+                (c.gates.built_pending, c.gates.rollover, c.gates.review_difficulty) = (false, None, None);
+                p.put_card(c);
+            }
             a.status = ActionStatus::Dropped;
             a.words = Some(DROPPED_BY_OPERATOR.to_owned());
             p.put_action(a);

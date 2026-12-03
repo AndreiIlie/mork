@@ -101,6 +101,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         let why = crate::queue::joins::BEFORE_CHECKS;
         return crate::queue::joins::through_foreman(p, card, why, tip.clone(), ctx);
     }
+    card.join = None;
     finish_deliverable(&mut card);
     crate::reviews::picks::submitted(p, &mut card, ctx);
     // A failed round's fix rating covered the requests until this submission; later ones take the peak again.
@@ -241,6 +242,9 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     // The base tip stays the one the clone holds: the mirror's may never have reached it (fac-12).
     card.head = Some(t.head.clone());
     card.fork = Some(t.fork.clone());
+    if card.join.as_ref().is_some_and(|j| j.tip == t.fork) {
+        card.join = None;
+    }
     card.changed = t.changed.clone();
     card.contents = t.contents.clone();
     card.lines = t.lines;

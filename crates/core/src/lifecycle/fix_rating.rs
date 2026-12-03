@@ -31,7 +31,7 @@ pub(crate) fn rate_builder(p: &mut Poster<'_>, id: &CardId, rating: Difficulty, 
     let _ = crate::reviews::picks::rate(p, &mut a, rating, ctx);
     if let Some(mut dm) = p.agent(&AgentKey::new(format!("{key}/dm"))) {
         dm.difficulty.clone_from(&a.difficulty);
-        if let Some(pair) = crate::agents::foremen::rooms_pair(&a) {
+        if let Some(pair) = crate::agents::foremen::rooms_pair(p, &a) {
             crate::agents::models::apply_pick(&mut dm, pair);
         }
         p.put_agent(dm);

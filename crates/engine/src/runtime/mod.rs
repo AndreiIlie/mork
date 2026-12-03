@@ -352,6 +352,7 @@ impl Engine {
         let ended = self.cards_ending(&d.changes);
         self.work_changed(&d.changes);
         self.state.commit(&d.changes);
+        self.clear_fresh_seen(&d.changes);
         self.drop_bundles(&used);
         self.wakes_note(&d.changes, &ended);
         if d.changes.iter().any(|c| matches!(c, mork_core::state::Change::AddOrchestratorEvent(_))) {
@@ -373,6 +374,20 @@ impl Engine {
             self.publish();
         }
         d
+    }
+
+    // A replaced session holds no prior turn's context; clear its live seen entry while idle.
+    fn clear_fresh_seen(&mut self, changes: &[mork_core::state::Change]) {
+        for change in changes {
+            let mork_core::state::Change::PutAgent(a) = change else { continue };
+            let cleared = a.context.is_none()
+                && a.session.is_none()
+                && !a.session_started
+                && !matches!(a.status, mork_types::state::AgentStatus::Working { .. });
+            if cleared && let Some(seen) = self.seen.get_mut(&a.key) {
+                seen.context = None;
+            }
+        }
     }
 
     fn carry_out(&mut self, intent: &Intent) {

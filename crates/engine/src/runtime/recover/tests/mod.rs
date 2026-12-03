@@ -325,3 +325,30 @@ fn cut_turn_keeps_one_retry_for_the_original_request() {
         assert_eq!(engine.store.events_since("job.settled", 0).unwrap().len(), 1);
     }
 }
+
+#[test]
+fn fresh_on_idle_seat_clears_live_seen_context() {
+    let fixture = Fixture::new();
+    let mut engine = fixture.open();
+    let key = mork_types::AgentKey::new(AGENT);
+    let mut agent = engine.state.agents[AGENT].clone();
+    agent.status = AgentStatus::Idle;
+    agent.session_started = true;
+    agent.context = Some(42_000);
+    let mut job = engine.state.jobs[JOB].clone();
+    job.settled = Some(Settlement::Applied);
+    engine.state.commit(&[Change::PutAgent(agent), Change::PutJob(Box::new(job))]);
+    engine.seen.insert(
+        key.clone(),
+        crate::runtime::AgentSeen {
+            context: Some(crate::cli::ContextReport { used: 42_000, window: Some(200_000), model: None }),
+            ..Default::default()
+        },
+    );
+
+    engine.decided(Command::Fresh { agent: AGENT.into() }, Sender::Operator, None).unwrap();
+    assert!(engine.seen[AGENT].context.is_none(), "idle /fresh must clear live seen context");
+    assert!(engine.outside(None).agents[AGENT].context.is_none());
+    let contexts = engine.usage()["usage"]["contexts"].as_array().unwrap().clone();
+    assert!(contexts.iter().all(|c| c["agent"] != AGENT), "{contexts:?}");
+}

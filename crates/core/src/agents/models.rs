@@ -65,20 +65,29 @@ pub(crate) fn next<'a>(config: &Config, a: &'a Agent, at: Option<ReviewKind>) ->
     a.pending.iter().chain(&a.choice).find(|c| offered(config, a, at, c))
 }
 
-pub(super) fn pending_on_open_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
-    a.pending.as_ref().is_some_and(|c| {
-        offered(ctx.config, a, standing(state, a), c) && pools::open(state, ctx, c.cli, c.account.as_deref(), &c.model)
-    })
-}
-
 // Its next turn runs on another pool than `pool`, whose own login, reset or choice holds it.
 pub(super) fn turn_elsewhere(state: &State, a: &Agent, ctx: Ctx<'_>, pool: &str) -> bool {
     turn_pair(state, a, ctx).is_some_and(|c| pools::pool(c.cli, &c.model, c.account.as_deref()) != pool)
 }
 
 // The pair the seat's next turn runs on: a closing turn keeps the one its session launched with.
+pub(crate) fn turn_pair_on<'a>(
+    state: &State,
+    config: &Config,
+    a: &'a Agent,
+    card: Option<&Card>,
+) -> Option<&'a Choice> {
+    if super::closing::ending_turn(a) {
+        a.choice.as_ref()
+    } else {
+        next(config, a, card.and_then(|c| standing_on(state, c)))
+    }
+}
+
+// The pair the seat's next turn runs on: a closing turn keeps the one its session launched with.
 pub(super) fn turn_pair<'a>(state: &State, a: &'a Agent, ctx: Ctx<'_>) -> Option<&'a Choice> {
-    if super::closing::ending_turn(a) { a.choice.as_ref() } else { next(ctx.config, a, standing(state, a)) }
+    let card = places::card_of(state, &a.place).and_then(|c| state.cards.get(&c));
+    turn_pair_on(state, ctx.config, a, card)
 }
 
 // A reached window or expired auth holds an override's or a kept seat's existing pair until reset or re-auth.
@@ -90,11 +99,6 @@ pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
         let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Default::default(), retry);
         signs_in(state, a, ctx, c) || inspect && q.reached
     })
-}
-
-// Its next turn's Claude pool can't sign in, so that turn waits for the operator's login, however long.
-pub(super) fn sign_in_blocked(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
-    turn_pair(state, a, ctx).is_some_and(|c| signs_in(state, a, ctx, c))
 }
 
 // The pair waits for its Claude pool's login; the tests' echo runs Claude on no pool, with no login to hold it.
@@ -334,12 +338,14 @@ fn selection(
     Ok((Setting { model: m, effort, account: None }, account))
 }
 
-// An open pick runs at once, a wait on its own pool kept for that pool's retries. A wait on another pool is left when
-// the pick is open or the wait is for a sign-in, the new pool's login then holding the turn.
+// Moving to another pool drops the old pool's wait; same-pool picks clear only once that pool opens.
 fn leave_wait(a: &mut Agent, picked_pool: &str, open: bool) {
     let AgentStatus::Waiting { pool, .. } = &a.status else { return };
-    let elsewhere = pool.as_ref().is_none_or(|w| w.pool != picked_pool);
-    if elsewhere && (open || a.not_before == Some(pools::AUTH_WAIT)) {
+    let waiting = pool
+        .as_ref()
+        .map(|w| w.pool.clone())
+        .or_else(|| a.choice.as_ref().map(|c| pools::pool(c.cli, &c.model, c.account.as_deref())));
+    if waiting.as_deref().is_none_or(|w| w != picked_pool) {
         a.status = AgentStatus::Idle;
         a.not_before = None;
     } else if open {
