@@ -260,12 +260,7 @@ fn answering_request(state: &State, card: &Card, who: &Who, from: &Sender, inten
 }
 
 /// Whether `from` is the card's project's orchestrator answering `who`'s own unanswered mechanical request (fac-901).
-pub(crate) fn answering_mechanical(
-    p: &Poster<'_>,
-    who: &Who,
-    from: &Sender,
-    intent: Option<MessageIntent>,
-) -> bool {
+pub(crate) fn answering_mechanical(p: &Poster<'_>, who: &Who, from: &Sender, intent: Option<MessageIntent>) -> bool {
     let Some(id) = places::card_of(p.state, &who.place) else { return false };
     let Some(c) = p.card(&id) else { return false };
     answering_request(p.state, &c, who, from, intent)
