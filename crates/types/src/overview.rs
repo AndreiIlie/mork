@@ -25,6 +25,7 @@ pub enum OverviewStageAt {
     Passed,
     Failed,
     BaseMoved,
+    Closed,
     Current,
     /// A deliverable not started yet: its window is unknown and its start is 0.
     ToCome,

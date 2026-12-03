@@ -67,15 +67,17 @@ pub(super) fn stages(card: &Card, plan: &Plan, phase: Option<Phase>, points: &[P
     let mut out = Vec::with_capacity(plan.deliverables.len());
     for (i, d) in counts.iter().enumerate() {
         let started = phase.filter(|_| i <= plan.current);
-        let finished = rolled.iter().rev().find(|r| r.name == d.deliverable.name).filter(|_| i < plan.current);
-        let end = finished.map(|r| r.at).or_else(|| started.and_then(|ph| ph.end_ms).filter(|_| i == plan.current));
+        let finished =
+            started.and_then(|ph| rolled.iter().rev().find(|r| r.name == d.deliverable.name && r.at >= ph.start_ms));
+        let rolled_out = finished.filter(|_| i < plan.current);
+        let end = rolled_out.map(|r| r.at).or_else(|| started.and_then(|ph| ph.end_ms).filter(|_| i == plan.current));
         let at = match started {
             None => OverviewStageAt::ToCome,
             Some(_) if i < plan.current => OverviewStageAt::Passed,
             Some(ph) => ph.at,
         };
         // An older journal's rollover without its row leaves that deliverable, and the next one's start, untimed.
-        let timed = started.is_some() && (i == plan.current || finished.is_some());
+        let timed = started.is_some() && (i == plan.current || rolled_out.is_some());
         let from = start.filter(|_| timed).map(|s| end.map_or(s, |e| s.min(e)));
         let planning = i == plan.current && at == OverviewStageAt::Current && matches!(card.stage, Stage::Brief);
         let total = d.deliverable.tasks.len();
@@ -106,9 +108,11 @@ pub(super) fn stages(card: &Card, plan: &Plan, phase: Option<Phase>, points: &[P
 }
 
 fn spawned(points: &[Point], from: i64, to: Option<i64>) -> Vec<AgentKey> {
-    points
+    let mut seats: Vec<AgentKey> = points
         .iter()
         .filter(|p| p.at >= from && to.is_none_or(|t| p.at < t))
         .filter_map(|p| if let Mark::Spawned(agent) = &p.mark { Some(agent.clone()) } else { None })
-        .collect()
+        .collect();
+    crate::agents::children::sort_keys(&mut seats);
+    seats
 }

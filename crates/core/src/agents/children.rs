@@ -40,18 +40,30 @@ pub fn named(state: &State, card: &CardId, name: &str) -> Option<Who> {
 
 /// A card's children, grouped by role in lifecycle order (baseline, researcher, reviewer), then by number.
 pub fn of_card(state: &State, card: &CardId) -> Vec<Who> {
-    let mut kids: Vec<(Role, u32, Who)> = state
+    let mut kids: Vec<Who> = state
         .agents
         .values()
-        .filter(|a| is_child(a) && places::card_of(state, &a.place).as_ref() == Some(card))
-        .filter_map(|a| Some((a.role, number(&a.key)?, places::who_of(state, &a.key)?)))
+        .filter(|a| is_child(a) && places::card_of(state, &a.place).as_ref() == Some(card) && number(&a.key).is_some())
+        .filter_map(|a| places::who_of(state, &a.key))
         .collect();
-    kids.sort_by_key(|(r, n, _)| (role_order(*r), *n));
-    kids.into_iter().map(|(_, _, w)| w).collect()
+    kids.sort_by(|a, b| key_order(&a.key).cmp(&key_order(&b.key)));
+    kids
 }
 
 fn role_order(role: Role) -> usize {
     ROLES.iter().take_while(|r| **r != role).count()
+}
+
+/// Sorts child seat keys in lifecycle role order (baseline, researcher, reviewer), then by numeric suffix.
+pub(crate) fn sort_keys(keys: &mut Vec<AgentKey>) {
+    keys.sort_by(|a, b| key_order(a).cmp(&key_order(b)));
+    keys.dedup();
+}
+
+fn key_order(key: &AgentKey) -> (usize, u32, &str) {
+    let name = key.as_str().rsplit_once('/').map_or(key.as_str(), |(_, n)| n);
+    let role = role_of(name).map_or(ROLES.len(), role_order);
+    (role, number(key).unwrap_or(u32::MAX), key.as_str())
 }
 
 /// Whether an agent is a numbered child of its card's seat.
