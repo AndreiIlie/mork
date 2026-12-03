@@ -40,14 +40,14 @@ pub fn named(state: &State, card: &CardId, name: &str) -> Option<Who> {
 
 /// A card's children, grouped by role in lifecycle order (baseline, researcher, reviewer), then by number.
 pub fn of_card(state: &State, card: &CardId) -> Vec<Who> {
-    let mut kids: Vec<(Role, u32, Who)> = state
+    let mut kids: Vec<Who> = state
         .agents
         .values()
-        .filter(|a| is_child(a) && places::card_of(state, &a.place).as_ref() == Some(card))
-        .filter_map(|a| Some((a.role, number(&a.key)?, places::who_of(state, &a.key)?)))
+        .filter(|a| is_child(a) && places::card_of(state, &a.place).as_ref() == Some(card) && number(&a.key).is_some())
+        .filter_map(|a| places::who_of(state, &a.key))
         .collect();
-    kids.sort_by_key(|(r, n, _)| (role_order(*r), *n));
-    kids.into_iter().map(|(_, _, w)| w).collect()
+    kids.sort_by(|a, b| key_order(&a.key).cmp(&key_order(&b.key)));
+    kids
 }
 
 fn role_order(role: Role) -> usize {
