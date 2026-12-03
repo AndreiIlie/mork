@@ -65,7 +65,7 @@ pub fn build(home: &Home, rest: &[String]) -> i32 {
         Ok(c) => c,
         Err(e) => return fail(&e),
     };
-    for d in [home.jobs(), home.builds(), home.agent_home(), home.run_dir()] {
+    for d in [home.jobs(), home.builds(), home.build_home(), home.run_dir()] {
         let _ = std::fs::create_dir_all(d);
     }
     let spec = match builds::prepare(&ctx, commit, clock::now_ms()) {

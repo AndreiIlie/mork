@@ -181,21 +181,37 @@ pub fn tree(home: &Home, mirror: &Path, commit: &str) -> Option<String> {
     git(home, mirror, &["rev-parse", "--verify", "-q", &spec], FETCH).ok()
 }
 
+// Runs `git merge-tree --write-tree` in the mirror, its raw exit status kept for conflict detection.
+fn merge_tree(home: &Home, mirror: &Path, flags: &[&str], head: &str, base: &str) -> Option<std::process::Output> {
+    // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
+    let env = [("GIT_CONFIG_NOSYSTEM".into(), "1".into()), ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into())];
+    let mut args = vec!["merge-tree", "--write-tree"];
+    args.extend_from_slice(flags);
+    args.extend(["--", head, base]);
+    super::run_output(Some(home), mirror, &args, FETCH, &env).ok()
+}
+
 /// Reads the tree a PR head would have after integrating its destination.
 pub(crate) fn integrated_tree(home: &Home, mirror: &Path, head: &str, base: &str) -> Option<String> {
     // The candidate leaves a head already behind its destination at the head.
     if is_ancestor(home, mirror, head, base) {
         return tree(home, mirror, head);
     }
-    // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
-    git_env(
-        home,
-        mirror,
-        &["merge-tree", "--write-tree", "--no-messages", "--", head, base],
-        FETCH,
-        &[("GIT_CONFIG_NOSYSTEM".into(), "1".into()), ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into())],
-    )
-    .ok()
+    let out = merge_tree(home, mirror, &["--no-messages"], head, base)?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// Conflicted file paths when integrating `base` into `head`, or `None` when the merge is clean
+/// or cannot be computed.
+pub(crate) fn merge_conflicts(home: &Home, mirror: &Path, head: &str, base: &str) -> Option<Vec<String>> {
+    if is_ancestor(home, mirror, base, head) {
+        return None;
+    }
+    let out = merge_tree(home, mirror, &["--name-only", "--no-messages", "-z"], head, base)?;
+    if out.status.code() != Some(1) {
+        return None;
+    }
+    super::parse_merge_tree(&String::from_utf8_lossy(&out.stdout), true).map(|(_, files)| files)
 }
 
 pub fn parents(home: &Home, mirror: &Path, commit: &str) -> Vec<String> {
@@ -241,10 +257,17 @@ pub fn past(home: &Home, mirror: &Path, head: &str, not: &[String]) -> Result<Ve
     Ok(git(home, mirror, &args, FETCH)?.lines().map(str::to_owned).collect())
 }
 
-/// Commit messages for the submission and push checks (3.8, 3.10.6): `to`'s
+/// Commit hashes (abbreviated) and messages for the submission and push checks (3.8, 3.10.6): `to`'s
 /// commits reachable from neither `from` nor `base`, so the base's merged-in history isn't checked.
-pub fn messages(home: &Home, mirror: &Path, from: &str, to: &str, base: &str) -> Result<String, GitError> {
-    git(home, mirror, &["log", "--format=%B", to, "--not", from, base], FETCH)
+pub fn messages(
+    home: &Home,
+    mirror: &Path,
+    from: &str,
+    to: &str,
+    base: &str,
+) -> Result<Vec<(String, String)>, GitError> {
+    let out = git(home, mirror, &["log", "--format=%x00%h%n%B", to, "--not", from, base], FETCH)?;
+    Ok(mork_core::internals::split_log(&out))
 }
 
 /// The kind and location of a known secret added by any commit in the range or its final diff.
@@ -348,5 +371,50 @@ mod tests {
         let hit = added_secret(&home, &dir, &base, &head, &secrets).unwrap();
         assert_eq!(hit, Some(format!("a credential, in fixture:2 (commit {added})")));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merge_conflicts_reports_real_conflicts_and_ignores_clean_or_ancestor_bases() {
+        let dir = std::env::temp_dir().join(format!("mork-test-merge-conflicts-{}", crate::random::salt().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let home = Home::new(dir.join("home"));
+        let run = |args: &[&str]| git(&home, &dir, args, FETCH).unwrap();
+        run(&["init", "-q"]);
+        run(&["config", "user.name", "Example"]);
+        run(&["config", "user.email", "example@example.invalid"]);
+        std::fs::write(dir.join("shared.txt"), "base\n").unwrap();
+        std::fs::write(dir.join("other.txt"), "other\n").unwrap();
+        run(&["add", "shared.txt", "other.txt"]);
+        run(&["commit", "-qm", "base"]);
+        let base1 = run(&["rev-parse", "HEAD"]);
+        run(&["checkout", "-qb", "feature"]);
+        std::fs::write(dir.join("shared.txt"), "feature\n").unwrap();
+        run(&["add", "shared.txt"]);
+        run(&["commit", "-qm", "feature change"]);
+        let head = run(&["rev-parse", "HEAD"]);
+        run(&["checkout", "-q", &base1]);
+        std::fs::write(dir.join("other.txt"), "clean base change\n").unwrap();
+        run(&["add", "other.txt"]);
+        run(&["commit", "-qm", "clean base"]);
+        let base_clean = run(&["rev-parse", "HEAD"]);
+        std::fs::write(dir.join("shared.txt"), "conflicting base change\n").unwrap();
+        run(&["add", "shared.txt"]);
+        run(&["commit", "-qm", "conflicting base"]);
+        let base_conflict = run(&["rev-parse", "HEAD"]);
+
+        assert_eq!(merge_conflicts(&home, &dir, &head, &base1), None);
+        assert_eq!(merge_conflicts(&home, &dir, &head, &base_clean), None);
+        assert_eq!(merge_conflicts(&home, &dir, &head, &base_conflict), Some(vec!["shared.txt".to_owned()]));
+        assert_eq!(merge_conflicts(&home, &dir, &head, "0000000000000000000000000000000000000000"), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parse_merge_tree_handles_clean_conflicted_and_invalid_output() {
+        let oid = "a".repeat(40);
+        assert_eq!(crate::git::parse_merge_tree(&format!("{oid}\0"), false), Some((oid.clone(), Vec::new())));
+        let raw = format!("{oid}\0b.rs\0a.rs\0a.rs\0\0CONFLICT\0msg\0");
+        assert_eq!(crate::git::parse_merge_tree(&raw, true), Some((oid, vec!["a.rs".into(), "b.rs".into()])));
+        assert_eq!(crate::git::parse_merge_tree("not-an-oid\0", false), None);
     }
 }

@@ -112,6 +112,7 @@ fn message(m: &Message, pasted: Option<&Path>) -> MessageView {
         from,
         to: m.to.clone(),
         kind,
+        intent: m.intent,
         headline: m.headline.clone(),
         text: m.text.clone(),
         cut: false,

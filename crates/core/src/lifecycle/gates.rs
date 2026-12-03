@@ -265,7 +265,7 @@ fn refused_internals(p: &mut Poster<'_>, mut card: Card, hit: &str) {
     card.gates.checking = None;
     card.gates.slot_wait = None;
     let words = format!(
-        "Build submission refused {hit} in a commit message. Remove the wording from the commit messages, then answer `built`."
+        "Build submission refused in the commit messages: {hit}. Remove the wording from the commit messages, then answer `built`."
     );
     super::fixes::send_back(p, card, &words);
 }

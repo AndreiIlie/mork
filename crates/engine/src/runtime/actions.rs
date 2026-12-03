@@ -27,6 +27,24 @@ fn board_write(what: &ActionWhat) -> bool {
     matches!(what, ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. })
 }
 
+fn waiting_prs(
+    state: &mork_core::state::State,
+    project: &mork_types::ProjectId,
+    what: &ActionWhat,
+) -> BTreeMap<mork_types::CardId, (mork_types::Sha, mork_types::Sha)> {
+    if !matches!(what, ActionWhat::Fetch { .. }) {
+        return BTreeMap::new();
+    }
+    state
+        .cards
+        .values()
+        .filter_map(|c| {
+            let (pushed, base) = mork_core::queue::approval::waiting_pr(c, project.as_str())?;
+            Some((c.id.clone(), (pushed.clone(), base.clone())))
+        })
+        .collect()
+}
+
 // The project an action belongs to, for its lock.
 pub(super) fn project_of(e: &Engine, what: &ActionWhat) -> mork_types::ProjectId {
     match what {
@@ -110,6 +128,7 @@ impl Engine {
         } else {
             BTreeMap::new()
         };
+        let waiting_prs = waiting_prs(&self.state, &project, &action.what);
         Some(Call {
             home: self.opts.home.clone(),
             config: self.ctx.config.clone(),
@@ -119,6 +138,7 @@ impl Engine {
             heads,
             branches,
             review_heads,
+            waiting_prs,
             same_done,
             now: clock::now_ms(),
             verdict: self.pipe.verdict.of(&project),

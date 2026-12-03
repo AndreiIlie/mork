@@ -54,6 +54,9 @@ pub struct MessageView {
     pub from: Author,
     pub to: Option<String>,
     pub kind: Line,
+    /// What its agent said it is (fac-852): absent on messages that didn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<crate::reply::Intent>,
     pub headline: String,
     /// The text: a marker's shows only unfolded under its divider (5.7.5, fac-384).
     pub text: String,

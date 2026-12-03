@@ -149,7 +149,9 @@ fn follows(p: &mut Poster<'_>, id: &ActionId, what: &ActionWhat, v: &Value, ctx:
             crate::lifecycle::start::fetched(p, project, &v, ctx);
             crate::queue::train::fetched(p, project, &v, ctx);
             if let Some(tip) = v.get("base_tip").and_then(Value::as_str) {
-                crate::queue::refresh::seen(p, project.as_str(), &mork_types::Sha::new(tip));
+                let tip = mork_types::Sha::new(tip);
+                crate::queue::approval::fetched(p, project.as_str(), &tip, &v, ctx);
+                crate::queue::refresh::seen(p, project.as_str(), &tip);
             }
         }
         ActionWhat::BackupPush { project, .. } => backed_up(p, project),
