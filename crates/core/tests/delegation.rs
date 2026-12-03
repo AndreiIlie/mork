@@ -134,7 +134,7 @@ fn delegated_non_visual_plan_waits_for_approve_and_visual_plan_stays_operators()
     let mut s = Sim::new();
     s.config.mork.vite = Some("vite".into());
     start_brief(&mut s, CARD, json!({"delegated": true, "visual": true}));
-    s.turn(&format!("{CARD}/builder"), reply("built", "Baseline done"));
+    s.turn(&format!("{CARD}/builder"), common::baseline_built("Baseline done"));
     let d = offer_plan(&mut s, CARD);
     assert_eq!(s.stage(CARD), Stage::Brief);
     let ask = open_ask(&s, AskKind::ApproveBrief);
@@ -218,7 +218,7 @@ fn visual_off_on_delegated_waiting_plan_gives_plan_without_mock_link() {
         let mut s = Sim::new();
         s.config.mork.vite = Some("vite".into());
         start_brief(&mut s, CARD, json!({"delegated": delegated, "visual": true}));
-        s.turn(&format!("{CARD}/builder"), reply("built", "Baseline done"));
+        s.turn(&format!("{CARD}/builder"), common::baseline_built("Baseline done"));
         offer_plan(&mut s, CARD);
         let old = open_ask(&s, AskKind::ApproveBrief);
         let stale = old.id.clone();
@@ -449,7 +449,7 @@ fn planning_with_visual_off(delegated: bool, rebrief: bool) -> Sim {
     s.config.mork.vite = Some("vite".into());
     start_brief(&mut s, CARD, json!({"delegated": delegated, "visual": true}));
     let builder = Sender::Agent(format!("{CARD}/builder").into());
-    s.turn(&format!("{CARD}/builder"), reply("built", "Baseline done"));
+    s.turn(&format!("{CARD}/builder"), common::baseline_built("Baseline done"));
     s.cmd(
         builder.clone(),
         json!({"deliverables": {"card": CARD, "names": ["First | First screen", "Next | Next screen"]}}),

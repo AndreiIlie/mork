@@ -82,7 +82,9 @@ fn scenario(cases: &[Case]) -> Value {
 fn fac278_reply_images_are_published_from_their_seats_io_only() {
     let mut rig = Rig::new();
     rig.write_config(&rig.config(""));
-    let c = rig.card("ex-1", Mode::Full);
+    let mut c = rig.card("ex-1", Mode::Full);
+    // At brief the builder's turns capture no head: a bundle the bare test clone can't make would hold later turns.
+    c.stage = mork_types::card::Stage::Brief;
     rig.put_cards(vec![c]);
     let (secret, outside) = (rig.t.root.join("secret.png"), rig.t.root.join("outside"));
     std::fs::create_dir_all(&outside).unwrap();
@@ -171,7 +173,9 @@ fn says() -> Value {
 fn fac654_a_said_image_is_copied_as_it_is_sent() {
     let mut rig = Rig::new();
     rig.write_config(&rig.config(""));
-    let c = rig.card("ex-1", Mode::Full);
+    let mut c = rig.card("ex-1", Mode::Full);
+    // At brief the builder's turns capture no head: a bundle the bare test clone can't make would hold later turns.
+    c.stage = mork_types::card::Stage::Brief;
     rig.put_cards(vec![c]);
     rig.scenario(says());
     rig.start();

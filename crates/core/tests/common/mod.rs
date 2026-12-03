@@ -101,6 +101,13 @@ pub fn reply(outcome: &str, headline: &str) -> Value {
     })
 }
 
+/// A baseline step's `built`: it submits nothing, so its submission fields are null.
+pub fn baseline_built(headline: &str) -> Value {
+    let mut r = reply("built", headline);
+    r["review"] = Value::Null;
+    r
+}
+
 /// What head `head` makes of the files it changes: each file's content its own at every head (fac-95).
 pub fn contents(head: &str, files: &[&str]) -> mork_types::review::Contents {
     files.iter().map(|f| ((*f).to_owned(), format!("100644 {}", sha(&format!("{head}:{f}"))))).collect()

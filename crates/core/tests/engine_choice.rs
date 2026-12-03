@@ -1243,7 +1243,46 @@ fn unoffered_pending_pairs_are_ignored_for_dm_and_reviewer_diversity() {
         place: mork_types::PlaceId::new(format!("{r2}/dm")),
     });
     a2.difficulty = Some(Difficulty::for_seat("reviewer", "correctness=3.0").unwrap());
+    // The builder moves off SOL so its own maker penalty can't stand in for the reviewer's.
+    let room = s.state.agents.get_mut(BUILDER).unwrap();
+    (room.choice, room.pending, room.makers) = (Some(engine(NEON, "operator")), None, Default::default());
     let chosen = choice::choose(&s.state, s.ctx(), &a2, Why::Start, None).unwrap();
     let sol_penalty = chosen.record["candidates"][0]["penalty"].as_f64().unwrap();
-    assert!(sol_penalty >= 15.0, "other reviewer's offered openai choice must penalize SOL: {}", chosen.record);
+    assert!(
+        (sol_penalty - 15.0).abs() < 1e-9,
+        "other reviewer's offered openai choice must penalize SOL: {}",
+        chosen.record
+    );
+}
+
+#[test]
+fn a_closing_seat_reserves_its_launched_pair_not_an_unlaunched_pending_one() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.state.stances.clear();
+    let week = reading(Cli::Codex, "week", 50, s.now + 7 * DAY_MS / 2, false, s.now);
+    put(&mut s, week);
+    let roles = [("builder".to_owned(), mork_types::routing::Estimate { sum: 100.0, weight: 1.0 })].into();
+    s.reservation_costs = Some(mork_types::routing::Costs { pairs: Default::default(), roles });
+    // The builder's closing turn runs on the pair its session launched with, though a later pick waits unlaunched.
+    let b = s.state.agents.get_mut(BUILDER).unwrap();
+    (b.choice, b.pending, b.owed) = (Some(engine(SOL, choice::ENGINE)), Some(engine(OPUS, "operator")), None);
+    (b.status, b.retiring) = (AgentStatus::Idle, Some(Retiring { remove: false, asked: false, resumed: false }));
+    let pass: mork_types::lookback::PassConfig = serde_json::from_value(json!({"mode":"scheduled","days":2})).unwrap();
+    let read = mork_types::lookback::Read::Pulse;
+    s.config.projects.get_mut("ex").unwrap().passes.insert(read, pass);
+    let cursor = mork_types::lookback::Cursor {
+        project: "ex".into(),
+        read,
+        started_ms: None,
+        ended_ms: s.now - 2 * DAY_MS,
+        commit: None,
+    };
+    s.state.lookbacks.entry("ex".into()).or_default().insert(read, cursor);
+    s.journal.clear();
+    s.apply(Event::Tick);
+    let starts = choices(&s);
+    let start = starts.iter().find(|r| r["agent"] != BUILDER).unwrap_or_else(|| panic!("{starts:?}"));
+    // The closing builder's $100 on the codex week leaves 29 points, as the pass sees it.
+    assert!((factor_of(start, "gpt-6.2-sol") - 0.5 / 0.29).abs() < 1e-4, "{start}");
 }

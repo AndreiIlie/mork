@@ -16,10 +16,15 @@ fn bundle(w: &Purpose, card: &CardId) -> bool {
     matches!(w, Purpose::Bundle { card: id, refresh: None, .. } if id == card)
 }
 
+// A failed head bundle leaves the checkout uncaptured; a failed join import doesn't, and its fix request still runs.
+fn failed_capture(w: &Purpose, card: &CardId) -> bool {
+    matches!(w, Purpose::Bundle { base_in: None, .. }) && bundle(w, card)
+}
+
 pub(crate) fn capture_pending(state: &State, card: &CardId) -> bool {
     state.owed_work.values().any(|w| bundle(w, card))
         || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(|w| bundle(w, card)))
-        || state.cards.get(card).is_some_and(|c| c.failed_job.as_ref().is_some_and(|w| bundle(w, card)))
+        || state.cards.get(card).is_some_and(|c| c.failed_job.as_ref().is_some_and(|w| failed_capture(w, card)))
         || state.actions.values().any(|a| {
             !a.cancelled
                 && !a.withdrawn

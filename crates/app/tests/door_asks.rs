@@ -28,7 +28,9 @@ fn ask_of(rig: &Rig, text: &str) -> String {
 // one, so its fetches pass.
 fn card(rig: &Rig) {
     rig.write_config(&rig.config(""));
-    let c = rig.card("ex-1", Mode::Full);
+    let mut c = rig.card("ex-1", Mode::Full);
+    // At brief the builder's turns capture no head: a bundle the bare test clone can't make would hold later turns.
+    c.stage = mork_types::card::Stage::Brief;
     rig.put_cards(vec![c]);
     common::builds::mork_repo(rig, 1);
 }

@@ -857,3 +857,27 @@ fn reopen_continuation_keeps_commit_and_checks_instructions_on_intermediate_deli
     assert!(request.contains("commit your changes and run the checks"), "{request}");
     assert!(!request.contains("Before a `built` that submits the card"), "{request}");
 }
+
+#[test]
+fn a_held_fix_whose_join_import_failed_still_runs() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.suite(CARD, 1);
+    s.round_asked(CARD);
+    s.round_ends(CARD, &[], &[]);
+    assert!(!s.owed(BUILDER), "the fix request waits for the base's import");
+    let ids = s.open_jobs(|p| matches!(p, Purpose::Bundle { base_in: Some(_), .. }));
+    assert_eq!(ids.len(), 1, "one import; jobs {:?}", s.pending_jobs());
+    s.apply(Event::JobRunning { id: ids[0].clone() });
+    s.apply(Event::JobEnded { id: ids[0].clone(), end: JobEnd::Failed { words: "disk full".into() } });
+    s.settle_actions();
+    // The held fix request goes anyway (fac-144) and, unlike a failed head capture, a failed import doesn't hold it.
+    let engine_request =
+        |m: &&mork_types::state::Message| m.from == Sender::Engine && m.kind == mork_types::state::MessageKind::Request;
+    let last = s.messages(CARD).iter().rfind(engine_request).cloned().unwrap();
+    assert!(last.text.contains("couldn't be brought into its clone"), "{}", last.text);
+    assert!(s.owed(BUILDER));
+}

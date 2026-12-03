@@ -104,6 +104,19 @@ fn a_cold_closing_turn_expires_while_waiting_on_a_limit() {
     assert!(f.retiring.is_none() && f.owed.is_none() && f.not_before.is_none());
 }
 
+fn live_week_reached(early: i64) -> mork_types::usage::Limit {
+    mork_types::usage::Limit {
+        cli: Cli::Claude,
+        account: Some(mork_types::usage::Account { id: "live".into(), plan: "max".into() }),
+        bucket: "account".into(),
+        window: "week".into(),
+        percent: Some(100),
+        resets_at: Some(early + 3_600_000),
+        seen_ms: early,
+        reached: true,
+    }
+}
+
 #[test]
 fn only_the_rejecting_account_can_retry_an_ordinary_or_closing_quota_wait() {
     for closing in [false, true] {
@@ -135,33 +148,28 @@ fn only_the_rejecting_account_can_retry_an_ordinary_or_closing_quota_wait() {
         let pick = |s: &mut Sim, account| s.operator(json!({"pick": {"agent": FOREMAN, "account": account}})).unwrap();
         if closing {
             s.claude_accounts.remove("live");
-        } else {
-            pick(&mut s, "other");
-        }
-        s.now = early - 10_000;
-        assert!(!s.owed(FOREMAN));
-        s.now = early;
-        assert!(!s.owed(FOREMAN));
-        if closing {
+            s.now = early - 10_000;
+            assert!(!s.owed(FOREMAN));
+            s.now = early;
+            assert!(!s.owed(FOREMAN));
             s.claude_accounts.insert("live".into(), mork_types::usage::ClaudeAccountStatus::ready_with("stamp-live"));
         } else {
+            // A pick onto another pool leaves the rejecting pool's wait at once (fac-890); the old pool's own
+            // reading holds the seat again only once it reports the limit.
+            pick(&mut s, "other");
+            assert!(s.owed(FOREMAN));
             pick(&mut s, "live");
         }
         assert!(s.owed(FOREMAN));
-        let limit = mork_types::usage::Limit {
-            cli: Cli::Claude,
-            account: Some(mork_types::usage::Account { id: "live".into(), plan: "max".into() }),
-            bucket: "account".into(),
-            window: "week".into(),
-            percent: Some(100),
-            resets_at: Some(early + 3_600_000),
-            seen_ms: early,
-            reached: true,
-        };
+        let limit = live_week_reached(early);
         s.apply(Event::LimitsSeen { limits: vec![limit], at: None, whole: None });
         assert!(!s.owed(FOREMAN));
         let next = early + 20_000;
         s.operator(common::reset_command("claude live", next)).unwrap();
+        if !closing {
+            // The pick left the wait, so only the pool's own reading holds the seat now: no timed retry follows.
+            continue;
+        }
         s.now = next - 1000;
         s.apply(Event::Tick);
         assert!(s.owed(FOREMAN));
