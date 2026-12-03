@@ -1,4 +1,5 @@
 use super::*;
+use crate::lifecycle::fixes::ordinal;
 
 // What holds a round red: a delegated stalemate (its prior round and repeated findings) or a loop not converging.
 pub(super) enum Flag {
@@ -20,7 +21,7 @@ pub(super) fn mark(
     rc: &Card,
     pending: &mut PendingTriage,
     flag: Option<Flag>,
-) -> (&'static str, String) {
+) -> (String, String) {
     let count = pending.items.len();
     let round = pending.round;
     match flag {
@@ -29,7 +30,7 @@ pub(super) fn mark(
             p.journal("review.stalemate", Some(id.as_str()), data);
             pending.stalemate = true;
             (
-                "review stalemate waits for triage",
+                "review stalemate waits for triage".to_owned(),
                 format!("stalled: {}", stalemate_summary(prev, repeated.len(), count)),
             )
         }
@@ -38,13 +39,13 @@ pub(super) fn mark(
             p.journal("review.not_converging", Some(id.as_str()), data);
             pending.not_converging = true;
             (
-                "review loop not converging waits for triage",
+                format!("review loop not converging: {} failed round in a row waits for triage", ordinal(failed)),
                 format!("failed: {}", not_converging_summary(failed, count)),
             )
         }
         None => {
             let word = if count == 1 { "finding waits" } else { "findings wait" };
-            ("findings wait for triage", format!("failed: {count} {word} for triage."))
+            ("findings wait for triage".to_owned(), format!("failed: {count} {word} for triage."))
         }
     }
 }

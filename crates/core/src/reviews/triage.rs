@@ -120,7 +120,7 @@ fn open(p: &mut Poster<'_>, mut c: Card, rc: &Card, mut pending: PendingTriage, 
     let text = ask_text(&c, rc, &pending, &lead);
     let notice = format!("Review round {} {lead}", pending.round);
     let mut raise = Raise::new(id.as_str(), AskKind::Triage, color, text);
-    raise.seq = Some(crate::queue::members::say(p, &id, headline, &notice));
+    raise.seq = Some(crate::queue::members::say(p, &id, &headline, &notice));
     pending.ask = asks::raise(p, raise);
     c.triage = Some(pending);
     p.put_card(c);

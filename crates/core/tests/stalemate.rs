@@ -299,6 +299,7 @@ fn sixth_failed_round_in_a_row_turns_the_operators_triage_red() {
     let row = journal_row(&s, "review.not_converging").unwrap();
     assert_eq!((row["round"].clone(), row["failed"].clone()), (json!(6), json!(6)));
     let notice = s.messages(CARD).into_iter().rfind(|m| m.headline.contains("not converging")).unwrap();
+    assert_eq!(notice.headline, "review loop not converging: 6th failed round in a row waits for triage");
     assert!(notice.text.starts_with("Review round 6 failed: 6 failed rounds in a row"), "{}", notice.text);
     let pv = place(&s.state, CARD, None, &Outside::default(), s.ctx());
     assert_eq!(pv.card.as_ref().unwrap().pipeline[2].sub.as_deref(), Some("not converging · 1 finding waits for you"));

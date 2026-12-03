@@ -80,8 +80,8 @@ After `route`, [`decide`](../crates/core/src/decide.rs) calls
 [`delegate::give_opened`](../crates/core/src/messages/delegate.rs), then
 [`delegate::request_opened`](../crates/core/src/messages/delegate.rs). The first
 appends orchestrator-stream records without journal rows. The second automatically
-gives each newly opened `answer` ask and non-visual `approve-brief` ask on a
-delegated card: it drops `Intent::Notify`, sets `notice: false` and `given: true`,
+gives each newly opened `answer` ask, non-visual `approve-brief` ask and flagged
+(stalemate or not-converging) `triage` ask on a delegated card: it drops `Intent::Notify`, sets `notice: false` and `given: true`,
 appends a `given` stream record and journals `give`. The third appends a request
 message and its stream record for each actionable engine ask newly opened on a
 delegated card, and journals each as a `message` row after the route's rows,
