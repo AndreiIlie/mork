@@ -80,11 +80,7 @@ impl Config {
     /// Quota percentage points burned per API dollar for `(cli, bucket, account)`, falling back to `bench`.
     pub fn pool_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
         let configured = self.quota_pool(cli, bucket, account).and_then(|pool| {
-            if cli == Cli::Claude && bucket == "fable" {
-                pool.fable_points_per_dollar
-            } else {
-                pool.points_per_dollar
-            }
+            if cli == Cli::Claude && bucket == "fable" { pool.fable_points_per_dollar } else { pool.points_per_dollar }
         });
         configured.unwrap_or_else(|| bench::points_per_dollar(cli, bucket))
     }
