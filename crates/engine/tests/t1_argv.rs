@@ -64,6 +64,16 @@ fn fac_25_an_unwalled_seats_settings_deny_access_md_and_ssh() {
     let argv = claude::argv(&unwalled, "uuid-1", false, &schema, claude::Dirs::default(), None, Some(200_000));
     let settings: serde_json::Value = serde_json::from_str(argv.last().unwrap()).unwrap();
     assert_eq!(settings["advisorModel"], "claude-fable-5-1");
+    // A seat on the Fable model gets the same Agent hook command, with no model flag.
+    let fable = cfg_seat_fable(&config(""));
+    let argv = claude::argv(&fable, "uuid-1", false, &schema, claude::Dirs::default(), None, Some(200_000));
+    let settings: serde_json::Value = serde_json::from_str(argv.last().unwrap()).unwrap();
+    let command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
+    assert!(command.ends_with("claude-agent-hook"), "{command}");
+}
+
+fn cfg_seat_fable(cfg: &Config) -> Seat {
+    cfg.seat("researcher", Cli::Claude, "claude-fable-5-2".into(), "Fable".into(), Effort::High)
 }
 
 #[test]
