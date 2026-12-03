@@ -19,10 +19,12 @@ pub(super) fn respond(
     let Some(mut c) = state.cards.get(&id).cloned().filter(|c| c.mode == Mode::Review && c.review.is_some()) else {
         return Decision::refused(format!("{id} isn't a review card"));
     };
-    if let Err(words) = super::findings::current(state, from, &c).and_then(|()| eligible(&c, n, text, dropped)) {
-        return Decision::refused(words);
-    }
-    if dropped && super::gate::branch_gate(&c) {
+    let branch_drop =
+        match super::findings::current(state, from, &c).and_then(|()| eligible(&c, from, n, text, dropped)) {
+            Ok(branch_drop) => branch_drop,
+            Err(words) => return Decision::refused(words),
+        };
+    if branch_drop {
         return drop_branch(state, from, c, n, text.trim(), ctx);
     }
     let Some(pr) = c.pr else { return Decision::refused("the finding has no PR") };
@@ -49,7 +51,7 @@ pub(super) fn respond(
     d
 }
 
-fn eligible(c: &Card, n: u64, text: &str, dropped: bool) -> Result<(), String> {
+fn eligible(c: &Card, from: &Sender, n: u64, text: &str, dropped: bool) -> Result<bool, String> {
     let f = c
         .review
         .as_ref()
@@ -64,11 +66,14 @@ fn eligible(c: &Card, n: u64, text: &str, dropped: bool) -> Result<(), String> {
     if !dropped && f.answer.is_some() {
         return Err(format!("finding #{n} already has its one answer; later replies may still justify dropping it"));
     }
-    let needs_thread = !dropped || !super::gate::branch_gate(c);
+    let seat = super::findings::seat_name(c, from);
+    let branch_drop = dropped && (super::gate::branch_gate(c) || super::findings::foreman_can_drop(c, seat, f));
+    let pr_withdrawal = dropped && c.pr.is_some() && seat == Some(f.by.as_str());
+    let needs_thread = !branch_drop && !pr_withdrawal;
     if needs_thread && !f.thread.as_ref().is_some_and(|t| !t.replies.is_empty()) {
         return Err(format!("no person's reply was read on finding #{n}'s thread"));
     }
-    Ok(())
+    Ok(branch_drop)
 }
 
 fn drop_branch(state: &State, from: &Sender, mut c: Card, n: u64, words: &str, ctx: Ctx<'_>) -> Decision {

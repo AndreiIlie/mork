@@ -66,7 +66,8 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     }
     if let Command::Resolve { card, n, .. } | Command::Answer { card, n, .. } = cmd {
         let declines = matches!(cmd, Command::Resolve { declined: Some(true), dropped: None, .. });
-        return crate::reviews::findings::buzz(state, from, card, *n, declines);
+        let drops = matches!(cmd, Command::Resolve { declined: None | Some(false), dropped: Some(_), .. });
+        return crate::reviews::findings::buzz(state, from, card, *n, declines, drops);
     }
     if let Some(e) = landing_buzz(state, from, cmd, ctx) {
         return Some(e);

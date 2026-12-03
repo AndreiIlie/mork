@@ -1344,7 +1344,10 @@ Example: `mork ctl triage ex-550 --fix 4,5 --decline 6 --builder 7`
 Marks finding `n` of a review card verified fixed, or with `--declined` ruled out by a decision on the card (the operator's or one recorded on the orchestrator's delegated answer), and resolves its comment's thread on its PR.
 
 `n` is the finding's number as the card's round requests list it (`#3`), each with whoever raised it.
-The reviewer that raised a finding verifies its fix and resolves it; the review card's foreman resolves its own alone; the operator or an orchestrator may resolve any, at any time; the builder of the card a linked review card reviews may resolve any of its findings with `--declined` only, at any time, when the finding reached it marked Builder decides (from triage or directly on a delegated card) or on the operator's word or the project's orchestrator's delegated answer.
+The raiser verifies and resolves its own finding.
+For the branch foreman's exception, see `--dropped` below.
+The operator or an orchestrator may resolve any finding at any time.
+The builder of the card a linked review card reviews may resolve any of its findings with `--declined` only, at any time, when the finding reached it marked Builder decides (from triage or directly on a delegated card) or on the operator's word or the project's orchestrator's delegated answer.
 Anyone else is buzzed.
 An agent's resolve counts in a turn of the round under way, one begun after the round was asked, on its commit: between rounds, or from a turn begun before the round was asked, it is refused, and the finding stays open; the operator's, an orchestrator's, and the reviewed card's builder's `--declined` on a linked review card count at any time.
 A finding posted on its PR has its comment's thread resolved by the review bot, at once or as soon as its comment is posted; a finding resolved `--declined` first gets the review bot's reply "This finding was declined.", and `--dropped` posts its reviewer’s own words before resolving the thread if needed.
@@ -1359,14 +1362,17 @@ Refused for a card that isn't a review card, or a number it has no finding under
 
 Example: `mork ctl resolve pr-web-42 3`, or `mork ctl resolve pr-web-42 4 --declined`
 
-`--dropped '<words>'` drops a finding because a colleague’s reason on its thread holds, or, on our card's branch review, withdraws a mistaken finding with its raiser's explanation.
-On a PR review or standalone branch review it requires a person’s reply read on that thread; both keep the same sender and round-turn guards.
-The reviewer gives its own one or two sentences.
+`--dropped '<words>'` closes a finding with the caller's own one or two sentences.
+On our card's branch review, the raiser may withdraw a mistaken finding.
+On a branch review, its foreman may drop an open finding raised by one of its reviewers in an earlier round after reconsideration.
+On a PR review, the raiser may withdraw a mistaken finding before anyone replies.
+A PR drop by the operator or an orchestrator requires a person's reply read on the thread.
+An agent must act in a turn of the round under way, on its commit.
 On a PR its reply posts once, then the thread is resolved if it was not already.
 A person resolving the thread alone closes no finding.
 `--dropped` and `--declined` cannot be combined.
 Words refused by the engine's outward check on a PR reply close no finding: reword the same reply.
-Answers `{"resolve": {"card", "n", "action"}}` for a PR drop’s reply action, or `{"resolve": {"card", "n", "dropped": true}}` on our card's branch review.
+Answers `{"resolve": {"card", "n", "action"}}` for a PR drop’s reply action, or `{"resolve": {"card", "n", "dropped": true}}` for a branch drop.
 Later rounds list the drop as settled, not to be raised again.
 
 Example: `mork ctl resolve pr-web-42 3 --dropped 'The address has no account, so the history entry is not needed.'`
