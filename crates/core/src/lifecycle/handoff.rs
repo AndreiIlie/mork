@@ -4,7 +4,6 @@
 use mork_types::card::{Card, PendingRollover, Stage};
 use mork_types::choice::Difficulty;
 use mork_types::reply::Role;
-use mork_types::state::{Fresh, Sender};
 use mork_types::{AgentKey, CardId, Sha};
 use serde_json::json;
 
@@ -66,18 +65,7 @@ fn started_at(card: &Card) -> Option<Sha> {
 fn roll(p: &mut Poster<'_>, id: &CardId, next: Difficulty, ctx: Ctx<'_>) {
     let key = agent_of(id, Role::Builder).key;
     let Some(mut a) = p.agent(&key) else { return };
-    let running = p
-        .state
-        .jobs
-        .values()
-        .any(|j| j.owner == key && j.purpose.is_none() && j.settled.is_none() && p.ending.as_ref() != Some(&j.id));
-    let f =
-        Fresh { replaces: a.session.clone(), by: Sender::Engine.label(), at: ctx.now, pending: running, vendor: None };
-    if running {
-        a.fresh = Some(f);
-    } else {
-        crate::agents::fresh::replace(p.state, &mut a, f);
-    }
+    crate::agents::fresh::renew(p, &mut a, ctx.now);
     let _ = crate::reviews::picks::rate(p, &mut a, next, ctx);
     if let Some(mut dm) = p.agent(&AgentKey::new(format!("{key}/dm"))) {
         dm.difficulty.clone_from(&a.difficulty);

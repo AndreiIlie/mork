@@ -46,8 +46,8 @@ A deliverable another follows ends with a fresh session of yours for the next on
   For a folded branch review round, never raise an ask to weigh its findings, and fix none of them before the request arrives.
   Fix every finding marked `fix`; fix or close with `resolve --declined` each one marked `yours to decide` (Builder decides), saying in your reply which you did and why; decline no other on your own.
   For a review finding, run its copied proof against your fix, from `.git/mork/review-proofs/round-<n>/`.
-- **Back to brief:** `mork ctl brief <card> [words]`, yours or the operator's, until the final landing starts.
-  Agree a replacement outline, keeping commits.
+- **Back to brief:** `mork ctl brief <card> [words]`, yours, the operator's or the card's project's orchestrator's, until the final landing starts.
+  Agree a replacement outline in a fresh session, keeping commits.
   Recap and approve each new standalone plan in order.
   Its approve asks you to "Continue the build" from the new plan and the decisions recorded since.
 - **A join:** "Join the base" (a submitted head lacks the newest base tip the engine has seen, a peer landed on the card's files, the merge of the base into its candidate conflicted, or the forge refused the operator's approved merge for its conflicts): merge the base in yourself.

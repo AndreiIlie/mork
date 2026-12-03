@@ -1,5 +1,5 @@
-//! Delegation gives seat questions and non-visual plan approvals to the project's orchestrator automatically;
-//! actionable engine asks stay the operator's and request mechanical help (fac-474). Asks already given stay given.
+//! Delegation gives seat questions, non-visual plan approvals and flagged triage asks to the project's orchestrator;
+//! actionable engine asks stay the operator's and request mechanical help (fac-474). Given asks stay given.
 
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::ask::{Ask, AskKind};
@@ -53,12 +53,16 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, self_sustained: boo
     d
 }
 
-// Seat questions and non-visual plan approvals are auto-given on delegated cards (fac-669, fac-689).
+// Seat questions, non-visual plan approvals and the triage ask a stalemate or a loop not converging holds are
+// auto-given on delegated cards (fac-669, fac-689, fac-877).
 fn auto_givable(a: &Ask, card: &Card) -> bool {
-    a.kind == AskKind::Answer || (a.kind == AskKind::ApproveBrief && !card.visual)
+    let flagged = || card.triage.as_ref().is_some_and(|t| t.ask == a.id && t.flagged());
+    a.kind == AskKind::Answer
+        || (a.kind == AskKind::ApproveBrief && !card.visual)
+        || (a.kind == AskKind::Triage && flagged())
 }
 
-// Turning delegation on gives open ungiven seat/plan asks; delegated -> self-sustained re-wakes already-given ones.
+// Delegation turned on gives open ungiven auto-givable asks; delegated -> self-sustained re-wakes given ones.
 fn give_existing(state: &State, c: &Card, rewake: bool, d: &mut Decision, ctx: Ctx<'_>) {
     let mut seq = next_stream(state, &d.changes);
     for a in state.asks.values().filter(|a| a.open && a.card.as_ref() == Some(&c.id) && auto_givable(a, c)) {
@@ -79,7 +83,8 @@ fn give_existing(state: &State, c: &Card, rewake: bool, d: &mut Decision, ctx: C
     }
 }
 
-/// Automatically gives newly opened seat and non-visual plan asks on delegated cards, without desktop notices.
+/// Automatically gives newly opened seat, non-visual plan and flagged triage asks on delegated cards, without desktop
+/// notices.
 pub fn give_opened(state: &State, d: &mut Decision, now: i64) {
     let mut to_give = Vec::new();
     for c in &d.changes {

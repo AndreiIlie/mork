@@ -243,7 +243,7 @@ pub(super) fn verify_sub(state: &State, card: &Card, outside: &Outside, config: 
     if let Some(t) = &card.triage {
         let k = t.items.len();
         let word = if k == 1 { "finding waits" } else { "findings wait" };
-        let lead = if t.stalemate { "stalemate" } else { "failed" };
+        let lead = t.label().unwrap_or("failed");
         // A triage given to the orchestrator waits for it, not for the operator (fac-691).
         let given = state.asks.get(&t.ask).is_some_and(|a| a.open && a.given);
         let whom = if given { "orchestrator" } else { "you" };

@@ -209,7 +209,8 @@ pub struct Card {
     /// reason other than the nudged seat's own turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<u64>,
-    /// A failed review round waiting for triage before waking the foreman, when delegation is off or on a delegated stalemate (fac-680, fac-689, fac-694).
+    /// A failed review round waiting for triage before waking the foreman, when delegation is off or on a delegated
+    /// stalemate or loop not converging (fac-680, fac-689, fac-694, fac-877).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triage: Option<crate::review::PendingTriage>,
 }

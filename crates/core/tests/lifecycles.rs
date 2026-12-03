@@ -334,8 +334,12 @@ fn rebrief_drops_old_build_retries_and_wakes_the_builder_for_its_specification()
             s.apply(cut);
         }
         assert!(matches!(s.state.agents[builder.as_str()].owed, Some(Owed::Wake)));
+        // The replacement plan is agreed in a new session, whether the old turn ended before or after the brief.
+        let fresh = s.state.agents[builder.as_str()].fresh.clone().expect("a re-brief replaces the builder's session");
+        assert!(!fresh.pending && s.state.agents[builder.as_str()].session.is_none());
         let next = s.turn_started(&builder);
-        assert!(s.state.jobs[&next].stdin.contains("is back at brief"));
+        let stdin = &s.state.jobs[&next].stdin;
+        assert!(stdin.contains("is back at brief") && stdin.contains("This session is fresh"), "{stdin}");
     }
 }
 

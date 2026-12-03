@@ -218,3 +218,4 @@ An accepted `built`, a submission or a rollover, records `build.requested` with 
 The linked review's `review.asked` records the submitted head alongside its integration commit and the first round's measured `lines` and `files`.
 A reviewer's `child.spawned` records the topic. The `named` list on an accepted `review.verdict` identifies each kept finding by number, origin round and raiser.
 A delegated stalemate records `review.stalemate` on the subject with the review card, round and repeated finding numbers.
+A round held as the 6th or later failed one in a row under the current plan, and no stalemate, records `review.not_converging` on the subject with the review card, round and `failed`, the count of failed rounds in a row.

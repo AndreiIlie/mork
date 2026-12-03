@@ -414,7 +414,7 @@ pub(super) fn standing(state: &State, card: &Card) -> Vec<String> {
 
 fn current_round_summary(state: &State, card: &Card, outside: &Outside, round: u32, config: &Config) -> String {
     if let Some(t) = card.triage.as_ref().filter(|t| t.round == round) {
-        let label = if t.stalemate { "stalemate · " } else { "" };
+        let label = t.label().map(|l| format!("{l} · ")).unwrap_or_default();
         return format!("{label}{} to triage", t.items.len());
     }
     verify_sub(state, card, outside, config).unwrap_or_default()

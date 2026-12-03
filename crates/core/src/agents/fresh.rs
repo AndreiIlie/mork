@@ -118,6 +118,20 @@ pub(super) fn fresh(state: &State, from: &Sender, name: &str, ctx: Ctx<'_>) -> D
     d
 }
 
+/// Starts the seat a new session for its next turn: at once, or once a turn of its old session still running ends.
+pub(crate) fn renew(p: &Poster<'_>, a: &mut Agent, now: i64) {
+    let running =
+        p.state.jobs.values().any(|j| {
+            j.owner == a.key && j.purpose.is_none() && j.settled.is_none() && p.ending.as_ref() != Some(&j.id)
+        });
+    let f = Fresh { replaces: a.session.clone(), by: Sender::Engine.label(), at: now, pending: running, vendor: None };
+    if running {
+        a.fresh = Some(f);
+    } else {
+        replace(p.state, a, f);
+    }
+}
+
 /// The session is replaced: the next turn starts a new one. A retry or a correction owed for the
 /// old one becomes a fresh turn, its news given back, since its prompt was the old session's.
 pub(crate) fn replace(state: &State, a: &mut Agent, f: Fresh) {

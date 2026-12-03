@@ -36,7 +36,8 @@ pub enum AskKind {
     Door,
     /// A visual card's mock step waits for the operator's `approve` of the mock (fac-258): his alone.
     Mock,
-    /// A failed review round waits for the operator's triage when delegation is off or on a delegated stalemate, or an explicitly given orchestrator's (fac-680, fac-689, fac-694).
+    /// A failed review round waits for the operator's triage when delegation is off; on a delegated card a stalemate
+    /// or a loop not converging waits for the orchestrator's, given (fac-680, fac-689, fac-694, fac-877).
     Triage,
 }
 
