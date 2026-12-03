@@ -94,7 +94,7 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    Every choice the operator could correct is an item: what a changed screen shows and its clicks do, what a table holds, what each changed module does, who reads or writes what, and what is removed.
    Name a screen's words as they appear on it; tables, modules and fields by their names in the code.
    A recap that changes a page attaches its screenshot in the hand's `images`.
-   A big feature gets one block per part of the system (its database, engine, window and so on), each headed by an item holding the part's name alone.
+   A big feature groups its items in one block per part of the system (its database, engine, window and so on).
    The long plan holds only detail under those items and never departs from them.
    The engine's "approve the plan" ask shows `changes` and `code_shape`, and the full recap stays in the room.
    With both empty the ask shows no sketch.

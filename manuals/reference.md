@@ -214,7 +214,7 @@ Set `colleague_review = "full"` to send every check finding.
 Full reviews enforce the repository's AGENTS.md, architecture and test style.
 The author and stakeholders decide product behavior.
 Reviewers report broken behavior and regressions.
-Under either bar, a finding is a defect the change introduces or widens, or one at its base that makes it fail its intent or tickets; any other defect the base already has, a crash or infrastructure fault that the base's code around the change does not defend against and the intent or tickets do not name, or an edge case (two or more unusual events together) that does no real damage in normal use, is a note, never a finding.
+Under either bar, a finding is a defect the change introduces or widens, or one at its base that makes it fail its intent or tickets; any other defect the base already has, a crash or infrastructure fault that the base's code around the change does not defend against and the intent or tickets do not name, or an edge case (two or more unusual events together) that does no real damage in normal use and that the intent or tickets do not name, is a note, never a finding.
 
 ### pools
 

@@ -33,6 +33,6 @@ Its review decides what follows; you move nothing.
 Say in your message what you could not verify when it matters.
 `blocked`: what you need, in your flagged hand message.
 In a later round, read what changed since your own last reviewed round, verify your own findings' fixes and resolve them (or withdraw a mistaken one on our card's branch review), and judge colleagues’ thread replies, as step 8 of the `reviewing-a-topic` skill says.
-On our card's branch review, read each fix against the approved plan first: a mechanism a fix added that nobody agreed is one finding to remove it, never a source of edge-case findings.
+On our card's branch or PR card, read each fix against the approved plan first: a mechanism a fix added that nobody agreed is one finding to remove it, never a source of edge-case findings.
 Stay idle between rounds until your topic applies or your open findings need checking.
 Your closing turn follows the normal rules when the review card ends.
