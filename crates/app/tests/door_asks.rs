@@ -185,9 +185,9 @@ fn fac124_a_revoked_misc_door_voids_an_approval() {
     let n = news(&rig, "ex-1", "builder").remove(0);
     assert!(n.text.contains("not allowed") && n.text.contains("no misc door"), "{}", n.text);
     assert_eq!(remote_commands(&rig, "revoke-probe"), 0, "nothing ran");
-    wait_until("the builder settled the refusal turn", LONG, || {
-        rig.jobs("ex-1/builder").iter().any(|job| job.stdin.contains(&n.text) && job.settled.is_some())
-    });
+    // The refusal's turn replies `working` with nothing left to wake it, so the engine's stall nudge brings a third
+    // turn: the test ends once it settled, never with it running.
+    rig.wait_turns("ex-1/builder", 3);
 }
 
 // The generic action commands never run a door call, nor settle one for the operator.
