@@ -2,6 +2,7 @@
 
 use mork_types::AgentKey;
 use mork_types::action::ActionStatus;
+use mork_types::ask::AskKind;
 use mork_types::card::{Card, Landing, Mode, Stage};
 use mork_types::reply::{Intent as Kind, Outcome, Role};
 use mork_types::state::{Agent, AgentStatus, Job, JobStatus, Message, MessageKind, ORCHESTRATOR, Sender};
@@ -179,12 +180,17 @@ pub(crate) fn unanswered_orchestrator_request<'a>(
     for m in state.messages_in(place).filter(|m| m.seq >= c.first_seq) {
         if m.from == me && to_orchestrator(m) && asked.is_none_or(|r| m.seq > r.seq) {
             asked = Some(m);
-        } else if m.from == orchestrator
-            && m.to.as_deref() == label
-            && m.delegated.is_none()
-            && matches!(m.intent, None | Some(Kind::Response))
+        } else if m.from == orchestrator && m.to.as_deref() == label && matches!(m.intent, None | Some(Kind::Response))
         {
-            answered = answered.max(m.seq);
+            // A response can settle an operational ask and answer the request that prompted it.
+            if m.delegated.as_ref().is_none_or(|id| {
+                state
+                    .asks
+                    .get(id)
+                    .is_some_and(|ask| matches!(ask.kind, AskKind::Blocked | AskKind::Error | AskKind::Stuck))
+            }) {
+                answered = answered.max(m.seq);
+            }
         }
     }
     asked.filter(|r| r.seq > answered)

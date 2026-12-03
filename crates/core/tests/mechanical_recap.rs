@@ -5,6 +5,7 @@ mod common;
 use common::{Sim, reply};
 use mork_types::ask::{Ask, AskKind};
 use mork_types::card::Stage;
+use mork_types::job::Live;
 use mork_types::state::Sender;
 use mork_types::work::Purpose;
 use serde_json::json;
@@ -236,6 +237,40 @@ fn choice_closes_given_answer_ask_without_clearing_unanswered_mechanical_request
 }
 
 #[test]
+fn mechanical_response_can_also_close_a_given_blocked_ask() {
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({"delegated": true}));
+    let mut blocked = reply("blocked", "Need the audit file");
+    blocked["hand"]["message"] = json!("Where is the audit file?");
+    blocked["hand"]["ask"] = json!(true);
+    blocked["messages"] = json!([{
+        "to": "orchestrator",
+        "kind": "request",
+        "text": "Find the audit file outside the wall.",
+        "images": [],
+    }]);
+    s.turn(&format!("{CARD}/builder"), blocked);
+    let blocked_id = open_ask(&s, AskKind::Blocked).id.clone();
+    s.operator(json!({"give": {"ask": blocked_id.as_str()}})).unwrap();
+
+    let orchestrator = Sender::Orchestrator("web".into());
+    s.cmd(orchestrator.clone(), json!({"say": {"place": CARD, "kind": "response", "text": "The file is in work/."}}))
+        .unwrap();
+    assert!(!s.state.asks[&blocked_id].open);
+    assert_eq!(s.messages(CARD).pop().unwrap().delegated.as_ref(), Some(&blocked_id));
+
+    let mut question = reply("working", "Question");
+    question["hand"]["message"] = json!("Keep the existing route?");
+    question["hand"]["ask"] = json!(true);
+    s.turn(&format!("{CARD}/builder"), question);
+    let answer_id = open_ask(&s, AskKind::Answer).id.clone();
+    assert!(s.state.asks[&answer_id].given);
+    s.cmd(orchestrator, json!({"say": {"place": CARD, "kind": "response", "text": "Keep the route."}})).unwrap();
+    assert!(!s.state.asks[&answer_id].open, "the file location already answered the mechanical request");
+    assert_eq!(s.messages(CARD).pop().unwrap().delegated.as_ref(), Some(&answer_id));
+}
+
+#[test]
 fn live_delivered_mechanical_response_keeps_open_given_answer_ask() {
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({"delegated": true}));
@@ -246,7 +281,8 @@ fn live_delivered_mechanical_response_keeps_open_given_answer_ask() {
         json!({"say": {"place": CARD, "kind": "request", "text": "Continue"}}),
     )
     .unwrap();
-    let _job = s.turn_started(&format!("{CARD}/builder"));
+    let job = s.turn_started(&format!("{CARD}/builder"));
+    s.state.jobs.get_mut(&job).unwrap().spec.live = Some(Live::Claude { session: "live".into() });
 
     s.cmd(
         Sender::Orchestrator("web".into()),
@@ -255,6 +291,7 @@ fn live_delivered_mechanical_response_keeps_open_given_answer_ask() {
     .unwrap();
     assert!(s.state.asks[&answer_id].open, "live-delivered mechanical response must keep given answer ask open");
     let mech = s.messages(CARD).pop().unwrap();
+    assert!(s.state.jobs[&job].delivered.contains(&mech.seq));
     assert!(mech.delegated.is_none());
 }
 
