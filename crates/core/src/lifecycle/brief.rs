@@ -259,6 +259,18 @@ fn answering_request(state: &State, card: &Card, who: &Who, from: &Sender, inten
         && crate::agents::stalled::unanswered_orchestrator_request(state, card, &who.key, who.place.as_str()).is_some()
 }
 
+/// Whether `from` is the card's project's orchestrator answering `who`'s own unanswered mechanical request (fac-901).
+pub(crate) fn answering_mechanical(
+    p: &Poster<'_>,
+    who: &Who,
+    from: &Sender,
+    intent: Option<MessageIntent>,
+) -> bool {
+    let Some(id) = places::card_of(p.state, &who.place) else { return false };
+    let Some(c) = p.card(&id) else { return false };
+    answering_request(p.state, &c, who, from, intent)
+}
+
 /// Whether words to the card's specification holder withdraw its standing recap: the operator's always; the card's
 /// project's orchestrator's only while its plan ask is given and not answering a mechanical request (fac-391, fac-649).
 pub fn withdraws(state: &State, card: &Card, who: &Who, from: &Sender, intent: Option<MessageIntent>) -> bool {

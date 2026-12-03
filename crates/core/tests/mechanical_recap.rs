@@ -155,3 +155,164 @@ fn unread_mechanical_answer_does_not_reject_recap_while_delegated_answer_does() 
     delegated.end_job(&job, recap_reply());
     assert!(delegated.card(CARD).draft.is_none(), "unread delegated answer must reject a recap");
 }
+
+fn ask_question_and_orchestrator(s: &mut Sim, card: &str, options: serde_json::Value) -> mork_types::AskId {
+    let mut r = reply("working", "Question and mechanical check");
+    r["hand"]["message"] = json!("Keep the existing route?");
+    r["hand"]["ask"] = json!(true);
+    if options.is_array() {
+        r["hand"]["options"] = options;
+        r["hand"]["pick"] = json!(1);
+        r["hand"]["reason"] = json!("Simpler.");
+    }
+    r["messages"] = json!([{
+        "to": "orchestrator",
+        "kind": "request",
+        "text": "Check the external audit file outside the wall.",
+        "images": [],
+    }]);
+    s.turn(&format!("{card}/builder"), r);
+    let ask_id = open_ask(s, AskKind::Answer).id.clone();
+    assert!(s.state.asks[&ask_id].given);
+    ask_id
+}
+
+#[test]
+fn mechanical_response_keeps_open_given_answer_ask_and_followup_closes_it() {
+    for kind in [Some("response"), None] {
+        let mut s = Sim::new();
+        start_brief(&mut s, CARD, json!({"delegated": true}));
+        let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
+
+        let mut say = json!({"place": CARD, "text": "No saved file; here are the counts."});
+        if let Some(k) = kind {
+            say["kind"] = json!(k);
+        }
+        s.cmd(Sender::Orchestrator("web".into()), json!({"say": say})).unwrap();
+        assert!(s.state.asks[&answer_id].open, "mechanical response (kind={kind:?}) must keep given answer ask open");
+        let mech = s.messages(CARD).pop().unwrap();
+        assert!(mech.delegated.is_none(), "mechanical response must not be marked delegated");
+
+        s.cmd(
+            Sender::Orchestrator("web".into()),
+            json!({"say": {"place": CARD, "kind": "response", "text": "Yes, keep the route."}}),
+        )
+        .unwrap();
+        assert!(!s.state.asks[&answer_id].open, "follow-up response must close the open given answer ask");
+        let followup = s.messages(CARD).pop().unwrap();
+        assert_eq!(followup.delegated.as_ref(), Some(&answer_id));
+    }
+}
+
+#[test]
+fn choice_closes_given_answer_ask_without_clearing_unanswered_mechanical_request() {
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({"delegated": true}));
+    let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(["Keep it", "Remove it"]));
+
+    s.cmd(
+        Sender::Orchestrator("web".into()),
+        json!({"say": {"place": CARD, "kind": "response", "choice": 1, "text": "Keep it."}}),
+    )
+    .unwrap();
+    assert!(!s.state.asks[&answer_id].open, "--choice must close the open given answer ask");
+    let chosen = s.messages(CARD).pop().unwrap();
+    assert_eq!(chosen.delegated.as_ref(), Some(&answer_id));
+
+    s.recap(CARD, recap_reply());
+    let plan_id = open_ask(&s, AskKind::ApproveBrief).id.clone();
+    assert!(s.card(CARD).recap);
+
+    // The mechanical request is still unanswered because the --choice message answered the specification ask.
+    s.cmd(
+        Sender::Orchestrator("web".into()),
+        json!({"say": {"place": CARD, "kind": "response", "text": "Checked: no saved file."}}),
+    )
+    .unwrap();
+    assert!(s.card(CARD).recap, "mechanical response after --choice must still keep waiting recap");
+    assert!(s.state.asks[&plan_id].open, "mechanical response after --choice must keep approve-brief open");
+    let mech = s.messages(CARD).pop().unwrap();
+    assert!(mech.delegated.is_none());
+}
+
+#[test]
+fn live_delivered_mechanical_response_keeps_open_given_answer_ask() {
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({"delegated": true}));
+    let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
+
+    s.cmd(
+        Sender::Agent(format!("{CARD}/builder").into()),
+        json!({"say": {"place": CARD, "kind": "request", "text": "Continue"}}),
+    )
+    .unwrap();
+    let _job = s.turn_started(&format!("{CARD}/builder"));
+
+    s.cmd(
+        Sender::Orchestrator("web".into()),
+        json!({"say": {"place": CARD, "kind": "response", "text": "No saved file."}}),
+    )
+    .unwrap();
+    assert!(s.state.asks[&answer_id].open, "live-delivered mechanical response must keep given answer ask open");
+    let mech = s.messages(CARD).pop().unwrap();
+    assert!(mech.delegated.is_none());
+}
+
+#[test]
+fn operator_message_closes_answer_ask_despite_unanswered_mechanical_request() {
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({"delegated": true}));
+    let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
+
+    s.operator(json!({"say": {"place": CARD, "text": "Keep the existing route."}})).unwrap();
+    assert!(!s.state.asks[&answer_id].open, "operator message must still close open answer ask");
+}
+
+#[test]
+fn orchestrator_request_still_closes_given_answer_ask_while_mechanical_request_open() {
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({"delegated": true}));
+    let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
+
+    s.cmd(
+        Sender::Orchestrator("web".into()),
+        json!({"say": {"place": CARD, "kind": "request", "text": "Also drop the fallback path."}}),
+    )
+    .unwrap();
+    assert!(!s.state.asks[&answer_id].open, "orchestrator --kind request keeps its ask-closing behavior");
+    let req = s.messages(CARD).pop().unwrap();
+    assert_eq!(req.delegated.as_ref(), Some(&answer_id));
+}
+
+#[test]
+fn mechanical_response_keeps_report_foreman_given_answer_ask_open() {
+    let mut s = Sim::new();
+    s.board(CARD, "web");
+    s.operator(json!({"start": {"card": CARD, "mode": "report", "delegated": true, "difficulty": "2.5"}})).unwrap();
+    s.settle_actions();
+    let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
+    s.end_job(&clone, json!({}));
+    s.settle_actions();
+
+    let mut r = reply("working", "Question and mechanical check");
+    r["hand"]["message"] = json!("Include archived branches?");
+    r["hand"]["ask"] = json!(true);
+    r["messages"] = json!([{
+        "to": "orchestrator",
+        "kind": "request",
+        "text": "Copy the archived list into .git/mork/.",
+        "images": [],
+    }]);
+    s.turn(&format!("{CARD}/foreman"), r);
+    let answer_id = open_ask(&s, AskKind::Answer).id.clone();
+    assert!(s.state.asks[&answer_id].given);
+
+    s.cmd(
+        Sender::Orchestrator("web".into()),
+        json!({"say": {"place": CARD, "kind": "response", "text": "Copied to .git/mork/archived.txt."}}),
+    )
+    .unwrap();
+    assert!(s.state.asks[&answer_id].open, "mechanical response must keep foreman's given answer ask open");
+    let mech = s.messages(CARD).pop().unwrap();
+    assert!(mech.delegated.is_none());
+}

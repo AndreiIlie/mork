@@ -179,7 +179,10 @@ pub(crate) fn unanswered_orchestrator_request<'a>(
     for m in state.messages_in(place).filter(|m| m.seq >= c.first_seq) {
         if m.from == me && to_orchestrator(m) && asked.is_none_or(|r| m.seq > r.seq) {
             asked = Some(m);
-        } else if m.from == orchestrator && m.to.as_deref() == label && matches!(m.intent, None | Some(Kind::Response))
+        } else if m.from == orchestrator
+            && m.to.as_deref() == label
+            && m.delegated.is_none()
+            && matches!(m.intent, None | Some(Kind::Response))
         {
             answered = answered.max(m.seq);
         }
