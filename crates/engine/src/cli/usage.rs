@@ -44,6 +44,7 @@ fn codex_context(st: &mut StreamState, params: &Value) {
     if let (Some(model), Some(w)) = (&st.model, window) {
         st.windows.insert(model.clone(), w);
     }
+    let window = window.or_else(|| st.model.as_ref().and_then(|model| st.windows.get(model).copied()));
     st.context = Some(super::ContextReport { used, window, model: st.model.clone() });
 }
 
@@ -94,7 +95,7 @@ mod tests {
         assert_eq!(st.token_totals.keys().collect::<Vec<_>>(), ["c1", "t1"]);
         assert_eq!(st.token_totals["t1"].input, 1_499_990, "cost still reads the running total");
         appserver::read_line(&mut st, &usage("t1", 160_000, None), 0);
-        assert_eq!(st.context.as_ref().map(|c| (c.used, c.window)), Some((160_000, None)));
+        assert_eq!(st.context.as_ref().map(|c| (c.used, c.window)), Some((160_000, Some(272_000))));
         assert_eq!(window_of(&st), Some(("m".to_owned(), 272_000)), "a report without a window keeps the known one");
     }
 }
