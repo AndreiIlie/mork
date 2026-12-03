@@ -33,8 +33,8 @@ fn carries(state: &State, run: Option<&mork_types::card::Card>) -> Vec<Value> {
     all.iter().map(|k| json!({"card": k.id, "title": title(k)})).collect()
 }
 
-// `card.show <card>`: its board file's text and its run, each `null` when it has none.
-pub(super) fn card(state: &State, card: &str) -> Decision {
+// `card.show <card>`: its board file's text and its run, each `null` when it has none; its plan texts only when `full`.
+pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
     let id = CardId::new(card.to_lowercase());
     let on_board = state.board.get(&id);
     let run = state.cards.get(&id);
@@ -70,7 +70,7 @@ pub(super) fn card(state: &State, card: &str) -> Decision {
         .filter(|a| a.retiring.is_none())
         .map(|a| json!({"name": a.key, "role": a.role, "place": a.place}))
         .collect();
-    Decision::ok(json!({"card.show": {
+    let show = json!({
         "card": id.as_str(),
         "project": project,
         "title": title,
@@ -89,7 +89,26 @@ pub(super) fn card(state: &State, card: &str) -> Decision {
         "delegated": run.is_some_and(|c| c.delegated),
         "self_sustained": run.is_some_and(|c| c.delegated && c.self_sustained),
         "visual": run.is_some_and(|c| c.visual),
-    }}))
+    });
+    Decision::ok(json!({"card.show": if full { show } else { compact(show) }}))
+}
+
+// A compact `card.show` leaves out the plan texts and handoffs, which a seat's prompt carries (fac-897).
+fn compact(mut show: Value) -> Value {
+    let Some(o) = show.as_object_mut() else { return show };
+    o.remove("outline");
+    o.remove("previous_plan");
+    if let Some(brief) = o.get_mut("brief").and_then(Value::as_object_mut) {
+        brief.remove("message");
+    }
+    let deliverables = o.get_mut("deliverables").and_then(Value::as_array_mut).into_iter().flatten();
+    for d in deliverables.filter_map(Value::as_object_mut) {
+        d.remove("handoff");
+        if let Some(approved) = d.get_mut("approved").and_then(Value::as_object_mut) {
+            approved.remove("text");
+        }
+    }
+    show
 }
 
 // Each note with its number, the oldest's #1, which `card.change --withdraw` takes (fac-347).
@@ -190,4 +209,71 @@ pub(super) fn actions(state: &State) -> Decision {
         .collect();
     let dropped = state.actions.values().filter(|a| a.status == ActionStatus::Dropped).count();
     Decision::ok(json!({"actions": {"actions": list, "dropped": dropped}}))
+}
+
+#[cfg(test)]
+mod tests {
+    use mork_types::CardId;
+    use mork_types::card::{Approval, ApprovedVia, Card, Mode, Stage};
+    use mork_types::plan::{ApprovedPlan, Deliverable, Plan};
+    use mork_types::state::Sender;
+    use serde_json::{Value, json};
+
+    use crate::state::State;
+
+    fn state() -> State {
+        let approved = ApprovedPlan {
+            text: "The approved plan".into(),
+            approval: Approval { by: Sender::Operator, via: ApprovedVia::Approve, at_ms: 7 },
+            risks: Vec::new(),
+            verified: None,
+        };
+        let first = Deliverable {
+            name: "First".into(),
+            approved: Some(approved),
+            handoff: Some("What it left".into()),
+            ..Deliverable::default()
+        };
+        let card = Card {
+            id: CardId::new("fac-1"),
+            project: "mork".into(),
+            mode: Mode::Full,
+            stage: Stage::Brief,
+            brief: Some("The outline".into()),
+            draft: Some("The draft".into()),
+            previous_plan: Some("The previous plan".into()),
+            plan: Some(Plan { deliverables: vec![first, Deliverable::default()], current: 1 }),
+            ..Card::default()
+        };
+        let mut state = State::default();
+        state.cards.insert(card.id.clone(), card);
+        state
+    }
+
+    fn show(full: bool) -> Value {
+        let d = super::card(&state(), "fac-1", full);
+        d.answer.and_then(Result::ok).unwrap_or_default()["card.show"].clone()
+    }
+
+    #[test]
+    fn a_compact_card_leaves_out_its_plan_texts_and_handoffs() {
+        let compact = show(false);
+        for gone in ["/outline", "/previous_plan", "/brief/message", "/deliverables/0/approved/text"] {
+            assert_eq!(compact.pointer(gone), None, "{gone}");
+        }
+        assert_eq!(compact.pointer("/deliverables/0/handoff"), None);
+        assert_eq!(compact.pointer("/brief/state"), Some(&json!("waiting for approval")));
+        assert_eq!(compact.pointer("/deliverables/0/approved/approval/at_ms"), Some(&json!(7)));
+        let full = show(true);
+        let texts = [
+            "/outline",
+            "/previous_plan",
+            "/brief/message",
+            "/deliverables/0/approved/text",
+            "/deliverables/0/handoff",
+        ];
+        let said: Vec<_> = texts.iter().filter_map(|p| full.pointer(p)).collect();
+        let want = ["The outline", "The previous plan", "The draft", "The approved plan", "What it left"];
+        assert_eq!(said, want.map(|w| json!(w)).iter().collect::<Vec<_>>());
+    }
 }

@@ -249,6 +249,7 @@ export type Command =
       before?: number;
       count?: number;
       turns?: boolean;
+      full?: boolean;
     } }
   | { "history.search": {
       words: string;
@@ -444,9 +445,11 @@ export type Command =
     } }
   | { "card.show": {
       card: CardId;
+      full?: boolean;
     } }
   | { findings: {
       card: CardId;
+      full?: boolean;
     } }
   | { "card.create": {
       project: ProjectId;
@@ -533,6 +536,7 @@ export type Command =
     } }
   | { "memory.search": {
       words: string;
+      full?: boolean;
     } }
   | { "memory.write": {
       memory: string;
@@ -547,6 +551,7 @@ export type Command =
     } }
   | { "memory.stats": {
       memory?: string;
+      full?: boolean;
     } }
   | { "notes.add": {
       kind: NewNote;

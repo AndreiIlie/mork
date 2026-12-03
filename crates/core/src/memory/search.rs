@@ -21,10 +21,15 @@ pub(crate) fn index(state: &State, project: Option<&str>, mork: Option<&ProjectI
     }
     for memory in std::iter::once(GENERAL).chain(project.filter(|p| *p != GENERAL)) {
         for f in state.memory_files.values().filter(|f| f.memory == memory) {
-            let _ = writeln!(index, "{memory}/{}: {}", f.name, f.description);
+            let _ = writeln!(index, "{}", file_row(f, true));
         }
     }
     index
+}
+
+pub(super) fn file_row(file: &MemoryFile, qualified: bool) -> String {
+    let name = if qualified { format!("{}/{}", file.memory, file.name) } else { file.name.clone() };
+    format!("{name}: {}", file.description)
 }
 
 fn tokens(lowercase: &str) -> impl Iterator<Item = &str> {
@@ -57,7 +62,7 @@ impl<'a, 'q> Document<'a, 'q> {
     }
 }
 
-pub(super) fn search(state: &State, from: &Sender, words: &str) -> Value {
+pub(super) fn search(state: &State, from: &Sender, words: &str, full: bool) -> Value {
     let project =
         if let Sender::Agent(key) = from { super::seat_card(state, key).map(|c| c.project.as_str()) } else { None };
     let words = words.to_lowercase();
@@ -84,10 +89,14 @@ pub(super) fn search(state: &State, from: &Sender, words: &str) -> Value {
     hits.sort_by(|(score_a, a), (score_b, b)| {
         score_b.total_cmp(score_a).then_with(|| a.memory.cmp(&b.memory)).then_with(|| a.name.cmp(&b.name))
     });
-    let files: Vec<_> = hits
-        .into_iter()
-        .take(SEARCH_MAX)
-        .map(|(_, f)| json!({"memory": f.memory, "name": f.name, "description": f.description}))
-        .collect();
+    // A compact hit is one line, as the opening prompt's memory index gives it (fac-897).
+    let row = |f: &MemoryFile| {
+        if full {
+            json!({"memory": f.memory, "name": f.name, "description": f.description})
+        } else {
+            json!(file_row(f, true))
+        }
+    };
+    let files: Vec<_> = hits.into_iter().take(SEARCH_MAX).map(|(_, f)| row(f)).collect();
     json!({"memory.search": {"files": files}})
 }

@@ -359,16 +359,26 @@ impl Engine {
     }
 
     /// `history`: a page of a place's messages before one, within its line (fac-42); the turns
-    /// between them only with `turns` (fac-280).
-    pub(super) fn history(&self, place: &mork_types::PlaceId, before: u64, count: u64, turns: Option<bool>) -> Value {
+    /// between them only with `turns` (fac-280); compact unless `full` (fac-897).
+    pub(super) fn history(
+        &self,
+        place: &mork_types::PlaceId,
+        (before, count): (u64, u64),
+        turns: bool,
+        full: bool,
+    ) -> Value {
         let pasted = self.opts.home.pasted();
         let page = mork_core::views::conversation::history(&self.state, place.as_str(), before, count, Some(&pasted));
         let mut page = bounded_page(page);
-        if turns.unwrap_or(false) {
+        if turns {
             page.turns = self.chat_turns(place.as_str(), &page.messages, Some(before));
             super::chat::bound(&mut page.turns);
         }
-        json!(HistoryAnswer { history: page })
+        let mut answer = json!(HistoryAnswer { history: page });
+        if !full {
+            mork_core::views::conversation::compact(&mut answer["history"]);
+        }
+        answer
     }
 
     fn screen_view(&self, watched: &super::Watched) -> Screen {

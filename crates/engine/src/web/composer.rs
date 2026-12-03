@@ -25,7 +25,7 @@ pub(super) fn route(text: String) -> Destination {
             return refuse(ErrorCode::Refused, "Use `mork ctl watch` in a terminal to watch a place.".into());
         }
         Parsed::Send(cmd) => {
-            let line = json!({"id": id, "cmd": cmd}).to_string();
+            let line = json!({"id": id, "cmd": whole(cmd)}).to_string();
             if line.len() > MAX_LINE {
                 return refuse(ErrorCode::TooLarge, "the line is over 1 MiB".into());
             }
@@ -43,6 +43,16 @@ pub(super) fn route(text: String) -> Destination {
         Parsed::Nothing => return Destination::Browser(json!({"id": id, "ok": {}}).to_string()),
     };
     Destination::Browser(json!({"id": id, "ok": {"composer": action}}).to_string())
+}
+
+// The window merges a typed history's page into its view, which draws whole messages (fac-897).
+fn whole(cmd: Command) -> Command {
+    match cmd {
+        Command::History { place, before, count, turns, .. } => {
+            Command::History { place, before, count, turns, full: Some(true) }
+        }
+        other => other,
+    }
 }
 
 fn help() -> Vec<(String, String)> {
@@ -136,7 +146,11 @@ mod tests {
             ("watch", false) => assert_eq!(frame["err"]["code"], "refused"),
             (_, false) if spec.faults_only => assert_eq!(frame["err"]["code"], "invalid"),
             (_, true) if !spec.faults_only && !matches!(spec.name, "watch" | "usage") => {
-                assert_eq!(&frame["cmd"], expected, "{text}");
+                let mut expected = expected.clone();
+                if spec.name == "history" {
+                    expected["history"]["full"] = json!(true);
+                }
+                assert_eq!(frame["cmd"], expected, "{text}");
                 assert!(Command::parse(&frame["cmd"], false).is_ok(), "{text}: {frame}");
             }
             _ => panic!("unexpected Console result for {text}: {frame}"),

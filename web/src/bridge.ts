@@ -278,7 +278,8 @@ export async function submitComposer(composer: ComposerDraft): Promise<{ action?
 
 // A size-limited view can omit its entire tail. Read the newest page when it supplies no cursor.
 export async function readHistory(place: string, before = Number.MAX_SAFE_INTEGER, turns = false): Promise<HistoryPage> {
-  const answer = await requestCommand({ history: { place, before, count: 100, turns } });
+  // The whole page: a compact one leaves out fields the view draws (fac-897).
+  const answer = await requestCommand({ history: { place, before, count: 100, turns, full: true } });
   const page = (answer as HistoryAnswer | null)?.history;
   if (page?.place !== place || !Array.isArray(page.messages) || typeof page.earlier !== "number") {
     throw new Error("unexpected history response");

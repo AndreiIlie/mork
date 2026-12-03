@@ -82,7 +82,11 @@ pub const CATALOG: &[CommandSpec] = &[
     read("watch", Engine, &[req("places", StrList), opt("tail", U64), opt("full", Bool)]),
     read("hook", Engine, &[]),
     read("wakes", Engine, &[]),
-    read("history", Engine, &[req("place", Str), opt("before", U64), opt("count", U64), opt("turns", Bool)]),
+    read(
+        "history",
+        Engine,
+        &[req("place", Str), opt("before", U64), opt("count", U64), opt("turns", Bool), opt("full", Bool)],
+    ),
     read("history.search", Engine, &[req("words", Str)]),
     read(
         "history.journal",
@@ -172,8 +176,8 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("deliverables", Lifecycle, &[req("card", Str), req("names", StrOrList), opt("sketch", Str)]),
     cmd("plan", Lifecycle, &[req("card", Str), req("deliverable", Pick), req("tasks", StrOrList)]),
     cmd("plan.task", Lifecycle, &[req("card", Str), req("deliverable", Pick), req("task", Pick)]),
-    read("card.show", Views, &[req("card", Str)]),
-    read("findings", Views, &[req("card", Str)]),
+    read("card.show", Views, &[req("card", Str), opt("full", Bool)]),
+    read("findings", Views, &[req("card", Str), opt("full", Bool)]),
     cmd("card.create", Board, &[req("project", Str), req("title", Str), req("description", Str), opt("id", Str)]),
     cmd(
         "card.change",
@@ -210,14 +214,14 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("auto", Messages, &[req("project", Str), opt("off", Bool)]),
     cmd("visual", Lifecycle, &[req("card", Str), opt("off", Bool)]),
     cmd("memory.read", Memory, &[req("memory", Str), req("name", Str)]),
-    read("memory.search", Memory, &[req("words", Str)]),
+    read("memory.search", Memory, &[req("words", Str), opt("full", Bool)]),
     cmd(
         "memory.write",
         Memory,
         &[req("memory", Str), req("name", Str), req("description", Str), req("text", Str), opt("new", Bool)],
     ),
     cmd("memory.delete", Memory, &[req("memory", Str), req("name", Str)]),
-    read("memory.stats", Memory, &[opt("memory", Str)]),
+    read("memory.stats", Memory, &[opt("memory", Str), opt("full", Bool)]),
     cmd(
         "notes.add",
         Memory,

@@ -7,11 +7,12 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use super::slot_client::{Link, fail, io_dir, lease, run_leased};
+use super::test_log::Log;
 use crate::runtime::locate::locate;
 
 /// `mork test --checks [paths…]`; its exit code. Paths are accepted and ignored: the gate checks
-/// the whole diff from the branch point.
-pub(super) fn run(mut link: Link, args: &[String], paths: &[String], own: &str) -> i32 {
+/// the whole diff from the branch point. The checks' own output is kept in a log unless `full`.
+pub(super) fn run(mut link: Link, args: &[String], paths: &[String], own: &str, full: bool) -> i32 {
     let root = match git(None, &["rev-parse", "--show-toplevel"]) {
         Ok(r) => PathBuf::from(r),
         Err(e) => return fail(&format!("no clone here: {e}"), 2),
@@ -49,7 +50,7 @@ pub(super) fn run(mut link: Link, args: &[String], paths: &[String], own: &str) 
     }
     let hidden = hide_scan(&root, &fork, &answer["internals"]);
     let code = match answer["lease"]["id"].as_str() {
-        Some(lease) => checks_stage(link, lease, &answer, &root, &fork, own),
+        Some(lease) => checks_stage(link, lease, &answer, (&root, &fork), own, full),
         None => 0,
     };
     if code == 0 && hidden { 1 } else { code }
@@ -74,7 +75,14 @@ fn hide_scan(root: &Path, fork: &str, internals: &Value) -> bool {
 }
 
 // The gate never runs a checks folder with uncommitted changes (4.7.2): neither does this.
-fn checks_stage(mut link: Link, lease: &str, answer: &Value, root: &Path, fork: &str, own: &str) -> i32 {
+fn checks_stage(
+    mut link: Link,
+    lease: &str,
+    answer: &Value,
+    (root, fork): (&Path, &str),
+    own: &str,
+    full: bool,
+) -> i32 {
     if answer["checks"]["at"]["dirty"].as_bool() == Some(true) {
         let _ = link.ask(json!({"test.done": {"lease": lease, "exit": 2}}));
         println!("checks: not run: the checks folder has uncommitted changes, and the gate runs none then");
@@ -87,7 +95,8 @@ fn checks_stage(mut link: Link, lease: &str, answer: &Value, root: &Path, fork: 
         .unwrap_or_default();
     let json = Path::new(&io).join("checks.json");
     let _ = std::fs::remove_file(&json);
-    let code = run_leased(link, lease, &argv, Some(root), own);
+    let log = if full { None } else { Log::open("checks") };
+    let code = run_leased(link, lease, &argv, Some(root), own, log.as_ref());
     println!("checks: exit {code}");
     let report = std::fs::read_to_string(&json).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
     // The seat's folder outlives the turn (fac-654): no later run reads this one's report.
@@ -98,7 +107,14 @@ fn checks_stage(mut link: Link, lease: &str, answer: &Value, root: &Path, fork: 
         .map(|f| locate(root, f["file"].as_str().unwrap_or_default(), f["line"].as_i64().unwrap_or(0)))
         .collect();
     // The gate's own judgement of the run (4.7.5); the folder's state was judged before it.
-    match mork_core::lifecycle::gates::report_verdict(Some(code), report.as_ref(), &located) {
+    let verdict = mork_core::lifecycle::gates::report_verdict(Some(code), report.as_ref(), &located);
+    // An untrusted run's reason is in its output; a trusted one's findings say what it found.
+    match (log, verdict.is_err()) {
+        (Some(log), true) => log.tell(false),
+        (Some(log), false) => println!("checks: the full log: {}", log.path().display()),
+        (None, _) => {}
+    }
+    match verdict {
         Err(why) => fail(&format!("checks: the gate wouldn't trust this run: {why}"), 2),
         Ok(0) => 0,
         Ok(n) => {

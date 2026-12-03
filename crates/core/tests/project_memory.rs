@@ -37,12 +37,8 @@ fn close(s: &mut Sim, id: &str) {
 
 fn names(s: &mut Sim, from: Sender, words: &str) -> Vec<String> {
     let result = s.cmd(from, json!({"memory.search": {"words": words}})).unwrap();
-    result["memory.search"]["files"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["name"].as_str().unwrap().to_owned())
-        .collect()
+    let row = |f: &Value| f.as_str().unwrap().split_once(": ").unwrap().0.split_once('/').unwrap().1.to_owned();
+    result["memory.search"]["files"].as_array().unwrap().iter().map(row).collect()
 }
 
 fn rows(s: &Sim, kind: &str, card: Option<&str>) -> Vec<Value> {
@@ -72,6 +68,23 @@ fn bm25_uses_whole_words_field_weights_and_rarity_within_scope() {
         s.operator(write(memory, name, "Equal", "weights")).unwrap();
     }
     assert_eq!(names(&mut s, Sender::Operator, "equal"), ["beta", "omega", "alpha"]);
+}
+
+#[test]
+fn search_and_stats_answer_one_line_per_file_unless_full() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.operator(write("web", "door", "Door quirks", "body")).unwrap();
+    let search = |s: &mut Sim, full| s.operator(json!({"memory.search": {"words": "door", "full": full}})).unwrap();
+    assert_eq!(search(&mut s, false)["memory.search"]["files"], json!(["web/door: Door quirks"]));
+    let whole = json!([{"memory": "web", "name": "door", "description": "Door quirks"}]);
+    assert_eq!(search(&mut s, true)["memory.search"]["files"], whole);
+    let stats = |s: &mut Sim, full| s.operator(json!({"memory.stats": {"memory": "web", "full": full}})).unwrap();
+    let compact = stats(&mut s, false);
+    assert_eq!(compact["memory.stats"]["memories"][0]["files"], json!(["door: Door quirks"]));
+    assert_eq!(compact["memory.stats"]["memories"][0]["written"], json!(1));
+    let file = &stats(&mut s, true)["memory.stats"]["memories"][0]["files"][0];
+    assert_eq!((&file["name"], &file["reads"], &file["last_read_ms"]), (&json!("door"), &json!(0), &Value::Null));
 }
 
 #[test]

@@ -376,11 +376,13 @@ An explicit `before` of `0` reads none.
 A seat reads only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
 A place outside that reach, `main` included, is refused, as is a seat of no card.
 Messages alone by default; with `--turns` (JSON: `"turns": true`) the page also carries its `turns`, each retained turn between its messages, as the window asks for them.
+Compact by default: each message leaves out what only draws the window (`kind`, `pending`, `cut` when false, `number` and `hand` when null, `findings` when empty) and its hand's copies of the message's `headline` and `text`; its text stays whole.
+With `--full` (JSON: `"full": true`) each message is whole, as the window asks for it.
 A page past its line keeps the messages nearest `before` (`earlier` counts the rest), so asking again from its oldest reaches them; messages posted since move no page.
 A read: allowed during a reload.
 Changes nothing.
 
-Examples: `mork ctl history main`, `mork ctl history main 4120 50`, `mork ctl history ex-550 4120 50 --turns`
+Examples: `mork ctl history main`, `mork ctl history main 4120 50`, `mork ctl history ex-550 4120 50 --turns --full`
 
 ### history.search
 
@@ -1034,7 +1036,7 @@ Sends a full card with an approved plan back to brief in the same run, the optio
 The card's whole submission is withdrawn, as `mock` withdraws it: a `built` waiting on its bundle or take, its checks, its review round, its verification, its place in the merge queue and a PR's wait all count for nothing, and a fix request held for its import is dropped.
 The review round is superseded; a failed round's findings not yet sent go with it, and earlier rounds' findings stay open.
 The clone and its commits stay as they are.
-While the replacement is being drafted, the previous outline and standalone plans are available as withdrawn in the builder’s context and in `card.show` under `previous_plan`.
+While the replacement is being drafted, the previous outline and standalone plans are available as withdrawn in the builder’s context and under `previous_plan` in `card.show <card> --full`.
 The card returns to brief to replace its outline; one in the merge queue leaves it, saying so in its room.
 A running builder turn finishes.
 Old-plan retries and corrections for the builder are dropped, including any owed when a running turn ends.
@@ -1308,15 +1310,16 @@ Example: `mork ctl post pr-web-42`
 ### findings
 
 A review card's findings, named by the review card or by the card it reviews: every finding its rounds raised, oldest first.
-Each has its number `n`, as `resolve` takes it, its `round`, who raised it (`by`), its `file`, `line`, `summary` and `proof`, and its `state`: `dropped`, `declined`, `resolved` or `open`, the first that holds in that order.
-Answers `{"findings": {"card", "of", "findings": [{"n", "round", "by", "file", "line", "summary", "proof", "state"}]}}`, `card` the review card and `of` the card it reviews, `null` for a PR's or a branch's own.
+Each has its number `n`, as `resolve` takes it, its `round`, who raised it (`by`), its `file`, `line` and `summary`, and its `state`: `dropped`, `declined`, `resolved` or `open`, the first that holds in that order.
+Answers `{"findings": {"card", "of", "findings": [{"n", "round", "by", "file", "line", "summary", "state"}]}}`, `card` the review card and `of` the card it reviews, `null` for a PR's or a branch's own.
+With `--full` (JSON: `"full": true`) each finding also carries its `proof`.
 Anyone who may read `card.show` may read it.
 For a known card without a review, answers with the requested card id, `of: null` and an empty findings list.
 The CLI exits 0.
 Refused for an unknown card.
 A read.
 
-Example: `mork ctl findings ex-550`, or `mork ctl findings pr-web-42`
+Example: `mork ctl findings ex-550`, or `mork ctl findings pr-web-42 --full`
 
 ### triage
 
@@ -1459,10 +1462,12 @@ Example: `mork ctl plan.task ex-550 2 3`
 A card whole: its board file's text, notes and acceptance, its run, its open asks, its brief, its deliverables and its live seats.
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
-Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "outline", "previous_plan", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current", "handoff"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`; `carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, `handoff` what a finished deliverable's `built` left the next (`null` until then); none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
+Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
+With `--full` (JSON: `"full": true`) `brief` also carries its `message`, each `approved` its `text`, each deliverable its `handoff`, and the card its `outline` and `previous_plan`.
+`carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
 A read.
 
-Example: `mork ctl card.show ex-120`
+Example: `mork ctl card.show ex-120`, or `mork ctl card.show ex-120 --full`
 
 ### card.create
 
@@ -1852,7 +1857,8 @@ Ties sort by memory, then file name.
 
 A seat searches `general` and its card's project; an orchestrator or the operator every memory.
 No read is counted.
-Answers `{"memory.search": {"files": [{"memory", "name", "description"}]}}`.
+Answers `{"memory.search": {"files": ["<memory>/<name>: <description>"]}}`, one line per file, as the opening prompt's memory index gives them.
+With `--full` (JSON: `"full": true`) each file is `{"memory", "name", "description"}`.
 Any sender.
 
 Example: `mork ctl memory.search "door timing"`
@@ -1907,14 +1913,14 @@ Example: `mork ctl memory.delete mork wall-tests`
 The memories' counts and files, or one memory's.
 Memories are listed with `general` first, then configured projects in their file order, then removed projects alphabetically.
 Per memory, its files `written` (rewrites included), `read` and `deleted`, counted since its first write and kept when its files go, and `reviewed_ms`, the operator's last send to review in UTC milliseconds since the epoch, or null when none has been recorded.
-Per file, its `writer`, `origin`, `written_ms`, `reads` and `last_read_ms`.
+Per file, one line, `<name>: <description>`; with `--full` (JSON: `"full": true`) `{"name", "description", "writer", "origin", "written_ms", "reads", "last_read_ms"}`.
 Only new seat reads update the read counts and last-read times.
 Earlier values carry forward.
 Files stay until removed with `memory.delete`.
 Answers `{"memory.stats": {"memories": [{"memory", "written", "read", "deleted", "reviewed_ms", "files"}]}}`.
 A read.
 
-Example: `mork ctl memory.stats general`
+Example: `mork ctl memory.stats general`, or `mork ctl memory.stats general --full`
 
 ### notes.add
 
@@ -2083,10 +2089,13 @@ The key must contain exactly 64 ASCII hex digits.
 Runs the tests of what you touched, in your clone, in a test slot: it waits for one.
 Its first argument chooses what: `--run <program> [arguments…]`, `--file <path>…`, `--checks` or `--walls [--no-default-features] <file> [<filter>]`, each below.
 `mork test --help` prints this.
+
+`--run`, `--checks` and `--walls` keep the command's whole output, stdout and stderr together, in a log in your seat's home, `~/mork-test/run.log`, `checks.log` or `walls.log`, which the next run of the same form replaces, and print a summary with the log's path.
+A leading `--full` (`mork test --full --run …`) passes the whole output through instead, keeping no log, as does a home where the log can't be made, which it says.
 A researcher's or baseline seat's run takes a project slot and a machine test run, but not its card's slot.
 
 With none of them it is refused, with arguments or none.
-The command's own output passes through; it exits with the command's code (0 a pass), 2 when it can't run (no wall, no Mork running, no clone, a suite refused, `--run` with no command, `--file` with no paths or no one-file command), 3 when the slot was lost, 126 when `--run`'s first word is a file that isn't a program (it says to put the program first), 127 when the command couldn't be started.
+It exits with the command's code (0 a pass), 2 when it can't run (no wall, no Mork running, no clone, a suite refused, `--run` with no command, `--file` with no paths or no one-file command), 3 when the slot was lost, 126 when `--run`'s first word is a file that isn't a program (it says to put the program first), 127 when the command couldn't be started.
 With no slot free it says `mork test: waiting for a slot (<why>)` and waits; across a reload, a restart or a new build of Mork it waits for it and asks again, then runs when granted a slot, for `--run`, `--file` and `--checks`.
 While Mork is recovering it waits, asking again.
 `--run` and `--file` run where you start them: run them from the clone's root.
@@ -2102,8 +2111,8 @@ The engine scans the submitted commits for known secrets when the card reaches c
 When `[internals] hide` is on, a full card's run also checks the commit messages from that branch point to HEAD against the hide list, as the submission does, and prints each word found with the commits holding it; any hit makes it exit 1 even when the checks pass.
 Its checks folder's git checkout is mounted read-only in the wall (the folder alone when it is in none), so they can read their own commit.
 
-The output names the checks command, the checks folder's commit and whether it is clean, then the checks' exit and the findings their report names; nothing it finds is kept.
-A run the gate wouldn't trust (no report, a report without a findings list, a status that isn't the exit, exit 0 naming findings, exit 1 naming nothing, a finding outside the clone, any other exit) says why.
+The output names the checks command, the checks folder's commit and whether it is clean, then the checks' exit, the log's path and the findings their report names; nothing it finds is kept.
+A run the gate wouldn't trust (no report, a report without a findings list, a status that isn't the exit, exit 0 naming findings, exit 1 naming nothing, a finding outside the clone, any other exit) says why, after what failed, the log's last 30 lines and its path.
 It exits 0 when the checks pass, 1 for findings, 2 for a run the gate wouldn't trust or a checks folder with uncommitted changes, which isn't run.
 A project with no checks says so and exits 0.
 
@@ -2124,7 +2133,9 @@ Give the program and each argument as separate words, never the whole command as
 `{io}` in an argument becomes your seat's `io/` folder, the one `MORK_IO` names.
 
 When `[mork] project` is configured, on that project it runs under its test settings: `env` with `MORK_UNWALLED=1`, and the app's `faults` added to a `cargo test` that builds the app and names no features of its own.
-Its stdin and output pass through (a heredoc reaches the command), and it exits with the command's code; nothing is remembered: only verification's and the merge queue's passes are.
+Its stdin passes through (a heredoc reaches the command), and it exits with the command's code; nothing is remembered: only verification's and the merge queue's passes are.
+Its output goes to the log, and once the command ends it prints, on a failure, what failed (the failed tests with their panics and rustc's errors, read as the suite's report reads them) and the output's last 30 lines; on a pass its last 5; then `The full log: <path>`.
+After a handover to a new build of Mork, the resumed run prints the same.
 
 Example: `mork test --run cargo test -p mork-core --test reviewer_history`
 
@@ -2142,7 +2153,7 @@ The optional filter is at most one nonempty word, with no leading hyphen, whites
 Anything else is refused in core before a slot, including a direct `test.lease` request.
 The seat names no program.
 
-It waits for a slot, then waits for the engine's supervised job to end, prints its stdout and stderr and exits with its code.
+It waits for a slot, then waits for the engine's supervised job to end, keeps its stderr, then its stdout, in the log, prints the summary `--run` prints, and exits with its code.
 A failed test raises no ask on the card, and no pass is remembered.
 Closing the command's connection, ending the seat's turn, a reload or a restart stops the run; it never resumes or runs again by itself.
 The slot is freed once the job is gone.

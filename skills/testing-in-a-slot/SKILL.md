@@ -24,7 +24,9 @@ A researcher's or baseline seat's run takes a project slot and a machine test ru
   A bare linter command (`npx eslint`) may pick up a global one with no config, and there is no `--lint` form.
 - **Not the suite:** only verification runs a project's whole suite, in a clone of its own, once the card's gates pass, and the merge queue again when the base moved.
   Never run the suite's command through `--run` either.
-- **A long run's log** goes under your working folder where git doesn't see it (`target/`, or `.git/`), never `/tmp`, which is emptied after every turn.
+- **What it prints:** `--run`, `--checks` and `--walls` keep the whole output in `~/mork-test/` (`run.log`, `checks.log`, `walls.log`, each replaced by the next run of its form) and print a summary: what failed, the last lines and the log's path.
+  Read more of the log with `grep` or `sed -n`; a leading `--full` (`mork test --full --run …`) passes the whole output through instead.
+- **Any other long run's log** goes under your working folder where git doesn't see it (`target/`, or `.git/`), never `/tmp`, which is emptied after every turn.
 - **Read the project's AGENTS.md** for how its tests are run from a wall: the features a build needs, the settings a test wants, the tests that skip themselves inside a wall and why.
 - **A failing test you didn't touch:** check whether it fails on the base too before changing anything; say what you found in your hand.
 - **Before adding a test,** read the repository's "Tests" rules: add one only where they call for it.
