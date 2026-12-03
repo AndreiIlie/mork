@@ -13,6 +13,8 @@ When a coding agent builds a change and its own tests pass, a second agent readi
 
 Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 84k lines of Rust outside tests, in 7 crates, and 7.6k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
 
+> This repository is published primarily as working documentation of my own workflow, not as a supported product. You are welcome to read through the design, lift ideas, fork it, or try it as-is on Linux.
+
 ![Mork Console](docs/screenshots/console.png)
 
 ## How it works
@@ -84,7 +86,7 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 Each release has the `mork` binary (built on Ubuntu 24.04), the dashboard in `web/dist` and an example config. Its release notes say which versions it upgrades from. [GitHub Releases](https://github.com/AndreiIlie/mork/releases)
 
 ```bash
-tag="v0.2.0"
+tag="v0.2.1"
 bundle="mork-${tag}-linux-x86_64"
 curl -fLO "https://github.com/AndreiIlie/mork/releases/download/$tag/$bundle.tar.gz"
 mkdir -p ~/.local/opt
