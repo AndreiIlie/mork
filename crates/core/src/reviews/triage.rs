@@ -377,6 +377,7 @@ fn send_chosen(
 ) {
     let id = c.id.clone();
     if chosen.is_empty() && pending.suite_failure.is_none() {
+        c.fix_difficulty = None;
         crate::queue::suite_news::told(p, &id);
         if c.paused {
             c.gates.checks_waiting = c.head.clone();

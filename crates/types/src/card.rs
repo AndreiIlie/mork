@@ -103,6 +103,12 @@ pub struct Card {
     /// The last accepted submission’s review foreman difficulty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_difficulty: Option<crate::choice::Rating>,
+    /// The last failed review round's builder fix difficulty: it rates fix and join requests until the next submission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix_difficulty: Option<crate::choice::Difficulty>,
+    /// The highest builder difficulty per topic of this run's deliverables: what any other fix or join request rates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_difficulty: Option<crate::choice::Difficulty>,
     /// Fix requests sent to the foreman in this run: none is held; from the third on,
     /// each is said in the room and in main.
     pub revisions: u32,

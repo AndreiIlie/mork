@@ -2,6 +2,7 @@
 //! other is stale. A pass approves the files reviewed; a fail's findings go to the reviewed card's foreman for fixes.
 
 use mork_types::card::{Card, Mode, Stage};
+use mork_types::choice::Difficulty;
 use mork_types::ids::{CardId, Sha};
 use mork_types::reply::{Finding, Outcome, Reply, Role};
 use mork_types::review::{Proofs, Raised, Round, Verdict};
@@ -98,6 +99,7 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
         json!({"named": kept, "n": open.n, "commit": open.commit, "passed": passed, "findings": raised.findings.len()});
     p.journal("review.verdict", Some(id.as_str()), data);
     if let Some(card) = fixer {
+        rate_fix(p, &card, r);
         return p.intent(Intent::CopyProofs { review: id, card, round: open.n });
     }
     let Some(card) = super::gate::subject(p, &rc).filter(|c| c.stage.is_live()) else { return };
@@ -112,6 +114,13 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
     // Its verification completes if its suite ended too (fac-375).
     crate::queue::runs::reviewed(p, &card.id, ctx);
     crate::queue::train::maintain(p, card.project.as_str(), ctx);
+}
+
+// The foreman's rating of the builder's fix stays on the fixing card for the fix and join requests that follow.
+fn rate_fix(p: &mut Poster<'_>, card: &CardId, r: &Reply) {
+    let Some(mut c) = p.card(card) else { return };
+    c.fix_difficulty = r.fix_difficulty.as_deref().and_then(|w| Difficulty::for_seat("builder", w).ok());
+    p.put_card(c);
 }
 
 fn say_passed(p: &mut Poster<'_>, id: &CardId, open: &Round) {
@@ -283,7 +292,7 @@ fn raiser(summary: &str) -> (&str, &str) {
 
 // The card whose clone fixes a failed round, and gets its proofs before a next round's clone replaces them
 // (fac-263): our card's, or our PR's owner; a colleague's PR or branch has no fixer, nor has a card past its life.
-fn fixer_of(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
+pub(crate) fn fixer_of(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
     let live = super::gate::subject(p, rc).is_some_and(|c| c.stage.is_live());
     let fixer = match rc.pr.filter(|_| super::gate::entry(rc)) {
         Some(pr) => crate::queue::approval::owner(p.state, rc.project.as_str(), pr).map(|c| c.id.clone()),

@@ -5,7 +5,7 @@ use mork_types::card::{Card, PendingRollover, Stage};
 use mork_types::choice::Difficulty;
 use mork_types::reply::Role;
 use mork_types::state::{Fresh, Sender};
-use mork_types::{AgentKey, CardId, Sha};
+use mork_types::{CardId, Sha};
 use serde_json::json;
 
 use crate::decide::Ctx;
@@ -32,6 +32,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     (card.draft, card.sketch, card.recap) = (None, None, false);
     card.recaps.clear();
     (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
+    super::fix_rating::raise_peak(&mut card, &next.next_difficulty);
     super::baseline::planning(p, card, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
     let mut row = json!({"deliverable": name, "head": head, "from": from});
@@ -78,13 +79,6 @@ fn roll(p: &mut Poster<'_>, id: &CardId, next: Difficulty, ctx: Ctx<'_>) {
     } else {
         crate::agents::fresh::replace(p.state, &mut a, f);
     }
-    let _ = crate::reviews::picks::rate(p, &mut a, next, ctx);
-    if let Some(mut dm) = p.agent(&AgentKey::new(format!("{key}/dm"))) {
-        dm.difficulty.clone_from(&a.difficulty);
-        if let Some(pair) = crate::agents::foremen::rooms_pair(&a) {
-            crate::agents::models::apply_pick(&mut dm, pair);
-        }
-        p.put_agent(dm);
-    }
     p.put_agent(a);
+    super::fix_rating::rate_builder(p, id, next, ctx);
 }

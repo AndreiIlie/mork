@@ -359,6 +359,73 @@ fn a_session_started_new_before_its_first_fix_keeps_a_warm_session_at_the_next()
     assert!(resume(&s), "the new session that took the first fix keeps the second");
 }
 
+fn builder_rating(words: &str) -> Difficulty {
+    Difficulty::for_seat("builder", words).unwrap()
+}
+
+fn rated(s: &Sim) -> Difficulty {
+    s.state.agents[BUILDER].difficulty.clone().unwrap()
+}
+
+fn engine_finding() -> Value {
+    json!({"file": "src/engine.rs", "line": 1, "summary": "Bad value", "proof": "Mismatch"})
+}
+
+// A two-deliverable card started at reasoning 3.5, its last deliverable rated lower and built, at checks.
+fn last_built() -> Sim {
+    let mut s = building(&["Engine", "Window"]);
+    s.turn(BUILDER, rollover(Value::Null, json!("backend=2.4,reasoning=2.0"), json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    s.turn(BUILDER, draft());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.built(CARD, "h2", "base1");
+    assert_eq!(rated(&s), builder_rating("backend=2.4,reasoning=2.0"));
+    s
+}
+
+#[test]
+fn a_non_review_fix_on_the_last_deliverable_rates_the_builder_at_its_deliverables_highest() {
+    let mut s = last_built();
+    s.checks(CARD, 1, &[engine_finding()]);
+    assert_eq!(rated(&s), builder_rating("backend=2.4,reasoning=3.5"));
+}
+
+#[test]
+fn a_failed_rounds_fix_rating_rates_the_builder_until_its_next_submission() {
+    let mut s = last_built();
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    s.round_rated(CARD, &[], &[engine_finding()], json!("ui=4.4"));
+    s.proofs_copied();
+    s.suite(CARD, 0);
+    assert_eq!(rated(&s), builder_rating("backend=2.4,reasoning=2.0"), "triage holds the fix request");
+    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
+    s.imported(CARD);
+    assert_eq!(s.engine_to(CARD, "builder").pop().unwrap().headline, "Returned from verification");
+    assert_eq!(rated(&s), builder_rating("ui=4.4"));
+    s.built(CARD, "h3", "base1");
+    assert!(s.card(CARD).fix_difficulty.is_none());
+    s.checks(CARD, 1, &[engine_finding()]);
+    assert_eq!(rated(&s), builder_rating("backend=2.4,reasoning=3.5"));
+}
+
+#[test]
+fn a_review_fail_returning_its_round_to_a_builder_needs_its_fix_rating() {
+    let mut s = last_built();
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let foreman = format!("{}/foreman", s.review_card(CARD));
+    let mut r = reply("review-fail", "The round");
+    r["findings"] = json!([engine_finding()]);
+    s.turn(&foreman, r);
+    match &s.state.agents[foreman.as_str()].owed {
+        Some(Owed::Correction { reason, .. }) => assert!(reason.contains("`fix_difficulty`"), "{reason}"),
+        other => panic!("the `review-fail` wasn't refused: {other:?}"),
+    }
+}
+
 // The card room's stages and pipeline, its timeline read from the Sim's journal as the engine reads it.
 fn rail(s: &Sim) -> (Vec<OverviewStage>, Vec<mork_types::view::StageMark>) {
     let rows: Vec<(i64, &str, &Value)> = s

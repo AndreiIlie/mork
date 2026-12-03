@@ -9,6 +9,7 @@ use mork_types::state::Job;
 
 use crate::messages::places::Who;
 use crate::post::Poster;
+use crate::reviews::verdict::fixer_of;
 
 /// An accepted `built`'s fields, for the card's gates once its checkout is captured.
 #[derive(Debug, Default)]
@@ -29,6 +30,7 @@ const NULLS: &str =
 
 /// Checks a reply's submission fields against what its `built` does now: each one is null where it does nothing.
 pub(crate) fn fields(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Result<Submission, String> {
+    fix_rating(p, who, r)?;
     let empty = r.review.is_none() && r.next_difficulty.is_none() && r.handoff.is_none();
     let Some(card) = submitted(p, who, r, job) else {
         // A builder's `built` the card can't take now meant to submit: its fields go unused, and the reply is told why.
@@ -50,6 +52,24 @@ pub(crate) fn fields(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Result<
     let handoff = r.handoff.as_deref().map(str::trim).filter(|h| !h.is_empty());
     let handoff = handoff.ok_or("finishing a deliverable needs its `handoff` for the next one's fresh session")?;
     Ok(Submission { review: None, rollover: Some(PendingRollover { next_difficulty, handoff: handoff.to_owned() }) })
+}
+
+// A review card's room foreman rates the builder's fix on a `review-fail` a full card fixes; every other reply can't.
+fn fix_rating(p: &Poster<'_>, who: &Who, r: &Reply) -> Result<(), String> {
+    let room = who.role == Role::Foreman && !who.key.as_str().ends_with("/dm");
+    let review = p.card(&CardId::new(who.place.as_str())).filter(|c| room && c.mode == Mode::Review);
+    let fixer = review.filter(|_| r.outcome == Outcome::ReviewFail).and_then(|rc| fixer_of(p, &rc));
+    match (r.fix_difficulty.as_deref(), fixer) {
+        (None, None) => Ok(()),
+        (Some(_), None) => Err(
+            "`fix_difficulty` is null unless a review card's `review-fail` returns its round to a full card's builder"
+                .into(),
+        ),
+        (None, Some(card)) => Err(format!(
+            "this `review-fail` returns its round to {card}'s builder: rate that fix in `fix_difficulty`, per builder topic"
+        )),
+        (Some(words), Some(_)) => Difficulty::for_seat("builder", words).map(|_| ()),
+    }
 }
 
 // The card a builder's `built` acts on: approved, no mock open, from a turn that read any request to continue.

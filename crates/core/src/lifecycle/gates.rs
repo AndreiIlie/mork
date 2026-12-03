@@ -83,6 +83,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
 
     if !moved && late_head(&card) {
         crate::reviews::picks::submitted(p, &mut card, ctx);
+        card.fix_difficulty = None;
         return late(p, card);
     }
     if let Some(hit) = take.and_then(|t| t.internals.as_deref()) {
@@ -102,6 +103,8 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
     }
     finish_deliverable(&mut card);
     crate::reviews::picks::submitted(p, &mut card, ctx);
+    // A failed round's fix rating covered the requests until this submission; later ones take the peak again.
+    card.fix_difficulty = None;
     p.journal("build.submitted", Some(id.as_str()), serde_json::json!({"head": card.head}));
     start_checks(p, card, ctx);
 }

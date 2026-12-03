@@ -95,6 +95,7 @@ Nothing reviews a review card in turn.
    Once your round and its suite both ended, the engine posts a colleague's PR findings and reports a colleague's branch's; our card's failed round goes to triage or to its builder as the `joins-and-the-train` skill's "A failed round with findings" says, and our PR gets only “No findings.” when clean.
    A standalone branch review with no linked implementation card keeps its ordinary report, without a hand.
    `review-pass` approves each of the round's files as the commit has them; `review-fail`, with the proven findings, holds them for that triage or sends them to our card's builder.
+   A `review-fail` that returns its round to our card's builder rates that builder's fix in `fix_difficulty`, per builder topic (`ui`, `backend`, `data`, `text`, `reasoning`), from what its findings need, as the instance's guideline rates a builder; every other reply leaves it null.
    A verdict on another commit, or from a turn begun before the round's request, counts for nothing: you are told which round waits.
    When the round is superseded by a new head, stop the reviewers' work and wait for the new candidate's round.
    A PR push with an identical diff against the same destination commit and the same integrated tree keeps the running round.
