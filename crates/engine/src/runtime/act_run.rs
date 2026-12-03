@@ -30,6 +30,8 @@ pub struct Call {
     /// The branches whose tips a fetch reports: a review card's, and its PR's destination (fac-95).
     pub branches: Vec<String>,
     pub review_heads: BTreeMap<CardId, HeadChange>,
+    /// Published waiting PRs of the action's project: each card's pushed head and verified base.
+    pub waiting_prs: BTreeMap<CardId, (Sha, Sha)>,
     /// Completed same-body comments on this PR, with IDs when available, excluded from crash
     /// recovery so another finding's thread cannot be claimed (R18, fac-111).
     pub same_done: Vec<Option<u64>>,
@@ -237,7 +239,23 @@ pub fn fetch(c: &Call, project: &str) -> Result<Value, ActionFailure> {
             (id, (change, same))
         })
         .collect();
-    Ok(json!({"base_tip": tip, "branches": branches, "contains": contains, "tips": tips, "review_heads": review_heads}))
+    let pr_conflicts: BTreeMap<_, _> = c
+        .waiting_prs
+        .iter()
+        .filter(|(_, (_, base))| base.as_str() != tip.as_str())
+        .filter_map(|(id, (head, _))| {
+            let files = mirror::merge_conflicts(&c.home, &m, head.as_str(), &tip)?;
+            Some((id, (head, files)))
+        })
+        .collect();
+    Ok(json!({
+        "base_tip": tip,
+        "branches": branches,
+        "contains": contains,
+        "tips": tips,
+        "review_heads": review_heads,
+        "pr_conflicts": pr_conflicts,
+    }))
 }
 
 fn same_review_diff(c: &Call, mirror: &Path, change: &HeadChange, project: &Project) -> bool {

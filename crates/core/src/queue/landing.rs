@@ -324,11 +324,34 @@ pub fn landed_at(
     let count = p.state.landings.get(&project).copied().unwrap_or_default() + 1;
     p.other.push(crate::state::Change::PutLandings { project: project.clone(), count });
     p.journal("card.landed", Some(id.as_str()), row);
-    crate::reviews::end::end(p, &c, ctx);
-    super::joins::early(p, &c, tip.clone().or(c.head.clone()), ctx);
+    after_landing(p, &c, tip, keep, ctx);
+}
+
+fn after_landing(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, keep: bool, ctx: Ctx<'_>) {
+    let (id, project) = (&c.id, &c.project);
+    crate::reviews::end::end(p, c, ctx);
+    super::joins::early(p, c, tip.clone().or(c.head.clone()), ctx);
     if let Some(tip) = &tip {
         super::refresh::seen(p, project.as_str(), tip);
     }
-    crate::lifecycle::overlaps::clear(p, &id);
-    super::train::maintain(p, &project, ctx);
+    // Manual merges already fetched in pr_merged::read; approval merges fetch now so waiting PRs check conflicts.
+    if !keep && has_waiting_pr(p, id, project.as_str()) {
+        p.fetch(project.as_str());
+    }
+    crate::lifecycle::overlaps::clear(p, id);
+    super::train::maintain(p, project, ctx);
+}
+
+fn has_waiting_pr(p: &Poster<'_>, landed: &CardId, project: &str) -> bool {
+    p.state.cards.values().any(|other| {
+        other.id != *landed
+            && other.project == project
+            && p.card(&other.id).is_some_and(|other| {
+                other.mode == Mode::Full
+                    && other.stage == Stage::Merging
+                    && !other.alarm
+                    && !other.paused
+                    && super::approval::waiting(&other)
+            })
+    })
 }

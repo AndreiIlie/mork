@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use mork_core::decide::{Decision, Event};
 use mork_types::action::{Action, ActionStatus, ActionWhat};
-use mork_types::card::Stage;
+use mork_types::card::{Landing, Mode, Stage};
 
 use super::act_run::Call;
 use super::{Engine, Input};
@@ -25,6 +25,26 @@ impl Locks {
 
 fn board_write(what: &ActionWhat) -> bool {
     matches!(what, ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. })
+}
+
+fn waiting_prs(
+    state: &mork_core::state::State,
+    project: &mork_types::ProjectId,
+    what: &ActionWhat,
+) -> BTreeMap<mork_types::CardId, (mork_types::Sha, mork_types::Sha)> {
+    if !matches!(what, ActionWhat::Fetch { .. }) {
+        return BTreeMap::new();
+    }
+    state
+        .cards
+        .values()
+        .filter(|c| c.project == *project && c.mode == Mode::Full && c.stage == Stage::Merging)
+        .filter(|c| !c.alarm && !c.paused)
+        .filter_map(|c| {
+            let Landing::Approval { base, .. } = c.landing.as_ref()? else { return None };
+            Some((c.id.clone(), (c.pushed.clone()?, base.clone())))
+        })
+        .collect()
 }
 
 // The project an action belongs to, for its lock.
@@ -110,6 +130,7 @@ impl Engine {
         } else {
             BTreeMap::new()
         };
+        let waiting_prs = waiting_prs(&self.state, &project, &action.what);
         Some(Call {
             home: self.opts.home.clone(),
             config: self.ctx.config.clone(),
@@ -119,6 +140,7 @@ impl Engine {
             heads,
             branches,
             review_heads,
+            waiting_prs,
             same_done,
             now: clock::now_ms(),
             verdict: self.pipe.verdict.of(&project),

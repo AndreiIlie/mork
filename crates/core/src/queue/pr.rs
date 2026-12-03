@@ -164,7 +164,7 @@ fn read(p: &mut Poster<'_>, mut c: Card, seen: &PrSeen, before_merge: bool, ctx:
 }
 
 // Whether an approved merge of the card is being called; one still waiting gives way to a hand merge (fac-98).
-fn calling(p: &Poster<'_>, id: &CardId) -> bool {
+pub(super) fn calling(p: &Poster<'_>, id: &CardId) -> bool {
     let merge = |a: &Action| matches!(a.what, ActionWhat::Merge { ref card, .. } if card == id);
     p.all_actions().any(|a| merge(a) && a.status == ActionStatus::Started)
 }

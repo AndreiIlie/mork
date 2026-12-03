@@ -33,6 +33,7 @@ Add the note, then run `action.retry <act-id>` as its request says.
 Its pull request gets one comment, “No findings.”, and no review of its own: the poller knows each head of it that passed, even before the pull request's number is recorded.
 Any other head of it, one pushed by hand or published by an older build, gets its pull request's review, its findings and failed run going to its builder alone.
 A conflict on master's tip goes to its builder as a join.
+When the base advances while a published PR waits for approval or manual merge, a conflicting base tip sends `Join the base` to its builder automatically (closing its `approve-pr` ask), while a non-conflicting base update leaves the waiting PR untouched.
 The card then waits for his merge or approval out of the merge queue, for days if need be, its stage still `merging`, with a message linking the pull request.
 Its turns run meanwhile.
 Its verified pushed head raises an engine `approve-pr` ask in the implementation card's room, with that head and the PR link, asking the operator to review and merge it, or to approve it on approval projects.

@@ -51,7 +51,7 @@ A deliverable another follows ends with a fresh session of yours for the next on
   Agree a replacement outline in a fresh session, keeping commits.
   Recap and approve each new standalone plan in order.
   Its approve asks you to "Continue the build" from the new plan and the decisions recorded since.
-- **A join:** "Join the base" (a submitted head lacks the newest base tip the engine has seen, a peer landed on the card's files, the merge of the base into its candidate conflicted, or the forge refused the operator's approved merge for its conflicts): merge the base in yourself.
+- **A join:** "Join the base" (a submitted head lacks the newest base tip the engine has seen, a peer landed on the card's files, the merge of the base into its candidate conflicted, a published waiting PR conflicts with a moved base, or the forge refused the operator's approved merge for its conflicts): merge the base in yourself.
 - **A PR** (a repository with PRs): the `pull-requests` skill has the flow.
   The engine asks the operator to review and merge on the forge by default, or to approve the verified head when the project uses approval merging.
 - **"Reword a comment":** a waking request carrying the refusal's reason when a PR comment is refused, asking you to reword the finding and post it again.

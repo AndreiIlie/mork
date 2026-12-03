@@ -198,6 +198,39 @@ pub(crate) fn integrated_tree(home: &Home, mirror: &Path, head: &str, base: &str
     .ok()
 }
 
+/// Conflicted file paths when integrating `base` into `head`, or `None` when the merge is clean
+/// or cannot be computed.
+pub(crate) fn merge_conflicts(home: &Home, mirror: &Path, head: &str, base: &str) -> Option<Vec<String>> {
+    if is_ancestor(home, mirror, base, head) {
+        return None;
+    }
+    // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
+    let env = [
+        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+        ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+        ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
+    ];
+    let args = ["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "--", head, base];
+    let out = crate::jobs::launch::short_env(home.root(), &args, mirror, FETCH, &env).ok()?;
+    if out.status.code() != Some(1) {
+        return None;
+    }
+    parse_conflict_paths(&out.stdout)
+}
+
+fn parse_conflict_paths(stdout: &[u8]) -> Option<Vec<String>> {
+    let text = String::from_utf8_lossy(stdout);
+    let mut parts = text.split('\0');
+    let tree = parts.next()?.trim();
+    if tree.len() < 40 || !tree.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut conflicts: Vec<String> = parts.take_while(|p| !p.is_empty()).map(str::to_owned).collect();
+    conflicts.sort();
+    conflicts.dedup();
+    Some(conflicts)
+}
+
 pub fn parents(home: &Home, mirror: &Path, commit: &str) -> Vec<String> {
     git(home, mirror, &["rev-list", "--parents", "-n", "1", commit], FETCH)
         .map(|o| o.split_whitespace().skip(1).map(str::to_owned).collect())
@@ -347,6 +380,42 @@ mod tests {
         assert_eq!(added_secret(&home, &dir, &added, &head, &secrets).unwrap(), None);
         let hit = added_secret(&home, &dir, &base, &head, &secrets).unwrap();
         assert_eq!(hit, Some(format!("a credential, in fixture:2 (commit {added})")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merge_conflicts_reports_real_conflicts_and_ignores_clean_or_ancestor_bases() {
+        let dir = std::env::temp_dir().join(format!("mork-test-merge-conflicts-{}", crate::random::salt().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let home = Home::new(dir.join("home"));
+        let run = |args: &[&str]| git(&home, &dir, args, FETCH).unwrap();
+        run(&["init", "-q"]);
+        run(&["config", "user.name", "Example"]);
+        run(&["config", "user.email", "example@example.invalid"]);
+        std::fs::write(dir.join("shared.txt"), "base\n").unwrap();
+        std::fs::write(dir.join("other.txt"), "other\n").unwrap();
+        run(&["add", "shared.txt", "other.txt"]);
+        run(&["commit", "-qm", "base"]);
+        let base1 = run(&["rev-parse", "HEAD"]);
+        run(&["checkout", "-qb", "feature"]);
+        std::fs::write(dir.join("shared.txt"), "feature\n").unwrap();
+        run(&["add", "shared.txt"]);
+        run(&["commit", "-qm", "feature change"]);
+        let head = run(&["rev-parse", "HEAD"]);
+        run(&["checkout", "-q", &base1]);
+        std::fs::write(dir.join("other.txt"), "clean base change\n").unwrap();
+        run(&["add", "other.txt"]);
+        run(&["commit", "-qm", "clean base"]);
+        let base_clean = run(&["rev-parse", "HEAD"]);
+        std::fs::write(dir.join("shared.txt"), "conflicting base change\n").unwrap();
+        run(&["add", "shared.txt"]);
+        run(&["commit", "-qm", "conflicting base"]);
+        let base_conflict = run(&["rev-parse", "HEAD"]);
+
+        assert_eq!(merge_conflicts(&home, &dir, &head, &base1), None);
+        assert_eq!(merge_conflicts(&home, &dir, &head, &base_clean), None);
+        assert_eq!(merge_conflicts(&home, &dir, &head, &base_conflict), Some(vec!["shared.txt".to_owned()]));
+        assert_eq!(merge_conflicts(&home, &dir, &head, "0000000000000000000000000000000000000000"), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

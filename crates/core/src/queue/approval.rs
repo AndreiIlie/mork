@@ -6,7 +6,7 @@ use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Candidate, Card, Landing, Mode, Stage};
 use mork_types::work::{ActionFailure, OpenPr, PrSeen, PrState};
 use mork_types::{CardId, ProjectId, Sha};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::pr::repo_of;
 use crate::decide::Ctx;
@@ -242,6 +242,48 @@ pub fn join(p: &mut Poster<'_>, mut c: Card, why: &str, tip: Sha, ctx: Ctx<'_>) 
     let project = c.project.clone();
     super::joins::through_foreman(p, c, why, tip, ctx);
     super::train::maintain(p, project.as_str(), ctx);
+}
+
+/// Waiting published PRs that conflict with the fetched base tip leave for their join right away.
+pub fn fetched(p: &mut Poster<'_>, project: &str, tip: &Sha, v: &Value, ctx: Ctx<'_>) {
+    let Ok(conflicts) =
+        serde_json::from_value::<std::collections::BTreeMap<CardId, (Sha, Vec<String>)>>(v["pr_conflicts"].clone())
+    else {
+        return;
+    };
+    for (id, (head, files)) in conflicts {
+        let Some(c) = p.card(&id).filter(|c| auto_join_ready(p, c, project, tip, &head)) else { continue };
+        let why = conflict_reason(&c, tip, &files, ctx);
+        join(p, c, &why, tip.clone(), ctx);
+    }
+}
+
+fn auto_join_ready(p: &Poster<'_>, c: &Card, project: &str, tip: &Sha, head: &Sha) -> bool {
+    let Some(Landing::Approval { base, .. }) = c.landing.as_ref() else { return false };
+    c.project == project
+        && c.mode == Mode::Full
+        && c.stage == Stage::Merging
+        && !c.alarm
+        && !c.paused
+        && c.pushed.as_ref() == Some(head)
+        && base != tip
+        && !super::pr::calling(p, &c.id)
+}
+
+fn conflict_reason(c: &Card, tip: &Sha, files: &[String], ctx: Ctx<'_>) -> String {
+    let base = super::joins::base(c, ctx);
+    let pr = c.pr.map_or_else(|| "its PR".to_owned(), |n| format!("PR {n}"));
+    let mut why = format!("{pr} conflicts with {base}'s tip {}", tip.short());
+    let shown: Vec<&str> = files.iter().take(10).map(String::as_str).collect();
+    let more = files.len().saturating_sub(shown.len());
+    if !shown.is_empty() {
+        if more > 0 {
+            why.push_str(&format!(" in {} and {more} more", shown.join(", ")));
+        } else {
+            why.push_str(&format!(" in {}", shown.join(", ")));
+        }
+    }
+    why
 }
 
 /// Asks the operator to merge or approve a verified PR when it is published (fac-375).
