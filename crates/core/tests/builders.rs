@@ -914,7 +914,7 @@ fn last_deliverable_keeps_its_recorded_pick_after_post_verify_fix_rerates_builde
     let _fix_job = s.turn_started(BUILDER);
 
     let (stages, _) = rail(&s);
-    let last = stages.iter().filter(|st| st.deliverable.is_some()).next_back().unwrap();
+    let last = stages.iter().rfind(|st| st.deliverable.is_some()).unwrap();
     assert_eq!(last.deliverable.as_ref().unwrap().pick.as_ref(), Some(&last_pick));
     let after = place(&s.state, CARD, None, &Outside::default(), s.ctx());
     let live = after.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
