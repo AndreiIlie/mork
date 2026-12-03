@@ -771,3 +771,229 @@ fn assert_pr_and_adopted_pr_drop_guards(sim: &mut Sim, card: &str, rc: &str) {
     let err = sim.operator(json!({"resolve": {"card": rc, "n": 1, "dropped": "try without thread"}})).unwrap_err();
     assert!(err.message.contains("no person's reply was read on finding #1's thread"), "{err:?}");
 }
+
+fn pr_entry(pr: u64, head: &mork_types::Sha) -> mork_types::work::OpenPr {
+    mork_types::work::OpenPr {
+        review_requested: false,
+        pr,
+        author: "colleague".into(),
+        title: format!("PR {pr}"),
+        branch: format!("feat-{pr}"),
+        head: head.clone(),
+        fork: false,
+        ours: false,
+        dest: "master".into(),
+        updated: String::new(),
+        link: String::new(),
+        description: String::new(),
+        tickets: Vec::new(),
+    }
+}
+
+fn settle_pr_fetch(sim: &mut Sim, branch: &str, head: &mork_types::Sha) {
+    use mork_types::action::ActionWhat;
+    let fetches: Vec<_> = sim
+        .pending()
+        .into_iter()
+        .filter(|a| matches!(&a.what, ActionWhat::Fetch { project, .. } if project == "ex"))
+        .collect();
+    for a in fetches {
+        let base = sha("base1");
+        sim.returned(&a.id, Ok(json!({"base_tip": base, "tips": {"master": base, branch: head}})));
+    }
+}
+
+fn drive_pr_candidate(sim: &mut Sim, rc: &str, commit: &mork_types::Sha, files: &[&str], changed: &[&str]) {
+    use mork_types::review::DiffSize;
+    use mork_types::work::{CheckRun, Checkout, FinalRun, Made, Purpose};
+    let id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
+    let tree = format!("tree-{commit}");
+    let made = Made {
+        diff_size: Some(DiffSize { lines: 20, files: files.len() as u64 }),
+        commit: Some(commit.clone()),
+        tree: Some(tree.clone()),
+        contents: common::contents(commit.as_str(), files),
+        conflicts: Vec::new(),
+        into_pushed: false,
+        review_changes: Some(common::contents(commit.as_str(), changed)),
+    };
+    sim.end_job(&id, serde_json::to_value(made).unwrap());
+    let check =
+        sim.open_jobs(|p| matches!(p, Purpose::TrainRun { card, checks: true, .. } if card.as_str() == rc))[0].clone();
+    let at = Checkout { head: Some(commit.clone()), tree: Some(tree), tracked_clean: true, clean: true };
+    let run = FinalRun {
+        head: commit.clone(),
+        before: at.clone(),
+        after: at,
+        checks: Some(CheckRun {
+            head: commit.clone(),
+            exit: Some(0),
+            report: Some(json!({"status": 0, "findings": [], "base": sha("base1"), "head": commit})),
+            failure_output: None,
+            folder_commit: "c1".into(),
+            folder_dirty: false,
+            located: Vec::new(),
+            folder_moved: false,
+        }),
+        ran: true,
+        exit: Some(0),
+        output: String::new(),
+        phase: None,
+        failing: None,
+        logs: Default::default(),
+    };
+    sim.end_job(&check, json!(run));
+}
+
+fn finish_pr_clone(sim: &mut Sim, rc: &str, commit: &mork_types::Sha, threads: Value) {
+    use mork_types::work::Purpose;
+    let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == rc))[0].clone();
+    sim.end_job(&clone, json!({"at": commit, "threads": threads}));
+}
+
+fn settle_pr_comments(sim: &mut Sim, next_comment_id: &mut u64) -> Vec<(u64, String, String)> {
+    use mork_types::action::ActionWhat;
+    let mut replies = Vec::new();
+    for a in sim.pending() {
+        match &a.what {
+            ActionWhat::Comment { file, .. } => {
+                let res = if file.is_empty() {
+                    json!({})
+                } else {
+                    *next_comment_id += 1;
+                    json!({"id": *next_comment_id})
+                };
+                sim.returned(&a.id, Ok(res));
+            }
+            ActionWhat::ReplyComment { comment, commit, body, .. } => {
+                replies.push((*comment, commit.short().to_owned(), body.clone()));
+                sim.returned(&a.id, Ok(json!({})));
+            }
+            _ => {}
+        }
+    }
+    sim.settle_actions();
+    replies
+}
+
+fn finding_with_proof(file: &str, line: i64, summary: &str, proof: &str) -> Value {
+    json!({"file": file, "line": line, "summary": summary, "proof": proof})
+}
+
+fn setup_still_open_pr_round_one(sim: &mut Sim, rc: &str, foreman: &str, next_id: &mut u64) {
+    let (h1, c1) = (sha("h1"), sha("c1"));
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr_entry(5610, &h1)] });
+    settle_pr_fetch(sim, "feat-5610", &h1);
+    drive_pr_candidate(sim, rc, &c1, &["src/a.rs"], &["src/a.rs"]);
+    finish_pr_clone(sim, rc, &c1, json!({}));
+    sim.turn(
+        foreman,
+        verdict_reply(
+            "review-fail",
+            "Round 1 findings",
+            vec![
+                finding_with_proof("src/a.rs", 10, "Old summary 1", "Old proof 1"),
+                finding_with_proof("src/a.rs", 20, "Same summary 2", "Old proof 2"),
+                finding_with_proof("src/a.rs", 30, "Old summary 3", "Old proof 3"),
+                finding_with_proof("src/a.rs", 40, "Old summary 4", "Old proof 4"),
+                finding_with_proof("src/a.rs", 50, "Old summary 5", "Old proof 5"),
+            ],
+        ),
+    );
+    sim.suite(rc, 0);
+    settle_pr_comments(sim, next_id);
+}
+
+fn still_open_threads(replies_for_3: Value) -> Value {
+    json!({
+        "1": {"Ok": {"replies": [], "resolved": null}},
+        "2": {"Ok": {"replies": [], "resolved": null}},
+        "3": {"Ok": {"replies": replies_for_3, "resolved": null}},
+        "4": {"Ok": {"replies": [], "resolved": null}},
+        "5": {"Ok": {"replies": [], "resolved": {"by": "colleague", "at": "t1"}}},
+    })
+}
+
+fn assert_round_two_still_open_replies(sim: &mut Sim, rc: &str, foreman: &str, next_id: &mut u64) {
+    let (h2, c2) = (sha("h2"), sha("c2"));
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr_entry(5610, &h2)] });
+    settle_pr_fetch(sim, "feat-5610", &h2);
+    drive_pr_candidate(sim, rc, &c2, &["src/a.rs"], &["src/a.rs"]);
+    let r3 = json!([{"id": 1, "by": "colleague", "at": "t1", "text": "Fixed now."}]);
+    finish_pr_clone(sim, rc, &c2, still_open_threads(r3));
+    let r2_req = sim.engine_to(rc, "foreman").pop().unwrap().text;
+    assert!(r2_req.contains("Mork posts that explanation on its unresolved thread"), "{r2_req}");
+    let findings = vec![
+        finding_with_proof(
+            "src/a.rs",
+            12,
+            "#1 Still broken on empty input",
+            "The guard only skips null, not empty strings.",
+        ),
+        finding_with_proof("src/a.rs", 20, "Same summary 2", "Updated proof 2 after retry."),
+        finding_with_proof("src/a.rs", 30, "#3 Still fails on cold cache", "Cache miss still bypasses the check."),
+    ];
+    let answer = json!({"answer": {"card": rc, "n": 3, "text": "Still fails when the cache is cold."}});
+    run_turn(sim, foreman, &[answer], verdict_reply("review-fail", "Round 2 findings", findings));
+    sim.suite(rc, 0);
+    let r2 = settle_pr_comments(sim, next_id);
+    let s = h2.short();
+    let e1 =
+        format!("Still open at {s}.\n\nStill broken on empty input\n\nThe guard only skips null, not empty strings.");
+    let e2 = format!("Still open at {s}.\n\nSame summary 2\n\nUpdated proof 2 after retry.");
+    assert!(r2.contains(&(101, s.to_owned(), e1)), "{r2:?}");
+    assert!(r2.contains(&(102, s.to_owned(), e2)), "{r2:?}");
+    assert_eq!(
+        r2.iter().filter(|(cid, _, _)| *cid == 103).collect::<Vec<_>>(),
+        vec![&(103, s.to_owned(), "Still fails when the cache is cold.".to_owned())]
+    );
+    assert!(r2.contains(&(104, s.to_owned(), format!("Still open at {s}."))), "{r2:?}");
+    assert!(!r2.iter().any(|(cid, _, _)| *cid == 105), "{r2:?}");
+}
+
+fn assert_round_three_and_kept_head_replies(sim: &mut Sim, rc: &str, foreman: &str, next_id: &mut u64) {
+    let (h3, c3, h4, c4) = (sha("h3"), sha("c3"), sha("h4"), sha("c4"));
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr_entry(5610, &h3)] });
+    settle_pr_fetch(sim, "feat-5610", &h3);
+    drive_pr_candidate(sim, rc, &c3, &["src/a.rs"], &["src/a.rs"]);
+    let replies_3 = json!([
+        {"id": 1, "by": "colleague", "at": "t1", "text": "Fixed now."},
+        {"id": 2, "by": "colleague", "at": "t2", "text": "Fixed the cold cache case in h3."}
+    ]);
+    finish_pr_clone(sim, rc, &c3, still_open_threads(replies_3));
+    let r3_req = sim.engine_to(rc, "foreman").pop().unwrap().text;
+    assert!(r3_req.contains("raise it again by its number with your updated explanation"), "{r3_req}");
+    let finding = finding_with_proof(
+        "src/a.rs",
+        31,
+        "#3 Cold-cache fix still misses warm eviction",
+        "Evicting an entry resets the flag but skips the fallback read.",
+    );
+    sim.turn(foreman, verdict_reply("review-fail", "Round 3 findings", vec![finding]));
+    sim.suite(rc, 0);
+    let r3 = settle_pr_comments(sim, next_id);
+    let s3 = h3.short();
+    let e3 = format!(
+        "Still open at {s3}.\n\nCold-cache fix still misses warm eviction\n\nEvicting an entry resets the flag but skips the fallback read."
+    );
+    assert!(r3.contains(&(103, s3.to_owned(), e3)), "{r3:?}");
+
+    // Push h4 with no candidate changes (`gate::keeps`): no round reads h4, so still-open replies stay bare.
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr_entry(5610, &h4)] });
+    settle_pr_fetch(sim, "feat-5610", &h4);
+    drive_pr_candidate(sim, rc, &c4, &["src/a.rs"], &[]);
+    sim.suite(rc, 0);
+    let r4 = settle_pr_comments(sim, next_id);
+    assert!(r4.contains(&(103, h4.short().to_owned(), format!("Still open at {}.", h4.short()))), "{r4:?}");
+}
+
+#[test]
+fn still_open_pr_reply_includes_updated_explanation_and_respects_suppression() {
+    const RC: &str = "pr-ex-5610";
+    const FOREMAN: &str = "pr-ex-5610/foreman";
+    let mut sim = Sim::new();
+    let mut next_id = 100;
+    setup_still_open_pr_round_one(&mut sim, RC, FOREMAN, &mut next_id);
+    assert_round_two_still_open_replies(&mut sim, RC, FOREMAN, &mut next_id);
+    assert_round_three_and_kept_head_replies(&mut sim, RC, FOREMAN, &mut next_id);
+}

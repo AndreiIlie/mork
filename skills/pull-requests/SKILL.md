@@ -67,7 +67,7 @@ The round gives its reviewer the colleagues’ replies and who resolved the thre
 A reason that holds is dropped with the reviewer’s own one or two sentences (`resolve --dropped`), posted before the thread is resolved if needed; a reason that does not hold gets the reviewer’s own explanation (`answer`), once per finding, leaving it open for the operator’s ruling.
 Later replies are still read and may justify dropping it, without a second rebuttal.
 Resolving a thread alone closes no finding.
-An earlier open finding gets “Still open at <short commit>.” once per head only when its thread was read as unresolved, with no extra reminder at the head where its reviewer answers; a person-resolved or unreadable thread gets none.
+An earlier open finding gets “Still open at <short commit>.” once per head only when its thread was read as unresolved, followed by the finding’s updated summary and proof when the current round’s verdict raised it again, with no extra reminder at the head where its reviewer answers; a person-resolved or unreadable thread gets none.
 A failed read retains the last successful contents.
 A finding with no comment has its comment requested as before.
 The completion note names findings answered, dropped and left open silently on resolved threads.

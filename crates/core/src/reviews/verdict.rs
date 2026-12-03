@@ -254,8 +254,12 @@ fn raise_one(
         return (x.n, first);
     }
     let same = |x: &Raised| !x.resolved && x.file == f.file && x.line == f.line && x.summary == f.summary;
-    if let Some(x) = review.raised.iter().find(|x| same(x)) {
-        return (x.n, seen.insert(x.n));
+    if let Some(x) = review.raised.iter_mut().find(|x| same(x)) {
+        let first = seen.insert(x.n);
+        if first {
+            x.proof.clone_from(&f.proof);
+        }
+        return (x.n, first);
     }
     let n = review.raised.last().map_or(1, |x| x.n + 1);
     seen.insert(n);

@@ -1370,7 +1370,8 @@ Its words are the reviewer’s own one or two sentences.
 Words refused by the engine's outward check consume no answer: reword the same reply.
 A second answer is refused; later replies are still read at each round and may justify a drop with `resolve --dropped`.
 Resolving a thread alone closes nothing.
-At the head where the reviewer answers, no additional “Still open at” is posted; routine reminders are also suppressed on threads read as person-resolved or whose resolution could not be read.
+At the head where the reviewer answers, no additional “Still open at” reply is posted; on other heads where an earlier finding is raised again on an unresolved thread, the “Still open at <short commit>.” reply includes the finding’s updated summary and proof.
+Routine reminders are still suppressed on threads read as person-resolved or whose resolution could not be read.
 The last successful thread read is retained when a later read fails.
 Answers `{"answer": {"card", "n", "action"}}` for the reply’s action.
 Refused for a resolved finding or one with no PR comment or head.

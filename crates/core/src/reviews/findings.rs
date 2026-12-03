@@ -6,9 +6,9 @@ use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::reply::Finding;
-use mork_types::review::{Raised, Review, Round};
+use mork_types::review::{Raised, Review, Round, Verdict};
 use mork_types::state::{AgentStatus, MessageKind, Sender};
-use mork_types::{ActionId, CardId};
+use mork_types::{ActionId, CardId, Sha};
 use serde_json::{Value, json};
 
 use crate::decide::{Ctx, Decision};
@@ -43,6 +43,7 @@ pub(super) fn failed(p: &mut Poster<'_>, card: &Card, ctx: Ctx<'_>) -> String {
     let Some(pr) = card.pr else { return String::new() };
     let review = card.review.as_deref();
     let round = run_round(card);
+    let named = current_named(card);
     let earlier: Vec<&Raised> =
         review.into_iter().flat_map(Review::open_findings).filter(|x| x.round < round).collect();
     let new = card.findings.iter().filter(|f| !earlier.iter().any(|x| same(x, f))).count();
@@ -58,7 +59,7 @@ pub(super) fn failed(p: &mut Poster<'_>, card: &Card, ctx: Ctx<'_>) -> String {
         if super::threads::silent(x) || super::threads::answered_here(p, x, card.head.as_ref()) {
             continue;
         }
-        let body = format!("Still open at {}.", commit.short());
+        let body = still_open_body(x, &commit, named.contains(&x.n));
         let repo = crate::queue::pr::repo_of(card, ctx.config);
         let what = ActionWhat::ReplyComment { card: card.id.clone(), pr, comment: thread, commit, body, repo };
         comment(p, what, false);
@@ -284,9 +285,33 @@ pub fn replied(p: &mut Poster<'_>, card: &CardId, id: &ActionId, ctx: Ctx<'_>) {
     }
 }
 
+// Findings named by the current head's failed round; empty when no round read this head (fac-882).
+fn current_named(card: &Card) -> &[u32] {
+    let review = card.review.as_deref();
+    let last = review.and_then(|r| r.rounds.iter().rev().find(|r| !r.is_pending()));
+    let read = |r: &Round| r.head.as_ref().zip(card.head.as_ref()).is_none_or(|(a, b)| a == b);
+    match last {
+        Some(r) if r.verdict == Some(Verdict::Failed) && read(r) => &r.named,
+        _ => &[],
+    }
+}
+
+fn still_open_body(x: &Raised, commit: &Sha, rechecked: bool) -> String {
+    let head = format!("Still open at {}.", commit.short());
+    if !rechecked {
+        return head;
+    }
+    let detail = parts_body(&x.summary, &x.proof);
+    if detail.is_empty() { head } else { format!("{head}\n\n{detail}") }
+}
+
 // A comment's body: the issue, a blank line, its proof (fac-260); a blank one left out.
 fn body(f: &Finding) -> String {
-    let parts: Vec<&str> = [f.summary.trim(), f.proof.trim()].into_iter().filter(|s| !s.is_empty()).collect();
+    parts_body(&f.summary, &f.proof)
+}
+
+fn parts_body(summary: &str, proof: &str) -> String {
+    let parts: Vec<&str> = [summary.trim(), proof.trim()].into_iter().filter(|s| !s.is_empty()).collect();
     parts.join("\n\n")
 }
 
