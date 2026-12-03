@@ -79,27 +79,31 @@ impl Config {
 
     /// Quota percentage points burned per API dollar for `(cli, bucket, account)`, falling back to `bench`.
     pub fn pool_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
-        let configured = if cli == Cli::Claude {
-            account
-                .and_then(|name| self.claude_pool(name))
-                .and_then(|p| if bucket == "fable" { p.fable_points_per_dollar } else { p.points_per_dollar })
-        } else {
-            self.pools.get(&crate::usage::pool_name(cli, bucket)).and_then(|p| p.points_per_dollar)
-        };
+        let configured = self.quota_pool(cli, bucket, account).and_then(|pool| {
+            if cli == Cli::Claude && bucket == "fable" {
+                pool.fable_points_per_dollar
+            } else {
+                pool.points_per_dollar
+            }
+        });
         configured.unwrap_or_else(|| bench::points_per_dollar(cli, bucket))
     }
 
     /// Five-hour window points per API dollar for `(cli, bucket, account)`: configured, else the weekly rate times
     /// `bench::five_hour_multiple`.
     pub fn pool_five_hour_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
-        let configured = if cli == Cli::Claude {
-            account.and_then(|name| self.claude_pool(name)).and_then(|p| p.five_hour_points_per_dollar)
-        } else {
-            self.pools.get(&crate::usage::pool_name(cli, bucket)).and_then(|p| p.five_hour_points_per_dollar)
-        };
+        let configured = self.quota_pool(cli, bucket, account).and_then(|pool| pool.five_hour_points_per_dollar);
         configured.unwrap_or_else(|| {
             self.pool_points_per_dollar(cli, bucket, account) * bench::five_hour_multiple(cli, bucket)
         })
+    }
+
+    fn quota_pool(&self, cli: Cli, bucket: &str, account: Option<&str>) -> Option<&PoolConfig> {
+        if cli == Cli::Claude {
+            account.and_then(|name| self.claude_pool(name))
+        } else {
+            self.pools.get(&crate::usage::pool_name(cli, bucket))
+        }
     }
 
     /// Resolves a Claude subscription selector by exact config name, `claude <name>` key, or display label.
