@@ -8,6 +8,7 @@ description: "Use when you are a review card's foreman: a round of our card's br
 A review card is its foreman's to review: our card's branch (`branch-<project>-<branch>`), a pull request (`pr-<project>-<n>`) or a colleague's branch (`branch-<project>-<branch>`).
 The engine makes our card's branch card with its first round at the implementing card's delegation level and ends it when the card lands or closes, on a repository with PRs too, before its PR is published.
 Every review runs in its candidate's verification: its destination (a branch's base) merged in, the checks, then your round and the whole suite side by side, the results returned once both ended.
+On the configured Mork project, an outside review (a colleague's PR or a `review.branch` card) runs only the suite's walled phase, its wall tests skipped outside every wall.
 A full card goes to review once its last deliverable's `built` submits it, so each topic covers interactions across all deliverables.
 Nothing reviews a review card in turn.
 
@@ -15,7 +16,7 @@ Nothing reviews a review card in turn.
    "Review round <n> of <card>" gives its commit, base, starting list of files, bases of earlier rounds with verdicts, kept reviewers with their topics and last reviewed rounds, findings still to verify with their raisers.
    For a linked full card, read its outline and approved deliverable plans under "Under review."
    Your clone is at the round's commit.
-   Our card's PR round carries no plan.
+   Our card's PR round request carries no plan: its card's specification and approved plans are under "Under review".
    Our PRs and full colleague reviews receive the complete checks report when checks fail.
    Standard colleague reviews keep correctness lint and layers, omitting known ESLint style, copies and words findings with dropped counts.
    Your session's "Under review" is the card's agreed specification, its marked later decisions included; the rest of its room stays out.

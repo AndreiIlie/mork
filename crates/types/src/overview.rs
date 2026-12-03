@@ -57,9 +57,6 @@ pub struct OverviewStage {
 pub struct OverviewDeliverable {
     /// Its number in the outline, from 1.
     pub n: u32,
-    /// `plan` while its plan is agreed, `build` once approved; absent before it starts.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub phase: Option<String>,
     /// The finished session's pick, from its `deliverable.completed` row; the live one's is its seat's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<SessionPick>,

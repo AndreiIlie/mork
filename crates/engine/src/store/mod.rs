@@ -132,6 +132,9 @@ impl Store {
             } else if version < 56 {
                 inline_asks::migrate(&tx)?;
             }
+            if version != 0 && version < retired::SEATS_GONE {
+                retired::drop_old_seats(&tx)?;
+            }
             set_meta_in(&tx, "migrated_by", build)?;
             tx.pragma_update(None, "user_version", schema::NEWEST)?;
             version = schema::NEWEST;
@@ -282,7 +285,7 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
     match kind {
         "agent" => {
             let v: serde_json::Value = serde_json::from_str(data)?;
-            if !retired::mocker(&v) && !retired::old_seat(s, &v) {
+            if !retired::mocker(&v) {
                 let a: Agent = serde_json::from_value(v)?;
                 s.agents.insert(a.key.clone(), a);
             }
@@ -397,10 +400,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
                 params![j.id.as_str(), status, j.settled_ms, serde_json::to_string(j)?],
             )?;
         }
-        Change::PutCard(c) => {
-            retired::drop_archived_seats(tx, c)?;
-            put_entity(tx, "card", c.id.as_str(), &serde_json::to_string(c)?)?;
-        }
+        Change::PutCard(c) => put_entity(tx, "card", c.id.as_str(), &serde_json::to_string(c)?)?,
         Change::PutAsk(a) => put_entity(tx, "ask", &a.id, &serde_json::to_string(a)?)?,
         Change::PutLimit(l) => put_entity(tx, "limit", &l.key(), &serde_json::to_string(l)?)?,
         Change::PoolReset(r) => write_reset(tx, r)?,
@@ -434,16 +434,13 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::SetDeepSweepPulses { .. } => {}
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
         Change::PutNote(_) | Change::RemoveNote { .. } => notes::write(tx, c)?,
-        Change::AddMessage(m) => add_message(tx, m)?,
+        Change::AddMessage(m) => {
+            tx.execute(
+                "INSERT INTO messages (seq, place, data) VALUES (?1, ?2, ?3)",
+                params![i64::try_from(m.seq).unwrap_or(i64::MAX), m.place.as_str(), serde_json::to_string(m)?],
+            )?;
+        }
     }
-    Ok(())
-}
-
-fn add_message(tx: &rusqlite::Transaction<'_>, m: &mork_types::state::Message) -> Result<()> {
-    tx.execute(
-        "INSERT INTO messages (seq, place, data) VALUES (?1, ?2, ?3)",
-        params![i64::try_from(m.seq).unwrap_or(i64::MAX), m.place.as_str(), serde_json::to_string(m)?],
-    )?;
     Ok(())
 }
 

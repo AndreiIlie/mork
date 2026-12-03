@@ -38,7 +38,9 @@ fn train_plan(
         checks: k.as_ref().map(|k| FinalChecks { command: k.command.clone(), base: on.0.clone() }),
         // The command the job was made with, whatever a reload set since (M4.11).
         test: test.clone(),
-        phase: suite_phase(*unwalled, own),
+        // A run outside every wall runs the recorded wall tests alone, whatever the config says now; Mork's `own`
+        // suite otherwise runs walled; any other suite has no phase.
+        phase: if *unwalled { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) },
     };
     let mut pl = plan(purpose, JobKind::Check, argv, &dir, name).rw(dir);
     pl.unwalled = *unwalled;
@@ -50,12 +52,6 @@ fn train_plan(
     }
     pl.files.insert("work.json".into(), json_of(&order)?);
     Ok(pl)
-}
-
-// The phase a train run's suite is told: a run outside every wall runs the recorded wall tests alone, whatever the
-// config says now; Mork's `own` suite otherwise runs walled; any other suite has no phase.
-fn suite_phase(unwalled: bool, own: bool) -> Option<String> {
-    if unwalled { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) }
 }
 
 fn suite_log(io: &Path) -> Option<Vec<u8>> {
@@ -140,8 +136,7 @@ impl Engine {
         let dir = self.train_dir(card, *clone);
         let checks = j["checks_exit"].as_i64().and_then(|c| i32::try_from(c).ok()).map(|code| {
             let report = read_report(io, "final-checks.json");
-            let project = self.card(card).map(|c| c.project).unwrap_or_default();
-            let mut run = self.final_checks(project.as_str(), commit, &dir, code, report, started);
+            let mut run = self.final_checks(card, commit, &dir, code, report, started);
             self.keep_checks_failure(&mut run, j["checks_output"].as_str().unwrap_or_default());
             run
         });
@@ -166,7 +161,7 @@ impl Engine {
     // candidate's clone, the folder's commit read at the launch and refused when it moved since (M3.12).
     pub(super) fn final_checks(
         &self,
-        project: &str,
+        card: &CardId,
         head: &Sha,
         clone: &Path,
         code: i32,
@@ -184,7 +179,7 @@ impl Engine {
                 fs.iter().map(at).collect()
             })
             .unwrap_or_default();
-        let (now, folder_dirty) = self.project_checks_folder(project);
+        let (now, folder_dirty) = self.checks_folder(card);
         let folder_commit = started.map_or_else(|| now.clone(), str::to_owned);
         CheckRun {
             head: head.clone(),
@@ -211,33 +206,29 @@ impl Engine {
         if !dirty {
             return None;
         }
-        Some(finished(serde_json::to_value(untrusted_run(head, folder_commit)).unwrap_or_default()))
-    }
-}
-
-// A run never launched, as its checks folder had uncommitted changes: nothing ran, its checks untrusted (4.7.2).
-fn untrusted_run(head: &Sha, folder_commit: String) -> FinalRun {
-    let none = Checkout { head: None, tree: None, tracked_clean: false, clean: false };
-    let checks = CheckRun {
-        head: head.clone(),
-        exit: None,
-        report: None,
-        failure_output: None,
-        folder_commit,
-        folder_dirty: true,
-        located: Vec::new(),
-        folder_moved: false,
-    };
-    FinalRun {
-        head: head.clone(),
-        before: none.clone(),
-        after: none,
-        checks: Some(checks),
-        ran: false,
-        exit: None,
-        output: String::new(),
-        phase: None,
-        failing: None,
-        logs: BTreeMap::new(),
+        let none = Checkout { head: None, tree: None, tracked_clean: false, clean: false };
+        let checks = CheckRun {
+            head: head.clone(),
+            exit: None,
+            report: None,
+            failure_output: None,
+            folder_commit,
+            folder_dirty: true,
+            located: Vec::new(),
+            folder_moved: false,
+        };
+        let run = FinalRun {
+            head: head.clone(),
+            before: none.clone(),
+            after: none,
+            checks: Some(checks),
+            ran: false,
+            exit: None,
+            output: String::new(),
+            phase: None,
+            failing: None,
+            logs: BTreeMap::new(),
+        };
+        Some(finished(serde_json::to_value(run).unwrap_or_default()))
     }
 }

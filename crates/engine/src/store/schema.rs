@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 69 stores a review foreman's `fix_difficulty` in deferred verdicts (fac-879), which older builds can't read.
-pub const NEWEST: u32 = 69;
+/// Version 70 has deleted the retired planner and builder-child seat rows (fac-891), which older builds keep skipping.
+pub const NEWEST: u32 = 70;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

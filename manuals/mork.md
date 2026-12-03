@@ -114,6 +114,7 @@ The wall keeps its own `/run`, `/tmp`, `/var/tmp`, `/proc`, `/dev` and `/work`, 
 When work needs one of his hidden files, what he runs or its ports, send your project's orchestrator a concrete request: it can copy a file, redacted, into your clone's `.git/` and answer about his paths, commands and ports.
 
 `/tmp` is emptied after your turn; a file a later turn needs lives in your working folder where git doesn't see it (under `.git/`; on a review card, under `.git/mork/`, all its clone keeps through its rounds).
+Where the clone's `.git/` is read-only, a full card's builder at brief and a report card's foreman, it lives in the card's shared `work/<card>/` folder instead.
 A walled turn can run loopback servers of its own.
 It reaches the machine on its project's `host_ports` and its card's preview (`MORK_PORT`) and mock ports, excluding the web bridge and configured tunnels.
 A linked review card can also reach the approved mock port named in its round request.

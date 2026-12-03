@@ -201,10 +201,11 @@ pub(crate) fn suite_passed(
     }
     let phase = run.phase.as_deref();
     k.walled_only = !*unwalled && phase == Some("walled") && walled_only_for(p.state, &c, ctx);
-    let owed = if k.walled_only { Owed::Nothing } else { after_pass(c.project.as_str(), *unwalled, phase, ctx) };
-    if owed != Owed::Nothing {
+    // A pass counts at once off Mork's own project, after a run outside every wall's unwalled phase, or for an outside
+    // review's walled phase; any other owes the wall tests its walled phase recorded, or its walled phase again.
+    if !k.walled_only && walls_owed(c.project.as_str(), ctx) && (!*unwalled || phase != Some("unwalled")) {
         // A recovered legacy run made no wall-test records: only an explicit walled pass owes host work.
-        let unwalled = owed == Owed::WallTests;
+        let unwalled = !*unwalled && phase == Some("walled");
         let (card, commit, on, clone, test) = (card.clone(), commit.clone(), on.clone(), *clone, Some(test.clone()));
         return job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks: false, test, unwalled }, ctx);
     }
@@ -422,27 +423,6 @@ const WALLED_ONLY: &str = "its walled phase alone, its wall tests skipped outsid
 
 pub(crate) fn verification_gates(c: &Card, ctx: Ctx<'_>) -> &'static str {
     if configured_suite(c, ctx.config).is_some() { "review round and suite" } else { "review round" }
-}
-
-// What a passed suite run owes before its pass counts (fac-65): nothing, the wall tests its walled phase recorded, run
-// outside every wall, or its walled phase again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Owed {
-    Nothing,
-    WallTests,
-    Walled,
-}
-
-// Nothing while the project isn't Mork's own, or after a run outside every wall in its unwalled phase; the recorded
-// wall tests after its walled phase; else the walled phase again, as no explicit walled phase recorded them.
-fn after_pass(project: &str, unwalled: bool, phase: Option<&str>, ctx: Ctx<'_>) -> Owed {
-    if !walls_owed(project, ctx) || (unwalled && phase == Some("unwalled")) {
-        Owed::Nothing
-    } else if !unwalled && phase == Some("walled") {
-        Owed::WallTests
-    } else {
-        Owed::Walled
-    }
 }
 
 // Whether a project's suite has wall tests that need a run outside every wall: Mork's own

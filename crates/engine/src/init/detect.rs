@@ -95,13 +95,10 @@ pub(super) fn installed(home: &Path) -> Result<Tools, String> {
     Ok(tools)
 }
 
+// A source checkout's built pages, two folders above a binary in its `target/<profile>/`.
 pub(super) fn web_assets(bin: &Path) -> Option<PathBuf> {
-    let parent = bin.parent()?;
-    [Some(parent), parent.ancestors().nth(2)]
-        .into_iter()
-        .flatten()
-        .map(|p| p.join("web/dist"))
-        .find(|p| p.join("index.html").is_file())
+    let dist = bin.parent()?.ancestors().nth(2)?.join("web/dist");
+    dist.join("index.html").is_file().then_some(dist)
 }
 
 #[cfg(test)]

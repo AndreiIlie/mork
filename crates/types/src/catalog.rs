@@ -127,7 +127,7 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd(
         "spawn",
         Agents,
-        &[req("card", Str), req("role", Str), opt("task", Str), req("difficulty", Str), opt("topic", Str)],
+        &[req("card", Str), req("role", Str), req("task", Str), req("difficulty", Str), opt("topic", Str)],
     ),
     cmd("ack", Messages, &[req("ask", Str)]),
     cmd(

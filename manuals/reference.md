@@ -568,7 +568,7 @@ Any of them can supply the deadline alone.
 While the manual prediction is active, `early_reset_ms` identifies it even when another deadline comes first.
 While the announced reset from `codex_resets_url` is active, `feed_reset` gives its deadline in `at_ms`, the feed's `note` and its source `url` when the feed gave one.
 `can_reset` is true for the Claude and Codex pools `pool.reset` accepts, false for agy's.
-The weekly pace calculation uses this deadline for each applicable week, including Claude’s Fable week.
+The weekly pace calculation gives each applicable week, Claude’s Fable week included, its own deadline: the earliest of that window's reported reset, the manual prediction and the announced reset.
 A Claude `account` holds its `id`, the pool's name in `[pools]`, and plan (`team` or `max`, empty when unknown).
 It is null for Codex and agy.
 `contexts` lists every seat in the state that has a reported context size (Claude, agy, and Codex through its app-server), taking its live stream context first and falling back to its stored context and effective window after a reload: the smaller of its reported window and `context_cap` on Claude, `context_cap` on agy, the reported one on Codex and, with the cap off, on every CLI.
@@ -708,7 +708,7 @@ A completed sweep in any mode or an engine-started sweep ended early resets the 
 
 To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's weekly spare (percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, and on a signed-in Claude pool with no weekly reading; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
-A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
+A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool; a signed-in Claude pool with no weekly reading stays open with no spare, except for a Fable model, whose Fable week still needs a reading.
 A missing five-hour share permits a run unless the limit is reached.
 Using the highest spare among those open pools, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
 The first eligible auto Deep sweep in project order starts before Pulse or Dream.
@@ -913,7 +913,7 @@ For a reviewer, `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic cor
 The build Mork runs reads it once, after any handover to that build.
 Refused with exit 2 and a usage line, sending nothing: a task in words or `--task` beside it, no path, an unreadable file, an empty text, or a request over Mork's 1 MiB line.
 
-Example: `mork ctl spawn ex-550 researcher --task-file .git/task.md --difficulty code=3.0`, or from stdin: `mork ctl spawn pr-ex-12 reviewer --task-file - --topic correctness --difficulty correctness=4.0 < task.md`
+Example: `mork ctl spawn ex-550 researcher --task-file "<Mork home>/work/ex-550/task.md" --difficulty code=3.0`, or from stdin: `mork ctl spawn pr-ex-12 reviewer --task-file - --topic correctness --difficulty correctness=4.0 < task.md`
 
 ### ack
 
@@ -956,6 +956,15 @@ With `--visual`, a full card starts in visual mode, as `visual` sets it, its bas
 Answers `{"start": {"card"}}`.
 Refused when no configured board holds it, `--visual` names a mode other than full, it is live, it is done on its board, its closed run's last head is still being kept (its final bundle, that head's import or its clone's removal is under way: start it again once the clone is removed), the mode is `light` or `review`, or, for full mode, the operator's review of its branch (`review.branch`) is under way: `done` it first.
 With `--visual`, the operator's or an orchestrator's alone: any other seat's is buzzed.
+
+Cards named after the first are carried by its run (JSON `carries`): `start ex-550 ex-551 ex-552 --difficulty 3.5` runs all three in ex-550's one plan, room, clone, branch, review and merge, and decisions stay on ex-550.
+When the word after the card is a mode word, it fills the mode (`start ex-550 report --difficulty 3.5`); otherwise each word after the card is one carried card as typed, never split at commas nor read as a JSON list.
+`--carries` takes a list (`ex-551,ex-552`, or a JSON array); an empty word, or a `--carries` naming no card or a blank one, is refused.
+Only a full run carries.
+Each carried card's board status is set to started with the run's own, the first turn waiting for every one of those writes, after a restart too, and to merged when the run lands, a merged PR included; those writes are held, retried and asked about in the run's room.
+A carried card is its run's, so it can't start alone or be carried by another run: while the run is live; while it is closed with a head or publication that hasn't landed (its last bundle still saving included), until a read of the boards finds the run's card closed on its board, a release that a later read missing its file, or a restart, keeps; and while its merged write from the run's landing is still to be done.
+A later run going on with work that hasn't landed must name the same carried cards; the Board's Start form fills them in.
+Refused, with nothing made, when a carried card is on no configured board or another project, is done or merged on its board, is live, is named twice, is held by another run, or its own earlier run left work that hasn't landed; when a report start names one; when a later run names another set than its unlanded work carried; while the take keeping that closed run's last head is held, which `action.retry` resumes, the run going on from that head once it is kept; and, for the run's own card, while another run holds it.
 
 `--difficulty` is required: how hard the card is for its seat, from 1.0 to 5.9, given by whoever starts it.
 A report card's foreman takes one bare rating, `--difficulty 3.5`.
@@ -1142,7 +1151,7 @@ Only the engine's choice is ever made again: when a turn reaches a usage limit, 
 A choice made before a session launched also moves when its pool's five-hour use exceeds 88% or its pool closes.
 A launched Claude seat stays on its pool across turns until that pool's window is reached, its sign-in fails or it leaves `[pools]`.
 A turn whose Claude sign-in is refused marks its pool `expired` (see `usage`), posts one line in main naming `mork login claude <name>`, and moves an engine-chosen seat to another open pool.
-The operator's pick, or a seat with no other open pool, waits until that pool's credentials change, which reopens it.
+The operator's pick waits until that pool's credentials change, which reopens it; an engine-chosen seat with no other open pool waits until then or until another pool opens, and the engine chooses again.
 The operator's pick, or a pair launched before the engine chose, is never moved: its turn waits on its pool's reset.
 A reused seat keeping his pair takes a new rating without being refused.
 
@@ -1150,7 +1159,7 @@ A pick sets that agent's selection while its wall, tools, credentials and author
 A running turn finishes with its launched selection.
 A pick waits as pending across restarts and applies on its next turn.
 `[seats.<name>]` configures only `tools`, `web`, `credentials`, `env`, `advisor` (used on Claude sessions alone) and `wall` (with `wall = "none"` refused on `baseline`).
-It carries no CLI, model, effort or routing defaults, and retired `[seats.planner]` entries are ignored.
+It carries no CLI, model, effort or routing defaults; a retired `[seats.planner]` table is ignored once it decodes, so one holding a key no seat takes, such as `model`, is a config error like any seat's.
 
 `model` is a full id, or the first word of a listed label (`sol` or `opus`, in any case) when no id matches it; a refusal names the ids when several models share that word.
 `cli`, `claude`, `codex` or `agy`, goes with `model`: when the same model text occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` / `opus` stays Claude), and `--cli` is required to pick another CLI (such as `--cli agy` for agy's Opus 5.5) or when the model has no default CLI.
@@ -1420,7 +1429,7 @@ The card’s Build stage shows its Plan, with the current deliverable expanded.
 The plan is posted in the card's room to its builder or foreman, numbered and naming its deliverable.
 An agent's plan is an update that wakes nobody.
 The operator's or an orchestrator's plan is a request that wakes the card's seat.
-Only the card's own builder or foreman publishes and marks them.
+Among agents, only the card's own builder or foreman publishes and marks them.
 Earlier task lists stay in the conversation.
 Answers `{"plan": {"card", "deliverable", "tasks", "seq"}}`, `tasks` counted, `seq` the message's.
 Refused for a card that isn't live, a deliverable it doesn't have by that name or number, an agent other than the card's own seat, or a plan with no task, more than 100 tasks, or a task over 400 characters.
@@ -2004,7 +2013,9 @@ For tools in the operator’s home, it lists the program file or its individual 
 For executables outside the standard system bin directories, it adds links under `<Mork home>/tools/bin` to the wall’s PATH.
 It sets `RUSTUP_HOME` when found and exposes the installed `toolchains`, `update-hashes` and `settings.toml` entries when inside the operator’s home.
 Cargo and npm get their shared download caches.
-The initial dashboard uses port 41900 and `web/dist` from the release bundle or source build when available.
+The initial dashboard uses port 41900.
+With a `web/dist` beside the binary, a release bundle's or a build's, init leaves `web_assets` unset, so the bridge serves each build's own pages.
+Run from a source checkout's `target/` folder, it sets `web_assets` to that checkout's `web/dist`, and a set `web_assets` pins the pages across builds, reloads and rollbacks.
 
 The markdown board lives at `<Mork home>/boards/<project>/backlog/`.
 Init creates `tasks/`, `completed/`, `archive/tasks/` and `config.yml` with the statuses Backlog, In Progress and Done.

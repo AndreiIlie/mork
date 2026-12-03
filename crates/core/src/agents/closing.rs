@@ -203,7 +203,7 @@ pub(super) fn ended(p: &mut Poster<'_>, mut a: Agent, job: &Job, end: &JobEnd, c
             Err(reason) if job.corrects.is_none() => {
                 p.journal("reply.refused", None, json!({"job": job.id.as_str(), "reason": reason}));
                 a.status = AgentStatus::Idle;
-                a.owed = Some(Owed::Correction { of: job.id.clone(), reason, submission: false });
+                a.owed = Some(Owed::Correction { of: job.id.clone(), reason });
                 p.put_agent(a);
                 return Settlement::Applied;
             }

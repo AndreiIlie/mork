@@ -125,11 +125,7 @@ pub(super) fn io_err(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> 
 pub(super) const NO_HOOKS: [&str; 4] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String, WorkError> {
-    git_command(&mut Command::new("git"), dir, args)
-}
-
-fn git_command(cmd: &mut Command, dir: &Path, args: &[&str]) -> Result<String, WorkError> {
-    let out = cmd.args(args).current_dir(dir).output().map_err(WorkError::Run)?;
+    let out = Command::new("git").args(args).current_dir(dir).output().map_err(WorkError::Run)?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
     } else {
@@ -226,8 +222,7 @@ fn clone(
     rebase: Option<&RebasePrevious>,
 ) -> Result<(), WorkError> {
     let (branch, start) = (at.branch, at.start);
-    // The engine reads the starting HEAD through confined file descriptors before the first writable builder turn.
-    git_command(Command::new("git").env("GIT_DEFAULT_REF_FORMAT", "files"), dir, &["init", "-q"])?;
+    git(dir, &["init", "-q"])?;
     if !exclude.is_empty() {
         let lines: String = exclude.iter().map(|f| format!("/{}\n", f.trim_start_matches('/'))).collect();
         std::fs::write(dir.join(".git/info/exclude"), lines).map_err(io_err("info/exclude"))?;

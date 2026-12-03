@@ -38,21 +38,8 @@ fn same(old: &Value, new: &Value) -> bool {
     match (old, new) {
         (Value::String(a), Value::String(b)) => a.value() == b.value(),
         (Value::Integer(a), Value::Integer(b)) => a.value() == b.value(),
-        (Value::InlineTable(a), Value::InlineTable(b)) => ["model", "cli", "label"]
-            .iter()
-            .all(|key| a.get(key).and_then(Value::as_str) == b.get(key).and_then(Value::as_str)),
         _ => false,
     }
-}
-
-fn retained(mut value: Value, next: &Value) -> Value {
-    if let Some(t) = value.as_inline_table_mut()
-        && let Some(old) = t.get_mut("efforts").and_then(Value::as_array_mut)
-        && let Some(new) = next.as_inline_table().and_then(|v| v.get("efforts")).and_then(Value::as_array)
-    {
-        *old = edit(old, new);
-    }
-    value
 }
 
 fn edit(old: &Array, next: &Array) -> Array {
@@ -60,11 +47,7 @@ fn edit(old: &Array, next: &Array) -> Array {
     let mut result = old.clone();
     result.clear();
     for entry in next {
-        let v = pool
-            .iter()
-            .position(|old| same(old, entry))
-            .map(|i| retained(pool.remove(i), entry))
-            .unwrap_or_else(|| entry.clone());
+        let v = pool.iter().position(|old| same(old, entry)).map(|i| pool.remove(i)).unwrap_or_else(|| entry.clone());
         result.push_formatted(v);
     }
     let mut notes = String::new();
