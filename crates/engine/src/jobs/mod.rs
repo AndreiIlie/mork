@@ -25,6 +25,7 @@ pub mod slot_client;
 pub mod stamps;
 pub mod suite_progress;
 pub mod supervisor;
+pub mod test_log;
 pub mod waker;
 pub mod wall;
 pub mod wall_exec;

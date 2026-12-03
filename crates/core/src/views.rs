@@ -30,10 +30,10 @@ use crate::state::State;
 
 /// One of the reads, by its command, past the buzz.
 pub fn command(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::CardShow { card: id } = cmd {
-        reads::card(state, id.as_str())
-    } else if let Command::Findings { card: id } = cmd {
-        findings::findings(state, id.as_str())
+    if let Command::CardShow { card: id, full } = cmd {
+        reads::card(state, id.as_str(), full.unwrap_or(false))
+    } else if let Command::Findings { card: id, full } = cmd {
+        findings::findings(state, id.as_str(), full.unwrap_or(false))
     } else if matches!(cmd, Command::Projects {}) {
         reads::projects(state, ctx)
     } else if matches!(cmd, Command::Actions {}) {

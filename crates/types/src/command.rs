@@ -44,6 +44,9 @@ pub enum Command {
         /// With it, the page also carries the turns between its messages (fac-280).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turns: Option<bool>,
+        /// With it, the whole answer: without it, its long or repeated fields are left out (fac-897).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full: Option<bool>,
     },
     /// The posted card-room messages and card records matching any of the words (fac-371).
     #[serde(rename = "history.search")]
@@ -287,10 +290,20 @@ pub enum Command {
     #[serde(rename = "plan.task")]
     PlanTask { card: CardId, deliverable: Pick, task: Pick },
     #[serde(rename = "card.show")]
-    CardShow { card: CardId },
+    CardShow {
+        card: CardId,
+        /// With it, the whole answer: without it, its long or repeated fields are left out (fac-897).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full: Option<bool>,
+    },
     /// A review card's findings, named by it or by the card it reviews.
     #[serde(rename = "findings")]
-    Findings { card: CardId },
+    Findings {
+        card: CardId,
+        /// With it, the whole answer: without it, its long or repeated fields are left out (fac-897).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full: Option<bool>,
+    },
     #[serde(rename = "card.create")]
     CardCreate {
         project: crate::ProjectId,
@@ -391,7 +404,12 @@ pub enum Command {
     MemoryRead { memory: String, name: String },
     /// The memory files matching any of the words, no read counted (fac-293).
     #[serde(rename = "memory.search")]
-    MemorySearch { words: String },
+    MemorySearch {
+        words: String,
+        /// With it, the whole answer: without it, its long or repeated fields are left out (fac-897).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full: Option<bool>,
+    },
     /// Creates or rewrites a memory file.
     #[serde(rename = "memory.write")]
     MemoryWrite {
@@ -409,6 +427,9 @@ pub enum Command {
     MemoryStats {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         memory: Option<String>,
+        /// With it, the whole answer: without it, its long or repeated fields are left out (fac-897).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full: Option<bool>,
     },
     /// Files a note to the project's orchestrator (fac-287), with source details for a smell or a proposal.
     #[serde(rename = "notes.add")]

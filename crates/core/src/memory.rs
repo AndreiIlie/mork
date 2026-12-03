@@ -56,17 +56,17 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     }
     let decided = if let Command::MemoryRead { memory, name } = cmd {
         found(state, memory, name, ctx).map(|f| lessons::read(state, from, f, ctx.now))
-    } else if let Command::MemorySearch { words } = cmd {
-        Ok(Decision::ok(search::search(state, from, words)))
+    } else if let Command::MemorySearch { words, full } = cmd {
+        Ok(Decision::ok(search::search(state, from, words, full.unwrap_or(false))))
     } else if let Command::MemoryWrite { memory, name, description, text, new } = cmd {
         lessons::write(state, from, Written { memory, name, description, text, new: new.unwrap_or(false) }, ctx)
     } else if let Command::MemoryDelete { memory, name } = cmd {
         staged::change(state, from, memory, mork_types::memory::Edit { name: name.clone(), after: None }, false, ctx)
-    } else if let Command::MemoryStats { memory } = cmd {
+    } else if let Command::MemoryStats { memory, full } = cmd {
         memory
             .as_deref()
             .map_or(Ok(()), |m| known(m, ctx))
-            .map(|()| Decision::ok(lessons::stats(state, memory.as_deref(), ctx.config)))
+            .map(|()| Decision::ok(lessons::stats(state, memory.as_deref(), ctx.config, full.unwrap_or(false))))
     } else {
         Err(format!("`{}` isn't a memory command", cmd.name()))
     };

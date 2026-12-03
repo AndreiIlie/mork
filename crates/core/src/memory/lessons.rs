@@ -180,8 +180,8 @@ fn dream_edit(p: &mut Poster<'_>, memory: &str, name: &str, by: &str) {
     p.put_card(card);
 }
 
-// `memory.stats`: each memory's counts and files, or `only`'s.
-pub(super) fn stats(state: &State, only: Option<&str>, config: &Config) -> Value {
+// `memory.stats`: each memory's counts and files, or `only`'s; a file's writer, times and reads only when `full`.
+pub(super) fn stats(state: &State, only: Option<&str>, config: &Config, full: bool) -> Value {
     let order: Vec<&str> = std::iter::once(GENERAL).chain(config.ordered_projects().map(|p| p.as_str())).collect();
     let mut memories = held(state);
     memories.sort_by_key(|m| order.iter().position(|p| p == m).unwrap_or(usize::MAX));
@@ -195,6 +195,9 @@ pub(super) fn stats(state: &State, only: Option<&str>, config: &Config) -> Value
                 .values()
                 .filter(|f| f.memory == m)
                 .map(|f| {
+                    if !full {
+                        return json!(format!("{}: {}", f.name, f.description));
+                    }
                     json!({"name": f.name, "description": f.description, "writer": f.writer, "origin": f.origin,
                            "written_ms": f.written_ms, "reads": f.reads, "last_read_ms": f.last_read_ms})
                 })

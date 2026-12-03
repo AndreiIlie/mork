@@ -6,7 +6,7 @@ description: "Use for a project's Dream pass to verify and consolidate project m
 # Dream
 
 Read the card and its input file for the project, fixed commit, previous Dream cursor, file budget and corrections.
-List the project's files with `mork ctl memory.stats <project>`.
+List the project's files with `mork ctl memory.stats <project> --full`.
 Compare each file’s last write with the memory’s reviewed_ms to identify changes since the last operator review.
 Use writer and origin to trace the lesson, and reads and last read to prioritize pruning.
 Read each file with `mork ctl memory.read <project> <name>`.

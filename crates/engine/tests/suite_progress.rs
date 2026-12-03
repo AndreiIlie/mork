@@ -51,6 +51,51 @@ xtask: mork-app tests/m0_walled_turn.rs: test m0_production_build_refuses_a_part
 }
 
 #[test]
+fn a_plain_cargo_run_is_summed_up_with_its_failures_its_tail_and_its_log() {
+    let failed = "\
+   Compiling mork-core v0.1.0
+     Running tests/a.rs (target/debug/deps/a-1)
+
+running 2 tests
+test one ... ok
+test two ... FAILED
+
+failures:
+
+---- two stdout ----
+
+thread 'two' panicked at crates/core/tests/a.rs:9:5:
+assertion `left == right` failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+failures:
+    two
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored
+
+error: test failed, to rerun pass `-p mork-core --test a`
+";
+    let report = suite_log::summary(failed, false, "/h/mork-test/run.log");
+    let (what, rest) = report.split_once("\n\nIts last lines:\n").unwrap();
+    assert!(
+        what.starts_with("What failed:\ntest two ... FAILED\n---- two stdout ----\nthread 'two' panicked"),
+        "{what}"
+    );
+    assert!(what.contains("error: test failed, to rerun pass"), "{what}");
+    assert!(!what.contains("test one") && !what.contains("RUST_BACKTRACE"), "{what}");
+    assert!(rest.starts_with("Compiling mork-core") && rest.ends_with("\n\nThe full log: /h/mork-test/run.log"));
+
+    let broken = "error[E0308]: mismatched types\n  --> a.rs:1:5\n   |\n\nwarning: unused\n";
+    let report = suite_log::summary(broken, false, "log");
+    assert!(report.starts_with("What failed:\nerror[E0308]: mismatched types\n  --> a.rs:1:5\n   |\n\n"), "{report}");
+    assert!(!report.split("Its last lines").next().unwrap().contains("warning"), "{report}");
+
+    let passed = (1..=9).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+    let report = suite_log::summary(&passed, true, "log");
+    assert_eq!(report, "Its last lines:\nline 5\nline 6\nline 7\nline 8\nline 9\n\nThe full log: log");
+}
+
+#[test]
 fn an_xtask_pass_without_its_count_leaves_the_whole_total_unknown() {
     let output = "\
 xtask: the suite, with faults: 1 test binaries, 3 tests, 2 at a time

@@ -34,6 +34,8 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
   A connection that belongs to no running job is refused.
 - **Answers.**
   An accepted command prints its `ok` answer as one JSON object on stdout and exits 0.
+  `findings`, `card.show`, `memory.search`, `memory.stats` and `history` answer compact: no proofs, plan texts, handoffs, file details or window-only message fields.
+  `--full` (JSON: `"full": true`) gives the whole answer.
   A refused one prints `{"err": {"code", "message"}}` on stdout and exits 1.
   A usage mistake, no running mork or a failed hand-over exits 2 with words on stderr.
   Exit 3 means no answer came: the command may or may not have happened, so look before sending it again.

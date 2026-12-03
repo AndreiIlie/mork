@@ -145,8 +145,9 @@ pub(super) fn triage_for_card(state: &State, card: &Card) -> Option<TriageView> 
     Some(TriageView { ask: t.ask.clone(), review: t.review.clone(), round: t.round, stalemate: t.stalemate, findings })
 }
 
-/// `findings <card>`: its review card's raised findings, oldest first, each with its state.
-pub(super) fn findings(state: &State, card: &str) -> Decision {
+/// `findings <card>`: its review card's raised findings, oldest first, each with its state; with its proof
+/// only when `full` (fac-897).
+pub(super) fn findings(state: &State, card: &str, full: bool) -> Decision {
     let id = CardId::new(card.to_lowercase());
     let Some(asked) = state.cards.get(&id) else {
         return Decision::refused(format!("no card `{card}` in the state"));
@@ -158,8 +159,12 @@ pub(super) fn findings(state: &State, card: &str) -> Decision {
         .raised
         .iter()
         .map(|f| {
-            json!({"n": f.n, "round": f.round, "by": f.by, "file": f.file, "line": f.line,
-                   "summary": f.summary, "proof": f.proof, "state": state_of(f)})
+            let mut v = json!({"n": f.n, "round": f.round, "by": f.by, "file": f.file, "line": f.line,
+                               "summary": f.summary, "state": state_of(f)});
+            if full {
+                v["proof"] = json!(f.proof);
+            }
+            v
         })
         .collect();
     let of = subject_of(rc);
@@ -279,8 +284,21 @@ mod tests {
     }
 
     fn answer(card: &str) -> Result<Value, String> {
-        let d = super::findings(&state(), card);
+        answered(card, false)
+    }
+
+    fn answered(card: &str, full: bool) -> Result<Value, String> {
+        let d = super::findings(&state(), card, full);
         d.answer.unwrap_or(Ok(Value::Null)).map_err(|e| e.message)
+    }
+
+    #[test]
+    fn findings_carry_their_proofs_only_when_full() {
+        let compact = answer("fac-1").unwrap_or_default();
+        assert_eq!(compact.pointer("/findings/findings/0/proof"), None);
+        assert_eq!(compact.pointer("/findings/findings/0/by"), Some(&json!("reviewer-1")));
+        let full = answered("fac-1", true).unwrap_or_default();
+        assert_eq!(full.pointer("/findings/findings/0/proof"), Some(&json!("proof")));
     }
 
     #[test]

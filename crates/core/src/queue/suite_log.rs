@@ -11,11 +11,32 @@ use super::failing::{XTASK, live_result};
 // A run with many failures must still fit a builder's message: the full log has the rest.
 const BLOCK: usize = 20;
 const MOST: usize = 120;
+// `mork test`'s last lines: a failure's verdict and failures section, a pass's result line (fac-897).
+const FAILED_TAIL: usize = 30;
+const PASSED_TAIL: usize = 5;
 
 /// The run's output for its foreman: its `failing` tests by file, its failures with their panic or
 /// error lines read from `whole`, then `tail` as the run kept it, then the path of its `log`.
 pub fn told(whole: &str, tail: &str, log: &str, failing: Option<&[Failing]>) -> String {
-    let mut failed = failures(whole);
+    report(failures(whole, false), tail, log, failing)
+}
+
+/// `mork test`'s word on one run whose `whole` output is kept at `log` (fac-897): on a failure, what failed
+/// and its last 30 lines; on a pass, its last 5. Output with no xtask line is read as one libtest or rustc run.
+pub fn summary(whole: &str, passed: bool, log: &str) -> String {
+    if passed {
+        return report(Vec::new(), &last(whole, PASSED_TAIL), log, None);
+    }
+    let plain = !whole.lines().any(|l| l.starts_with(XTASK));
+    report(failures(whole, plain), &last(whole, FAILED_TAIL), log, None)
+}
+
+fn last(whole: &str, n: usize) -> String {
+    let lines: Vec<&str> = whole.lines().collect();
+    lines.get(lines.len().saturating_sub(n)..).unwrap_or_default().join("\n")
+}
+
+fn report(mut failed: Vec<String>, tail: &str, log: &str, failing: Option<&[Failing]>) -> String {
     let mut parts = Vec::new();
     if let Some(f) = failing.filter(|f| !f.is_empty()) {
         parts.push(super::failing::listed(f));
@@ -33,11 +54,11 @@ pub fn told(whole: &str, tail: &str, log: &str, failing: Option<&[Failing]>) -> 
     parts.join("\n\n")
 }
 
-// xtask prints a binary's verdict before its output but a step's after it, so a failed test is read
-// below its verdict and a step's errors above it, back to the step's start.
-fn failures(whole: &str) -> Vec<String> {
+// xtask prints a binary's verdict before its output but a step's after it, so a failed test is read below its
+// verdict and a step's errors above it, back to the step's start; `plain` output is all one failed binary's.
+fn failures(whole: &str, plain: bool) -> Vec<String> {
     let lines: Vec<&str> = whole.lines().collect();
-    let (mut kept, mut start, mut in_failed) = (Vec::new(), None::<usize>, false);
+    let (mut kept, mut start, mut in_failed) = (Vec::new(), None::<usize>, plain);
     let mut i = 0;
     while let Some(&l) = lines.get(i) {
         i += 1;
@@ -62,7 +83,7 @@ fn failures(whole: &str) -> Vec<String> {
             kept.push(l.to_owned());
             kept.extend(block);
             i += used;
-        } else if in_failed && l.contains("panicked at ") {
+        } else if in_failed && (l.contains("panicked at ") || plain && l.starts_with("error")) {
             let (said, used) = under(lines.get(i - 1..).unwrap_or_default());
             kept.extend(said);
             i += used - 1;

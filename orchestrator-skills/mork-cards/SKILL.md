@@ -65,6 +65,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Never as a note or a decision on the card.
   A large requirement after approval gets its own card.
 - **Where a card stands:** `mork status` lists the live cards; `history <card> 999999 10` reads its latest messages, and one `to: "orchestrator"` left unanswered is waiting on you; `card.show <card>` lists its asks.
+  `findings`, `card.show`, `memory.search`, `memory.stats` and `history` answer compact, without proofs, plan texts, handoffs, file details or window-only message fields; `--full` gives the whole answer, a waiting plan's text included.
   A reading of the code you haven't proved goes to the operator labelled unproven.
 - **Finishing by hand:** `close <card> "<why>" [--fault none|foreman|builder|review]` ends a live run, `card.close <card> done "<note>"` closes it on its board, and `done <review card>` ends a review card.
   `--fault` attributes the close to that role in the journal; the default `none` leaves seat outcomes unchanged.
