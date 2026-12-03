@@ -11,19 +11,24 @@ use xtask::{rust, walk};
 struct Item {
     syntax: String,
     line: usize,
+    moved: bool,
 }
 
 #[derive(Default)]
 struct Items {
     scope: Vec<String>,
     tests: bool,
-    by_name: BTreeMap<String, Vec<Item>>,
+    by_name: BTreeMap<(String, String), Vec<Item>>,
 }
 
 impl Items {
     fn insert(&mut self, kind: &str, syntax: &impl ToTokens, line: usize) {
-        let name = format!("{kind} in {}", self.scope.join("::"));
-        self.by_name.entry(name).or_default().push(Item { syntax: syntax.to_token_stream().to_string(), line });
+        let name = (kind.to_owned(), self.scope.join("::"));
+        self.by_name.entry(name).or_default().push(Item {
+            syntax: syntax.to_token_stream().to_string(),
+            line,
+            moved: false,
+        });
     }
 
     fn assertion(&mut self, name: &Ident, syntax: &impl ToTokens) {
@@ -101,25 +106,49 @@ impl<'ast> Visit<'ast> for Items {
     }
 }
 
-fn compare(old: &str, before: Items, file: &str, mut after: Items, flags: &mut Vec<String>) {
+fn match_moves(before: &mut Items, after: &mut Items) {
+    let mut by_kind = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
+    // Popping in source order within each scope leaves later occurrences for edit reporting.
+    for ((kind, _), items) in after.by_name.iter_mut().rev().filter(|((kind, _), _)| kind != "test") {
+        let destinations = by_kind.entry(kind.as_str()).or_default();
+        for item in items.iter_mut().rev() {
+            destinations.entry(item.syntax.as_str()).or_default().push(&mut item.moved);
+        }
+    }
+    for ((kind, _), items) in &mut before.by_name {
+        let Some(destinations) = by_kind.get_mut(kind.as_str()) else { continue };
+        items.retain(|item| {
+            if let Some(moved) = destinations.get_mut(item.syntax.as_str()).and_then(Vec::pop) {
+                *moved = true;
+                false
+            } else {
+                true
+            }
+        });
+    }
+}
+
+fn compare(old: &str, mut before: Items, file: &str, mut after: Items, flags: &mut Vec<String>) {
+    for (name, items) in &mut before.by_name {
+        let Some(remaining) = after.by_name.get_mut(name) else { continue };
+        items.retain(|item| {
+            if let Some(i) = remaining.iter().position(|new| new.syntax == item.syntax) {
+                remaining.remove(i);
+                false
+            } else {
+                true
+            }
+        });
+    }
+    match_moves(&mut before, &mut after);
     for (name, items) in before.by_name {
-        let mut remaining = after.by_name.remove(&name).unwrap_or_default();
-        let changed = items
-            .into_iter()
-            .filter(|item| {
-                if let Some(i) = remaining.iter().position(|new| new.syntax == item.syntax) {
-                    remaining.remove(i);
-                    false
-                } else {
-                    true
-                }
-            })
-            .collect::<Vec<_>>();
-        let mut replacements = remaining.into_iter();
-        for item in changed {
+        let remaining = after.by_name.remove(&name).unwrap_or_default();
+        let (kind, scope) = name;
+        let mut replacements = remaining.into_iter().filter(|item| !item.moved);
+        for item in items {
             let flag = match replacements.next() {
-                Some(new) => format!("{file}:{}: modified {name}", new.line),
-                None => format!("{old}:{} (base): deleted {name}", item.line),
+                Some(new) => format!("{file}:{}: modified {kind} in {scope}", new.line),
+                None => format!("{old}:{} (base): deleted {kind} in {scope}", item.line),
             };
             flags.push(flag);
         }
@@ -197,5 +226,31 @@ mod tests {
         let mut flags = Vec::new();
         compare("lib.rs", Items::read("lib.rs", helper).unwrap(), "lib.rs", Items::default(), &mut flags);
         assert_eq!(flags, ["lib.rs:1 (base): deleted assert_eq! in helper"]);
+    }
+
+    #[test]
+    fn matches_unchanged_assertion_moves_one_for_one() {
+        let before = "#![cfg(test)]
+#[test] fn original() { assert!(true); assert!(false); assert!(false); }
+fn helper() { assert!(true); assert!(false); assert!(1 == 2); }";
+        let after = "#![cfg(test)]
+#[test] fn renamed() { assert!(true); helper(); }
+fn helper() { assert!(true); assert!(false); assert!(false); }";
+        let mut flags = Vec::new();
+        compare(
+            "lib.rs",
+            Items::read("lib.rs", before).unwrap(),
+            "lib.rs",
+            Items::read("lib.rs", after).unwrap(),
+            &mut flags,
+        );
+        assert_eq!(
+            flags,
+            [
+                "lib.rs:3 (base): deleted assert! in helper",
+                "lib.rs:2 (base): deleted assert! in original",
+                "lib.rs:2 (base): deleted test in original",
+            ]
+        );
     }
 }

@@ -119,13 +119,13 @@ pub struct Raised {
     pub answer: Option<ActionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped: Option<ActionId>,
-    /// Raiser's explanation when a mistaken finding is dropped on an internal branch review (fac-705).
+    /// Explanation given when a finding is dropped on a branch review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped_words: Option<String>,
 }
 
 impl Raised {
-    /// Whether this finding was dropped by its raiser on a PR thread or an internal branch review.
+    /// Whether this finding was dropped on a PR thread or a branch review.
     pub fn is_dropped(&self) -> bool {
         self.dropped.is_some() || self.dropped_words.is_some()
     }
@@ -342,8 +342,7 @@ impl Review {
         (all && self.open_findings().next().is_none()).then_some(r)
     }
 
-    /// Whether `contents` needs no round: covered, and no finding waits for its raiser to verify its
-    /// fix, a revert's too (fac-111).
+    /// Whether `contents` is covered and every finding has been settled, including on a revert (fac-111).
     pub fn settled(&self, contents: &Contents) -> bool {
         self.covers(contents) && self.open_findings().next().is_none()
     }

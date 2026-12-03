@@ -733,6 +733,53 @@ fn internal_branch_reviewer_can_drop_mistaken_finding_without_pr_thread() {
     assert_pr_and_adopted_pr_drop_guards(&mut sim, card, &rc);
 }
 
+#[test]
+fn branch_foreman_can_drop_a_reviewers_earlier_finding_and_pass() {
+    use mork_types::protocol::ErrorCode;
+
+    let mut sim = Sim::new();
+    let rc = setup_drop_round_two(&mut sim, "web-1");
+    let foreman = format!("{rc}/foreman");
+    let sender = Sender::Agent(AgentKey::new(&foreman));
+    run_turn(
+        &mut sim,
+        &format!("{rc}/reviewer-1"),
+        &[],
+        verdict_reply("review-fail", "Still open", vec![finding("src/a.rs", 4, "#1 Mistaken read")]),
+    );
+    run_turn(
+        &mut sim,
+        &format!("{rc}/reviewer-2"),
+        &[json!({"resolve": {"card": rc, "n": 2}})],
+        verdict_reply("review-pass", "Verified", vec![]),
+    );
+    let job = sim.turn_started(&foreman);
+    for cmd in [
+        json!({"resolve": {"card": rc, "n": 1}}),
+        json!({"resolve": {"card": rc, "n": 1, "declined": true}}),
+        json!({"answer": {"card": rc, "n": 1, "text": "The finding still stands."}}),
+    ] {
+        assert_eq!(sim.cmd(sender.clone(), cmd).unwrap_err().code, ErrorCode::Buzz);
+    }
+
+    let drop = json!({"resolve": {"card": rc, "n": 1, "dropped": "The caller guarantees this value."}});
+    let head = sim.state.jobs[&job].head.clone();
+    sim.state.jobs.get_mut(&job).unwrap().head = Some(sha("h1"));
+    let stale = sim.cmd(sender.clone(), drop.clone()).unwrap_err();
+    assert!(stale.message.contains("isn't from a turn of round 2"), "{stale:?}");
+    sim.state.jobs.get_mut(&job).unwrap().head = head;
+    let result = sim.cmd(sender.clone(), drop).unwrap();
+    assert_eq!(result["resolve"], json!({"card": rc, "n": 1, "dropped": true}));
+    assert!(sim.cmd(sender, json!({"resolve": {"card": rc, "n": 3}})).is_ok());
+    sim.apply(Event::JobEnded {
+        id: job,
+        end: JobEnd::Finished { reply: Ok(verdict_reply("review-pass", "Clean", vec![])), session: Default::default() },
+    });
+    assert_eq!(sim.card(&rc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
+    let listed = sim.operator(json!({"findings": {"card": rc}})).unwrap();
+    assert_eq!(listed["findings"]["findings"][0]["state"], "dropped");
+}
+
 fn assert_pr_and_adopted_pr_drop_guards(sim: &mut Sim, card: &str, rc: &str) {
     use mork_types::action::ActionWhat;
     use mork_types::review::{Thread, ThreadReply};
@@ -849,6 +896,68 @@ fn finish_pr_clone(sim: &mut Sim, rc: &str, commit: &mork_types::Sha, threads: V
     use mork_types::work::Purpose;
     let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == rc))[0].clone();
     sim.end_job(&clone, json!({"at": commit, "threads": threads}));
+}
+
+#[test]
+fn pr_reviewer_withdraws_without_a_reply_and_resolves_after_posting() {
+    use mork_types::action::ActionWhat;
+    use mork_types::protocol::ErrorCode;
+
+    let (rc, foreman, reviewer) = ("pr-ex-5610", "pr-ex-5610/foreman", "pr-ex-5610/reviewer-1");
+    let mut sim = Sim::new();
+    let mut next_comment = 100;
+    let (h1, c1, h2, c2) = (sha("h1"), sha("c1"), sha("h2"), sha("c2"));
+    for (head, commit) in [(&h1, &c1), (&h2, &c2)] {
+        sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr_entry(5610, head)] });
+        settle_pr_fetch(&mut sim, "feat-5610", head);
+        drive_pr_candidate(&mut sim, rc, commit, &["src/a.rs"], &["src/a.rs"]);
+        finish_pr_clone(&mut sim, rc, commit, json!({}));
+        if head == &h1 {
+            sim.turn_sending(foreman, &[spawn_cmd(rc, "correctness", "Check")], reply("working", "Spawned"));
+            run_turn(
+                &mut sim,
+                reviewer,
+                &[],
+                verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, "Mistaken")]),
+            );
+            sim.turn(
+                foreman,
+                verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, "[reviewer-1] Mistaken")]),
+            );
+            sim.suite(rc, 0);
+            settle_pr_comments(&mut sim, &mut next_comment);
+        }
+    }
+    let drop = json!({"resolve": {"card": rc, "n": 1, "dropped": "The caller already checks this."}});
+    let f = Sender::Agent(AgentKey::new(foreman));
+    let f_job = sim.turn_started(foreman);
+    assert_eq!(sim.cmd(f.clone(), drop.clone()).unwrap_err().code, ErrorCode::Buzz);
+    sim.cmd(f, say_cmd(rc, "reviewer-1", "Verify #1")).unwrap();
+    sim.apply(Event::JobEnded {
+        id: f_job,
+        end: JobEnd::Finished { reply: Ok(reply("working", "Tasking the raiser")), session: Default::default() },
+    });
+    let r_job = sim.turn_started(reviewer);
+    let r = Sender::Agent(AgentKey::new(reviewer));
+    let answer = json!({"answer": {"card": rc, "n": 1, "text": "The finding still stands."}});
+    let err = sim.cmd(r.clone(), answer).unwrap_err();
+    assert!(err.message.contains("no person's reply"), "{err:?}");
+    let result = sim.cmd(r, drop).unwrap();
+    let reply = sim.action_of(|what| matches!(what, ActionWhat::ReplyComment { pr: 5610, comment: 101, body, .. } if body == "The caller already checks this."));
+    let resolves = |what: &ActionWhat| matches!(what, ActionWhat::ResolveComment { pr: 5610, comment: 101, .. });
+    assert_eq!(result["resolve"]["action"], json!(reply.id));
+    assert!(!sim.pending().iter().any(|a| resolves(&a.what)));
+    sim.returned(&reply.id, Ok(json!({})));
+    sim.action_of(resolves);
+    let findings = sim.operator(json!({"findings": {"card": rc}})).unwrap();
+    assert_eq!(findings["findings"]["findings"][0]["state"], "dropped");
+    sim.apply(Event::JobEnded {
+        id: r_job,
+        end: JobEnd::Finished {
+            reply: Ok(verdict_reply("review-pass", "Withdrawn", vec![])),
+            session: Default::default(),
+        },
+    });
 }
 
 fn settle_pr_comments(sim: &mut Sim, next_comment_id: &mut u64) -> Vec<(u64, String, String)> {
