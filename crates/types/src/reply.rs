@@ -9,7 +9,7 @@ use crate::card::Sketch;
 use crate::config::Cli;
 
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
-pub const SCHEMA_VERSION: u32 = 11;
+pub const SCHEMA_VERSION: u32 = 12;
 
 /// What a seat does (3.2). `Echo` is the tests' role (1.10.4), known only with `faults`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -269,6 +269,9 @@ pub struct Reply {
     /// A non-final deliverable's `built`: what the next deliverable's fresh session must know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<String>,
+    /// A review card's foreman's `review-fail` of a round a full card fixes: that builder's fix difficulty, per topic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix_difficulty: Option<String>,
     /// A closing turn's feedback about the seat's project; read on that turn alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback: Option<String>,
@@ -333,6 +336,9 @@ pub fn schema_for(role: Role, child: bool, cli: Cli, with_mork: bool) -> Value {
         ]});
         fields["next_difficulty"] = nullable(string());
         fields["handoff"] = nullable(string());
+    }
+    if role == Role::Foreman && !child {
+        fields["fix_difficulty"] = nullable(string());
     }
     object(fields)
 }

@@ -29,7 +29,7 @@ pub fn ask_agent(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, 
     ask(p, card, role, headline, text, false)
 }
 
-/// A full card's builder can start fresh when its next turn takes this request.
+/// A full card's builder can start fresh when its next turn takes this request, rated again for it (fac-879).
 pub(crate) fn ask_fix_or_join(p: &mut Poster<'_>, card: &CardId, headline: &str, text: &str) {
     let role = primary(p, card);
     let seq = ask_agent(p, card, role, headline, text);
@@ -37,6 +37,7 @@ pub(crate) fn ask_fix_or_join(p: &mut Poster<'_>, card: &CardId, headline: &str,
         seat.fix_or_join = Some(seq);
         p.put_agent(seat);
     }
+    crate::lifecycle::fix_rating::for_request(p, card);
 }
 
 /// `ask_agent` for the "Build it" request (fac-328): its wake is dropped once the card leaves build or the agent's
