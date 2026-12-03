@@ -41,8 +41,11 @@ export function stageNodes(view: PlaceView, card: CardHeader): StageNode[] {
   const listed = visited.some((st) => st.kind === "deliverable");
   const lastRound = Math.max(0, ...visited.map((st) => st.round?.n ?? 0));
   const inVerify = visited.some((st) => st.kind === "verify" && st.at === "current");
-  const closed = visited.find((st) => st.at === "closed")?.kind;
-  const closedStep = closed === "deliverable" || closed === "fix" ? "build" : closed;
+  const ended = !visited.some((st) => st.at === "current") && !card.pipeline.some((p) => p.at === "current");
+  const last = ended ? visited.filter((st) => st.at !== "to-come").at(-1) : undefined;
+  const stopped =
+    last && (last.at === "closed" || (last.at === "failed" && last.kind !== "verify")) ? last.kind : undefined;
+  const closedStep = stopped === "deliverable" || stopped === "fix" ? "build" : stopped;
   for (const p of card.pipeline) {
     if (p.at !== "to-come" && !(p.kind === "verify" && p.at === "current" && !inVerify)) continue;
     if ((listed && p.kind === "build") || p.kind === closedStep) continue;
