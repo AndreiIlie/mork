@@ -7,7 +7,7 @@ mod common;
 
 use common::{Sim, reply, sha};
 use mork_core::decide::{Event, Intent, JobEnd, SessionSeen};
-use mork_core::internals::internals;
+use mork_core::internals::{all, in_commits, internals};
 use mork_types::action::ActionWhat;
 use mork_types::card::{Card, Stage};
 use mork_types::config::{Cli, Internals};
@@ -205,6 +205,37 @@ fn internals_hide_on_refuses_mork_in_any_case() {
     assert_eq!(internals(&on, "/f", "smork"), None);
     let fixed_only = Internals { hide: true, words: Vec::new() };
     assert_eq!(internals(&fixed_only, "/f", "mork"), Some("`mork`".to_owned()));
+}
+
+#[test]
+fn internals_all_lists_every_match_once_and_internals_is_its_first() {
+    let on = Internals { hide: true, words: vec!["Claude".into(), "Gemini".into()] };
+    let text = "Generated with Claude. mork, Mork, reviewer-2 and baseline-1, Claude again, gemini";
+    assert_eq!(
+        all(&on, "/f", text),
+        ["`Generated with`", "`mork`", "the agent name `baseline-1`", "the agent name `reviewer-2`", "`Claude`", "`Gemini`"]
+    );
+    assert_eq!(internals(&on, "/f", text).as_deref(), Some("`Generated with`"));
+    assert!(all(&on, "/f", "plain").is_empty());
+    let off = Internals { hide: false, ..on };
+    assert_eq!(all(&off, "/f", "mork /f/x"), ["a path inside Mork's home"]);
+}
+
+#[test]
+fn in_commits_groups_each_match_with_every_commit_holding_it() {
+    let on = Internals { hide: true, words: vec!["Claude".into()] };
+    let commits = [
+        ("aaa1111".to_owned(), "Add mork thing".to_owned()),
+        ("bbb2222".to_owned(), "clean".to_owned()),
+        ("ccc3333".to_owned(), "Claude fixes mork and reviewer-1".to_owned()),
+    ];
+    assert_eq!(
+        in_commits(&on, "", &commits).as_deref(),
+        Some("`mork` in aaa1111, ccc3333; the agent name `reviewer-1` in ccc3333; `Claude` in ccc3333")
+    );
+    assert_eq!(in_commits(&on, "", &commits[1..2]), None);
+    let log = "\0aaa1111\nAdd mork thing\n\n\0bbb2222\nclean\n";
+    assert_eq!(mork_core::internals::split_log(log), [("aaa1111".to_owned(), "Add mork thing\n\n".to_owned()), ("bbb2222".to_owned(), "clean\n".to_owned())]);
 }
 
 #[test]

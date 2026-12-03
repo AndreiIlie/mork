@@ -604,7 +604,7 @@ fn forbidden_commit_wording_returns_a_submission_before_checks_or_verification()
         assert!(card.gates.checking.is_none());
         assert!(s.open_jobs(|p| matches!(p, Purpose::Check { .. } | Purpose::Candidate { .. })).is_empty());
         assert!(!s.journal.iter().any(|(_, kind, _, _)| kind == "build.submitted"));
-        seat_asked(&s, LOCAL, "`Generated with` in a commit message");
+        seat_asked(&s, LOCAL, "in the commit messages: `Generated with`");
 
         s.built(LOCAL, "h2", "base1");
         assert_eq!(s.stage(LOCAL), if checks { Stage::Checks } else { Stage::Merging });

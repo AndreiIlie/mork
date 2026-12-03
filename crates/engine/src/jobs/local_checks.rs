@@ -47,9 +47,27 @@ pub(super) fn run(mut link: Link, args: &[String], paths: &[String], own: &str) 
         }
         None => println!("  checks: none: {}", answer["no_checks"].as_str().unwrap_or("the project has none")),
     }
-    match answer["lease"]["id"].as_str() {
+    let hidden = hide_scan(&root, &fork, &answer["internals"]);
+    let code = match answer["lease"]["id"].as_str() {
         Some(lease) => checks_stage(link, lease, &answer, &root, &fork, own),
         None => 0,
+    };
+    if code == 0 && hidden { 1 } else { code }
+}
+
+// The submission's hide-list check on the committed messages from the fork, every match with its commits
+// (fac-852); whether it found any. Only the hide list the engine sent is applied: a path in Mork's home never is.
+fn hide_scan(root: &Path, fork: &str, internals: &Value) -> bool {
+    let Ok(cfg) = serde_json::from_value::<mork_types::config::Internals>(internals.clone()) else { return false };
+    let range = format!("{fork}..HEAD");
+    let Ok(log) = git(Some(root), &["log", "--format=%x00%h%n%B", &range]) else { return false };
+    let commits = mork_core::internals::split_log(&log);
+    match mork_core::internals::in_commits(&cfg, "", &commits) {
+        Some(found) => {
+            println!("hide list: the commit messages hold {found}. Reword them before `built`: the submission refuses them.");
+            true
+        }
+        None => false,
     }
 }
 
