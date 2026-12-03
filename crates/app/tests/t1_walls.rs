@@ -1715,7 +1715,8 @@ exit:
             check_spec,
             &format!(
                 "set -e\nprintf '%s\\n' \"$HOME\"\ntest -d {ah}\ntouch {ah}/probe-ok\n\
-                 ! test -e {bh}\n! test -e {bc}\n! cat {bc} 2>/dev/null\n! touch {bh}/probe-fail 2>/dev/null\n",
+                 if test -e {bh}; then exit 1; fi\nif test -e {bc}; then exit 1; fi\n\
+                 if cat {bc} 2>/dev/null; then exit 1; fi\nif touch {bh}/probe-fail 2>/dev/null; then exit 1; fi\n",
                 ah = q(&agent_home),
                 bh = q(&build_home),
                 bc = q(&build_cargo),
@@ -1772,8 +1773,9 @@ exit:
             build_spec,
             &format!(
                 "set -e\nprintf '%s\\n' \"$HOME\"\ntest -d {bh}\ntouch {bh}/probe-ok\n\
-                 ! test -e {ah}\n! test -e {ac}\n! test -e {an}\n\
-                 ! cat {ac} 2>/dev/null\n! cat {an} 2>/dev/null\n! touch {ah}/probe-fail 2>/dev/null\n",
+                 if test -e {ah}; then exit 1; fi\nif test -e {ac}; then exit 1; fi\nif test -e {an}; then exit 1; fi\n\
+                 if cat {ac} 2>/dev/null; then exit 1; fi\nif cat {an} 2>/dev/null; then exit 1; fi\n\
+                 if touch {ah}/probe-fail 2>/dev/null; then exit 1; fi\n",
                 bh = q(&build_home),
                 ah = q(&agent_home),
                 ac = q(&agent_cargo),
