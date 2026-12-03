@@ -8,7 +8,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::Sim;
-use mork_core::views::burn::{self, Row, WEEK_MS, WeekPool};
+use mork_core::views::burn::{self, QuotaPool, Row, WEEK_MS};
 use mork_core::views::outside::{AgentSeen, Outside};
 use mork_core::views::place;
 use mork_types::AgentKey;
@@ -25,10 +25,11 @@ fn cost_row(agent: &str, cli: &str, model: &str, delta: u64, unknown: bool, toke
     v
 }
 
-fn pool(name: &str, cli: Cli, bucket: &str, percent: Option<u32>, reset_ms: Option<i64>) -> WeekPool {
-    WeekPool {
+fn pool(name: &str, cli: Cli, bucket: &str, percent: Option<u32>, reset_ms: Option<i64>) -> QuotaPool {
+    QuotaPool {
         id: mork_types::usage::pool_key(cli, bucket, None),
         name: name.into(),
+        window: "week".into(),
         cli,
         bucket: bucket.into(),
         percent,
@@ -244,13 +245,30 @@ fn cards_left_skips_zero_card_pools_splits_agy_buckets_and_handles_reached_stale
         signed_out,
     ];
     let out = burn::recent(since, &costs, &[], &BTreeMap::new(), &parents, &pools);
-    assert_eq!(out.cards_left, Some(CardsLeft { pool_id: "agy gemini".into(), pool: "agy gemini".into(), cards: 1 }));
+    let left =
+        |id: &str, window: &str, cards| CardsLeft { pool_id: id.into(), pool: id.into(), window: window.into(), cards };
+    assert_eq!(out.cards_left, Some(left("agy gemini", "week", 1)));
 
     // A reached pool with unknown percent reports 0 cards left.
     let mut reached = pool("codex", Cli::Codex, "account", None, Some(reset));
     reached.reached = true;
     let out_reached = burn::recent(since, &costs, &[], &BTreeMap::new(), &parents, &[reached]);
-    assert_eq!(out_reached.cards_left, Some(CardsLeft { pool_id: "codex".into(), pool: "codex".into(), cards: 0 }));
+    assert_eq!(out_reached.cards_left, Some(left("codex", "week", 0)));
+
+    // fac-899: a five-hour window counts too: agy gemini's, an hour in with fac-3's card at 40%, leaves 1 against agy
+    // 3p's week's 4, and reached it leaves none.
+    let week_3p = pool("agy 3p", Cli::Agy, "3p", Some(20), Some(reset));
+    let five_hour = QuotaPool {
+        window: "5h".into(),
+        length_ms: Some(5 * 3_600_000),
+        ..pool("agy gemini", Cli::Agy, "account", Some(40), Some(week_start + 4 * 3_600_000))
+    };
+    let both = [week_3p, five_hour.clone()];
+    let out_5h = burn::recent(since, &costs, &[], &BTreeMap::new(), &parents, &both);
+    assert_eq!(out_5h.cards_left, Some(left("agy gemini", "5h", 1)));
+    let spent = QuotaPool { reached: true, percent: Some(100), ..five_hour };
+    let out_spent = burn::recent(since, &costs, &[], &BTreeMap::new(), &parents, &[both[0].clone(), spent]);
+    assert_eq!(out_spent.cards_left, Some(left("agy gemini", "5h", 0)));
 }
 
 #[test]

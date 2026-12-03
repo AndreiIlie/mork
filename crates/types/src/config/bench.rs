@@ -25,6 +25,16 @@ pub fn points_per_dollar(cli: Cli, bucket: &str) -> f64 {
     }
 }
 
+/// A pool's 5h points per API dollar as a multiple of its weekly rate, from the journal's 5h windows against the
+/// configured weekly rates (fac-899): Codex reports no 5h share, so it takes Claude's.
+pub fn five_hour_multiple(cli: Cli, bucket: &str) -> f64 {
+    match cli {
+        Cli::Agy if bucket == "account" => 3.2,
+        Cli::Agy => 2.0,
+        Cli::Claude | Cli::Codex => 3.6,
+    }
+}
+
 /// Reasoning index at the given effort, shared across providers of the same model.
 pub fn benchmark(model: &str, effort: Effort) -> Option<f64> {
     let ladder: &[f64] = match model {

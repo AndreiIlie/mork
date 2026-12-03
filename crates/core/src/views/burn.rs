@@ -16,11 +16,12 @@ pub const DAYS: i64 = 14;
 /// One journal row handed into burn computation: `(time_ms, card_id, kind, data)`.
 pub type Row<'a> = (i64, Option<&'a str>, &'a str, &'a Value);
 
-/// One weekly usage pool's reading for `cards_left`.
+/// One usage pool window's reading for `cards_left`: its week or its five-hour window.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeekPool {
+pub struct QuotaPool {
     pub id: String,
     pub name: String,
+    pub window: String,
     pub cli: Cli,
     pub bucket: String,
     pub percent: Option<u32>,
@@ -59,19 +60,19 @@ pub fn ended_runs(stage_rows: &[Row<'_>]) -> Vec<(String, u64, i64)> {
     seen.into_iter().map(|((card, run), at)| (card, run, at)).collect()
 }
 
-/// Computes the rolling 7-day burn summary from journal rows, review-card parent links, and weekly pools.
+/// Computes the rolling 7-day burn summary from journal rows, review-card parent links, and pool windows.
 pub fn recent(
     since_ms: i64,
     cost_rows: &[Row<'_>],
     stage_rows: &[Row<'_>],
     card_rows: &BTreeMap<String, Vec<Row<'_>>>,
     parents: &BTreeMap<String, String>,
-    week_pools: &[WeekPool],
+    pools: &[QuotaPool],
 ) -> RecentBurn {
     let (total_cents, unknown, roles, cache_by_model) = roles_and_cache(cost_rows);
     let ended = ended_runs(stage_rows);
     let (ended_cards, average_cents) = average_burn(&ended, card_rows, parents);
-    let cards_left = tightest_cards_left(week_pools, cost_rows, parents);
+    let cards_left = tightest_cards_left(pools, cost_rows, parents);
     let daily = Vec::new();
     RecentBurn { since_ms, total_cents, unknown, roles, ended_cards, average_cents, cache_by_model, cards_left, daily }
 }
@@ -243,7 +244,7 @@ fn best_parent_run<'a, 'b>(
 }
 
 fn tightest_cards_left(
-    pools: &[WeekPool],
+    pools: &[QuotaPool],
     cost_rows: &[Row<'_>],
     parents: &BTreeMap<String, String>,
 ) -> Option<CardsLeft> {
@@ -251,13 +252,14 @@ fn tightest_cards_left(
     for pool in pools {
         let Some(cards) = pool_cards_left(pool, cost_rows, parents) else { continue };
         if best.as_ref().is_none_or(|b| cards < b.cards) {
-            best = Some(CardsLeft { pool_id: pool.id.clone(), pool: pool.name.clone(), cards });
+            let (pool_id, name, window) = (pool.id.clone(), pool.name.clone(), pool.window.clone());
+            best = Some(CardsLeft { pool_id, pool: name, window, cards });
         }
     }
     best
 }
 
-fn pool_cards_left(pool: &WeekPool, cost_rows: &[Row<'_>], parents: &BTreeMap<String, String>) -> Option<u64> {
+fn pool_cards_left(pool: &QuotaPool, cost_rows: &[Row<'_>], parents: &BTreeMap<String, String>) -> Option<u64> {
     if pool.signed_out || pool.stale {
         return None;
     }
@@ -279,7 +281,7 @@ fn pool_cards_left(pool: &WeekPool, cost_rows: &[Row<'_>], parents: &BTreeMap<St
     (count > 0).then(|| count.saturating_mul(u64::from(100 - percent)) / u64::from(percent))
 }
 
-fn matches_pool(pool: &WeekPool, data: &Value) -> bool {
+fn matches_pool(pool: &QuotaPool, data: &Value) -> bool {
     let cli = data.get("cli").and_then(Value::as_str).and_then(Cli::parse);
     if cli != Some(pool.cli) {
         return false;

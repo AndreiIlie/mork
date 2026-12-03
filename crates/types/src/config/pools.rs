@@ -26,6 +26,9 @@ pub struct PoolConfig {
     /// Claude Fable weekly sub-cap points per API dollar; defaults to `bench::points_per_dollar`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fable_points_per_dollar: Option<f64>,
+    /// Five-hour window points per API dollar; defaults to the weekly rate times `bench::five_hour_multiple`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub five_hour_points_per_dollar: Option<f64>,
 }
 
 impl PoolConfig {
@@ -84,6 +87,19 @@ impl Config {
             self.pools.get(&crate::usage::pool_name(cli, bucket)).and_then(|p| p.points_per_dollar)
         };
         configured.unwrap_or_else(|| bench::points_per_dollar(cli, bucket))
+    }
+
+    /// Five-hour window points per API dollar for `(cli, bucket, account)`: configured, else the weekly rate times
+    /// `bench::five_hour_multiple`.
+    pub fn pool_five_hour_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
+        let configured = if cli == Cli::Claude {
+            account.and_then(|name| self.claude_pool(name)).and_then(|p| p.five_hour_points_per_dollar)
+        } else {
+            self.pools.get(&crate::usage::pool_name(cli, bucket)).and_then(|p| p.five_hour_points_per_dollar)
+        };
+        configured.unwrap_or_else(|| {
+            self.pool_points_per_dollar(cli, bucket, account) * bench::five_hour_multiple(cli, bucket)
+        })
     }
 
     /// Resolves a Claude subscription selector by exact config name, `claude <name>` key, or display label.

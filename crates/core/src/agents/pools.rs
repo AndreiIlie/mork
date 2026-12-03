@@ -9,7 +9,8 @@ use mork_types::usage::{
 };
 use serde_json::json;
 
-use super::{resets, usage::pace};
+use super::resets;
+use super::usage::{burn_rate, five_hour_normal, pace};
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::{Change, State};
@@ -132,18 +133,24 @@ pub(crate) fn clear_refreshed_auth(p: &mut Poster<'_>, ctx: Ctx<'_>) {
 
 const POLLED_MAX_AGE: i64 = 10 * 60_000;
 const UNTOUCHED_SPARE: u32 = 50;
-// Two hours at normal weekly pace seed a week's measured burn, so its first readings move the factor little.
-const SEED_MS: f64 = 2.0 * 3_600_000.0;
 // The fastest a pool is taken to spend, in normal weekly paces: quota it can't finish by the deadline is stranded.
 const SPEND_PACE: f64 = 2.0;
 
 #[derive(Debug, Default, Clone)]
 pub struct Reservations(pub BTreeMap<String, (Cli, Option<String>, String, f64)>);
 
+// The points live seats hold against each of a pair's windows.
+#[derive(Clone, Copy)]
+struct Held {
+    account: f64,
+    fable: f64,
+    five_hour: f64,
+}
+
 impl Reservations {
-    // The points held against a pair's account windows, all its pool's seats at the pool rate, and against
-    // Claude Fable's own week, its Fable seats on that same account at the account's Fable rate.
-    fn points(&self, config: &Config, cli: Cli, account: Option<&str>, model: &str) -> (f64, f64) {
+    // The points held against a pair's account week and five-hour window, all its pool's seats at the pool's rate for
+    // each, and against Claude Fable's own week, its Fable seats on that same account at the account's Fable rate.
+    fn points(&self, config: &Config, cli: Cli, account: Option<&str>, model: &str) -> Held {
         let bucket = bucket(cli, model);
         let week = config.pool_points_per_dollar(cli, bucket, account);
         let mut total = 0.0;
@@ -161,7 +168,8 @@ impl Reservations {
         } else {
             0.0
         };
-        (total * week, special)
+        let five_hour = total * config.pool_five_hour_points_per_dollar(cli, bucket, account);
+        Held { account: total * week, fable: special, five_hour }
     }
 }
 
@@ -202,13 +210,14 @@ pub fn quote(
     reservations: &Reservations,
     retry: Option<i64>,
 ) -> Quote {
-    let (account_points, fable_points) = reservations.points(ctx.config, cli, account, model);
-    let reserved = account_points.max(fable_points);
+    let held = reservations.points(ctx.config, cli, account, model);
+    let reserved = held.account.max(held.fable);
     let key = pool(cli, model, account);
     let prediction = resets::predicted(state, &key, ctx.now);
     let auth_blocked = sign_in_blocked(state, ctx, cli, account);
+    let normal = five_hour_normal(ctx.config, cli, bucket(cli, model), account);
     let Gate { mut spare, shut, gap, reached, weeks, .. } =
-        gate(&state.limits, ctx.now, account, cli, model, auth_blocked, prediction, retry);
+        gate(&state.limits, ctx.now, account, cli, model, auth_blocked, prediction, retry, normal);
     let stance = state.stances.get(&key).filter(|h| h.in_force(ctx.now)).map(|h| h.stance);
     let mut open = !shut && !gap;
     match stance {
@@ -220,7 +229,7 @@ pub fn quote(
         }
         None => {}
     }
-    let pace = factor(&weeks, account_points, fable_points);
+    let pace = factor(&weeks, held);
     let factor = match stance {
         Some(Stance::Burn) => bench::BURN_FACTOR,
         Some(Stance::Save) => pace * 2.0,
@@ -229,20 +238,21 @@ pub fn quote(
     Quote { spare, open, reached, auth_blocked, factor, reserved, stance }
 }
 
-// The most constrained week governs the pool: its pace, burn rate over the rate its quota left after reservations
-// allows, but never below 1 until even SPEND_PACE can't spend that quota by the deadline. A week without a pace is 1.
-fn factor(weeks: &[Week], account: f64, fable: f64) -> f64 {
+// The tightest window governs: burn rate over the rate its quota left after reservations allows. A week's is 1
+// unpaced, and never below 1 until even SPEND_PACE can't spend that quota in time; a five-hour window has no floor.
+fn factor(weeks: &[Week], held: Held) -> f64 {
+    let paced = |burn: Burn, reserved: f64, floor: bool| {
+        let quota = (100.0 - f64::from(burn.used) - reserved) / 100.0;
+        if quota <= 0.0 {
+            return bench::FACTOR_CEILING;
+        }
+        let stranded = if floor { (SPEND_PACE * burn.time / quota).min(1.0) } else { 0.0 };
+        (burn.rate * burn.time / quota).max(stranded)
+    };
     let factor = |w: &Week| match *w {
         Week::Fresh => 1.0,
-        Week::Pace { burn, fable: own } => {
-            let quota = (100.0 - f64::from(burn.used) - if own { fable } else { account }) / 100.0;
-            if quota <= 0.0 {
-                bench::FACTOR_CEILING
-            } else {
-                let stranded = (SPEND_PACE * burn.time / quota).min(1.0);
-                (burn.rate * burn.time / quota).max(stranded)
-            }
-        }
+        Week::Pace { burn, fable } => paced(burn, if fable { held.fable } else { held.account }, true),
+        Week::FiveHour(burn) => paced(burn, held.five_hour, false),
     };
     weeks.iter().map(factor).reduce(f64::max).map_or(1.0, |f| f.clamp(bench::FACTOR_FLOOR, bench::FACTOR_CEILING))
 }
@@ -268,6 +278,7 @@ fn gate(
     auth_blocked: bool,
     prediction: Option<i64>,
     retry: Option<i64>,
+    normal: f64,
 ) -> Gate {
     let bucket = bucket(cli, model);
     let rows = limits
@@ -295,6 +306,9 @@ fn gate(
     }
     for row in rows.filter(|l| !old_rejection(l)) {
         gate.read(row, now, cli, model, prediction);
+        if row.bucket == bucket && short_name(&row.window) == "5h" {
+            gate.weeks.extend(five_hour(row, now, normal));
+        }
     }
     gate
 }
@@ -347,7 +361,7 @@ struct Weekly {
     left: Option<Burn>,
 }
 
-// A week's pace, independent of spare: time left before its deadline and burn rate, both per week, and percent used.
+// A window's pace, independent of spare: time left before its deadline and burn rate, per window, and percent used.
 #[derive(Clone, Copy)]
 struct Burn {
     time: f64,
@@ -355,11 +369,26 @@ struct Burn {
     used: u32,
 }
 
-// A weekly window the quota factor reads: its pace, Fable's own week's apart, or fresh.
+// A window the quota factor reads: a week's pace, Fable's own week's apart, a fresh week, or the five-hour window's.
 #[derive(Clone, Copy)]
 enum Week {
     Pace { burn: Burn, fable: bool },
     Fresh,
+    FiveHour(Burn),
+}
+
+// The pool's own five-hour window at the decision, its burn seeded at `normal`: one past its reset is fresh, nothing
+// used and its whole length left, so reservations still weigh on it. None without a usable share.
+fn five_hour(row: &Limit, now: i64, normal: f64) -> Option<Week> {
+    if row.expired(now) {
+        return Some(Week::FiveHour(Burn { time: 1.0, rate: normal, used: 0 }));
+    }
+    if row.cli != Cli::Claude && now.saturating_sub(row.seen_ms) > POLLED_MAX_AGE {
+        return None;
+    }
+    let (used, reset, length) = (row.percent?, row.reset_ms()?, length_ms(&row.window)?);
+    let rate = burn_rate(row.seen_ms, used, Some(reset), length, normal);
+    Some(Week::FiveHour(Burn { time: (reset - now) as f64 / length as f64, rate, used }))
 }
 
 fn weekly(row: &Limit, now: i64, prediction: Option<i64>) -> Option<Weekly> {
@@ -387,14 +416,6 @@ fn weekly(row: &Limit, now: i64, prediction: Option<i64>) -> Option<Weekly> {
         _ => return None,
     };
     let time = (reset - now) as f64 / length as f64;
-    let rate = burn_rate(row.seen_ms, used, reported.filter(|at| *at > now), length);
+    let rate = burn_rate(row.seen_ms, used, reported.filter(|at| *at > now), length, 1.0);
     Some(Weekly { spare: u32::try_from(spare).ok()?, left: Some(Burn { time, rate, used }) })
-}
-
-// Use per week since the provider's start, seeded at normal pace. Normal pace (1) without a running provider window
-// that holds the reading.
-fn burn_rate(seen: i64, used: u32, reported: Option<i64>, length: i64) -> f64 {
-    let Some(gone) = reported.map(|at| seen - (at - length)).filter(|gone| *gone >= 0) else { return 1.0 };
-    let seed = SEED_MS / length as f64;
-    (f64::from(used) / 100.0 + seed) / (gone as f64 / length as f64 + seed)
 }

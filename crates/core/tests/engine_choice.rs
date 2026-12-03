@@ -256,6 +256,56 @@ fn a_live_seats_reservation_counts_as_spent_in_the_quota_factor() {
     assert!(near(f, 0.5 / 0.29), "{f}");
 }
 
+// fac-899: a five-hour window's burn since its start, seeded by two hours at normal weekly pace in its own points
+// (Codex's 3.6 times 5/168 of the window), over the rate its quota left after `held` allows, with no floor.
+fn five_hour_paced(used: f64, gone: f64, time: f64, held: f64) -> f64 {
+    let (seed, normal) = (0.4, 3.6 * 5.0 / 168.0);
+    (used + seed * normal) / (gone + seed) * time / (1.0 - used - held)
+}
+
+#[test]
+fn a_pools_five_hour_window_and_its_reservations_raise_its_quota_factor() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0)], json!({}));
+    let a = rated(&s, "backend=3.0");
+    s.state.stances.remove("codex");
+    let week = reading(Cli::Codex, "week", 50, s.now + 7 * DAY_MS / 2, false, s.now);
+    put(&mut s, week);
+    let five_hour = |s: &mut Sim, used: u32, left: i64| {
+        put(s, reading(Cli::Codex, "5h", used, s.now + left, false, s.now));
+        factor_of(&record(s, &a), "gpt-6.2-sol")
+    };
+    // 60% an hour into the window outruns its quota; 5% raises nothing above the week's normal pace.
+    let f = five_hour(&mut s, 60, 4 * HOUR_MS);
+    assert!(near(f, five_hour_paced(0.6, 0.2, 0.8, 0.0)), "{f}");
+    assert!(near(five_hour(&mut s, 5, 4 * HOUR_MS), 1.0));
+
+    // Another seat's $130 holds 27.3 of the week's points but 98.3 of the window's, at 3.6 times the weekly rate.
+    s.state.agents.get_mut(BUILDER).unwrap().owed = None;
+    let mut other = s.state.agents[BUILDER].clone();
+    (other.key, other.place) = ("web-1/builder-2".into(), "web-1/builder-2/dm".into());
+    (other.owed, other.choice, other.pending) = (Some(Owed::Wake), Some(engine(SOL, choice::ENGINE)), None);
+    other.costs.clear();
+    s.state.agents.insert(other.key.clone(), other);
+    let hold = |s: &mut Sim, dollars: f64| {
+        let roles = [("builder".to_owned(), mork_types::routing::Estimate { sum: dollars, weight: 1.0 })].into();
+        s.reservation_costs = Some(mork_types::routing::Costs { pairs: Default::default(), roles });
+    };
+    hold(&mut s, 130.0);
+    assert!(near(five_hour(&mut s, 5, 4 * HOUR_MS), 4.0));
+    // A configured five-hour rate equal to the weekly one leaves the week, 0.5 over 0.227, governing.
+    s.config.pools.get_mut("codex").unwrap().five_hour_points_per_dollar = Some(0.21);
+    let f = five_hour(&mut s, 5, 4 * HOUR_MS);
+    assert!(near(f, 0.5 / (0.5 - 1.3 * 0.21)), "{f}");
+    s.config.pools.get_mut("codex").unwrap().five_hour_points_per_dollar = None;
+
+    // A window past its reset is fresh, nothing used and its whole length left, and its reservations still weigh.
+    hold(&mut s, 128.0);
+    let f = five_hour(&mut s, 90, -HOUR_MS);
+    assert!(near(f, five_hour_paced(0.0, 0.0, 1.0, 1.28 * 0.21 * 3.6)), "{f}");
+}
+
 // fac-860: a reviewer's pair loses 35 Elo when its maker built the reviewed card, and 15 for each other live reviewer
 // of its maker on the review card.
 

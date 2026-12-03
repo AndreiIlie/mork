@@ -1,4 +1,6 @@
-use mork_core::agents::{pools::claude_auth, resets, usage::pace_to};
+use mork_core::agents::pools::claude_auth;
+use mork_core::agents::resets;
+use mork_core::agents::usage::{five_hour_normal, five_hour_pace, pace_to};
 use mork_core::state::State;
 use mork_types::config::{Cli, Config, MODEL_CATALOG, agy_bucket};
 use mork_types::usage::{ClaudeAuth, Limit, LimitView, pool_name};
@@ -51,11 +53,13 @@ fn readings<'a>(state: &'a State, now: i64, claude: Claude<'_>) -> Vec<Reading<'
         .values()
         .filter_map(|l| {
             let Some(account) = l.account.as_ref().filter(|_| l.cli == Cli::Claude) else {
-                return (l.cli != Cli::Claude).then(|| reading(state, now, l, (l.pool_name(), 0), false));
+                return (l.cli != Cli::Claude)
+                    .then(|| reading(state, now, l, claude.config, (l.pool_name(), 0), false));
             };
             let order = claude.order(&account.id)?;
             let signed_out = claude.auth(state, &account.id) != ClaudeAuth::Ready;
-            Some(reading(state, now, l, (claude.config.pool_label(&account.id), order), signed_out))
+            let name = (claude.config.pool_label(&account.id), order);
+            Some(reading(state, now, l, claude.config, name, signed_out))
         })
         .collect();
     out.sort_by_key(|r| {
@@ -79,13 +83,26 @@ fn readings<'a>(state: &'a State, now: i64, claude: Claude<'_>) -> Vec<Reading<'
     out
 }
 
-fn reading<'a>(state: &State, now: i64, l: &'a Limit, (name, order): (String, usize), signed_out: bool) -> Reading<'a> {
+// A five-hour window projects at its seeded burn rate, as routing paces it; any other at its rate since its start.
+fn reading<'a>(
+    state: &State,
+    now: i64,
+    l: &'a Limit,
+    config: &Config,
+    (name, order): (String, usize),
+    signed_out: bool,
+) -> Reading<'a> {
     let reset_ms = l.reset_ms();
     let stale = l.expired(now);
     let window = short_name(&l.window);
     let weekly = window == "fable" || window.starts_with("week");
     let prediction = weekly.then(|| resets::predicted(state, &l.pool_key(), now)).flatten();
-    let pace = (!stale).then(|| pace_to(l, prediction)).flatten();
+    let account = l.account.as_ref().map(|a| a.id.as_str());
+    let pace = match window.as_str() {
+        _ if stale => None,
+        "5h" => five_hour_pace(l, five_hour_normal(config, l.cli, &l.bucket, account)),
+        _ => pace_to(l, prediction),
+    };
     Reading { limit: l, name, order, window, reset_ms, prediction, stale, signed_out, pace }
 }
 
@@ -207,13 +224,16 @@ pub(super) fn pool_key(state: &State, now: i64, claude: Claude<'_>, selector: &s
     }
 }
 
-pub(super) fn week_pools(state: &State, now: i64, claude: Claude<'_>) -> Vec<mork_core::views::burn::WeekPool> {
-    readings(state, now, claude)
-        .into_iter()
-        .filter(|r| pool(r) && r.window == "week")
-        .map(|r| mork_core::views::burn::WeekPool {
+// Weeks before five-hour windows, so a week wins Cards Left's ties.
+pub(super) fn quota_pools(state: &State, now: i64, claude: Claude<'_>) -> Vec<mork_core::views::burn::QuotaPool> {
+    let mut read: Vec<_> = readings(state, now, claude).into_iter().filter(|r| pool(r)).collect();
+    read.retain(|r| r.window == "week" || r.window == "5h");
+    read.sort_by_key(|r| r.window != "week");
+    read.into_iter()
+        .map(|r| mork_core::views::burn::QuotaPool {
             id: r.limit.pool_key(),
             name: r.name,
+            window: r.window,
             cli: r.limit.cli,
             bucket: r.limit.bucket.clone(),
             percent: r.limit.percent,
@@ -376,6 +396,23 @@ mod tests {
         let line = "codex week: 20% used, 25% of the week gone: ends near 80%, resets in 18h";
         assert!(lines.iter().any(|l| l == line), "{lines:?}");
         assert_eq!(shares(&state, now, accounts)[0].ends_percent, Some(80));
+
+        // fac-899: 10% ten minutes into a five-hour window projects 41% at its seeded rate, not 300%.
+        let minute = 60_000;
+        let short = Limit {
+            cli: Cli::Agy,
+            account: None,
+            bucket: ACCOUNT.into(),
+            window: "5h".into(),
+            seen_ms: now,
+            percent: Some(10),
+            resets_at: Some(now + 290 * minute),
+            reached: false,
+        };
+        state.limits.insert(short.key(), short);
+        let (lines, _) = answer(&state, now, accounts, &pools(&state, now, accounts));
+        let line = "agy gemini 5h: 10% used, 3% of the window gone: ends near 41%";
+        assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
     }
 
     #[test]

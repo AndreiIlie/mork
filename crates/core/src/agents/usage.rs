@@ -2,9 +2,9 @@
 //! journaled) when a read differs; fresh reads also retain when the window was last seen.
 
 use mork_types::JobId;
-use mork_types::config::{Cli, agy_bucket};
+use mork_types::config::{Cli, Config, agy_bucket};
 use mork_types::state::Agent;
-use mork_types::usage::{LIMIT_WINDOW, Limit};
+use mork_types::usage::{LIMIT_WINDOW, Limit, length_ms};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision, SessionSeen};
@@ -33,6 +33,38 @@ pub fn pace_to(row: &Limit, prediction: Option<i64>) -> Option<(u32, u64)> {
     let start = reported.checked_sub(length)?;
     let end = prediction.filter(|end| *end < reported).unwrap_or(reported);
     pace(row.percent, Some(end), Some(end.checked_sub(start)?), row.seen_ms)
+}
+
+// Two hours at normal pace seed a window's measured burn, so its first readings move its pace little.
+const SEED_MS: f64 = 2.0 * 3_600_000.0;
+const FIVE_HOURS_MS: f64 = 5.0 * 3_600_000.0;
+const WEEK_MS: f64 = 7.0 * 86_400_000.0;
+
+/// Use per window since the provider's start, seeded by two hours at `normal` use per window; `normal` without a
+/// running provider window that holds the reading.
+pub fn burn_rate(seen: i64, used: u32, reported: Option<i64>, length: i64, normal: f64) -> f64 {
+    let Some(gone) = reported.map(|at| seen - (at - length)).filter(|gone| *gone >= 0) else { return normal };
+    let seed = SEED_MS / length as f64;
+    (f64::from(used) / 100.0 + seed * normal) / (gone as f64 / length as f64 + seed)
+}
+
+/// Normal weekly pace in a pool's five-hour window: the share of that window a week spent evenly burns in five
+/// hours, by the pool's five-hour and weekly points per dollar.
+pub fn five_hour_normal(config: &Config, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
+    let five_hour = config.pool_five_hour_points_per_dollar(cli, bucket, account);
+    five_hour / config.pool_points_per_dollar(cli, bucket, account) * FIVE_HOURS_MS / WEEK_MS
+}
+
+/// A five-hour reading's whole percentages elapsed and projected at reset: its use plus `burn_rate` at `normal` over
+/// the time left, at the reading's time. None without a share, a known window, or a reading strictly inside it.
+pub fn five_hour_pace(row: &Limit, normal: f64) -> Option<(u32, u64)> {
+    let length = length_ms(&row.window)?;
+    let reset = row.reset_ms()?;
+    let (gone, _) = pace(Some(0), Some(reset), Some(length), row.seen_ms)?;
+    let used = row.percent?;
+    let rate = burn_rate(row.seen_ms, used, Some(reset), length, normal);
+    let left = (reset - row.seen_ms) as f64 / length as f64;
+    Some((gone, (f64::from(used) + 100.0 * rate * left).round() as u64))
 }
 
 /// A read of some windows: each that differs is put, with one journal line and a stream's position (1.4.7.2). A whole

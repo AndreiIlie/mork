@@ -353,10 +353,11 @@ fn pick_account_defaults_resolves_labels_refuses_ambiguity_and_drops_claude_acco
     assert!(mork_types::Command::parse(&json!({"claude.account": {"name": "work"}}), false).is_err());
 }
 
-fn claude_burn_pool(id: &str, now: i64) -> burn::WeekPool {
-    burn::WeekPool {
+fn claude_burn_pool(id: &str, now: i64) -> burn::QuotaPool {
+    burn::QuotaPool {
         id: id.into(),
         name: id.into(),
+        window: "week".into(),
         cli: Cli::Claude,
         bucket: "account".into(),
         percent: Some(50),

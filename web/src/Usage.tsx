@@ -43,7 +43,7 @@ export function spendKpis(burn: RecentBurn | null): Kpi[] {
 
 function kpis(burn: RecentBurn | null, shares: Share[], nowMs: number): Kpi[] {
   const left = burn?.cards_left;
-  const pool = left === undefined ? undefined : shares.find((s) => s.pool_id === left.pool_id && s.window === "week");
+  const pool = left === undefined ? undefined : shares.find((s) => s.pool_id === left.pool_id && s.window === left.window);
   const deadline = pool && effectiveReset(pool, nowMs);
   const resets = deadline != null && deadline > nowMs ? ` · resets in ${countdown(deadline - nowMs)}` : "";
   return [
@@ -51,7 +51,7 @@ function kpis(burn: RecentBurn | null, shares: Share[], nowMs: number): Kpi[] {
     {
       label: "Cards Left",
       value: left !== undefined ? `~${left.cards}` : "?",
-      sub: left !== undefined ? `on ${left.pool} week${resets}` : "no weekly pool read yet",
+      sub: left !== undefined ? `on ${left.pool} ${left.window}${resets}` : "no weekly pool read yet",
     },
   ];
 }

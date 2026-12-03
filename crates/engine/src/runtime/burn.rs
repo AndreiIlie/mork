@@ -45,7 +45,7 @@ pub(super) fn recent(
         .collect();
     let card_rows: BTreeMap<String, Vec<Row<'_>>> =
         owned_rows.iter().map(|(card, rows)| (card.clone(), as_rows(rows))).collect();
-    let pools = super::usage::week_pools(state, now, claude);
+    let pools = super::usage::quota_pools(state, now, claude);
     RecentBurn { daily, ..burn::recent(since, &cost_refs, &stage_refs, &card_rows, &parents, &pools) }
 }
 

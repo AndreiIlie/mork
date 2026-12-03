@@ -219,11 +219,12 @@ Under either bar, a finding is a defect the change introduces or widens, or one 
 ### pools
 
 In `mork.toml`, each `[pools.<name>]` entry configures one quota pool.
-The built-in pools are `codex`, `"agy gemini"` and `"agy 3p"`, quoted when the name has a space: each takes `monthly`, its subscription price in whole dollars a month, and an optional `points_per_dollar`.
-Any other name is a Claude subscription, set with `cli = "claude"`, taking an optional `label`, `monthly`, `points_per_dollar` and `fable_points_per_dollar`.
+The built-in pools are `codex`, `"agy gemini"` and `"agy 3p"`, quoted when the name has a space: each takes `monthly`, its subscription price in whole dollars a month, and an optional `points_per_dollar` and `five_hour_points_per_dollar`.
+Any other name is a Claude subscription, set with `cli = "claude"`, taking an optional `label`, `monthly`, `points_per_dollar`, `fable_points_per_dollar` and `five_hour_points_per_dollar`.
 Its name uses `[A-Za-z0-9._-]`, not `.` or `..`, and its pool ID, as `mork ctl usage` lists it in `pools`, is `claude <name>`.
 Its label, `claude <name>` by default, names it in Settings Usage, the sidebar and the dock's model picker: non-empty, unique, and neither a built-in pool's name nor another Claude pool's name or ID.
 `points_per_dollar` is the pool's weekly quota points per API dollar, and `fable_points_per_dollar` its Fable week's: each a positive number, the shipped estimate when omitted.
+`five_hour_points_per_dollar` is its five-hour window's, a positive number; when omitted, its weekly rate times a shipped multiple: 3.6 for Claude and Codex, 3.2 for `agy gemini` and 2.0 for `agy 3p`.
 Every configured Claude pool runs at once, each with its own login (see `mork login`), price, rates, limits, stance and reservations.
 The engine's choice weighs a pair's price in that pool's dollars (see `pick`), and a pool with no `monthly` never runs an engine choice; the operator's own `pick` needs none.
 `init` writes none.
@@ -547,7 +548,7 @@ The latest 20 historical `route` entries in Recent Router Picks give the past re
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "feed_reset": {"at_ms", "note", "url"}, "can_reset", "unread", "auth"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "feed_reset": {"at_ms", "note", "url"}, "can_reset", "unread", "auth"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "window", "cards"}}}}`.
 `unknown` says why a window has no share.
 A `by_pool` line's elapsed share and projected use run at the reading's time, from the provider's window start to the earliest of its reset, the manual prediction and the announced reset; Settings Usage and the sidebar move their elapsed tick along the same window with the clock.
 `pools` lists every pool Usage shows, then the configured Claude pools in `mork.toml` order and each catalog pool for other CLIs that gave no reading, flagged `unread`.
@@ -555,16 +556,19 @@ A Claude pool's `auth` is its sign-in: `ready`, `missing` (no usable login in it
 A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool whose `auth` is not `ready`.
 A signed-in Claude pool with a price and no weekly reading opens at pace 1 with no spare for auto passes; its Fable week still needs a reading or `burn`.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
-A pool takes the highest pace across its weekly windows, bounded between 0.2 and 4.
+A pool takes the highest pace across its weekly windows and its own five-hour window, bounded between 0.2 and 4.
 Each window's pace is its burn rate divided by the rate its quota left after reservations allows until its deadline, never below its floor.
 The floor is 1 while twice normal weekly pace could spend that quota left by the deadline; past that it is twice the time left over the quota left, both in weeks, so stranded quota ramps the pace toward 0.2.
 The burn rate is the window's use since the provider's window start at the reading, with two hours at normal weekly pace (2/168 of the week) added to both use and time.
 Without a provider window running at the decision that holds the reading, the burn rate is normal weekly pace.
+A five-hour window's pace has no floor, so it only raises a pool's pace above what its weeks give.
+Its normal weekly pace is the share of its window a week spent evenly burns in five hours: 5/168 times its five-hour points per dollar over its weekly ones, and its two hours' seed runs at that pace.
+A five-hour reading past its reset counts as a fresh window, nothing used and five hours left; a Codex or agy one older than ten minutes, or one without a share, adds no pace.
 An unread week counts as 1, and no quota left counts as 4.
 A fresh, unreached Codex or agy week at 0% without an upcoming provider reset keeps 50 spare points in the normal stance.
 Its pace is 1 unless a Codex prediction, manual or announced, supplies the deadline.
 Its quota factor, which weighs its price in the engine's choice (see `pick`), is that pace adjusted for stance: `burn` sets it to a fixed 0.2 ignoring pace, and `save` doubles pace.
-Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
+Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, and against the five-hour window by its five-hour points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
 `stance` is present while a stance is in force on the pool, and `until_ms` gives the deadline captured when an Until reset stance was set.
 `reset_ms` is the earliest of the pool’s upcoming weekly reset, its manual prediction and its announced reset.
 Any of them can supply the deadline alone.
@@ -575,7 +579,7 @@ The weekly pace calculation gives each applicable week, Claude’s Fable week in
 A Claude `account` holds its `id`, the pool's name in `[pools]`, and plan (`team` or `max`, empty when unknown).
 It is null for Codex and agy.
 `contexts` lists every seat in the state that has a reported context size (Claude, agy, and Codex through its app-server), taking its live stream context first and falling back to its stored context and effective window after a reload: the smaller of its reported window and `context_cap` on Claude, `context_cap` on agy, the reported one on Codex and, with the cap off, on every CLI.
-`recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live weekly pool (matching agy cost lines by model bucket, skipping pools with no Mork cards in their week, and reporting `0` when a pool is reached or full); optional fields are omitted when unknown.
+`recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live pool window, a week or a five-hour window, named in its `window` (`week` or `5h`, a week winning a tie), counting the cards with cost on the pool in that window against its use (matching agy cost lines by model bucket, skipping windows with no Mork cards, and reporting `0` when a window is reached or full); optional fields are omitted when unknown.
 
 `cache_by_model` lists each recorded CLI and launch model pair in that order.
 Each percentage divides the pair’s total cache reads by its total prompt tokens (uncached input, cache reads and cache writes), rounded to the nearest whole percent.
@@ -590,6 +594,7 @@ While agy's token file exists, the engine reads both groups every 60 seconds wit
 The read starts no conversation and spends no quota.
 Each Claude pool shows under its label, in `mork.toml` order.
 Usage measures the rate from the start of the provider window to the reading, then projects use at that rate until the effective reset and rounds to a whole percent.
+A five-hour window projects at its seeded burn rate, the one its pool's pace uses, so a burst early in the window moves it little.
 A missing share or provider reset leaves the projection unknown, and a passed provider reset shows as `stale`.
 While a manual prediction is active, `by_pool` shows countdowns to both the prediction and the effective weekly reset.
 While an announced reset is active, `by_pool` adds a line like `codex: announced reset in 2h, next weekly reset in 2h — banked: Limits reset`.
@@ -640,7 +645,7 @@ An exact ID takes precedence over a displayed name.
 Each Claude pool holds its own stance, and one whose sign-in is not ready can hold one for when it is.
 
 Normal clears the stance.
-Burn sets the pool's quota factor to a fixed 0.2 (ignoring weekly pace), counts the pool's weekly spare as 100 for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
+Burn sets the pool's quota factor to a fixed 0.2 (ignoring its windows' pace), counts the pool's weekly spare as 100 for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
 Save doubles the pool's quota factor, so its price weighs double, and counts the pool's weekly spare as 0 for auto passes, while leaving the pool open.
 Skip closes the pool: the engine chooses no pair on it, and an operator's `pick` on it waits.
 No stance lifts a reached window, a five-hour share above 88% or a Claude pool whose sign-in is not ready.
@@ -1146,7 +1151,7 @@ A Claude row is a candidate on each configured Claude pool, and of two tied pool
 Each scores its Elo less its penalty and less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
 Demand is the Elo a dollar must buy at the rating: the table's value for its step, slid toward the next step's by its decimal.
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
-The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring weekly pace) and doubled by `save`.
+The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring its windows' pace) and doubled by `save`.
 The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*` or `gemini-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
 Each choice journals `seat.choice` on the seat's card (see `history.journal` and docs/journal.md).
 A seat with no open candidate is refused at the command; an engine-started one waits, asking nobody, and the engine chooses once a candidate opens.

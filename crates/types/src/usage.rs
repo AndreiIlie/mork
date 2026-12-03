@@ -215,11 +215,13 @@ pub struct ModelCache {
     pub cache_hit_percent: Option<u32>,
 }
 
-/// Tightest weekly pool's estimated cards remaining.
+/// Tightest pool window's estimated cards remaining.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardsLeft {
     pub pool_id: String,
     pub pool: String,
+    /// The window it counts: `week` or `5h`.
+    pub window: String,
     pub cards: u64,
 }
 

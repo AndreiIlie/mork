@@ -71,10 +71,12 @@ function poolLabel(w: Share): string {
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
+// When use reaches 100% at the projection's rate from now: a seeded 5h projection is not linear from its start.
 function runsOutIn(w: Share, ends: number | null, nowMs: number): number | null {
   const window = effectiveWindow(w, nowMs);
-  if (ends === null || ends <= 100 || window === null) return null;
-  return window.start + (window.end - window.start) * (100 / ends) - nowMs;
+  const used = w.percent ?? 0;
+  if (ends === null || ends <= 100 || window === null || window.end <= nowMs) return null;
+  return ((100 - used) / (ends - used)) * (window.end - nowMs);
 }
 
 /** Ranks up to three current windows by confirmed exhaustion, forecast exhaustion time, then projected usage. */

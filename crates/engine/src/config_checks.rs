@@ -109,7 +109,8 @@ fn check_built_in_pool(text: &str, name: &str, pool: &PoolConfig) -> Result<(), 
             });
         }
     }
-    check_rate(text, name, "points_per_dollar", pool.points_per_dollar)
+    check_rate(text, name, "points_per_dollar", pool.points_per_dollar)?;
+    check_rate(text, name, "five_hour_points_per_dollar", pool.five_hour_points_per_dollar)
 }
 
 fn check_claude_pool<'a>(
@@ -146,7 +147,8 @@ fn check_claude_pool<'a>(
     }
     check_claude_label(text, config, name, pool, labels)?;
     check_rate(text, name, "points_per_dollar", pool.points_per_dollar)?;
-    check_rate(text, name, "fable_points_per_dollar", pool.fable_points_per_dollar)
+    check_rate(text, name, "fable_points_per_dollar", pool.fable_points_per_dollar)?;
+    check_rate(text, name, "five_hour_points_per_dollar", pool.five_hour_points_per_dollar)
 }
 
 fn check_claude_label<'a>(

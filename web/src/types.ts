@@ -201,6 +201,7 @@ export type CardId = string;
 export type CardsLeft = {
   pool_id: string;
   pool: string;
+  window: string;
   cards: number;
 };
 

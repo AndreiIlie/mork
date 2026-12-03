@@ -105,6 +105,7 @@ fn pool_order_monthly_and_rates_parse_from_pools_table() {
 [pools.codex]
 monthly = 200
 points_per_dollar = 0.02
+five_hour_points_per_dollar = 0.3
 
 [pools.personal]
 cli = "claude"
@@ -127,6 +128,9 @@ monthly = 150
     assert_eq!(c.pool_points_per_dollar(Cli::Codex, "account", None), 0.02);
     assert_eq!(c.pool_points_per_dollar(Cli::Claude, "account", Some("personal")), 0.08);
     assert_eq!(c.pool_points_per_dollar(Cli::Claude, "fable", Some("personal")), 0.04);
+    // An omitted five-hour rate is the weekly rate times the shipped multiple.
+    assert_eq!(c.pool_five_hour_points_per_dollar(Cli::Codex, "account", None), 0.3);
+    assert!((c.pool_five_hour_points_per_dollar(Cli::Claude, "account", Some("personal")) - 0.08 * 3.6).abs() < 1e-12);
 }
 
 #[test]
@@ -163,6 +167,8 @@ fn pool_labels_rates_and_built_in_rules_are_validated() {
         "[pools.other]\ncli = \"codex\"\nmonthly = 200\n",
         "[pools.work]\ncli = \"claude\"\npoints_per_dollar = 0.0\n",
         "[pools.work]\ncli = \"claude\"\nfable_points_per_dollar = -0.1\n",
+        "[pools.codex]\nfive_hour_points_per_dollar = 0.0\n",
+        "[pools.work]\ncli = \"claude\"\nfive_hour_points_per_dollar = -1.0\n",
     ] {
         assert!(parse_with(bad).is_err(), "expected refusal for:\n{bad}");
     }
