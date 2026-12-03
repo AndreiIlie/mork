@@ -1124,7 +1124,6 @@ fn setup_other_prior_kept_round_two(sim: &mut Sim, card: &str) -> String {
     assert!(!p1_r1.contains("## Other prior-round kept findings"), "round 1 saw other findings: {p1_r1}");
     run_turn(sim, &r2, &[], verdict_reply("review-pass", "Clean", vec![]));
 
-    // Round 1 keeps: #1 (reviewer-1, fix), #2 (foreman, fix), #3 (reviewer-1, declined), #4 (reviewer-2, dropped).
     sim.round_ends(
         card,
         &[],
@@ -1133,9 +1132,17 @@ fn setup_other_prior_kept_round_two(sim: &mut Sim, card: &str) -> String {
             finding("src/b.rs", 20, "Cap ONNX intra-op thread count"),
             finding("src/c.rs", 30, "[reviewer-1] Declined style complaint"),
             finding("src/d.rs", 40, "[reviewer-2] Mistaken design finding"),
+            finding("src/e.rs", 50, "[reviewer-1] Withdrawn parser finding"),
         ],
     );
-    resubmit_after_triage(sim, card, "h2", &["1", "2", "4"], &["3"]);
+    resubmit_after_triage(sim, card, "h2", &["1", "2", "4", "5"], &["3"]);
+
+    // Seed a withdrawal without a replan so the plan cutoff cannot hide it.
+    let mut review_card = sim.card(&rc);
+    let withdrawn = review_card.review.as_deref_mut().unwrap().raised.iter_mut().find(|f| f.n == 5).unwrap();
+    withdrawn.resolved = true;
+    withdrawn.withdrawn = true;
+    sim.state.cards.insert(CardId::new(&rc), review_card);
 
     // Drop #4 before tasking round 2 reviewers; spawn a new reviewer-3 on round 2.
     sim.turn_sending(
@@ -1184,6 +1191,20 @@ fn round_two_plus_reviewers_see_unattributed_other_prior_kept_findings() {
     let rc = setup_other_prior_kept_round_two(&mut sim, "web-4");
     let (r1, r2, r3) = (format!("{rc}/reviewer-1"), format!("{rc}/reviewer-2"), format!("{rc}/reviewer-3"));
 
+    // Check peer findings before reviewer-1 verifies its fix.
+    let p2_r2 = run_turn(&mut sim, &r2, &[], verdict_reply("review-pass", "Clean design", vec![]));
+    assert_contains_all(
+        &p2_r2,
+        &[
+            "## Other prior-round kept findings",
+            "- Round 1 (open) src/a.rs:10: Enforce Redis TTL on session keys",
+            "- Round 1 (open) src/b.rs:20: Cap ONNX intra-op thread count",
+        ],
+    );
+    assert!(!p2_r2.contains("Declined style complaint") && !p2_r2.contains("Withdrawn parser finding"), "{p2_r2}");
+    assert!(!p2_r2.contains("reviewer-1") && !p2_r2.contains("correctness and tests"), "{p2_r2}");
+    assert!(!p2_r2.contains("#1") && !p2_r2.contains("#2"), "{p2_r2}");
+
     // Returning reviewer-1 sees foreman's #2 unattributed, not its own #1 or dropped #4.
     let p1_r2 = run_turn(
         &mut sim,
@@ -1198,19 +1219,6 @@ fn round_two_plus_reviewers_see_unattributed_other_prior_kept_findings() {
     assert!(!p1_r2.contains("- Round 1 (open) src/a.rs:10"), "own finding duplicated in other section: {p1_r2}");
     assert!(!p1_r2.contains("Mistaken design finding"), "dropped finding leaked: {p1_r2}");
     assert!(!p1_r2.contains("#2"), "other finding number leaked: {p1_r2}");
-
-    // Returning reviewer-2 sees #1 (resolved by reviewer-1) and #2 (open), unattributed, and not declined #3.
-    let p2_r2 = run_turn(&mut sim, &r2, &[], verdict_reply("review-pass", "Clean design", vec![]));
-    assert_contains_all(
-        &p2_r2,
-        &[
-            "## Other prior-round kept findings",
-            "- Round 1 (resolved) src/a.rs:10: Enforce Redis TTL on session keys",
-            "- Round 1 (open) src/b.rs:20: Cap ONNX intra-op thread count",
-        ],
-    );
-    assert!(!p2_r2.contains("Declined style complaint"), "declined finding leaked to reviewer-2: {p2_r2}");
-    assert!(!p2_r2.contains("reviewer-1") && !p2_r2.contains("#1") && !p2_r2.contains("#2"), "{p2_r2}");
 
     // Newly spawned reviewer-3 on round 2 gets Other prior-round kept findings without Your earlier rounds.
     let p3_r2 = run_turn(&mut sim, &r3, &[], verdict_reply("review-pass", "Clean perf", vec![]));
