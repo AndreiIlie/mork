@@ -112,6 +112,10 @@ impl Home {
     pub fn agent_home(&self) -> PathBuf {
         self.root.join("agent-home")
     }
+    /// The self-build job's own home, apart from the shared agent-home that card jobs write.
+    pub fn build_home(&self) -> PathBuf {
+        self.root.join("build-home")
+    }
     /// The orchestrator waker's home and working folder (fac-265): in no seat's wall.
     pub fn waker_home(&self) -> PathBuf {
         self.root.join("waker-home")

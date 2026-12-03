@@ -81,6 +81,7 @@ fn make_dirs(home: &Home) -> Result<(), String> {
         home.logs(),
         home.jobs(),
         home.agent_home(),
+        home.build_home(),
         home.work(),
         home.homes(),
         home.caches(),

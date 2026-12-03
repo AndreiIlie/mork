@@ -96,7 +96,7 @@ impl Secrets {
                 }
             }
         }
-        s.add_agent_logins(&home.logins());
+        s.add_agent_logins(&home.logins(), &home.login_home());
         if let Ok(key) = crate::web::key::read(&home.web_key()) {
             s.add("the web bridge key", &key);
         }
@@ -113,14 +113,19 @@ impl Secrets {
         }
     }
 
-    fn add_agent_logins(&mut self, logins: &Path) {
+    fn add_agent_logins(&mut self, logins: &Path, login_home: &Path) {
+        let claude_pointers = ["/claudeAiOauth/accessToken", "/claudeAiOauth/refreshToken", "/primaryApiKey"];
         // Every file under the Claude logins, each pool's and any left from an older layout.
         if let Ok(claude) = mork_sys::open_beneath(logins, Path::new("claude")) {
-            self.add_claude_logins(
-                &claude,
-                &["/claudeAiOauth/accessToken", "/claudeAiOauth/refreshToken", "/primaryApiKey"],
-                16,
-            );
+            self.add_claude_logins(&claude, &claude_pointers, 16);
+        }
+        // Legacy Claude credentials left in login-home/.claude/ (including accounts/) and login-home/.claude.json.
+        if let Ok(legacy) = mork_sys::open_beneath(login_home, Path::new(".claude")) {
+            self.add_claude_logins(&legacy, &claude_pointers, 16);
+        }
+        for v in json_values(login_files::regular(login_home, Path::new(login_files::CLAUDE_CONFIG)), &claude_pointers)
+        {
+            self.add("the Claude login", &v);
         }
         let shared = |rel| login_files::regular(logins, Path::new(rel));
         let codex = ["/tokens/id_token", "/tokens/access_token", "/tokens/refresh_token", "/OPENAI_API_KEY"];
@@ -324,7 +329,7 @@ mod tests {
         });
         std::fs::write(&token, stored.to_string()).unwrap();
         let mut s = Secrets::default();
-        s.add_agent_logins(&dir);
+        s.add_agent_logins(&dir, &dir);
         assert_eq!(s.hit("leak SENTINEL-agy-access-token-31"), Some("the agy login"));
         assert_eq!(s.hit("leak SENTINEL-agy-refresh-token-29"), Some("the agy login"));
         assert_eq!(s.hit("leak SENTINEL-agy-id-token-37"), Some("the agy login"));
@@ -332,7 +337,7 @@ mod tests {
         let flat = json!({"access_token": "SENTINEL-flat-access-41", "refresh_token": "SENTINEL-flat-refresh-43"});
         std::fs::write(&token, flat.to_string()).unwrap();
         let mut s = Secrets::default();
-        s.add_agent_logins(&dir);
+        s.add_agent_logins(&dir, &dir);
         assert_eq!(s.hit("SENTINEL-flat-access-41"), Some("the agy login"));
         assert_eq!(s.hit("SENTINEL-flat-refresh-43"), Some("the agy login"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -346,7 +351,7 @@ mod tests {
         std::fs::write(&outside, json!({"token": {"access_token": "SENTINEL-linked-token-51"}}).to_string()).unwrap();
         std::os::unix::fs::symlink(&outside, dir.join(crate::login_files::AGY)).unwrap();
         let mut s = Secrets::default();
-        s.add_agent_logins(&dir);
+        s.add_agent_logins(&dir, &dir);
         assert_eq!(s.hit("SENTINEL-linked-token-51"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -363,10 +368,56 @@ mod tests {
         let left = json!({"primaryApiKey": "SENTINEL-claude-api-key-71"});
         std::fs::write(dir.join("claude/.claude.json"), left.to_string()).unwrap();
         let mut s = Secrets::default();
-        s.add_agent_logins(&dir);
+        s.add_agent_logins(&dir, &dir);
         for secret in ["SENTINEL-claude-max-61", "refresh-SENTINEL-claude-team-67", "SENTINEL-claude-api-key-71"] {
             assert_eq!(s.hit(&format!("leak {secret}")), Some("the Claude login"), "{secret}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Legacy Claude credential files left in login-home/.claude/ (including accounts/) and login-home/.claude.json
+    // are redacted, while symlinks planted there are ignored.
+    #[test]
+    fn legacy_claude_login_home_files_are_masked_and_symlinks_ignored() {
+        let dir = temp_home("claude-legacy");
+        let logins = dir.join("logins");
+        let login_home = dir.join("login-home");
+        std::fs::create_dir_all(&logins).unwrap();
+        std::fs::create_dir_all(login_home.join(".claude/accounts/work")).unwrap();
+        let creds = json!({"claudeAiOauth": {"accessToken": "SENTINEL-legacy-access-81", "refreshToken": "SENTINEL-legacy-refresh-83"}});
+        std::fs::write(login_home.join(".claude/.credentials.json"), creds.to_string()).unwrap();
+        let saved = json!({"claudeAiOauth": {"accessToken": "SENTINEL-account-access-89", "refreshToken": "SENTINEL-account-refresh-97"}});
+        std::fs::write(login_home.join(".claude/accounts/work/auth.json"), saved.to_string()).unwrap();
+        let nested_cfg = json!({"primaryApiKey": "SENTINEL-nested-api-key-101"});
+        std::fs::write(login_home.join(".claude/.claude.json"), nested_cfg.to_string()).unwrap();
+        let root_cfg = json!({"primaryApiKey": "SENTINEL-root-api-key-103"});
+        std::fs::write(login_home.join(".claude.json"), root_cfg.to_string()).unwrap();
+
+        let outside = dir.join("outside.json");
+        std::fs::write(&outside, json!({"primaryApiKey": "SENTINEL-symlinked-key-107"}).to_string()).unwrap();
+        std::os::unix::fs::symlink(&outside, login_home.join(".claude/accounts/link.json")).unwrap();
+
+        let mut s = Secrets::default();
+        s.add_agent_logins(&logins, &login_home);
+        for secret in [
+            "SENTINEL-legacy-access-81",
+            "SENTINEL-legacy-refresh-83",
+            "SENTINEL-account-access-89",
+            "SENTINEL-account-refresh-97",
+            "SENTINEL-nested-api-key-101",
+            "SENTINEL-root-api-key-103",
+        ] {
+            assert_eq!(s.hit(&format!("leak {secret}")), Some("the Claude login"), "{secret}");
+        }
+        assert_eq!(s.hit("leak SENTINEL-symlinked-key-107"), None);
+
+        // A symlinked .claude.json at the root of login-home is also ignored.
+        std::fs::remove_file(login_home.join(".claude.json")).unwrap();
+        std::os::unix::fs::symlink(&outside, login_home.join(".claude.json")).unwrap();
+        let mut s2 = Secrets::default();
+        s2.add_agent_logins(&logins, &login_home);
+        assert_eq!(s2.hit("leak SENTINEL-symlinked-key-107"), None);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

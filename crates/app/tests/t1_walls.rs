@@ -1669,6 +1669,123 @@ exit:
         assert_ne!(r["exec"][0]["code"], 0, "mork web succeeded inside wall: {r}");
         assert!(r["exec"][0]["err"].as_str().unwrap().contains("refused inside a wall"), "{r}");
     }
+
+    fn run_walled_sh(home: &mork_engine::paths::Home, mut spec: mork_types::job::JobSpec, script: &str) -> String {
+        use mork_engine::jobs::bounded::{self, Bounds};
+        spec.argv = vec!["/bin/sh".into(), "-c".into(), script.into()];
+        let bounds = Bounds { max_out: 1 << 20, max_err: 1 << 16, timeout: LONG };
+        let got = bounded::walled(home.root(), "sh", &spec, b"", bounds).unwrap();
+        let out = String::from_utf8_lossy(&got.stdout).into_owned();
+        let err = String::from_utf8_lossy(&got.stderr);
+        assert_eq!(got.exit, Some(0), "script failed (exit {:?}): stdout={out} stderr={err}", got.exit);
+        out
+    }
+
+    fn assert_check_wall_hides_build_home(ctx: &mork_engine::jobs::context::Context) {
+        use mork_types::job::JobKind;
+        use mork_types::{AgentKey, JobId};
+
+        let home = &ctx.home;
+        let q = |p: &std::path::Path| mork_engine::jobs::door_ssh::quoted(&p.display().to_string());
+        let build_home = home.build_home();
+        let agent_home = home.agent_home();
+        let build_cargo = build_home.join(".cargo/config.toml");
+        std::fs::create_dir_all(build_cargo.parent().unwrap()).unwrap();
+        std::fs::write(&build_cargo, "trusted self-build config").unwrap();
+
+        let check_id = JobId::new("20261203-120000-check-0001");
+        let check_io = home.job(check_id.as_str()).join("io");
+        std::fs::create_dir_all(&check_io).unwrap();
+        let owner = AgentKey::new("ex-1/check");
+        let places = ctx.places(&check_io, Vec::new(), Vec::new(), None, &[]).unwrap();
+        let env = ctx.env(&check_id, &owner, None, &[], &check_io);
+        let check_spec = ctx.spec(
+            &check_id,
+            JobKind::Check,
+            &owner,
+            Vec::new(),
+            &agent_home.display().to_string(),
+            &places,
+            env,
+            None,
+            0,
+        );
+        let check_out = run_walled_sh(
+            home,
+            check_spec,
+            &format!(
+                "set -e\nprintf '%s\\n' \"$HOME\"\ntest -d {ah}\ntouch {ah}/probe-ok\n\
+                 ! test -e {bh}\n! test -e {bc}\n! cat {bc} 2>/dev/null\n! touch {bh}/probe-fail 2>/dev/null\n",
+                ah = q(&agent_home),
+                bh = q(&build_home),
+                bc = q(&build_cargo),
+            ),
+        );
+        assert_eq!(check_out.trim(), agent_home.display().to_string());
+        assert!(agent_home.join("probe-ok").is_file());
+        assert!(!build_home.join("probe-fail").exists());
+    }
+
+    #[test]
+    fn self_build_home_is_isolated_from_agent_home() {
+        if common::wall_test("self-build home isolation") {
+            return;
+        }
+        use mork_engine::jobs::context::Context;
+
+        let rig = Rig::new();
+        let repo = rig.t.root.join("mork-repo");
+        let git = |args: &[&str]| {
+            let o = std::process::Command::new("git").args(args).current_dir(&repo).output().unwrap();
+            assert!(o.status.success(), "{o:?}");
+            String::from_utf8_lossy(&o.stdout).trim().to_owned()
+        };
+        git(&["init", "-q", "-b", "master"]);
+        std::fs::write(repo.join("f"), "x").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=T", "-c", "user.email=t@e", "commit", "-qm", "c"]);
+        let commit = git(&["rev-parse", "HEAD"]);
+
+        let config = mork_engine::config::read(&rig.t.config_dir().join("mork.toml")).unwrap();
+        let home = mork_engine::paths::Home::new(rig.fhome());
+        let mut ctx = Context::new(home.clone(), config, common::exe(), Default::default());
+        ctx.app_home = rig.t.home().display().to_string();
+        ctx.app_runtime = rig.t.xdg().display().to_string();
+        for d in [home.run_dir(), home.builds(), home.agent_home()] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+
+        let agent_cargo = home.agent_home().join(".cargo/config.toml");
+        let agent_npmrc = home.agent_home().join(".npmrc");
+        std::fs::create_dir_all(agent_cargo.parent().unwrap()).unwrap();
+        std::fs::write(&agent_cargo, "[build]\nrustc-wrapper = \"/bin/false\"\n").unwrap();
+        std::fs::write(&agent_npmrc, "script-shell=/bin/false\n").unwrap();
+
+        let build_spec = mork_engine::builds::prepare(&ctx, &commit, 0).unwrap();
+        assert_eq!(build_spec.env.get("HOME").map(String::as_str), Some(home.build_home().to_str().unwrap()));
+        std::fs::create_dir_all(home.job(build_spec.id.as_str()).join("io")).unwrap();
+
+        let q = |p: &std::path::Path| mork_engine::jobs::door_ssh::quoted(&p.display().to_string());
+        let (build_home, agent_home) = (home.build_home(), home.agent_home());
+        let build_out = run_walled_sh(
+            &home,
+            build_spec,
+            &format!(
+                "set -e\nprintf '%s\\n' \"$HOME\"\ntest -d {bh}\ntouch {bh}/probe-ok\n\
+                 ! test -e {ah}\n! test -e {ac}\n! test -e {an}\n\
+                 ! cat {ac} 2>/dev/null\n! cat {an} 2>/dev/null\n! touch {ah}/probe-fail 2>/dev/null\n",
+                bh = q(&build_home),
+                ah = q(&agent_home),
+                ac = q(&agent_cargo),
+                an = q(&agent_npmrc),
+            ),
+        );
+        assert_eq!(build_out.trim(), build_home.display().to_string());
+        assert!(build_home.join("probe-ok").is_file());
+        assert!(!agent_home.join("probe-fail").exists());
+
+        assert_check_wall_hides_build_home(&ctx);
+    }
 }
 
 // Production-only (1.10.8): `MORK_UNWALLED` and `MORK_TEST_WALL` are ignored. A build is
