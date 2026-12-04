@@ -1,7 +1,7 @@
 //! Codex's stream (`codex exec --json`), F-X1 to F-X4, and its `-o` last message.
 
 use mork_types::config::Seat;
-use mork_types::seen::DetailKind;
+use mork_types::seen::{DetailKind, StepStatus};
 use serde_json::Value;
 
 use super::{StreamState, turn};
@@ -37,7 +37,7 @@ fn event(st: &mut StreamState, ev: &Value) {
                 st.result = Some(Ok(Value::Null));
             }
         }
-        Some("item.started") | Some("item.completed") => item(st, ev),
+        Some("item.started" | "item.updated" | "item.completed") => item(st, ev),
         _ => {}
     }
 }
@@ -69,8 +69,19 @@ fn item(st: &mut StreamState, ev: &Value) {
         | "dynamic_tool_call" => {
             tool_item(st, it, completed);
         }
+        "todo_list" => plan(st, it),
         _ => {}
     }
+}
+
+// The exec stream's plan item says the whole list on each event, its steps only done or not.
+fn plan(st: &mut StreamState, it: &Value) {
+    let Some(items) = it.get("items").and_then(Value::as_array) else { return };
+    let status = |i: &Value| match i.get("completed").and_then(Value::as_bool) {
+        Some(true) => StepStatus::Completed,
+        _ => StepStatus::Pending,
+    };
+    turn::replace_list(st, items.iter().map(|i| (i.get("text").and_then(Value::as_str).unwrap_or(""), status(i))));
 }
 
 /// A tool's item, the exec stream's or the app-server's: one step, ended once it completed.

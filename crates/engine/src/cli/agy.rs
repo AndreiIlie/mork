@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use mork_types::config::{Cli, Seat, agy_bucket};
 use mork_types::cost::Tokens;
 use mork_types::job::WallMode;
+use mork_types::seen::StepStatus;
 use serde_json::{Value, json};
 
 use super::{StreamState, limits, turn};
@@ -225,9 +226,32 @@ fn main_step(st: &mut StreamState, u: &Value, kind: Option<&str>, state: Option<
             st.answered = true;
             context_of(st, u);
         }
-        Some("tool") => st.answered = true,
+        Some("tool") => {
+            st.answered = true;
+            plan(st, u);
+        }
         _ => {}
     }
+}
+
+// `update_steps` says the whole list on its ACTIVE and DONE lines alike; a call that failed changed nothing, and a
+// status it doesn't know is still to come.
+fn plan(st: &mut StreamState, u: &Value) {
+    let named = u.get("tool_name").or_else(|| u.pointer("/tool_info/name")).and_then(Value::as_str);
+    let steps = u.pointer("/tool_info/parameters/steps").and_then(Value::as_array);
+    let Some(steps) = steps.filter(|_| named == Some("update_steps") && !call_failed(u)) else { return };
+    let status = |s: &Value| match s.get("status").and_then(Value::as_str) {
+        Some("in_progress") => StepStatus::InProgress,
+        Some("done") => StepStatus::Completed,
+        Some("skipped") => StepStatus::Skipped,
+        Some("failed") => StepStatus::Failed,
+        _ => StepStatus::Pending,
+    };
+    turn::replace_list(st, steps.iter().map(|s| (s.get("title").and_then(Value::as_str).unwrap_or(""), status(s))));
+}
+
+fn call_failed(u: &Value) -> bool {
+    u.pointer("/tool_info/error").is_some_and(|e| !e.is_null() && e.as_str() != Some("") && e.as_bool() != Some(false))
 }
 
 fn tokens_of(v: &Value) -> Option<Tokens> {
@@ -276,9 +300,7 @@ fn step(st: &mut StreamState, u: &Value, conversation: String) {
         }
         None => turn::step(st, None, &id, tool, words, command),
     }
-    let failed = u
-        .pointer("/tool_info/error")
-        .is_some_and(|e| !e.is_null() && e.as_str() != Some("") && e.as_bool() != Some(false));
+    let failed = call_failed(u);
     if state == Some("DONE") || failed {
         turn::ended(st, &id, failed);
     }

@@ -168,6 +168,9 @@ pub fn window_of(st: &StreamState) -> Option<(String, u64)> {
 }
 
 #[cfg(test)]
+mod planner_tests;
+
+#[cfg(test)]
 mod tool_tests {
     use super::*;
     use serde_json::json;
