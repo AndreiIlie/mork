@@ -401,7 +401,7 @@ pub struct Job {
     pub owner: AgentKey,
     pub spec: JobSpec,
     pub stdin: String,
-    /// The current specification prefixed to this request. A retry gets its own current prefix.
+    /// The live context prefixed to this request. A retry gets its own current prefix.
     #[serde(default)]
     pub specification_bytes: usize,
     pub io_files: BTreeMap<String, String>,

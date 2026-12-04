@@ -107,6 +107,8 @@ fn brief_approval_keeps_its_identity_when_the_mock_moves_or_runs_out_of_ports() 
     assert!(!card.draft.unwrap().contains(new));
     assert!(s.state.messages.last().unwrap().text.contains("no port in the configured range is available"));
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    let turn = s.turn_started(&format!("{CARD}/builder"));
+    assert!(s.state.jobs[&turn].stdin.starts_with("Current mock for web-1. No port in the configured range"));
 }
 
 fn mock_offer_reply() -> Value {
@@ -222,6 +224,8 @@ fn reopened_mock_on_card_uses_builder_in_card_room() {
     assert!(open_ask(&s, AskKind::Mock).text.contains(url));
     assert!(s.card(CARD).draft.unwrap().contains(url));
     assert_offer_retracted_and_approved(&mut s, &builder);
+    let turn = s.turn_started(&builder);
+    assert!(s.state.jobs[&turn].stdin.starts_with(&format!("Current mock for {CARD}. Use {url}")));
 }
 
 #[test]

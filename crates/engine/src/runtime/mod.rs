@@ -58,7 +58,7 @@ mod work_end;
 mod work_plan;
 mod work_threads;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
@@ -319,10 +319,11 @@ impl Engine {
     }
 
     pub(super) fn decision_ctx(&self, now: i64) -> Ctx<'_> {
+        static NO_UNAVAILABLE_PORTS: BTreeSet<u16> = BTreeSet::new();
         Ctx {
             now,
             config: &self.ctx.config,
-            unavailable_ports: &const { std::collections::BTreeSet::new() },
+            unavailable_ports: &NO_UNAVAILABLE_PORTS,
             reservation_costs: self.routing.costs.as_deref(),
             scores: &self.scores,
             faults: self.faults(),
