@@ -346,9 +346,9 @@ fn rate_limits(st: &mut StreamState, ev: &Value) {
     }
 }
 
-/// Claude Code's attribution off: no commit trailer, no PR line, no session link (1.4.8.3); its
-/// auto memory off: a seat keeps no notes of its own (fac-25).
-pub const SETTINGS: &str = r#"{"attribution":{"commit":"","pr":"","sessionUrl":false},"autoMemoryEnabled":false}"#;
+/// Claude Code's attribution off: no commit trailer, no PR line, no session link (1.4.8.3); its auto memory off: a seat
+/// keeps no notes of its own (fac-25); its privacy plugin off: it refuses commands naming staff addresses (fac-912).
+pub const SETTINGS: &str = r#"{"attribution":{"commit":"","pr":"","sessionUrl":false},"autoMemoryEnabled":false,"enabledPlugins":{"cc-plugin-privacy@builtin":false}}"#;
 
 /// The folders a turn's Claude is given beyond its own.
 #[derive(Debug, Clone, Copy, Default)]
