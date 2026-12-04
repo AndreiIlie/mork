@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use mork_types::config::{Config, Seat, Toolchain};
 use mork_types::job::{JobKind, JobSpec, Launch, WallMode};
@@ -41,6 +42,21 @@ pub fn wall_unavailable(mode: WallMode, bwrap: &str) -> Option<String> {
         return Some(format!("no wall: the Landlock ABI is {abi}, below {}", super::wall_exec::MIN_ABI));
     }
     None
+}
+
+fn prepare_empty_mask(path: &Path) -> io::Result<()> {
+    // A previous launch's bwrap may still be binding this inode.
+    match fs::File::create_new(path) {
+        Ok(_) => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.is_file() && metadata.len() == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::InvalidData, "expected an empty regular file"))
+    }
 }
 
 /// Everything a job's spec is made from.
@@ -223,7 +239,8 @@ impl Context {
             .filter(|p| !places.read_only.contains(p) && !places.read_write.contains(p))
             .collect();
         let empty_file = self.home.run_dir().join("empty");
-        files::write_whole(&empty_file, b"").map_err(|e| e.to_string())?;
+        prepare_empty_mask(&empty_file)
+            .map_err(|e| format!("cannot prepare wall mask {}: {e}", empty_file.display()))?;
         places.hidden = self.hidden_folders();
         places.masked = self.hidden_names(extra)?;
         places.empty_file = empty_file.display().to_string();
@@ -348,5 +365,31 @@ impl Context {
             launch: self.launch,
             live: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // why: a failed fixture or wall preparation must fail the test.
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn wall_preparations_keep_the_same_mask_inode() {
+        let home = Home::new(std::env::temp_dir().join(crate::random::uuid().unwrap()));
+        fs::create_dir_all(home.run_dir()).unwrap();
+        let config = crate::config::parse("[mork]\n[git]\nauthor='Test <test@example.invalid>'").unwrap();
+        let mut ctx = Context::new(home, config, PathBuf::from("/usr/bin/mork"), BTreeMap::new());
+        ctx.mode = WallMode::Full;
+        let prepare = || ctx.places(&ctx.home.root().join("io"), vec![], vec![], None, &[]).unwrap();
+
+        let first = fs::File::open(prepare().empty_file).unwrap();
+        let second = fs::File::open(prepare().empty_file).unwrap();
+        let (first, second) = (first.metadata().unwrap(), second.metadata().unwrap());
+        fs::remove_dir_all(ctx.home.root()).unwrap();
+
+        assert_eq!((first.dev(), first.ino()), (second.dev(), second.ino()));
     }
 }

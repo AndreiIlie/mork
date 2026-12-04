@@ -33,6 +33,28 @@ fn sim_with_mork_project_unset() -> Sim {
 }
 
 #[test]
+fn missing_checks_names_the_verification_command_only_when_configured() {
+    let mut s = Sim::new();
+    s.through_brief("web-1", "web");
+    s.config.internals.hide = true;
+    for (test, suffix) in [(" \t", ""), ("npm test", " Verification runs the configured test command: npm test")] {
+        let project = s.config.projects.get_mut("web").unwrap();
+        project.checks = None;
+        project.test = test.into();
+        let answer = s
+            .cmd(
+                Sender::Agent(AgentKey::new("web-1/builder")),
+                json!({"test.lease": {"kind": "checks", "command": []}}),
+            )
+            .unwrap();
+        assert_eq!(answer["no_checks"], format!("web has no separate checks command configured.{suffix}"));
+        assert_eq!(answer["base"], "master");
+        assert_eq!(answer["internals"]["hide"], true);
+        assert!(answer.get("lease").is_none());
+    }
+}
+
+#[test]
 fn unset_project_skips_self_build_and_unwalled_phase() {
     let mut s = sim_with_mork_project_unset();
     s.through_brief("fac-1", "mork");
