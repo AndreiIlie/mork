@@ -73,7 +73,8 @@ fn web() -> bool {
     if xtask::web::needs_install(&dir) && !run(xtask::web::npm(&dir, &["ci"]), "web install") {
         return false;
     }
-    web_classes(&dir)
+    run(xtask::web::npm(&dir, &["test"]), "web tests")
+        && web_classes(&dir)
         && run(xtask::web::npm(&dir, &["run", "typecheck"]), "web typecheck")
         && run(xtask::web::npm(&dir, &["run", "build"]), "web build")
 }
