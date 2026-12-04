@@ -403,6 +403,7 @@ mod tests {
         let syntax = help.lines().next().unwrap();
         assert!(syntax.contains("--text-file"));
         assert!(syntax.contains("required for agents"));
+        assert!(syntax.contains("--choice <a whole number from 1>"));
         let spec = super::CATALOG.iter().find(|c| c.name == "say").unwrap();
         let args = |tail: &[&str]| {
             ["fac-1", "--to", "foreman", "--kind", "request", "--text-file", "-"]
