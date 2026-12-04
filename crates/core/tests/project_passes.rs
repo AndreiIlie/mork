@@ -366,9 +366,10 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
         complete_manual_pass(&mut s, "pulse");
     }
     let waiting = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
-    assert_eq!((waiting.score, waiting.target), (5, Some(6)));
-    assert!(!waiting.target_met);
-    assert_eq!(waiting.waiting.as_deref(), Some("waiting for completed Pulses"));
+    assert_eq!(
+        (waiting.score, waiting.target, waiting.target_met, waiting.waiting.as_deref()),
+        (5, Some(6), false, Some("waiting for completed Pulses"))
+    );
     tick(&mut s);
     assert!(!running(&s));
 
@@ -378,9 +379,10 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
     tick(&mut s);
     assert!(!running(&s));
     let cooling = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
-    assert_eq!((cooling.score, cooling.target, cooling.active), (6, Some(6), false));
-    assert!(!cooling.target_met);
-    assert_eq!(cooling.waiting.as_deref(), Some("waiting for seven days since last Deep sweep"));
+    assert_eq!(
+        (cooling.score, cooling.target, cooling.active, cooling.target_met, cooling.waiting.as_deref()),
+        (6, Some(6), false, false, Some("waiting for seven days since last Deep sweep"))
+    );
 
     s.now += 1;
     assert_eq!(pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap().waiting.as_deref(), Some("ready"));
@@ -388,8 +390,10 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
     tick(&mut s);
     assert!(!running(&s));
     let no_quota = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
-    assert!(no_quota.target_met);
-    assert_eq!((no_quota.target, no_quota.waiting.as_deref()), (Some(6), Some("no spare quota")));
+    assert_eq!(
+        (no_quota.target, no_quota.target_met, no_quota.waiting.as_deref()),
+        (Some(6), true, Some("no spare quota"))
+    );
     stance(&mut s, "codex", "burn");
     land(&mut s, PROJECT, 100);
     let projects = s.operator(json!({"projects":{}})).unwrap();
