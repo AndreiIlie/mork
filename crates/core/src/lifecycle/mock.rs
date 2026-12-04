@@ -120,11 +120,12 @@ pub(crate) fn collided(state: &State, id: &CardId, failed: u16, ctx: Ctx<'_>) ->
 
 fn refresh_approval(p: &mut Poster<'_>, c: &mut Card, failed: u16, current: Option<&str>, config: &Config) {
     let old = super::preview::url(&c.id, failed);
-    for mut ask in asks::open_of_card(p, c.id.as_str()) {
-        ask.text = match ask.kind {
-            AskKind::ApproveBrief => super::brief::approve_words(c, config),
-            AskKind::Mock => approval_text(c, config),
-            _ => continue,
+    let open = asks::open_of_card(p, c.id.as_str());
+    for mut ask in open.into_iter().filter(|a| matches!(a.kind, AskKind::ApproveBrief | AskKind::Mock)) {
+        ask.text = if ask.kind == AskKind::ApproveBrief {
+            super::brief::approve_words(c, config)
+        } else {
+            approval_text(c, config)
         };
         if let Some(draft) = c.draft.as_mut() {
             *draft = draft.replace(&old, current.unwrap_or("mock unavailable"));
@@ -317,7 +318,7 @@ pub(crate) fn turn_line(state: &State, a: &Agent, config: &Config) -> Option<Str
             let id = crate::reviews::gate::reviewed_card_id(state, card)?;
             state.cards.get(id).filter(|c| reviewable(c))?
         }
-        _ => return None,
+        Role::Researcher | Role::Echo => return None,
     };
     subject.mock.filter(|m| m.step != MockStep::Skipped)?;
     let current = match (link(subject, config), config.mork.vite.is_some()) {
