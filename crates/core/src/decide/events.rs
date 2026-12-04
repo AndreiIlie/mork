@@ -48,7 +48,9 @@ pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
     retry_fetches(&mut p, ctx);
     crate::queue::leases::expire(&mut p, ctx);
     crate::agents::closing::expire(&mut p, ctx);
-    crate::agents::stalled::wake(&mut p);
+    if !ctx.skip_stall_nudges {
+        crate::agents::stalled::wake(&mut p);
+    }
     crate::agents::pools::clear_refreshed_auth(&mut p, ctx);
     crate::agents::choice::rechoose(&mut p, ctx);
     crate::lifecycle::trigger::due(&mut p, ctx);

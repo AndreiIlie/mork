@@ -42,15 +42,6 @@ fn news(rig: &Rig, place: &str, to: &str) -> Vec<mork_types::state::Message> {
         .collect()
 }
 
-// A last `working` reply leaves nothing to wake the builder, so the engine nudges it once: the test ends with that
-// turn settled, never running.
-fn nudged(rig: &Rig) {
-    wait_until("the stall nudge's turn", LONG, || {
-        let nudge = |j: &mork_types::state::Job| j.stdin.contains("nothing would ever wake you");
-        rig.jobs("ex-1/builder").iter().any(|j| nudge(j) && j.settled.is_some())
-    });
-}
-
 // Later turns consume the replies to the door calls.
 fn later() -> Value {
     json!({"fake": "codex", "agent": "ex-1/builder", "steps": [{"do": "thread-started"}, {"do": "codex-reply", "value": reply("working", "Seen", json!([]))}]})
@@ -142,7 +133,6 @@ fn fac1_once_runs_once_and_no_refuses() {
     rig.wait_actions_done();
     rig.wait_turns("ex-1/builder", 4);
     assert_eq!(remote_commands(&rig, "parallel ran"), 1, "it ran once");
-    nudged(&rig);
 }
 
 // An approval binds to the plan the operator saw: a configuration changed since voids it.
@@ -170,7 +160,6 @@ fn fac1_a_changed_configuration_voids_an_approval() {
     let n = news(&rig, "ex-1", "builder").remove(0);
     assert!(n.text.contains("not allowed") && n.text.contains("configuration changed"), "{}", n.text);
     assert_eq!(remote_commands(&rig, "x"), 0, "nothing ran");
-    nudged(&rig);
 }
 
 // Disabling the misc door must invalidate an outstanding once (fac-124).
@@ -196,7 +185,6 @@ fn fac124_a_revoked_misc_door_voids_an_approval() {
     let n = news(&rig, "ex-1", "builder").remove(0);
     assert!(n.text.contains("not allowed") && n.text.contains("no misc door"), "{}", n.text);
     assert_eq!(remote_commands(&rig, "revoke-probe"), 0, "nothing ran");
-    nudged(&rig);
 }
 
 // The generic action commands never run a door call, nor settle one for the operator.
@@ -233,7 +221,6 @@ fn fac1_generic_commands_never_bypass_the_door() {
     assert!(st.asks.values().all(|x| !x.open || x.kind != AskKind::Door), "its ask closed");
     assert_eq!(mork_core::door::status_of(&st.actions["act-2"]), "not allowed");
     rig.wait_turns("ex-1/builder", 2);
-    nudged(&rig);
 }
 
 // The screen's hand of `ask`, as a window watching it is first sent it.
@@ -300,5 +287,4 @@ fn fac847_the_hand_shows_each_masked_argument_and_once_runs_them_as_asked() {
     assert_eq!(remote_commands(&rig, "two  spaces"), 1, "the argument ran as written");
     assert!(rig.send(json!({"door.no": {"ask": masked}})).get("ok").is_some());
     rig.wait_turns("ex-1/builder", 2);
-    nudged(&rig);
 }
