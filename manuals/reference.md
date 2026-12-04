@@ -1626,6 +1626,7 @@ Answers `{"lease": {"id", "argv"}}`; a `checks` lease's `argv` runs the project'
 A `walls` request instead waits for its engine job to end and answers `{"walls": {"exit", "stdout", "stderr"}}`; its seat and words are checked as `mork test --walls` describes, before any slot.
 The slot is held while the connection stays open; a `walls` slot remains held until its job has stopped after disconnection.
 Refused with no clone to test in, a `file` on a project with no `test_file` or with no paths, and for a `suite`, with arguments or none: the suite's command is verification's and the merge queue's.
+A `checks` lease is refused to reviewers because candidate checks already passed before their round.
 
 Example: `mork ctl --json '{"test.lease": {"kind": "run", "command": ["true"]}}'`
 
@@ -2153,6 +2154,7 @@ Example: `mork test --run npm test -- src/reader.test.js`
 ### mork test --checks
 
 Runs the project's checks command on your clone as it stands, uncommitted changes and new files included, in a test slot: `mork test --checks`.
+Reviewers are refused because candidate checks already passed before their round. Reviewers use `mork test --run` for proofs and mutation checks.
 The checks command runs from the clone's root with the gate's arguments: `--base` the branch point of your HEAD with `origin/<base>` (in a clone with none, a review round's, the card's fork), `--json` its report, and no paths (paths given are ignored, and it says so).
 The engine scans the submitted commits for known secrets when the card reaches checks.
 When `[internals] hide` is on, a full card's run also checks the commit messages from that branch point to HEAD against the hide list, as the submission does, and prints each word found with the commits holding it; any hit makes it exit 1 even when the checks pass.

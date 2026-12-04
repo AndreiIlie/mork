@@ -115,6 +115,9 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
         | Command::Reword { card, .. }
         | Command::Resolve { card, .. }
         | Command::Answer { card, .. }
+        | Command::Findings { card, .. }
+        | Command::CardShow { card, .. }
+        | Command::Post { card }
         | Command::Rereview { card, .. } = cmd
         {
             w.card(state, card.clone());

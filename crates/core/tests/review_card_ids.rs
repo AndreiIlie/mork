@@ -99,6 +99,9 @@ fn finding_commands_load_an_archived_exact_match() {
         ("reword", json!({"card": exact, "n": 1, "summary": "New words"})),
         ("resolve", json!({"card": exact, "n": 1})),
         ("answer", json!({"card": exact, "n": 1, "text": "New words"})),
+        ("findings", json!({"card": exact})),
+        ("card.show", json!({"card": exact})),
+        ("post", json!({"card": exact})),
     ] {
         let mut s = Sim::new();
         let lower_card = review(&lower, "ex", 7, s.now);
@@ -115,7 +118,8 @@ fn finding_commands_load_an_archived_exact_match() {
         match name {
             "resolve" => assert_eq!(result.unwrap()[name]["already"], true),
             "reword" => assert!(result.unwrap_err().message.contains(exact.as_str())),
-            _ => assert_eq!(result.unwrap_err().message, "finding #1 is already resolved"),
+            "answer" => assert_eq!(result.unwrap_err().message, "finding #1 is already resolved"),
+            _ => assert_eq!(result.unwrap()[name]["card"], exact.as_str()),
         }
         assert_eq!(s.state.cards[&lower], lower_card);
     }
@@ -199,6 +203,25 @@ fn reads_post_and_routing_find_the_exact_card_before_its_lowercase_sibling() {
     };
     let Route::Agent { who, .. } = route(&s.state, &foreman, "pr-Ex-7/reviewer-1", s.ctx()) else {
         panic!("the qualified reviewer isn't placed");
+    };
+    assert_eq!(who.key.as_str(), "pr-Ex-7/reviewer-1");
+
+    for (from, to) in [(exact, lower), (lower, exact)] {
+        let sender = Who { key: format!("{from}/foreman").into(), place: from.into(), ..foreman.clone() };
+        let name = format!("{to}/foreman");
+        let Route::Agent { who, .. } = route(&s.state, &sender, &name, s.ctx()) else {
+            panic!("the sibling foreman isn't placed");
+        };
+        assert_eq!(who.key.as_str(), name);
+        assert!(matches!(
+            route(&s.state, &sender, &format!("{to}/reviewer-1"), s.ctx()),
+            Route::Unplaced { .. }
+        ));
+    }
+
+    s.state.cards.remove(lower);
+    let Route::Agent { who, .. } = route(&s.state, &foreman, "PR-EX-7/reviewer-1", s.ctx()) else {
+        panic!("the case-insensitive own reviewer isn't placed");
     };
     assert_eq!(who.key.as_str(), "pr-Ex-7/reviewer-1");
 }

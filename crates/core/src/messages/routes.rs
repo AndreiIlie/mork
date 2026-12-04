@@ -26,13 +26,10 @@ pub fn route(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Route {
 
 // Why a name isn't placed is kept for the journal's `message.unplaced`.
 fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, String> {
-    let lower = to.trim().to_lowercase();
-    // The sender's own card's full key is its bare name: `fac-2/researcher-1` from fac-2's room (fac-148).
     let own = card_of(state, &from.place);
-    let own_prefix = |c: &CardId| lower.strip_prefix(c.as_str().to_lowercase().as_str())?.strip_prefix('/');
-    let name = own.as_ref().and_then(own_prefix).unwrap_or(&lower);
+    let name = recipient_name(state, own.as_ref(), to.trim());
     let orchestrator = own.as_ref().and_then(|c| state.cards.get(c)).map(|c| format!("orchestrator:{}", c.project));
-    let name = if orchestrator.is_some_and(|o| o.to_lowercase() == name) { "orchestrator" } else { name };
+    let name = if orchestrator.is_some_and(|o| o.to_lowercase() == name) { "orchestrator" } else { &name };
     if places::for_operator(name) {
         return Err(places::hand_only(matches!(kind(state, &from.place), PlaceKind::Child(..))));
     }
@@ -66,6 +63,20 @@ fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, St
             _ => Err(format!("`{to}` isn't a recipient in {p}")),
         },
     }
+}
+
+fn recipient_name(state: &State, own: Option<&CardId>, to: &str) -> String {
+    let Some((card, seat)) = to.split_once('/') else { return to.to_lowercase() };
+    let known = |id: &str| state.cards.contains_key(id) || state.unloaded.cards.contains_key(id);
+    let exact = known(card);
+    let lower = card.to_lowercase();
+    let target = if exact { card } else { &lower };
+    let seat = seat.to_lowercase();
+    // A qualified name can reach the sender's own seat, but an existing card has priority over case folding.
+    if own.is_some_and(|own| own.as_str() == target || (!known(target) && own.as_str().to_lowercase() == lower)) {
+        return seat;
+    }
+    format!("{target}/{seat}")
 }
 
 fn in_card(state: &State, card: &CardId, n: &str) -> Result<Route, String> {

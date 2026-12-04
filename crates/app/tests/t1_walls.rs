@@ -1634,9 +1634,7 @@ exit:
         }
         use std::os::unix::fs::PermissionsExt;
         let mut rig = Rig::new();
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let cfg =
-            rig.config(&format!("host_ports = [{port}]")).replace("[mork]\n", &format!("[mork]\nweb_port = {port}\n"));
+        let cfg = rig.config("").replace("[mork]\n", "[mork]\nweb_port = 0\n");
         rig.put_cards(vec![rig.card("ex-1", mork_types::card::Mode::Full)]);
         rig.write_config(&cfg);
         rig.start();
@@ -1649,6 +1647,13 @@ exit:
         };
         wait_until("web bridge bound address in app.log", LONG, || bound().is_some());
         let addr = bound().unwrap();
+        // The bridge owns its ephemeral port before the wall's allowlist names it.
+        let port = addr.parse::<std::net::SocketAddr>().unwrap().port().to_string();
+        let edit = rig.send(json!({"config.change": {"change": {
+            "section": "project", "project": "mork",
+            "fields": {"host_ports": {"read": {"entries": []}, "value": {"entries": [port]}}}
+        }}}));
+        assert!(edit["ok"]["config.change"].is_object(), "{edit}");
         let key = mork_engine::web::key::read(&key_path).unwrap();
         assert_eq!(std::fs::metadata(&key_path).unwrap().permissions().mode() & 0o777, 0o600);
         assert!(!std::fs::read_to_string(&log_path).unwrap().contains(&key), "web.key leaked to app.log");
