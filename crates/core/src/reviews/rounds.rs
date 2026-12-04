@@ -21,7 +21,10 @@ fn tagged(forge: &str) -> String {
 }
 
 // Review verdicts use the normal result routing; only a need from the operator raises an ask.
-const HANDS: &str = " Findings and a clean verdict are normal results, never reasons to raise a hand to the operator, and neither is a loop that isn't converging: the engine flags that itself, as the `review-cards` skill's step 5 says. Keep hand.ask false unless you need something from him; use no red hand just to report findings. The engine posts a colleague's PR findings on it and reports a colleague's branch's; ours go back to the implementing builder. No ask to approve or finish the review follows your verdict.";
+const HANDS: &str = " Findings and a clean verdict are normal results, never reasons to raise a hand to the operator. Keep hand.ask false unless you need something from him; use no red hand just to report findings. The engine posts a colleague's PR findings on it and reports a colleague's branch's; ours go back to the implementing builder. No ask to approve or finish the review follows your verdict.";
+
+// Only our branch's rounds reach the stalemate and not-converging checks: an entry's verdict lands without triage.
+const NOT_CONVERGING: &str = " A loop that isn't converging is no reason to raise a hand either: the engine flags that itself, as the `review-cards` skill's step 5 says.";
 
 // A round blocks only on what the change owns or promises: other base defects, faults outside its threat
 // model and points outside a reviewer's topic stay notes (fac-869).
@@ -65,10 +68,7 @@ pub(super) fn request(
     let projected = comparisons(&mut out, rc, round, cloned.rebased.as_ref());
     out.push_str(&since(rc, n, id));
     out.push('\n');
-    for (file, content) in &round.files {
-        let gone = if content.starts_with("000000 ") { " (deleted)" } else { "" };
-        let _ = write!(out, "\n- {file}{gone}");
-    }
+    listed(&mut out, round, cloned.rebased.as_ref().filter(|_| projected));
     let open = rc.review.as_ref().is_some_and(|r| r.open_findings().next().is_some());
     if round.files.is_empty() {
         out.push_str("\n- none listed. If the base moved, trace its changes into the card's code.");
@@ -81,7 +81,7 @@ pub(super) fn request(
     }
     out.push_str(&risks(ours.unwrap_or(subject)));
     out.push_str(&carried(round));
-    earlier_bases(&mut out, rc, n);
+    super::history::earlier_bases(&mut out, rc, n);
     out.push_str(&super::history::kept_reviewers(state, rc, n));
     out.push_str(&returned(rc, n, projected));
     out.push_str(&ruled(rc, &cloned.resolved));
@@ -165,7 +165,7 @@ fn moved_base_comparison(
     rebased: Option<&RebasedPrevious>,
 ) -> bool {
     match rebased {
-        Some(RebasedPrevious::Projected { conflicted, conflicts }) => {
+        Some(RebasedPrevious::Projected { conflicted, conflicts, .. }) => {
             let on_base = rebased_round_ref(before.n);
             let _ = write!(
                 out,
@@ -216,18 +216,17 @@ fn moved_base_comparison(
     }
 }
 
-fn earlier_bases(out: &mut String, rc: &Card, n: u32) {
-    let Some(review) = rc.review.as_deref() else { return };
-    let mut read = review
-        .rounds
-        .iter()
-        .filter(|r| r.n < n && matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))
-        .peekable();
-    if read.peek().is_some() {
-        out.push_str("\n\nBases of earlier rounds with a review verdict:");
-        for round in read {
-            let _ = write!(out, "\n- Round {}: `{}`", round.n, round.base);
-        }
+// The round's files, marking a deleted one and one the preceding round's projection shows the base merge alone
+// changed since.
+fn listed(out: &mut String, round: &Round, rebased: Option<&RebasedPrevious>) {
+    let merged = match rebased {
+        Some(RebasedPrevious::Projected { merged_only, .. }) => merged_only.as_slice(),
+        Some(RebasedPrevious::Unmerged) | None => &[],
+    };
+    for (file, content) in &round.files {
+        let gone = if content.starts_with("000000 ") { " (deleted)" } else { "" };
+        let merge = if merged.contains(file) { " (changed only through the base merge)" } else { "" };
+        let _ = write!(out, "\n- {file}{gone}{merge}");
     }
 }
 
@@ -300,8 +299,9 @@ const REVIEW_TOPICS: &str = "Use the `review-cards` skill to select topics from 
 
 fn orchestrate(rc: &Card, id: &CardId, forge: &str) -> String {
     let tagged = tagged(forge);
+    let hands = if super::gate::entry(rc) { HANDS.to_owned() } else { format!("{HANDS}{NOT_CONVERGING}") };
     format!(
-        "\n\n{REVIEW_TOPICS} For each topic without a kept reviewer, use `mork ctl spawn {} reviewer '<task>' --topic '<topic>' --difficulty <topic=rating>`, with the topic in your own words (the room list shows it beside the reviewer), its task naming that topic first, then what the specification asks, never how the change was built nor another reviewer's conclusion. A reviewer's first pass reads the whole change against the base for its topic. Every topic's proven findings block the round.{SCOPE} The card's words, a recorded decision and a tradeoff the approved plan states deliberately are settled, no finding. Accept in-scope defaults in the approved plan that follow established practice without requiring a separate ask or decision note. An unforeseen consequence or regression the plan introduces is a finding, even where the plan's text leads to it; an edge case, a failure that needs two or more unusual events together, is one only when that sequence happens in normal use and does real damage there, or the plan names that very sequence. A mechanism a fix round added that neither the plan, a decision, nor a prior-round kept finding required is one finding to remove it: drop the findings about its edge cases. The plan's proof list is a minimum. A small regression test for changed behaviour that the repository's Tests rules permit is no finding. End `review-pass`, or `review-fail` with the proven findings, which go back to {id}'s builder.{tagged}{HANDS} Each executable proof, yours and your reviewers', is saved in your clone under `{}`, its path kept out of the finding's proof text; for your verdict, put each kept finding's proofs in `{1}round-<n>/`, <n> this round's number (see The round under way), named by the finding's number in that verdict (`1-overflow.sh` proves finding 1): a finding raised again gets its proof there too, copied from the earlier round's folder under its new number. Only that folder is copied into {id}'s clone for its fix, and the earlier rounds' folders stay in your clone for rechecks. {PROOF_RULE} A pass approves this round's listed and carried files at its commit.",
+        "\n\n{REVIEW_TOPICS} For each topic without a kept reviewer, use `mork ctl spawn {} reviewer '<task>' --topic '<topic>' --difficulty <topic=rating>`, with the topic in your own words (the room list shows it beside the reviewer), its task naming that topic first, then what the specification asks, never how the change was built nor another reviewer's conclusion. A reviewer's first pass reads the whole change against the base for its topic. Every topic's proven findings block the round.{SCOPE} The card's words, a recorded decision and a tradeoff the approved plan states deliberately are settled, no finding. Accept in-scope defaults in the approved plan that follow established practice without requiring a separate ask or decision note. An unforeseen consequence or regression the plan introduces is a finding, even where the plan's text leads to it; an edge case, a failure that needs two or more unusual events together, is one only when that sequence happens in normal use and does real damage there, or the plan names that very sequence. A mechanism a fix round added that neither the plan, a decision, nor a prior-round kept finding required is one finding to remove it: drop the findings about its edge cases. The plan's proof list is a minimum. A small regression test for changed behaviour that the repository's Tests rules permit is no finding. End `review-pass`, or `review-fail` with the proven findings, which go back to {id}'s builder.{tagged}{hands} Each executable proof, yours and your reviewers', is saved in your clone under `{}`, its path kept out of the finding's proof text; for your verdict, put each kept finding's proofs in `{1}round-<n>/`, <n> this round's number (see The round under way), named by the finding's number in that verdict (`1-overflow.sh` proves finding 1): a finding raised again gets its proof there too, copied from the earlier round's folder under its new number. Only that folder is copied into {id}'s clone for its fix, and the earlier rounds' folders stay in your clone for rechecks. {PROOF_RULE} A pass approves this round's listed and carried files at its commit.",
         rc.id,
         super::verdict::PROOFS
     )
@@ -317,7 +317,7 @@ fn since(rc: &Card, n: u32, id: &CardId) -> String {
             );
         }
         return format!(
-            " The list covers files changed since the last reviewed source head, including after a failed round, rebase, force-push or revert, leaving out files changed only by merging the base.{TRACE}"
+            " The list covers files changed since the last reviewed source head, including after a failed round, rebase, force-push or revert, marking listed files changed only by merging the base when projected.{TRACE}"
         );
     }
     let before = previous(rc, n);
@@ -332,14 +332,14 @@ fn since(rc: &Card, n: u32, id: &CardId) -> String {
         }
         Some((_, Verdict::Passed)) => {
             format!(
-                " The rounds before approved the rest as it stands. This list shows the files changed since, leaving out files changed only by merging the base.{TRACE}"
+                " The rounds before approved the rest as it stands. This list shows the files changed since, marking listed files changed only by merging the base when projected.{TRACE}"
             )
         }
         Some((m, Verdict::Failed)) => format!(
-            " Round {m} failed, and its findings went back to {id}'s builder. The list covers files changed since a round read them, including its fix and leaving out files changed only by merging the base.{TRACE}"
+            " Round {m} failed, and its findings went back to {id}'s builder. The list covers files changed since a round read them, including its fix and marking listed files changed only by merging the base when projected.{TRACE}"
         ),
         Some((m, Verdict::Superseded)) => format!(
-            " {id}'s head moved during round {m}. The list covers files no round approved or read as they stand, leaving out files changed only by merging the base.{TRACE}"
+            " {id}'s head moved during round {m}. The list covers files no round approved or read as they stand, marking listed files changed only by merging the base when projected.{TRACE}"
         ),
     }
 }

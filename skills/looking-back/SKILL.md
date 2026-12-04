@@ -13,6 +13,7 @@ Change no code and write no card.
 ## Method
 
 - Group merged changes by subsystem or area, in pieces of about three large changes or fifteen small ones.
+  A landing that changes 100 or more files, or a chain of landings in the window replacing one another's code, is a piece of its own, read as the chain's net change from before its first landing to after its last, and split by module across researchers when one can't read it whole.
   For a whole-code read, use module boundaries.
   Spawn each researcher with `--difficulty`, rated per topic (`code`, `web`) as the instance's guideline in your skills folder says; the engine chooses its model and effort.
   Give each researcher the fixed commit and the files, changes or cards it owns.
@@ -27,10 +28,10 @@ Change no code and write no card.
 ## Pulse
 
 - Enumerate every commit in `<from>..<through>` with `git log --topo-order --reverse --format='%H %P %s' <from>..<through> --`.
-  Match commits to the input file's `landings` and read their recorded before and after diffs.
+  Match commits to the input file's `landings` and read their recorded before and after diffs, using the net change for replacement chains as in Method.
   Include direct commits, fast-forwards and changes without a card.
   Look for mechanisms that can now be removed or replaced by something already present.
-- Check each landing in the input file's `landings` for slipped correctness bugs, regressions and cross-card interaction breaks.
+- Check each landing, or each replacement chain's net change as in Method, for slipped correctness bugs, regressions and cross-card interaction breaks.
   Read its changed hunks and their direct callers, and compare each with the other landings in the window that touch the same files.
   Do not re-review whole landed cards: a clean hunk reports nothing.
 - If the description gives a seven-day cutoff and lacks a starting commit, ask the project's orchestrator for the base movements at that cutoff through the fixed commit, from the checkout's reflog or hosting service.

@@ -168,3 +168,20 @@ fn clean_review_failures_and_suite_failures_on_the_same_candidate_count_once() {
     assert_eq!(board.builders[0].arm, a);
     assert!(board.builders[0].rate.mean > board.builders[1].rate.mean);
 }
+
+#[test]
+fn a_review_foreman_is_told_it_reaches_the_children_it_spawns() {
+    let mut s = Sim::new();
+    s.through_brief("web-1", "web");
+    s.built("web-1", "h1", "base1");
+    s.checks("web-1", 0, &[]);
+    s.candidate("web-1");
+    s.round_asked("web-1");
+    let rc = s.review_card("web-1");
+    let (_, prompt) = s.turn_started_with_argv(&format!("{rc}/foreman"), &["x"]);
+    let reach = prompt.lines().find(|l| l.starts_with("Your messages reach")).unwrap();
+    assert!(
+        reach.contains("`reviewer-<n>` and `researcher-<n>` for each reviewer and researcher you spawn"),
+        "{reach}"
+    );
+}

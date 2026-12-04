@@ -20,6 +20,7 @@ Use the least work that answers the task.
   For a reviewer on a review card, add `--topic '<topic>'`, quoted, what it reviews in your own words, the room's label for it (a researcher takes no `--topic`); its `--difficulty` still names the reviewer topics.
   A refused spawn makes no child.
   It answers its name (`researcher-2`, `reviewer-1`) and its DM (`<card>/<child>/dm`).
+  In a reply's `messages`, name a child by its name (`researcher-2`, or `<card>/researcher-2`); its DM path is only `mork ctl say`'s place, and a reply's message to it is not delivered.
   It receives your task as its first request.
   It is walled, has a session of its own, and shows nested under you in the window.
 - **Scout with researcher seats.**

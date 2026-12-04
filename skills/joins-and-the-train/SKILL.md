@@ -34,6 +34,7 @@ With `forge.backup` configured, each local landing also queues a non-forced push
 
 **On a repository with pull requests** our card is verified the same way before anything is published, then published as the `pull-requests` skill says.
 A colleague's pull request and a branch review are verified the same way off the queue, on their destination's tip, and report once their round and their suite both ended; a branch review only reports, and never lands.
+On the configured Mork project, their suite runs its walled phase alone, its wall tests skipped and never run outside every wall; our own pull request's review runs both phases.
 
 **A join.**
 "Join the base" reaches the card's builder before the checks when its submitted head lacks the newest base tip the engine has seen, whatever files it changes.

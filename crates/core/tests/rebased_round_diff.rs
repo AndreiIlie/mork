@@ -90,6 +90,38 @@ fn moved_base_conflicted_projection_without_paths_warns() {
 }
 
 #[test]
+fn moved_base_projection_labels_files_changed_only_through_the_merge() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let finding = json!({"file": "src/a.rs", "line": 3, "summary": "bug", "proof": "proof"});
+    s.round_ends(CARD, &[], &[finding]);
+    s.proofs_copied();
+    s.suite(CARD, 0);
+    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
+    s.settle_actions();
+    s.imported(CARD);
+    s.tip = "base2";
+    s.turn(&format!("{CARD}/builder"), common::reply("built", "Built"));
+    s.take(CARD, "h2", "base2", &["src/a.rs", "src/b.rs"]);
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.suite(CARD, 0);
+    let rebased = json!({"status": "projected", "conflicts": [], "merged_only": ["src/a.rs", "src/unlisted.rs"]});
+    end_review_clone(&mut s, json!({"rebased": rebased}));
+
+    let text = round_request(&s, CARD);
+    assert!(text.contains("\n- src/a.rs (changed only through the base merge)"), "{text}");
+    assert!(text.contains("\n- src/b.rs") && !text.contains("src/b.rs (changed"), "{text}");
+    assert!(!text.contains("leaving out files changed only by merging the base"), "{text}");
+    assert_eq!(text.matches("changed only through the base merge").count(), 1, "{text}");
+    assert!(!text.contains("src/unlisted.rs"), "{text}");
+}
+
+#[test]
 fn moved_base_unmerged_candidate_uses_round_ref() {
     let mut s = Sim::new();
     finish_round_one_and_move_base(&mut s);

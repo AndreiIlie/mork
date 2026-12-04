@@ -376,3 +376,16 @@ fn the_cards_project_orchestrator_sends_it_back_to_brief_and_the_new_plan_counts
     run_failed_round(&mut s, "h7", &[bug(7)], 0);
     assert!(s.card(CARD).triage.is_none(), "the first round of the new plan goes straight to the builder");
 }
+
+#[test]
+fn our_branch_round_says_the_engine_flags_a_loop_not_converging() {
+    let mut s = Sim::new();
+    start_build(&mut s, json!({}), Sender::Operator);
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let rc = s.review_card(CARD);
+    let asked = s.engine_to(&rc, "foreman").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
+    assert!(asked.text.contains("A loop that isn't converging is no reason to raise a hand either"), "{}", asked.text);
+}

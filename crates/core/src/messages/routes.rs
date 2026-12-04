@@ -1,6 +1,7 @@
 //! The route a message takes from its sender's place.
 
 use mork_types::CardId;
+use mork_types::card::Mode;
 use mork_types::reply::Role;
 
 use super::places::{self, MAIN, PlaceKind, Who, card_agent, card_of, kind};
@@ -96,62 +97,72 @@ fn child_parent(state: &State, from: &Who, n: &str) -> Result<Route, String> {
     Ok(room_route(parent))
 }
 
-// Only the router's own names: `recipients` keeps those `placed` takes from where the sender is.
-fn names(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
+// Only the router's own names, then another live card's seats: `recipients` keeps those `placed` takes from where
+// the sender is.
+fn names(state: &State, from: &Who, ctx: Ctx<'_>) -> (Vec<String>, Vec<String>) {
     let own = card_of(state, &from.place);
     let mut out: Vec<String> = vec!["orchestrator".to_owned()];
     out.extend(places::CARD_ROLES.iter().map(|r| r.as_str().to_owned()));
     if ctx.faults {
         out.push("echo".to_owned());
     }
-    if let Some(c) = own.as_ref() {
-        out.extend(
-            crate::agents::children::of_card(state, c)
-                .iter()
-                .map(|w| w.key.as_str().rsplit('/').next().unwrap_or_default().to_owned()),
-        );
-    }
     let live = state.cards.values().filter(|c| c.stage.is_live() && Some(&c.id) != own.as_ref());
-    out.extend(live.map(|c| format!("{}/{}", c.id, places::primary_role(c.mode).as_str())));
+    (out, live.map(|c| format!("{}/{}", c.id, places::primary_role(c.mode).as_str())).collect())
+}
+
+/// Whom an agent's messages reach from where it is, as `route` places them, a room seat's spawned children included:
+/// the line its prompt shows. Each name says the others reaching the same and whether it is the agent itself.
+pub fn recipients(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
+    let own = card_of(state, &from.place);
+    let reached = |n: &str| !matches!(route(state, from, n, ctx), Route::Unplaced { .. });
+    let (mine, others) = names(state, from, ctx);
+    let mut out: Vec<String> = mine.iter().filter_map(|n| described(state, from, n, ctx)).collect();
+    if let PlaceKind::Room(card) = kind(state, &from.place) {
+        out.extend(state.cards.get(&card).map(|c| spawned(c.mode)));
+    }
+    out.extend(others.iter().filter_map(|n| described(state, from, n, ctx)));
+    let other: Vec<&mork_types::card::Card> = state.cards.values().filter(|c| Some(&c.id) != own.as_ref()).collect();
+    for (role, cards) in [(Role::Builder, "full card"), (Role::Foreman, "report or review card")] {
+        let seat = |c: &&mork_types::card::Card| format!("{}/{}", c.id, role.as_str());
+        if other.iter().map(seat).any(|f| reached(&f)) {
+            out.push(format!("`<card>/{}` for any other {cards}", role.as_str()));
+        }
+    }
     out
 }
 
-/// Whom an agent's messages reach from where it is, as `route` places them: the line its prompt shows. Each name says
-/// the others that reach the same and whether it is the agent itself; another card's seat by role closes it.
-pub fn recipients(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
+// A room seat reaches each child it spawns by name, before and after it exists: a review card's reviewers too.
+fn spawned(mode: Mode) -> String {
+    match mode {
+        Mode::Review => "`reviewer-<n>` and `researcher-<n>` for each reviewer and researcher you spawn".into(),
+        Mode::Full | Mode::Light | Mode::Report => "`researcher-<n>` for each researcher you spawn".into(),
+    }
+}
+
+// One name as the prompt shows it, with the names that reach the same seat, or none when `route` can't place it.
+fn described(state: &State, from: &Who, n: &str, ctx: Ctx<'_>) -> Option<String> {
     let own = card_of(state, &from.place);
     let reached = |n: &str| match route(state, from, n, ctx) {
         Route::Agent { who, .. } => Some(Some(who)),
         Route::Post { .. } => Some(None),
         Route::Unplaced { .. } => None,
     };
-    let mut out = Vec::new();
-    for n in names(state, from, ctx) {
-        let Some(target) = reached(&n) else { continue };
-        let mut also: Vec<String> = Vec::new();
-        if let Some(c) = own.as_ref().filter(|_| n == "foreman" || n == "builder") {
-            also.extend(Some(format!("{c}/{n}")).filter(|f| reached(f).is_some()));
-        }
-        if let Some(c) = own.as_ref().filter(|_| n == "orchestrator").and_then(|c| state.cards.get(c)) {
-            also.push(format!("orchestrator:{}", c.project));
-        }
-        let mut notes: Vec<String> = Vec::new();
-        if !also.is_empty() {
-            notes.push(format!("or {}", also.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")));
-        }
-        if target.is_some_and(|w| w.key == from.key) {
-            notes.push("yourself: it wakes you after this turn".into());
-        }
-        out.push(if notes.is_empty() { format!("`{n}`") } else { format!("`{n}` ({})", notes.join("; ")) });
+    let target = reached(n)?;
+    let mut also: Vec<String> = Vec::new();
+    if let Some(c) = own.as_ref().filter(|_| n == "foreman" || n == "builder") {
+        also.extend(Some(format!("{c}/{n}")).filter(|f| reached(f).is_some()));
     }
-    let other: Vec<&mork_types::card::Card> = state.cards.values().filter(|c| Some(&c.id) != own.as_ref()).collect();
-    for (role, cards) in [(Role::Builder, "full card"), (Role::Foreman, "report or review card")] {
-        let seat = |c: &&mork_types::card::Card| format!("{}/{}", c.id, role.as_str());
-        if other.iter().map(seat).any(|f| reached(&f).is_some()) {
-            out.push(format!("`<card>/{}` for any other {cards}", role.as_str()));
-        }
+    if let Some(c) = own.as_ref().filter(|_| n == "orchestrator").and_then(|c| state.cards.get(c)) {
+        also.push(format!("orchestrator:{}", c.project));
     }
-    out
+    let mut notes: Vec<String> = Vec::new();
+    if !also.is_empty() {
+        notes.push(format!("or {}", also.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")));
+    }
+    if target.is_some_and(|w| w.key == from.key) {
+        notes.push("yourself: it wakes you after this turn".into());
+    }
+    Some(if notes.is_empty() { format!("`{n}`") } else { format!("`{n}` ({})", notes.join("; ")) })
 }
 
 fn seat_of_card(state: &State, name: &str) -> Option<(CardId, Role)> {
