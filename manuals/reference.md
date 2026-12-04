@@ -119,7 +119,7 @@ Configure the hosts for the model APIs and package registries your seats use bef
 Each port must be at least 1024, including the first port in a range.
 The list defaults to empty.
 A card also gets its preview and mock ports.
-A review of a card's branch or its PR also gets the approved mock port named in the round request.
+A review of a card's branch or its PR also gets the reviewed card's current approved mock port.
 The default `[mork] port_range` is `"26000-26999"`, outside Linux's default ephemeral range.
 When assigning a preview or mock port, Mork skips live cards' preview and mock ports, the configured web port, every local tunnel port and ports it cannot bind on `127.0.0.1`.
 With `web_port = 0` it skips the port assigned by the OS.
