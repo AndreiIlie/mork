@@ -3,16 +3,16 @@
 // A day, in milliseconds.
 const DAY: i64 = 86_400_000;
 // Daily backups kept (2.8.1).
-const DAILIES_KEPT: usize = 7;
-/// Settled job folders are kept this long (2.9.2).
-pub const KEEP_JOBS: i64 = 14 * DAY;
+const DAILIES_KEPT: usize = 2;
+/// Retention for settled job folders and door artifacts (2.9.2).
+pub const KEEP_JOBS: i64 = 3 * DAY;
 
 /// Whether a daily backup is due: none yet, or the last a day ago (2.8.1).
 pub fn daily_backup_due(last: Option<i64>, now: i64) -> bool {
     last.is_none_or(|t| now - t >= DAY)
 }
 
-/// Which daily backups go, by their times: all but the seven newest.
+/// Which daily backups go, by their times: all but the two newest.
 pub fn dailies_to_remove(times: &[i64]) -> Vec<i64> {
     let mut t = times.to_vec();
     t.sort_unstable();

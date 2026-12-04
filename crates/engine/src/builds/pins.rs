@@ -37,7 +37,15 @@ pub struct ReloadNote {
 }
 
 pub fn pin(home: &Home) -> Option<String> {
-    std::fs::read_to_string(home.pin()).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+    read_pin(home).ok().flatten()
+}
+
+pub(super) fn read_pin(home: &Home) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(home.pin()) {
+        Ok(text) => Ok(Some(text.trim().to_owned()).filter(|s| !s.is_empty())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 fn logged(home: &Home, id: &str) -> bool {

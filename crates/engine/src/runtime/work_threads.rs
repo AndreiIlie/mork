@@ -64,7 +64,7 @@ pub(super) fn prepares(purpose: &Purpose) -> bool {
 }
 
 impl Workers {
-    fn uses(&self, card: &CardId) -> bool {
+    pub(super) fn uses(&self, card: &CardId) -> bool {
         self.preparing.values().any(|p| p.purpose.card() == Some(card)) || self.settling.values().any(|c| c == card)
     }
 }

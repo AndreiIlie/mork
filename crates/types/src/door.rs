@@ -56,7 +56,7 @@ pub struct FileCat {
 }
 
 /// `file.get`: a named-root file copied into the asking turn's `$MORK_IO`, or an orchestrator's private
-/// `<mork home>/door/files/<call id>-<file name>`, kept 14 days (fac-173, fac-409).
+/// `<mork home>/door/files/<call id>-<file name>`, kept three days (fac-173, fac-409).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileGet {
@@ -253,7 +253,7 @@ pub const OPS: &[OpSpec] = &[
     OpSpec {
         name: "file.get",
         returns: "file",
-        about: "a regular file under a named root, copied byte for byte into your io/ folder, $MORK_IO, or for an orchestrator outside a turn into <mork home>/door/files/<call id>-<file name> (private, kept 14 days), up to 20 MB; no symlink, no `..`",
+        about: "a regular file under a named root, copied byte for byte into your io/ folder, $MORK_IO, or for an orchestrator outside a turn into <mork home>/door/files/<call id>-<file name> (private, kept three days), up to 20 MB; no symlink, no `..`",
         params: &[req("root", "string", "a named root"), req("path", "string", "relative to the root")],
     },
     OpSpec {

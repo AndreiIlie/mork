@@ -2,20 +2,19 @@
 // `logs/app.log`, rotated at 10 MB with five kept (1.3).
 
 use std::collections::BTreeSet;
-use std::ffi::{OsStr, OsString};
-use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use mork_core::maintenance::upkeep;
 use mork_core::messages::places;
-use mork_types::state::Agent;
+use mork_core::state::State;
+use mork_types::CardId;
+use mork_types::action::{ActionStatus, ActionWhat};
 
-use super::Engine;
+use super::{Engine, Phase};
 use crate::paths::Home;
-use crate::{clock, files};
+use crate::{builds, clock, door, files};
 
 const LOG_MAX: u64 = 10 * 1024 * 1024;
 
@@ -84,103 +83,101 @@ impl Engine {
             upkeep::Prune::Run => {}
         }
         let _ = self.store.set_meta("last_prune", &now.to_string());
+        let home = &self.opts.home;
         for id in self.store.settled_before(now - upkeep::KEEP_JOBS).unwrap_or_default() {
-            let _ = std::fs::remove_dir_all(self.opts.home.job(&id));
+            let _ = std::fs::remove_dir_all(home.job(&id));
         }
-        self.prune_seat_ios(now);
-        let Ok(files) = std::fs::read_dir(self.opts.home.door().join("files")) else { return };
-        for entry in files.flatten() {
-            let modified = entry.metadata().ok().filter(std::fs::Metadata::is_file).and_then(|m| modified_ms(&m));
-            if modified.is_some_and(|t| t < now - upkeep::KEEP_JOBS) {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-    }
-
-    // A seat's `io/` folder goes once no live seat names it (an ended card's stay loaded till a restart), no unsettled
-    // job writes it, and nothing in it changed for as long as a settled job's folder is kept (fac-654).
-    fn prune_seat_ios(&self, now: i64) {
-        let busy: BTreeSet<PathBuf> = (self.state.jobs.values().filter(|j| j.settled.is_none()))
-            .filter_map(|j| j.spec.env.get("MORK_IO").map(PathBuf::from))
-            .collect();
-        let live = |a: &&Agent| a.retiring.is_some() || !places::ended(&self.state, a.place.as_str());
-        let owned = |name: &OsStr| {
-            self.state.agents.values().filter(live).any(|a| a.io.as_deref().is_some_and(|io| name == io))
+        let users = ArtifactUsers::new(home, &self.state);
+        users.prune_seats(home);
+        users.prune_cards(home, &self.state, |card| self.pipe.work.uses(card));
+        let reload = match &self.phase {
+            Phase::Reloading { target, .. } => Some(target.as_str()),
+            Phase::Ready => None,
         };
-        let Ok(folders) = std::fs::read_dir(self.opts.home.seat_ios()) else { return };
-        for entry in folders.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
-            if owned(&entry.file_name()) || busy.contains(&entry.path()) {
-                continue;
+        let jobs = self.state.jobs.values().filter(|j| j.settled.is_none()).map(|j| &j.spec);
+        builds::prune(home, &self.opts.commit, reload, jobs);
+        door::call::prune(home, self.state.actions.values(), now);
+    }
+}
+
+#[derive(Default)]
+struct ArtifactUsers {
+    seat_dirs: BTreeSet<PathBuf>,
+    seat_cards: BTreeSet<CardId>,
+    job_cards: BTreeSet<CardId>,
+}
+
+impl ArtifactUsers {
+    fn new(home: &Home, state: &State) -> Self {
+        let mut users = Self::default();
+        for a in state.agents.values().filter(|a| a.retiring.is_some() || !places::ended(state, a.place.as_str())) {
+            if let Some(io) = a.io.as_deref() {
+                users.seat_dirs.extend([home.seat_home(io), home.seat_io(io)]);
             }
-            if newest_ms(&self.opts.home.seat_ios(), &entry.file_name()) < now - upkeep::KEEP_JOBS {
-                if let Some(id) = entry.file_name().to_str() {
-                    let home = self.opts.home.seat_home(id);
-                    if home.exists() && std::fs::remove_dir_all(home).is_err() {
-                        continue;
-                    }
+            users.seat_cards.extend(places::card_of(state, a.place.as_str()));
+        }
+        let (work, clones) = (home.work(), home.clones());
+        for j in state.jobs.values().filter(|j| j.settled.is_none()) {
+            users
+                .seat_dirs
+                .extend(["HOME", "MORK_IO"].into_iter().filter_map(|k| j.spec.env.get(k).map(PathBuf::from)));
+            let owner = j.owner.as_str().split('/').next().map(CardId::new);
+            users.job_cards.extend(j.purpose.as_ref().and_then(|p| p.card().cloned()).or(owner));
+            let cwd = Path::new(j.spec.host_cwd());
+            users.job_cards.extend([&work, &clones].into_iter().filter_map(|root| folder_card(root, cwd)));
+        }
+        users
+    }
+
+    fn prune_seats(&self, home: &Home) {
+        for root in [home.homes(), home.seat_ios()] {
+            for path in files::child_dirs(&root).into_iter().flatten() {
+                if !self.seat_dirs.contains(&path) {
+                    let _ = std::fs::remove_dir_all(path);
                 }
-                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+
+    fn prune_cards(&self, home: &Home, state: &State, has_worker: impl Fn(&CardId) -> bool) {
+        let eligible = |path: &Path| {
+            let card = CardId::new(path.file_name()?.to_str()?);
+            (places::ended(state, card.as_str()) && !self.job_cards.contains(&card)).then_some(card)
+        };
+        for path in files::child_dirs(&home.work()).into_iter().flatten() {
+            if eligible(&path).is_some() {
+                let _ = std::fs::remove_dir_all(path);
+            }
+        }
+        let cleanup = clone_cleanup(state);
+        for path in files::child_dirs(&home.clones()).into_iter().flatten() {
+            let Some(card) = eligible(&path).filter(|c| !self.seat_cards.contains(c)) else { continue };
+            if !cleanup.contains(&card)
+                && !has_worker(&card)
+                && super::review_proofs::proofs_only(&path).is_ok_and(|kept| !kept)
+            {
+                let _ = std::fs::remove_dir_all(path);
             }
         }
     }
 }
 
-// The latest change in a seat's folder, its own or any entry's at any depth (fac-654), read through the folders the
-// walk opened: no link is followed, whatever the seat swaps in, and a pending folder holds only its parent open.
-fn newest_ms(seats: &Path, name: &OsStr) -> i64 {
-    let mut newest = 0;
-    let mut pending: Vec<(Rc<File>, OsString)> = Vec::new();
-    let mut next = mork_sys::open_beneath(seats, Path::new(name)).ok();
-    loop {
-        if let Some(dir) = next.take().map(Rc::new) {
-            newest = newest.max(dir.metadata().ok().and_then(|m| modified_ms(&m)).unwrap_or(0));
-            for entry in mork_sys::read_dir_of(&dir).into_iter().flatten().flatten() {
-                let Ok(meta) = entry.metadata() else { continue };
-                newest = newest.max(modified_ms(&meta).unwrap_or(0));
-                if meta.is_dir() {
-                    pending.push((Rc::clone(&dir), entry.file_name()));
-                }
-            }
-        }
-        let Some((parent, name)) = pending.pop() else { return newest };
-        next = mork_sys::open_dir_beneath(&parent, Path::new(&name)).ok();
-    }
+// Normal cleanup can still need the head, handoff, mock or proofs, even after its action is held.
+fn clone_cleanup(state: &State) -> BTreeSet<CardId> {
+    let actions = state.actions.values().filter_map(|a| match (&a.what, a.status) {
+        (
+            ActionWhat::Take { card, .. } | ActionWhat::RemoveClone { card, .. },
+            ActionStatus::Pending | ActionStatus::Started | ActionStatus::Held,
+        ) => Some(card),
+        _ => None,
+    });
+    actions.chain(state.owed_work.values().filter_map(|p| p.card())).cloned().collect()
 }
 
-fn modified_ms(meta: &std::fs::Metadata) -> Option<i64> {
-    let since = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    i64::try_from(since.as_millis()).ok()
+fn folder_card(root: &Path, path: &Path) -> Option<CardId> {
+    let name = path.strip_prefix(root).ok()?.iter().next()?.to_str()?;
+    Some(CardId::new(name))
 }
 
 #[cfg(test)]
-mod tests {
-    use std::ffi::OsStr;
-    use std::fs::File;
-    use std::path::{Path, PathBuf};
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-    use super::newest_ms;
-
-    // fac-654 review: a file far below a seat's folder keeps it as one at its top does, whatever its folders' times.
-    #[test]
-    fn fac654_a_seats_newest_change_is_read_at_any_depth() {
-        let seats = std::env::temp_dir().join(format!("mork-test-seat-ios-{}", std::process::id()));
-        let seat = seats.join("20200101-seat");
-        let deep: PathBuf = (0..8).fold(seat.clone(), |p, n| p.join(format!("d{n}")));
-        std::fs::create_dir_all(&deep).unwrap();
-        std::fs::write(deep.join("shot.png"), "SHOT").unwrap();
-        std::fs::write(seat.join("top.png"), "TOP").unwrap();
-        let at = |p: &Path, secs: u64| {
-            let t: SystemTime = UNIX_EPOCH + Duration::from_secs(secs);
-            File::open(p).unwrap().set_modified(t).unwrap();
-        };
-        at(&deep.join("shot.png"), 1_500_000_000);
-        at(&seat.join("top.png"), 1_000_000_000);
-        deep.ancestors().take(9).for_each(|dir| at(dir, 1_000_000_000));
-        let newest = || newest_ms(&seats, OsStr::new("20200101-seat"));
-        assert_eq!(newest(), 1_500_000_000_000, "the file eight folders down is the newest change");
-        at(&deep.join("shot.png"), 1_200_000_000);
-        assert_eq!(newest(), 1_200_000_000_000);
-        std::fs::remove_dir_all(&seats).unwrap();
-    }
-}
+mod tests;

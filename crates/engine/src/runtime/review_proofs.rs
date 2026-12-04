@@ -67,6 +67,23 @@ pub(super) fn remove_clone(dir: &Path, aside: &Path, keep: bool) -> io::Result<(
     Ok(())
 }
 
+/// Recognizes the directory left by `remove_clone` for a review that can reopen.
+pub(super) fn proofs_only(dir: &Path) -> io::Result<bool> {
+    let (root, name) = location(dir)?;
+    let dir = mork_sys::open_beneath(root, name)?;
+    if !only_dir(&dir, ".git")? {
+        return Ok(false);
+    }
+    let git = mork_sys::open_dir_beneath(&dir, Path::new(".git"))?;
+    only_dir(&git, "mork")
+}
+
+fn only_dir(dir: &File, name: &str) -> io::Result<bool> {
+    let mut entries = mork_sys::read_dir_of(dir)?;
+    let Some(entry) = entries.next().transpose()? else { return Ok(false) };
+    Ok(entry.file_name() == name && entry.file_type()?.is_dir() && entries.next().transpose()?.is_none())
+}
+
 fn set_aside(dir: &Path, aside: &Path) -> io::Result<bool> {
     let (base, name) = location(aside)?;
     let (saved, present) = (folder_at(base, name)?, folder_at(dir, Path::new(KEPT))?);

@@ -1,9 +1,11 @@
 //! Builds, the pin and reload (1.8): `builds/<commit>/` with its manifest, `pin` and
 //! `pins.log`, and the end of a reload at start.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use mork_types::job::JobSpec;
 use serde::{Deserialize, Serialize};
 
 use crate::git;
@@ -133,6 +135,47 @@ pub fn readers_of(home: &Home, version: u32) -> Vec<String> {
         .collect();
     out.sort();
     out
+}
+
+/// Keeps the running and pinned builds and the two newest others, plus builds in use temporarily.
+pub(crate) fn prune<'a>(home: &Home, running: &str, reload: Option<&str>, jobs: impl Iterator<Item = &'a JobSpec>) {
+    let root = home.builds();
+    let Ok(dirs) = files::child_dirs(&root) else { return };
+    let Ok(pinned) = pins::read_pin(home) else { return };
+    let mut other: Vec<_> = dirs
+        .iter()
+        .filter_map(|dir| installed_build(home, dir))
+        .filter(|m| m.commit != running && Some(m.commit.as_str()) != pinned.as_deref())
+        .map(|m| (m.built_ms, m.commit))
+        .collect();
+    other.sort_unstable_by(|a, b| b.cmp(a));
+
+    let mut bins = BTreeSet::new();
+    let mut targets = BTreeSet::new();
+    targets.extend(reload);
+    for spec in jobs {
+        bins.insert(Path::new(&spec.mork_bin));
+        targets.extend(spec.env.get("MORK_BUILD_COMMIT").map(String::as_str));
+    }
+    // The running process and its job specs can name the same build through a symlinked home.
+    let resolved: BTreeSet<_> = bins.iter().filter_map(|path| path.canonicalize().ok()).collect();
+    let canonical_root = root.canonicalize().ok();
+    for (_, commit) in other.into_iter().skip(2) {
+        let rel = Path::new(&commit).join("mork");
+        let used = bins.contains(root.join(&rel).as_path())
+            || canonical_root.as_ref().is_some_and(|root| resolved.contains(&root.join(rel)));
+        if !used && !targets.contains(commit.as_str()) {
+            let _ = std::fs::remove_dir_all(root.join(commit));
+        }
+    }
+}
+
+fn installed_build(home: &Home, dir: &Path) -> Option<Manifest> {
+    let name = dir.file_name()?.to_str()?;
+    if !dir.join("manifest.json").symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    manifest(home, name).filter(|m| m.commit == name)
 }
 
 pub fn latest_backup(home: &Home) -> Option<String> {

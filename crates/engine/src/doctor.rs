@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use mork_core::maintenance::upkeep::KEEP_JOBS;
 use mork_core::state::State;
 
 use crate::builds;
@@ -14,8 +15,6 @@ use crate::store::{Store, StoreError};
 
 /// What doctor knows of the state's jobs: settled or not, and when.
 pub type JobsSeen = BTreeMap<String, Option<i64>>;
-
-const DAY: i64 = 86_400_000;
 
 fn load_state(store: &Store, findings: &mut Vec<String>) -> Option<State> {
     store.load().inspect_err(|e| findings.push(e.to_string())).ok()
@@ -149,8 +148,8 @@ fn job_folders(home: &Home, jobs: &JobsSeen, now: i64, out: &mut Vec<String>) {
         }
         match jobs.get(&name) {
             None => out.push(format!("job folder {name} is unknown to the state: rm -r {}", e.path().display())),
-            Some(Some(t)) if now - t > 14 * DAY => {
-                out.push(format!("job folder {name} was settled over 14 days ago: rm -r {}", e.path().display()));
+            Some(Some(t)) if *t < now - KEEP_JOBS => {
+                out.push(format!("job folder {name} was settled over 3 days ago: rm -r {}", e.path().display()));
             }
             Some(_) => {}
         }

@@ -1,11 +1,15 @@
 //! A door call carried out (fac-1). After a crash a `started` call is reconciled by a receipt or
 //! the dispatcher's word; anything else is held with its outcome unknown, never re-run blind.
 
+use std::collections::BTreeSet;
+use std::fs::DirEntry;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::UNIX_EPOCH;
 
-use mork_types::action::Action;
+use mork_core::maintenance::upkeep::KEEP_JOBS;
+use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::door::{CALLER_WENT, NEVER_BLIND, UNSTOPPED};
 use mork_types::door_plan::{DispatchAnswer, DispatchRequest, Envelope, Plan, Session, WIRE};
 use mork_types::state::Sender;
@@ -24,6 +28,56 @@ pub fn dir(home: &Home, action: &str) -> PathBuf {
 /// The dispatcher's receipts.
 pub fn receipts(home: &Home) -> PathBuf {
     home.door().join("receipts")
+}
+
+/// Prunes old door artifacts while keeping the records of calls that can still dispatch or recover.
+pub(crate) fn prune<'a>(home: &Home, actions: impl Iterator<Item = &'a Action>, now: i64) {
+    let before = now - KEEP_JOBS;
+    let mut calls = BTreeSet::new();
+    let mut dispatches = BTreeSet::new();
+    for action in actions {
+        let ActionWhat::Door(call) = &action.what else { continue };
+        let unsettled = !matches!(action.status, ActionStatus::Done | ActionStatus::Dropped);
+        let running = action.door.as_ref().and_then(|d| d.running).is_some_and(|s| now < s.until_ms);
+        if unsettled || running {
+            calls.insert(action.id.as_str());
+            dispatches.insert(call.call_id(action.id.as_str()));
+        }
+    }
+    for entry in old_entries(&home.door().join("calls"), before) {
+        let name = entry.file_name();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) && name.to_str().is_some_and(|n| !calls.contains(n)) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    for entry in old_entries(&receipts(home), before) {
+        let name = entry.file_name();
+        let receipt = name.to_str().and_then(|n| n.rsplit_once('.'));
+        let expired =
+            receipt.is_some_and(|(id, ext)| matches!(ext, "json" | "received" | "session") && !dispatches.contains(id));
+        if expired && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    for entry in old_entries(&home.door().join("files"), before) {
+        let name = entry.file_name();
+        let busy = name
+            .to_str()
+            .is_some_and(|n| calls.iter().any(|id| n.strip_prefix(id).is_some_and(|rest| rest.starts_with('-'))));
+        if !busy && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn old_entries(dir: &Path, before: i64) -> impl Iterator<Item = DirEntry> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter(move |entry| {
+        let modified = || {
+            let age = entry.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+            i64::try_from(age.as_millis()).ok()
+        };
+        modified().is_some_and(|ms| ms < before)
+    })
 }
 
 /// Where the dispatcher makes each call's own folder: its forward's socket, its client's options.
