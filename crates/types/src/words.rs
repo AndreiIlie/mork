@@ -54,8 +54,15 @@ fn named_fields(spec: &CommandSpec, args: &[String], body: &mut Map<String, Valu
     let mut i = 0;
     while let Some(a) = args.get(i) {
         if let Some(name) = a.strip_prefix("--") {
-            let f =
-                spec.fields.iter().find(|f| f.name == name).ok_or(format!("`{}` has no field `{name}`", spec.name))?;
+            let f = spec.fields.iter().find(|f| f.name == name).ok_or_else(|| {
+                let fields = spec.fields.iter().map(|f| format!("--{}", f.name)).collect::<Vec<_>>().join(", ");
+                let guidance = if fields.is_empty() {
+                    "it has no valid fields".to_owned()
+                } else {
+                    format!("valid fields: {fields}")
+                };
+                format!("`{}` has no field `{name}`; {guidance}", spec.name)
+            })?;
             if f.ty == FieldType::Bool {
                 body.insert(name.to_owned(), json!(true));
                 i += 1;
