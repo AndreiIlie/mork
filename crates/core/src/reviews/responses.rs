@@ -23,6 +23,7 @@ pub(super) fn respond(
     if !dropped
         && let Ok(n) = u32::try_from(n)
         && let Some(request) = c.review.as_ref().and_then(|r| r.reword.get(&n)).cloned()
+        && state.actions.get(&request.action).is_some_and(|a| matches!(a.what, ActionWhat::ReplyComment { .. }))
     {
         return replace_recheck(state, from, c, &request, text.trim(), ctx);
     }

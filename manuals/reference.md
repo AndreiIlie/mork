@@ -1310,6 +1310,7 @@ Completed PR reviews post automatically; `post` can request any findings not yet
 Automatic closure waits for result posting to finish.
 Answers `{"post": {"card", "comments"}}`, the new ones counted.
 Refused for a card that isn't a PR's review card (a branch's has no PR).
+A finding whose comment the outward check refused isn't posted again by `post`: its foreman rewords it with `reword`, which posts it.
 
 Example: `mork ctl post pr-web-42`
 
@@ -1404,6 +1405,25 @@ Answers `{"answer": {"card", "n", "action"}}` for the reply’s action.
 Refused for a resolved finding or one with no PR comment or head.
 
 Example: `mork ctl answer pr-web-42 3 'This also affects recipients with accounts, whose delivery history is still required.'`
+
+### reword
+
+Rewords a PR review card's finding whose comment the engine's outward check refused, and posts its comment again.
+
+`mork ctl reword <card> <n> [--summary '<words>'] [--proof '<words>']`, at least one of them given; the one left out keeps its words.
+The comment's body is the new summary, a blank line and the proof, at the same file and line.
+The engine runs the full outward check (secrets, a path inside Mork's home, and with `[internals] hide` on its words, markers, `mork` and seat names) on the new words first, and refuses with code `leak` or `internals`: "Reword the finding: <what it found>; nothing was recorded."
+When a finding's comment is refused, its foreman gets a "Reword a comment" request naming the finding's number and this command, and the review card stays open until each refused finding is reworded and posted, or resolved.
+A finding raised again in a later round whose comment was never posted is posted with its current summary and proof.
+The review card's own foreman's, the operator's or an orchestrator's: anyone else is buzzed.
+Answers `{"reword": {"card", "n", "action"}}`, `action` the new comment's.
+Refused for a card that isn't a PR's review card or isn't in review, a number it has no finding under, a resolved finding, one whose comment is posted or wasn't refused, neither option given, or an empty summary.
+
+Before that, a PR review card's foreman's `review-fail` whose findings the hide list would refuse as PR comments is sent back once, naming each finding by its position, its file and line and what the check found; its corrected reply is accepted whatever it holds.
+That check covers the hide list alone: a secret or a path inside Mork's home is caught when the comment posts, and goes to `reword`.
+Branch reviews and reviews of our own card's PR post no findings and are never sent back.
+
+Example: `mork ctl reword pr-web-42 3 --proof 'Run the proof saved with round 2.'`
 
 ### rereview
 

@@ -46,7 +46,7 @@ pub struct Review {
     /// The comments its runs asked, by their actions: its own results on the PR (fac-98).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<ActionId>,
-    /// The current run's refused still-open replies awaiting replacement, keyed by finding number.
+    /// The current run's refused still-open replies and finding comments awaiting rewording, keyed by finding number.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reword: BTreeMap<u32, crate::action::RewordReply>,
     #[serde(default)]
