@@ -419,6 +419,12 @@ export type Command =
       n: number;
       text: string;
     } }
+  | { reword: {
+      card: CardId;
+      n: number;
+      summary?: string;
+      proof?: string;
+    } }
   | { rereview: {
       card: CardId;
       difficulty?: string;

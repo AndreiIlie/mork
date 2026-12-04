@@ -15,25 +15,20 @@ use crate::decide::{Ctx, Decision};
 use crate::post::Poster;
 use crate::state::State;
 
-// A finding's comment, asked once each time it is raised and kept with it: asked again, it is the
-// action it has; raised again once resolved, a comment of its own, whose thread is its own.
-fn ask(p: &mut Poster<'_>, id: &CardId, f: &Finding, what: ActionWhat) {
-    let raised = p.card(id).and_then(|c| c.review).map(|r| r.raised).unwrap_or_default();
-    let alike = || raised.iter().filter(|x| same(x, f));
-    // One resolved before its comment was asked keeps it, for its thread's resolve (fac-349); raised again, the new one.
-    let found = alike().find(|x| !x.resolved).or_else(|| alike().find(|x| x.resolved && x.action.is_none()));
-    let Some(n) = found.map(|x| x.n) else { return };
-    let mine = |c: &Card| c.review.as_ref().and_then(|r| r.raised.iter().find(|x| x.n == n)?.action.clone());
-    let asked = p.card(id).as_ref().and_then(mine).and_then(|a| p.action(a.as_str()));
+/// Queues a finding's comment by number and keeps its action with the finding. Only a dropped action may be replaced.
+pub(super) fn ask(p: &mut Poster<'_>, id: &CardId, n: u32, what: ActionWhat) -> Option<ActionId> {
+    let c = p.card_ref(id.as_str())?;
+    let x = c.review.as_ref()?.raised.iter().find(|x| x.n == n)?;
+    let asked = x.action.as_ref().and_then(|a| p.action(a.as_str()));
     if asked.is_some_and(|a| a.status != ActionStatus::Dropped) {
-        return;
+        return None;
     }
-    let Some(action) = comment(p, what, true) else { return };
-    let Some(mut c) = p.card(id) else { return };
-    if let Some(x) = c.review.as_deref_mut().and_then(|r| r.raised.iter_mut().find(|x| x.n == n)) {
-        x.action = Some(action);
-    }
+    let action = comment(p, what, true)?;
+    let mut c = p.card(id)?;
+    let x = c.review.as_deref_mut()?.raised.iter_mut().find(|x| x.n == n)?;
+    x.action = Some(action.clone());
     p.put_card(c);
+    Some(action)
 }
 
 /// Posts a failed run's new findings and repeats earlier open findings on their existing threads.
@@ -110,7 +105,8 @@ pub(super) fn at(file: &str, line: i64) -> String {
     if line > 0 { format!("{file}:{line}") } else { file.to_owned() }
 }
 
-fn same(x: &Raised, f: &Finding) -> bool {
+/// Whether a verdict finding matches the location and summary of a stored finding.
+pub(super) fn same(x: &Raised, f: &Finding) -> bool {
     x.file == f.file && x.line == f.line && x.summary == f.summary
 }
 
@@ -121,18 +117,24 @@ fn source(card: &Card, n: u32) -> Option<mork_types::action::CommentSource> {
 
 fn ask_earlier(p: &mut Poster<'_>, card: &Card, x: &Raised, ctx: Ctx<'_>) {
     let Some(pr) = card.pr else { return };
-    let f = Finding { file: x.file.clone(), line: x.line, summary: x.summary.clone(), proof: x.proof.clone() };
+    let body = parts_body(&x.summary, &x.proof);
     let saved = x.action.as_ref().and_then(|id| p.action(id.as_str())).map(|a| a.what);
-    let what = saved.filter(|w| matches!(w, ActionWhat::Comment { .. })).unwrap_or_else(|| ActionWhat::Comment {
-        source: source(card, x.round),
-        card: card.id.clone(),
-        pr,
-        file: x.file.clone(),
-        line: u64::try_from(x.line).unwrap_or(0),
-        body: body(&f),
-        repo: crate::queue::pr::repo_of(card, ctx.config),
-    });
-    ask(p, &card.id, &f, what);
+    // A dropped comment keeps where it was asked, never its refused words: the finding's current ones replace them.
+    let what = match saved {
+        Some(ActionWhat::Comment { source, card, pr, file, line, repo, .. }) => {
+            ActionWhat::Comment { source, card, pr, file, line, body, repo }
+        }
+        _ => ActionWhat::Comment {
+            source: source(card, x.round),
+            card: card.id.clone(),
+            pr,
+            file: x.file.clone(),
+            line: u64::try_from(x.line).unwrap_or(0),
+            body,
+            repo: crate::queue::pr::repo_of(card, ctx.config),
+        },
+    };
+    ask(p, &card.id, x.n, what);
 }
 
 // A finding's comment posted: Bitbucket's id kept with it, its thread resolved at once when its fix
@@ -330,7 +332,7 @@ fn body(f: &Finding) -> String {
     parts_body(&f.summary, &f.proof)
 }
 
-fn parts_body(summary: &str, proof: &str) -> String {
+pub(super) fn parts_body(summary: &str, proof: &str) -> String {
     let parts: Vec<&str> = [summary.trim(), proof.trim()].into_iter().filter(|s| !s.is_empty()).collect();
     parts.join("\n\n")
 }
@@ -339,6 +341,12 @@ fn parts_body(summary: &str, proof: &str) -> String {
 fn post_findings(p: &mut Poster<'_>, card: &Card, ctx: Ctx<'_>) {
     let Some(pr) = card.pr else { return };
     for f in &card.findings {
+        let Some(review) = p.card_ref(card.id.as_str()).and_then(|c| c.review.as_deref()) else { return };
+        let alike = || review.raised.iter().filter(|x| same(x, f));
+        // A finding resolved before posting keeps its thread (fac-349), unless it has since been raised again.
+        let found = alike().find(|x| !x.resolved).or_else(|| alike().find(|x| x.resolved && x.action.is_none()));
+        // A refused comment must be reworded before this round can post it again.
+        let Some(n) = found.map(|x| x.n).filter(|n| !review.reword.contains_key(n)) else { continue };
         let what = ActionWhat::Comment {
             source: source(card, run_round(card)),
             card: card.id.clone(),
@@ -348,7 +356,7 @@ fn post_findings(p: &mut Poster<'_>, card: &Card, ctx: Ctx<'_>) {
             body: body(f),
             repo: crate::queue::pr::repo_of(card, ctx.config),
         };
-        ask(p, &card.id, f, what);
+        ask(p, &card.id, n, what);
     }
 }
 

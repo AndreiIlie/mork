@@ -12,7 +12,6 @@ use super::{Ctx, Decision, Intent};
 use crate::door;
 use crate::messages::asks::{self, Raise};
 use crate::messages::places::MAIN;
-use crate::messages::requests::ask_agent;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
@@ -318,7 +317,7 @@ fn sent_back(p: &mut Poster<'_>, mut a: Action, words: &str, ctx: Ctx<'_>) {
     a.status = ActionStatus::Dropped;
     a.words = Some(words.to_owned());
     crate::board::retry::doubted(&mut a);
-    let what = a.what.clone();
+    let (what, id) = (a.what.clone(), a.id.clone());
     p.put_action(a);
     if let ActionWhat::Push { card, .. } = &what
         && let Some(cd) = p.card(card)
@@ -329,9 +328,7 @@ fn sent_back(p: &mut Poster<'_>, mut a: Action, words: &str, ctx: Ctx<'_>) {
         crate::queue::members::send_back(p, cd, &text, ctx);
     }
     if let ActionWhat::Comment { card, .. } = &what {
-        let text = format!("A comment was refused: {words}. Reword the finding, then post it again.");
-        let seat = crate::messages::requests::primary(p, card);
-        ask_agent(p, card, seat, "Reword a comment", &text);
+        crate::reviews::reword::comment_refused(p, card, &id, words);
     }
 }
 

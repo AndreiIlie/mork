@@ -36,11 +36,11 @@ Cold Geist dark values (locked to `docs/ui-reference-mock.html`, keeping `gray-7
 | `gray-950` | `hsl(0 0% 78%)` | Primary button hover fill and border, visited stage labels and context ring fill |
 | `gray-1000` | `hsl(0 0% 93%)` | Primary text, card ids, headings, focus outline, primary button background, strong progress fill, elapsed tick |
 | `gray-alpha-400` | `#ffffff24` | Text selection highlight (`selection:bg-gray-alpha-400`) |
-| `red-700` | `hsl(358 75% 59%)` | Positive kept finding count, failed Card Tree stage mark, red status dot (error / red hand) and red `Raised Hand` header label |
+| `red-700` | `hsl(358 75% 59%)` | Positive kept finding count, failed Card Tree and Stage Detail stage mark, red status dot (error / red hand) and red `Raised Hand` header label |
 | `red-900` | `hsl(358 100% 69%)` | Error text (inline command refusals) |
 | `amber-700` | `hsl(39 100% 57%)` | Positive reported finding count, yellow/amber status dot (waiting hand, reconnecting/reloading banner, connecting link), amber `Raised Hand` header label, over-pace quota bar fill and percent text |
 | `amber-900` | `hsl(39 90% 50%)` | Cache-expiry countdown text (`cold in Xm`) |
-| `green-700` | `hsl(131 41% 46%)` | Passed Card Tree stage mark, green status dot (connected link, actively working seat or card) and on-pace quota bar fill |
+| `green-700` | `hsl(131 41% 46%)` | Passed Card Tree and Stage Detail stage and done-task marks, green status dot (connected link, actively working seat or card) and on-pace quota bar fill |
 
 Two spacing tokens are declared in `@theme`:
 
@@ -60,7 +60,7 @@ The following elements use colour.
 3. **Error text**: `red-900` for inline command refusals and error messages.
 4. **Cache-expiry countdowns (`Cold`)**: `amber-900` monospace text (`cold in Xm`), with no pill or row tint.
 5. **Quota progress pace (`ProgressBar` and over-pace percent)**: `green-700` fill while projected window end is within 100%, `amber-700` fill and `amber-700` percent text when projected past 100% or reached.
-6. **Card Tree stage marks** use `green-700` for ✓ and `red-700` for ✕.
+6. **Card Tree and Stage Detail marks** use `green-700` for passed stage and done-task ✓ marks and `red-700` for failed stage ✕ marks.
 7. **Reviewer finding counts** use `amber-700` for positive reported counts and `red-700` for positive kept counts. The slash is `gray-1000` and zero is `gray-700`. Hovering explains the counts.
 
 Everything else stays strictly monochrome.

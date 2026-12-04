@@ -260,6 +260,16 @@ pub enum Command {
     },
     #[serde(rename = "answer")]
     Answer { card: CardId, n: u64, text: String },
+    /// Rewords a PR review card's finding whose comment the outward check refused, and asks its comment again.
+    #[serde(rename = "reword")]
+    Reword {
+        card: CardId,
+        n: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proof: Option<String>,
+    },
     /// A new round of our card's PR on its current head, its last round failed (fac-349).
     #[serde(rename = "rereview")]
     Rereview {

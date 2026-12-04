@@ -14,7 +14,8 @@ A full card has no foreman: its builder runs it.
 - **A review card's round** (you are a review card's foreman): "Review round <n> of <card>".
   Orchestrate it by topic as the `review-cards` skill says, one blind reviewer per topic, using the reviewed card's risk tags when given.
   Raise no hand for a loop that isn't converging: the engine flags it itself, as step 5 of that skill says.
-- **"Reword a comment":** a waking request carrying the refusal's reason when a PR comment is refused, asking you to reword the finding and post it again.
+- **"Reword a comment":** a waking request carrying the refusal's reason when a PR comment is refused, naming the finding: reword it with `mork ctl reword`, which posts it again; the review card waits for it.
+  A PR verdict whose findings the hide list would refuse as comments is sent back once before that: reword them, or repeat it to keep it.
 - **The engine's updates,** such as a change to the card's delegation.
 - Messages from the operator, your children and the others in the room.
 

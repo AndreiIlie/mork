@@ -171,6 +171,7 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("post", Reviews, &[req("card", Str)]),
     cmd("resolve", Reviews, &[req("card", Str), req("n", U64), opt("declined", Bool), opt("dropped", Str)]),
     cmd("answer", Reviews, &[req("card", Str), req("n", U64), req("text", Str)]),
+    cmd("reword", Reviews, &[req("card", Str), req("n", U64), opt("summary", Str), opt("proof", Str)]),
     cmd("rereview", Reviews, &[req("card", Str), opt("difficulty", Str)]),
     cmd("triage", Reviews, &[req("card", Str), opt("fix", StrList), opt("decline", StrList), opt("builder", StrList)]),
     cmd("deliverables", Lifecycle, &[req("card", Str), req("names", StrOrList), opt("sketch", Str)]),
