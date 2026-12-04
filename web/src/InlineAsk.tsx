@@ -156,18 +156,48 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
   );
 }
 
-// An ask's lines stay apart: a list ends at a plain line, and plain lines break where the seat broke them.
+function fenceOpen(line: string): { ch: string; len: number } | null {
+  const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  if (m === null) return null;
+  if (m[1][0] === "`" && m[2].includes("`")) return null;
+  return { ch: m[1][0], len: m[1].length };
+}
+
+function fenceClose(line: string, open: { ch: string; len: number }): boolean {
+  const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+  return m !== null && m[1][0] === open.ch && m[1].length >= open.len;
+}
+
+// An ask's lines stay apart: a list ends at a plain line, plain lines break where the seat broke them, and fenced code stays verbatim.
 export function keepLines(text: string): string {
   const isItem = (l: string) => /^\s*(\d+\.|[-*])\s+/.test(l);
   const lines = text.split("\n");
+  let open: { ch: string; len: number } | null = null;
+  let prevWasClose = false;
   return lines
     .map((l, i) => {
-      if (i === 0) return l;
-      const prev = lines[i - 1];
-      if (prev.trim() === "" || l.trim() === "") return `\n${l}`;
-      if (isItem(prev) && !isItem(l)) return `\n\n${l}`;
-      if (!isItem(prev) && !isItem(l)) return `  \n${l}`;
-      return `\n${l}`;
+      if (open !== null) {
+        if (fenceClose(l, open)) {
+          open = null;
+          prevWasClose = true;
+        }
+        return `\n${l}`;
+      }
+      const nextOpen = fenceOpen(l);
+      let out: string;
+      if (i === 0) {
+        out = l;
+      } else {
+        const prev = lines[i - 1];
+        if (prevWasClose || prev.trim() === "" || l.trim() === "") out = `\n${l}`;
+        else if (isItem(prev) && !isItem(l)) out = `\n\n${l}`;
+        else if (nextOpen !== null) out = `\n${l}`;
+        else if (!isItem(prev) && !isItem(l)) out = `  \n${l}`;
+        else out = `\n${l}`;
+      }
+      prevWasClose = false;
+      if (nextOpen !== null) open = nextOpen;
+      return out;
     })
     .join("");
 }

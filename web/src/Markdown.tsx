@@ -166,10 +166,10 @@ function CodeBlock({ codeBg, hoverBg, children }: { codeBg: string; hoverBg: str
           type="button"
           onClick={copy}
           aria-label={copied ? "Copied" : "Copy code"}
-          className={`block h-6 cursor-pointer border px-2 font-sans text-label-12 transition-colors ${codeBg} ${
+          className={`block h-6 cursor-pointer border px-2 font-sans text-label-12 transition-colors ${codeBg} ${hoverBg} ${
             copied
               ? "border-gray-500 text-gray-1000"
-              : `border-gray-400 text-gray-700 hover:border-gray-500 ${hoverBg} hover:text-gray-1000 focus-visible:border-gray-500 focus-visible:text-gray-1000`
+              : "border-gray-400 text-gray-700 hover:border-gray-500 hover:text-gray-1000 focus-visible:border-gray-500 focus-visible:text-gray-1000"
           }`}
         >
           {copied ? "Copied" : "Copy"}
