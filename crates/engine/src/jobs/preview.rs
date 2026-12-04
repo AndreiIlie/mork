@@ -3,7 +3,7 @@
 
 use std::io;
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::time::Duration;
 
 use mork_types::job::{JobSpec, WallMode};
@@ -48,12 +48,8 @@ pub fn start(home_root: &Path, spec: &JobSpec, kind: &str, log: &str, command: &
 
 impl Worker {
     /// How it ended, once it has.
-    pub fn exited(&mut self) -> Option<String> {
-        match self.child.try_wait() {
-            Ok(Some(s)) => Some(s.to_string()),
-            Ok(None) => None,
-            Err(e) => Some(format!("it couldn't be checked: {e}")),
-        }
+    pub fn exited(&mut self) -> Option<io::Result<ExitStatus>> {
+        self.child.try_wait().transpose()
     }
 }
 

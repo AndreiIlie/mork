@@ -49,10 +49,11 @@ fn recap_reply() -> Value {
 }
 
 #[test]
-fn preview_and_mock_ports_skip_web_and_tunnels_until_exhausted() {
+fn preview_and_mock_ports_skip_occupied_and_reserved_ports_until_exhausted() {
     let mut s = Sim::new();
-    s.config.mork.port_range = "41000-41003".into();
+    s.config.mork.port_range = "41000-41004".into();
     s.config.mork.web_port = Some(41000);
+    s.unavailable_ports.insert(41001);
     s.config.tunnels.insert(
         "local".into(),
         mork_types::config::TunnelConfig {
@@ -65,12 +66,47 @@ fn preview_and_mock_ports_skip_web_and_tunnels_until_exhausted() {
     );
     start_brief(&mut s, json!({"visual": true}));
     let card = s.card(CARD);
-    assert_eq!(card.port, Some(41001));
-    assert_eq!(card.mock.and_then(|m| m.port), Some(41003));
+    assert_eq!(card.port, Some(41003));
+    assert_eq!(card.mock.and_then(|m| m.port), Some(41004));
 
     s.board("web-2", "web");
     assert!(s.operator(json!({"start": {"card": "web-2", "difficulty": "3.5"}})).is_ok());
     assert_eq!(s.card("web-2").port, None);
+}
+
+#[test]
+fn brief_approval_keeps_its_identity_when_the_mock_moves_or_runs_out_of_ports() {
+    let mut s = Sim::new();
+    s.config.mork.port_range = "41000-41003".into();
+    s.unavailable_ports.insert(41002);
+    start_brief(&mut s, json!({"visual": true}));
+    let old = "http://web-1.localhost:41001/";
+    let new = "http://web-1.localhost:41003/";
+    let mut recap = recap_reply();
+    recap["hand"]["message"] = json!(format!("Ready to approve. Mock at {old}"));
+    s.recap(CARD, recap);
+    let before = open_ask(&s, AskKind::ApproveBrief).clone();
+    let history = s.state.messages.clone();
+    let collision = |port| Event::MockPortCollision { card: CARD.into(), port };
+
+    s.apply(collision(41001));
+    let ask = open_ask(&s, AskKind::ApproveBrief);
+    assert_eq!(*ask, mork_types::ask::Ask { text: before.text.replace(old, new), ..before.clone() });
+    assert!(s.card(CARD).draft.unwrap().contains(new));
+    assert!(s.state.messages.starts_with(&history));
+    assert!(s.state.messages.last().unwrap().text.contains(new));
+    assert!(s.apply(collision(41001)).changes.is_empty());
+
+    s.unavailable_ports.insert(41001);
+    s.apply(collision(41003));
+    let ask = open_ask(&s, AskKind::ApproveBrief);
+    assert_eq!(*ask, mork_types::ask::Ask { text: before.text.split("\n\nmock:").next().unwrap().into(), ..before });
+    let card = s.card(CARD);
+    assert!(card.recap && mock::briefing(&card));
+    assert_eq!(card.mock.unwrap().port, None);
+    assert!(!card.draft.unwrap().contains(new));
+    assert!(s.state.messages.last().unwrap().text.contains("no port in the configured range is available"));
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
 }
 
 fn mock_offer_reply() -> Value {
@@ -160,6 +196,7 @@ fn assert_offer_retracted_and_approved(s: &mut Sim, builder: &str) {
 #[test]
 fn reopened_mock_on_card_uses_builder_in_card_room() {
     let mut s = Sim::new();
+    s.config.mork.port_range = "41000-41002".into();
     let builder = format!("{CARD}/builder");
     approve_visual(&mut s);
 
@@ -178,6 +215,12 @@ fn reopened_mock_on_card_uses_builder_in_card_room() {
     assert!(matches!(s.state.agents[builder.as_str()].owed, Some(Owed::Correction { .. })));
 
     s.turn(&builder, mock_offer_reply());
+    let ask = open_ask(&s, AskKind::Mock).id.clone();
+    s.apply(Event::MockPortCollision { card: CARD.into(), port: 41001 });
+    let url = "http://web-1.localhost:41002/";
+    assert_eq!(open_ask(&s, AskKind::Mock).id, ask);
+    assert!(open_ask(&s, AskKind::Mock).text.contains(url));
+    assert!(s.card(CARD).draft.unwrap().contains(url));
     assert_offer_retracted_and_approved(&mut s, &builder);
 }
 

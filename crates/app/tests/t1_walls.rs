@@ -751,15 +751,19 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         if common::wall_test("T1.33") {
             return;
         }
+        use std::net::TcpListener;
         use std::os::unix::fs::PermissionsExt;
         let mut rig = Rig::new();
         let clone = rig.fhome().join("clones/ex-1");
         std::fs::create_dir_all(clone.join(".git/mork-mock")).unwrap();
+        let collision = TcpListener::bind("127.0.0.1:0").unwrap();
+        let failed = collision.local_addr().unwrap().port();
+        let occupied = TcpListener::bind("127.0.0.1:0").unwrap();
+        let first = occupied.local_addr().unwrap().port();
         let mut card = rig.card("ex-1", mork_types::card::Mode::Full);
         card.mock = Some(mork_types::card::Mock {
             step: mork_types::card::MockStep::Approved,
-            // The fake host probes its wall without binding a port.
-            port: Some(1),
+            port: Some(failed),
             ..mork_types::card::Mock::default()
         });
         rig.put_cards(vec![card]);
@@ -772,10 +776,18 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         let vite = rig.t.bin().join("vite");
         let bin = vite.join("node_modules/.bin/vite");
         std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
-        let script = format!("#!/bin/sh\nexec probe {}\n", mork_engine::jobs::door_ssh::quoted(&spec.to_string()));
+        // Stand in for Vite's bind exit so the wall test needs neither Node nor a timed race.
+        let script = format!(
+            "#!/bin/sh\n[ \"$MORK_PORT\" = {failed} ] && exit 98\nexec probe {}\n",
+            mork_engine::jobs::door_ssh::quoted(&spec.to_string())
+        );
         std::fs::write(&bin, script).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let cfg = rig.config("").replace("[mork]\n", &format!("[mork]\nvite = {:?}\n", vite.display().to_string()));
+        let end = first.saturating_add(100);
+        let cfg = rig.config("").replace(
+            "[mork]\n",
+            &format!("[mork]\nvite = {:?}\nport_range = \"{first}-{end}\"\n", vite.display().to_string()),
+        );
         rig.write_config(&cfg);
         rig.start();
         let line = || {
@@ -783,6 +795,11 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
             log.lines().filter_map(|s| serde_json::from_str::<Value>(s).ok()).find(|v| v["type"] == "probe")
         };
         wait_until("the mock host's wall probe", LONG, || line().is_some());
+        let moved = rig.state().cards["ex-1"].mock.unwrap();
+        assert_eq!(moved.step, mork_types::card::MockStep::Approved);
+        assert!((first + 1..=end).contains(&moved.port.unwrap()));
+        assert_ne!(moved.port, Some(failed));
+        drop((collision, occupied));
         let r = line().unwrap();
         assert_eq!(r["read"][at("source")], "READ the source", "{r}");
         assert_eq!(r["writable"][at(".git/mork-mock-host")], "WROTE", "{r}");

@@ -24,6 +24,7 @@ mod mock_kept;
 mod mocks;
 mod outside;
 mod pipe;
+mod ports;
 mod previews;
 mod pump;
 mod queue_work;
@@ -321,6 +322,7 @@ impl Engine {
         Ctx {
             now,
             config: &self.ctx.config,
+            unavailable_ports: &const { std::collections::BTreeSet::new() },
             reservation_costs: self.routing.costs.as_deref(),
             scores: &self.scores,
             faults: self.faults(),
@@ -339,8 +341,7 @@ impl Engine {
 
     /// Decides one event on the state as it stands, committing nothing.
     pub(super) fn decide(&self, event: &Event, now: i64) -> Decision {
-        let ctx = self.decision_ctx(now);
-        mork_core::decide::decide(&self.state, event, ctx)
+        ports::decide(&self.state, event, self.decision_ctx(now))
     }
 
     /// Commits what [`Engine::decide`] decided, nothing committed since; carries out its intents after.

@@ -353,6 +353,7 @@ mod tests {
             scores: &scores,
             now: 0,
             config: &cfg,
+            unavailable_ports: &Default::default(),
             faults: false,
             skip_stall_nudges: false,
             claude_accounts: &claude_accounts,
