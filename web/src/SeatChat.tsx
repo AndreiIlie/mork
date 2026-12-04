@@ -6,6 +6,7 @@ import { usePlaceComposer } from "./chatDraft";
 import { cardPath, navigate, SETTINGS_PATH } from "./route";
 import { coldMinutes, settingWords, wholeRating } from "./format";
 import { ContextRing } from "./ContextRing";
+import { TaskList } from "./TaskList";
 import { Cold } from "./icons";
 import type { AgentLight, AgentRow, Color, ComposerAction, PlaceView } from "./types";
 import { Button } from "./ui/Button";
@@ -35,7 +36,7 @@ function cacheWords(seat: AgentRow | undefined, nowMs: number): { cold: number |
   return { cold: null, text: `warm ${Math.ceil((cache.cold_at_ms - nowMs) / 60_000)}m` };
 }
 
-/** Right pane of the Card Room: open seat header, scrollable stream, model panel, and fused full-bleed composer. */
+/** Right pane of the Card Room: open seat header, scrollable stream, its running turn's task list, model panel, and fused full-bleed composer. */
 export function SeatChat({
   seat,
   place,
@@ -82,6 +83,7 @@ export function SeatChat({
   const model = useSeatModel(seat, live);
   const cache = cacheWords(seat, nowMs);
   const hasModel = model.seat !== undefined && model.choices.length > 0;
+  const list = seat === undefined ? undefined : view?.lists?.find((l) => l.agent === seat.agent);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -119,6 +121,7 @@ export function SeatChat({
           <p className="text-copy-14 text-gray-700">Waiting for {name}…</p>
         </section>
       )}
+      {list !== undefined && <TaskList steps={list.steps} />}
       <SeatModelPanel m={model} />
       <Composer
         value={draft.text}

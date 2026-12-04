@@ -70,7 +70,7 @@ pub struct StepView {
 }
 
 /// An agent's own step list as its turn's stream left it (fac-128): its CLI's planner, Claude's
-/// TaskCreate and TaskUpdate.
+/// TaskCreate and TaskUpdate, Codex's plan and agy's `update_steps`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepList {
     /// The turn's job: the list shows while it runs.
@@ -100,6 +100,10 @@ pub enum StepStatus {
     Pending,
     InProgress,
     Completed,
+    /// agy's planner only.
+    Skipped,
+    /// agy's planner only.
+    Failed,
 }
 
 /// Text or thinking a turn's stream gave.

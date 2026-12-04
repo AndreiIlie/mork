@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use mork_types::JobId;
-use mork_types::seen::{CommandView, Detail, DetailKind, ReadPoint, StepView, TurnView};
+use mork_types::seen::{CommandView, Detail, DetailKind, ListStep, ReadPoint, StepStatus, StepView, TurnView};
 
 use super::{Step, StreamState};
 use crate::files::sha256_hex;
@@ -50,6 +50,16 @@ pub fn step(
         start_ms: st.at,
         end_ms: None,
     });
+}
+
+/// A planner's update says its whole list: it replaces the turn's, a blank step dropped and the rest
+/// numbered from 1, which holds each id steady because no update is partial.
+pub fn replace_list<'a>(st: &mut StreamState, steps: impl IntoIterator<Item = (&'a str, StepStatus)>) {
+    let kept = steps.into_iter().map(|(words, status)| (words.trim(), status)).filter(|(words, _)| !words.is_empty());
+    st.list = kept
+        .enumerate()
+        .map(|(i, (words, status))| ListStep { id: (i + 1).to_string(), words: words.to_owned(), status })
+        .collect();
 }
 
 /// The step `id` ended when the line in hand was read; its first end holds.

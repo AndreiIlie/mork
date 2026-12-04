@@ -49,7 +49,9 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
   }
   return (
     <div className="mt-2 max-w-[86ch]">
-      {hand.kind === "approve-brief" && <ApproveBody words={hand.words} brief={hand.brief} decisions={hand.decisions ?? []} />}
+      {(hand.kind === "approve-brief" || hand.kind === "mock") && (
+        <ApproveBody words={hand.words} brief={hand.brief} decisions={hand.decisions ?? []} />
+      )}
       {options.length > 0 && (
         <div className="my-3 flex flex-col gap-2">
           {options.map((o) => (

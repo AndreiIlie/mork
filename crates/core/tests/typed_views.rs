@@ -7,8 +7,11 @@ use mork_core::views::outside::Outside;
 use mork_core::views::screen::screen;
 use mork_types::ask::{Ask, AskKind, Choices};
 use mork_types::card::Stage;
+use mork_types::lease::{Lease, LeaseKind};
 use mork_types::state::Sender;
+use mork_types::view::SlotState;
 use mork_types::work::Purpose;
+use mork_types::{AgentKey, CardId, LeaseId};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
@@ -425,4 +428,62 @@ fn a_run_carrying_cards_is_one_live_row_listing_them() {
     assert_eq!(live.cards[0].id, CARD);
     let carried: Vec<(&str, &str)> = live.cards[0].carried.iter().map(|k| (k.id.as_str(), k.title.as_str())).collect();
     assert_eq!(carried, [("web-2", "The title of web-2"), ("web-3", "The title of web-3")]);
+}
+
+// why: test helper: a missing board or live row is a test failure.
+#[allow(clippy::unwrap_used)]
+fn slot_of(s: &Sim, outside: &Outside) -> Option<SlotState> {
+    let boards = screen(&s.state, outside, s.ctx()).boards;
+    let live = &boards.iter().find(|b| b.project == "web").unwrap().live;
+    live.cards.iter().find(|r| r.id == CARD).and_then(|r| r.live.as_ref()).unwrap().slot
+}
+
+fn lease(holder: &str) -> Lease {
+    Lease {
+        id: LeaseId::new(format!("{holder}-{CARD}")),
+        project: "web".into(),
+        card: Some(CardId::new(CARD)),
+        holder: AgentKey::new(holder),
+        kind: LeaseKind::Checks,
+        reclaim_by: None,
+    }
+}
+
+// fac-936: a live row shows waiting for a parked slot wait or agent, running for an engine lease, nothing for a builder's own.
+#[test]
+fn a_live_rows_slot_mark_follows_parked_waits_and_engine_leases() {
+    let mut s = start_at_brief();
+    let mut outside = Outside::default();
+    assert_eq!(slot_of(&s, &outside), None);
+
+    let purpose = Purpose::Check { card: CardId::new(CARD), head: common::sha("head"), fork: common::sha("fork") };
+    s.state.cards.get_mut(CARD).expect("the card").gates.slot_wait = Some(purpose);
+    assert_eq!(slot_of(&s, &outside), Some(SlotState::Waiting));
+    s.state.cards.get_mut(CARD).expect("the card").paused = true;
+    assert_eq!(slot_of(&s, &outside), None, "a paused card's runs don't start, so it isn't waiting");
+    s.state.cards.get_mut(CARD).expect("the card").paused = false;
+    s.state.cards.get_mut(CARD).expect("the card").gates.slot_wait = None;
+
+    outside.slot_waits.insert(AgentKey::new(BUILDER));
+    assert_eq!(slot_of(&s, &outside), Some(SlotState::Waiting), "an agent parked in mork test");
+    outside.slot_waits.clear();
+
+    for (key, place) in [("web-1/builder/dm", "web-1/builder/dm"), ("web-1/researcher-1", "web-1/researcher-1/dm")] {
+        let mut agent = s.state.agents[BUILDER].clone();
+        agent.key = key.into();
+        agent.place = place.into();
+        s.state.agents.insert(agent.key.clone(), agent);
+        outside.slot_waits.insert(AgentKey::new(key));
+        assert_eq!(slot_of(&s, &outside), Some(SlotState::Waiting), "parked {key}");
+        outside.slot_waits.clear();
+    }
+
+    let own = lease(BUILDER);
+    s.state.leases.insert(own.id.clone(), own);
+    assert_eq!(slot_of(&s, &outside), None, "a builder's own lease is not the engine's run");
+
+    let engine = lease("engine");
+    s.state.leases.insert(engine.id.clone(), engine);
+    outside.slot_waits.insert(AgentKey::new(BUILDER));
+    assert_eq!(slot_of(&s, &outside), Some(SlotState::Running), "running wins over a parked agent");
 }

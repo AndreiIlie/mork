@@ -55,8 +55,8 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         place_words(state, &a.place),
         recipient_line(state, a, ctx)
     );
-    let (preview, mock) =
-        (crate::lifecycle::preview::line(state, a, ctx.config), crate::lifecycle::mock::line(state, a, ctx.config));
+    let preview = crate::lifecycle::preview::line(state, a, ctx.config);
+    let mock = crate::lifecycle::mock::line(state, a);
     for line in [super::fresh::line(a), super::children::line(a), preview, mock].into_iter().flatten() {
         let _ = writeln!(out, "{line}");
     }

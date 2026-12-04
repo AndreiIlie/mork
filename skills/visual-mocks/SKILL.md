@@ -11,7 +11,7 @@ A headless Chromium is installed outside seat homes, in Mork's `browsers` folder
 The wall also shows the system Chrome, including its target outside `/usr`; give it a `--user-data-dir` under `/tmp` too.
 Give a library such as Puppeteer the installed binary as its `executablePath`, with `--no-sandbox`, never its own download.
 A screenshot meant for your reply goes in your seat's `io/` folder (`MORK_IO`).
-Render a mock before each recap or offer of it when the request gives a link, and during review when the round requests it.
+Render a mock before each recap or offer of it when a current mock link is given, and during review when the round requests it.
 Otherwise, render when seeing the page settles something reading its code leaves open.
 A project may say more on what a render loads in a preview skill of its own among your skills.
 
@@ -22,8 +22,8 @@ At each deliverable, change the screens it touches and have the operator approve
 Once the clone is made, the card's builder receives “Agree the specification” with the mock open in the clone's `.git/mork-mock/`, untracked and never committed, and its link.
 The builder makes the mock itself.
 Its host reads the clone and writes only `.git/mork-mock-host/`, its log in `host.log` there.
-When the request gives a link, the engine serves it there from the mock's opening; no seat starts or stops its host.
-When it gives none, nothing serves the mock: the specification holder raises that in its flagged hand message.
+When the mock has a link, the engine serves it from the mock's opening and gives each new turn the current link (which can move if a port collides at startup); no seat starts or stops its host.
+When no link is available, nothing serves the mock: the specification holder raises that in its flagged hand message.
 Follow the project's written rules for its look (`web/DESIGN.md` for Mork web pages), and keep any mock already in the folder, an earlier deliverable's or run's included: reproduce only the pages it lacks.
 A mock sets no `<base>`; a project file's address is written in full, starting `/@fs/work/<project>/`, where the mock host shows the clone, whatever path your own wall shows it at.
 
@@ -53,7 +53,7 @@ The builder holds the visual brief in three steps.
    Show convention-following details in the recap with the mock for plan approval.
    Record decisions settled by answers as the mock is refined.
 
-Before each recap, render the mock once from the link exactly as the request gives it, with nothing added.
+Before each recap, render the mock once from the current mock link exactly as given, with nothing added.
 Leave the served mock untouched while a recap waits for approve; edit it only once his comment withdrew the recap, then recap again.
 The link keeps showing what he was shown.
 After the first draft, apply each agreed refinement in place in the turn it is recorded.
@@ -79,7 +79,7 @@ Plain words never approve it.
 The offer and its approve ask close whenever a turn of the mock holder starts.
 Its next clear `brief-ready` raises a new ask and notifies the operator again, unless a message to it was left unread: that message already owes it another turn.
 Approve is refused while the offer is down.
-Every reply then names the mock's link first, when the request gave one.
+Every reply then names the current mock link first, when one is available.
 On every card the approve asks the builder to "Continue the build", naming the decisions recorded since the reopen, and only a `built` from a turn that read that request submits.
 Before a card's clone is removed, its mock is kept in Mork's home.
 The card's next run gets it back in its new clone, for its builder to keep and carry on from at brief; its link may change.
