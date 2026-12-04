@@ -44,7 +44,15 @@ pub(crate) fn release(p: &mut Poster<'_>, touched: &[AgentKey]) {
 // `report-ready` drops their wake (`children::drop_wake`); a card no longer live owes it to nobody.
 fn release_one(p: &mut Poster<'_>, mut f: Agent) {
     let (Some(held), Some(who)) = (f.held_reports, places::who_of(p.state, &f.key)) else { return };
-    let live = places::card_of(p.state, &f.place).and_then(|c| p.card(&c)).is_none_or(|c| c.stage.is_live());
+    let card = places::card_of(p.state, &f.place).and_then(|c| p.card(&c));
+    if let Some(n) = held.round
+        && card.as_ref().is_some_and(|c| super::children::round_has_verdict(c, n))
+    {
+        f.held_reports = None;
+        p.put_agent(f);
+        return;
+    }
+    let live = card.is_none_or(|c| c.stage.is_live());
     // A stop, a hold or a second cut waits for its resume, whose replayed turn ends before the news.
     let stays = f.paused || matches!(f.status, AgentStatus::Error { .. } | AgentStatus::Cut | AgentStatus::Stopped);
     if live && held.waking && (waking(&f) || stays) {

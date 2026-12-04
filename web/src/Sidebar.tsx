@@ -27,7 +27,7 @@ function Quotas({ shares, nowMs }: { shares: Share[]; nowMs: number }) {
             <span className="flex items-baseline gap-2 font-mono text-label-12 tabular-nums">
               <span className="min-w-0 truncate text-gray-900">{label}</span>
               <span className={`ml-auto shrink-0 ${q.hot ? "text-amber-700" : "text-gray-1000"}`}>{q.words}</span>
-              <span className="w-[46px] shrink-0 text-right text-gray-700">{q.resetLeft ?? ""}</span>
+              <span className="min-w-[46px] shrink-0 whitespace-nowrap text-right text-gray-700">{q.resetLeft ?? ""}</span>
             </span>
             <ProgressBar percent={q.barPercent} tone={q.tone} tick={q.tick} height={2} />
           </span>

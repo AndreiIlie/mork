@@ -43,6 +43,29 @@ fn cut(s: &mut Sim, names: &[&str]) {
     as_builder(s, json!({"deliverables": {"card": CARD, "names": names}})).unwrap();
 }
 
+#[test]
+fn deliverables_require_separate_entries_for_comma_joined_strings() {
+    let mut s = Sim::new();
+    start(&mut s);
+    let full = |names| json!({"deliverables": {"card": CARD, "names": names}});
+    let err = as_builder(&mut s, full(json!("Read | Load, Show | Render"))).unwrap_err();
+    assert!(err.message.contains("give each 'Title | Intent' separately"));
+    as_builder(&mut s, full(json!("Read, compare | Load, validate, and compare"))).unwrap();
+    let plan = s.card(CARD).plan.unwrap();
+    assert_eq!(plan.deliverables.len(), 1);
+    assert_eq!(plan.deliverables[0].name, "Read, compare");
+    assert_eq!(plan.deliverables[0].intent, "Load, validate, and compare");
+
+    s.board("web-2", "web");
+    s.operator(json!({"start": {"card": "web-2", "mode": "report", "difficulty": "2.0"}})).unwrap();
+    s.settle_actions();
+    let plain = |names| json!({"deliverables": {"card": "web-2", "names": names}});
+    let err = s.operator(plain(json!("Read, Show"))).unwrap_err();
+    assert!(err.message.contains("use a JSON array"));
+    s.operator(plain(json!(["Read, compare", "Show"]))).unwrap();
+    assert_eq!(s.card("web-2").plan.unwrap().deliverables[0].name, "Read, compare");
+}
+
 fn draft() -> Value {
     let mut r = reply("brief-ready", "Plan");
     r["hand"]["message"] = json!("Build the approved deliverable.");
@@ -594,6 +617,7 @@ fn rewritten_take(s: &mut Sim, head: &str) {
         rewrites_pushed: true,
         base_tip: sha(s.tip),
         internals: None,
+        conflict_marker: None,
         contents: common::contents(head, &changed),
     };
     s.returned(&a.id, Ok(serde_json::to_value(taken).unwrap()));

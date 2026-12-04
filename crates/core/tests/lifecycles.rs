@@ -620,6 +620,35 @@ fn round_requests_split_carried_test_edits_until_the_plan_changes() {
 }
 
 #[test]
+fn unchanged_test_flags_reference_the_round_that_listed_them() {
+    let mut s = Sim::new();
+    s.through_brief(LOCAL, "web");
+    s.built(LOCAL, "h1", "base1");
+    verifying(&mut s, LOCAL);
+    let id = s.review_card(LOCAL);
+    let review = s.state.cards.get_mut(id.as_str()).unwrap().review.as_mut().unwrap();
+    let mut first = review.rounds[0].clone();
+    first.asked = Some(10);
+    first.verdict = Some(mork_types::review::Verdict::Failed);
+    first.test_changes.flags = vec!["tests/edge.rs:3: modified assertion".into()];
+    first.test_changes.keys = vec!["same edit".into()];
+    let mut second = first.clone();
+    second.n = 2;
+    second.asked = Some(20);
+    let third = &mut review.rounds[0];
+    third.n = 3;
+    third.test_changes.flags = vec!["tests/edge.rs:9: modified assertion".into()];
+    third.test_changes.keys = first.test_changes.keys.clone();
+    review.rounds.splice(..0, [first, second]);
+    s.round_asked(LOCAL);
+
+    let requests = s.engine_to(&id, "foreman");
+    let text = &requests.iter().rev().find(|m| m.kind == MessageKind::Request).unwrap().text;
+    assert!(text.contains("See the round 1 request for the full list"));
+    assert!(!text.contains("modified assertion"));
+}
+
+#[test]
 fn a_secret_in_the_submitted_history_stops_verification() {
     let mut s = Sim::new();
     s.through_brief(LOCAL, "web");
@@ -657,6 +686,27 @@ fn forbidden_commit_wording_returns_a_submission_before_checks_or_verification()
         assert!(s.open_jobs(|p| matches!(p, Purpose::Check { .. } | Purpose::Candidate { .. })).is_empty());
         assert!(!s.journal.iter().any(|(_, kind, _, _)| kind == "build.submitted"));
         seat_asked(&s, LOCAL, "in the commit messages: `Generated with`");
+
+        s.built(LOCAL, "h2", "base1");
+        assert_eq!(s.stage(LOCAL), if checks { Stage::Checks } else { Stage::Merging });
+    }
+}
+
+#[test]
+fn a_conflict_marker_returns_the_submission_before_checks_or_verification() {
+    for checks in [false, true] {
+        let mut s = Sim::new();
+        if !checks {
+            s.config.projects.get_mut("web").unwrap().checks = None;
+        }
+        s.through_brief(LOCAL, "web");
+        s.turn(&format!("{LOCAL}/builder"), reply("built", "Built"));
+        s.take_modified(LOCAL, "h1", "base1", &["src/a.rs"], |t| t.conflict_marker = Some("src/a.rs:5".into()));
+        assert_eq!(s.stage(LOCAL), Stage::Build);
+        assert!(!s.card(LOCAL).gates.built_pending);
+        assert!(s.open_jobs(|p| matches!(p, Purpose::Check { .. } | Purpose::Candidate { .. })).is_empty());
+        assert!(!s.journal.iter().any(|(_, kind, _, _)| kind == "build.submitted"));
+        seat_asked(&s, LOCAL, "unresolved Git conflict marker at src/a.rs:5");
 
         s.built(LOCAL, "h2", "base1");
         assert_eq!(s.stage(LOCAL), if checks { Stage::Checks } else { Stage::Merging });

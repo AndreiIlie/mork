@@ -316,10 +316,10 @@ fn take(c: &Call, card: &CardId, head: &Sha, job: &str) -> Result<Value, ActionF
     let fork = mirror::merge_base(&c.home, &m, &got, &tip).map_err(failed)?;
     let (changed, lines) = mirror::changed(&c.home, &m, &fork, &got).map_err(failed)?;
     let contents = mirror::contents(&c.home, &m, &fork, &got).map_err(failed)?;
-    let internals = if k.mode == Mode::Full && k.stage.is_live() && !rewrites {
-        commit_internals(c, k, &m, &tip, &got)?
+    let (internals, conflict_marker) = if k.mode == Mode::Full && k.stage.is_live() && !rewrites {
+        (commit_internals(c, k, &m, &tip, &got)?, mirror::conflict_marker(&c.home, &m, &got).map_err(failed)?)
     } else {
-        None
+        (None, None)
     };
     let t = Taken {
         head: Sha::new(got.clone()),
@@ -329,6 +329,7 @@ fn take(c: &Call, card: &CardId, head: &Sha, job: &str) -> Result<Value, ActionF
         rewrites_pushed: rewrites,
         base_tip: Sha::new(tip),
         internals,
+        conflict_marker,
         contents,
     };
     serde_json::to_value(t).map_err(|e| failed(e.to_string()))

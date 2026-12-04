@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 
 use crate::state::State;
 
+use super::similar;
+
 const SEARCH_MAX: usize = 20;
 
 pub(crate) fn index(state: &State, project: Option<&str>, mork: Option<&ProjectId>, role: Role) -> String {
@@ -84,10 +86,21 @@ pub(super) fn search(state: &State, from: &Sender, words: &str, full: bool) -> V
         *frequency = ((n - *frequency + 0.5) / (*frequency + 0.5)).ln_1p();
     }
     let average = docs.iter().map(|d| d.length).sum::<f64>() / n.max(1.0);
-    let mut hits: Vec<_> =
-        docs.iter().filter(|d| !d.frequencies.is_empty()).map(|d| (d.score(&idf, average), d.file)).collect();
-    hits.sort_by(|(score_a, a), (score_b, b)| {
-        score_b.total_cmp(score_a).then_with(|| a.memory.cmp(&b.memory)).then_with(|| a.name.cmp(&b.name))
+    let duplicate_query = similar::words(&words, "");
+    let mut hits: Vec<_> = docs
+        .iter()
+        .filter(|d| !d.frequencies.is_empty())
+        .map(|d| {
+            let f = d.file;
+            (similar::close(&duplicate_query, &f.name, &f.description), d.score(&idf, average), f)
+        })
+        .collect();
+    hits.sort_by(|(close_a, score_a, a), (close_b, score_b, b)| {
+        close_b
+            .cmp(close_a)
+            .then_with(|| score_b.total_cmp(score_a))
+            .then_with(|| a.memory.cmp(&b.memory))
+            .then_with(|| a.name.cmp(&b.name))
     });
     // A compact hit is one line, as the opening prompt's memory index gives it (fac-897).
     let row = |f: &MemoryFile| {
@@ -97,6 +110,6 @@ pub(super) fn search(state: &State, from: &Sender, words: &str, full: bool) -> V
             json!(file_row(f, true))
         }
     };
-    let files: Vec<_> = hits.into_iter().take(SEARCH_MAX).map(|(_, f)| row(f)).collect();
+    let files: Vec<_> = hits.into_iter().take(SEARCH_MAX).map(|(_, _, f)| row(f)).collect();
     json!({"memory.search": {"files": files}})
 }

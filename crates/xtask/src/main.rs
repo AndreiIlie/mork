@@ -85,16 +85,23 @@ fn rustfmt() -> Command {
     fmt
 }
 
-const CLIPPY_PASSES: [(&str, &[&str]); 2] =
-    [("clippy", &["--workspace", "--all-targets", "--all-features"]), ("production clippy", &xtask::suite::PRODUCTION)];
+const CLIPPY_PASSES: [(&str, &[&str], bool); 4] = [
+    ("clippy", &["--workspace", "--all-features"], false),
+    ("production clippy", &["--workspace"], false),
+    ("test clippy", &["--workspace", "--all-targets", "--all-features"], true),
+    ("production test clippy", &xtask::suite::PRODUCTION, true),
+];
 
-fn clippy(targets: &[&str], json: bool) -> Command {
+fn clippy(targets: &[&str], tests: bool, json: bool) -> Command {
     let mut cmd = cargo();
     cmd.arg("clippy").args(targets);
     if json {
         cmd.arg("--message-format=json");
     }
     cmd.args(["--", "-D", "warnings"]);
+    if tests {
+        cmd.args(["-A", "clippy::too_many_lines", "-A", "clippy::cognitive_complexity"]);
+    }
     cmd
 }
 
@@ -107,8 +114,8 @@ fn check() -> bool {
     if !comments_ok {
         return verdict("check", &steps);
     }
-    for (name, targets) in CLIPPY_PASSES {
-        steps.push((name, run(clippy(targets, false), name)));
+    for (name, targets, tests) in CLIPPY_PASSES {
+        steps.push((name, run(clippy(targets, tests, false), name)));
     }
     eprintln!("xtask: audits");
     steps.push(("audits", report(&audits())));

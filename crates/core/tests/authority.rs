@@ -210,6 +210,11 @@ fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does(
     let all = json!({"place": "main", "to": "orchestrators", "text": "Who runs ex-1?", "kind": "request"});
     let d = said(&mut sim, &web, all);
     assert_eq!(woken(&sim, &d), [request("ex"), request("os")]);
+    let response =
+        json!({"place": "main", "to": "orchestrator:ex", "text": "The review is complete.", "kind": "response"});
+    let d = said(&mut sim, &web, response);
+    assert_eq!(woken(&sim, &d), [message("ex")]);
+    assert_eq!(sim.messages("main").last().unwrap().intent, Some(mork_types::reply::Intent::Response));
 
     // Refused, nothing posted: itself, an unknown project, a bare `orchestrator`, a choice, a delivery, a place but main,
     // and the operator's or a seat's message to either name.
@@ -220,6 +225,7 @@ fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does(
         (&web, json!({"place": "main", "to": "orchestrator", "text": "Which"})),
         (&web, json!({"place": "main", "to": "orchestrator:ex", "text": "Pick", "choice": 1})),
         (&web, json!({"place": "main", "to": "orchestrator:ex", "text": "Now", "delivery": "now"})),
+        (&web, json!({"place": "main", "to": "orchestrator:ex", "text": "Queue", "delivery": "queued"})),
         (&web, json!({"place": "web-1", "to": "orchestrator:ex", "text": "Here"})),
         (&Sender::Operator, json!({"place": "main", "to": "orchestrator:ex", "text": "Mine"})),
         (&Sender::Operator, json!({"place": "main", "to": "orchestrators", "text": "All mine"})),

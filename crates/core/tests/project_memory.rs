@@ -71,6 +71,20 @@ fn bm25_uses_whole_words_field_weights_and_rarity_within_scope() {
 }
 
 #[test]
+fn search_puts_duplicate_write_matches_ahead_of_body_hits() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let description = "Review prompt timing and proof comparisons";
+    s.operator(write("web", "round-notes", description, &"unrelated ".repeat(100))).unwrap();
+    s.operator(write("web", "prompt-timing", "Other", "proof")).unwrap();
+    s.operator(write("ex", "hidden", "Prompt timing proof", "example")).unwrap();
+    assert_eq!(names(&mut s, seat(BUILDER), "prompt timing proof"), ["round-notes", "prompt-timing"]);
+    closing(&mut s, BUILDER);
+    let err = s.cmd(seat(BUILDER), write("web", "prompt-proof", "Timing", "example")).unwrap_err();
+    assert!(err.message.contains("round-notes") && err.message.contains(description), "{}", err.message);
+}
+
+#[test]
 fn search_and_stats_answer_one_line_per_file_unless_full() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");

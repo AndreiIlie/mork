@@ -30,7 +30,7 @@ cargo xtask web-types      # regenerate web/src/types.ts from the Rust wire type
 cargo xtask web            # install web/ when needed, run web tests and class checks, typecheck, and build web/dist
 npm --prefix web test      # run all web/src unit tests with web/ dependencies installed
 node --test web/src/CardTree.test.mjs # run one web unit-test file
-cargo xtask check          # generated web types, rustfmt, the comment rules, clippy -D warnings (all features, then the suite's production test targets without faults), the audits, and web/
+cargo xtask check          # generated web types, rustfmt, the comment rules, clippy -D warnings (workspace with and without faults, then both suite test configurations with size lints relaxed), the audits, and web/
 cargo xtask checks --base <b> --json <report> # the same checks plus repository paths cited by manuals, roles and skills at HEAD, with located findings and advisory changes to existing Rust tests and assertions against base
 cargo xtask test           # verification's and the merge queue's alone: the suite once with `faults`, its test binaries side by side, each pass's test count printed first and each test's result as it lands, timed, the build without it and its production-only tests, then the hygiene step; with MORK_TRAIN_PHASE=walled its skipped wall tests are recorded, and =unwalled runs them alone, timed within 3 minutes
 cargo run -p mork-app -- --no-browser

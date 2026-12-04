@@ -167,6 +167,9 @@ pub struct Taken {
     /// The forbidden wording in a commit message added by this head, when any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub internals: Option<String>,
+    /// The path and line of the first conflict marker in the captured head, when any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflict_marker: Option<String>,
     /// What it makes of each file it changes against the fork point (fac-95).
     #[serde(default)]
     pub contents: crate::review::Contents,

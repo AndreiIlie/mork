@@ -26,6 +26,17 @@ impl Sim {
         changed: &[&str],
         internals: Option<&str>,
     ) {
+        self.take_modified(card, head, fork, changed, |t| t.internals = internals.map(str::to_owned));
+    }
+
+    pub fn take_modified(
+        &mut self,
+        card: &str,
+        head: &str,
+        fork: &str,
+        changed: &[&str],
+        modify: impl FnOnce(&mut Taken),
+    ) {
         let status =
             CloneStatus { branch: card.into(), head: Some(sha(head)), clean: true, dirty: Vec::new(), bundle: true };
         let ids = self.open_jobs(|p| of(p, card) && matches!(p, Purpose::Bundle { .. }));
@@ -34,16 +45,18 @@ impl Sim {
             self.end_job(&id, serde_json::to_value(&status).unwrap());
         }
         let a = self.action_of(|w| matches!(w, ActionWhat::Take { card: c, .. } if c.as_str() == card));
-        let taken = Taken {
+        let mut taken = Taken {
             head: sha(head),
             fork: sha(fork),
             changed: changed.iter().map(|s| (*s).to_owned()).collect(),
             lines: 10,
             rewrites_pushed: false,
             base_tip: sha(self.tip),
-            internals: internals.map(str::to_owned),
+            internals: None,
+            conflict_marker: None,
             contents: contents(head, changed),
         };
+        modify(&mut taken);
         self.returned(&a.id, Ok(serde_json::to_value(taken).unwrap()));
         self.settle_actions();
     }

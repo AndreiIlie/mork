@@ -257,6 +257,43 @@ pub fn messages(
     Ok(mork_core::internals::split_log(&out))
 }
 
+/// Locates the first opening or closing Git conflict marker in the commit's tracked text.
+pub fn conflict_marker(home: &Home, mirror: &Path, commit: &str) -> Result<Option<String>, GitError> {
+    let args = [
+        "grep",
+        "-I",
+        "-n",
+        "-z",
+        "-m",
+        "1",
+        "-o",
+        "-E",
+        "--no-color",
+        "--no-textconv",
+        "--full-name",
+        "-e",
+        "^(<{7,}|>{7,})([[:space:]]|$)",
+        commit,
+        "--",
+    ];
+    let out = super::run_output(Some(home), mirror, &args, FETCH, &[])?;
+    if out.status.code() == Some(1) && out.stderr.is_empty() {
+        return Ok(None);
+    }
+    if !out.status.success() || !out.stderr.is_empty() {
+        return Err(GitError::Failed {
+            args: args.join(" "),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        });
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut fields = text.split('\0');
+    let location = fields.next().and_then(|path| path.strip_prefix(commit)?.strip_prefix(':')).zip(fields.next());
+    let (path, line) =
+        location.ok_or_else(|| GitError::Refused("git grep returned no conflict marker location".into()))?;
+    Ok(Some(format!("{path}:{line}")))
+}
+
 /// The kind and location of a known secret added by any commit in the range or its final diff.
 pub fn added_secret(
     home: &Home,
@@ -332,6 +369,31 @@ mod tests {
 
     use super::*;
     use crate::secrets::Secrets;
+
+    #[test]
+    fn finds_conflict_marker_locations_in_the_captured_commit() {
+        let dir = std::env::temp_dir().join(format!("conflict-markers-{}", crate::random::salt().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let home = Home::new(dir.join("home"));
+        let run = |args: &[&str]| git(&home, &dir, args, FETCH).unwrap();
+        run(&["init", "-q"]);
+        run(&["config", "user.name", "Example"]);
+        run(&["config", "user.email", "example@example.invalid"]);
+        let path = "notes: draft.md";
+        std::fs::write(dir.join(path), "Heading\n=======\n").unwrap();
+        std::fs::write(dir.join("binary"), b"\0\n<<<<<<< HEAD\n").unwrap();
+        run(&["add", path, "binary"]);
+        run(&["commit", "-qm", "base"]);
+        let base = run(&["rev-parse", "HEAD"]);
+        for line in ["<<<<<<< HEAD", ">>>>>>> other"] {
+            std::fs::write(dir.join(path), format!("Heading\n=======\n{line}\n")).unwrap();
+            run(&["commit", "-qam", "unresolved"]);
+            let head = run(&["rev-parse", "HEAD"]);
+            assert_eq!(conflict_marker(&home, &dir, &head).unwrap(), Some(format!("{path}:3")));
+            assert_eq!(conflict_marker(&home, &dir, &base).unwrap(), None);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn removed_credential_is_located_in_history_without_quoting_it() {

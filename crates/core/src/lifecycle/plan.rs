@@ -105,7 +105,10 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Opt
         Err(e) => return Decision::refused(e),
     };
     let full = c.mode == mork_types::card::Mode::Full;
-    let items = tasks(text);
+    let items = match deliverable_items(text, full) {
+        Ok(items) => items,
+        Err(e) => return Decision::refused(e),
+    };
     let deliverables = match outline(&c, &items, full) {
         Ok(ds) => ds,
         Err(e) => return Decision::refused(e),
@@ -161,6 +164,26 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Opt
 
 fn deliverables_approved(c: &Card) -> bool {
     c.plan.iter().flat_map(|p| &p.deliverables).any(|d| d.approved.is_some())
+}
+
+fn deliverable_items(input: &TextList, full: bool) -> Result<Vec<String>, &'static str> {
+    if let TextList::Text(text) = input {
+        let line = text.trim();
+        if line.lines().count() == 1 && line.contains(',') {
+            if let Ok(items) = serde_json::from_str::<Vec<String>>(line) {
+                return Ok(tasks(&TextList::Items(items)));
+            }
+            if !full {
+                return Err("give deliverables on separate lines or use a JSON array for a name containing a comma");
+            }
+            if let Some((_, intent)) = line.split_once(" | ")
+                && intent.split_once(" | ").is_some_and(|(between, _)| between.contains(','))
+            {
+                return Err("give each 'Title | Intent' separately, one per line or in a JSON array");
+            }
+        }
+    }
+    Ok(tasks(input))
 }
 
 fn outline(c: &Card, items: &[String], full: bool) -> Result<Vec<Deliverable>, String> {

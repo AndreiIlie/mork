@@ -166,6 +166,29 @@ fn companion_messages_alongside_verdict_hold_with_siblings_unless_request() {
 }
 
 #[test]
+fn held_reviewer_reports_are_discarded_after_a_deferred_verdict() {
+    for other_wake in [false, true] {
+        let mut sim = Sim::new();
+        let (rc, foreman, jobs) = start_review(&mut sim, "web-1", &["api", "tests"]);
+        let [(_, j1), (_, j2)] = jobs.try_into().unwrap();
+        finish_turn(&mut sim, j1, reply("review-pass", "Api clean"));
+        assert_eq!(
+            sim.state.agents[foreman.as_str()].held_reports,
+            Some(HeldReports { round: Some(1), waking: false })
+        );
+        let verdict = serde_json::from_value(reply("review-pass", "Round passed")).unwrap();
+        sim.state.cards.get_mut(rc.as_str()).unwrap().review.as_mut().unwrap().rounds[0].verdict =
+            Some(mork_types::review::Verdict::Deferred(Box::new(verdict)));
+        if other_wake {
+            sim.operator(json!({"say": {"place": rc, "kind": "request", "text": "Check the plan"}})).unwrap();
+        }
+        sim.apply(Event::JobEnded { id: j2, end: JobEnd::Stopped });
+        assert_eq!(sim.owed(&foreman), other_wake);
+        assert!(sim.state.agents[foreman.as_str()].held_reports.is_none());
+    }
+}
+
+#[test]
 fn empty_ask_red_verdict_is_labelled_as_answer_while_asked_and_other_red_hands_ask() {
     let mut sim = Sim::new();
     let (rc, foreman, jobs) = start_review(&mut sim, "web-10", &["api", "tests"]);

@@ -10,6 +10,8 @@ use crate::decide::{Ctx, Decision};
 use crate::post::Poster;
 use crate::state::State;
 
+use super::similar;
+
 fn holding<'a>(state: &'a State, card: &Card) -> Option<&'a Card> {
     let id = crate::reviews::gate::subject_of(card).unwrap_or(&card.id);
     state.cards.get(id).filter(|c| c.stage.is_live())
@@ -42,9 +44,10 @@ fn validate(memory: &str, edit: &Edit, new: bool, files: BTreeMap<&str, &str>) -
     let exists = files.contains_key(name);
     if !exists {
         let Some(after) = &edit.after else { return Err(format!("no file `{name}` in memory `{memory}`")) };
-        if !new && let Some(other) = super::similar::close_file(files.into_iter(), name, &after.description) {
+        let query = similar::words(name, &after.description);
+        if !new && let Some((other, description)) = files.into_iter().find(|(n, d)| similar::close(&query, n, d)) {
             return Err(format!(
-                "close to existing file `{other}` in memory `{memory}`: read it and rewrite it under its name, or write again with `--new`"
+                "close to existing file `{other}` in memory `{memory}` ({description}): read it and rewrite it under its name, or write again with `--new`"
             ));
         }
     }

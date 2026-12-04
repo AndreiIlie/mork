@@ -1472,6 +1472,9 @@ The names may be supplied as individual arguments, one per line or in a JSON arr
 Changing the outline withdraws a pending plan.
 Send a card with an approved deliverable back to brief to replace its outline.
 Other modes take plain names and retain the task lists and progress for matching names.
+Comma-joined entries in a single string are refused.
+Commas may appear inside a full card’s title or intent.
+For a single plain name containing a comma, give it in a JSON array.
 Answers `{"deliverables": {"card", "deliverables", "seq"}}`.
 
 Example: `mork ctl deliverables ex-550 'Invoice entry | Enter and save an invoice' 'Totals | Show totals from saved invoices'`
@@ -1899,7 +1902,8 @@ Example: `mork ctl memory.read mork wall-tests`
 
 Finds up to 20 committed files containing any whole query word.
 Words are lowercase runs of letters or digits, and repeated query words count once.
-BM25 ranks hits within the memories the sender can search.
+Files whose name and description match the duplicate-write rule rank first.
+BM25 ranks hits within each group in the memories the sender can search.
 Name occurrences weigh 3, description occurrences 2 and body occurrences 1.
 Ties sort by memory, then file name.
 

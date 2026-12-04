@@ -287,7 +287,7 @@ fn reported_round(card: &Card, job: &Job) -> Option<u32> {
     review.pending().filter(|o| o.n == given.n).map(|o| o.n)
 }
 
-fn round_has_verdict(card: &Card, n: u32) -> bool {
+pub(super) fn round_has_verdict(card: &Card, n: u32) -> bool {
     card.review.as_ref().is_some_and(|r| r.rounds.iter().any(|x| x.n == n && x.has_verdict()))
 }
 

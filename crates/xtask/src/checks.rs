@@ -119,8 +119,8 @@ pub(super) fn run() -> u8 {
     report.step("web types", problems(&root, xtask::web_types::check(&root).err().into_iter().collect(), "web types"));
     report.step("rustfmt", child("rustfmt", super::rustfmt()));
     report.step("comments", problems(&root, xtask::comments::check(&root), "comments"));
-    for (name, targets) in super::CLIPPY_PASSES {
-        report.step(name, child("clippy", super::clippy(targets, true)));
+    for (name, targets, tests) in super::CLIPPY_PASSES {
+        report.step(name, child("clippy", super::clippy(targets, tests, true)));
     }
     report.step("audits", problems(&root, super::audits(), "audits"));
     report.step("web", web(&root));

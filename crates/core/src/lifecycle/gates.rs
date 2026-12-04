@@ -81,6 +81,9 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         return;
     }
 
+    if let Some(location) = take.and_then(|t| t.conflict_marker.as_deref()) {
+        return refused_conflict(p, card, location);
+    }
     if !moved && late_head(&card) {
         crate::reviews::picks::submitted(p, &mut card, ctx);
         card.fix_difficulty = None;
@@ -255,14 +258,30 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     p.put_card(card.clone());
     super::overlaps::compare(p, &id, ctx);
     let card = p.card(&id).unwrap_or(card);
-    if card.gates.built_pending {
-        built(p, card, moved, Some(&t), ctx);
-    } else if moved && matches!(card.stage, Stage::Checks | Stage::Ready) {
-        match t.internals.as_deref() {
-            Some(hit) => refused_internals(p, card, hit),
-            None => start_checks(p, card, ctx),
-        }
+    if card.gates.built_pending || moved && matches!(card.stage, Stage::Checks | Stage::Ready) {
+        gate_taken(p, card, moved, &t, ctx);
     }
+}
+
+fn gate_taken(p: &mut Poster<'_>, card: Card, moved: bool, t: &Taken, ctx: Ctx<'_>) {
+    if card.gates.built_pending {
+        built(p, card, moved, Some(t), ctx);
+    } else if let Some(location) = &t.conflict_marker {
+        refused_conflict(p, card, location);
+    } else if let Some(hit) = &t.internals {
+        refused_internals(p, card, hit);
+    } else {
+        start_checks(p, card, ctx);
+    }
+}
+
+fn refused_conflict(p: &mut Poster<'_>, mut card: Card, location: &str) {
+    card.gates.checking = None;
+    card.gates.slot_wait = None;
+    let words = format!(
+        "Build submission refused: unresolved Git conflict marker at {location}. Resolve the conflict, commit the fix, then answer `built`."
+    );
+    super::fixes::send_back(p, card, &words);
 }
 
 fn refused_internals(p: &mut Poster<'_>, mut card: Card, hit: &str) {

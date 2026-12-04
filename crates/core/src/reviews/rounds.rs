@@ -1,7 +1,9 @@
 //! A review round's request (fac-95, fac-111): the review card's foreman is asked each round with its
 //! commit, its base, the files it reviews and the plan of the card under review, and orchestrates it.
 
-use std::{collections::BTreeMap, fmt::Write as _};
+mod test_changes;
+
+use std::fmt::Write as _;
 
 use mork_types::CardId;
 use mork_types::card::Card;
@@ -64,7 +66,7 @@ pub(super) fn request(
     let (n, id) = (round.n, &subject.id);
     let mut out =
         format!("Review round {n} of {id}: commit `{}` against base `{}`, in your clone.", round.commit, round.base);
-    test_changes(&mut out, rc, round);
+    test_changes::write(&mut out, rc, round);
     let projected = comparisons(&mut out, rc, round, cloned.rebased.as_ref());
     out.push_str(&since(rc, n, id));
     out.push('\n');
@@ -101,45 +103,6 @@ pub(super) fn request(
     out.push_str(&ours_notes(state, subject, ours, ctx));
     out.push_str(&orchestrate(rc, id, forge));
     out
-}
-
-fn test_changes(out: &mut String, rc: &Card, round: &Round) {
-    let previous = rc.review.as_ref().and_then(|review| {
-        review.current().rev().find(|r| r.n < round.n && matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))
-    });
-    let mut remaining = BTreeMap::new();
-    for key in previous.into_iter().flat_map(|r| &r.test_changes.keys).filter(|key| !key.is_empty()) {
-        *remaining.entry(key).or_insert(0usize) += 1;
-    }
-    let changes = &round.test_changes;
-    let mut carried = Vec::new();
-    let mut required = Vec::new();
-    for (i, flag) in changes.flags.iter().enumerate() {
-        let count = changes.keys.get(i).and_then(|key| remaining.get_mut(key));
-        if let Some(count) = count.filter(|n| **n > 0) {
-            *count -= 1;
-            carried.push(flag);
-        } else {
-            required.push(flag);
-        }
-    }
-    for (flags, heading) in [
-        (required, "Existing test changes requiring written justification. Give these to the correctness reviewer:"),
-        (
-            carried,
-            "Carried test edits. Reuse an earlier correctness justification that covers the same unchanged edit. Give any remaining flags to the correctness reviewer:",
-        ),
-    ] {
-        if !flags.is_empty() {
-            let _ = write!(out, "\n\n{heading}");
-            for flag in flags {
-                let _ = write!(out, "\n- {flag}");
-            }
-        }
-    }
-    if !changes.flags.is_empty() {
-        out.push_str("\n\n");
-    }
 }
 
 fn comparisons(out: &mut String, rc: &Card, round: &Round, rebased: Option<&RebasedPrevious>) -> bool {
