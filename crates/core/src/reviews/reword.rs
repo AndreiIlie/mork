@@ -35,33 +35,28 @@ pub(super) fn reword(state: &State, from: &Sender, card: &CardId, n: u64, words:
     let Some(x) = r.raised.iter_mut().find(|x| u64::from(x.n) == n) else {
         return Decision::refused("no such finding");
     };
-    let (old, line, file, found) = (x.summary.clone(), x.line, x.file.clone(), x.n);
-    if let Some(s) = summary {
-        x.summary = s.to_owned();
-    }
-    if let Some(s) = proof {
-        x.proof = s.to_owned();
-    }
-    let (new_summary, new_proof) = (x.summary.clone(), x.proof.clone());
-    let dropped = x.action.clone();
-    r.reword.remove(&found);
-    for f in c.findings.iter_mut().filter(|f| f.file == file && f.line == line && f.summary == old) {
-        f.summary.clone_from(&new_summary);
-        f.proof.clone_from(&new_proof);
-    }
+    let found = x.n;
+    let new_summary = summary.unwrap_or(&x.summary).to_owned();
+    let new_proof = proof.unwrap_or(&x.proof).to_owned();
     let mut p = Poster::for_ctx(state, ctx);
     let Some(ActionWhat::Comment { source, card, pr, file, line, repo, .. }) =
-        dropped.and_then(|a| p.action(a.as_str())).map(|a| a.what)
+        x.action.as_ref().and_then(|a| p.action(a.as_str())).map(|a| a.what)
     else {
         return Decision::refused(format!("finding #{n}'s refused comment is no longer available"));
     };
+    for f in c.findings.iter_mut().filter(|f| super::findings::same(x, f)) {
+        f.summary.clone_from(&new_summary);
+        f.proof.clone_from(&new_proof);
+    }
     let body = super::findings::parts_body(&new_summary, &new_proof);
+    x.summary = new_summary;
+    x.proof = new_proof;
+    r.reword.remove(&found);
     p.put_card(c);
     let what = ActionWhat::Comment { source, card, pr, file, line, body, repo };
-    let Some(action) = super::findings::comment(&mut p, what, true) else {
-        return Decision::refused("the comment has no card");
+    let Some(action) = super::findings::ask(&mut p, &id, found, what) else {
+        return Decision::refused(format!("finding #{n}'s comment could not be queued"));
     };
-    asked(&mut p, &id, found, &action);
     p.journal("review.reworded", Some(id.as_str()), json!({"n": n, "from": from.label(), "action": action}));
     let mut d = Decision::ok(json!({"reword": {"card": id, "n": n, "action": action}}));
     p.finish(&mut d);
@@ -94,14 +89,6 @@ fn eligible(state: &State, c: &Card, n: u64, summary: Option<&str>, proof: Optio
         return Err(format!("finding #{n}'s comment wasn't refused: only a refused comment is reworded"));
     }
     Ok(())
-}
-
-fn asked(p: &mut Poster<'_>, id: &CardId, n: u32, action: &ActionId) {
-    let Some(mut c) = p.card(id) else { return };
-    if let Some(x) = c.review.as_deref_mut().and_then(|r| r.raised.iter_mut().find(|x| x.n == n)) {
-        x.action = Some(action.clone());
-    }
-    p.put_card(c);
 }
 
 /// Who may reword a review card's finding: its own foreman, the operator or an orchestrator.

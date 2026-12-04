@@ -1312,27 +1312,38 @@ fn refusals(sim: &Sim) -> Vec<String> {
     sim.journal.iter().filter(|(_, k, _, _)| k == "reply.refused").map(|(_, _, _, d)| d["reason"].to_string()).collect()
 }
 
+fn refuse_finding_comment(sim: &mut Sim, rc: &str) -> mork_types::ActionId {
+    use mork_types::action::ActionWhat;
+    use mork_types::work::ActionFailure;
+
+    sim.config.internals.hide = true;
+    let found = finding_with_proof("src/a.rs", 4, "[reviewer-1] Missing guard", "Run the proof in proofs/round-1.");
+    pr_round_one_verdict(sim, rc, verdict_reply("review-fail", "Issue", vec![found]));
+    assert!(refusals(sim).is_empty(), "a clean verdict is never sent back");
+    sim.suite(rc, 0);
+    let refused = sim.action_of(|what| matches!(what, ActionWhat::Comment { file, .. } if file == "src/a.rs"));
+    let words = "internals: `mork` in the comment on the PR at src/a.rs:4";
+    sim.returned(&refused.id, Err(ActionFailure::Internals { words: words.into() }));
+    refused.id
+}
+
 #[test]
 fn refused_finding_comment_is_reworded_by_its_foreman_and_posted_again() {
     use mork_types::action::{ActionStatus, ActionWhat};
     use mork_types::card::Stage;
     use mork_types::protocol::ErrorCode;
-    use mork_types::work::ActionFailure;
 
     let (rc, foreman) = ("pr-ex-5610", "pr-ex-5610/foreman");
     let mut sim = Sim::new();
-    sim.config.internals.hide = true;
-    let found = finding_with_proof("src/a.rs", 4, "[reviewer-1] Missing guard", "Run the proof in proofs/round-1.");
-    pr_round_one_verdict(&mut sim, rc, verdict_reply("review-fail", "Issue", vec![found]));
-    assert!(refusals(&sim).is_empty(), "a clean verdict is never sent back");
-    sim.suite(rc, 0);
-    let refused = sim.action_of(|what| matches!(what, ActionWhat::Comment { file, .. } if file == "src/a.rs"));
-    let words = "internals: `mork` in the comment on the PR at src/a.rs:4";
-    sim.returned(&refused.id, Err(ActionFailure::Internals { words: words.into() }));
-    assert_eq!(sim.state.actions[&refused.id].status, ActionStatus::Dropped);
+    let refused = refuse_finding_comment(&mut sim, rc);
+    assert_eq!(sim.state.actions[&refused].status, ActionStatus::Dropped);
     assert_eq!(sim.card(rc).stage, Stage::Review);
     assert!(sim.card(rc).review.unwrap().reword.contains_key(&1));
     assert!(sim.owed(foreman));
+
+    let posted = sim.operator(json!({"post": {"card": rc}})).unwrap();
+    assert_eq!(posted["post"]["comments"], 0);
+    assert_eq!(sim.card(rc).review.unwrap().raised[0].action.as_ref(), Some(&refused));
 
     let reword =
         json!({"reword": {"card": rc, "n": 1, "summary": "Missing guard on empty input", "proof": "Run the test."}});
@@ -1342,7 +1353,7 @@ fn refused_finding_comment_is_reworded_by_its_foreman_and_posted_again() {
     assert!(prompt.contains("Finding #1's comment was refused") && prompt.contains("mork ctl reword pr-ex-5610 1"));
 
     let again = sim.action_of(|what| matches!(what, ActionWhat::Comment { file, .. } if file == "src/a.rs"));
-    assert_ne!(again.id, refused.id);
+    assert_ne!(again.id, refused);
     let ActionWhat::Comment { body, line, .. } = &again.what else { panic!("{again:?}") };
     assert_eq!((body.as_str(), *line), ("Missing guard on empty input\n\nRun the test.", 4));
     let card = sim.card(rc);
