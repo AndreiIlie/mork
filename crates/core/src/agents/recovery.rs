@@ -73,9 +73,9 @@ pub fn end_of(
     }
     match (result, exit) {
         (Some(reply), _) => JobEnd::Finished { reply, session },
-        // A stream that showed a reached limit or a refused sign-in ends as a failed turn with its session, so the
-        // reset rule (1.4.10.2, M2.3) or the pool's sign-in wait sees it.
-        (None, Some((_, error))) if session.limit_reached || session.auth_expired => {
+        // A stream that showed a reached limit, a refused sign-in or a policy refusal ends as a failed turn with its
+        // session, so the reset rule (1.4.10.2, M2.3), the pool's sign-in wait or a child's refusal report sees it.
+        (None, Some((_, error))) if session.limit_reached || session.auth_expired || session.policy_refused => {
             JobEnd::Finished { reply: Err(error.unwrap_or_else(cli_words)), session }
         }
         (None, Some((_, error))) => JobEnd::Failed { words: error.unwrap_or_else(cli_words) },

@@ -32,6 +32,9 @@ pub fn read_line(st: &mut StreamState, line: &str) {
             // A later background-task result must not replace a usable reply (fac-315).
             if !matches!(&st.result, Some(Ok(v)) if !v.is_string()) {
                 st.result = Some(result_of(&ev));
+                // Claude Code reports a refusal only once its own fallback model refused too (fac-827).
+                st.policy_refused |= matches!(st.result, Some(Err(_)))
+                    && ev.get("stop_reason").and_then(Value::as_str) == Some("refusal");
             }
             if let Some(c) = ev.get("total_cost_usd").and_then(Value::as_f64) {
                 st.cost_usd = Some(c);
