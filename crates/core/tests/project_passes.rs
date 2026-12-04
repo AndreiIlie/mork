@@ -985,11 +985,7 @@ fn stalled_card_wakes_on_the_same_tick_as_an_auto_pass_starts() {
         s.end_job(&id, clean.clone());
     }
     assert!(s.state.agents["web-1/builder"].owed.is_none());
-    let without_nudge = decide(
-        &s.state,
-        &Event::Tick,
-        Ctx { skip_stall_nudges: true, now: s.now + 1000, ..s.ctx() },
-    );
+    let without_nudge = decide(&s.state, &Event::Tick, Ctx { skip_stall_nudges: true, now: s.now + 1000, ..s.ctx() });
     let mut fixture_state = s.state.clone();
     fixture_state.commit(&without_nudge.changes);
     assert!(fixture_state.agents["web-1/builder"].owed.is_none());
