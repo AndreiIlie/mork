@@ -145,15 +145,20 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
     let mut state = State::default();
     card(&mut state, "live", Stage::Brief);
     card(&mut state, "busy", Stage::Done);
-    for id in ["orphan", "proofs", "held", "worker", "cwd"] {
+    for id in ["orphan", "proofs", "empty", "held", "worker", "cwd"] {
         state.unloaded.cards.insert(id.into(), None);
     }
+    dir(home.clones().join("empty"));
     for id in ["orphan", "proofs", "held", "worker", "busy", "live", "unknown", "cwd"] {
         dir(home.work().join(id));
         dir(home.clones().join(id).join(".git"));
+        if id != "proofs" {
+            fs::write(home.clones().join(id).join("source"), "file").unwrap();
+        }
     }
     let proof = dir(home.clones().join("proofs/.git/mork/round-1")).join("one");
     fs::write(&proof, "saved proof").unwrap();
+    fs::write(home.clones().join("proofs/.git/other"), "saved").unwrap();
     let held = action(
         "act-1",
         ActionWhat::RemoveClone { card: "held".into(), run: 1, keep_proofs: false },
@@ -170,6 +175,7 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
     assert!(!home.work().join("proofs").exists());
     assert!(!home.clones().join("orphan").exists());
     assert!(proof.is_file());
+    assert!(home.clones().join("empty").is_dir());
     for id in ["busy", "live", "unknown", "cwd"] {
         assert!(home.work().join(id).exists(), "work disappeared for {id}");
         assert!(home.clones().join(id).exists(), "clone disappeared for {id}");

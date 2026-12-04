@@ -152,10 +152,7 @@ impl ArtifactUsers {
         let cleanup = clone_cleanup(state);
         for path in files::child_dirs(&home.clones()).into_iter().flatten() {
             let Some(card) = eligible(&path).filter(|c| !self.seat_cards.contains(c)) else { continue };
-            if !cleanup.contains(&card)
-                && !has_worker(&card)
-                && super::review_proofs::proofs_only(&path).is_ok_and(|kept| !kept)
-            {
+            if !cleanup.contains(&card) && !has_worker(&card) && !crate::doctor::proofs_only(&path) {
                 let _ = std::fs::remove_dir_all(path);
             }
         }

@@ -108,9 +108,12 @@ pub fn findings(home: &Home, jobs: Option<&JobsSeen>, state: Option<&State>, now
     out
 }
 
-fn proofs_only(dir: &std::path::Path) -> bool {
-    let mut names = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name());
-    names.all(|n| n == ".git")
+/// Whether a clone contains only the directory where review proofs are kept.
+pub(crate) fn proofs_only(dir: &Path) -> bool {
+    let Some((root, name)) = dir.parent().zip(dir.file_name()) else { return true };
+    let Ok(folder) = mork_sys::open_beneath(root, Path::new(name)) else { return true };
+    let Ok(entries) = mork_sys::read_dir_of(&folder) else { return true };
+    entries.into_iter().all(|entry| entry.is_ok_and(|entry| entry.file_name() == ".git"))
 }
 
 fn orphan_clones(home: &Home, state: &State, out: &mut Vec<String>) {
