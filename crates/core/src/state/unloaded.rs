@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::State;
 use crate::decide::Event;
+use crate::lifecycle::card_exact_or_lowercase;
 
 /// The stored records the state doesn't hold, as far as new ids and dedup need them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -83,7 +84,7 @@ impl Wanted {
         match v {
             Value::String(s) => {
                 for word in [s.as_str(), s.split('/').next().unwrap_or_default()].map(str::to_lowercase) {
-                    // As decide reads a card's id: lowercased.
+                    // Most commands read card ids lowercased.
                     self.card(state, CardId::new(word.as_str()));
                     if let Some(b) = state.board.get(&CardId::new(word.as_str())) {
                         self.notes(state, b);
@@ -110,7 +111,11 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
         if let Command::Close { card, .. }
         | Command::Stop { card: Some(card), .. }
         | Command::Resume { card: Some(card), .. }
-        | Command::Done { card } = cmd
+        | Command::Done { card }
+        | Command::Reword { card, .. }
+        | Command::Resolve { card, .. }
+        | Command::Answer { card, .. }
+        | Command::Rereview { card, .. } = cmd
         {
             w.card(state, card.clone());
         }
@@ -121,9 +126,10 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
         if let Command::CardCreate { project, .. } = cmd {
             w.actions.extend(state.unloaded.matching(&format!("create-card:{project}:"), |_| true));
         }
-        // Our card's PR's review card, ended, which `rereview` reopens (fac-349).
+        // An archived exact match loads its own companion, even if a lowercase card is already in memory.
         if let Command::Rereview { card, .. } = cmd
-            && let Some(c) = state.cards.get(&CardId::new(card.as_str().to_lowercase()))
+            && let Some(c) = card_exact_or_lowercase(state, card)
+            && (&c.id == card || !state.unloaded.cards.contains_key(card))
             && let Some(pr) = c.pr
         {
             w.card(state, crate::reviews::cards::card_id(c.project.as_str(), pr));

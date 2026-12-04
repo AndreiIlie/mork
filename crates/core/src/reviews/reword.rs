@@ -10,6 +10,7 @@ use mork_types::{ActionId, CardId};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision};
+use crate::lifecycle::card_exact_or_lowercase;
 use crate::messages::places::Who;
 use crate::post::Poster;
 use crate::state::State;
@@ -23,10 +24,12 @@ pub struct Words<'a> {
 /// `reword <card> <n>`: replaces an unresolved finding's summary or proof, its comment refused and never
 /// posted, and asks its comment again with them.
 pub(super) fn reword(state: &State, from: &Sender, card: &CardId, n: u64, words: &Words<'_>, ctx: Ctx<'_>) -> Decision {
-    let id = CardId::new(card.as_str().to_lowercase());
-    let Some(mut c) = state.cards.get(&id).cloned().filter(|c| c.mode == Mode::Review && c.pr.is_some()) else {
-        return Decision::refused(format!("`reword` rewords a PR review card's finding; {id} isn't one"));
+    let Some(mut c) =
+        card_exact_or_lowercase(state, card).filter(|c| c.mode == Mode::Review && c.pr.is_some()).cloned()
+    else {
+        return Decision::refused(format!("`reword` rewords a PR review card's finding; {card} isn't one"));
     };
+    let id = c.id.clone();
     let (summary, proof) = (words.summary.map(str::trim), words.proof.map(str::trim));
     if let Err(why) = eligible(state, &c, n, summary, proof) {
         return Decision::refused(why);
@@ -92,8 +95,8 @@ fn eligible(state: &State, c: &Card, n: u64, summary: Option<&str>, proof: Optio
 }
 
 /// Who may reword a review card's finding: its own foreman, the operator or an orchestrator.
-pub fn buzz(from: &Sender, card: &CardId) -> Option<ErrorBody> {
-    let id = card.as_str().to_lowercase();
+pub fn buzz(state: &State, from: &Sender, card: &CardId) -> Option<ErrorBody> {
+    let id = card_exact_or_lowercase(state, card).map_or_else(|| card.to_lowercase(), |c| c.id.to_string());
     let foreman = matches!(from, Sender::Agent(key) if key.as_str() == format!("{id}/foreman"));
     if foreman || *from == Sender::Operator || from.is_orchestrator() {
         return None;

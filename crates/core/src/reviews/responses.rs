@@ -6,6 +6,7 @@ use mork_types::{ActionId, CardId};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision};
+use crate::lifecycle::card_exact_or_lowercase;
 use crate::post::Poster;
 use crate::state::State;
 
@@ -16,10 +17,12 @@ pub(super) fn respond(
     (n, text, dropped): (u64, &str, bool),
     ctx: Ctx<'_>,
 ) -> Decision {
-    let id = CardId::new(card.as_str().to_lowercase());
-    let Some(mut c) = state.cards.get(&id).cloned().filter(|c| c.mode == Mode::Review && c.review.is_some()) else {
-        return Decision::refused(format!("{id} isn't a review card"));
+    let Some(mut c) =
+        card_exact_or_lowercase(state, card).filter(|c| c.mode == Mode::Review && c.review.is_some()).cloned()
+    else {
+        return Decision::refused(format!("{card} isn't a review card"));
     };
+    let id = c.id.clone();
     if !dropped
         && let Ok(n) = u32::try_from(n)
         && let Some(request) = c.review.as_ref().and_then(|r| r.reword.get(&n)).cloned()
