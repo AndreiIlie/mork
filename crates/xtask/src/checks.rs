@@ -1,4 +1,5 @@
 mod diagnostics;
+mod doc_paths;
 mod test_changes;
 
 use std::path::{Path, PathBuf};
@@ -82,14 +83,14 @@ fn web(root: &Path) -> Result<Vec<Value>, String> {
         .collect()
 }
 
-fn head(root: &Path) -> Result<String, String> {
-    let mut git = Command::new("git");
-    git.current_dir(root).args(["rev-parse", "HEAD"]);
-    let out = output(git)?;
+fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    let mut command = Command::new("git");
+    command.current_dir(root).args(args);
+    let out = output(command)?;
     if !out.status.success() {
-        return Err(format!("git rev-parse HEAD: {}", String::from_utf8_lossy(&out.stderr)));
+        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr)));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    String::from_utf8(out.stdout).map_err(|e| format!("git {}: {e}", args.join(" ")))
 }
 
 pub(super) fn run() -> u8 {
@@ -102,14 +103,7 @@ pub(super) fn run() -> u8 {
     };
     let root = xtask::root();
     let mut report = Report { components: Vec::new(), findings: Vec::new(), status: 0 };
-    let head = match head(&root) {
-        Ok(head) => Some(head),
-        Err(e) => {
-            eprintln!("xtask checks: {e}");
-            report.status = 2;
-            None
-        }
-    };
+    let head = git(&root, &["rev-parse", "HEAD"]).map(|sha| sha.trim().to_owned());
     let mut test_changes = Vec::new();
     report.step(
         "test changes",
@@ -121,6 +115,7 @@ pub(super) fn run() -> u8 {
             Vec::new()
         }),
     );
+    report.step(doc_paths::NAME, head.as_deref().map_err(Clone::clone).and_then(|sha| doc_paths::check(&root, sha)));
     report.step("web types", problems(&root, xtask::web_types::check(&root).err().into_iter().collect(), "web types"));
     report.step("rustfmt", child("rustfmt", super::rustfmt()));
     report.step("comments", problems(&root, xtask::comments::check(&root), "comments"));
@@ -130,7 +125,7 @@ pub(super) fn run() -> u8 {
     report.step("audits", problems(&root, super::audits(), "audits"));
     report.step("web", web(&root));
     let document = json!({"status": report.status, "components": report.components,
-        "findings": report.findings, "test_changes": test_changes, "base": base, "head": head});
+        "findings": report.findings, "test_changes": test_changes, "base": base, "head": head.ok()});
     if let Err(e) = write(&path, &document) {
         eprintln!("xtask checks: couldn't write {}: {e}", path.display());
         return 2;

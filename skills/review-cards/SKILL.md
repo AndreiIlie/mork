@@ -56,25 +56,9 @@ Nothing reviews a review card in turn.
 4. **Weigh what comes back.**
    Read the file, line and code proof for each discrepancy, including those in the reviewer's message.
    Then weigh the reviewer's reason for treating it as blocking or nonblocking.
-   Every topic's proven findings block the round.
-   Keep a finding only once you hold it proven and it breaks the agreed specification, does real damage in normal use, is a duplicate implementation of a rule, an unrequested mechanism or abstraction or a broken module boundary the design and simplicity topic proves, or is an unrequested extra to delete.
-   Keep it only when it is inside the scope, the threat model and the topic step 3 of the `reviewing-a-topic` skill gives its reviewer.
-   An edge case, a failure that needs two or more unusual events together, blocks only when that sequence happens in normal use and does real damage there, or the approved plan names that very sequence.
-   A mechanism a fix round added that neither the plan, a decision, nor a prior-round kept finding required is one finding to remove it: drop the findings about its edge cases.
+   Keep a finding only once you hold it proven and step 3 of the `reviewing-a-topic` skill makes it one for its reviewer's topic and review bar: that step alone says what blocks the round, in a later round too, and what stays a note.
    Weigh a reviewer's note outside its topic like any discrepancy in its message, and keep one that blocks as your own finding.
-   A failure that needs a crash or infrastructure fault outside the threat model stays a note in your message, filed as no project note even when the base has it; file each other proven defect the base already has that the change neither widens nor fails its contract by as one smell note (`mork ctl notes.add smell`), never as a finding.
-   A purely local readability point, a plainer form of code that adds no mechanism, never blocks: keep it as a note in your message.
-   Keep too a new test that still passes with the fix it covers disabled, and a new bound (a limit, timeout, cap or threshold) or parser of an outside format that no card word, recorded decision, existing code, documentation or real data supports.
-   Work required by the house checks, such as layers or lint rules, belongs in the change.
-   The plan's proof list is a minimum.
-   A small regression test for changed behaviour that the repository's Tests rules permit is no finding.
-   A documentation finding names the code, specification or other passage the wording contradicts.
-   Put deliberate-misuse or what-if concerns ("a seat could deliberately...", "what if...") in a note in your message.
-   They never block a merge or landing.
-   The card's words, a recorded decision and a tradeoff the approved plan states deliberately are settled, no finding.
-   Accept an in-scope, convention-following default stated in the approved plan.
-   A missing separate ask or decision note for that default is never a finding.
-   An unforeseen consequence or regression the plan introduces is a finding, even where the plan's text leads to it; a broken edge case is one only as the edge-case rule above allows.
+   Of what step 3 makes a note, a failure that needs a crash or infrastructure fault stays a note in your message, filed as no project note even when the base has it; file each other proven defect the base already has that the change neither widens nor fails its contract by as one smell note (`mork ctl notes.add smell`), never as a finding; every other note stays in your message and never blocks a merge or landing.
    A claim without proof can be dropped or returned to the reviewer for proof.
    If you dispute what a reviewer's proof shows, disagree about whether the discrepancy blocks, or intend to drop or downgrade a proved finding, get one reply before deciding.
    Group the original reviewer's disputed findings in one request and name the exact points you dispute.
