@@ -64,7 +64,7 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    If the card's proposal clearly wins, proceed with it and give the reason in one line before the next question or at the start of the recap.
    A question of his is a probe, answered and never pushed back on, and his 1, 2, yes or no to an ask answers it and is no new proposal.
    **Ask one decision at a time,** in your own room, in your flagged hand message, and end `working`.
-   Every decision ask, delegated or not, follows the Mork manual's form ("Messages"), its question naming the behaviour; the delegation-off opener above is the one exception, listing the touched code and real forks with no options.
+   Every ask, delegated or not, follows the Mork manual's form ("Messages"), its question naming the behaviour; the delegation-off opener above is the one exception, listing the touched code and real forks with no options.
    For a consequential tradeoff, include the strongest materially different option and its cost.
    A design question (where a window lives, what a button does, anything that changes gameplay or existing visuals) gets `design` true in that hand, tagging it "design"; leave every other unmarked; a child's question is its parent's to mark.
    **A message of his that asks something is answered** in your flagged hand message, ending `working`, following the probe rule in the Mork manual's "When things go wrong": never recorded as a decision, never folded into a recap.
