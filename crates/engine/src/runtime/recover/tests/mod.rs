@@ -9,9 +9,12 @@ use mork_core::post::{Poster, new_agent};
 use mork_core::state::Change;
 use mork_core::views::conversation;
 use mork_types::Command;
+use mork_types::ask::{AskKind, Color};
+use mork_types::card::{Card, Mode};
 use mork_types::job::{Claim, ExitRecord, JOB_FORMAT, JobKind, JobSpec, Live, RunInfo, WallMode};
 use mork_types::reply::Role;
 use mork_types::state::{AgentStatus, JobStatus, MessageKind, Owed, Sender, Settlement};
+use mork_types::work::Purpose;
 use serde_json::{Value, json};
 
 use crate::cli::live::Delivery;
@@ -202,6 +205,49 @@ fn bundle_exports_survive_until_the_job_folder_is_published() {
     engine.sweep_bundles();
     assert!(!source.exists());
     assert_eq!(fs::read(bundle).unwrap(), b"exported bundle");
+}
+
+#[test]
+fn missing_bundle_export_settles_recorded_clone_on_recovery() {
+    let fixture = Fixture::new();
+    let mut engine = fixture.open();
+    let card = Card::new("test-1".into(), "test", "Clone", Mode::Full, 1, 1);
+    let purpose = Purpose::Clone { card: card.id.clone(), at: "a".repeat(40).into(), branch: "main".into() };
+    let mut spec = engine.state.jobs[JOB].spec.clone();
+    spec.id = "20261014-163012-test-1-clone-0002".into();
+    spec.kind = JobKind::Bundle;
+    spec.owner = "test-1/clone".into();
+    spec.live = None;
+    let mut job = pump::job_of(spec, String::new(), Default::default());
+    job.purpose = Some(purpose.clone());
+    let source = fixture.home.bundle_exports().join("missing.bundle");
+    let error = fs::symlink_metadata(&source).unwrap_err();
+    job.io_copies.insert("in.bundle".into(), source.display().to_string());
+    let job_id = job.id.clone();
+    let card_id = card.id.clone();
+    let changes = [Change::PutCard(Box::new(card)), Change::PutJob(Box::new(job))];
+    engine.store.commit(&changes, &[], 2).unwrap();
+    drop(engine);
+
+    let mut engine = fixture.open();
+    engine.recover_jobs();
+    assert_eq!(engine.pipe.recovered, [(job_id.clone(), true)]);
+    engine.launch_recovered();
+    assert!(!engine.live.contains_key(&job_id));
+    drop(engine);
+
+    let mut engine = fixture.open();
+    engine.recover_jobs();
+    assert!(engine.pipe.recovered.is_empty());
+    let job = &engine.state.jobs[&job_id];
+    let words = format!("the folder couldn't be written: {error}");
+    assert_eq!(job.status, JobStatus::Settled);
+    assert_eq!(job.settled, Some(Settlement::Failed { words: words.clone() }));
+    assert_eq!(engine.state.cards[&card_id].failed_job.as_ref(), Some(&purpose));
+    let asks: Vec<_> = engine.state.asks.values().filter(|a| a.open && a.card.as_ref() == Some(&card_id)).collect();
+    let [ask] = asks.as_slice() else { panic!("expected one open ask for {card_id}, got {asks:?}") };
+    assert_eq!((ask.kind, ask.color), (AskKind::Error, Color::Red));
+    assert!(ask.text.contains(&words));
 }
 
 #[test]
