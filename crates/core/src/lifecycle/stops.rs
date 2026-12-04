@@ -142,6 +142,7 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     };
     let mut p = Poster::for_ctx(state, ctx);
     let cid = c.id.clone();
+    let id = cid.as_str();
     c.paused = false;
     let waited = c.gates.checks_waiting.take();
     let rerun = c.failed_job.take();
@@ -354,7 +355,7 @@ pub(super) fn stop_or_resume(
         (None, Some(a), true) => crate::agents::seats::stop(state, a, ctx),
         (None, Some(a), false) => crate::agents::seats::resume(state, a, ctx),
         (Some(c), None, true) => stop(state, c.as_str(), ctx),
-        (Some(c), None, false) => resume(state, &c.as_str().to_lowercase(), ctx),
+        (Some(c), None, false) => resume(state, c.as_str(), ctx),
         (Some(_), Some(_), _) | (None, None, _) => Decision::invalid("give exactly one of `card` and `agent`"),
     }
 }

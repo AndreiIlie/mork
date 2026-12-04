@@ -53,6 +53,8 @@ fn stop_close_and_done_use_the_stored_case_of_review_ids() {
         for id in ["pr-Ex-7", "branch-Ex-feature"] {
             assert_eq!(s.operator(card_command("stop", id)).unwrap()["stop"]["card"], id);
             assert!(s.card(id).paused);
+            assert_eq!(s.operator(card_command("resume", id)).unwrap()["resume"]["card"], id);
+            assert!(!s.card(id).paused);
             assert_eq!(s.operator(card_command(ending, id)).unwrap()[ending]["card"], id);
             assert_eq!(s.stage(id), stage);
         }
@@ -67,6 +69,8 @@ fn stop_close_and_done_fall_back_to_lowercase_report_ids() {
         s.operator(json!({"start": {"card": "web-10", "mode": "report", "difficulty": "2.0"}})).unwrap();
         assert_eq!(s.operator(card_command("stop", "WEB-10")).unwrap()["stop"]["card"], "web-10");
         assert!(s.card("web-10").paused);
+        assert_eq!(s.operator(card_command("resume", "WEB-10")).unwrap()["resume"]["card"], "web-10");
+        assert!(!s.card("web-10").paused);
         assert_eq!(s.operator(card_command(ending, "WEB-10")).unwrap()[ending]["card"], "web-10");
         assert_eq!(s.stage("web-10"), stage);
         if ending == "close" {
@@ -81,7 +85,7 @@ fn stop_close_and_done_fall_back_to_lowercase_report_ids() {
 fn stop_close_and_done_load_an_archived_exact_match_before_using_the_lowercase_id() {
     let exact = CardId::new("branch-Web-feature");
     let lower = CardId::new("branch-web-feature");
-    for verb in ["stop", "close", "done"] {
+    for verb in ["stop", "resume", "close", "done"] {
         let mut s = Sim::new();
         let mut archived = Card::new(exact.clone(), "Web", "Feature", Mode::Review, 1, s.now);
         archived.stage = Stage::Done;
