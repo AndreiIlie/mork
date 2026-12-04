@@ -808,6 +808,8 @@ Archived spec rooms and challenge places are read-only.
 
 The agent is `to` when given, else a leading `@name` in the text, else the place's own: a card's room addresses its own seat at every stage, a full card's builder or a report or review card's foreman.
 A DM addresses its own seat.
+In a child's DM, use its short name (`reviewer-1`) or full name (`<card>/reviewer-1`) with `--to` or a leading `@`.
+With neither, the DM addresses the child by default.
 Main has no agent of its own: the operator's or an orchestrator's words there with no `to` nor `@name` are posted and wake nobody (`{"say": {"seq", "to": null}}`).
 In main, an orchestrator's `to` (or leading `@name`) `orchestrator:<project>`, another configured project's, reaches that project's orchestrator, and `orchestrators` every configured project's orchestrator but its own.
 The message is posted once in main with that `to`, wakes no seat, and goes on each recipient's stream, whose line wakes each recipient with waking enabled whatever the message's `kind`, a `request` as a request (Waking, under `hook`); it answers `{"say": {"seq", "to"}}`.
