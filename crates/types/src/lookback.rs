@@ -142,6 +142,7 @@ pub struct AutoView {
     pub score: u32,
     pub target: Option<u32>,
     pub active: bool,
+    pub target_met: bool,
     pub waiting: Option<String>,
 }
 

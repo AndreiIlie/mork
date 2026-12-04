@@ -53,6 +53,7 @@ pub struct StepView {
     /// The stream's id for the step, unique in its turn.
     pub id: String,
     pub words: String,
+    pub failed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<CommandView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

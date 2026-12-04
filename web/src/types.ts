@@ -118,6 +118,7 @@ export type AutoView = {
   score: number;
   target: number | null;
   active: boolean;
+  target_met: boolean;
   waiting: string | null;
 };
 
@@ -1530,6 +1531,7 @@ export type StepStatus =
 export type StepView = {
   id: string;
   words: string;
+  failed: boolean;
   command?: CommandView;
   details?: Array<Detail>;
   start_ms?: number;
