@@ -7,7 +7,7 @@ use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::config::ReviewKind;
 use mork_types::reply::Role;
-use mork_types::review::{Contents, DiffSize, Review, Round, Verdict};
+use mork_types::review::{Contents, DiffSize, Review, Round, TestChanges, Verdict};
 use mork_types::work::{Cloned, Purpose};
 use mork_types::{CardId, Sha};
 use serde_json::json;
@@ -190,7 +190,7 @@ fn wanted(
     commit: &Sha,
     base: &Sha,
     contents: &Contents,
-    test_changes: Vec<String>,
+    test_changes: TestChanges,
 ) -> Round {
     let (carried, files) = match changes(subject) {
         Some(changes) => {
@@ -233,7 +233,7 @@ pub fn ask(
     commit: &Sha,
     base: &Sha,
     contents: &Contents,
-    test_changes: Vec<String>,
+    test_changes: TestChanges,
     ctx: Ctx<'_>,
 ) {
     if !gated(subject) && !entry(subject) {

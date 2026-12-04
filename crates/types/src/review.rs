@@ -1,9 +1,12 @@
 //! Review state binds rounds and findings to file content, retaining approvals for unchanged files.
 //! Changed content needs another round (fac-95, fac-111).
 
+mod test_changes;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+pub use test_changes::TestChanges;
 
 use crate::ids::{ActionId, CardId, Sha};
 
@@ -190,9 +193,8 @@ pub struct Round {
     /// The commit its reviewers read, and the base its diff is against.
     pub commit: Sha,
     pub base: Sha,
-    /// Existing tests and assertions the checks flagged against this round's base.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub test_changes: Vec<String>,
+    #[serde(flatten)]
+    pub test_changes: TestChanges,
     /// Files reviewed as `commit` has them: an entry's source-head changes, otherwise unread, unapproved content.
     /// Later rounds omit paths matching their own base in both this candidate and the last round with a verdict.
     pub files: Contents,

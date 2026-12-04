@@ -559,20 +559,26 @@ fn a_passing_checks_report_sends_test_changes_to_the_round() {
     let flag = "tests/example.rs:3 (base): deleted test in example";
     let head = sha("h1");
     let run = json!({"head": head, "exit": 0, "folder_dirty": false, "folder_commit": "c1", "located": [],
-        "report": {"status": 0, "findings": [], "test_changes": [flag], "head": head, "base": sha("base1")}});
+        "report": {"status": 0, "findings": [], "test_changes": [flag], "test_change_keys": ["edit"], "head": head, "base": sha("base1")}});
     s.answer_job("check", |p| matches!(p, Purpose::Check { .. }), run);
     s.settle_actions();
     s.candidate(LOCAL);
     s.round_asked(LOCAL);
-    seat_asked(&s, &s.review_card(LOCAL), flag);
+    let id = s.review_card(LOCAL);
+    seat_asked(&s, &id, flag);
+    let review = s.card(&id).review.unwrap();
+    assert_eq!(review.rounds[0].test_changes.keys, ["edit"]);
 }
 
 #[test]
 fn round_requests_split_carried_test_edits_until_the_plan_changes() {
-    let modified = "crates/engine/src/web/composer.rs:153: modified assert_eq! in tests::console_matches";
+    let previous = "tests/edge.rs:3: modified assert_eq! in example";
+    let modified = "tests/edge.rs:6: modified assert_eq! in example";
+    let duplicate = "tests/edge.rs:7: modified assert_eq! in example";
     let deleted = "tests/edge: cases.rs:3 (base): deleted test in example";
     let fresh = "tests/edge.rs:8: modified assert_eq! in example";
-    for afresh in [false, true] {
+    let unkeyed = "tests/old.rs:2 (base): deleted test in example";
+    for (afresh, keyed) in [(false, true), (true, true), (false, false)] {
         let mut s = Sim::new();
         s.through_brief(LOCAL, "web");
         s.built(LOCAL, "h1", "base1");
@@ -581,11 +587,15 @@ fn round_requests_split_carried_test_edits_until_the_plan_changes() {
         let review = s.state.cards.get_mut(id.as_str()).unwrap().review.as_mut().unwrap();
         let mut prior = review.rounds[0].clone();
         prior.verdict = Some(mork_types::review::Verdict::Failed);
+        prior.test_changes.flags = [previous, deleted, fresh, unkeyed].map(str::to_owned).to_vec();
+        prior.test_changes.keys = ["edit", "deletion", "old syntax", ""].map(str::to_owned).to_vec();
         let round = &mut review.rounds[0];
         round.n = 2;
-        round.test_changes = [modified, deleted, fresh].map(str::to_owned).to_vec();
-        round.carried.insert("crates/engine/src/web/composer.rs".into(), "100644 blob".into());
-        round.carried.insert("tests/edge: cases.rs".into(), "000000 0000".into());
+        round.test_changes.flags = [modified, duplicate, deleted, fresh, unkeyed].map(str::to_owned).to_vec();
+        if keyed {
+            round.test_changes.keys = ["edit", "edit", "deletion", "new syntax", ""].map(str::to_owned).to_vec();
+        }
+        round.carried.insert("tests/old.rs".into(), "000000 0000".into());
         review.rounds.insert(0, prior);
         review.afresh = afresh.then_some(2);
         s.round_asked(LOCAL);
@@ -594,16 +604,17 @@ fn round_requests_split_carried_test_edits_until_the_plan_changes() {
         let text = &requests.iter().rev().find(|m| m.kind == MessageKind::Request).unwrap().text;
         let section = |heading: &str| text.split("\n\n").find(|part| part.starts_with(heading));
         let required = section("Existing test changes requiring written justification.").unwrap();
-        assert!(required.contains(fresh));
+        assert!(required.contains(fresh) && required.contains(duplicate) && required.contains(unkeyed));
+        assert!(!text.contains(previous));
         let carried = section("Carried test edits.");
-        if afresh {
+        if afresh || !keyed {
             assert!(required.contains(modified) && required.contains(deleted));
             assert!(carried.is_none());
         } else {
             assert!(!required.contains(modified) && !required.contains(deleted));
             let carried = carried.unwrap();
             assert!(carried.contains(modified) && carried.contains(deleted));
-            assert!(!carried.contains(fresh));
+            assert!(!carried.contains(fresh) && !carried.contains(duplicate) && !carried.contains(unkeyed));
         }
     }
 }
