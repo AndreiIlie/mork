@@ -320,7 +320,20 @@ The command line prints every line, reconnects when Mork restarts, and stops whe
 
 **Waking**
 
-A project with waking enabled has a line Mork writes for each ask given to the orchestrators (`ask given to you: ex-550/answer/2` when delegation is off, `ask given to you (delegated): ex-550/answer/2` at the first level, or `ask given to you (self-sustained): ex-550/answer/2` at the second), each `opinion` (its whole text, ending `Ask in <place>.`), each `review` of its stream, a section the operator sent to review (its whole text), each request a seat or the engine sends `orchestrator` (`request from ex-550/builder in ex-550`: who and where, never its text; an update or a response wakes nobody), each message another project's orchestrator sends it or `orchestrators` in main, whatever its kind (`request from orchestrator:ex in main` for a request, `message from orchestrator:ex in main` for an update, a response or one with no kind: who and where, never its text), and each of its cards whose run ends (`ex-550 is done`, `ex-550 is closed`), a review card's excepted, whose end wakes nobody, held until the card settles: its seats' closing turns ended and its clone removed, its handoff copied first, a removal held on a failed copy keeping it waiting until it is retried and done, dropped or done by hand; the line then names the notes of the card still listed under the card's project, as `notes` lists them, by kind and count (`ex-550 is done, left a feedback and a handoff`, `ex-550 is closed, left 2 code smells`, lessons and proposals counted too), and is the plain line when there are none: Mork's notes a seat of another project's card filed are Mork's orchestrator's to find with `notes`, and wake no line; a card live again before it settles is not said to have ended.
+A project with waking enabled has a line Mork writes for each of these:
+
+- each ask given to the orchestrators (`ask given to you: ex-550/answer/2` when delegation is off, `ask given to you (delegated): ex-550/answer/2` at the first level, or `ask given to you (self-sustained): ex-550/answer/2` at the second);
+- each `opinion` (its whole text, ending `Ask in <place>.`);
+- each `review` of its stream, a section the operator sent to review (its whole text);
+- each request a seat or the engine sends `orchestrator` (`request from ex-550/builder in ex-550`: who and where, never its text; an update or a response wakes nobody);
+- each message another project's orchestrator sends it or `orchestrators` in main, whatever its kind (`request from orchestrator:ex in main` for a request, `message from orchestrator:ex in main` for an update, a response or one with no kind: who and where, never its text);
+- each of its cards whose run ends (`ex-550 is done`, `ex-550 is closed`), a review card's excepted, whose end wakes nobody.
+  The line is held until the card settles: its seats' closing turns ended and its clone removed, its handoff copied first.
+  A removal held on a failed copy keeps it waiting until it is retried and done, dropped or done by hand.
+  The line then names the notes of the card still listed under the card's project, as `notes` lists them, by kind and count (`ex-550 is done, left a feedback and a handoff`, `ex-550 is closed, left 2 code smells`, lessons and proposals counted too), and is the plain line when there are none.
+  Mork's notes a seat of another project's card filed are Mork's orchestrator's to find with `notes`, and wake no line.
+  A card live again before it settles is not said to have ended.
+
 When `[mork] project` is configured, its orchestrator alone is also woken by each finished reload, with the whole announcement the new build says in main once it is said there (`Reloaded to a09d55a (from 5bbc110). It brought:` and its list); a failed reload, or a reload with `[mork] project` unset, wakes nobody.
 What was asked or said is read on the stream or with `history`.
 Each entry is queued as its event is recorded or as its card settles.

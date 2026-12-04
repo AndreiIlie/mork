@@ -71,6 +71,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Judge a locking read there from its plain `EXPLAIN` run locally on the same data.
    Run the read cold and warm, with the parameters a real user would give (the largest owner, the busiest month), and compare with the old form of the query when the diff has one.
    Say each timing in your hand.
+   A performance finding's proof keeps the command that makes its data (a seed or fixture generator) and the command that measures it, so a rerun uses the same data and timing.
    A query that reads a table or column the replica doesn't have yet (the change adds it) can't be timed or planned there: time or plan the rest of it, `EXPLAIN` the new part where the replica can, and say in your hand which part is untimed and why; that is no finding and needs nothing more.
    The door answers the same request from the same turn with the first call's action, so a repeated call gives back the first timing: to time it warm, change the query's text (a comment or a different spelling is enough).
 6. **Tests, as code,** are part of correctness on our cards and in full colleague reviews.
@@ -88,15 +89,18 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Never remove another seat's scratch folder or its parent.
    A test those rules forbid or a missing test they require is a finding.
 7. **Prove every finding,** step by step, with the least evidence that shows it: its file and line, its summary, its proof (the source, a reproduction, a timing).
-   When you find a rule broken in one case, check its related cases and report every broken case in the same round.
+   When you find a rule broken in one case, check its related cases, each sibling path or copy that applies the same rule included, and report every broken case in the same round.
    The source alone can be the proof; write no script a reading settles.
    When you do save an executable proof, save it in the clone under `.git/mork/proofs/`, named by its finding (`overflow.sh`), and keep that path out of the proof text.
    Write it to check the correct behaviour, so it fails on the commit you review and passes once the finding is fixed, and have it reach the code through the working folder, never an absolute path to a clone, which a later round replaces.
-   Anything it writes goes in a folder it makes itself: the fixer's clone has no `.git/mork/proofs/`.
+   Anything it writes goes in a fresh folder it makes under `TMPDIR` (`mktemp -d`, Rust's `std::env::temp_dir()`, Node's `os.tmpdir()`), which whoever runs it, you, the fixer or another reviewer, sets to a scratch folder of their own in their clone: the fixer's clone has no `.git/mork/proofs/`.
    Rerun the same proof when you verify the fix (step 8): the clone's `.git/mork/proofs/` is kept through the rounds, a failed round's kept proofs in its own `round-<n>/` folder there.
    Your foreman puts the proofs it keeps in the round's folder, numbered by finding, and that folder alone is copied to the fixer's clone.
    A proof reaches the failure through supported use: one that gets there only past earlier validation, through a fixture row no operation writes, or with the formatter failing first proves nothing, so reproduce through the supported path with the smallest example or keep it as an observation; for concurrency, pause a real async boundary, not a wrapper before the call.
-   Build a Rust proof through its crate (never `include!` of single files with stubs), checking its Cargo.toml's path dependencies and giving it a target folder under the clone.
+   Write a proof's test as a file of its own, never by `sed` edits to existing files, and have it assert the end state its finding is about (what a user, a later step or the stored data sees), never the steps the code takes, so a fix made another way still passes.
+   Run a Rust proof against the clone as it stands, never on a copy of the tree: its test builds as a small crate of its own in its scratch folder, with its own `[workspace]` table and path dependencies naming the clone's crates through the working folder (never `include!` of single files with stubs).
+   A proof that disables a fix or needs a crate's private items adds its test in a scratch worktree instead, as step 6 says.
+   Each revision a proof builds, the candidate, the base or a reverted worktree, gets its own Cargo target folder under `TMPDIR`.
    A JavaScript proof resolves sibling fixtures from `__dirname`, project code from `process.cwd()` and scratch from `os.tmpdir()`, since the fixer runs its copy in `.git/mork/review-proofs/round-<n>/` from the clone's root.
    A proof that needs a browser launches Chromium from `$PLAYWRIGHT_BROWSERS_PATH`, never from a path under `$HOME`.
    When the project has a preview skill of its own among your skills, follow its rendering rules when proving what a page shows.
