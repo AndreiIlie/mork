@@ -161,8 +161,7 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let blocked = blocked_seats(&p, id);
     asks::close(&mut p, id, &[AskKind::Error, AskKind::Cut, AskKind::Checks, AskKind::Stuck, AskKind::Blocked]);
     wake_blocked(&mut p, &blocked);
-    // The merge train's run that held it runs again as its failed job, on the same candidate
-    // (fac-10, fac-68); a head's untrusted checks, as the gate's (4.4.5, M5.4).
+    // The held train job preserves the candidate and the gate job preserves the head it checks.
     let landing = c.stage == Stage::Merging && c.landing.is_some();
     if let Some(purpose) = &rerun {
         crate::queue::members::retry(&mut p, &cid, purpose, ctx);

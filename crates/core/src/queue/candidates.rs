@@ -52,7 +52,7 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
     let pushed = if approved.is_some() { None } else { c.pushed.clone() };
     p.put_card(c);
     p.journal("merge.slot", Some(id.as_str()), json!({"on": on, "queue": queue}));
-    p.intent(Intent::StartJob { purpose: Purpose::Candidate { card: id, head, on, pushed, clone } });
+    p.intent(Intent::StartJob { purpose: Purpose::Candidate { card: id, head, on, pushed, clone, retry: None } });
 }
 
 /// The base's tip fetched for a card's verification, or found moved at its landing (`queue`): its candidate is made
@@ -130,10 +130,11 @@ pub(crate) fn reset(p: &mut Poster<'_>, mut c: Card) -> Card {
 /// commit it is made on may have landed meanwhile.
 pub fn current(c: &Card, purpose: &Purpose) -> bool {
     match (purpose, &c.landing) {
-        (Purpose::Candidate { head, clone, .. }, Some(Landing::Prepare(k))) => {
+        (Purpose::Candidate { head, clone, retry: None, .. }, Some(Landing::Prepare(k))) => {
             k.clone == *clone && k.approved.as_ref().or(c.head.as_ref()) == Some(head)
         }
-        (Purpose::TrainRun { commit, clone, .. }, Some(Landing::Test(k))) => {
+        (Purpose::TrainRun { commit, clone, .. }, Some(Landing::Test(k)))
+        | (Purpose::Candidate { head: commit, clone, retry: Some(_), .. }, Some(Landing::Test(k))) => {
             k.clone == *clone && k.commit.as_ref() == Some(commit)
         }
         _ => false,
@@ -177,6 +178,13 @@ pub(crate) fn conflict(purpose: &Purpose, into: &str, on: &Sha, m: &Made) -> Str
 pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ctx<'_>) {
     if stale(p, &c, purpose) {
         return;
+    }
+    if let (Purpose::Candidate { on, retry: Some(retry), .. }, Some(Landing::Test(k))) = (purpose, c.landing.as_ref()) {
+        if m.commit != k.commit || m.tree != k.tree || !m.conflicts.is_empty() {
+            return hold(p, c, purpose.clone(), AskKind::Error, "the fresh clone did not match its candidate");
+        }
+        let k = k.clone();
+        return super::runs::start(p, c, k, on.clone(), retry.checks, retry.test.clone(), ctx);
     }
     let Some(Landing::Prepare(mut k)) = c.landing.clone() else { return };
     let project = c.project.clone();

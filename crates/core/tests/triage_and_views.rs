@@ -597,6 +597,7 @@ fn suite_row_counts_a_resumed_phases_newest_attempt_alone() {
     s.settle_actions();
     s.operator(json!({"resume": {"card": CARD}})).unwrap();
     s.settle_actions();
+    s.candidate(CARD);
     let retry = s.open_jobs(suite)[0].clone();
     assert_ne!(first, retry);
     let mut o = timeline_outside(&s);

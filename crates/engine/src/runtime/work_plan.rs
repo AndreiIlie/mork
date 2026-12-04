@@ -47,7 +47,7 @@ impl Worktree {
         }
     }
 
-    // Beside the mirror for a job to copy into its `io/`; it goes once the job's folder holds it (fac-175).
+    // On the jobs filesystem so launch can link the export without reading it.
     fn bundle_of(
         &self,
         project: &str,
@@ -56,7 +56,7 @@ impl Worktree {
         exports: &mut Vec<PathBuf>,
     ) -> Result<(String, String), String> {
         let m = mirror::ensure(&self.home, project)?;
-        let dir = self.home.mirrors().join(format!("{project}.bundles"));
+        let dir = self.home.bundle_exports();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let salt = random::salt().map_err(|e| e.to_string())?;
         let out = dir.join(format!("{name}-{salt}.bundle"));
@@ -188,7 +188,7 @@ impl Worktree {
         Ok(pl)
     }
 
-    // A commit of the mirror, copied into the job's `io/` as `<what>.bundle`, for it to fetch into `into`.
+    // A job fetches the pinned commit from its `<what>.bundle` even if the mirror's refs move meanwhile.
     pub(super) fn bundle_in(
         &self,
         pl: &mut Plan,
@@ -205,7 +205,7 @@ impl Worktree {
 
     // An empty folder of its own, the head, the commit pushed last and `on` bundled from the mirror.
     pub(super) fn plan_candidate(&self, purpose: &Purpose, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
-        let Purpose::Candidate { card, head, on, pushed, clone } = purpose else {
+        let Purpose::Candidate { card, head, on, pushed, clone, .. } = purpose else {
             return Err("not a candidate".into());
         };
         let c = &self.card;

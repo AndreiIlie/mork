@@ -1,5 +1,6 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
+use std::os::unix::fs::MetadataExt;
 use std::sync::mpsc;
 
 use mork_core::decide::Decision;
@@ -172,6 +173,35 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(self.home.root());
     }
+}
+
+#[test]
+fn bundle_exports_survive_until_the_job_folder_is_published() {
+    let fixture = Fixture::new();
+    let mut engine = fixture.open();
+    let jobs = fixture.home.jobs();
+    let exports = fixture.home.bundle_exports();
+    fs::create_dir(&exports).unwrap();
+    let source = exports.join("candidate.bundle");
+    fs::write(&source, b"exported bundle").unwrap();
+    fs::remove_dir_all(fixture.home.job(JOB)).unwrap();
+    let tmp = jobs.join(format!(".tmp-{JOB}"));
+    fs::create_dir(&tmp).unwrap();
+    fs::hard_link(&source, tmp.join("candidate.bundle")).unwrap();
+    let job = engine.state.jobs.get_mut(JOB).unwrap();
+    job.io_copies.insert("candidate.bundle".into(), source.display().to_string());
+
+    engine.sweep_bundles();
+    assert!(!tmp.exists());
+    let job = &engine.state.jobs[JOB];
+    let new = NewFolder { spec: &job.spec, stdin: PROMPT.as_bytes(), io_files: &[] };
+    let dir = folder::write_with_bundles(&jobs, &new, &job.io_copies).unwrap();
+    let bundle = dir.io().join("candidate.bundle");
+    assert_eq!(fs::metadata(&bundle).unwrap().ino(), fs::metadata(&source).unwrap().ino());
+
+    engine.sweep_bundles();
+    assert!(!source.exists());
+    assert_eq!(fs::read(bundle).unwrap(), b"exported bundle");
 }
 
 #[test]

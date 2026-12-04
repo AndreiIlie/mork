@@ -53,7 +53,15 @@ fn test_changes(report: Option<&serde_json::Value>) -> Vec<String> {
 }
 
 // A run of its candidate: its checks against `on`, or its suite, walled.
-fn start(p: &mut Poster<'_>, c: Card, k: Candidate, on: Sha, checks: bool, test: Option<String>, ctx: Ctx<'_>) {
+pub(super) fn start(
+    p: &mut Poster<'_>,
+    c: Card,
+    k: Candidate,
+    on: Sha,
+    checks: bool,
+    test: Option<String>,
+    ctx: Ctx<'_>,
+) {
     let Some(commit) = k.commit.clone() else { return };
     let (card, clone) = (c.id.clone(), k.clone);
     job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, unwalled: false }, ctx);

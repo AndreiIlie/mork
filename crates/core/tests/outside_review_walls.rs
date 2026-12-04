@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Sim, contents, reply, sha};
-use mork_core::decide::Event;
+use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_core::reviews::results::NO_FINDINGS;
 use mork_types::action::ActionWhat;
 use mork_types::card::Landing;
@@ -140,6 +140,53 @@ fn walls_pass(s: &mut Sim, card: &str) {
     let at = Checkout { head: Some(commit.clone()), tree: k.tree, tracked_clean: true, clean: true };
     s.end_job(&ids[0], json!(run(&commit, at, None, Some("unwalled"))));
     s.settle_actions();
+}
+
+#[test]
+fn resuming_cut_wall_tests_recreates_the_candidate_and_keeps_its_failed_review() {
+    let card = "web-1";
+    let mut s = sim_on("web");
+    s.through_brief(card, "web");
+    s.built(card, "h1", "base1");
+    s.checks(card, 0, &[]);
+    s.candidate(card);
+    s.round_asked(card);
+    s.suite(card, 0);
+
+    let host = s.open_jobs(|p| matches!(p, Purpose::TrainRun { unwalled: true, .. }))[0].clone();
+    let Purpose::TrainRun { test, .. } = s.purpose(&host) else { panic!("no host run") };
+    let Some(Landing::Test(before)) = s.card(card).landing else { panic!("no candidate under test") };
+    s.apply(Event::JobEnded { id: host, end: JobEnd::Cut { session: SessionSeen::default() } });
+    s.action_of(|w| matches!(w, ActionWhat::RemoveTrain { clone, .. } if *clone == before.clone));
+    s.settle_actions();
+    s.round_ends(card, &[], &[json!({"file":"src/a.rs","line":3,"summary":"Bug","proof":"Proof"})]);
+    s.proofs_copied();
+    assert!(s.card(card).triage.is_none());
+    s.config.projects.get_mut("web").unwrap().test = "changed suite command".into();
+
+    s.operator(json!({"resume": {"card": card}})).unwrap();
+    s.settle_actions();
+    let [rebuild] = s.open_jobs(|p| matches!(p, Purpose::Candidate { .. })).try_into().unwrap();
+    let Purpose::Candidate { head, clone, pushed, .. } = s.purpose(&rebuild) else { panic!("no rebuild") };
+    assert_eq!(Some(head.clone()), before.commit);
+    assert_ne!(clone, before.clone);
+    assert!(pushed.is_none());
+    assert!(s.open_jobs(|p| matches!(p, Purpose::TrainRun { .. })).is_empty());
+
+    s.candidate(card);
+    let [retry] = s.open_jobs(|p| matches!(p, Purpose::TrainRun { .. })).try_into().unwrap();
+    let Purpose::TrainRun { commit, clone: retry_clone, checks, test: retry_test, unwalled, .. } = s.purpose(&retry)
+    else {
+        panic!("no suite retry")
+    };
+    assert_eq!((commit, retry_clone, checks, retry_test, unwalled), (head, clone, false, test, false));
+    let Some(Landing::Test(after)) = s.card(card).landing else { panic!("no candidate after rebuild") };
+    assert_eq!((after.at, after.queue), (before.at, before.queue));
+    assert!(after.round.is_some());
+    s.suite(card, 0);
+    assert!(s.card(card).triage.is_none());
+    walls_pass(&mut s, card);
+    assert_eq!(s.card(card).triage.unwrap().round, 1);
 }
 
 fn suite_rows(s: &Sim, card: &str) -> Vec<Value> {

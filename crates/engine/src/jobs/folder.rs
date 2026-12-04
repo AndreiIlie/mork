@@ -1,5 +1,6 @@
 //! The job folder (1.4.2): written whole by the engine, then the supervisor's records.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -125,7 +126,7 @@ impl JobDir {
 pub struct NewFolder<'a> {
     pub spec: &'a JobSpec,
     pub stdin: &'a [u8],
-    /// Files put into `io/` (the reply's schema, images, bundles in).
+    /// Files written into `io/`.
     pub io_files: &'a [(String, Vec<u8>)],
 }
 
@@ -137,6 +138,14 @@ pub fn deliver(dir: &JobDir, seq: u64, delivery: &crate::cli::live::Delivery) ->
 /// Writes the folder under a temporary name and renames it into place whole (1.4.2.1).
 /// A folder already in place is left as it is.
 pub fn write(jobs_dir: &Path, new: &NewFolder<'_>) -> io::Result<JobDir> {
+    write_with_bundles(jobs_dir, new, &BTreeMap::new())
+}
+
+pub(crate) fn write_with_bundles(
+    jobs_dir: &Path,
+    new: &NewFolder<'_>,
+    bundles: &BTreeMap<String, String>,
+) -> io::Result<JobDir> {
     let id = new.spec.id.as_str();
     let dest = jobs_dir.join(id);
     if dest.join("job.json").exists() {
@@ -158,6 +167,13 @@ pub fn write(jobs_dir: &Path, new: &NewFolder<'_>) -> io::Result<JobDir> {
             fs::create_dir_all(parent)?;
         }
         fs::write(p, bytes)?;
+    }
+    // The export remains available if recovery has to start the folder again.
+    for (name, source) in bundles {
+        if !fs::symlink_metadata(source)?.is_file() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{source} is not a regular file")));
+        }
+        fs::hard_link(source, tmp.join("io").join(name))?;
     }
     fs::rename(&tmp, &dest)?;
     Ok(JobDir::new(dest))

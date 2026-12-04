@@ -55,23 +55,25 @@ impl Worktree {
         paths: &BTreeSet<String>,
         before: Option<&(Sha, Sha)>,
     ) -> Result<JobEnd, String> {
-        let Purpose::Candidate { card, clone, .. } = purpose else { return Err("not a candidate".into()) };
+        let Purpose::Candidate { card, clone, head, retry, .. } = purpose else { return Err("not a candidate".into()) };
         let c = &self.card;
         let p = &self.project;
         let v = read_report(io, "made.json").ok_or("it wrote no made.json")?;
         let mut m: Made = serde_json::from_value(v).map_err(|e| format!("made.json: {e}"))?;
-        if !m.conflicts.is_empty() {
+        if !m.conflicts.is_empty() || (retry.is_some() && m.commit.as_ref() != Some(head)) {
             return Ok(finished(serde_json::to_value(m).map_err(|e| e.to_string())?));
         }
-        let (home, mir) = (&self.home, mirror::ensure(&self.home, &c.project)?);
-        let bundle = io.join("out.bundle");
-        if bundle.is_file() {
-            let got = mirror::bundle_in(home, &mir, &bundle, &format!("refs/train/{card}"))?;
-            if m.commit.as_ref().map(Sha::as_str) != Some(got.as_str()) {
-                return Err(format!("the bundle holds {got}, not the candidate its result named"));
+        if retry.is_none() {
+            let (home, mir) = (&self.home, mirror::ensure(&self.home, &c.project)?);
+            let bundle = io.join("out.bundle");
+            if bundle.is_file() {
+                let got = mirror::bundle_in(home, &mir, &bundle, &format!("refs/train/{card}"))?;
+                if m.commit.as_ref().map(Sha::as_str) != Some(got.as_str()) {
+                    return Err(format!("the bundle holds {got}, not the candidate its result named"));
+                }
             }
+            self.read_contents(&mut m, &mir, purpose, paths, before)?;
         }
-        self.read_contents(&mut m, &mir, purpose, paths, before)?;
         let dir = self.home.trains().join(format!("{card}-{clone}"));
         for f in &p.copy {
             super::work_end::copy_in(&Path::new(&p.repo).join(f), &dir, f)

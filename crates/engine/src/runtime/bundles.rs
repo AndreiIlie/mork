@@ -1,5 +1,4 @@
-// Bundles (fac-175): a mirror's copy goes once its job's folder holds it, a job's own once it settles or the
-// action taking it is done; what is left of the mirror's goes at the engine's start.
+// Bundle exports survive until the job folder is published, and job links survive until the job or its take settles.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -12,38 +11,34 @@ use mork_types::state::Job;
 use super::Engine;
 
 impl Engine {
-    // A bundle written beside a mirror for a job to copy in (`<project>.bundles/`): never an
-    // image, nor a retried turn's copy from an older job's `io/`, which must stay.
-    fn mirrors_bundle(&self, src: &str) -> bool {
-        Path::new(src).parent().is_some_and(|d| {
-            d.parent() == Some(self.opts.home.mirrors().as_path()) && d.extension().is_some_and(|e| e == "bundles")
-        })
-    }
-
-    /// The job's folder is written: the mirror's bundles it copied go. Until then recovery
-    /// writes the folder from them (1.4.6).
+    /// Drops exports after publication, leaving turn images available to future retries.
     pub(super) fn drop_sources(&self, job: &Job) {
-        for src in job.io_copies.values().filter(|s| self.mirrors_bundle(s)) {
-            self.remove_bundle(Path::new(src));
+        let exports = self.opts.home.bundle_exports();
+        for src in job.io_copies.values().map(Path::new).filter(|p| p.parent() == Some(exports.as_path())) {
+            self.remove_bundle(src);
         }
     }
 
-    /// At start: a mirror's bundle no unsettled job copies in is a crash's leftover, or a planned
-    /// job's that was never recorded.
+    /// Startup keeps only the exports still needed by recorded jobs.
     pub(super) fn sweep_bundles(&self) {
         let named: BTreeSet<PathBuf> = self
             .state
             .jobs
             .values()
-            .filter(|j| j.settled.is_none())
+            .filter(|j| j.settled.is_none() && !j.io_copies.is_empty() && !self.job_dir(&j.id).exists())
             .flat_map(|j| j.io_copies.values().map(PathBuf::from))
             .collect();
-        let stores = std::fs::read_dir(self.opts.home.mirrors()).into_iter().flatten().flatten().map(|e| e.path());
-        for store in stores.filter(|d| d.is_dir() && d.extension().is_some_and(|e| e == "bundles")) {
-            for f in std::fs::read_dir(&store).into_iter().flatten().flatten().map(|e| e.path()) {
-                if !named.contains(&f) {
-                    self.remove_bundle(&f);
-                }
+        for path in std::fs::read_dir(self.opts.home.bundle_exports()).into_iter().flatten().flatten().map(|e| e.path())
+        {
+            if !named.contains(&path) {
+                self.remove_bundle(&path);
+            }
+        }
+        // A stopped job may abandon a staging folder whose links keep exports alive.
+        let jobs = std::fs::read_dir(self.opts.home.jobs()).into_iter().flatten().flatten();
+        for entry in jobs.filter(|e| e.file_name().to_string_lossy().starts_with(".tmp-")) {
+            if let Err(e) = std::fs::remove_dir_all(entry.path()) {
+                self.log(&format!("the staging folder {} couldn't be removed: {e}", entry.path().display()));
             }
         }
     }

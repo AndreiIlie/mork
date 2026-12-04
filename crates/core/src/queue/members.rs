@@ -6,11 +6,11 @@ use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, FixImport, Landing, Stage};
 use mork_types::state::{MessageKind, Sender};
 use mork_types::suites::Told;
-use mork_types::work::Purpose;
+use mork_types::work::{Purpose, TrainRetry};
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
-use super::candidates::{current, drop_candidate, stale};
+use super::candidates::{current, drop_candidate, release, stale};
 use super::order::{ahead, is_train};
 use super::train::maintain;
 use crate::decide::{Ctx, Decision, Intent};
@@ -219,7 +219,7 @@ pub fn hold(p: &mut Poster<'_>, mut c: Card, purpose: Purpose, kind: AskKind, wh
 
 /// A train's job ended without its result: failed, or cut (stopped is `resume`'s as ever); one for
 /// a candidate given up only removes its clone, and an older build's run counts for nothing.
-pub fn job_failed(p: &mut Poster<'_>, c: Card, purpose: &Purpose, words: &str, cut: bool) {
+pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &str, cut: bool) {
     if !is_train(Some(purpose)) || stale(p, &c, purpose) {
         return;
     }
@@ -230,7 +230,24 @@ pub fn job_failed(p: &mut Poster<'_>, c: Card, purpose: &Purpose, words: &str, c
         format!("{what} failed: {}", words.lines().next().unwrap_or(""))
     };
     let kind = if cut { AskKind::Cut } else { AskKind::Error };
-    hold(p, c, purpose.clone(), kind, &why);
+    let retry = if cut { fresh_train_retry(p, &mut c, purpose) } else { None };
+    hold(p, c, retry.unwrap_or_else(|| purpose.clone()), kind, &why);
+}
+
+fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Option<Purpose> {
+    let Purpose::TrainRun { card, commit, on, clone, checks, test, .. } = purpose else { return None };
+    let Some(Landing::Test(k)) = &mut c.landing else { return None };
+    release(p, card, *clone);
+    k.clone = p.now.max(clone.saturating_add(1));
+    // The run's base is pinned even if the queue has since moved to an equivalent tree.
+    Some(Purpose::Candidate {
+        card: card.clone(),
+        head: commit.clone(),
+        on: on.clone(),
+        pushed: None,
+        clone: k.clone,
+        retry: Some(TrainRetry { checks: *checks, test: test.clone() }),
+    })
 }
 
 /// Leaves verification or the merge queue without waking any seat, returning the candidate's base tip (fac-680).

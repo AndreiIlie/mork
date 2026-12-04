@@ -19,7 +19,7 @@ use mork_types::{AgentKey, JobId};
 use super::{Engine, Live, Phase};
 use crate::jobs::context::wall_unavailable;
 use crate::jobs::{folder, launch};
-use crate::{cli, clock, files, random};
+use crate::{cli, clock, random};
 
 // The turn's prompt; a retry's list of images names them where this turn has them.
 fn turn_prompt(plan: &TurnPlan, carried: Option<PathBuf>, shown: &[String], io: &str) -> String {
@@ -341,13 +341,10 @@ impl Engine {
             self.log(&format!("{id}: its io/ folder couldn't be made: {e}"));
             return;
         }
-        for (rel, src) in &job.io_copies {
-            let read = if job.purpose.is_some() {
-                files::read_regular(Path::new(src))
-            } else {
-                super::turn_images::read_image(&self.opts.home, src)
-            };
-            match read {
+        let empty = BTreeMap::new();
+        let (bundles, images) = if job.purpose.is_some() { (&job.io_copies, &empty) } else { (&empty, &job.io_copies) };
+        for (rel, src) in images {
+            match super::turn_images::read_image(&self.opts.home, src) {
                 Ok(bytes) if to_seat => {
                     if let Err(e) = folder::write_seat_file(&io, rel, &bytes) {
                         self.log(&format!("{id}: {rel} couldn't be written to its io/ folder: {e}"));
@@ -359,7 +356,7 @@ impl Engine {
         }
         let stdin = cli::agy::stdin(&job.spec.argv, &job.stdin);
         let new = folder::NewFolder { spec: &job.spec, stdin: stdin.as_bytes(), io_files: &files };
-        if let Err(e) = folder::write(&self.opts.home.jobs(), &new) {
+        if let Err(e) = folder::write_with_bundles(&self.opts.home.jobs(), &new, bundles) {
             self.log(&format!("{id}: the folder couldn't be written: {e}"));
             return;
         }

@@ -43,7 +43,15 @@ pub enum Purpose {
     Final { card: CardId, head: Sha, tip: Sha, checks: bool, test: Option<String> },
     /// A merge train's candidate (fac-68): the card's head, on the commit it pushed last when it
     /// has one, with `on` merged in, made in a disposable clone of its own (`clone`, its tag).
-    Candidate { card: CardId, head: Sha, on: Sha, pushed: Option<Sha>, clone: i64 },
+    Candidate {
+        card: CardId,
+        head: Sha,
+        on: Sha,
+        pushed: Option<Sha>,
+        clone: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retry: Option<TrainRetry>,
+    },
     /// The candidate's install, owed checks against `on`, and suite; `test` binds its pass key.
     /// `unwalled` runs Mork's deferred wall tests outside every wall (fac-65).
     TrainRun {
@@ -84,6 +92,13 @@ impl Purpose {
             Self::Build { .. } => None,
         }
     }
+}
+
+/// The interrupted run to start after recreating its candidate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrainRetry {
+    pub checks: bool,
+    pub test: Option<String>,
 }
 
 /// Result of projecting a review card's preceding candidate onto a moved base (fac-628).

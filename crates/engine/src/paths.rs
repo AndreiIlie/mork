@@ -46,6 +46,9 @@ impl Home {
     pub fn jobs(&self) -> PathBuf {
         self.root.join("jobs")
     }
+    pub(crate) fn bundle_exports(&self) -> PathBuf {
+        self.jobs().join(".bundles")
+    }
     pub fn job(&self, id: &str) -> PathBuf {
         self.jobs().join(id)
     }
