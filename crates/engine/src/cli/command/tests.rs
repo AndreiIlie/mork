@@ -45,25 +45,35 @@ fn every_stream_publishes_command_details() {
             (|st, line| appserver::read_line(st, line, 0)) as fn(&mut StreamState, &str),
             json!({"method":"item/started","params":{"item":item}}),
             shell_label,
+            false,
+        ),
+        (
+            (|st, line| appserver::read_line(st, line, 0)) as fn(&mut StreamState, &str),
+            json!({"method":"item/completed","params":{"item":{"id":"1","type":"commandExecution","command":raw,"exitCode":1}}}),
+            shell_label,
+            true,
         ),
         (
             codex::read_line,
             json!({"type":"item.completed","item":{"type":"command_execution","id":"1","command":raw}}),
             shell_label,
+            false,
         ),
         (
             agy::read_line,
             json!({"event":"step_update","step_update":{"step_type":"tool","step_index":1,"tool_info":{"parameters":{"CommandLine":raw}}}}),
             shell_label,
+            false,
         ),
-        (claude::read_line, json!({"type":"assistant","message":{"content":[tool]}}), description),
+        (claude::read_line, json!({"type":"assistant","message":{"content":[tool]}}), description, false),
     ];
-    for (read, event, label) in cli_events {
+    for (read, event, label, failed) in cli_events {
         let mut st = StreamState::default();
         read(&mut st, &event.to_string());
         let view = turn::turn_of(&st, &Default::default());
         assert_eq!(view.steps.len(), 1);
         assert_eq!(view.steps[0].words, label);
         assert_eq!(view.steps[0].command.as_ref().map(|c| c.text.as_str()), Some(raw));
+        assert_eq!(json!(view)["steps"][0]["failed"], failed);
     }
 }

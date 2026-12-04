@@ -105,7 +105,7 @@ function LookBack({ project, rows, nowMs, live }: { project: string; rows: ReadV
                       <span className="w-[104px] shrink-0">
                         <ProgressBar
                           percent={autoPercent(auto)}
-                          tone={auto.active && auto.score >= auto.target && auto.waiting !== "below target" ? "strong" : "neutral"}
+                          tone={auto.target_met ? "strong" : "neutral"}
                           height={4}
                         />
                       </span>

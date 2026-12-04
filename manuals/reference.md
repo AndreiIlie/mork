@@ -669,7 +669,9 @@ The configured projects, in the order their tables appear in `mork.toml`.
 Each entry in `projects.projects` has `name`, `base`, `prefix` (the board's card ID prefix), `local`, `forge` and `auto.on`.
 The `passes` rows give each read's mode, last completion and running card.
 Scheduled rows include thresholds.
-Auto Pulse and Dream rows give the live `score` parts and `total`, and the current `bar`, or `null` when quota prevents a start.
+Auto Pulse and Dream rows give the live `score` parts and `total`, and the current `bar`.
+The bar is `null` when no eligible pool supplies a spare-quota value for the calculation.
+An eligible pool with zero spare still gives a numeric bar.
 An auto Deep sweep row gives the completed `pulses` since its latest reset and the `target` of six.
 A local project has `local: true` and `forge: {"kind":"local"}`.
 A Bitbucket project has `local: false` and its `forge` holds `kind`, `workspace` and `slug`.
@@ -728,9 +730,12 @@ A scheduled or auto run records its cursor and ends at `report-ready` once its q
 
 For a manually started pass, `done <card>` records the last run for its read once the report is ready, advancing its cursor to its fixed commit.
 An earlier `done` or `close` ends the card without recording a run.
-Each Projects row shows what the read does, when to use it, the last run's date and age and, when known, the number of commits since its fixed commit.
-During a run its card replaces the row's button and the other reads' buttons are hidden for that project.
-Otherwise each Look back button starts its pass at once, and a refusal shows on the row.
+Each Project Look back row shows the pass name and mode, with the mode linking to the project's settings.
+Idle rows show the last run's age (or `none yet`) and, when known, the number of commits since its fixed commit.
+Idle auto rows also show progress against the target and a waiting reason, using completed Pulses for Deep sweep.
+Without a target, an idle auto row shows only its score and waiting reason below the last-run line.
+During a run its row shows `running` and links to the card, and the other passes' buttons are hidden for that project.
+Otherwise each Look back button starts its pass at once, and a refusal shows above the list.
 
 Example: `mork ctl lookback mork` or `mork ctl lookback mork --read deep-sweep`
 

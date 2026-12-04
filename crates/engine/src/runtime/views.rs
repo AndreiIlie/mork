@@ -468,8 +468,8 @@ mod tests {
     #[test]
     fn command_eviction_only_spends_bytes_it_saves() {
         let mut steps: Vec<StepView> = serde_json::from_value(json!([
-            {"id": "1", "words": "pwd", "command": {"text": "pwd"}},
-            {"id": "2", "words": "escaped", "command": {"text": "\u{1}\u{2}"}}
+            {"id": "1", "words": "pwd", "failed": false, "command": {"text": "pwd"}},
+            {"id": "2", "words": "escaped", "failed": false, "command": {"text": "\u{1}\u{2}"}}
         ]))
         .unwrap();
         let mut size = size_of(&steps);

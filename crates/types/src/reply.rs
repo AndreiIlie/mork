@@ -346,7 +346,7 @@ fn hand(role: Role, child: bool, cli: Cli) -> Value {
         "ask": {"type": "boolean"},
         "images": array_of(string()),
         "options": array_of(string()),
-        "pick": {"type": "integer"},
+        "pick": {"type": "integer", "minimum": 0},
         "reason": string(),
     });
     // A child's hand reaches its parent (fac-233); only a full card's builder recaps (fac-696).
@@ -400,6 +400,14 @@ pub const MORK_FEEDBACK_ANSWER: &str = "mork_feedback";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finish_schema_requires_a_nonnegative_pick() {
+        for cli in [Cli::Claude, Cli::Codex, Cli::Agy] {
+            let schema = schema_for(Role::Builder, false, cli, true);
+            assert_eq!(schema["properties"]["hand"]["properties"]["pick"], json!({"type": "integer", "minimum": 0}));
+        }
+    }
 
     #[test]
     fn claude_can_omit_hand_images() {

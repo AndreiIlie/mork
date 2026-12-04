@@ -367,6 +367,7 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
     }
     let waiting = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
     assert_eq!((waiting.score, waiting.target), (5, Some(6)));
+    assert!(!waiting.target_met);
     assert_eq!(waiting.waiting.as_deref(), Some("waiting for completed Pulses"));
     tick(&mut s);
     assert!(!running(&s));
@@ -378,12 +379,17 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
     assert!(!running(&s));
     let cooling = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
     assert_eq!((cooling.score, cooling.target, cooling.active), (6, Some(6), false));
+    assert!(!cooling.target_met);
+    assert_eq!(cooling.waiting.as_deref(), Some("waiting for seven days since last Deep sweep"));
 
     s.now += 1;
     assert_eq!(pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap().waiting.as_deref(), Some("ready"));
     stance(&mut s, "codex", "normal");
     tick(&mut s);
     assert!(!running(&s));
+    let no_quota = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
+    assert!(no_quota.target_met);
+    assert_eq!((no_quota.target, no_quota.waiting.as_deref()), (Some(6), Some("no spare quota")));
     stance(&mut s, "codex", "burn");
     land(&mut s, PROJECT, 100);
     let projects = s.operator(json!({"projects":{}})).unwrap();
@@ -823,6 +829,8 @@ fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
     tick(&mut s);
     assert!(!running(&s));
     land(&mut s, PROJECT, 20);
+    let at_floor = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert_eq!((at_floor.score, at_floor.target, at_floor.target_met), (50, Some(50), true));
     tick(&mut s);
     assert!(running(&s), "twenty landings reach the minimum on burn");
     let start = &s.journal.iter().find(|(_, kind, _, _)| kind == "card.start").unwrap().3;
@@ -921,6 +929,7 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     s.claude_accounts.clear();
     let no_quota = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
     assert_eq!((no_quota.target, no_quota.waiting.as_deref()), (None, Some("no spare quota")));
+    assert!(!no_quota.target_met);
 
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     let below = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
@@ -932,11 +941,17 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     let activity = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
     assert_eq!(activity, below);
 
+    land(&mut s, PROJECT, 80);
+    limit(&mut s, Cli::Codex, "account", "week", Some(30), false, None);
+    let at_quota_target = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
+    assert_eq!((at_quota_target.score, at_quota_target.target, at_quota_target.target_met), (80, Some(80), false));
+    assert_eq!(at_quota_target.waiting.as_deref(), Some("below target"));
+
     land(&mut s, PROJECT, 100);
     limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
     let pulse = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
-    assert!(pulse.score > 70 && pulse.active);
+    assert!(pulse.score > 80 && pulse.active && pulse.target_met);
     assert_eq!(pulse.waiting.as_deref(), Some("scheduled pass due"));
 }
 
