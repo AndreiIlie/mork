@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ownHands } from "./alerts";
 import { CardControls } from "./CardControls";
+import { CardDetail } from "./CardDetail";
 import { CardTree, lastKey, sessionPick, stageNodes, type StageNode } from "./CardTree";
 import { StageDetail } from "./StageDetail";
 import { SeatChat } from "./SeatChat";
@@ -82,6 +83,8 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
   const own = ownHands(cardHands);
   const [pickedSeat, setPickedSeat] = useState<string | null>(null);
   const [pickedStage, setPickedStage] = useState<string | null>(null);
+  const [detail, setDetail] = useState(false);
+  const titleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (handAsk !== null) {
       setPickedSeat(null);
@@ -138,7 +141,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
 
   return (
     <main className="flex min-w-0 flex-1 flex-col">
-      <CardControls card={card} status={status} live={live} />
+      <CardControls card={card} status={status} live={live} titleRef={titleRef} onDetail={() => setDetail(true)} />
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <CardTree card={card} nodes={nodes} plan={buildView.plan} seats={seats} review={review?.card} steps={steps} status={status}
           selected={stage ? `stage ${stage.key}` : `seat ${openSeat}`} nowMs={nowMs} pick={pick} seatName={seatName} markOf={markOf} />
@@ -164,6 +167,10 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
             steps={stage.at === "current" ? steps : []} tzOffsetMin={screen.tz_offset_min} nowMs={nowMs} />
         </div>}
       </div>
+      {detail && <CardDetail card={card} onClose={() => {
+        setDetail(false);
+        titleRef.current?.focus({ preventScroll: true });
+      }} />}
     </main>
   );
 }

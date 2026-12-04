@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "./Button";
+import { RoomDialog } from "./RoomDialog";
 
 type Point = { x: number; y: number };
 type View = Point & { scale: number };
@@ -35,7 +36,6 @@ export function ImageThumbnail({ url, name, draft = false }: { url: string; name
 }
 
 function ImagePreview({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const pointers = useRef(new Map<number, Point>());
@@ -50,34 +50,6 @@ function ImagePreview({ url, name, onClose }: { url: string; name: string; onClo
     const scale = Math.min(1, width / picture.naturalWidth, height / picture.naturalHeight);
     setFit(scale);
     setView({ ...CENTER, scale });
-  }
-
-  useLayoutEffect(() => {
-    const modal = dialog.current;
-    if (modal === null) return;
-    const room = modal.closest("main") ?? document.documentElement;
-    const resize = () => {
-      const rect = room.getBoundingClientRect();
-      Object.assign(modal.style, {
-        left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
-      });
-      fitImage();
-    };
-    modal.showModal();
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(room);
-    return () => {
-      observer.disconnect();
-      if (modal.open) modal.close();
-    };
-  }, []);
-
-  function close() {
-    const modal = dialog.current;
-    if (!modal?.open) return;
-    modal.close();
-    onClose();
   }
 
   function transform(factor: number, from = CENTER, to = from) {
@@ -123,14 +95,8 @@ function ImagePreview({ url, name, onClose }: { url: string; name: string; onClo
   }
 
   return (
-    <dialog ref={dialog} aria-label={`Preview ${name}`} onCancel={(event) => { event.preventDefault(); close(); }}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      }}
-      className="fixed inset-auto m-0 max-h-none max-w-none border-0 bg-background-100 p-0 text-gray-1000 backdrop:bg-background-100/65">
+    <RoomDialog label={`Preview ${name}`} onClose={onClose} onResize={fitImage}>
+      {(close) => (
       <div className="flex h-full flex-col">
         <header className="flex shrink-0 items-center gap-2 border-b border-gray-400 bg-background-200 px-gutter py-3">
           <span className="mr-auto min-w-0 truncate font-mono text-label-13" title={name}>{name}</span>
@@ -163,6 +129,7 @@ function ImagePreview({ url, name, onClose }: { url: string; name: string; onClo
             style={{ transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${view.scale})` }} />
         </div>
       </div>
-    </dialog>
+      )}
+    </RoomDialog>
   );
 }

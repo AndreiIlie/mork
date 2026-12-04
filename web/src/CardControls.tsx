@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { useHandOffers, RefusalLine } from "./offers";
 import { projectPath } from "./route";
 import type { CardHeader, Color, Command } from "./types";
@@ -11,7 +11,14 @@ import { TextLink } from "./ui/TextLink";
 
 const LEVELS = ["Off", "Delegated", "Self-sustained"] as const;
 
-export function CardControls({ card, status, live }: { card: CardHeader; status: Color; live: boolean }) {
+export function CardControls({ card, status, live, titleRef, onDetail }: {
+  card: CardHeader;
+  status: Color;
+  live: boolean;
+  /** The title button, which the card modal returns focus to when it closes. */
+  titleRef: RefObject<HTMLButtonElement | null>;
+  onDetail: () => void;
+}) {
   const { pending, refusals, press } = useHandOffers();
   const [strip, setStrip] = useState<"brief" | "close" | null>(null);
   const [words, setWords] = useState("");
@@ -81,7 +88,12 @@ export function CardControls({ card, status, live }: { card: CardHeader; status:
           </div>
         </div>
         <RefusalLine refusal={refusals[card.id] ?? null} />
-        <h1 className="mt-1.5 truncate text-heading-24 text-gray-1000">{card.title}</h1>
+        <h1 className="mt-1.5 text-heading-24 text-gray-1000">
+          <button ref={titleRef} type="button" aria-haspopup="dialog" title="Show the card" onClick={onDetail}
+            className="block max-w-full cursor-pointer truncate text-left underline decoration-2 decoration-transparent underline-offset-[6px] hover:decoration-gray-700">
+            {card.title}
+          </button>
+        </h1>
       </header>
       {strip && <form className="flex shrink-0 items-center gap-3 border-b border-gray-400 bg-background-200 px-gutter py-3" onSubmit={(e) => {
         e.preventDefault();
