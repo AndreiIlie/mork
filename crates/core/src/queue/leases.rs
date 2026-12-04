@@ -116,8 +116,16 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
     };
     // A project with no checks: nothing to run, no slot taken (4.7, M5.34).
     let what = (kind == LeaseKind::Checks).then(|| checks_run(state, key, &project, ctx));
-    if kind == LeaseKind::Checks && ctx.config.projects.get(&project).is_some_and(|p| p.checks.is_none()) {
-        let mut v = json!({"no_checks": format!("{project} has no checks")});
+    if kind == LeaseKind::Checks
+        && let Some(config) = ctx.config.projects.get(&project).filter(|p| p.checks.is_none())
+    {
+        let mut message = format!("{project} has no separate checks command configured.");
+        let test = config.test.trim();
+        if !test.is_empty() {
+            use std::fmt::Write as _;
+            let _ = write!(message, " Verification runs the configured test command: {test}");
+        }
+        let mut v = json!({"no_checks": message});
         merge(&mut v, what.as_ref());
         return Decision::ok(v);
     }
