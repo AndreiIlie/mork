@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { ownHands } from "./alerts";
 import type { Link } from "./bridge";
-import { cardTarget, workingSeats } from "./format";
+import { workingSeats } from "./format";
 import { BackIcon, ChevronIcon, HandIcon, MorkMark, SettingsIcon } from "./icons";
 import { closestQuotas } from "./quota";
 import { type Route, PageLink, SETTINGS_PATH, cardPath, projectPath, settingsProjectPath } from "./route";
@@ -62,13 +62,12 @@ function ProjectTree({ board, screen, route }: { board: BoardView; screen: Scree
       {open && (
         <ul>
           {board.live.cards.map((r) => {
-            const target = cardTarget(r);
             const raised = waiting.some((h) => h.card === r.id);
             const working = workingSeats(r, screen.rooms).length > 0;
-            const active = route.page === "card" && route.id === target;
+            const active = route.page === "card" && route.id === r.id;
             return (
               <li key={r.id}>
-                <PageLink to={cardPath(target)} className={`${ROW} ${active ? "bg-gray-200" : "hover:bg-gray-100"}`}>
+                <PageLink to={cardPath(r.id)} className={`${ROW} ${active ? "bg-gray-200" : "hover:bg-gray-100"}`}>
                   <div className="flex items-center gap-2">
                     <StatusDot light={r.live?.light ?? null} working={working} />
                     <span className="min-w-0 truncate font-mono text-label-12 font-medium text-gray-1000">{r.id}</span>
@@ -76,6 +75,12 @@ function ProjectTree({ board, screen, route }: { board: BoardView; screen: Scree
                     <span className="ml-auto shrink-0 font-mono text-label-12 text-gray-700">{r.live?.stage}</span>
                   </div>
                   <div className={`mt-0.5 truncate pl-4 text-label-12 ${active ? "text-gray-1000" : "text-gray-900"}`}>{r.title}</div>
+                  {r.carried?.map((k) => (
+                    <div key={k.id} className="mt-0.5 flex items-baseline gap-2 pl-8 text-label-12">
+                      <span className="shrink-0 font-mono text-gray-900">{k.id}</span>
+                      <span className={`min-w-0 truncate ${active ? "text-gray-900" : "text-gray-700"}`}>{k.title}</span>
+                    </div>
+                  ))}
                 </PageLink>
               </li>
             );

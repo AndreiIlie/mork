@@ -15,7 +15,7 @@ import { PageHeader, PageScroll } from "./ui/Page";
 
 function figures(screen: Screen, burn: RecentBurn | null) {
   const rows = screen.boards.flatMap((b) => b.live.cards);
-  const seats = rows.filter((r) => r.room === undefined).reduce((n, r) => n + workingSeats(r, screen.rooms).length, 0);
+  const seats = rows.reduce((n, r) => n + workingSeats(r, screen.rooms).length, 0);
   const today = burn?.daily?.at(-1);
   return [
     { label: "Active Cards", value: String(rows.length), sub: `${seats} ${plural(seats, "seat", "seats")} working now` },
