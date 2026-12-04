@@ -468,6 +468,16 @@ fn a_live_rows_slot_mark_follows_parked_waits_and_engine_leases() {
     assert_eq!(slot_of(&s, &outside), Some(SlotState::Waiting), "an agent parked in mork test");
     outside.slot_waits.clear();
 
+    for (key, place) in [("web-1/builder/dm", "web-1/builder/dm"), ("web-1/researcher-1", "web-1/researcher-1/dm")] {
+        let mut agent = s.state.agents[BUILDER].clone();
+        agent.key = key.into();
+        agent.place = place.into();
+        s.state.agents.insert(agent.key.clone(), agent);
+        outside.slot_waits.insert(AgentKey::new(key));
+        assert_eq!(slot_of(&s, &outside), Some(SlotState::Waiting), "parked {key}");
+        outside.slot_waits.clear();
+    }
+
     let own = lease(BUILDER);
     s.state.leases.insert(own.id.clone(), own);
     assert_eq!(slot_of(&s, &outside), None, "a builder's own lease is not the engine's run");

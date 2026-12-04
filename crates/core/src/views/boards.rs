@@ -143,7 +143,15 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
                 a.place == c.id.as_str() || rev
             })
             .collect();
-        let keys: Vec<&AgentKey> = seats.iter().map(|a| &a.key).collect();
+        let keys: Vec<&AgentKey> = state
+            .agents
+            .values()
+            .filter(|a| {
+                let owner = crate::messages::places::card_of(state, a.place.as_str());
+                owner.as_ref() == Some(&c.id) || owner.as_ref().is_some_and(|id| Some(id) == folded.as_ref())
+            })
+            .map(|a| &a.key)
+            .collect();
         LiveMarks {
             light: card_light(state, c),
             stage: stage_word(state, c),
