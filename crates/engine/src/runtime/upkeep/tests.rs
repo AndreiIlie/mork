@@ -145,10 +145,9 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
     let mut state = State::default();
     card(&mut state, "live", Stage::Brief);
     card(&mut state, "busy", Stage::Done);
-    for id in ["orphan", "proofs", "empty", "held", "worker", "cwd"] {
+    for id in ["orphan", "proofs", "held", "worker", "cwd"] {
         state.unloaded.cards.insert(id.into(), None);
     }
-    dir(home.clones().join("empty"));
     for id in ["orphan", "proofs", "held", "worker", "busy", "live", "unknown", "cwd"] {
         dir(home.work().join(id));
         dir(home.clones().join(id).join(".git"));
@@ -174,7 +173,6 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
     assert!(!home.work().join("proofs").exists());
     assert!(!home.clones().join("orphan").exists());
     assert!(proof.is_file());
-    assert!(home.clones().join("empty").is_dir());
     for id in ["busy", "live", "unknown", "cwd"] {
         assert!(home.work().join(id).exists(), "work disappeared for {id}");
         assert!(home.clones().join(id).exists(), "clone disappeared for {id}");
@@ -187,6 +185,16 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
     assert!(!home.work().join("busy").exists());
     assert!(!home.clones().join("busy").exists());
     assert!(!home.clones().join("cwd").exists());
+}
+
+#[test]
+fn empty_ended_clone_is_preserved() {
+    let Fixture(ref home) = Fixture::new();
+    let mut state = State::default();
+    state.unloaded.cards.insert("empty".into(), None);
+    let path = dir(home.clones().join("empty"));
+    ArtifactUsers::new(home, &state).prune_cards(home, &state, |_| false);
+    assert!(path.is_dir());
 }
 
 fn installed(home: &Home, name: &str, built_ms: i64) -> String {
