@@ -6,14 +6,18 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use mork_core::agents::cache;
 use mork_core::maintenance::upkeep;
 use mork_core::messages::places;
 use mork_core::state::State;
 use mork_types::CardId;
 use mork_types::action::{ActionStatus, ActionWhat};
+use mork_types::config::Config;
+use mork_types::reply::Role;
 
 use super::{Engine, Phase};
 use crate::paths::Home;
+use crate::store::{self, Store};
 use crate::{builds, clock, door, files};
 
 const LOG_MAX: u64 = 10 * 1024 * 1024;
@@ -87,8 +91,11 @@ impl Engine {
         for id in self.store.settled_before(now - upkeep::KEEP_JOBS).unwrap_or_default() {
             let _ = std::fs::remove_dir_all(home.job(&id));
         }
-        let users = ArtifactUsers::new(home, &self.state);
-        users.prune_seats(home);
+        let mut users = ArtifactUsers::new(home, &self.state);
+        match users.keep_warm_review_seats(home, &self.store, &self.ctx.config, now) {
+            Ok(()) => users.prune_seats(home),
+            Err(e) => self.log(&format!("seat folder cleanup skipped: could not read recent review seats: {e}")),
+        }
         users.prune_cards(home, &self.state, |card| self.pipe.work.uses(card));
         let reload = match &self.phase {
             Phase::Reloading { target, .. } => Some(target.as_str()),
@@ -127,6 +134,22 @@ impl ArtifactUsers {
             users.job_cards.extend([&work, &clones].into_iter().filter_map(|root| folder_card(root, cwd)));
         }
         users
+    }
+
+    fn keep_warm_review_seats(&mut self, home: &Home, store: &Store, config: &Config, now: i64) -> store::Result<()> {
+        let longest_cache = cache::CLAUDE_MS.max(cache::CODEX_MS).max(cache::AGY_MS);
+        for seat in store.recent_review_seats(now.saturating_sub(longest_cache))? {
+            if matches!(seat.role, Role::Foreman | Role::Reviewer)
+                && seat.session_started
+                && seat.session.is_some()
+                && seat.retiring.as_ref().is_none_or(|r| !r.remove)
+                && cache::warm(config, &seat, false, now)
+                && let Some(io) = seat.io.as_deref()
+            {
+                self.seat_dirs.extend([home.seat_home(io), home.seat_io(io)]);
+            }
+        }
+        Ok(())
     }
 
     fn prune_seats(&self, home: &Home) {
