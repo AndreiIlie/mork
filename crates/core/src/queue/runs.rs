@@ -6,7 +6,7 @@ use mork_types::card::{Candidate, Card, Landing};
 use mork_types::config::{Config, ReviewKind};
 use mork_types::landing::HeldRound;
 use mork_types::lease::Pass;
-use mork_types::review::TestChanges;
+use mork_types::review::test_changes::TestChanges;
 use mork_types::suites::SuiteNews;
 use mork_types::work::{FinalRun, Purpose};
 use mork_types::{CardId, Sha};
