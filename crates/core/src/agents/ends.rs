@@ -366,15 +366,15 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
             Ok(Accepted::Reply(Box::new(r), routes, sent))
         })
     };
+    let resent = match &checked {
+        Ok(Accepted::Reply(r, _, _)) => confirmation(p, a, job, &who, r, ctx),
+        _ => None,
+    };
     match checked {
         Err(reason) => refuse(p, a, job, job.corrects.is_none().then_some(&job.id), reason),
-        Ok(Accepted::Reply(r, _, _)) if super::children::needs_confirmation(a, job, &r) => {
-            let of = job.corrects.as_ref().unwrap_or(&job.id);
-            a.confirm_empty_review = Some(of.clone());
-            refuse(p, a, job, Some(of), super::children::EMPTY_REVIEW.to_owned())
-        }
+        Ok(_) if let Some(why) = resent => refuse(p, a, job, Some(job.corrects.as_ref().unwrap_or(&job.id)), why),
         Ok(accepted) => {
-            a.confirm_empty_review = None;
+            (a.confirm_empty_review, a.confirm_outward) = (None, None);
             if !super::closing::running(p, &a.key) {
                 a.status = AgentStatus::Idle;
             }
@@ -404,6 +404,28 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
             Ok(dropped)
         }
     }
+}
+
+// A reviewer's empty failure, or a PR verdict the outward check would refuse, goes back once: its correction stands.
+fn confirmation(
+    p: &Poster<'_>,
+    a: &mut Agent,
+    job: &Job,
+    who: &crate::messages::places::Who,
+    r: &mork_types::reply::Reply,
+    ctx: Ctx<'_>,
+) -> Option<String> {
+    let of = job.corrects.as_ref().unwrap_or(&job.id);
+    if super::children::needs_confirmation(a, job, r) {
+        a.confirm_empty_review = Some(of.clone());
+        return Some(super::children::EMPTY_REVIEW.to_owned());
+    }
+    if job.corrects.is_some() && job.corrects == a.confirm_outward {
+        return None;
+    }
+    let hits = crate::reviews::reword::verdict_hits(p, who, r, ctx)?;
+    a.confirm_outward = Some(of.clone());
+    Some(hits)
 }
 
 // Syncs self-wakes posted by this reply and promotes pending child wakes before `held::hold` runs (M2.7, fac-277).
