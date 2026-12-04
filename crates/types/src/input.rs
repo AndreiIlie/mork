@@ -116,8 +116,8 @@ fn slash(rest: &str, ctx: &Context) -> Parsed {
         return Parsed::Note(format!("✗ /{name} is no command: /help lists them"));
     };
     // A start's words go to the shared reader as typed: the card first, then those it carries (fac-563).
-    let args = if NAMES_ITS_CARD.contains(&spec.name) { args.to_vec() } else { fill(spec, args, ctx) };
-    match crate::words::command(spec, &args) {
+    let args = if NAMES_ITS_CARD.contains(&spec.name) { Ok(args.to_vec()) } else { fill(spec, args, ctx) };
+    match args.and_then(|args| crate::words::command(spec, &args)) {
         Ok(v) => read(&v),
         Err(e) => Parsed::Note(format!("✗ {e}: nothing sent")),
     }
@@ -163,7 +163,7 @@ fn shell_words(line: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
-fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Vec<String> {
+fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Result<Vec<String>, String> {
     let (mut named, mut positional) = split(spec, args);
     // `/fresh foreman` or `/pick foreman` in a room is its card's foreman; in main, main's own
     // (fac-25, fac-96).
@@ -173,22 +173,32 @@ fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Vec<String> {
         *w = format!("{}/{w}", ctx.card.as_deref().unwrap_or(&ctx.place));
     }
     let given = |named: &[Named], f: &str| named.iter().any(|(n, _)| n == f);
-    let required: Vec<_> = spec.fields.iter().filter(|f| !f.optional).collect();
-    if let Some(first) = required.first().filter(|_| !NAMES_ITS_CARD.contains(&spec.name)) {
-        let from_here = match first.name {
+    let first_required = spec.fields.iter().find(|f| !f.optional).map(|f| f.name);
+    let optional_card = spec.fields.iter().any(|f| f.optional && f.name == "card");
+    let target = positional.first();
+    let named_here = target.is_some_and(|w| names_a_place(w));
+    if first_required.or(optional_card.then_some("card")) == Some("card")
+        && !given(&named, "card")
+        && let Some(word) =
+            target.filter(|w| w.split_once('-').is_some_and(|(prefix, _)| prefix.eq_ignore_ascii_case("branch")))
+        && (!named_here || word.contains('/'))
+    {
+        return Err(format!("`{word}` is not a branch-review card ID"));
+    }
+    if let Some(first) = first_required {
+        let from_here = match first {
             "place" => Some(ctx.place.clone()),
             "card" => ctx.card.clone(),
             _ => None,
         };
-        let named_here = positional.first().is_some_and(|w| names_a_place(w));
-        if let Some(v) = from_here.filter(|_| !given(&named, first.name) && !named_here) {
+        if let Some(v) = from_here.filter(|_| !given(&named, first) && !named_here) {
             positional.insert(0, v);
         }
     }
-    if spec.fields.iter().any(|f| f.optional && f.name == "card") && !given(&named, "card") {
+    if optional_card && !given(&named, "card") {
         // A word for a required field, or the place the room filled in, is never taken again as
         // the card: only a command with no required field gives it its first word (`/stop w-30`).
-        if required.is_empty() && positional.first().is_some_and(|w| names_a_place(w)) {
+        if first_required.is_none() && named_here {
             named.push(("card".into(), Some(positional.remove(0))));
         } else if let Some(card) = ctx.card.clone().filter(|_| !given(&named, "agent")) {
             named.push(("card".into(), Some(card)));
@@ -199,7 +209,7 @@ fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Vec<String> {
         out.push(format!("--{n}"));
         out.extend(v);
     }
-    out
+    Ok(out)
 }
 
 type Named = (String, Option<String>);
@@ -233,17 +243,28 @@ pub fn open_refusal(place: &str) -> Option<String> {
     ))
 }
 
-/// Whether a word names a place: `main`, a card's id (`ex-550`, `ex-12.1`, `pr-ex-12`), or a DM
-/// (`ex-550/foreman/dm`).
+/// Whether a word names a place: `main`, a card ID including review cards, or a card's subplace.
 pub fn names_a_place(word: &str) -> bool {
     if word == "main" {
         return true;
     }
     let card = word.split('/').next().unwrap_or(word);
+    if card.strip_prefix("branch-").is_some_and(names_branch_review) {
+        return true;
+    }
     let Some((prefix, number)) = card.rsplit_once('-') else { return false };
     let number_ok =
         !number.is_empty() && number.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
     let prefix_ok =
         !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     number_ok && prefix_ok
+}
+
+fn names_branch_review(body: &str) -> bool {
+    // Project names can contain hyphens, so look for a separator within the run of slug characters.
+    body.char_indices()
+        .rev()
+        .take_while(|(_, c)| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+        .skip(1)
+        .any(|(i, c)| i > 0 && c == '-')
 }
