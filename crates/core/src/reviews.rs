@@ -34,7 +34,7 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     } else if let Command::ReviewBranch { project, branch, difficulty } = cmd {
         cards::branch(state, project, branch, difficulty, ctx)
     } else if let Command::Post { card } = cmd {
-        findings::post(state, &card.as_str().to_lowercase(), ctx)
+        findings::post(state, card.as_str(), ctx)
     } else if let Command::Resolve { card, n, declined, dropped } = cmd {
         match (declined.unwrap_or(false), dropped.as_deref()) {
             (true, Some(_)) => Decision::refused("`declined` and `dropped` are different resolutions: choose one"),

@@ -59,6 +59,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Under the standard bar, AGENTS.md conformance and our test style are no finding.
    Under the full bar, enforce the repository's AGENTS.md, architecture and test style wherever they apply to your topic.
 4. **Run a test only to prove a finding or for step 6's mutation check,** in a slot (`mork test --run <command>`, a narrow crate, test or filter): the checks ran before your round, and verification runs the whole suite beside it, on the same candidate.
+   `mork test --checks` is refused to a reviewer.
 5. **The performance topic times every read the change adds or changes, including reads affected by a merged base.**
    Judge a locking read from its plan.
    A write stays unmeasured.
@@ -97,7 +98,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    A proof reaches the failure through supported use: one that gets there only past earlier validation, through a fixture row no operation writes, or with the formatter failing first proves nothing, so reproduce through the supported path with the smallest example or keep it as an observation; for concurrency, pause a real async boundary, not a wrapper before the call.
    Build a Rust proof through its crate (never `include!` of single files with stubs), checking its Cargo.toml's path dependencies and giving it a target folder under the clone.
    A JavaScript proof resolves sibling fixtures from `__dirname`, project code from `process.cwd()` and scratch from `os.tmpdir()`, since the fixer runs its copy in `.git/mork/review-proofs/round-<n>/` from the clone's root.
-   A proof that needs a browser launches Chromium from `$PLAYWRIGHT_BROWSERS_PATH`, never from a path under `$HOME`, and saves its script under `.git/mork/proofs/` like any executable proof.
+   A proof that needs a browser launches Chromium from `$PLAYWRIGHT_BROWSERS_PATH`, never from a path under `$HOME`.
    When the project has a preview skill of its own among your skills, follow its rendering rules when proving what a page shows.
    A fake module starts from the real one's exports and overrides only what the finding needs, so the fixed code's new calls still resolve.
    The fix is the card's builder's, never part of a finding.

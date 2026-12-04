@@ -148,12 +148,11 @@ pub(super) fn triage_for_card(state: &State, card: &Card) -> Option<TriageView> 
 /// `findings <card>`: its review card's raised findings, oldest first, each with its state; with its proof
 /// only when `full` (fac-897).
 pub(super) fn findings(state: &State, card: &str, full: bool) -> Decision {
-    let id = CardId::new(card.to_lowercase());
-    let Some(asked) = state.cards.get(&id) else {
+    let Some(asked) = crate::lifecycle::card_exact_or_lowercase(state, card) else {
         return Decision::refused(format!("no card `{card}` in the state"));
     };
     let Some((rc, review)) = review_card(state, asked) else {
-        return Decision::ok(json!({"findings": {"card": id, "of": null, "findings": []}}));
+        return Decision::ok(json!({"findings": {"card": asked.id, "of": null, "findings": []}}));
     };
     let list: Vec<Value> = review
         .raised

@@ -25,7 +25,7 @@ impl Engine {
         let Command::HistoryJournal { card, count, seq, at, before, kinds } = cmd else {
             return Some(Err(ErrorBody::new(ErrorCode::Invalid, "not a journal read")));
         };
-        let read = match Read::new(card.as_str(), count, seq, at, before, kinds.unwrap_or_default()) {
+        let read = match Read::new(&self.state, card.as_str(), count, seq, at, before, kinds.unwrap_or_default()) {
             Ok(r) => r,
             Err(why) => return Some(Err(ErrorBody::new(ErrorCode::Invalid, why))),
         };

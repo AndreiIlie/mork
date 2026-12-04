@@ -54,6 +54,8 @@ fn named_fields(spec: &CommandSpec, args: &[String], body: &mut Map<String, Valu
     let mut i = 0;
     while let Some(a) = args.get(i) {
         if let Some(name) = a.strip_prefix("--") {
+            // Seats reach for `--limit` as history's page size, so it reads as `--count` there.
+            let name = if spec.name == "history" && name == "limit" { "count" } else { name };
             let f = spec.fields.iter().find(|f| f.name == name).ok_or_else(|| {
                 let fields = spec.fields.iter().map(|f| format!("--{}", f.name)).collect::<Vec<_>>().join(", ");
                 let guidance = if fields.is_empty() {
@@ -227,6 +229,11 @@ mod tests {
             json!({"history": {"place": "main", "before": 0, "count": 25, "turns": true}})
         );
         assert_eq!(parse(&["main", "--count", "25"])?, json!({"history": {"place": "main", "count": 25}}));
+        assert_eq!(parse(&["main", "--limit", "25"])?, json!({"history": {"place": "main", "count": 25}}));
+        assert_eq!(
+            parse(&["main", "--count", "5", "--limit", "25"])?,
+            json!({"history": {"place": "main", "count": 25}})
+        );
         Ok(())
     }
 }

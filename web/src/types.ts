@@ -117,7 +117,6 @@ export type Author =
 export type AutoView = {
   score: number;
   target: number | null;
-  active: boolean;
   target_met: boolean;
   waiting: string | null;
 };

@@ -21,6 +21,9 @@ pub const RECLAIM_MS: i64 = 30_000;
 /// Why an agent's suite is refused, with arguments or none (fac-10, fac-65).
 pub const WHOLE_SUITE: &str = "only verification and the merge queue run the suite's command, with arguments or none, once the card's checks pass: test what you touched with `mork test --run <command>`, a narrow crate, test or filter";
 
+/// Why a reviewer's `--checks` is refused: its candidate passed them before the round (fac-939).
+pub const REVIEWER_CHECKS: &str = "a reviewer's round runs on a candidate whose checks already passed before the round: prove findings and run mutation checks with `mork test --run <command>`";
+
 /// The holder of the engine's own leases.
 pub const ENGINE: &str = "engine";
 
@@ -106,13 +109,12 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
     if kind == LeaseKind::Suite {
         return Decision::refused(WHOLE_SUITE);
     }
-    let walls = if kind == LeaseKind::Walls {
-        match super::wall_runs::command(state, key, &card, command, ctx) {
-            Ok(argv) => Some(argv),
-            Err(why) => return Decision::refused(why),
-        }
-    } else {
-        None
+    if kind == LeaseKind::Checks && state.agents.get(key).is_some_and(|a| a.role == Role::Reviewer) {
+        return Decision::refused(REVIEWER_CHECKS);
+    }
+    let walls = match (kind == LeaseKind::Walls).then(|| super::wall_runs::command(state, key, &card, command, ctx)) {
+        Some(Err(why)) => return Decision::refused(why),
+        walls => walls.and_then(Result::ok),
     };
     // A project with no checks: nothing to run, no slot taken (4.7, M5.34).
     let what = (kind == LeaseKind::Checks).then(|| checks_run(state, key, &project, ctx));

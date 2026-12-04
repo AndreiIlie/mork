@@ -7,7 +7,7 @@ description: "Use on any visual card's mock (Mork web pages included), or to ren
 
 ## Headless Chromium
 
-A headless Chromium is installed outside seat homes, in Mork's `browsers` folder, read-only in every wall and found by `PLAYWRIGHT_BROWSERS_PATH`: launch `$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell` with `--no-sandbox --disable-gpu` (the wall is the sandbox) and a `--user-data-dir` under `/tmp` (at brief the clone's `.git/` is read-only but for the mock folder), and render a page you serve yourself (`--dump-dom`, or `--screenshot=<file>.png --window-size=1280,800 <url>`).
+A headless Chromium is installed outside seat homes, in Mork's `browsers` folder, read-only in every wall and found by `PLAYWRIGHT_BROWSERS_PATH`: launch `$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell` with `--no-sandbox --disable-gpu` (the wall is the sandbox) and a `--user-data-dir` under `/tmp`, and render a page you serve yourself (`--dump-dom`, or `--screenshot=<file>.png --window-size=1280,800 <url>`).
 The wall also shows the system Chrome, including its target outside `/usr`; give it a `--user-data-dir` under `/tmp` too.
 Give a library such as Puppeteer the installed binary as its `executablePath`, with `--no-sandbox`, never its own download.
 A screenshot meant for your reply goes in your seat's `io/` folder (`MORK_IO`).

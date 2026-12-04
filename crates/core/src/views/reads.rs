@@ -36,7 +36,12 @@ fn carries(state: &State, run: Option<&mork_types::card::Card>) -> Vec<Value> {
 
 // `card.show <card>`: its board file's text and its run, each `null` when it has none; its plan texts only when `full`.
 pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
-    let id = CardId::new(card.to_lowercase());
+    let exact = CardId::new(card);
+    let id = if state.board.contains_key(&exact) || state.cards.contains_key(&exact) {
+        exact
+    } else {
+        CardId::new(card.to_lowercase())
+    };
     let on_board = state.board.get(&id);
     let run = state.cards.get(&id);
     let (title, project) = match (on_board, run) {

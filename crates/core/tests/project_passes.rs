@@ -337,7 +337,7 @@ fn dream_on_burn_waits_for_more_than_one_memory_edit() {
     s.operator(write("first", PROJECT)).unwrap();
     s.now += 30 * DAY;
     let before = pass_row(&s, PROJECT, Read::Dream).auto.unwrap();
-    assert_eq!((before.score, before.target, before.active), (4, Some(5), false));
+    assert_eq!((before.score, before.target), (4, Some(5)));
     tick(&mut s);
     assert!(!running(&s));
     s.operator(write("second", PROJECT)).unwrap();
@@ -380,8 +380,8 @@ fn deep_sweep_waits_for_six_completed_pulses_cooldown_and_quota() {
     assert!(!running(&s));
     let cooling = pass_row(&s, PROJECT, Read::DeepSweep).auto.unwrap();
     assert_eq!(
-        (cooling.score, cooling.target, cooling.active, cooling.target_met, cooling.waiting.as_deref()),
-        (6, Some(6), false, false, Some("waiting for seven days since last Deep sweep"))
+        (cooling.score, cooling.target, cooling.target_met, cooling.waiting.as_deref()),
+        (6, Some(6), false, Some("waiting for seven days since last Deep sweep"))
     );
 
     s.now += 1;
@@ -829,7 +829,7 @@ fn a_stance_decides_whether_an_auto_pass_starts_on_its_pool() {
     assert!(!running(&s), "one landing falls short even on burn after a long quiet period");
     land(&mut s, PROJECT, 19);
     let progress = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
-    assert_eq!((progress.score, progress.target, progress.active), (48, Some(50), false));
+    assert_eq!((progress.score, progress.target), (48, Some(50)));
     tick(&mut s);
     assert!(!running(&s));
     land(&mut s, PROJECT, 20);
@@ -937,7 +937,7 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
 
     limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
     let below = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
-    assert_eq!((below.score, below.target, below.active), (0, Some(70), false));
+    assert_eq!((below.score, below.target), (0, Some(70)));
     assert_eq!(below.waiting.as_deref(), Some("below target"));
 
     s.now += 30 * DAY;
@@ -955,7 +955,7 @@ fn screen_projects_reports_auto_progress_and_waiting_reasons() {
     limit(&mut s, Cli::Claude, "account", "week", Some(50), false, Some("live"));
     s.through_brief("web-1", "web");
     let pulse = pass_row(&s, PROJECT, Read::Pulse).auto.unwrap();
-    assert!(pulse.score > 80 && pulse.active && pulse.target_met);
+    assert!(pulse.score > 80 && pulse.target_met);
     assert_eq!(pulse.waiting.as_deref(), Some("scheduled pass due"));
 }
 

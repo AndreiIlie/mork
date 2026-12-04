@@ -201,7 +201,6 @@ pub(crate) fn auto_view(state: &State, project: &ProjectId, read: Read, ctx: Ctx
     AutoView {
         score: progress.displayed(),
         target,
-        active: progress.active(),
         target_met: target.is_some_and(|target| progress.blocking(target).is_none()),
         waiting: Some(waiting),
     }

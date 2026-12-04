@@ -373,6 +373,7 @@ An archived card's spec room and challenge place remain readable at `<card>/spec
 Answers `{"history": {"place", "messages": [...], "earlier": n}}`: up to `count` of the place's messages just before the one numbered `before`, oldest first, as a view shows them, and how many came before them.
 Each message carries its stored `intent` (`request`, `update` or `response`) when its agent gave one, and none otherwise; `watch` and the window's messages carry it the same way.
 Omit `before` for the latest page and `count` for up to 100 messages.
+`--limit` is accepted for `--count`; given both, the later one wins.
 An explicit `before` of `0` reads none.
 A seat reads only the places of its own card's project's cards; a seat of Mork's own project, an orchestrator or the operator any place.
 A place outside that reach, `main` included, is refused, as is a seat of no card.

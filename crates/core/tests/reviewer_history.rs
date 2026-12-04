@@ -1469,3 +1469,16 @@ fn pr_verdict_whose_finding_the_hide_list_refuses_is_sent_back_once() {
     assert_eq!(refusals(&sim).len(), 1, "the correction is accepted whatever it holds");
     assert_eq!(sim.card(rc).review.unwrap().rounds[0].verdict, Some(Verdict::Failed));
 }
+
+// fac-939: a reviewer's candidate passed its checks before the round, so `--checks` is refused; `--run` stays open.
+#[test]
+fn a_reviewer_is_refused_checks_but_leased_a_run() {
+    let mut sim = Sim::new();
+    let rc = start_round_one(&mut sim, "web-1", "h1");
+    sim.turn_sending(&format!("{rc}/foreman"), &[spawn_cmd(&rc, "tests", "Review tests")], reply("working", "Review"));
+    let reviewer = Sender::Agent(AgentKey::new(format!("{rc}/reviewer-1")));
+    let lease = |kind: &str| json!({"test.lease": {"kind": kind, "command": ["cargo", "test"]}});
+    let refused = sim.cmd(reviewer.clone(), lease("checks")).unwrap_err();
+    assert_eq!(refused.message, mork_core::queue::leases::REVIEWER_CHECKS);
+    assert!(sim.cmd(reviewer, lease("run")).unwrap()["lease"]["id"].is_string());
+}

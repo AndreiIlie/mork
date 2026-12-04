@@ -1,5 +1,5 @@
 // why: test code: a failed unwrap is the test failing.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 mod common;
 
@@ -10,6 +10,7 @@ use mork_core::state::unloaded::{Records, companions, wanted};
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::protocol::ErrorCode;
+use mork_types::reply::Role;
 use mork_types::review::{Finished, Review, Thread};
 use mork_types::state::Sender;
 use mork_types::{CardId, Command};
@@ -154,4 +155,50 @@ fn rereview_uses_the_stored_source_and_loads_its_pr_review() {
     );
     let by_builder = s.cmd(Sender::Agent(format!("{exact}/builder").into()), words).unwrap();
     assert_eq!(by_builder["rereview"], json!({"card": exact, "review": rc}));
+}
+
+// fac-939: reads, `post` and a qualified child name find a mixed-case review card by its exact spelling first.
+#[test]
+fn reads_post_and_routing_find_the_exact_card_before_its_lowercase_sibling() {
+    use mork_core::messages::places::Who;
+    use mork_core::messages::routes::{Route, route};
+    use mork_core::views::journal::Read;
+    let mut s = Sim::new();
+    let (exact, lower) = ("pr-Ex-7", "pr-ex-7");
+    let mut card = review(exact, "web", 7, s.now);
+    card.review.as_mut().unwrap().raised[0].summary = "Exact guard".into();
+    s.state.cards.insert(card.id.clone(), card);
+    s.state.cards.insert(lower.into(), review(lower, "web", 8, s.now));
+
+    for asked in [exact, "PR-EX-7"] {
+        let want = if asked == exact { exact } else { lower };
+        assert_eq!(s.operator(json!({"findings": {"card": asked}})).unwrap()["findings"]["card"], want);
+        assert_eq!(s.operator(json!({"card.show": {"card": asked}})).unwrap()["card.show"]["card"], want);
+        assert_eq!(s.operator(json!({"post": {"card": asked}})).unwrap()["post"]["card"], want);
+        assert_eq!(Read::new(&s.state, asked, 5, None, None, None, Vec::new()).unwrap().card, want);
+    }
+    let summary = &s.operator(json!({"findings": {"card": exact}})).unwrap()["findings"]["findings"][0]["summary"];
+    assert_eq!(summary, "Exact guard");
+
+    for card in [exact, lower] {
+        for (seat, role) in [("foreman", Role::Foreman), ("reviewer-1", Role::Reviewer)] {
+            let place = if seat == "foreman" { card.to_owned() } else { format!("{card}/{seat}") };
+            let who = Who { key: format!("{card}/{seat}").into(), seat: seat.into(), role, place: place.into() };
+            let mut a = mork_core::post::new_agent(&who);
+            if seat != "foreman" {
+                a.parent = Some(format!("{card}/foreman").into());
+            }
+            s.state.agents.insert(a.key.clone(), a);
+        }
+    }
+    let foreman = Who {
+        key: format!("{exact}/foreman").into(),
+        seat: "foreman".into(),
+        role: Role::Foreman,
+        place: exact.into(),
+    };
+    let Route::Agent { who, .. } = route(&s.state, &foreman, "pr-Ex-7/reviewer-1", s.ctx()) else {
+        panic!("the qualified reviewer isn't placed");
+    };
+    assert_eq!(who.key.as_str(), "pr-Ex-7/reviewer-1");
 }

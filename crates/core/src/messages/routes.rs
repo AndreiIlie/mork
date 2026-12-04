@@ -29,7 +29,8 @@ fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, St
     let lower = to.trim().to_lowercase();
     // The sender's own card's full key is its bare name: `fac-2/researcher-1` from fac-2's room (fac-148).
     let own = card_of(state, &from.place);
-    let name = own.as_ref().and_then(|c| lower.strip_prefix(c.as_str())?.strip_prefix('/')).unwrap_or(&lower);
+    let own_prefix = |c: &CardId| lower.strip_prefix(c.as_str().to_lowercase().as_str())?.strip_prefix('/');
+    let name = own.as_ref().and_then(own_prefix).unwrap_or(&lower);
     let orchestrator = own.as_ref().and_then(|c| state.cards.get(c)).map(|c| format!("orchestrator:{}", c.project));
     let name = if orchestrator.is_some_and(|o| o.to_lowercase() == name) { "orchestrator" } else { name };
     if places::for_operator(name) {

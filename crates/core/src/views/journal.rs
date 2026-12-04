@@ -59,6 +59,7 @@ impl Read {
     /// Accepts at most one selector, none meaning the newest rows, and a positive count; card ids follow the
     /// other card reads.
     pub fn new(
+        state: &State,
         card: &str,
         count: u64,
         seq: Option<u64>,
@@ -81,7 +82,9 @@ impl Read {
             Some(n) => i64::try_from(n).map_err(|_| "the selector exceeds the journal's integer range")?,
             None => i64::MAX,
         };
-        Ok(Self { card: card.to_lowercase(), count, anchor: anchor(n), kinds })
+        let known = |id: &str| state.cards.contains_key(id) || state.unloaded.cards.contains_key(id);
+        let card = if known(card) { card.to_owned() } else { card.to_lowercase() };
+        Ok(Self { card, count, anchor: anchor(n), kinds })
     }
 
     /// Whether this row's kind was requested, or no kinds were specified.
@@ -334,13 +337,13 @@ mod tests {
 
     #[test]
     fn no_selector_reads_the_newest_rows() {
-        let read = Read::new("FAC-1", 5, None, None, None, Vec::new());
+        let read = Read::new(&State::default(), "FAC-1", 5, None, None, None, Vec::new());
         assert!(matches!(read.map(|r| r.anchor), Ok(Anchor::Before(i64::MAX))));
     }
 
     #[test]
     fn two_selectors_are_refused() {
-        let read = Read::new("fac-1", 5, Some(1), None, Some(2), Vec::new());
+        let read = Read::new(&State::default(), "fac-1", 5, Some(1), None, Some(2), Vec::new());
         assert_eq!(read.err().as_deref(), Some("name at most one of `seq`, `at` or `before`"));
     }
 }

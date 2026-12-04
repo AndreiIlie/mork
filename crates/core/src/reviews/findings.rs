@@ -406,7 +406,7 @@ pub fn commented(p: &mut Poster<'_>, card: &CardId, id: &ActionId, v: &Value, ct
 
 /// `post <card>`: posts a review card's findings that aren't posted yet.
 pub(super) fn post(state: &State, card: &str, ctx: Ctx<'_>) -> Decision {
-    let Some(c) = state.cards.get(&CardId::new(card)).cloned() else {
+    let Some(c) = crate::lifecycle::card_exact_or_lowercase(state, card).cloned() else {
         return Decision::refused(format!("no card `{card}`"));
     };
     if c.mode != Mode::Review || c.pr.is_none() {
@@ -417,10 +417,10 @@ pub(super) fn post(state: &State, card: &str, ctx: Ctx<'_>) -> Decision {
     post_findings(&mut p, &c, ctx);
     let after = p.all_actions().filter(|a| a.status != ActionStatus::Dropped).count();
     if c.stage == Stage::Review && !c.findings.is_empty() {
-        crate::messages::asks::close(&mut p, card, &[AskKind::Done]);
+        crate::messages::asks::close(&mut p, c.id.as_str(), &[AskKind::Done]);
         super::results::done_once_posted(&mut p, &c.id, ctx);
     }
-    let mut d = Decision::ok(json!({"post": {"card": card, "comments": after - before}}));
+    let mut d = Decision::ok(json!({"post": {"card": c.id, "comments": after - before}}));
     p.finish(&mut d);
     d
 }
