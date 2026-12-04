@@ -6,9 +6,11 @@ use std::time::Duration;
 
 use mork_core::decide::Event;
 use mork_core::lifecycle::card_exact_or_lowercase;
+use mork_core::reviews::reword::{self, FindingText, Words};
 use mork_types::config::Config;
 use mork_types::protocol::{ErrorBody, ErrorCode, Request};
 use mork_types::state::{ORCHESTRATOR, Sender};
+use mork_types::work::ActionFailure;
 use mork_types::{Command, JobId};
 use serde_json::{Value, json};
 
@@ -389,30 +391,49 @@ fn check_review_reply_words(
     secrets: impl FnOnce() -> crate::secrets::Secrets,
     cmd: &Command,
 ) -> Result<(), ErrorBody> {
-    let (card, texts, what) = match cmd {
-        Command::Answer { card, text, .. } | Command::Resolve { card, dropped: Some(text), .. } => {
-            (card, vec![(text, "the reply on the PR")], "reply")
+    match cmd {
+        Command::Answer { card, text, .. } | Command::Resolve { card, dropped: Some(text), .. }
+            if card_exact_or_lowercase(state, card).is_some_and(|c| c.pr.is_some()) =>
+        {
+            super::act_forge::check_words(home, config, &secrets(), text, "the reply on the PR")
+                .map_err(|failure| review_words_error("reply", failure))
         }
-        Command::Reword { card, summary, proof, .. } => {
-            let parts = [(summary, "the finding's summary"), (proof, "the finding's proof")];
-            (card, parts.into_iter().filter_map(|(t, at)| Some((t.as_ref()?, at))).collect(), "finding")
+        Command::Reword { card, n, summary, proof } => {
+            let words = Words { summary: summary.as_deref(), proof: proof.as_deref() };
+            let Ok((_, text)) = reword::replacement(state, card, *n, &words) else { return Ok(()) };
+            check_reword(home, config, &secrets(), &text).map_err(|failure| review_words_error("finding", failure))
         }
-        _ => return Ok(()),
-    };
-    if !card_exact_or_lowercase(state, card).is_some_and(|c| c.pr.is_some()) {
-        return Ok(());
+        _ => Ok(()),
     }
-    let secrets = secrets();
-    let checked =
-        texts.into_iter().try_for_each(|(text, at)| super::act_forge::check_words(home, config, &secrets, text, at));
-    checked.map_err(|failure| {
-        let (code, words) = match failure {
-            mork_types::work::ActionFailure::Leak { words } => (ErrorCode::Leak, words),
-            mork_types::work::ActionFailure::Internals { words } => (ErrorCode::Internals, words),
-            other => (ErrorCode::Refused, format!("{other:?}")),
-        };
-        ErrorBody::new(code, format!("Reword the {what}: {words}; nothing was recorded."))
-    })
+}
+
+fn check_reword(
+    home: &crate::paths::Home,
+    config: &Config,
+    secrets: &crate::secrets::Secrets,
+    text: &FindingText<'_>,
+) -> Result<(), ActionFailure> {
+    let check = |part| super::act_forge::outward_hit(home, config, secrets, part);
+    let body = text.body();
+    let Some(hit) = check(&body) else { return Ok(()) };
+    let summary = check(text.summary.trim()).as_ref() == Some(&hit);
+    let proof = check(text.proof.trim()).as_ref() == Some(&hit);
+    let at = match (summary, proof) {
+        (true, false) => "the finding's summary",
+        (false, true) => "the finding's proof",
+        (true, true) => "both the finding's summary and its proof",
+        (false, false) => "the text spanning the finding's summary and proof",
+    };
+    Err(hit.at(at))
+}
+
+fn review_words_error(what: &str, failure: ActionFailure) -> ErrorBody {
+    let (code, words) = match failure {
+        ActionFailure::Leak { words } => (ErrorCode::Leak, words),
+        ActionFailure::Internals { words } => (ErrorCode::Internals, words),
+        other => (ErrorCode::Refused, format!("{other:?}")),
+    };
+    ErrorBody::new(code, format!("Reword the {what}: {words}; nothing was recorded."))
 }
 
 #[cfg(test)]
@@ -468,9 +489,7 @@ mod tests {
         state
     }
 
-    #[test]
-    fn review_reply_words_skips_hide_checks_without_pr_and_enforces_on_pr_cards() {
-        let home = crate::paths::Home::new(PathBuf::from("/home/u/.local/share/mork"));
+    fn hide_internals() -> Config {
         let mut config: Config = serde_json::from_value(json!({
             "mork": {},
             "git": {"author": "Test <t@example.invalid>"},
@@ -478,7 +497,13 @@ mod tests {
         }))
         .unwrap();
         config.internals.hide = true;
+        config
+    }
 
+    #[test]
+    fn review_reply_words_skips_hide_checks_without_pr_and_enforces_on_pr_cards() {
+        let home = crate::paths::Home::new(PathBuf::from("/home/u/.local/share/mork"));
+        let config = hide_internals();
         let state = review_cards();
         let words = "Mork's reviewer-1 misread /home/u/.local/share/mork/clones/c1.";
         let drop_cmd = |card: &str| Command::Resolve {
@@ -509,20 +534,87 @@ mod tests {
                 .unwrap_err();
         assert_eq!(err.code, ErrorCode::Internals);
         assert!(err.message.contains("Reword the reply"), "{}", err.message);
+    }
 
-        let reword = Command::Reword {
-            card: CardId::new("pr-Web-7"),
-            n: 1,
-            summary: Some("The cache misses.".into()),
-            proof: Some("Run the proof in .git/mork/proofs/round-2/.".into()),
+    fn refused_finding_card() -> (mork_core::state::State, CardId) {
+        use mork_types::action::{Action, ActionStatus, ActionWhat};
+        use mork_types::card::Stage;
+
+        let mut state = review_cards();
+        let card = CardId::new("pr-Web-7");
+        let cd = state.cards.get_mut(&card).unwrap();
+        cd.stage = Stage::Review;
+        let action = mork_types::ActionId::new("a1");
+        cd.review.as_mut().unwrap().raised.push(
+            serde_json::from_value(json!({
+                "n": 1, "round": 1, "by": "foreman", "file": "cache.rs", "line": 2, "action": action,
+                "summary": "The cache misses in Mork.", "proof": "Run /home/u/runtime/cache.sh."
+            }))
+            .unwrap(),
+        );
+        let what = ActionWhat::Comment {
+            source: None,
+            card: card.clone(),
+            pr: 7,
+            file: "cache.rs".into(),
+            line: 2,
+            body: "The cache misses in Mork.\n\nRun /home/u/runtime/cache.sh.".into(),
+            repo: "team/repo".into(),
         };
-        let err =
-            check_review_reply_words(&state, &home, &config, crate::secrets::Secrets::default, &reword).unwrap_err();
+        state.actions.insert(
+            action.clone(),
+            Action {
+                id: action,
+                key: what.key(),
+                what,
+                status: ActionStatus::Dropped,
+                result: None,
+                words: None,
+                attempts: 1,
+                created_ms: 0,
+                done_ms: Some(0),
+                cancelled: false,
+                door: None,
+                unwritten: None,
+                withdrawn: false,
+            },
+        );
+        (state, card)
+    }
+
+    #[test]
+    fn reword_checks_the_complete_body_and_locates_the_hit() {
+        let (state, card) = refused_finding_card();
+        let home = crate::paths::Home::new(PathBuf::from("/home/u/runtime"));
+        let config = hide_internals();
+        let mut secrets = crate::secrets::Secrets::default();
+        secrets.add("a test value", "alpha\n\nomega");
+        secrets.add("a test value", "Fixture prefix");
+        let check = |summary: Option<&str>, proof: Option<&str>| {
+            let cmd = Command::Reword {
+                card: card.clone(),
+                n: 1,
+                summary: summary.map(str::to_owned),
+                proof: proof.map(str::to_owned),
+            };
+            check_review_reply_words(&state, &home, &config, || secrets.clone(), &cmd)
+        };
+
+        let err = check(None, Some("Run the cache test.")).unwrap_err();
         assert_eq!(err.code, ErrorCode::Internals);
+        assert!(err.message.contains("`mork` in the finding's summary"), "{}", err.message);
+        let err = check(Some("The cache misses."), None).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Internals);
+        assert!(err.message.contains("a path inside Mork's home in the finding's proof"), "{}", err.message);
+
+        let err = check(Some("  Fixture prefix alpha \n"), Some("\t omega shows the issue. ")).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Leak);
         assert!(
-            err.message.contains("Reword the finding: internals: `mork` in the finding's proof"),
+            err.message.contains("a test value, in the text spanning the finding's summary and proof"),
             "{}",
             err.message
         );
+        assert!(!err.message.contains("alpha") && !err.message.contains("omega"));
+        assert!(check(Some("The cache misses."), Some("Run the cache test.")).is_ok());
     }
 }

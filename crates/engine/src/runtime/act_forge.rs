@@ -68,14 +68,38 @@ pub(super) fn check_words(
     text: &str,
     what: &str,
 ) -> Result<(), ActionFailure> {
-    if let Some(kind) = secrets.hit(text) {
-        return Err(ActionFailure::Leak { words: format!("leak: this would publish {kind}, in {what}") });
+    outward_hit(home, config, secrets, text).map_or(Ok(()), |hit| Err(hit.at(what)))
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum OutwardHit<'a> {
+    // Values distinguish separate hits of the same kind and stay out of the error.
+    Secret(&'a str, &'a str),
+    Internals(String),
+}
+
+impl OutwardHit<'_> {
+    pub(super) fn at(&self, what: &str) -> ActionFailure {
+        match self {
+            Self::Secret(kind, _) => {
+                ActionFailure::Leak { words: format!("leak: this would publish {kind}, in {what}") }
+            }
+            Self::Internals(found) => ActionFailure::Internals { words: format!("internals: {found} in {what}") },
+        }
+    }
+}
+
+pub(super) fn outward_hit<'a>(
+    home: &crate::paths::Home,
+    config: &mork_types::config::Config,
+    secrets: &'a secrets::Secrets,
+    text: &str,
+) -> Option<OutwardHit<'a>> {
+    if let Some((kind, value)) = secrets.hit_value(text) {
+        return Some(OutwardHit::Secret(kind, value));
     }
     let home = home.root().display().to_string();
-    if let Some(found) = secrets::internals(&config.internals, &home, text) {
-        return Err(ActionFailure::Internals { words: format!("internals: {found} in {what}") });
-    }
-    Ok(())
+    secrets::internals(&config.internals, &home, text).map(OutwardHit::Internals)
 }
 
 pub fn run(c: &Call) -> Result<Value, ActionFailure> {

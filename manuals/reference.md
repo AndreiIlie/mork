@@ -1411,9 +1411,14 @@ Example: `mork ctl answer pr-web-42 3 'This also affects recipients with account
 Rewords a PR review card's finding whose comment the engine's outward check refused, and posts its comment again.
 
 `mork ctl reword <card> <n> [--summary '<words>'] [--proof '<words>']`, at least one of them given; the one left out keeps its words.
-The comment's body is the new summary, a blank line and the proof, at the same file and line.
-The engine runs the full outward check (secrets, a path inside Mork's home, and with `[internals] hide` on its words, markers, `mork` and seat names) on the new words first, and refuses with code `leak` or `internals`: "Reword the finding: <what it found>; nothing was recorded."
-When a finding's comment is refused, its foreman gets a "Reword a comment" request naming the finding's number and this command, and the review card stays open until each refused finding is reworded and posted, or resolved.
+The comment keeps its file and line.
+Its body joins the summary and proof with a blank line when there is a proof.
+The engine runs the full outward check on that body before recording the change, including the stored summary or proof when its option is omitted.
+It checks for secrets and paths inside Mork's home, and with `[internals] hide` on, its words, markers, `mork` and seat names.
+A refusal uses code `leak` or `internals` and locates the hit in the summary, the proof, or the text spanning them.
+When a finding's comment is refused, its foreman gets a "Reword a comment" request naming the finding's number and this command.
+Run `mork ctl findings <card> --full` to read the stored summary and proof.
+The review card stays open until each refused finding is reworded and posted, or resolved.
 A finding raised again in a later round whose comment was never posted is posted with its current summary and proof.
 The review card's own foreman's, the operator's or an orchestrator's: anyone else is buzzed.
 Answers `{"reword": {"card", "n", "action"}}`, `action` the new comment's.

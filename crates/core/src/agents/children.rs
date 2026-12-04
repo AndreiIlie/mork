@@ -194,12 +194,21 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         m.images = r.hand.images.clone();
     }
     let completion = finished && !asks;
-    if !p.deliver_report(&recipient, &who.key, seq)
+    if !(completion && who.role == Role::Reviewer && after_pr_verdict(card))
+        && !p.deliver_report(&recipient, &who.key, seq)
         && !(completion && round.is_some_and(|n| round_has_verdict(card, n)))
     {
         wake_for_child(p, &recipient, &from, round, completion);
     }
     true
+}
+
+// Reviewers can be asked to correct a PR reply while its verdict's comments are still settling.
+fn after_pr_verdict(card: &Card) -> bool {
+    card.pr.is_some()
+        && card.review.as_ref().is_some_and(|r| {
+            r.pending().is_none() && r.finished.as_ref().is_some_and(|f| card.head.as_ref() == Some(&f.head))
+        })
 }
 
 pub(super) fn wake_for_child(p: &mut Poster<'_>, target: &Who, from: &Sender, round: Option<u32>, completion: bool) {

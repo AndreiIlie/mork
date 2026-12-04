@@ -327,8 +327,13 @@ fn sent_back(p: &mut Poster<'_>, mut a: Action, words: &str, ctx: Ctx<'_>) {
         );
         crate::queue::members::send_back(p, cd, &text, ctx);
     }
-    if let ActionWhat::Comment { card, .. } = &what {
-        crate::reviews::reword::comment_refused(p, card, &id, words);
+    if let ActionWhat::Comment { card, .. } = &what
+        && !crate::reviews::reword::comment_refused(p, card, &id, words)
+    {
+        crate::reviews::cards::to_operator(p, card, &format!("A PR comment was refused and skipped. {words}"));
+        if p.card_ref(card.as_str()).and_then(|c| c.review.as_ref()).is_some_and(|r| r.comments.contains(&id)) {
+            crate::reviews::results::done_once_posted(p, card, ctx);
+        }
     }
 }
 

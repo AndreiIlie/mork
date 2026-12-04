@@ -21,26 +21,33 @@ pub struct Words<'a> {
     pub proof: Option<&'a str>,
 }
 
+/// A finding's effective text after applying a replacement.
+pub struct FindingText<'a> {
+    pub summary: &'a str,
+    pub proof: &'a str,
+}
+
+impl FindingText<'_> {
+    /// The exact body queued for the inline comment.
+    pub fn body(&self) -> String {
+        super::findings::parts_body(self.summary, self.proof)
+    }
+}
+
 /// `reword <card> <n>`: replaces an unresolved finding's summary or proof, its comment refused and never
 /// posted, and asks its comment again with them.
 pub(super) fn reword(state: &State, from: &Sender, card: &CardId, n: u64, words: &Words<'_>, ctx: Ctx<'_>) -> Decision {
-    let Some(mut c) =
-        card_exact_or_lowercase(state, card).filter(|c| c.mode == Mode::Review && c.pr.is_some()).cloned()
-    else {
-        return Decision::refused(format!("`reword` rewords a PR review card's finding; {card} isn't one"));
+    let (c, text) = match replacement(state, card, n, words) {
+        Ok(replacement) => replacement,
+        Err(why) => return Decision::refused(why),
     };
+    let mut c = c.clone();
     let id = c.id.clone();
-    let (summary, proof) = (words.summary.map(str::trim), words.proof.map(str::trim));
-    if let Err(why) = eligible(state, &c, n, summary, proof) {
-        return Decision::refused(why);
-    }
     let Some(r) = c.review.as_deref_mut() else { return Decision::refused("the card has no review") };
     let Some(x) = r.raised.iter_mut().find(|x| u64::from(x.n) == n) else {
         return Decision::refused("no such finding");
     };
     let found = x.n;
-    let new_summary = summary.unwrap_or(&x.summary).to_owned();
-    let new_proof = proof.unwrap_or(&x.proof).to_owned();
     let mut p = Poster::for_ctx(state, ctx);
     let Some(ActionWhat::Comment { source, card, pr, file, line, repo, .. }) =
         x.action.as_ref().and_then(|a| p.action(a.as_str())).map(|a| a.what)
@@ -48,15 +55,14 @@ pub(super) fn reword(state: &State, from: &Sender, card: &CardId, n: u64, words:
         return Decision::refused(format!("finding #{n}'s refused comment is no longer available"));
     };
     for f in c.findings.iter_mut().filter(|f| super::findings::same(x, f)) {
-        f.summary.clone_from(&new_summary);
-        f.proof.clone_from(&new_proof);
+        text.summary.clone_into(&mut f.summary);
+        text.proof.clone_into(&mut f.proof);
     }
-    let body = super::findings::parts_body(&new_summary, &new_proof);
-    x.summary = new_summary;
-    x.proof = new_proof;
+    text.summary.clone_into(&mut x.summary);
+    text.proof.clone_into(&mut x.proof);
     r.reword.remove(&found);
     p.put_card(c);
-    let what = ActionWhat::Comment { source, card, pr, file, line, body, repo };
+    let what = ActionWhat::Comment { source, card, pr, file, line, body: text.body(), repo };
     let Some(action) = super::findings::ask(&mut p, &id, found, what) else {
         return Decision::refused(format!("finding #{n}'s comment could not be queued"));
     };
@@ -66,7 +72,17 @@ pub(super) fn reword(state: &State, from: &Sender, card: &CardId, n: u64, words:
     d
 }
 
-fn eligible(state: &State, c: &Card, n: u64, summary: Option<&str>, proof: Option<&str>) -> Result<(), String> {
+/// Validates a reword request and returns its review card and effective finding text for the outward check.
+pub fn replacement<'a>(
+    state: &'a State,
+    card: &CardId,
+    n: u64,
+    words: &Words<'a>,
+) -> Result<(&'a Card, FindingText<'a>), String> {
+    let Some(c) = card_exact_or_lowercase(state, card).filter(|c| c.mode == Mode::Review && c.pr.is_some()) else {
+        return Err(format!("`reword` rewords a PR review card's finding; {card} isn't one"));
+    };
+    let (summary, proof) = (words.summary.map(str::trim), words.proof.map(str::trim));
     if summary.is_none() && proof.is_none() {
         return Err("give the finding's new `--summary`, `--proof` or both".into());
     }
@@ -91,7 +107,7 @@ fn eligible(state: &State, c: &Card, n: u64, summary: Option<&str>, proof: Optio
     if !refused.is_some_and(|a| a.status == ActionStatus::Dropped && matches!(a.what, ActionWhat::Comment { .. })) {
         return Err(format!("finding #{n}'s comment wasn't refused: only a refused comment is reworded"));
     }
-    Ok(())
+    Ok((c, FindingText { summary: summary.unwrap_or(&x.summary), proof: proof.unwrap_or(&x.proof) }))
 }
 
 /// Who may reword a review card's finding: its own foreman, the operator or an orchestrator.
@@ -105,21 +121,16 @@ pub fn buzz(state: &State, from: &Sender, card: &CardId) -> Option<ErrorBody> {
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-/// A refused finding comment waits for its rewording, its foreman asked with the finding's number and the
-/// command; another comment keeps the plain request. The review card ends only once it is reworded or resolved.
-pub(crate) fn comment_refused(p: &mut Poster<'_>, card: &CardId, action: &ActionId, words: &str) {
-    let seat = crate::messages::requests::primary(p, card);
-    let n = p.card(card).and_then(|c| {
-        let r = c.review?;
+/// Requests a correction and keeps the review open if the comment belongs to an open finding.
+pub(crate) fn comment_refused(p: &mut Poster<'_>, card: &CardId, action: &ActionId, words: &str) -> bool {
+    let n = p.card_ref(card.as_str()).and_then(|c| {
+        let r = c.review.as_ref()?;
         r.raised.iter().find(|x| !x.resolved && x.action.as_ref() == Some(action)).map(|x| x.n)
     });
-    let Some(n) = n else {
-        let text = format!("A comment was refused: {words}. Reword the finding, then post it again.");
-        crate::messages::requests::ask_agent(p, card, seat, "Reword a comment", &text);
-        return;
-    };
+    let Some(n) = n else { return false };
+    let seat = crate::messages::requests::primary(p, card);
     let text = format!(
-        "Finding #{n}'s comment was refused: {words}. Reword it with `mork ctl reword {card} {n} --summary '<summary>' --proof '<proof>'` (either or both); the review card waits for it."
+        "Finding #{n}'s comment was refused: {words}. Read its summary and proof with `mork ctl findings {card} --full`. Reword it with `mork ctl reword {card} {n} --summary '<summary>' --proof '<proof>'` (either or both). The review card waits for it."
     );
     let request = crate::messages::requests::ask_agent(p, card, seat, "Reword a comment", &text);
     if let Some(mut c) = p.card(card)
@@ -128,6 +139,7 @@ pub(crate) fn comment_refused(p: &mut Poster<'_>, card: &CardId, action: &Action
         r.reword.insert(n, RewordReply { action: action.clone(), request });
         p.put_card(c);
     }
+    true
 }
 
 /// What sends a PR review card's failing verdict back once: each finding whose comment the hide list would

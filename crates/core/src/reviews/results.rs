@@ -1,5 +1,5 @@
 //! A review run's result (fac-269): reported to the operator, a colleague's PR result posted as its comments, ours only clean
-//! (fac-375), and the card closed once they are posted. A review verdict alone never merges a PR.
+//! (fac-375), and the card closed once posting settles. A review verdict alone never merges a PR.
 
 use mork_types::CardId;
 use mork_types::action::{Action, ActionStatus, ActionWhat};
@@ -155,11 +155,7 @@ pub fn done_once_posted(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
     // Our PR's ending is no news of the operator's: its results went to our card's foreman (fac-375).
     if !c.pr.is_some_and(|n| crate::queue::approval::owner(p.state, c.project.as_str(), n).is_some()) {
         let threads = super::threads::notice(p, &c);
-        super::cards::to_operator(
-            p,
-            id,
-            &format!("The review is complete and its results are posted: the review card ends.{threads}"),
-        );
+        super::cards::to_operator(p, id, &format!("The review card is complete.{threads}"));
     }
     crate::lifecycle::stops::superseded(p, c, ctx);
     crate::agents::closing::card_ended(p, id, false, ctx.config);

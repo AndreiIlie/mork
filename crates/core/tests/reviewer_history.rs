@@ -1176,6 +1176,8 @@ fn refused_still_open_reply_returns_to_its_reviewer_for_rewording() {
             if commit == &h2 && body == &format!("Still open at {}.\n\n{revised}", h2.short())
     ));
     assert_eq!(sim.card(rc).stage, Stage::Review);
+    assert!(!sim.owed(foreman), "a corrected reply needs no foreman turn while it posts");
+    assert!(sim.messages(rc).iter().any(|m| m.text.contains("passed its topic: Reply reworded")));
     sim.returned(&replacement.id, Ok(json!({})));
     let card = sim.card(rc);
     assert_eq!(card.stage, Stage::Done);
@@ -1377,7 +1379,10 @@ fn refused_finding_comment_is_reworded_by_its_foreman_and_posted_again() {
     let by_reviewer = sim.cmd(Sender::Agent(AgentKey::new("pr-ex-5610/reviewer-1")), reword.clone());
     assert_eq!(by_reviewer.unwrap_err().code, ErrorCode::Buzz);
     let prompt = run_turn(&mut sim, foreman, &[reword], reply("working", "Reworded"));
-    assert!(prompt.contains("Finding #1's comment was refused") && prompt.contains("mork ctl reword pr-ex-5610 1"));
+    assert_contains_all(
+        &prompt,
+        &["Finding #1's comment was refused", "mork ctl reword pr-ex-5610 1", "mork ctl findings pr-ex-5610 --full"],
+    );
 
     let again = sim.action_of(|what| matches!(what, ActionWhat::Comment { file, .. } if file == "src/a.rs"));
     assert_ne!(again.id, refused);
@@ -1390,6 +1395,32 @@ fn refused_finding_comment_is_reworded_by_its_foreman_and_posted_again() {
     assert_eq!(card.findings[0].summary, "Missing guard on empty input");
     sim.returned(&again.id, Ok(json!({"id": 101})));
     assert_eq!(sim.card(rc).stage, Stage::Done);
+}
+
+#[test]
+fn refused_non_finding_comment_leaves_a_notice_and_finishes_the_review() {
+    use mork_types::action::{ActionStatus, ActionWhat};
+    use mork_types::card::Stage;
+    use mork_types::work::ActionFailure;
+
+    let rc = "pr-ex-5610";
+    let mut sim = Sim::new();
+    pr_round_one_verdict(&mut sim, rc, verdict_reply("review-pass", "No findings", vec![]));
+    sim.suite(rc, 0);
+    let refused = sim.action_of(|what| {
+        matches!(what, ActionWhat::Comment { file, body, .. }
+        if file.is_empty() && body == "No findings.")
+    });
+    assert_eq!(sim.card(rc).stage, Stage::Review);
+    let words = "the outward check refused the result comment";
+    sim.returned(&refused.id, Err(ActionFailure::Internals { words: words.into() }));
+
+    assert_eq!(sim.state.actions[&refused.id].status, ActionStatus::Dropped);
+    assert_eq!(sim.card(rc).stage, Stage::Done);
+    let messages = sim.messages(rc);
+    assert!(messages.iter().any(|m| m.text.contains("A PR comment was refused and skipped") && m.text.contains(words)));
+    assert!(!messages.iter().any(|m| m.headline == "Reword a comment"));
+    assert!(!sim.owed("pr-ex-5610/foreman"));
 }
 
 #[test]
