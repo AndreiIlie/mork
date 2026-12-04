@@ -1,7 +1,7 @@
 //! Codex's app-server stream (fac-389): a walled turn's notifications, read as its exec stream is. The reply is the
 //! turn's last agent message. New model output confirms the preceding delivered messages.
 
-use mork_types::seen::DetailKind;
+use mork_types::seen::{DetailKind, StepStatus};
 use serde_json::Value;
 
 use super::{StreamState, codex, turn};
@@ -30,6 +30,7 @@ pub fn read_line(st: &mut StreamState, line: &str, end: u64) {
         Some("turn/started") => turn::started(st),
         Some("item/started") => item(st, params, false),
         Some("item/completed") => item(st, params, true),
+        Some("turn/plan/updated") => plan(st, params),
         Some("turn/completed") => completed(st, params.get("turn").unwrap_or(&Value::Null)),
         Some("error") if will_retry(params) => retry(st, params, end),
         Some("error") => {
@@ -80,6 +81,17 @@ fn answered(st: &mut StreamState, ev: &Value) {
         turn::started(st);
         st.thread = Some(t.to_owned());
     }
+}
+
+// The plan's update says the whole list, its statuses camelCase; one it doesn't know is still to come.
+fn plan(st: &mut StreamState, params: &Value) {
+    let Some(steps) = params.get("plan").and_then(Value::as_array) else { return };
+    let status = |s: &Value| match s.get("status").and_then(Value::as_str) {
+        Some("inProgress") => StepStatus::InProgress,
+        Some("completed") => StepStatus::Completed,
+        _ => StepStatus::Pending,
+    };
+    turn::replace_list(st, steps.iter().map(|s| (s.get("step").and_then(Value::as_str).unwrap_or(""), status(s))));
 }
 
 // Codex sets these codes from the provider's refusal code, never from its words (fac-827).
