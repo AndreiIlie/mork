@@ -53,6 +53,7 @@ impl Rig {
         rig.set_env("PATH", &path);
         let log = rig.log_path().display().to_string();
         rig.set_env("FAKE_LOG", &log);
+        rig.set_env("MORK_TEST_SKIP_STALL_NUDGES", "1");
         rig
     }
 

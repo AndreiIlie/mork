@@ -6,7 +6,7 @@ mod common;
 use common::{Sim, reply};
 use mork_core::agents::pools;
 use mork_core::agents::turns::{due, plan};
-use mork_core::decide::Event;
+use mork_core::decide::{Ctx, Event, decide};
 use mork_core::lifecycle::lookback::live;
 use mork_types::AskId;
 use mork_types::ask::AskKind;
@@ -985,6 +985,12 @@ fn stalled_card_wakes_on_the_same_tick_as_an_auto_pass_starts() {
         s.end_job(&id, clean.clone());
     }
     assert!(s.state.agents["web-1/builder"].owed.is_none());
+    let without_nudge = decide(&s.state, &Event::Tick, Ctx { skip_stall_nudges: true, now: s.now + 1000, ..s.ctx() });
+    let mut fixture_state = s.state.clone();
+    fixture_state.commit(&without_nudge.changes);
+    assert!(fixture_state.agents["web-1/builder"].owed.is_none());
+    assert!(live(&fixture_state, &PROJECT.into()).is_some());
+
     tick(&mut s);
     assert!(s.state.agents["web-1/builder"].owed.is_some());
     assert!(running(&s));

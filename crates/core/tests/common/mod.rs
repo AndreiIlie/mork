@@ -207,6 +207,7 @@ impl Sim {
             now: self.now,
             config: &self.config,
             faults: false,
+            skip_stall_nudges: false,
             claude_accounts: &self.claude_accounts,
         }
     }

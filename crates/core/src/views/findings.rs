@@ -354,6 +354,7 @@ mod tests {
             now: 0,
             config: &cfg,
             faults: false,
+            skip_stall_nudges: false,
             claude_accounts: &claude_accounts,
         };
 
