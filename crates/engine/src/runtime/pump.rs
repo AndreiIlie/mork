@@ -357,7 +357,11 @@ impl Engine {
         let stdin = cli::agy::stdin(&job.spec.argv, &job.stdin);
         let new = folder::NewFolder { spec: &job.spec, stdin: stdin.as_bytes(), io_files: &files };
         if let Err(e) = folder::write_with_bundles(&self.opts.home.jobs(), &new, bundles) {
-            self.log(&format!("{id}: the folder couldn't be written: {e}"));
+            let words = format!("the folder couldn't be written: {e}");
+            self.log(&format!("{id}: {words}"));
+            if job.purpose.is_some() {
+                self.finish_work(&job, super::work::failed(words));
+            }
             return;
         }
         self.drop_sources(&job);
