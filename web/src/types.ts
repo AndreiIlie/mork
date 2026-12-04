@@ -941,6 +941,7 @@ export type LiveMarks = {
   stage: string;
   working: Array<Role>;
   progress: number;
+  slot?: SlotState;
 };
 
 export type LiveRow = {
@@ -1468,6 +1469,10 @@ export type Share = {
   signed_out: boolean;
   read_ago: string | null;
 };
+
+export type SlotState =
+  | "waiting"
+  | "running";
 
 export type SpendRow = {
   group: QualityGroup;

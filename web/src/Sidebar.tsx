@@ -69,7 +69,7 @@ function ProjectTree({ board, screen, route }: { board: BoardView; screen: Scree
               <li key={r.id}>
                 <PageLink to={cardPath(r.id)} className={`${ROW} ${active ? "bg-gray-200" : "hover:bg-gray-100"}`}>
                   <div className="flex items-center gap-2">
-                    <StatusDot light={r.live?.light ?? null} working={working} />
+                    <StatusDot light={r.live?.light ?? null} slot={r.live?.slot ?? null} working={working} />
                     <span className="min-w-0 truncate font-mono text-label-12 font-medium text-gray-1000">{r.id}</span>
                     {raised && <HandIcon className="h-3 w-3 text-gray-1000" />}
                     <span className="ml-auto shrink-0 font-mono text-label-12 text-gray-700">{r.live?.stage}</span>

@@ -261,6 +261,16 @@ pub struct CarriedCard {
     pub title: String,
 }
 
+/// Where a live card stands on the test slots: parked for one, or running in one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SlotState {
+    /// Its engine checks or suite, or an agent's `mork test`, wait for a slot.
+    Waiting,
+    /// The engine holds a slot for its checks or suite.
+    Running,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveMarks {
     pub light: Option<Color>,
@@ -268,6 +278,9 @@ pub struct LiveMarks {
     /// Its agents at work.
     pub working: Vec<Role>,
     pub progress: u8,
+    /// Its test slot state, absent when it neither waits for a slot nor runs in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<SlotState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

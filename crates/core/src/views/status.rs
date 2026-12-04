@@ -4,11 +4,12 @@
 use mork_types::AgentKey;
 use mork_types::ask::Color;
 use mork_types::card::{Card, Stage};
-use mork_types::view::{AgentLight, Doing};
+use mork_types::view::{AgentLight, Doing, SlotState};
 
 use super::findings::folded_review;
 use super::outside::Outside;
 use super::pipeline::short_word;
+use crate::queue::leases::ENGINE;
 use crate::state::State;
 
 /// The card's light reflects open asks held by the operator, including its folded review's.
@@ -108,4 +109,15 @@ pub fn agent_light(state: &State, agent: &AgentKey, outside: &Outside) -> AgentL
 /// A card's short human step word for sidebar, board rows, and room rows (fac-680).
 pub fn stage_word(state: &State, card: &Card) -> String {
     short_word(state, card)
+}
+
+/// Where a card stands on the test slots: running when the engine holds a lease for it, else waiting when it isn't
+/// paused and its engine run or one of `seats` is parked for a slot.
+pub fn slot_state(state: &State, card: &Card, seats: &[&AgentKey], outside: &Outside) -> Option<SlotState> {
+    let engine_holds = state.leases.values().any(|l| l.holder.as_str() == ENGINE && l.card.as_ref() == Some(&card.id));
+    if engine_holds {
+        return Some(SlotState::Running);
+    }
+    let parked = card.gates.slot_wait.is_some() || seats.iter().any(|k| outside.slot_waits.contains(*k));
+    (parked && !card.paused).then_some(SlotState::Waiting)
 }

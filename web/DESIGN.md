@@ -55,7 +55,7 @@ Row vertical padding (`py-3`, `12px`) and gap (`gap-3`, `12px`) use Tailwind's s
 
 The following elements use colour.
 
-1. **Status dots (`Dot` / `StatusDot`) and favicon badge**: `red-700`, `amber-700`, `green-700`, and neutral `gray-500`. Working cards pulse gently with `.animate-pulse-soft` (disabled under `prefers-reduced-motion`). In the Card Room, yellow dots are omitted from stream message hands and seat buttons/headers (`asking` renders `gray-500`); the Card Tree's current-stage row carries one status dot (red, amber, pulsing green, or grey). The browser tab favicon mirrors `MorkMark` (`background-100` / `gray-1000`) and adds a top-right circular `red-700` or `amber-700` badge dot when hands wait on the operator.
+1. **Status dots (`Dot` / `StatusDot`) and favicon badge**: `red-700`, `amber-700`, `green-700`, and neutral `gray-500`. Working cards pulse gently with `.animate-pulse-soft` (disabled under `prefers-reduced-motion`). In the sidebar a card's dot is chosen in this order: red or yellow from an open ask the operator holds, then the slot look, then pulsing green while a seat works, then grey. The slot look has two states in the same 8px footprint and no new colour: a card waiting for a test slot (its engine checks or suite parked, or a seat parked in `mork test`, never a paused card) shows a hollow `gray-700` ring that breathes with `.animate-pulse-soft`, and a card whose engine checks or suite run in a slot shows a `green-700` arc turning with `animate-spin`. Under `prefers-reduced-motion` the ring stops breathing and the arc stops turning, staying a green ring with a gap, so the two stay distinct. Card Tree, Card Room header and Merge Queue dots keep the plain status dots. In the Card Room, yellow dots are omitted from stream message hands and seat buttons/headers (`asking` renders `gray-500`); the Card Tree's current-stage row carries one status dot (red, amber, pulsing green, or grey). The browser tab favicon mirrors `MorkMark` (`background-100` / `gray-1000`) and adds a top-right circular `red-700` or `amber-700` badge dot when hands wait on the operator.
 2. **Raised Hand label** sits in the message header. Its square label uses amber, red, or grey for a hand sent to the orchestrator.
 3. **Error text**: `red-900` for inline command refusals and error messages.
 4. **Cache-expiry countdowns (`Cold`)**: `amber-900` monospace text (`cold in Xm`), with no pill or row tint.
@@ -82,7 +82,7 @@ Geist's named scale, exposed as `text-<name>` utilities (no intermediate sizes a
 
 ## Radius, Borders, Spacing Rules, and Focus
 
-- **Radius**: `0px` everywhere except circular `8px` status dots (`rounded-full` inside `web/src/ui/Dot.tsx`).
+- **Radius**: `0px` everywhere except circular `8px` status dots, the slot ring and arc included (`rounded-full` inside `web/src/ui/Dot.tsx`).
 - **Borders**: `1px solid var(--color-gray-400)` (`border-gray-400` / `divide-gray-400`) for structural hairlines: sidebar edge, header/footer rules, banners, row lists, segmented controls, and secondary buttons; `border-gray-500` for bordered button hover.
 - **Outer gutter and inner edge**: One outer gutter (`--spacing-gutter`, `24px`) for pages, page headers, Card Room panes, pane rows, and composer; one inner edge (`--spacing-edge`, `16px`) for the left rail, bordered list rows, and cards.
 - **Rows own their padding**: Bordered containers holding full-bleed rows (`List`, `PaneList`, rail groups) have **zero vertical padding** (`py-0`) so active and hovered rows sit flush against hairlines with no dark gap.
@@ -114,7 +114,7 @@ Shared sharp-layout primitives live in `web/src/ui/`. **No primitive accepts a `
 | `web/src/ui/RoomDialog.tsx` | `RoomDialog` | `label`, `onClose`, optional `onResize`, and `children` as a function of `close`. A modal `<dialog>` laid over the nearest `main` (the Card Room, so the sidebar stays beside it) on a `bg-background-100/65` backdrop. Escape and `close` close it and call `onClose`, where the caller restores focus. Used by the image preview and the Card modal. |
 | `web/src/ui/ImagePreview.tsx` | `ImageThumbnail` | `url: string`, `name: string`, optional `draft: boolean`. Draft thumbnails are 64px high and sent thumbnails are 96px high. Both open the Card Room image preview. |
 | `web/src/ui/Page.tsx` | `PageHeader`, `PageScroll` | `PageHeader` (`crumbs`, `title`, optional `description`, `right` and `children` for sub-rows) with `px-gutter py-4 border-b`; `PageScroll` full-width scrolling body with `p-gutter`. |
-| `web/src/ui/Dot.tsx` | `Dot`, `StatusDot` | The sole circular primitive (`h-2 w-2 rounded-full`), supporting `grey`, `green`, `yellow`, `red`, and `pulse`. |
+| `web/src/ui/Dot.tsx` | `Dot`, `SlotDot`, `StatusDot` | The sole circular primitives (`h-2 w-2 rounded-full`): `Dot` supports `grey`, `green`, `yellow`, `red`, and `pulse`; `SlotDot` draws the sidebar's `waiting` ring and `running` arc; `StatusDot` picks red or yellow, then the slot look, then green working, then grey. |
 
 ## Components and Patterns
 
