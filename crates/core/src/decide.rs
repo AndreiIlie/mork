@@ -31,6 +31,8 @@ pub struct Ctx<'a> {
     pub scores: &'a mork_types::choice::Scores,
     /// A build with `faults`: the echo role and `debug.sleep` exist (1.10.4).
     pub faults: bool,
+    /// App fixtures can leave a card idle without starting an unscripted turn.
+    pub skip_stall_nudges: bool,
 }
 
 /// How a job ended, as the engine read it from its folder (1.4.6, 1.4.7).

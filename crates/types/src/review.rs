@@ -5,10 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    action::RewordReply,
-    ids::{ActionId, CardId, Sha},
-};
+use crate::ids::{ActionId, CardId, Sha};
 
 /// What a change makes of each file it touches, by path: the file's mode and blob after it
 /// (`100644 <blob>`), a deleted file's zeros. A rename is a deletion and an addition.
@@ -51,7 +48,7 @@ pub struct Review {
     pub comments: Vec<ActionId>,
     /// The current run's refused still-open replies awaiting replacement, keyed by finding number.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub reword: BTreeMap<u32, RewordReply>,
+    pub reword: BTreeMap<u32, crate::action::RewordReply>,
     #[serde(default)]
     pub rounds: Vec<Round>,
     /// What to review once the round under way has its verdict: the latest content asked while it ran.

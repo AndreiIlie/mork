@@ -324,6 +324,7 @@ impl Engine {
             reservation_costs: self.routing.costs.as_deref(),
             scores: &self.scores,
             faults: self.faults(),
+            skip_stall_nudges: faults::test_env("MORK_TEST_SKIP_STALL_NUDGES").is_some(),
             claude_accounts: &self.views_cache.claude_accounts.statuses,
         }
     }
