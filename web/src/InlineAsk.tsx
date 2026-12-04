@@ -156,15 +156,28 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
   );
 }
 
-function fenceOpen(line: string): { ch: string; len: number } | null {
-  const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-  if (m === null) return null;
-  if (m[1][0] === "`" && m[2].includes("`")) return null;
-  return { ch: m[1][0], len: m[1].length };
+interface Fence {
+  ch: string;
+  len: number;
+  quoteDepth: number;
 }
 
-function fenceClose(line: string, open: { ch: string; len: number }): boolean {
-  const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+function countQuotes(line: string): number {
+  const m = /^(?:[ \t]*>)+/.exec(line);
+  return m === null ? 0 : (m[0].match(/>/g) ?? []).length;
+}
+
+function fenceOpen(line: string): Fence | null {
+  const body = line.replace(/^(?:[ \t]*(?:>|(?:\d+\.|[-*+])[ \t]+))*[ \t]*/, "");
+  const m = /^(`{3,}|~{3,})(.*)$/.exec(body);
+  if (m === null) return null;
+  if (m[1][0] === "`" && m[2].includes("`")) return null;
+  return { ch: m[1][0], len: m[1].length, quoteDepth: countQuotes(line) };
+}
+
+function fenceClose(line: string, open: Fence): boolean {
+  const body = line.replace(/^(?:[ \t]*>)*[ \t]*/, "");
+  const m = /^(`{3,}|~{3,})[ \t]*$/.exec(body);
   return m !== null && m[1][0] === open.ch && m[1].length >= open.len;
 }
 
@@ -172,10 +185,14 @@ function fenceClose(line: string, open: { ch: string; len: number }): boolean {
 export function keepLines(text: string): string {
   const isItem = (l: string) => /^\s*(\d+\.|[-*])\s+/.test(l);
   const lines = text.split("\n");
-  let open: { ch: string; len: number } | null = null;
+  let open: Fence | null = null;
   let prevWasClose = false;
   return lines
     .map((l, i) => {
+      if (open !== null && countQuotes(l) < open.quoteDepth) {
+        open = null;
+        prevWasClose = false;
+      }
       if (open !== null) {
         if (fenceClose(l, open)) {
           open = null;
