@@ -207,6 +207,40 @@ mod tests {
     }
 
     #[test]
+    fn slash_commands_preserve_branch_review_targets() {
+        let card = "branch-my-team.example.com-fix-header";
+        assert_eq!(
+            sent(&format!("/close {card} 'Review withdrawn'"), false, &[])["cmd"]["close"],
+            json!({"card":card,"why":"Review withdrawn"})
+        );
+        assert_eq!(sent(&format!("/stop {card}"), false, &[])["cmd"]["stop"], json!({"card":card}));
+        let place = format!("{card}/foreman/dm");
+        assert_eq!(sent(&format!("/history {place}"), false, &[])["cmd"]["history"]["place"], place);
+        assert_eq!(
+            sent("/close 'Review withdrawn'", false, &[])["cmd"]["close"],
+            json!({"card":"ex-1","why":"Review withdrawn"})
+        );
+        assert_eq!(
+            sent(&format!("/close --why '{card} was withdrawn'"), false, &[])["cmd"]["close"],
+            json!({"card":"ex-1","why":format!("{card} was withdrawn")})
+        );
+    }
+
+    #[test]
+    fn ambiguous_branch_review_close_stays_in_the_composer() {
+        for (text, reason) in [
+            ("/close branch-ex-topic", "needs `why`"),
+            ("/close branch-ex Review withdrawn", "is not a branch-review card ID"),
+            ("/close Branch-ex-topic Review withdrawn", "is not a branch-review card ID"),
+            ("/close branch-ex-topic/foreman/dm Review withdrawn", "is not a branch-review card ID"),
+        ] {
+            let error = &local(text, false)["err"];
+            assert_eq!(error["code"], "invalid");
+            assert!(error["message"].as_str().unwrap().contains(reason));
+        }
+    }
+
+    #[test]
     fn typed_watch_leaves_the_browsers_subscription_alone() {
         for text in ["/watch", "/watch main", "/watch screen ex-1 --tail 20 --full"] {
             let error = &local(text, false)["err"];
