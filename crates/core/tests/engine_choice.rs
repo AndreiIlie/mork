@@ -1337,3 +1337,37 @@ fn a_closing_seat_reserves_its_launched_pair_not_an_unlaunched_pending_one() {
     // The closing builder's $100 on the codex week leaves 29 points, as the pass sees it.
     assert!((factor_of(start, "gpt-6.2-sol") - 0.5 / 0.29).abs() < 1e-4, "{start}");
 }
+
+// fac-850: an unwalled outside review's foreman may run Codex only on its card's Outside standing.
+#[test]
+fn outside_reviews_started_in_one_poll_count_each_others_reservations() {
+    let mut s = Sim::new();
+    s.state.stances.clear();
+    s.config.seats.entry("review-foreman".into()).or_default().wall = Some(mork_types::config::Wall::None);
+    s.scores = table(&[("review-foreman", SOL, 1000.0, 1.0)], json!({}));
+    let week = reading(Cli::Codex, "week", 50, s.now + 7 * DAY_MS / 2, false, s.now);
+    put(&mut s, week);
+    let roles = [("review-foreman".to_owned(), mork_types::routing::Estimate { sum: 100.0, weight: 1.0 })].into();
+    s.reservation_costs = Some(mork_types::routing::Costs { pairs: Default::default(), roles });
+    let pr = |pr: u64| mork_types::work::OpenPr {
+        review_requested: false,
+        pr,
+        author: "colleague".into(),
+        title: format!("PR {pr}"),
+        branch: format!("feat-{pr}"),
+        head: common::sha(&format!("h{pr}")),
+        fork: false,
+        ours: false,
+        dest: "master".into(),
+        updated: String::new(),
+        link: String::new(),
+        description: String::new(),
+        tickets: Vec::new(),
+    };
+    s.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr(7), pr(8)] });
+    let starts = choices(&s);
+    assert_eq!(starts.len(), 2, "{starts:?}");
+    // Neither card is in the state yet: the second sees the first's $100 as spent only from the staged card.
+    let close = |r: &Value, f: f64| (factor_of(r, "gpt-6.2-sol") - f).abs() < 1e-4;
+    assert!(close(&starts[0], 1.0) && close(&starts[1], 0.5 / 0.29), "{starts:?}");
+}

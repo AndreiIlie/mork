@@ -42,8 +42,7 @@ pub(crate) fn rate(p: &mut Poster<'_>, a: &mut Agent, difficulty: Difficulty, ct
     }
     let chosen = choice::assign(p, a, Why::Start, None, ctx);
     if chosen.is_ok() && a.retiring.is_none() && matches!(a.status, AgentStatus::Waiting { .. }) {
-        a.status = AgentStatus::Idle;
-        a.not_before = None;
+        crate::agents::seats::end_wait(a);
     } else if chosen.is_err() {
         // Keep the launched pair for session continuity while the tick waits for an eligible pair.
         a.pending = a.choice.clone().filter(|c| models::offered(ctx.config, a, at, c)).map(|mut c| {

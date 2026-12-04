@@ -161,6 +161,7 @@ fn deliverables(run: Option<&Card>) -> Value {
 /// `projects`: each project's name, base, board prefix, where it lives, and its auto switch (fac-233).
 pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
     let config = ctx.config;
+    let spare = crate::lifecycle::trigger::auto_headroom(state, ctx).map(|quota| quota.spare);
     let list: Vec<Value> = config
         .ordered_projects()
         .filter_map(|n| config.projects.get(n).map(|p| (n, p)))
@@ -175,10 +176,8 @@ pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
                 let last = state.lookbacks.get(name).and_then(|rows| rows.get(&read));
                 let running = live.filter(|(_, active)| *active == read).map(|(id, _)| id);
                 if config.mode == mork_types::lookback::Trigger::Auto {
-                    use crate::lifecycle::trigger;
-                    let spare = trigger::headroom(state, ctx).map(|quota| quota.spare);
                     let mut row = json!({"read": read, "mode": config.mode, "last": last, "running": running});
-                    trigger::progress(state, name, read, ctx).record(&mut row, spare);
+                    crate::lifecycle::trigger::progress(state, name, read, ctx).record(&mut row, spare);
                     return row;
                 }
                 json!({"read": read, "mode": config.mode, "landings": config.landings, "edits": config.edits,

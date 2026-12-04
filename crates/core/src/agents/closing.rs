@@ -140,8 +140,7 @@ pub fn resume(p: &mut Poster<'_>, id: &CardId) {
             a.wake_after = false;
             a.cuts = 0;
             if matches!(a.status, AgentStatus::Waiting { .. }) {
-                a.status = AgentStatus::Idle;
-                a.not_before = None;
+                super::seats::end_wait(&mut a);
             }
         }
         p.journal("closing.resumed", Some(id.as_str()), json!({"agent": key}));

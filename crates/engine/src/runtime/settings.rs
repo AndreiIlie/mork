@@ -45,7 +45,6 @@ impl Engine {
             self.views_cache.claude_accounts =
                 crate::claude_accounts::Accounts::of(&self.opts.home.logins(), &self.ctx.config);
         }
-        self.refresh_routing(crate::clock::now_ms());
         self.pipe.slots.freed = true;
         self.publish_screen();
         Ok(json!({"config.change":{}}))

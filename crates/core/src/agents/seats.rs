@@ -136,6 +136,14 @@ pub fn resumed(state: &State, a: &mut Agent) {
     a.cuts = 0;
 }
 
+/// Ends a usage-limit or pool wait: a waiting seat is idle again, and no earliest start holds it back.
+pub(crate) fn end_wait(a: &mut Agent) {
+    if matches!(a.status, AgentStatus::Waiting { .. }) {
+        a.status = AgentStatus::Idle;
+    }
+    a.not_before = None;
+}
+
 // Version 5 keeps no prompt to run again: the turn is a fresh one, its news given back.
 fn fresh(a: &mut Agent) {
     a.owed = Some(Owed::Wake);
