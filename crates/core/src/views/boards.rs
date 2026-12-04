@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
 
 use mork_types::card::{BoardCard, Card, Landing, Stage};
+use mork_types::state::Agent;
 use mork_types::view::{AgentLight, BoardGroup, BoardRow, BoardView, CarriedCard, LiveMarks, MergeQueue};
-use mork_types::{CardId, ProjectId};
+use mork_types::{AgentKey, CardId, ProjectId};
 
 use super::findings::{folded_parent, folded_review};
 use super::order::{by_number, live_cards};
 use super::outside::Outside;
-use super::status::{agent_light, card_light, stage_word};
+use super::status::{agent_light, card_light, slot_state, stage_word};
 use crate::decide::Ctx;
 use crate::state::State;
 
@@ -132,23 +133,35 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
     let title = state.board.get(id).map(|b| b.title.clone()).or_else(|| card.map(|c| c.title.clone()));
     let live = card.filter(|c| c.stage.is_live()).map(|c| {
         let folded = folded_review(state, c).map(|rc| rc.id.clone());
+        let seats: Vec<&Agent> = state
+            .agents
+            .values()
+            .filter(|a| {
+                let rev = folded
+                    .as_ref()
+                    .is_some_and(|rc| crate::messages::places::card_of(state, a.place.as_str()).as_ref() == Some(rc));
+                a.place == c.id.as_str() || rev
+            })
+            .collect();
+        let keys: Vec<&AgentKey> = state
+            .agents
+            .values()
+            .filter(|a| {
+                let owner = crate::messages::places::card_of(state, a.place.as_str());
+                owner.as_ref() == Some(&c.id) || owner.as_ref().is_some_and(|id| Some(id) == folded.as_ref())
+            })
+            .map(|a| &a.key)
+            .collect();
         LiveMarks {
             light: card_light(state, c),
             stage: stage_word(state, c),
-            working: state
-                .agents
-                .values()
-                .filter(|a| {
-                    let own = a.place == c.id.as_str();
-                    let rev = folded.as_ref().is_some_and(|rc| {
-                        crate::messages::places::card_of(state, a.place.as_str()).as_ref() == Some(rc)
-                    });
-                    own || rev
-                })
+            working: seats
+                .iter()
                 .filter(|a| agent_light(state, &a.key, outside) == AgentLight::Working)
                 .map(|a| a.role)
                 .collect(),
             progress: super::pipeline::progress(state, c, outside),
+            slot: slot_state(state, c, &keys, outside),
         }
     });
     BoardRow {
