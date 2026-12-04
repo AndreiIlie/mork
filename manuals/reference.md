@@ -2154,7 +2154,8 @@ Example: `mork test --run npm test -- src/reader.test.js`
 ### mork test --checks
 
 Runs the project's checks command on your clone as it stands, uncommitted changes and new files included, in a test slot: `mork test --checks`.
-Reviewers are refused because candidate checks already passed before their round. Reviewers use `mork test --run` for proofs and mutation checks.
+Reviewers are refused because candidate checks already passed before their round.
+Reviewers use `mork test --run` for proofs and mutation checks.
 The checks command runs from the clone's root with the gate's arguments: `--base` the branch point of your HEAD with `origin/<base>` (in a clone with none, a review round's, the card's fork), `--json` its report, and no paths (paths given are ignored, and it says so).
 The engine scans the submitted commits for known secrets when the card reaches checks.
 When `[internals] hide` is on, a full card's run also checks the commit messages from that branch point to HEAD against the hide list, as the submission does, and prints each word found with the commits holding it; any hit makes it exit 1 even when the checks pass.

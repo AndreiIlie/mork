@@ -161,11 +161,8 @@ fn rereview_uses_the_stored_source_and_loads_its_pr_review() {
     assert_eq!(by_builder["rereview"], json!({"card": exact, "review": rc}));
 }
 
-// fac-939: reads, `post` and a qualified child name find a mixed-case review card by its exact spelling first.
 #[test]
-fn reads_post_and_routing_find_the_exact_card_before_its_lowercase_sibling() {
-    use mork_core::messages::places::Who;
-    use mork_core::messages::routes::{Route, route};
+fn reads_and_post_find_the_exact_card_before_its_lowercase_sibling() {
     use mork_core::views::journal::Read;
     let mut s = Sim::new();
     let (exact, lower) = ("pr-Ex-7", "pr-ex-7");
@@ -183,8 +180,16 @@ fn reads_post_and_routing_find_the_exact_card_before_its_lowercase_sibling() {
     }
     let summary = &s.operator(json!({"findings": {"card": exact}})).unwrap()["findings"]["findings"][0]["summary"];
     assert_eq!(summary, "Exact guard");
+}
 
-    for card in [exact, lower] {
+#[test]
+fn qualified_recipients_respect_exact_card_spelling() {
+    use mork_core::messages::places::Who;
+    use mork_core::messages::routes::{Route, route};
+    let mut s = Sim::new();
+    let (exact, lower) = ("pr-Ex-7", "pr-ex-7");
+    for (card, pr) in [(exact, 7), (lower, 8)] {
+        s.state.cards.insert(card.into(), review(card, "web", pr, s.now));
         for (seat, role) in [("foreman", Role::Foreman), ("reviewer-1", Role::Reviewer)] {
             let place = if seat == "foreman" { card.to_owned() } else { format!("{card}/{seat}") };
             let who = Who { key: format!("{card}/{seat}").into(), seat: seat.into(), role, place: place.into() };
@@ -213,10 +218,7 @@ fn reads_post_and_routing_find_the_exact_card_before_its_lowercase_sibling() {
             panic!("the sibling foreman isn't placed");
         };
         assert_eq!(who.key.as_str(), name);
-        assert!(matches!(
-            route(&s.state, &sender, &format!("{to}/reviewer-1"), s.ctx()),
-            Route::Unplaced { .. }
-        ));
+        assert!(matches!(route(&s.state, &sender, &format!("{to}/reviewer-1"), s.ctx()), Route::Unplaced { .. }));
     }
 
     s.state.cards.remove(lower);
