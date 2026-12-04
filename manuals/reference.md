@@ -1507,7 +1507,9 @@ A card whole: its board file's text, notes and acceptance, its run, its open ask
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
 Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
-With `--full` (JSON: `"full": true`) `brief` also carries its `message`, each `approved` its `text`, each deliverable its `handoff`, and the card its `outline` and `previous_plan`.
+With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.
+Each deliverable's `approved` carries approval metadata.
+An approval ask's `text` keeps its label and any mock link, with the plan sketch in `brief.message`.
 `carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
 A read.
 
@@ -2153,7 +2155,8 @@ Its checks folder's git checkout is mounted read-only in the wall (the folder al
 The output names the checks command, the checks folder's commit and whether it is clean, then the checks' exit, the log's path and the findings their report names; nothing it finds is kept.
 A run the gate wouldn't trust (no report, a report without a findings list, a status that isn't the exit, exit 0 naming findings, exit 1 naming nothing, a finding outside the clone, any other exit) says why, after what failed, the log's last 30 lines and its path.
 It exits 0 when the checks pass, 1 for findings, 2 for a run the gate wouldn't trust or a checks folder with uncommitted changes, which isn't run.
-A project with no checks says so and exits 0.
+When the project has no separate checks command, the output says so and shows the configured test command verification runs, if any.
+In that case it takes no test slot and exits 0 unless the commit-message scan fails.
 
 Example: `mork test --checks`
 

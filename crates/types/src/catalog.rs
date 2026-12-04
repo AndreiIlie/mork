@@ -324,6 +324,8 @@ pub fn signature(spec: &CommandSpec) -> String {
             format!(" (<{field}: {t}> | {flag} <path, or - for stdin>)")
         } else if spec.name == "say" && f.name == "kind" {
             " [--kind <request|response|update> (required for agents)]".to_owned()
+        } else if spec.name == "say" && f.name == "choice" {
+            " [--choice <a whole number from 1>]".to_owned()
         } else if f.optional && f.ty == FieldType::Bool {
             format!(" [--{}]", f.name)
         } else if f.optional {
