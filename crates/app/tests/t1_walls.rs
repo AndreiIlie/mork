@@ -1578,6 +1578,38 @@ exit:
         rig.wait_settled(LONG);
     }
 
+    // fac-929: a review card's foreman whose card has no clone, after a run that made none, still gets its turn,
+    // in an empty read-only folder where the clone would be.
+    #[test]
+    fn a_review_foreman_with_no_clone_runs_in_an_empty_read_only_folder() {
+        if common::wall_test("fac-929") {
+            return;
+        }
+        use mork_types::card::{Mode, Stage};
+
+        let mut rig = Rig::new();
+        let mut review = rig.card("ex-1", Mode::Review);
+        review.stage = Stage::Review;
+        review.review = Some(Box::default());
+        rig.put_cards(vec![review]);
+        std::fs::remove_dir(rig.fhome().join("clones/ex-1")).unwrap();
+        let spec = json!({"exists": [in_wall("")], "writable": [in_wall("")]});
+        rig.scenario(json!([{"agent": "ex-1/foreman", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]}]));
+        rig.start();
+        rig.say("ex-1", "Reword the refused comment.");
+        let line = || {
+            let job = rig.jobs("ex-1/foreman").into_iter().next()?;
+            rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
+        };
+        wait_until("the foreman's probe", LONG, || line().is_some());
+        let r = line().unwrap();
+        assert_eq!(r["cwd"], in_wall(""), "{r}");
+        assert_eq!(r["exists"][in_wall("")], true, "{r}");
+        assert_eq!(r["writable"][in_wall("")], "EROFS", "{r}");
+        rig.send(json!({"stop": {"card": "ex-1"}}));
+        rig.wait_settled(LONG);
+    }
+
     #[test]
     fn fac671_web_bridge_key_and_port_are_hidden() {
         if common::wall_test("fac-671 web bridge") {

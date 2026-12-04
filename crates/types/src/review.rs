@@ -125,13 +125,14 @@ pub struct Raised {
     pub answer: Option<ActionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped: Option<ActionId>,
-    /// Explanation given when a finding is dropped on a branch review.
+    /// Explanation given when a finding with no thread is dropped: on a branch review, or on a PR before its
+    /// comment posted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped_words: Option<String>,
 }
 
 impl Raised {
-    /// Whether this finding was dropped on a PR thread or a branch review.
+    /// Whether this finding was dropped, on its PR thread or with no thread.
     pub fn is_dropped(&self) -> bool {
         self.dropped.is_some() || self.dropped_words.is_some()
     }
