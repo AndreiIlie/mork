@@ -134,7 +134,7 @@ export type BoardRow = {
   ran: boolean;
   live: LiveMarks | null;
   status?: string;
-  room?: CardId;
+  carried?: Array<CarriedCard>;
 };
 
 export type BoardView = {
@@ -204,6 +204,11 @@ export type CardsLeft = {
   pool: string;
   window: string;
   cards: number;
+};
+
+export type CarriedCard = {
+  id: CardId;
+  title: string;
 };
 
 export type ChatTurn = {

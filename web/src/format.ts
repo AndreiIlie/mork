@@ -150,14 +150,9 @@ export function wherePlace(hand: HandView): string {
   return `Review · ${/-\d+$/.test(seat) ? seat : `dm ${seat}`}`;
 }
 
-// A carried card opens the run carrying it.
-export function cardTarget(row: BoardRow): string {
-  return row.room ?? row.id;
-}
-
 // One label per working seat on a run: live.working plus each working child or DM seat in rooms.
 export function workingSeats(row: BoardRow, rooms: RoomRow[]): string[] {
-  const card = cardTarget(row);
+  const card = row.id;
   const extra = rooms.flatMap((r) => {
     const count = r.squares.filter((s) => s === "working").length;
     if (count === 0) return [];
