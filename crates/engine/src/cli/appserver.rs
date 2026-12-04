@@ -33,7 +33,10 @@ pub fn read_line(st: &mut StreamState, line: &str, end: u64) {
         Some("turn/plan/updated") => plan(st, params),
         Some("turn/completed") => completed(st, params.get("turn").unwrap_or(&Value::Null)),
         Some("error") if will_retry(params) => retry(st, params, end),
-        Some("error") => failed(st, codex::error_words(params)),
+        Some("error") => {
+            refused(st, params.get("error"));
+            failed(st, codex::error_words(params));
+        }
         Some(_) => {}
         None => answered(st, &ev),
     }
@@ -91,6 +94,14 @@ fn plan(st: &mut StreamState, params: &Value) {
     turn::replace_list(st, steps.iter().map(|s| (s.get("step").and_then(Value::as_str).unwrap_or(""), status(s))));
 }
 
+// Codex sets these codes from the provider's refusal code, never from its words (fac-827).
+const REFUSALS: [&str; 3] = ["cyberPolicy", "bioPolicy", "misalignmentPolicyViolation"];
+
+fn refused(st: &mut StreamState, error: Option<&Value>) {
+    let code = error.and_then(|e| e.get("codexErrorInfo")).and_then(Value::as_str);
+    st.policy_refused |= code.is_some_and(|c| REFUSALS.contains(&c));
+}
+
 fn failed(st: &mut StreamState, words: String) {
     turn::finished(st);
     if !matches!(st.result, Some(Err(_))) {
@@ -110,7 +121,10 @@ fn completed(st: &mut StreamState, t: &Value) {
                 .unwrap_or_else(|e| Value::String(format!("codex's last message isn't JSON: {e}")))),
         },
         Some("interrupted") => Err("codex's turn was interrupted".into()),
-        _ => Err(t.get("error").map_or_else(|| "codex failed".into(), codex::error_words)),
+        _ => {
+            refused(st, t.get("error"));
+            Err(t.get("error").map_or_else(|| "codex failed".into(), codex::error_words))
+        }
     });
     if !matches!(st.result, Some(Ok(_))) {
         st.taken.clear();
