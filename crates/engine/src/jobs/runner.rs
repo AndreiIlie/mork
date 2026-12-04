@@ -18,6 +18,13 @@ pub struct FinalChecks {
     pub base: String,
 }
 
+/// A run on its project's shared Cargo target: the target's folder and the configured copies Cargo may read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CargoInputs {
+    pub target: String,
+    pub copies: Vec<String>,
+}
+
 /// What a candidate is made of: the card's head, the commit it pushed last when it has one, the
 /// commit it is made on, its branch and the base's name, and the copy files kept out of git.
 pub struct CandidateOrder<'a> {
@@ -149,15 +156,14 @@ fn suite(dir: &Path, io: &Path, test: &str, phase: Option<&str>) -> Result<(Opti
 
 /// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after.
 pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
-    let Order::Final { expect, install, checks, test, phase, cargo_inputs } = order else {
+    let Order::Final { expect, install, checks, test, phase, cargo } = order else {
         return Err(WorkError::Order("not a train's run".into()));
     };
     let phase = phase.as_deref();
     let before = checkout(dir)?;
     let ready = before["head"].as_str() == Some(expect.as_str()) && before["clean"].as_bool() == Some(true);
-    if let Some(copies) = cargo_inputs.as_deref().filter(|_| ready) {
-        let args = [NO_HOOKS.as_slice(), &["ls-files", "--stage", "-z"]].concat();
-        refresh_inputs(dir, &git_bytes(dir, &args)?, copies, crate::clock::system_time())?;
+    if let Some(cargo) = cargo.as_ref().filter(|_| ready) {
+        warm_inputs(dir, expect, cargo)?;
     }
     let (mut checks_exit, mut ran, mut exit, mut output) = (None, false, None, String::new());
     let mut checks_output = String::new();
@@ -191,7 +197,19 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), Work
     write(io, "final.json", &j)
 }
 
-// The candidate may have been checked out before the Cargo target's last build.
+// The candidate may have been checked out before the Cargo target's last build. A later run of the same candidate
+// skips the refresh while the target's last refresh was its own, so its earlier build stays fresh.
+fn warm_inputs(dir: &Path, expect: &str, cargo: &CargoInputs) -> Result<(), WorkError> {
+    let mark = Path::new(&cargo.target).join(".mork-inputs");
+    let mine = format!("{}\n{expect}\n", dir.display());
+    if std::fs::read_to_string(&mark).is_ok_and(|last| last == mine) {
+        return Ok(());
+    }
+    let args = [NO_HOOKS.as_slice(), &["ls-files", "--stage", "-z"]].concat();
+    refresh_inputs(dir, &git_bytes(dir, &args)?, &cargo.copies, crate::clock::system_time())?;
+    std::fs::write(&mark, mine).map_err(io_err(mark.display().to_string()))
+}
+
 fn refresh_inputs(dir: &Path, index: &[u8], copies: &[String], now: std::time::SystemTime) -> Result<(), WorkError> {
     let tracked = index.split(|&b| b == 0).filter_map(|entry| {
         let tab = entry.iter().position(|&b| b == b'\t')?;
@@ -219,6 +237,7 @@ mod tests {
     // why: a failed fixture or assertion must fail the test.
     #![allow(clippy::unwrap_used)]
 
+    use super::super::work::git;
     use super::*;
     use std::fs;
     use std::time::{Duration, UNIX_EPOCH};
@@ -244,6 +263,29 @@ mod tests {
         assert_eq!(fs::metadata(source).unwrap().modified().unwrap(), now);
         assert_eq!(fs::metadata(copy).unwrap().modified().unwrap(), now);
         assert_eq!(fs::metadata(skipped).unwrap().modified().unwrap(), UNIX_EPOCH);
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn cargo_input_refresh_skips_the_targets_own_last_candidate() {
+        let temp = std::env::temp_dir().join(format!("cargo-warm-{}", crate::random::uuid().unwrap()));
+        let (dir, target) = (temp.join("clone"), temp.join("target"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir(&target).unwrap();
+        fs::write(dir.join("main.rs"), "input").unwrap();
+        git(&dir, &["init", "-q"]).unwrap();
+        git(&dir, &["add", "main.rs"]).unwrap();
+        let cargo = CargoInputs { target: target.display().to_string(), copies: Vec::new() };
+        let source = dir.join("main.rs");
+        let refreshed = |expect: &str| {
+            fs::File::open(&source).unwrap().set_modified(UNIX_EPOCH).unwrap();
+            warm_inputs(&dir, expect, &cargo).unwrap();
+            fs::metadata(&source).unwrap().modified().unwrap() != UNIX_EPOCH
+        };
+
+        assert!(refreshed("a"));
+        assert!(!refreshed("a"));
+        assert!(refreshed("b"));
         fs::remove_dir_all(temp).unwrap();
     }
 }

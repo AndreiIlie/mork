@@ -86,7 +86,7 @@ pub enum Order {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         phase: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        cargo_inputs: Option<Vec<String>>,
+        cargo: Option<super::runner::CargoInputs>,
     },
 }
 
