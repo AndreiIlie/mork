@@ -21,7 +21,11 @@ fn finding_with(
     if line == 0 || line > max {
         return Err(format!("{file}:{line} isn't a line in the clone"));
     }
-    Ok(json!({"file": rel, "line": line, "summary": summary, "proof": proof, "tool": tool}))
+    Ok(located(rel, line, summary, proof, tool))
+}
+
+pub(super) fn located(file: &Path, line: u64, summary: &str, proof: &str, tool: &str) -> Value {
+    json!({"file": file, "line": line, "summary": summary, "proof": proof, "tool": tool})
 }
 
 pub(super) fn finding(

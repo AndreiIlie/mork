@@ -1,12 +1,13 @@
 // Only existing syntax needs justification. Whitespace, comments and line shifts have no tokens.
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 use proc_macro2::{Ident, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::visit::{self, Visit};
 use xtask::{rust, walk};
+
+use super::git;
 
 struct Item {
     syntax: String,
@@ -153,14 +154,6 @@ fn compare(old: &str, mut before: Items, file: &str, mut after: Items, flags: &m
             flags.push(flag);
         }
     }
-}
-
-fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git").current_dir(root).args(args).output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(format!("git {}: {}", args[0], String::from_utf8_lossy(&out.stderr)));
-    }
-    String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
 
 pub(super) fn against(root: &Path, base: &str) -> Result<Vec<String>, String> {
