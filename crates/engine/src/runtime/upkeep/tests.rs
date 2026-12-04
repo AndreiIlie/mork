@@ -3,20 +3,24 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
+use mork_core::agents::cache;
 use mork_core::messages::places::Who;
 use mork_core::post::new_agent;
+use mork_core::state::Change;
 use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::card::{Card, Mode, Stage};
+use mork_types::config::{Cli, Effort};
 use mork_types::door_call::{DoorCall, DoorState, Phase, Verdict};
 use mork_types::door_plan::Session;
 use mork_types::job::{JOB_FORMAT, JobKind, JobSpec, WallMode};
 use mork_types::reply::Role;
-use mork_types::state::{Retiring, Sender, Settlement};
+use mork_types::state::{Choice, Retiring, Sender, Settlement};
 
 use super::{ArtifactUsers, Home, State};
 use crate::builds::{self, MANIFEST_FORMAT, Manifest};
 use crate::door::call;
 use crate::runtime::pump::job_of;
+use crate::store::Store;
 
 struct Fixture(Home);
 
@@ -119,6 +123,70 @@ fn seat_sweep_reclaims_recent_orphans_and_protects_live_seats_and_unsettled_jobs
     ArtifactUsers::new(home, &state).prune_seats(home);
     assert!(!job_home.exists());
     assert!(!job_io.exists());
+}
+
+#[test]
+fn seat_sweep_keeps_warm_completed_review_seats_even_after_restart() {
+    let Fixture(ref home) = Fixture::new();
+    let now = 2 * cache::CLAUDE_MS;
+    let config = crate::config::parse("[mork]\n[git]\nauthor='Example'").unwrap();
+    let mut store = Store::open(&home.state_db(), "test").unwrap();
+    let mut changes = Vec::new();
+    for (id, mode, role, cli, started) in [
+        ("warm-foreman", Mode::Review, Role::Foreman, Cli::Claude, true),
+        ("warm-reviewer", Mode::Review, Role::Reviewer, Cli::Claude, true),
+        ("cold-reviewer", Mode::Review, Role::Reviewer, Cli::Codex, true),
+        ("unstarted", Mode::Review, Role::Foreman, Cli::Claude, false),
+        ("warm-report", Mode::Report, Role::Foreman, Cli::Claude, true),
+    ] {
+        let mut c = Card::new(id.into(), "factory", id, mode, 1, 0);
+        c.stage = Stage::Done;
+        changes.push(Change::PutCard(Box::new(c)));
+        let name = if role == Role::Reviewer { "reviewer-1" } else { "foreman" };
+        let who = Who { key: format!("{id}/{name}").into(), seat: name.into(), role, place: id.into() };
+        let mut seat = new_agent(&who);
+        seat.session = Some(id.into());
+        seat.session_started = started;
+        seat.last_turn_ms = Some(now - cache::CODEX_MS);
+        seat.choice = Some(Choice { cli, account: None, model: "test".into(), effort: Effort::Low, by: "test".into() });
+        seat.io = Some(id.into());
+        changes.push(Change::PutAgent(seat));
+    }
+    store.commit(&changes, &[], now).unwrap();
+    let mut loaded = State::default();
+    loaded.commit(&changes);
+    let restarted = store.load().unwrap();
+    assert!(restarted.agents.is_empty());
+    assert!(restarted.unloaded.cards.contains_key("warm-reviewer"));
+
+    for state in [&loaded, &restarted] {
+        for id in ["warm-foreman", "warm-reviewer", "cold-reviewer", "unstarted", "warm-report"] {
+            dir(home.seat_home(id));
+            dir(home.seat_io(id));
+        }
+        let mut users = ArtifactUsers::new(home, state);
+        users.keep_warm_review_seats(home, &store, &config, now).unwrap();
+        users.prune_seats(home);
+        for (id, kept) in [
+            ("warm-foreman", true),
+            ("warm-reviewer", true),
+            ("cold-reviewer", false),
+            ("unstarted", false),
+            ("warm-report", false),
+        ] {
+            assert_eq!(home.seat_home(id).is_dir(), kept, "{id} home");
+            assert_eq!(home.seat_io(id).is_dir(), kept, "{id} I/O");
+        }
+    }
+
+    let mut users = ArtifactUsers::new(home, &restarted);
+    let expiry = now - cache::CODEX_MS + cache::CLAUDE_MS;
+    users.keep_warm_review_seats(home, &store, &config, expiry).unwrap();
+    users.prune_seats(home);
+    for id in ["warm-foreman", "warm-reviewer"] {
+        assert!(!home.seat_home(id).exists());
+        assert!(!home.seat_io(id).exists());
+    }
 }
 
 fn action(id: &str, what: ActionWhat, status: ActionStatus) -> Action {
