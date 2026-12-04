@@ -316,6 +316,8 @@ fn result(st: &mut StreamState, ev: &Value, r: &Value) {
         st.answered = true;
     } else {
         st.limit_rejected = r.get("error").or_else(|| ev.get("error")).and_then(quota);
+        // Unverified against a real refusal: agy's binary holds these words for its content filter (fac-827).
+        st.policy_refused |= field("error").is_some_and(|e| e.contains("blocked by content safety filters"));
     }
     st.result = Some(match r.get("structured_output") {
         _ if field("finished_reason") == Some("print_timeout") => Err("agy's turn timed out (print_timeout)".into()),

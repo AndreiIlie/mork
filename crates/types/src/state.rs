@@ -283,6 +283,10 @@ pub struct Agent {
     /// its reviewers are penalized for sharing one. Empty for other seats.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub makers: BTreeSet<String>,
+    /// The CLIs whose provider refused one of this child's turns for a content policy (fac-827): engine choices for it
+    /// leave them out.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub refused_clis: BTreeSet<crate::config::Cli>,
     /// The difficulty used when the engine chooses the seat’s model and effort.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<crate::choice::Difficulty>,

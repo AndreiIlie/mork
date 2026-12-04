@@ -22,6 +22,8 @@ pub struct SessionSeen {
     pub limit_reached: bool,
     /// Claude's turn failed authentication (expired/revoked OAuth token, fac-856).
     pub auth_expired: bool,
+    /// The provider refused the turn for a content policy (fac-827).
+    pub policy_refused: bool,
     /// That limit's reset, in epoch seconds, when the stream gave one.
     pub limit_reset: Option<i64>,
     pub rejected_pool: Option<String>,
