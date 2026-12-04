@@ -1397,6 +1397,31 @@ fn refused_finding_comment_is_reworded_by_its_foreman_and_posted_again() {
     assert_eq!(sim.card(rc).stage, Stage::Done);
 }
 
+// fac-929: a finding whose comment was refused never posted, so it has no thread; the operator or an
+// orchestrator drops it with nothing posted, and the review card waiting on its reword completes.
+#[test]
+fn a_refused_never_posted_finding_is_dropped_without_a_thread_reply() {
+    use mork_types::action::ActionWhat;
+    use mork_types::card::Stage;
+
+    let rc = "pr-ex-5610";
+    for from in [Sender::Operator, Sender::Orchestrator("ex".into())] {
+        let mut sim = Sim::new();
+        refuse_finding_comment(&mut sim, rc);
+        let drop = json!({"resolve": {"card": rc, "n": 1, "dropped": "The guard is upstream."}});
+        let answer = sim.cmd(from.clone(), drop).unwrap();
+        assert_eq!(answer["resolve"]["dropped"], true, "{from:?}: {answer}");
+        assert!(!sim.pending().iter().any(|a| matches!(a.what, ActionWhat::ReplyComment { .. })), "{from:?}");
+        let card = sim.card(rc);
+        let review = card.review.as_ref().unwrap();
+        assert!(review.reword.is_empty(), "{from:?}");
+        assert_eq!(review.raised[0].dropped_words.as_deref(), Some("The guard is upstream."), "{from:?}");
+        let findings = sim.operator(json!({"findings": {"card": rc}})).unwrap();
+        assert_eq!(findings["findings"]["findings"][0]["state"], "dropped", "{from:?}");
+        assert_eq!(card.stage, Stage::Done, "{from:?}");
+    }
+}
+
 #[test]
 fn refused_non_finding_comment_leaves_a_notice_and_finishes_the_review() {
     use mork_types::action::{ActionStatus, ActionWhat};
