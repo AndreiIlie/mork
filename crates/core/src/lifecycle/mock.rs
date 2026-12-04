@@ -308,17 +308,17 @@ pub fn line(state: &State, a: &Agent) -> Option<String> {
     ))
 }
 
-/// The live mock address for a builder or review seat, including when a turn rereads an earlier request.
+/// The live mock address for a seat, including when a turn rereads an earlier request.
 pub(crate) fn turn_line(state: &State, a: &Agent, config: &Config) -> Option<String> {
     let id = crate::messages::places::card_of(state, &a.place)?;
     let card = state.cards.get(&id).filter(|c| c.stage.is_live())?;
     let subject = match a.role {
-        Role::Builder => card,
+        Role::Builder | Role::Researcher => card,
         Role::Foreman | Role::Reviewer => {
             let id = crate::reviews::gate::reviewed_card_id(state, card)?;
             state.cards.get(id).filter(|c| reviewable(c))?
         }
-        Role::Researcher | Role::Echo => return None,
+        Role::Echo => return None,
     };
     subject.mock.filter(|m| m.step != MockStep::Skipped)?;
     let current = match (link(subject, config), config.mork.vite.is_some()) {

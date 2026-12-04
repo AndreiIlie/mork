@@ -1852,7 +1852,9 @@ If no port is available, the engine removes the live link and posts that the moc
 No command starts or stops it.
 Its host reads the clone and writes only its own `.git/mork-mock-host/`, where its configuration, cache and log live.
 With no `vite` set, or no free port, the mock runs unserved: the engine's requests say so, and the specification holder raises it in its flagged hand message.
-The card's seats get a line at their session's start with the mock's folder and link, and its review card's round request carries the link and says how the mock is judged.
+The card's seats get the mock's folder at their session's start.
+The review card's round request carries the link and says how the mock is judged.
+Each new turn uses the current mock link and wall port.
 Kept on the card across restarts and its later full runs; `card.show` says `visual`.
 Answers `{"visual": {"card", "visual"}}`.
 Refused for a card not in the state, a card that is not full, and a card that has ended.
