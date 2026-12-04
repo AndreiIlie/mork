@@ -376,9 +376,10 @@ fn stage_at(kind: RawKind, last_stage: Option<Stage>, to_fix: bool, review: Opti
     if last_stage.is_some_and(Stage::is_live) {
         return OverviewStageAt::Current;
     }
-    let round = match kind {
-        RawKind::Verify(Some(n)) | RawKind::Review(Some(n)) => review.and_then(|r| r.rounds.iter().find(|r| r.n == n)),
-        _ => None,
+    let round = if let RawKind::Verify(Some(n)) | RawKind::Review(Some(n)) = kind {
+        review.and_then(|r| r.rounds.iter().find(|r| r.n == n))
+    } else {
+        None
     };
     match (kind, last_stage, round.and_then(|r| r.verdict.as_ref())) {
         (RawKind::LandBaseMoved, _, _) => OverviewStageAt::BaseMoved,
