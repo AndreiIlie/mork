@@ -317,7 +317,7 @@ fn since(rc: &Card, n: u32, id: &CardId) -> String {
             );
         }
         return format!(
-            " The list covers files changed since the last reviewed source head, including after a failed round, rebase, force-push or revert, leaving out files changed only by merging the base.{TRACE}"
+            " The list covers files changed since the last reviewed source head, including after a failed round, rebase, force-push or revert, marking listed files changed only by merging the base when projected.{TRACE}"
         );
     }
     let before = previous(rc, n);
@@ -332,14 +332,14 @@ fn since(rc: &Card, n: u32, id: &CardId) -> String {
         }
         Some((_, Verdict::Passed)) => {
             format!(
-                " The rounds before approved the rest as it stands. This list shows the files changed since, leaving out files changed only by merging the base.{TRACE}"
+                " The rounds before approved the rest as it stands. This list shows the files changed since, marking listed files changed only by merging the base when projected.{TRACE}"
             )
         }
         Some((m, Verdict::Failed)) => format!(
-            " Round {m} failed, and its findings went back to {id}'s builder. The list covers files changed since a round read them, including its fix and leaving out files changed only by merging the base.{TRACE}"
+            " Round {m} failed, and its findings went back to {id}'s builder. The list covers files changed since a round read them, including its fix and marking listed files changed only by merging the base when projected.{TRACE}"
         ),
         Some((m, Verdict::Superseded)) => format!(
-            " {id}'s head moved during round {m}. The list covers files no round approved or read as they stand, leaving out files changed only by merging the base.{TRACE}"
+            " {id}'s head moved during round {m}. The list covers files no round approved or read as they stand, marking listed files changed only by merging the base when projected.{TRACE}"
         ),
     }
 }

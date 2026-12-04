@@ -116,6 +116,7 @@ fn moved_base_projection_labels_files_changed_only_through_the_merge() {
     let text = round_request(&s, CARD);
     assert!(text.contains("\n- src/a.rs (changed only through the base merge)"), "{text}");
     assert!(text.contains("\n- src/b.rs") && !text.contains("src/b.rs (changed"), "{text}");
+    assert!(!text.contains("leaving out files changed only by merging the base"), "{text}");
     assert_eq!(text.matches("changed only through the base merge").count(), 1, "{text}");
     assert!(!text.contains("src/unlisted.rs"), "{text}");
 }

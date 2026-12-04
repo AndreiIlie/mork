@@ -40,7 +40,7 @@ Cold Geist dark values (locked to `docs/ui-reference-mock.html`, keeping `gray-7
 | `red-900` | `hsl(358 100% 69%)` | Error text (inline command refusals) |
 | `amber-700` | `hsl(39 100% 57%)` | Positive reported finding count, yellow/amber status dot (waiting hand, reconnecting/reloading banner, connecting link), amber `Raised Hand` header label, over-pace quota bar fill and percent text |
 | `amber-900` | `hsl(39 90% 50%)` | Cache-expiry countdown text (`cold in Xm`) |
-| `green-700` | `hsl(131 41% 46%)` | Passed Card Tree and Stage Detail stage and done-task marks, green status dot (connected link, actively working seat or card) and on-pace quota bar fill |
+| `green-700` | `hsl(131 41% 46%)` | Passed Card Tree and Stage Detail stage and finished deliverable marks, green status dot (connected link, actively working seat or card) and on-pace quota bar fill |
 
 Two spacing tokens are declared in `@theme`:
 

@@ -276,21 +276,21 @@ fn project_previous(dir: &Path, io: &Path, rp: &RebasePrevious) -> Result<(), Wo
     if git_no_hooks(dir, &["update-ref", &rp.into, &commit]).is_err() {
         return Ok(());
     }
-    let merged_only = merged_only(dir, &rp.prev_ref, &commit);
+    let merged_only = merged_only(dir, &rp.prev_ref, &commit, &conflicts);
     let rebased =
         json!({"status": "projected", "conflicted": conflicted, "conflicts": conflicts, "merged_only": merged_only});
     write(io, "rebased.json", &rebased)
 }
 
 // The files the merge of the base changed that the card's own changes since the round leave alone: none when
-// either diff fails, so no file is wrongly labelled. A conflicted file differs in both and is never one.
-fn merged_only(dir: &Path, prev_ref: &str, projected: &str) -> Vec<String> {
+// either diff fails, so no file is wrongly labelled. Conflicts are excluded even if the resolution matches the projection.
+fn merged_only(dir: &Path, prev_ref: &str, projected: &str, conflicts: &[String]) -> Vec<String> {
     let names = |from: &str, to: &str| {
         let out = git_no_hooks(dir, &["diff", "--no-renames", "--name-only", "-z", from, to]).ok()?;
         Some(out.split('\0').filter(|p| !p.is_empty()).map(str::to_owned).collect::<std::collections::BTreeSet<_>>())
     };
     let (Some(merged), Some(since)) = (names(prev_ref, projected), names(projected, "HEAD")) else { return Vec::new() };
-    merged.difference(&since).cloned().collect()
+    merged.difference(&since).filter(|path| !conflicts.contains(path)).cloned().collect()
 }
 
 fn status(dir: &Path, io: &Path, base_tip: &str, diff: bool) -> Result<(String, Option<String>, usize), WorkError> {
@@ -376,7 +376,6 @@ pub(super) fn sh(dir: &Path, cmd: &str, args: &[&str]) -> (i32, String) {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-
     fn commit(dir: &Path, files: &[(&str, &str)], msg: &str) -> String {
         for (p, body) in files {
             std::fs::write(dir.join(p), body).unwrap();
@@ -385,13 +384,11 @@ mod tests {
         git(dir, &["-c", "user.name=T", "-c", "user.email=t@e", "commit", "-qm", msg]).unwrap();
         git(dir, &["rev-parse", "HEAD"]).unwrap()
     }
-
     fn bundle_ref(repo: &Path, path: &Path, r#ref: &str, commit: &str, into: &str) -> BundleIn {
         git(repo, &["update-ref", r#ref, commit]).unwrap();
         git(repo, &["bundle", "create", "-q", &path.display().to_string(), r#ref]).unwrap();
         BundleIn { bundle: path.display().to_string(), r#ref: r#ref.into(), into: into.into() }
     }
-
     fn run_rebased_clone(
         root: &Path,
         src: &Path,
@@ -419,7 +416,6 @@ mod tests {
         let diff = git(&dst, &["diff", "refs/rounds/1-on-base", "HEAD"]).unwrap();
         (rebased, diff, dst)
     }
-
     #[test]
     fn clone_fetches_extra_base_objects_and_clears_temp_refs() {
         let root = std::env::temp_dir().join(format!("fac628-extra-{}", std::process::id()));
@@ -443,7 +439,6 @@ mod tests {
         assert!(base_diff.contains("base_only.txt"), "missing base diff: {base_diff}");
         let _ = std::fs::remove_dir_all(&root);
     }
-
     #[test]
     fn clone_projects_previous_round_onto_moved_base_clean_and_conflicted() {
         let root = std::env::temp_dir().join(format!("fac628-{}", std::process::id()));
@@ -459,7 +454,6 @@ mod tests {
         git(&src, &["checkout", "-q", "card"]).unwrap();
         git(&src, &["-c", "user.name=T", "-c", "user.email=t@e", "merge", "-qm", "merge b2", &b2]).unwrap();
         let c2 = commit(&src, &[("shared.txt", "card-top-fixed\n\nmid\n\nmaster-bot\n")], "r2");
-
         let (rebased, diff, dst) = run_rebased_clone(&root, &src, "clean", (&b1, &b2), (&c1, &c2));
         let merged = json!({"status": "projected", "conflicted": false, "conflicts": [], "merged_only": ["other.txt"]});
         assert_eq!(rebased, merged, "a base-only file is listed, the card-changed shared.txt is not");
@@ -467,7 +461,6 @@ mod tests {
         assert_eq!(git(&dst, &["for-each-ref", "refs/mork/"]).unwrap(), "");
         assert!(diff.contains("-card-top") && diff.contains("+card-top-fixed"), "missing card fix: {diff}");
         assert!(!diff.contains("other.txt") && !diff.contains("master-bot"), "leaked base changes: {diff}");
-
         git(&src, &["checkout", "-q", "master"]).unwrap();
         let b3 = commit(&src, &[("shared.txt", "master-top\n\nmid\n\nmaster-bot\n"), ("other.txt", "o3\n")], "b3");
         git(&src, &["checkout", "-q", "card"]).unwrap();
@@ -477,6 +470,29 @@ mod tests {
         let conflicted = json!({"status": "projected", "conflicted": true, "conflicts": ["shared.txt"], "merged_only": ["other.txt"]});
         assert_eq!(rebased, conflicted);
         assert!(diff.contains("+resolved-top") && !diff.contains("other.txt"), "bad conflict diff: {diff}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn projection_does_not_label_modify_delete_conflicts() {
+        let root = std::env::temp_dir().join(format!("fac894-conflict-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-qb", "master"]).unwrap();
+        let b1 = commit(&src, &[("example.txt", "before\n")], "base");
+        git(&src, &["checkout", "-qb", "card"]).unwrap();
+        git(&src, &["rm", "-q", "example.txt"]).unwrap();
+        let c1 = commit(&src, &[], "delete");
+        git(&src, &["checkout", "-q", "master"]).unwrap();
+        let b2 = commit(&src, &[("example.txt", "base edit\n")], "edit");
+        git(&src, &["checkout", "-q", "card"]).unwrap();
+        let _ = git(&src, &["merge", &b2]);
+        let c2 = commit(&src, &[("example.txt", "base edit\n")], "keep base edit");
+        let (rebased, _, _) = run_rebased_clone(&root, &src, "modify-delete", (&b1, &b2), (&c1, &c2));
+        assert_eq!(
+            rebased,
+            json!({"status": "projected", "conflicted": true, "conflicts": ["example.txt"], "merged_only": []})
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }
