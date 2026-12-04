@@ -141,9 +141,9 @@ build: `mock.opened` with `brief: true` and its `port`
 A visual recap from a builder turn launched before visual mode opened the mock is not
 offered: `brief.withheld` with `visual: true`
 ([lifecycle/visual.rs: `recap_withheld`](../crates/core/src/lifecycle/visual.rs)).
-Older builds opened it at a baseline step, `mock.opened` with `baseline: true`, whose
-baseline seat's `built` emitted `mock.baseline-ended` and whose withheld recaps carried
-`brief.withheld` with `baseline: true`; those rows stay as they were.
+Older builds opened it at a baseline step, `mock.opened` with `baseline: true`; the
+builder's `built` that ended the step emitted `mock.baseline-ended`, and withheld recaps
+carried `brief.withheld` with `baseline: true`; those rows stay as they were.
 The plan's approval ends the mock in the same transaction, `mock.ended` with step
 `approved` after `brief.approved`, and asks for the build. Visual mode turned off at
 brief emits `mock.ended` with step `skipped`

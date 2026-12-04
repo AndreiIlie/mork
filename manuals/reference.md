@@ -909,7 +909,7 @@ It traces those changes for its topic into affected callers and dependents, incl
 It stays idle until its topic applies or it has open findings to verify, and closes with the review card.
 Answers `{"spawn": {"agent", "place"}}`.
 The card's builder or foreman may spawn children.
-Refused for a card that isn't live, a role other than `researcher` or `reviewer` (there is no baseline seat: a visual card's builder makes its mock itself), a reviewer on a card that isn't a review card, an empty task, a reviewer without a topic, or a researcher with one.
+Refused for a card that isn't live, a role other than `researcher` or `reviewer`, a reviewer on a card that isn't a review card, an empty task, a reviewer without a topic, or a researcher with one.
 
 For a researcher, `mork ctl spawn ex-550 researcher "Find where the cart's totals are computed" --difficulty code=2.5`.
 For a reviewer, `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic correctness --difficulty correctness=4.0`.
@@ -1767,12 +1767,12 @@ Turning visual mode off during a reopened mock ends it and resumes the build.
 `/preview` and `/demo` remain the operator's commands; nothing waits on them.
 
 The mock opens once the clone is made, and the builder's first request, “Agree the specification”, gives its folder, the clone's `.git/mork-mock/` (untracked), and its link.
-There is no baseline seat: the builder settles the technical questions first, then reproduces each page the card changes as it stands today in the mock folder, keeping any mock already there, an earlier run's included, and filling only what it lacks.
+The builder settles the technical questions first, then reproduces each page the card changes as it stands today in the mock folder, keeping any mock already there, an earlier run's included, and filling only what it lacks.
 
 The builder edits the mock folder at brief, writing only it and `.git/mork/handoff/`.
 The tracked checkout is read-only before approval.
-The holder renders and inspects the pages it reproduced, then drafts the design the card specifies.
-An open tradeoff about the direction, hierarchy or concrete changes, or a proposed departure, needs an answer before editing.
+The holder renders and inspects every page the card changes, those the folder already held included, then drafts the design the card specifies.
+An open tradeoff about the direction, hierarchy or concrete changes, or a proposed departure, needs an answer before those pages are changed.
 The operator answers that design ask, or the orchestrator on a self-sustained card.
 The holder records answered decisions and renders the mock from its link before each recap.
 It leaves the mock untouched while a recap waits for approve, editing it only once the operator's comment withdrew the recap.

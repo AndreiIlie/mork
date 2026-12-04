@@ -120,7 +120,7 @@ Before approval, edits are confined to a visual card's mock.
    Leave the stage and approval as they stand.
    When the card's builder, the operator or the card's project's orchestrator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks a fresh session of yours to agree it again: go through these steps from the approved plan, the decisions on the card and what its build and review found, and agree the replacement outline and its standalone plans in order.
    A `blocked` ask and every engine ask but a red `triage` ask stay the operator's and are never auto-given; the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
-7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, any design tradeoff or departure raised before the first edit, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone.
+7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone.
 
 ## Scope: the idea, and what was settled
 

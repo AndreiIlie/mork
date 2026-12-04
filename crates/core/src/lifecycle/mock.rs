@@ -225,8 +225,9 @@ pub(super) fn at_brief_rule(c: &Card) -> String {
     format!(
         "Settle the technical questions first, then make the shared mock yourself: reproduce each page the card \
          changes that it lacks as the page stands today, keeping what the folder already holds, an earlier \
-         deliverable's or run's mock included, and update the screens {deliverable} changes. Only raise a design ask \
-         for a real tradeoff or proposed departure in direction, hierarchy or concrete changes. Settle it before editing. \
+         deliverable's or run's mock included, render and inspect each page the card changes, and then update the \
+         screens {deliverable} changes. Only raise a design ask for a real tradeoff or proposed departure in \
+         direction, hierarchy or concrete changes, with that page's screenshot. Settle it before changing the page. \
          On a delegated card, say it needs the operator's own answer. On a self-sustained card the orchestrator answers. \
          Follow the `visual-mocks` skill and the project's written rules for its look. Confine mock \
          edits to `{FOLDER}/` and leave tracked files untouched before approval. Record answered decisions \
@@ -254,7 +255,7 @@ pub fn line(state: &State, a: &Agent, config: &Config) -> Option<String> {
         (None, false) => "serves nothing: Mork has no Vite host set (mork.toml's `[mork] vite`)".to_owned(),
     };
     Some(format!(
-        "{id} is a visual card: at brief its builder makes the mock itself, after settling the technical questions and any open design tradeoffs or departures. The plan's approve includes the mock. The mock is kept in the clone's `{FOLDER}/`, untracked and never committed; an earlier run's mock is put back there when a later run's clone is made, and its builder keeps it. The engine {served}. No seat starts or stops its host."
+        "{id} is a visual card. At brief its builder makes the mock itself: once the technical questions are settled, it reproduces and renders today's pages the card changes, then drafts their changes after settling any open design tradeoffs or departures. The plan's approve includes the mock. The mock is kept in the clone's `{FOLDER}/`, untracked and never committed; an earlier run's mock is put back there when a later run's clone is made, and its builder keeps it. The engine {served}. No seat starts or stops its host."
     ))
 }
 

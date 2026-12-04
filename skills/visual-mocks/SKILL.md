@@ -21,7 +21,7 @@ A project may say more on what a render loads in a preview skill of its own amon
 Build one shared mock and keep it for the whole card.
 At each deliverable, change the screens it touches and have the operator approve those changes with its plan.
 Once the clone is made, the card's builder receives “Agree the specification” with the mock open in the clone's `.git/mork-mock/`, untracked and never committed, and its link.
-There is no baseline seat: the builder makes the mock itself.
+The builder makes the mock itself.
 Its host reads the clone and writes only `.git/mork-mock-host/`, its log in `host.log` there.
 When the request gives a link, the engine serves it there from the mock's opening; no seat starts or stops its host.
 When it gives none, nothing serves the mock: the specification holder raises that in its flagged hand message.
@@ -36,10 +36,11 @@ The builder holds the visual brief in three steps.
 
 2. **Reproduce today's pages and read the card against them**
 
-   Reproduce each page the card changes that the folder lacks, as it stands today, then render and inspect it.
+   Reproduce each page the card changes that the folder lacks, as it stands today.
+   Then render and inspect every page the card changes, those the folder already held included.
    When the card specifies the design, go straight to the first draft.
    Ask about direction, information hierarchy or concrete changes only for a real tradeoff or proposed departure.
-   Attach the reproduced page's screenshot to that design ask.
+   Attach that page's screenshot to the design ask.
    Use an ASCII layout sketch in the conversation when it helps.
    Record decisions on the card as they settle.
    When a design ask is needed, wait for its answer before drafting the change in `.git/mork-mock/`.

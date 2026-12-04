@@ -615,6 +615,7 @@ fn the_tick_chooses_a_held_seat_again_once_a_candidate_is_open() {
     let week = reading(Cli::Codex, "week", 100, s.now + DAY_MS, true, s.now);
     put(&mut s, week);
     let a = s.state.agents.get_mut(BUILDER).unwrap();
+    a.session_started = true;
     a.status = AgentStatus::Waiting { pool: None, until: s.now + DAY_MS };
     a.not_before = Some(s.now + DAY_MS);
     s.apply(Event::Tick);

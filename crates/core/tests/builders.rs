@@ -1,5 +1,5 @@
-// fac-863: a full card's one seat, its builder, plans each deliverable read-only, builds it writable in the same
-// session, and rolls over into a fresh session for the next deliverable.
+// fac-863, fac-916: a full card's one seat, its builder, plans each deliverable read-only, then builds it writable
+// in a fresh session for the first deliverable and in the session that planned it for each later one.
 
 // why: a refused setup command, a missing job or an unexpected owed turn fails the fixture.
 #![allow(clippy::unwrap_used, clippy::panic)]
@@ -172,6 +172,9 @@ fn the_builders_schema_holds_for_its_session_and_its_outcomes_are_read_at_launch
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     ended(&mut s, reading, Ok(reply("built", "Built before the build")), None);
     assert!(!s.card(CARD).gates.built_pending, "a `built` launched at brief is refused");
+    let refused = s.journal.iter().rev().find(|(_, kind, ..)| kind == "reply.refused").unwrap();
+    let reason = refused.3["reason"].as_str().unwrap();
+    assert!(reason.contains("(working, brief-ready, blocked)"), "refused by its launch-time outcomes: {reason}");
     // The approve renewed the session once that turn ended (fac-916): its correction is the build session's wake.
     assert!(matches!(s.state.agents[BUILDER].owed, Some(Owed::Wake)));
     let (building, prompt) = agy_turn(&mut s);
@@ -703,7 +706,7 @@ fn window_planned(s: &mut Sim, visual: bool) {
     s.take(CARD, "h1", "base1", &["src/a.rs"]);
     assert_eq!(s.card(CARD).mock.map(|m| m.step), visual.then_some(MockStep::Open));
     let planning = s.turn_started(BUILDER);
-    let rule = "and update the screens Window changes.";
+    let rule = "update the screens Window changes.";
     assert_eq!(s.state.jobs[&planning].stdin.contains(rule), visual);
     finish(s, planning, draft());
 }
