@@ -20,7 +20,13 @@ pub(crate) struct Headroom {
     pub(crate) spare: u32,
 }
 
-pub(crate) fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
+/// The spare of the roomiest foreman pool, read once per decision or view; none when no project has an auto pass.
+pub(crate) fn auto_headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
+    let configured = ctx.config.projects.values().any(|p| p.passes.values().any(|pass| pass.mode == Trigger::Auto));
+    if configured { headroom(state, ctx) } else { None }
+}
+
+fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
     let reserved = crate::routing::reservations::snapshot(state, ctx);
     ctx.scores
         .rows("foreman", None)
@@ -41,7 +47,6 @@ struct Candidate<'a> {
     read: Read,
     progress: Progress,
     priority: f64,
-    quota: Headroom,
 }
 
 struct Pick<'a> {
@@ -55,23 +60,29 @@ fn first_scheduled_due(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> Opti
     )
 }
 
-fn pick_project_auto<'a>(state: &State, project: &'a ProjectId, ctx: Ctx<'a>, auto: &mut Option<Candidate<'a>>) {
+fn pick_project_auto<'a>(
+    state: &State,
+    project: &'a ProjectId,
+    quota: &Headroom,
+    ctx: Ctx<'a>,
+    auto: &mut Option<Candidate<'a>>,
+) {
     let passes = &ctx.config.projects[project].passes;
     for (&read, _) in passes.iter().filter(|(_, pass)| pass.mode == Trigger::Auto) {
         let progress = progress(state, project, read, ctx);
         if !progress.active() {
             continue;
         }
-        let Some(quota) = headroom(state, ctx) else { continue };
         let target = progress.target_for_spare(quota.spare);
         if progress.blocking(target).is_none() {
             let priority = progress.priority(target);
-            prefer(auto, Candidate { project, read, progress, priority, quota });
+            prefer(auto, Candidate { project, read, progress, priority });
         }
     }
 }
 
-fn pick<'a>(state: &State, include_auto: bool, ctx: Ctx<'a>) -> Pick<'a> {
+// Auto passes compete only with a headroom: none when one runs already or no foreman pool is open.
+fn pick<'a>(state: &State, quota: Option<&Headroom>, ctx: Ctx<'a>) -> Pick<'a> {
     let mut scheduled = Vec::new();
     let mut auto = None;
     for project in ctx.config.ordered_projects() {
@@ -83,8 +94,8 @@ fn pick<'a>(state: &State, include_auto: bool, ctx: Ctx<'a>) -> Pick<'a> {
             scheduled.push((project, read, met));
             continue;
         }
-        if include_auto {
-            pick_project_auto(state, project, ctx, &mut auto);
+        if let Some(quota) = quota {
+            pick_project_auto(state, project, quota, ctx, &mut auto);
         }
     }
     Pick { scheduled, auto }
@@ -105,12 +116,13 @@ fn record_baselines(p: &mut Poster<'_>, ctx: Ctx<'_>) {
 
 pub(crate) fn due(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     record_baselines(p, ctx);
-    let picked = pick(p.state, !any_auto_live(p.state), ctx);
+    let quota = if any_auto_live(p.state) { None } else { auto_headroom(p.state, ctx) };
+    let picked = pick(p.state, quota.as_ref(), ctx);
     for (project, read, met) in picked.scheduled {
         let _ = lookback::begin(p, project, read, Start::Scheduled(met), ctx);
     }
-    if let Some(c) = picked.auto {
-        let _ = lookback::begin(p, c.project, c.read, Start::Auto(&c.quota, &c.progress), ctx);
+    if let (Some(c), Some(quota)) = (picked.auto, &quota) {
+        let _ = lookback::begin(p, c.project, c.read, Start::Auto(quota, &c.progress), ctx);
     }
 }
 
@@ -168,7 +180,14 @@ fn read_label(read: Read) -> &'static str {
     }
 }
 
-fn waiting_reason(state: &State, project: &ProjectId, target: u32, progress: &Progress, ctx: Ctx<'_>) -> String {
+fn waiting_reason(
+    state: &State,
+    project: &ProjectId,
+    quota: &Headroom,
+    target: u32,
+    progress: &Progress,
+    ctx: Ctx<'_>,
+) -> String {
     if let Some(reason) = progress.blocking(target) {
         return reason.into();
     }
@@ -178,7 +197,7 @@ fn waiting_reason(state: &State, project: &ProjectId, target: u32, progress: &Pr
     if any_auto_live(state) {
         return "another auto pass running".into();
     }
-    let picked = pick(state, true, ctx);
+    let picked = pick(state, Some(quota), ctx);
     if picked.scheduled.iter().any(|(p, _, _)| *p == project) {
         return "scheduled pass due".into();
     }
@@ -189,12 +208,18 @@ fn waiting_reason(state: &State, project: &ProjectId, target: u32, progress: &Pr
     "ready".into()
 }
 
-pub(crate) fn auto_view(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> AutoView {
+pub(crate) fn auto_view(
+    state: &State,
+    project: &ProjectId,
+    read: Read,
+    quota: Option<&Headroom>,
+    ctx: Ctx<'_>,
+) -> AutoView {
     let progress = progress(state, project, read, ctx);
-    let (target, waiting) = match headroom(state, ctx) {
+    let (target, waiting) = match quota {
         Some(quota) => {
             let target = progress.target_for_spare(quota.spare);
-            (Some(target), waiting_reason(state, project, target, &progress, ctx))
+            (Some(target), waiting_reason(state, project, quota, target, &progress, ctx))
         }
         None => (progress.target(None), "no spare quota".into()),
     };

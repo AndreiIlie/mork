@@ -197,7 +197,6 @@ pub struct Quote {
     pub auth_blocked: bool,
     /// Its bounded pace weighed by its stance, or fixed at 0.2 for burn.
     pub factor: f64,
-    pub reserved: f64,
     pub stance: Option<Stance>,
 }
 
@@ -211,7 +210,6 @@ pub fn quote(
     retry: Option<i64>,
 ) -> Quote {
     let held = reservations.points(ctx.config, cli, account, model);
-    let reserved = held.account.max(held.fable);
     let key = pool(cli, model, account);
     let prediction = resets::predicted(state, &key, ctx.now);
     let auth_blocked = sign_in_blocked(state, ctx, cli, account);
@@ -235,7 +233,7 @@ pub fn quote(
         Some(Stance::Save) => pace * 2.0,
         _ => pace,
     };
-    Quote { spare, open, reached, auth_blocked, factor, reserved, stance }
+    Quote { spare, open, reached, auth_blocked, factor, stance }
 }
 
 // The tightest window governs: burn rate over the rate its quota left after reservations allows. A week's is 1

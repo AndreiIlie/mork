@@ -356,26 +356,20 @@ pub fn held(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
 /// asking nobody.
 pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     let waiting: Vec<AgentKey> =
-        p.agents_where(|a| may_wait(a, ctx.now) && held(p.state, a, ctx)).into_iter().map(|a| a.key).collect();
+        p.all_agents().filter(|a| may_wait(a, ctx.now) && held(p.state, a, ctx)).map(|a| a.key.clone()).collect();
     for key in waiting {
         // An earlier choice in this tick may have given it a pair: a foreman's DM takes its room's.
         let Some(mut a) = p.agent(&key).filter(|a| held(p.state, a, ctx)) else { continue };
         if let Some(room) = key.as_str().strip_suffix("/dm") {
             if follow_room(p, &mut a, &AgentKey::new(room), None, ctx) {
-                if matches!(a.status, AgentStatus::Waiting { .. }) {
-                    a.status = AgentStatus::Idle;
-                }
-                a.not_before = None;
+                super::seats::end_wait(&mut a);
                 p.put_agent(a);
             }
             continue;
         }
         let why = if a.pending.is_some() || a.choice.is_some() { Why::PoolClosed } else { Why::Start };
         if assign(p, &mut a, why, None, ctx).is_ok() {
-            if matches!(a.status, AgentStatus::Waiting { .. }) {
-                a.status = AgentStatus::Idle;
-            }
-            a.not_before = None;
+            super::seats::end_wait(&mut a);
             super::foremen::put_picked(p, a);
         }
     }
@@ -401,7 +395,7 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
             return false;
         }
         if matches!(room.status, AgentStatus::Waiting { .. }) {
-            (room.status, room.not_before) = (AgentStatus::Idle, None);
+            super::seats::end_wait(&mut room);
         }
         let Some(next) = super::foremen::rooms_pair(p, &room) else { return false };
         pair = next;
