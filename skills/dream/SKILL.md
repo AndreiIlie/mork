@@ -36,5 +36,6 @@ Leave code, manuals, skills and cleanup proposals to Pulse or Deep Sweep.
 File no proposals, smell notes or feedback notes during the pass.
 
 Report what you merged, rewrote, deleted, folded or left, including anything you could not verify.
+Name any mechanical invariant in project memory that keeps recurring and could become a deterministic project check instead of prose.
 End with `report-ready`.
 The card journal keeps each edit's previous contents for restoration.

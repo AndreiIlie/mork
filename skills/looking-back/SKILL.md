@@ -43,6 +43,7 @@ Change no code and write no card.
 - Read `tool_failures` for recurring tool failures across cards in the Pulse window.
 - Read each `ended_cards` entry, including review cards and earlier runs of reopened cards, using its card, room and journal for the listed run.
   Find causes of wasted turns that recur on at least two cards and asks already answered by the card or a manual.
+  When a mechanical mistake (a banned helper, required wrapper, or forbidden path or pattern) recurs across cards or project memory, propose a small deterministic rule in the project's checks instead of another prose note.
 - Read the instruction files changed in the range, including AGENTS.md, manuals, roles, skills and docs.
   Find text the landed changes now contradict, duplicate or leave out of date.
 - Check the `open_cards` that the landed changes touch for work already done, overtaken or duplicated.
