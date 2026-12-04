@@ -506,7 +506,9 @@ fn visual_on_over_approved_mock_at_brief_replaces_the_offer_with_a_new_recap() {
         assert!(s.operator(stale.clone()).is_err());
         let request = s.engine_to(CARD, "builder").pop().unwrap();
         assert_eq!(request.kind, MessageKind::Request);
-        assert!(request.text.contains(&link) && request.text.contains("update the screens Next changes"));
+        assert!(request.text.contains(&link) && !request.text.contains("update the screens"), "{}", request.text);
+        let (_, _, prompt) = s.turn_planned(&format!("{CARD}/builder"), &["x"]);
+        assert_eq!(prompt.matches("update the screens Next changes").count(), 1, "{prompt}");
 
         let current = revised_visual_offer(&mut s, &link);
         assert!(s.operator(stale).is_err());
