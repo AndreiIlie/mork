@@ -841,7 +841,7 @@ Only the operator, an orchestrator, or the agent's parent seat sends one now: an
 A child can address its parent from its own DM.
 Its message posts in its parent's room and reaches that parent.
 
-In a card's room, a `to` (or leading `@name`) naming one of the card's children (`researcher-1`, `reviewer-1`, `baseline-1`) posts in that child's DM, `<card>/<name>/dm`, and wakes it.
+In a card's room, a `to` (or leading `@name`) naming one of the card's children (`researcher-1`, `reviewer-1`) posts in that child's DM, `<card>/<name>/dm`, and wakes it.
 Refused when its `text` is empty or only whitespace and it carries no image, or when no such agent is in the place.
 
 Example: `mork ctl say ex-550/researcher-1/dm --kind request Where is the empty cart tested?`
@@ -873,17 +873,15 @@ Example: `mork ctl dm ex-550 builder`
 
 ### spawn
 
-Spawns a researcher, reviewer or baseline seat for a card's builder or foreman: a child, named, walled, in a DM of its own.
+Spawns a researcher or reviewer for a card's builder or foreman: a child, named, walled, in a DM of its own.
 
 Every spawn requires `--difficulty`, how hard its parent rates the child's task, and names no model, effort or CLI: the engine chooses them at the command from that rating (see `pick`).
 A researcher or reviewer is rated per topic, giving a rating for every topic its task has: `--difficulty code=4.3,web=2.5`.
 Researcher topics are `code` and `web`; reviewer topics `correctness`, `design`, `integrity` and `performance`.
-A baseline seat takes one bare rating, `--difficulty 3.5`.
 A rating is a number from 1.0 to 5.9 with at most one decimal: its whole number one of five steps, its decimal how far the task leans toward the next.
 Whoever spawns a child rates it; the instance's guideline, a skill in the operator's configured skills folder, says how.
 A malformed difficulty is refused, naming the seat's valid form: a bare number on a topic seat, topics on a bare seat, a topic outside the seat's, a topic rated twice, or a number out of range.
 The engine leaves out every pair the seat's wall doesn't keep: `agy` requires a walled seat (`wall != "none"`), unwalled `researcher` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
-`baseline` is always walled (`[seats.baseline] wall = "none"` is a config error).
 A spawn with no open candidate is refused, saying why and naming the pools without a price.
 A reviewer requires `--topic`, what it reviews in the foreman's own words.
 Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).
@@ -902,7 +900,6 @@ A retry or correction keeps them.
 Resuming the parent restores a wake that a stop or second cut dropped, after the replay if one is owed.
 A submitted head lacking the newest base tip the engine has seen gets a join request, the tip imported first, before the checks run in its clone.
 A researcher works in a folder of its own, the clone read-only at `$MORK_CLONE`.
-A visual card's baseline seat (`ex-550/baseline-1`) is its builder's at the card's baseline step alone, one at a time: it works in the clone, reading it and writing only its `.git/mork-mock/`, and its `built` or `blocked` reports to the builder, whose `built` ends the step and releases it.
 A review card's reviewer (`pr-ex-12/reviewer-1`) is one of its blind reviewers, one per topic, with its topic in the first task in its DM.
 Its `review-pass`, `review-fail` or `blocked` reports to the foreman with its findings and decides nothing.
 A verdict the foreman gives for its round drops a wake caused only by queued reports, which stay in the room's history.
@@ -912,7 +909,7 @@ It traces those changes for its topic into affected callers and dependents, incl
 It stays idle until its topic applies or it has open findings to verify, and closes with the review card.
 Answers `{"spawn": {"agent", "place"}}`.
 The card's builder or foreman may spawn children.
-Refused for a card that isn't live, a role other than `researcher`, `reviewer` or `baseline`, a baseline seat outside its visual card's baseline step, while the card has one that isn't retiring, a reviewer on a card that isn't a review card, an empty task, a reviewer without a topic, or a researcher with one.
+Refused for a card that isn't live, a role other than `researcher` or `reviewer` (there is no baseline seat: a visual card's builder makes its mock itself), a reviewer on a card that isn't a review card, an empty task, a reviewer without a topic, or a researcher with one.
 
 For a researcher, `mork ctl spawn ex-550 researcher "Find where the cart's totals are computed" --difficulty code=2.5`.
 For a reviewer, `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic correctness --difficulty correctness=4.0`.
@@ -950,17 +947,17 @@ Its earlier run's agents go; the card is fetched, cloned, installed, and its boa
 Its first run's clone is on a new branch, the base's tip beside it as `origin/<base>` and the local `<base>`, which every import of the base moves too (a review round's clone has only `origin/<branch>`, and no local base beside a branch named like the base); a later run goes on with the card's branch at its head, its published head and PR kept, or from the base once an earlier run landed.
 A full card's start seats its builder in the card room (`<card>/builder`).
 It agrees the specification and records the decisions under the card's delegation.
-On a visual card its first turn is “Build the baseline.”
+On a visual card its first turn, “Agree the specification”, opens the mock for it, served at its link.
 The builder records the outline at brief and recaps the plan for the current deliverable, its checkout read-only.
-Approval releases its brief researchers and gives it the build in the same session, its checkout writable.
+Approval releases its brief researchers and gives it the build, its checkout writable: the first deliverable's in a fresh session at the builder's rating and pair, a later one's in the session that planned it.
 A `built` that finishes a deliverable another follows carries `next_difficulty`, the next one's builder ratings per topic, rating each topic it has (`reasoning=3.5,ui=4.0`, never one bare number), and `handoff`, what its work leaves the next: files changed, helpers, invariants and gotchas; it leaves `review` null and merges no base.
 The builder's turns wait while its checkout is captured.
 Once it is captured clean, the deliverable keeps that head and its handoff, the card returns to brief, a visual card's shared mock opens again, and the builder starts a fresh session at that rating with "Plan the next deliverable", carrying the deliverable's commit range and handoff.
 The engine chooses the builder's pair again at that rating, unless the seat keeps the operator's pair.
-The last deliverable's `built`, as each later fix's or join's, merges `origin/<base>` in that turn and submits the finished head, rating its linked review card foreman's difficulty in `review`, one bare number such as `3.5` (missing is refused for one correction, while baseline completion leaves `review` null); the engine chooses that foreman's pair, and with no open candidate it waits, asking nobody.
-A visual card's mock, made at brief on its baseline, ends with the approve.
+The last deliverable's `built`, as each later fix's or join's, merges `origin/<base>` in that turn and submits the finished head, rating its linked review card foreman's difficulty in `review`, one bare number such as `3.5` (missing is refused for one correction); the engine chooses that foreman's pair, and with no open candidate it waits, asking nobody.
+A visual card's mock, made at brief by its builder, ends with the approve.
 A report starts at its foreman's report request.
-With `--visual`, a full card starts in visual mode, as `visual` sets it, its baseline step opening once the clone is made; a later full run keeps the mode its last run had, and a report run has none.
+With `--visual`, a full card starts in visual mode, as `visual` sets it, its mock opening once the clone is made; a later full run keeps the mode its last run had, and a report run has none.
 Answers `{"start": {"card"}}`.
 Refused when no configured board holds it, `--visual` names a mode other than full, it is live, it is done on its board, its closed run's last head is still being kept (its final bundle, that head's import or its clone's removal is under way: start it again once the clone is removed), the mode is `light` or `review`, or, for full mode, the operator's review of its branch (`review.branch`) is under way: `done` it first.
 With `--visual`, the operator's or an orchestrator's alone: any other seat's is buzzed.
@@ -986,13 +983,13 @@ The operator's unnamed words in the card room reach it at every stage.
 
 Approves the offered plan.
 Its recap becomes the approved specification, and the card moves from brief to build.
-The card's builder receives the approved plan and recorded decisions in its existing session, its checkout now writable.
+The card's builder receives the approved plan and recorded decisions, its checkout now writable: in a fresh session for the outline's first deliverable, a replacement outline's after going back to brief included, and in its existing session for a later one.
 Approval settles in-scope defaults stated in the recap that follow established practice.
 A proposed departure from the card or a standing decision requires a separate ask before the recap.
 On a visual card it also ends the mock, approved with the plan.
 An approval button carries its displayed ask ID in `--ask`; a superseded offer is refused.
 A typed `approve <card>` approves the current offer.
-The builder publishes its tasks and builds the deliverable in the session that planned it.
+The builder publishes its tasks and builds the deliverable.
 A changed cut withdraws an outstanding recap.
 
 A delegated plan never approves itself: once offered, its `approve-brief` ask opens and, on a non-visual card, the engine gives it to the card's project's orchestrator automatically without a desktop notice.
@@ -1168,7 +1165,7 @@ A reused seat keeping his pair takes a new rating without being refused.
 A pick sets that agent's selection while its wall, tools, credentials and authority remain its seat's.
 A running turn finishes with its launched selection.
 A pick waits as pending across restarts and applies on its next turn.
-`[seats.<name>]` configures only `tools`, `web`, `credentials`, `env`, `advisor` (used on Claude sessions alone) and `wall` (with `wall = "none"` refused on `baseline`).
+`[seats.<name>]` configures only `tools`, `web`, `credentials`, `env`, `advisor` (used on Claude sessions alone) and `wall`.
 It carries no CLI, model, effort or routing defaults; a retired `[seats.planner]` table is ignored once it decodes, so one holding a key no seat takes, such as `model`, is a config error like any seat's.
 
 `model` is a full id, or the first word of a listed label (`sol` or `opus`, in any case) when no id matches it; a refusal names the ids when several models share that word.
@@ -1577,7 +1574,7 @@ Example: `mork ctl action.done act-12 merged it by hand`
 
 Asks for a test slot: what `mork test` sends.
 Use `mork test` instead.
-A researcher's or baseline seat's run takes a project slot and a machine test run, but not its card's slot.
+A researcher's run takes a project slot and a machine test run, but not its card's slot.
 
 `kind` is `checks`, `run`, `file`, `walls` or `suite`; `command` the paths given, which `checks` ignores, the whole command, or a `walls` file and optional filter, preceded by `--no-default-features` for production tests.
 A project with no checks needs no slot, and with no slot free the answer waits: the connection is first sent `{"waiting": {"id", "why"}}`, with no `id` of its own at the top, before the answer.
@@ -1762,26 +1759,19 @@ The seat reads it in its next turn's news.
 An unchanged value posts no update.
 
 Visual mode makes the mock part of a full card’s specification.
-The builder changes the baseline alongside the plan for one approval.
-The builder, seated at start, has the baseline built and leaves tracked repository files untouched before the plan's approve.
+The builder makes the mock and changes it alongside the plan for one approval.
+The builder, seated at start, leaves tracked repository files untouched before the plan's approve.
 Once its checks pass, or when none are configured, a visual card goes straight to `ready` and on to verification, then the merge queue or publication on a repository with PRs, like any other full card.
 Turning visual mode on during an approved build opens the shared mock when planning next begins, after a deliverable's rollover or on a return to brief.
-If the baseline is missing or was skipped, that planning stage begins by building it.
 Turning visual mode off during a reopened mock ends it and resumes the build.
 `/preview` and `/demo` remain the operator's commands; nothing waits on them.
 
-The engine asks the builder to build the baseline first.
-Its baseline seat reproduces the current pages in the mock folder.
-The builder reads the card and the code, names the pages the card changes, and spawns its baseline seat (`spawn <card> baseline '<task>' --difficulty <rating>`), rating its difficulty, to reproduce each as it stands today in the clone's `.git/mork-mock/` (untracked), keeping any mock already there, an earlier run's included, and filling only what it lacks.
-Its `built` from a turn that read that request ends the step and submits nothing: the mock is then the specification holder's, the baseline seat released; with no page to reproduce it spawns nothing and ends `built` at once.
-The baseline seat and builder write the mock folder in sequence.
-The builder begins the visual brief after the baseline.
-A stall in the step nudges the builder.
-The builder receives “Agree the specification” after the baseline, or “The baseline is ready” if it already began the brief.
+The mock opens once the clone is made, and the builder's first request, “Agree the specification”, gives its folder, the clone's `.git/mork-mock/` (untracked), and its link.
+There is no baseline seat: the builder settles the technical questions first, then reproduces each page the card changes as it stands today in the mock folder, keeping any mock already there, an earlier run's included, and filling only what it lacks.
 
 The builder edits the mock folder at brief, writing only it and `.git/mork/handoff/`.
 The tracked checkout is read-only before approval.
-The holder renders and inspects the baseline, then drafts the design the card specifies.
+The holder renders and inspects the pages it reproduced, then drafts the design the card specifies.
 An open tradeoff about the direction, hierarchy or concrete changes, or a proposed departure, needs an answer before editing.
 The operator answers that design ask, or the orchestrator on a self-sustained card.
 The holder records answered decisions and renders the mock from its link before each recap.
@@ -1790,11 +1780,10 @@ The visual recap includes the plan and mock.
 The operator approves them together.
 That approve is the operator's alone (`approve`): it ends the mock and asks the builder for the build.
 The shared mock opens again for the next deliverable’s plan once a rollover returns the card to brief.
-Turning visual mode on at brief withdraws any outstanding approval offer.
+Turning visual mode on at brief withdraws any outstanding approval offer and opens the mock, asking the builder with “The mock is open”.
 An approved mock opens on its existing port.
-A missing or skipped baseline starts the baseline step.
 The builder updates the shared mock and recaps from a turn that received the request.
-Turned off at brief, the mock is skipped and the baseline seat released, its jobs stopped; a holder the step held is asked to go on agreeing the specification, and a delegated card's waiting plan is re-offered without the mock link so its ask is given automatically to the orchestrator.
+Turned off at brief, the mock is skipped, and a delegated card's waiting plan is re-offered without the mock link so its ask is given automatically to the orchestrator.
 The `visual-mocks` skill has how the mock runs.
 
 The operator's `mock` reopens an approved mock in the same run until the final landing starts, withdrawing the submission and holding the build until its new approve.
@@ -1810,13 +1799,12 @@ Turning visual mode off doesn't stop a running mock turn, and an offer made afte
 Before a card's clone is removed, its `.git/mork-mock/` is copied to `mocks/<card>/` in Mork's home, replacing an older run's copy; a failed copy holds the removal for `action.retry`, and a retry of the same run's removal keeps the copy it already recorded whole, and a card whose clone removal is held can't start a new run.
 Once the next run's clone is made, the copy is put back in its `.git/mork-mock/` and dropped once the put-back is recorded.
 A run whose clone never got the whole copy, its put-back failing partway, keeps the copy as it is when that clone is removed.
-The next run's baseline seat keeps it and fills only what it lacks; its link may change.
+The next run's builder keeps it and fills only what it lacks; its link may change.
 
 The builder owns the mock.
-The baseline seat owns the baseline, always runs walled (`[seats.baseline] wall = "none"` is refused), and runs the pair the engine chooses from its rating.
-The retired `[seats.mocker]` is refused as a config error.
+The retired `[seats.mocker]` is refused as a config error; the retired `[seats.baseline]` is ignored.
 
-`[mork] vite` in mork.toml names a folder where the operator ran `npm install vite sass`: the engine serves the mock's folder with it on a second port of the card's, at `http://<card>.localhost:<port>/`, its output in `.git/mork-mock-host/host.log` in the clone, from its baseline step's opening until the card lands, closes or is done, or its mock is skipped.
+`[mork] vite` in mork.toml names a folder where the operator ran `npm install vite sass`: the engine serves the mock's folder with it on a second port of the card's, at `http://<card>.localhost:<port>/`, its output in `.git/mork-mock-host/host.log` in the clone, from its opening until the card lands, closes or is done, or its mock is skipped.
 No command starts or stops it.
 Its host reads the clone and writes only its own `.git/mork-mock-host/`, where its configuration, cache and log live.
 With no `vite` set, or no free port, the mock runs unserved: the engine's requests say so, and the specification holder raises it in its flagged hand message.
@@ -2101,7 +2089,7 @@ Its first argument chooses what: `--run <program> [arguments…]`, `--file <path
 
 `--run`, `--checks` and `--walls` keep the command's whole output, stdout and stderr together, in a log in your seat's home, `~/mork-test/run.log`, `checks.log` or `walls.log`, which the next run of the same form replaces, and print a summary with the log's path.
 A leading `--full` (`mork test --full --run …`) passes the whole output through instead, keeping no log, as does a home where the log can't be made, which it says.
-A researcher's or baseline seat's run takes a project slot and a machine test run, but not its card's slot.
+A researcher's run takes a project slot and a machine test run, but not its card's slot.
 
 With none of them it is refused, with arguments or none.
 It exits with the command's code (0 a pass), 2 when it can't run (no wall, no Mork running, no clone, a suite refused, `--run` with no command, `--file` with no paths or no one-file command), 3 when the slot was lost, 126 when `--run`'s first word is a file that isn't a program (it says to put the program first), 127 when the command couldn't be started.
@@ -2175,7 +2163,7 @@ Example: `mork test --walls t1_walls t1_33`
 
 Prints a manual of the running build: `mork manual <name>`, or the names alone.
 
-`mork` is the Mork manual; `index` the API index; `reference` this whole reference; `contract` the reply contract; `foreman`, `builder`, `reviewer`, `researcher` and `baseline` each role's manual.
+`mork` is the Mork manual; `index` the API index; `reference` this whole reference; `contract` the reply contract; `foreman`, `builder`, `reviewer` and `researcher` each role's manual.
 Every manual is open to every role.
 It needs no running mork.
 

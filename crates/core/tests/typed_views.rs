@@ -198,14 +198,12 @@ fn room_controls_parent_and_standing_decisions_follow_the_card() {
 fn room_sessions_group_children_by_lifecycle_role_then_number() {
     let mut s = start_at_brief();
     let template = s.state.agents[BUILDER].clone();
-    use mork_types::reply::Role::{Baseline, Researcher, Reviewer};
+    use mork_types::reply::Role::{Researcher, Reviewer};
     for (name, role) in [
         ("reviewer-2", Reviewer),
         ("researcher-10", Researcher),
-        ("baseline-2", Baseline),
         ("reviewer-10", Reviewer),
         ("researcher-2", Researcher),
-        ("baseline-10", Baseline),
     ] {
         let mut child = template.clone();
         child.key = format!("{CARD}/{name}").into();
@@ -215,8 +213,7 @@ fn room_sessions_group_children_by_lifecycle_role_then_number() {
         s.state.agents.insert(child.key.clone(), child);
     }
     let seats: Vec<String> = room(&s, CARD).sessions.into_iter().map(|a| a.agent.as_str().to_owned()).collect();
-    let expected =
-        ["builder", "baseline-2", "baseline-10", "researcher-2", "researcher-10", "reviewer-2", "reviewer-10"];
+    let expected = ["builder", "researcher-2", "researcher-10", "reviewer-2", "reviewer-10"];
     assert_eq!(seats, expected.map(|name| format!("{CARD}/{name}")));
 }
 

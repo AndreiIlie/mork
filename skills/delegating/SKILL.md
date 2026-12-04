@@ -1,6 +1,6 @@
 ---
 name: delegating
-description: "Use when a card's builder or foreman tasks a researcher, reviewer or baseline seat."
+description: "Use when a card's builder or foreman tasks a researcher or reviewer."
 ---
 
 # Delegating
@@ -9,14 +9,13 @@ A full card's builder runs its card, and a foreman a report or review card.
 Researchers and reviewers take questions and review topics.
 Use the least work that answers the task.
 
-- **Spawn a researcher, reviewer or baseline seat.**
+- **Spawn a researcher or reviewer.**
   Use `mork ctl spawn <card> <role> '<task>' --difficulty <rating>` (adding `--task-file <path>` or `-` for quotes or parentheses).
   Rate how hard the task is, from 1.0 to 5.9: the whole number one of five steps, the decimal how far it leans toward the next.
-  Rate a researcher (`code`, `web`) or a reviewer (`correctness`, `design`, `integrity`, `performance`) per topic, every topic its task has (`--difficulty code=4.3,web=2.5`); rate a baseline seat with one number (`--difficulty 3.5`).
+  Rate a researcher (`code`, `web`) or a reviewer (`correctness`, `design`, `integrity`, `performance`) per topic, every topic its task has (`--difficulty code=4.3,web=2.5`).
   Follow the instance's guideline, a skill in your skills folder, for how to rate each seat and topic.
   Name no model, effort or CLI: the engine chooses the pair from your rating, each pair's score, its price and the pools' quota, and `spawn` refuses `--model`, `--effort` and `--cli`.
   `spawn` refuses a missing or malformed rating, or one for which no pair is open, saying why.
-  A visual card's `baseline` seat is its builder's at its baseline step alone, one at a time, as the `visual-mocks` skill's "Visual mode" says.
   Whoever spawns a researcher rates it.
   For a reviewer on a review card, add `--topic '<topic>'`, quoted, what it reviews in your own words, the room's label for it (a researcher takes no `--topic`); its `--difficulty` still names the reviewer topics.
   A refused spawn makes no child.
@@ -41,7 +40,7 @@ Use the least work that answers the task.
 - **One writer at a time.**
   A full card's builder alone writes its clone, in its writable turns after approval, and merges the base before submission and on joins.
   Researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
-  A baseline seat writes the clone's `.git/mork-mock/` alone, and it and the card's mock holder (its builder once the mock is open) take turns there.
+  A visual card's builder alone writes its mock, in `.git/mork-mock/`, while the mock is open.
 - **End your turn when only the child's work remains.**
   As the card's builder or foreman, after you send a task in your reply, with `say` or `spawn`, end `working` as soon as your independent work is done and the child's report is still outstanding.
   Never wait or poll for it in that turn.

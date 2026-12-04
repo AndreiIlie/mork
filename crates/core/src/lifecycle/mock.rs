@@ -1,5 +1,5 @@
-//! A visual card's builder makes its mock in the spec conversation, on the baseline step's pages, and the plan's approve
-//! ends it; the operator's reopen after it is a step of its own (fac-499, fac-591, fac-633, fac-636).
+//! A visual card's builder makes its mock in the spec conversation, and the plan's approve ends it; the operator's
+//! reopen after it is a step of its own (fac-499, fac-591, fac-633, fac-636, fac-916).
 
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, MockStep, Mode, Stage};
@@ -27,11 +27,6 @@ pub(super) const HEADLINE: &str = "Mock the approved plan";
 /// Whether a card's mock is open at build: the operator's reopen.
 pub fn open(c: &Card) -> bool {
     c.stage == Stage::Build && c.mock.is_some_and(|m| m.step == MockStep::Open)
-}
-
-/// Whether a card's mock is at its baseline step, before the builder starts the visual brief.
-pub fn baseline(c: &Card) -> bool {
-    c.mock.is_some_and(|m| m.step == MockStep::Baseline)
 }
 
 /// Whether the card's mock is open at brief (fac-636).
@@ -196,7 +191,7 @@ fn approval_text(c: &Card) -> String {
 }
 
 /// Whether a job read the engine's last request of `headline` in `place`, of seq `from` on, before it launched or
-/// during it: an earlier turn cannot offer a later mock's work, nor end a later baseline step.
+/// during it: an earlier turn cannot offer a later mock's work.
 pub(super) fn read_request(p: &Poster<'_>, place: &str, headline: &str, from: u64, job: &Job) -> bool {
     let asks = |m: &&mork_types::state::Message| m.seq >= from && m.from == Sender::Engine && m.headline == headline;
     let asked = p.state.messages_in(place).filter(asks).last();
@@ -228,8 +223,9 @@ pub(crate) fn standing(c: &Card, s: &mut Sections<'_>, out: &mut String) {
 pub(super) fn at_brief_rule(c: &Card) -> String {
     let deliverable = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the current deliverable", |d| &d.name);
     format!(
-        "Render and inspect the shared mock, starting from the baseline. \
-         While planning {deliverable}, update the shared mock for the screens it changes. Only raise a design ask \
+        "Settle the technical questions first, then make the shared mock yourself: reproduce each page the card \
+         changes that it lacks as the page stands today, keeping what the folder already holds, an earlier \
+         deliverable's or run's mock included, and update the screens {deliverable} changes. Only raise a design ask \
          for a real tradeoff or proposed departure in direction, hierarchy or concrete changes. Settle it before editing. \
          On a delegated card, say it needs the operator's own answer. On a self-sustained card the orchestrator answers. \
          Follow the `visual-mocks` skill and the project's written rules for its look. Confine mock \
@@ -254,11 +250,11 @@ pub fn line(state: &State, a: &Agent, config: &Config) -> Option<String> {
     let c = state.cards.get(&id).filter(|c| c.visual && c.mode == Mode::Full)?;
     let served = match (link(c, config), config.mork.vite.is_some()) {
         (Some(link), _) => format!("serves it with Vite at {link} until the card ends, its output in `{LOG}`"),
-        (None, true) => "serves it with Vite once its baseline step opens at brief".to_owned(),
+        (None, true) => "serves it with Vite once its mock opens at brief".to_owned(),
         (None, false) => "serves nothing: Mork has no Vite host set (mork.toml's `[mork] vite`)".to_owned(),
     };
     Some(format!(
-        "{id} is a visual card: at brief its builder drafts the specified design after inspecting the baseline and settling any open design tradeoffs or departures. The plan's approve includes the mock. The mock is kept in the clone's `{FOLDER}/`, untracked and never committed; an earlier run's mock is put back there when a later run's clone is made, and its baseline seat keeps it. The engine {served}. No seat starts or stops its host."
+        "{id} is a visual card: at brief its builder makes the mock itself, after settling the technical questions and any open design tradeoffs or departures. The plan's approve includes the mock. The mock is kept in the clone's `{FOLDER}/`, untracked and never committed; an earlier run's mock is put back there when a later run's clone is made, and its builder keeps it. The engine {served}. No seat starts or stops its host."
     ))
 }
 

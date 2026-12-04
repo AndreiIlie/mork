@@ -1,6 +1,6 @@
 ---
 name: visual-mocks
-description: "Use on any visual card's mock (Mork web pages included), or to render a web page with the wall's headless Chromium: how the browser is launched, visual mode's baseline, mock folder and host, how a mock is agreed and reopened, and how a Mork web page's mock imports React and compiles its CSS."
+description: "Use on any visual card's mock (Mork web pages included), or to render a web page with the wall's headless Chromium: how the browser is launched, visual mode's mock folder and host, how a mock is made, agreed and reopened, and how a Mork web page's mock imports React and compiles its CSS."
 ---
 
 # Visual mocks
@@ -11,43 +11,43 @@ A headless Chromium is installed outside seat homes, in Mork's `browsers` folder
 The wall also shows the system Chrome, including its target outside `/usr`; use a writable `--user-data-dir` for it too.
 Give a library such as Puppeteer the installed binary as its `executablePath`, with `--no-sandbox`, never its own download.
 A screenshot meant for your reply goes in your seat's `io/` folder (`MORK_IO`).
-Render the baseline at the start of the visual brief when there is a page to reproduce.
+Render each page you reproduce in the mock once, before you change it.
 Render a mock before each recap or offer of it when the request gives a link, and during review when the round requests it.
 Otherwise, render when seeing the page settles something reading its code leaves open.
 A project may say more on what a render loads in a preview skill of its own among your skills.
 
 ## Visual mode
 
-Build one shared mock from the baseline.
+Build one shared mock and keep it for the whole card.
 At each deliverable, change the screens it touches and have the operator approve those changes with its plan.
-Once the clone is made, the card's builder receives “Build the baseline.”
-The builder reads the card and the code, names the pages the card changes and spawns its baseline seat (`mork ctl spawn <card> baseline '<task>' --difficulty <rating>`, one number rated as the instance's guideline says, its task the pages to reproduce, the mock's link, and "keep what the folder holds, fill what it lacks"), which reproduces each as it stands today in the clone's `.git/mork-mock/`, untracked and never committed; the builder writes nothing there during the baseline step.
-With no existing page to reproduce, the builder spawns nothing and ends `built` at once, saying so.
-After the baseline seat reports, the builder's built ends the step and releases the seat.
-The builder then holds the mock and settles the specification.
+Once the clone is made, the card's builder receives “Agree the specification” with the mock open in the clone's `.git/mork-mock/`, untracked and never committed, and its link.
+There is no baseline seat: the builder makes the mock itself.
 Its host reads the clone and writes only `.git/mork-mock-host/`, its log in `host.log` there.
-When the request gives a link, the engine serves it there from the step's opening; no seat starts or stops its host.
+When the request gives a link, the engine serves it there from the mock's opening; no seat starts or stops its host.
 When it gives none, nothing serves the mock: the specification holder raises that in its flagged hand message.
-Follow the project's written rules for its look (`web/DESIGN.md` for Mork web pages), and keep any mock already in the folder, an earlier run's included: a baseline fills only the surfaces it lacks.
+Follow the project's written rules for its look (`web/DESIGN.md` for Mork web pages), and keep any mock already in the folder, an earlier deliverable's or run's included: reproduce only the pages it lacks.
 A mock sets no `<base>`; a project file's address is written in full, starting `/@fs/work/<project>/`, where the mock host shows the clone, whatever path your own wall shows it at.
 
-The baseline seat renders each page it reproduced once at its path under the mock link before it reports.
-Once the baseline ends, the builder holds the visual brief in two steps.
+The builder holds the visual brief in three steps.
 
-1. **Read the card against the baseline**
+1. **Settle the technical questions first**
 
-   Render and inspect the existing baseline.
+   Agree the outline and the plan's technical questions before touching the mock.
+
+2. **Reproduce today's pages and read the card against them**
+
+   Reproduce each page the card changes that the folder lacks, as it stands today, then render and inspect it.
    When the card specifies the design, go straight to the first draft.
    Ask about direction, information hierarchy or concrete changes only for a real tradeoff or proposed departure.
-   Attach the baseline screenshot to that design ask.
+   Attach the reproduced page's screenshot to that design ask.
    Use an ASCII layout sketch in the conversation when it helps.
    Record decisions on the card as they settle.
-   When a design ask is needed, wait for its answer before editing `.git/mork-mock/`.
+   When a design ask is needed, wait for its answer before drafting the change in `.git/mork-mock/`.
    With delegation off, the operator answers the design ask in your room.
    On a delegated card, mark the ask as needing his own answer so the orchestrator brings it to him.
    On a self-sustained card, the orchestrator answers it.
 
-2. **Make the first draft**
+3. **Make the first draft**
 
    Apply the specified design and any answered decisions together in the first draft.
    Show convention-following details in the recap with the mock for plan approval.
@@ -62,9 +62,9 @@ A recap includes the plan and mock.
 That approve is the operator's alone at every delegation level, never given; it ends the mock and asks the builder for the build.
 Once a deliverable another follows is captured clean, the next deliverable’s planning opens the shared mock again.
 
-Turning visual mode on at brief withdraws any waiting recap.
-Update the shared mock for the current deliverable, building its baseline first if missing or skipped.
-Turning visual mode off at brief ends the open mock and releases the baseline seat.
+Turning visual mode on at brief withdraws any waiting recap and opens the mock; a recap from a turn begun before it isn't offered.
+Update the shared mock for the current deliverable, reproducing today's pages first when it lacks them.
+Turning visual mode off at brief ends the open mock.
 Turning it on during an approved build takes effect when planning next begins.
 
 The operator's `mock <card>` reopens an approved mock in the same run until the card's final landing starts.
@@ -82,7 +82,7 @@ Approve is refused while the offer is down.
 Every reply then names the mock's link first, when the request gave one.
 On every card the approve asks the builder to "Continue the build", naming the decisions recorded since the reopen, and only a `built` from a turn that read that request submits.
 Before a card's clone is removed, its mock is kept in Mork's home.
-The card's next run gets it back in its new clone, for its baseline seat to keep and its specification holder to carry on from at brief; its link may change.
+The card's next run gets it back in its new clone, for its builder to keep and carry on from at brief; its link may change.
 
 A project may add its own mock rules in a preview skill of its own among your skills.
 

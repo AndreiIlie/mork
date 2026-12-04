@@ -63,7 +63,6 @@ pub fn scores_with(extra: &[Value]) -> mork_types::choice::Scores {
     let keys = [
         "builder.reasoning",
         "review-foreman",
-        "baseline",
         "builder.ui",
         "builder.backend",
         "builder.data",
@@ -99,13 +98,6 @@ pub fn reply(outcome: &str, headline: &str) -> Value {
         "outcome": outcome, "schema": mork_types::reply::SCHEMA_VERSION,
         "review": (outcome == "built").then_some(3.5)
     })
-}
-
-/// A baseline step's `built`: it submits nothing, so its submission fields are null.
-pub fn baseline_built(headline: &str) -> Value {
-    let mut r = reply("built", headline);
-    r["review"] = Value::Null;
-    r
 }
 
 /// What head `head` makes of the files it changes: each file's content its own at every head (fac-95).

@@ -1,19 +1,18 @@
 //! A full card's builder recaps each deliverable's plan at brief; approval makes its checkout writable and settles
 //! its mock.
 
+use mork_types::CardId;
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Approval, ApprovedVia, Card, MockStep, Mode, Stage};
-use mork_types::config::Config;
 use mork_types::reply::{Intent as MessageIntent, Outcome, Reply, Role};
 use mork_types::state::{Job, Message, Sender};
-use mork_types::{AgentKey, CardId};
 use serde_json::json;
 
-use crate::decide::{Ctx, Decision, Intent};
+use crate::decide::{Ctx, Decision};
 use crate::messages::asks::{self, Raise};
 use crate::messages::places::{self, Who};
 use crate::post::Poster;
-use crate::state::{Change, State};
+use crate::state::State;
 
 /// `approve <card>` accepts an offered plan, or an offered mock.
 pub(super) fn approve(
@@ -76,7 +75,7 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     c.recaps.clear();
     c.stage = Stage::Build;
     let mocked = end_mock(&mut c);
-    hand_over(p, &c, ctx.config);
+    hand_over(p, &c, ctx);
     p.put_card(c);
     asks::close(p, cid.as_str(), &[AskKind::ApproveBrief]);
     if let Some(c) = p.card(&cid) {
@@ -89,14 +88,13 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     crate::messages::announce::brief_approved(p, &cid, &draft);
     p.journal("brief.approved", Some(cid.as_str()), record);
     if mocked {
-        crate::agents::children::release_baselines(p, &cid, true, ctx.config);
         p.journal("mock.ended", Some(cid.as_str()), json!({"step": MockStep::Approved}));
     }
 }
 
 // The plan's approve approves a visual card's brief-time mock with it (fac-636): whether one was open.
 fn end_mock(c: &mut Card) -> bool {
-    let Some(m) = c.mock.as_mut().filter(|m| matches!(m.step, MockStep::Open | MockStep::Baseline)) else {
+    let Some(m) = c.mock.as_mut().filter(|m| m.step == MockStep::Open) else {
         return false;
     };
     m.step = MockStep::Approved;
@@ -104,18 +102,26 @@ fn end_mock(c: &mut Card) -> bool {
     true
 }
 
-fn hand_over(p: &mut Poster<'_>, c: &Card, config: &Config) {
+fn hand_over(p: &mut Poster<'_>, c: &Card, ctx: Ctx<'_>) {
     if c.mode == Mode::Full {
         let key = crate::messages::requests::agent_of(&c.id, Role::Builder).key;
-        crate::agents::children::release_researchers(p, &key, config);
+        crate::agents::children::release_researchers(p, &key, ctx.config);
         if let Some(mut a) = p.agent(&key) {
             a.held_reports = None;
+            // The first deliverable builds in a fresh session, apart from its brief's conversation (fac-916).
+            if first_deliverable(c) {
+                crate::agents::fresh::renew(p, &mut a, ctx.now);
+            }
             p.put_agent(a);
         }
     }
 }
 
-// Asks the same session to build the approved plan, its checkout now writable, without another recap.
+fn first_deliverable(c: &Card) -> bool {
+    c.plan.as_ref().is_some_and(|plan| plan.current == 0)
+}
+
+// Asks the builder to build the approved plan, its checkout now writable, without another recap.
 fn build(p: &mut Poster<'_>, c: Card) {
     let cid = c.id.clone();
     let text = build_words(&c);
@@ -126,9 +132,14 @@ fn build(p: &mut Poster<'_>, c: Card) {
 // What the request to build the current deliverable asks, ending with the `built` that finishes it.
 fn build_words(c: &Card) -> String {
     let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the approved deliverable", |d| d.name.as_str());
+    let fresh = if first_deliverable(c) {
+        "This session is fresh for it: its approved plan and the standing decisions are in your card. "
+    } else {
+        ""
+    };
     format!(
-        "Your checkout is writable now. Implement {name} as approved, publish and mark its tasks with `plan` and \
-         `plan.task`, commit it, run the checks gate and the tests of what you touched, then {}.",
+        "Your checkout is writable now. {fresh}Implement {name} as approved, publish and mark its tasks with `plan` \
+         and `plan.task`, commit it, run the checks gate and the tests of what you touched, then {}.",
         finish_words(c)
     )
 }
@@ -339,24 +350,4 @@ pub fn redraft(p: &mut Poster<'_>, c: &mut Card) -> bool {
         return true;
     }
     false
-}
-
-// A stopped brief job can outlive approval and a new turn under its old key; returns whether any stopped.
-pub(crate) fn stop_brief_turns(p: &mut Poster<'_>, key: &AgentKey) -> bool {
-    let ending = p.ending.clone();
-    let mut stopped = false;
-    for j in p
-        .state
-        .jobs
-        .values()
-        .filter(|j| j.owner == *key && j.purpose.is_none() && j.settled.is_none() && ending.as_ref() != Some(&j.id))
-    {
-        let mut j = j.clone();
-        j.stop_requested = true;
-        j.detached = true;
-        p.intent(Intent::StopJob { id: j.id.clone() });
-        p.other.push(Change::PutJob(Box::new(j)));
-        stopped = true;
-    }
-    stopped
 }

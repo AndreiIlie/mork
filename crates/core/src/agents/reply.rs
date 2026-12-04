@@ -24,21 +24,18 @@ pub fn schema_of(a: &Agent, cli: Cli, with_mork: bool) -> Value {
     mork_types::reply::schema_for(a.role, super::children::is_child(a), cli, with_mork)
 }
 
-/// The outcomes an agent's turn may end with now: its role's, a builder's `built` only at its baseline step or in a
-/// writing turn, and its `brief-ready` at brief past the baseline or while a reopened mock is open (fac-616, fac-688).
+/// The outcomes an agent's turn may end with now: its role's, a builder's `built` only in a writing turn, and its
+/// `brief-ready` at brief or while a reopened mock is open (fac-616, fac-688).
 pub fn outcomes(state: &State, a: &Agent) -> Vec<Outcome> {
     let mut all = a.role.outcomes().to_vec();
     if a.role != Role::Builder {
         return all;
     }
     let room = state.cards.get(a.place.as_str()).filter(|c| c.mode == Mode::Full);
-    let baseline = room.is_some_and(|c| c.stage == Stage::Brief && crate::lifecycle::mock::baseline(c));
-    if !baseline && !super::checkout::writes(state, a) {
+    if !super::checkout::writes(state, a) {
         all.retain(|outcome| *outcome != Outcome::Built);
     }
-    let recaps = |c: &&mork_types::card::Card| {
-        (c.stage == Stage::Brief && !crate::lifecycle::mock::baseline(c)) || crate::lifecycle::mock::open(c)
-    };
+    let recaps = |c: &&mork_types::card::Card| c.stage == Stage::Brief || crate::lifecycle::mock::open(c);
     if room.filter(recaps).is_none() {
         all.retain(|outcome| *outcome != Outcome::BriefReady);
     }

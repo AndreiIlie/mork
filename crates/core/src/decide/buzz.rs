@@ -238,10 +238,8 @@ fn spawn_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     if owns(Role::Builder) || owns(Role::Foreman) {
         return None;
     }
-    let words = format!(
-        "{card}'s own seat, its builder or foreman, spawns its researchers and reviewers where allowed, and its \
-         baseline seat at a visual card's baseline step."
-    );
+    let words =
+        format!("{card}'s own seat, its builder or foreman, spawns its researchers and reviewers where allowed.");
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 

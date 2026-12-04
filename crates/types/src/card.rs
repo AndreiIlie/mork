@@ -190,7 +190,7 @@ pub struct Card {
     /// The operator's switch or an orchestrator's start; kept across restarts and later runs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub visual: bool,
-    /// A visual card's mock (fac-413, fac-636): its baseline, made at brief, or reopened at build; this run's only.
+    /// A visual card's mock (fac-413, fac-636, fac-916): made at brief, or reopened at build; this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mock: Option<Mock>,
     /// Its builder, its project's orchestrator or the operator sent it back to brief after its plan's approval
@@ -278,8 +278,6 @@ pub enum MockStep {
     Approved,
     /// Visual mode was turned off during it: ended without the mock.
     Skipped,
-    /// A visual card's baseline seat reproduces today's pages before its planner's turn (fac-636).
-    Baseline,
 }
 
 /// A recap's sketch (fac-696), as its holder's hand typed it: what changes, then the code's shape.

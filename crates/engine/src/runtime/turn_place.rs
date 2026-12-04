@@ -46,9 +46,6 @@ impl Engine {
             && mork_core::lifecycle::mock::writes(card)
         {
             (vec![clone_s.clone()], vec![handoff_dir(&clone)?, mock_dir(&clone)?])
-        } else if a.role == mork_types::reply::Role::Baseline {
-            // The baseline seat writes the mock's folder alone, never the handoff (fac-636).
-            (vec![clone_s.clone()], vec![mock_dir(&clone)?])
         } else if card.mode == mork_types::card::Mode::Report && a.role == mork_types::reply::Role::Foreman {
             (vec![clone_s.clone()], vec![handoff_dir(&clone)?])
         } else if card.mode == mork_types::card::Mode::Full

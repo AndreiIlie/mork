@@ -5,8 +5,9 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 70 has deleted the retired planner and builder-child seat rows (fac-891), which older builds keep skipping.
-pub const NEWEST: u32 = 70;
+/// Version 70 has deleted the retired planner and builder-child seat rows (fac-891), which older builds keep skipping;
+/// version 71 the baseline seats and their cards' baseline mock step (fac-916).
+pub const NEWEST: u32 = 71;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

@@ -111,7 +111,7 @@ fn visual_toggle_at_brief_keeps_switch_on_waiting_recap() {
     let c = s.card(CARD);
     assert!(c.visual, "turning visual on at brief must keep the switch");
     assert!(c.draft.is_none() && !c.recap);
-    assert_eq!(c.mock.unwrap().step, MockStep::Baseline);
+    assert_eq!(c.mock.unwrap().step, MockStep::Open);
     assert!(open_approve_asks(&s).is_empty());
 
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
@@ -122,16 +122,13 @@ fn visual_toggle_at_brief_keeps_switch_on_waiting_recap() {
     let c = s.card(CARD);
     assert!(c.visual);
     assert!(c.draft.is_none() && !c.recap);
-    assert_eq!(c.mock.unwrap().step, MockStep::Baseline);
+    assert_eq!(c.mock.unwrap().step, MockStep::Open);
 }
 
 #[test]
 fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({"visual": true, "delegated": true}));
-    let mut baseline = reply("built", "Baseline ready");
-    baseline["review"] = Value::Null;
-    s.turn(&format!("{CARD}/builder"), baseline);
     s.recap(CARD, recap_reply());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Approved);

@@ -142,7 +142,7 @@ pub fn topics(seat: &str) -> &'static [Topic] {
 }
 
 /// The seats the score table rates.
-pub const SEATS: [&str; 5] = ["review-foreman", "baseline", "builder", "researcher", "reviewer"];
+pub const SEATS: [&str; 4] = ["review-foreman", "builder", "researcher", "reviewer"];
 
 /// A seat's difficulty: one bare rating, or one for each topic its task has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -328,7 +328,7 @@ struct FileRow {
     price: f64,
 }
 
-// A seat key's seat and topic: `baseline`, or `builder.ui`.
+// A seat key's seat and topic: `review-foreman`, or `builder.ui`.
 fn seat_key(key: &str) -> Result<(String, Option<Topic>), String> {
     let (seat, topic) = key.split_once('.').map_or((key, None), |(s, t)| (s, Some(t)));
     let bad = || format!("`{key}` isn't a seat key: a seat, with its topic when it is rated per topic");

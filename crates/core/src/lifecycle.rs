@@ -1,7 +1,6 @@
 //! A card's run, from its start to its end: its brief, the replies and heads that move it through its gates,
 //! its fixes, plan, mock step, stops and close.
 
-pub mod baseline;
 pub mod branches;
 pub mod brief;
 pub mod carried;

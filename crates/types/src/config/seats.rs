@@ -218,7 +218,7 @@ pub fn foreman_seat(review: bool) -> &'static str {
 }
 
 /// Role names accepted in seat configuration.
-pub const SEAT_NAMES: &[&str] = &["builder", "foreman", "review-foreman", "reviewer", "researcher", "baseline", "echo"];
+pub const SEAT_NAMES: &[&str] = &["builder", "foreman", "review-foreman", "reviewer", "researcher", "echo"];
 
 impl Config {
     /// The seat's wall applies to any pair it runs.

@@ -1,6 +1,6 @@
 ---
 name: picking-models
-description: "Use before rating `--difficulty` (or a full build's `review` / `next_difficulty` rating, or a review foreman's `fix_difficulty` rating) for any seat you start: a full card's builder (reasoning, backend, ui, data, text), a report/look-back foreman, a researcher (code, web), a baseline/mock seat, a review card's foreman, or a reviewer (correctness, design, integrity, performance). The 1.0 to 5.9 scale, what raises the decimal, and the five-step ladder per seat and topic."
+description: "Use before rating `--difficulty` (or a full build's `review` / `next_difficulty` rating, or a review foreman's `fix_difficulty` rating) for any seat you start: a full card's builder (reasoning, backend, ui, data, text), a report/look-back foreman, a researcher (code, web), a review card's foreman, or a reviewer (correctness, design, integrity, performance). The 1.0 to 5.9 scale, what raises the decimal, and the five-step ladder per seat and topic."
 ---
 
 # Rating difficulty
@@ -83,16 +83,6 @@ Rated by the review card's foreman from the diff, per topic, once, when the revi
 | 3 | How a feature works across a part | A few options compared from several sources |
 | 4 | A question across the whole repository or its history | A survey where sources are thin or disagree |
 | 5 | The cause of behaviour nobody can explain | A judgement on unreliable or conflicting sources that a design will rest on |
-
-## Mock seats
-
-| Step | The mock |
-| --- | --- |
-| 1 | A screen that exists, restyled, or one more of its kind |
-| 2 | A screen of a kind that exists, with its own states |
-| 3 | A new screen with its own layout |
-| 4 | Several linked screens, or many states |
-| 5 | A new look to invent, or an exact picture to match |
 
 ## Caps and fixed difficulties
 

@@ -1374,7 +1374,6 @@ export type Role =
   | "foreman"
   | "reviewer"
   | "researcher"
-  | "baseline"
   | "echo";
 
 export type RoleBurn = {

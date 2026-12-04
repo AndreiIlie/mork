@@ -9,7 +9,7 @@ use crate::decide::{Ctx, Decision};
 use crate::post::Poster;
 use crate::state::State;
 
-use super::{child, one_seat, spawnable, task};
+use super::{child, spawnable, task};
 
 /// Rates and seats a child before posting its task.
 pub(crate) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
@@ -18,7 +18,7 @@ pub(crate) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -
     };
     let id = CardId::new(card.as_str().to_lowercase());
     let Some(c) = state.cards.get(&id) else { return Decision::refused(format!("no card `{id}`")) };
-    if let Err(e) = spawnable(c, *role).and_then(|()| one_seat(state, c, *role)) {
+    if let Err(e) = spawnable(c, *role) {
         return Decision::refused(e);
     }
     if task_text.trim().is_empty() {

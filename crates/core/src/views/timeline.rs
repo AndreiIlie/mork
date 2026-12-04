@@ -205,8 +205,13 @@ pub fn points(rows: &[(i64, &str, &serde_json::Value)]) -> (Vec<Point>, u64) {
             "ask" => ask_marks(&mut out, &mut open, &mut triage, at, data),
             "brief.planned" => Some(Mark::Planning),
             "brief.approved" | "brief.clear" => Some(Mark::Planned),
-            // A baseline step's mock is the brief's: the strip's mock lights only at build (fac-636).
-            "mock.opened" if data.get("baseline").and_then(serde_json::Value::as_bool) == Some(true) => None,
+            // A brief's mock, or an older journal's baseline step, is the brief's: the strip's mock lights only at
+            // build (fac-636, fac-916).
+            "mock.opened"
+                if ["brief", "baseline"].iter().any(|k| data.get(*k) == Some(&serde_json::Value::Bool(true))) =>
+            {
+                None
+            }
             "mock.opened" | "mock.reopened" => Some(Mark::Mocking),
             "mock.ended" | "mock.deferred" => Some(Mark::Mocked),
             "merge.tested" => Some(Mark::Verified),

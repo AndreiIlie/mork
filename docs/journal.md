@@ -134,19 +134,20 @@ Older builds' `brief.planner-joined` rows recorded the startup transfer of a liv
 brief to its planner. Earlier agreements remain in `brief.approved` and older builds'
 `brief.clear`, read against `card.agreeing` and `mock.opened` rather than inferred
 from today's approval ([lifecycle/brief.rs: `approved`](../crates/core/src/lifecycle/brief.rs)).
-A visual card's mock opens at its baseline step when its clone is made, or when
-visual mode turns on at brief: `mock.opened` with `baseline: true` and its `port`
-([lifecycle/baseline.rs: `open`](../crates/core/src/lifecycle/baseline.rs)). The
-builder's `built` that ends the step emits `mock.baseline-ended`, the baseline
-seat retiring through the existing `closing.owed` and `closing.ended` rows when owed
-a closing turn ([lifecycle/baseline.rs: `built`](../crates/core/src/lifecycle/baseline.rs)).
-A visual recap from a builder turn launched before the step ended, or made during
-it, is not offered: `brief.withheld` with `baseline: true`
-([lifecycle/baseline.rs: `recap_withheld`](../crates/core/src/lifecycle/baseline.rs)).
+A visual card's mock opens for its builder at brief when its clone is made, when
+visual mode turns on at brief, or at the next plan when it was turned on during a
+build: `mock.opened` with `brief: true` and its `port`
+([lifecycle/visual.rs: `open`](../crates/core/src/lifecycle/visual.rs)).
+A visual recap from a builder turn launched before visual mode opened the mock is not
+offered: `brief.withheld` with `visual: true`
+([lifecycle/visual.rs: `recap_withheld`](../crates/core/src/lifecycle/visual.rs)).
+Older builds opened it at a baseline step, `mock.opened` with `baseline: true`, whose
+baseline seat's `built` emitted `mock.baseline-ended` and whose withheld recaps carried
+`brief.withheld` with `baseline: true`; those rows stay as they were.
 The plan's approval ends the mock in the same transaction, `mock.ended` with step
 `approved` after `brief.approved`, and asks for the build. Visual mode turned off at
 brief emits `mock.ended` with step `skipped`
-([lifecycle/baseline.rs: `turned_off`](../crates/core/src/lifecycle/baseline.rs)).
+([lifecycle/visual.rs: `turned_off`](../crates/core/src/lifecycle/visual.rs)).
 Older builds' rows stay as they were: their plan's approval opened the mock, with
 `mock.opened` before `brief.approved`, and the mock's own approve emitted
 `mock.ended`; a reopened mock (`mock`) still does.
@@ -156,7 +157,8 @@ deliverable task lists' `plan` rows. It stays under plan through corrections and
 older builds' one challenge, until `brief.approved`. Older waiting plans start at their
 `approve-brief` ask's opening, so withdrawing the offer keeps the strip under plan.
 `mock.opened` and `mock.ended` delimit mock, but a `mock.opened` with
-`baseline: true`, whose mock is made at brief, which marks nothing; older builds'
+`brief: true`, or an older one with `baseline: true`, whose mock is made at brief,
+marks nothing; older builds'
 `mock.deferred` rows, which closed a mock at brief, end it as `mock.ended` does.
 Checks' stage time counts under review, without changing the engine's checks order
 ([views/timeline.rs: `points`, `totals`](../crates/core/src/views/timeline.rs)).

@@ -42,8 +42,7 @@ pub fn check_outcome(
         }
         return Err("this turn began with a read-only checkout; submit in a writable turn".into());
     }
-    if super::brief::recaps(who, r, &card) && !super::mock::baseline(&card) && super::rebrief::read_request(&card, job)
-    {
+    if super::brief::recaps(who, r, &card) && super::rebrief::read_request(&card, job) {
         super::brief::outlined(&card)?;
     }
     let Some((at, expected)) = waiting_for(&card) else { return Ok(()) };
@@ -59,9 +58,6 @@ pub fn check_outcome(
 
 fn waiting_for(card: &Card) -> Option<(&'static str, &'static str)> {
     match card.stage {
-        Stage::Brief if super::mock::baseline(card) => {
-            Some(("brief", "`built` to end the baseline step, or a question in a flagged hand message"))
-        }
         Stage::Brief => Some(("brief", "`brief-ready` with a recap, or a question in a flagged hand message")),
         Stage::Build if super::mock::open(card) => {
             Some(("build", "`brief-ready` with a mock offer, or a question in a flagged hand message"))
@@ -93,10 +89,7 @@ fn effective(p: &Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job) -> bo
             (super::brief::recaps(who, r, card) && super::rebrief::read_request(card, job))
                 || super::mock::clear_offer(p, card, who, r, job)
         }
-        Outcome::Built => {
-            super::baseline::ends(p, card, who, r, job)
-                || (makes(who, card, r) && can_submit(card) && super::reopen::read_continuation(card, job))
-        }
+        Outcome::Built => makes(who, card, r) && can_submit(card) && super::reopen::read_continuation(card, job),
         Outcome::ReportReady => card.stage == Stage::Report,
         Outcome::ReviewPass
         | Outcome::ReviewFail
@@ -157,10 +150,7 @@ pub fn carried_on(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 /// What an accepted reply of a card's agent moves.
 pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent: Submission, ctx: Ctx<'_>) {
     let Some(card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
-    if super::mock::replied(p, &card, who, r, job)
-        || crate::agents::children::replied(p, &card, who, r, job)
-        || super::baseline::built(p, &card, (who, r, job), ctx)
-    {
+    if super::mock::replied(p, &card, who, r, job) || crate::agents::children::replied(p, &card, who, r, job) {
         return;
     }
 
@@ -169,7 +159,7 @@ pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent:
         (_, Outcome::BriefReady)
             if super::brief::holds_spec(who, &card) && !super::rebrief::read_request(&card, job) => {}
         (_, Outcome::BriefReady) if super::brief::recaps(who, r, &card) => {
-            if !super::baseline::recap_withheld(p, &card, who, job) {
+            if !super::visual::recap_withheld(p, &card, who, job) {
                 super::brief::recapped(p, card.clone(), (who, job), r, ctx);
             }
         }

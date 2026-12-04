@@ -746,53 +746,6 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         rig.wait_settled(LONG);
     }
 
-    // fac-636: a visual card's baseline seat, its builder's child at the baseline step, writes the mock and nothing
-    // else of the clone, its builder's handoff included.
-    #[test]
-    fn t1_33_a_baseline_seat_writes_only_the_mock() {
-        if common::wall_test("T1.33 baseline") {
-            return;
-        }
-        let mut rig = Rig::new();
-        let clone = rig.fhome().join("clones/ex-1");
-        std::fs::create_dir_all(clone.join(".git/mork/handoff")).unwrap();
-        let mut card = rig.card("ex-1", mork_types::card::Mode::Full);
-        card.visual = true;
-        card.stage = mork_types::card::Stage::Brief;
-        card.approval = None;
-        card.mock = Some(mork_types::card::Mock {
-            step: mork_types::card::MockStep::Baseline,
-            ..mork_types::card::Mock::default()
-        });
-        rig.put_cards(vec![card]);
-        std::fs::write(clone.join("source"), "the source").unwrap();
-        let at = in_wall;
-        let spec = json!({
-            "read": [at("source")],
-            "writable": [at(".git/mork-mock"), at(""), at(".git"), at(".git/mork/handoff")],
-        });
-        let spawn = json!({"do": "ctl", "args": ["spawn", "ex-1", "baseline", "Reproduce today's pages.", "--difficulty", "3.5"]});
-        rig.scenario(json!([
-            {"agent": "ex-1/builder", "steps": [spawn, {"do": "hang"}]},
-            {"agent": "ex-1/baseline-1", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]},
-        ]));
-        rig.start();
-        rig.say("ex-1", "Go.");
-        let line = || {
-            let job = rig.jobs("ex-1/baseline-1").into_iter().next()?;
-            rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
-        };
-        wait_until("the baseline seat's wall probe", LONG, || line().is_some());
-        let r = line().unwrap();
-        assert_eq!(r["read"][at("source")], "READ the source", "{r}");
-        assert_eq!(r["writable"][at(".git/mork-mock")], "WROTE", "{r}");
-        for rel in ["", ".git", ".git/mork/handoff"] {
-            assert_eq!(r["writable"][at(rel)], "EROFS", "{rel:?}: {r}");
-        }
-        rig.send(json!({"stop": {"card": "ex-1"}}));
-        rig.wait_settled(LONG);
-    }
-
     #[test]
     fn t1_33_a_mock_host_writes_only_its_host_folder() {
         if common::wall_test("T1.33") {

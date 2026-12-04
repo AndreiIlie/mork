@@ -806,7 +806,6 @@ fn start_visual_approved(sv: &mut Sim, delegated: bool) {
     let clone = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     sv.end_job(&clone, json!({}));
     sv.settle_actions();
-    sv.turn(&format!("{CARD}/builder"), common::baseline_built("Baseline done"));
     let mut offer = reply("brief-ready", "Plan and mock");
     offer["hand"]["message"] = json!("- where: src\n---\nVisual plan.");
     sv.recap(CARD, offer);

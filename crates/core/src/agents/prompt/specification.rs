@@ -25,10 +25,6 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     if crate::lifecycle::mock::open(c) {
         return crate::lifecycle::mock::standing(c, s, out);
     }
-    if crate::lifecycle::mock::baseline(c) {
-        out.push_str("\n## The baseline\n\nThis visual card is at its baseline step.\n");
-        return;
-    }
     if s.sends("specification", SPECIFICATION) {
         let _ = writeln!(out, "\n## The specification\n\n{SPECIFICATION}");
     }

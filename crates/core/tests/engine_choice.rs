@@ -438,14 +438,12 @@ fn only_other_live_reviewers_count_on_a_colleagues_review() {
     let mut s = in_review(&reviewer_rows(1000.0, OPUS, 1000.0));
     let rc = s.review_card(CARD);
     s.state.cards.get_mut(rc.as_str()).unwrap().review.as_mut().unwrap().of = None;
-    // Its foreman, a researcher and a baseline seat on SOL, and a retiring reviewer: none is another live reviewer.
+    // Its foreman and a researcher on SOL, and a retiring reviewer: none is another live reviewer.
     let mut retiring = reviewer(&s, 1, Some(SOL));
     retiring.retiring = Some(Retiring { remove: true, asked: false, resumed: false });
     seated(&mut s, retiring);
     let researcher = seat_on(&s, "researcher-1", Role::Researcher, "code=3.0", Some(SOL));
     seated(&mut s, researcher);
-    let baseline = seat_on(&s, "baseline-1", Role::Baseline, "3.0", Some(SOL));
-    seated(&mut s, baseline);
     let me = reviewer(&s, 2, Some(SOL));
     seated(&mut s, me.clone());
     let again = |s: &Sim| choice::choose(&s.state, s.ctx(), &me, Why::PoolClosed, None).unwrap().record;
@@ -460,7 +458,7 @@ fn only_other_live_reviewers_count_on_a_colleagues_review() {
 
 #[test]
 fn no_other_seat_is_penalized_and_no_seats_factor_counts_its_makers() {
-    let seats = ["builder.backend", "review-foreman", "researcher.code", "baseline"];
+    let seats = ["builder.backend", "review-foreman", "researcher.code"];
     let rows: Vec<ScoreRow<'_>> =
         seats.iter().flat_map(|seat| [(*seat, SOL, 1000.0, 1.0), (*seat, OPUS, 1000.0, 1.0)]).collect();
     let mut s = in_review(&rows);
@@ -470,8 +468,7 @@ fn no_other_seat_is_penalized_and_no_seats_factor_counts_its_makers() {
     let mut foreman = s.state.agents[format!("{rc}/foreman").as_str()].clone();
     foreman.difficulty = Some(Difficulty::parse("3.0").unwrap());
     let researcher = seat_on(&s, "researcher-1", Role::Researcher, "code=3.0", None);
-    let baseline = seat_on(&s, "baseline-1", Role::Baseline, "3.0", None);
-    for a in [rated(&s, "backend=3.0"), foreman, researcher, baseline] {
+    for a in [rated(&s, "backend=3.0"), foreman, researcher] {
         let r = record(&s, &a);
         let candidates = r["candidates"].as_array().unwrap();
         assert!(!candidates.is_empty(), "{r}");
@@ -600,7 +597,8 @@ fn the_operators_pair_and_a_pair_from_before_wait_for_the_reset() {
 fn the_tick_chooses_a_held_seat_again_once_a_candidate_is_open() {
     let mut s = card("backend=3.0", SOL, choice::ENGINE);
     s.scores = table(&[("builder.backend", SOL, 1000.0, 1.0), ("builder.backend", NEON, 990.0, 1.0)], json!({}));
-    assert!(s.state.agents[BUILDER].session_started);
+    // Its build session launched on SOL: the first deliverable's approve renewed the brief's (fac-916).
+    s.state.agents.get_mut(BUILDER).unwrap().session_started = true;
     // A launched choice stays through a five-hour window past its ceiling, never reached.
     let short = reading(Cli::Codex, "5h", 95, s.now + 3600 * 1000, false, s.now);
     put(&mut s, short);
@@ -1318,6 +1316,8 @@ fn a_closing_seat_reserves_its_launched_pair_not_an_unlaunched_pending_one() {
     let b = s.state.agents.get_mut(BUILDER).unwrap();
     (b.choice, b.pending, b.owed) = (Some(engine(SOL, choice::ENGINE)), Some(engine(OPUS, "operator")), None);
     (b.status, b.retiring) = (AgentStatus::Idle, Some(Retiring { remove: false, asked: false, resumed: false }));
+    // Its build session launched and ran a turn just now: the first deliverable's approve renewed the brief's (fac-916).
+    (b.session_started, b.last_turn_ms) = (true, Some(s.now));
     let pass: mork_types::lookback::PassConfig = serde_json::from_value(json!({"mode":"scheduled","days":2})).unwrap();
     let read = mork_types::lookback::Read::Pulse;
     s.config.projects.get_mut("ex").unwrap().passes.insert(read, pass);

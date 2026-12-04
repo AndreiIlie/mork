@@ -6,7 +6,7 @@ description: "Use before running a project's checks, its linter or its tests fro
 # Testing in a slot
 
 Tests and checks run in a slot the engine hands out, so that cards don't starve each other's machine.
-A researcher's or baseline seat's run takes a project slot and a machine test run, but not its card's slot.
+A researcher's run takes a project slot and a machine test run, but not its card's slot.
 
 - **The project's tests of what you touched:** `mork test --run <program> [arguments…]`, the exact command you want as separate words, never one quoted string, for a narrow crate, test or filter (`mork test --run cargo test -p mork-core --test reviewer_history`).
   Run it from the clone's root: it waits for a slot, then runs in your wall where you started it.

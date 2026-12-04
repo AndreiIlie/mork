@@ -31,7 +31,7 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     let asked = ask(&mut p, &c, from, words.map(str::trim).filter(|w| !w.is_empty()));
     if let Some(mut c) = p.card(&id) {
         c.rebrief.iter_mut().for_each(|r| r.asked = Some(asked));
-        super::baseline::planning(&mut p, c, ctx);
+        super::visual::planning(&mut p, c, ctx);
     }
     let by = from.label();
     p.journal("card.rebriefed", Some(id.as_str()), json!({"from": was.as_str(), "by": by, "seq": asked}));

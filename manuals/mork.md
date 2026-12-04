@@ -40,7 +40,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   Anything else it says settles no specification, carrying only his words.
 - **A full card's builder** (`ex-550/builder`) settles its specification in its card's room, builds it and owns its submission.
   At brief it scouts, records decisions, cuts the deliverables and recaps each standalone plan in turn, its checkout read-only.
-  After approval it builds that deliverable in the same session, its checkout writable, and keeps its seat for fixes until the card ends.
+  After approval it builds that deliverable, its checkout writable, in a fresh session for the first deliverable and in the session that planned it for a later one, and keeps its seat for fixes until the card ends.
   A deliverable another follows ends with a handoff and a fresh session of its own for the next.
   It merges the base for joins, runs the checks gate and submits the head.
 - **A foreman** (`ex-550/foreman`) runs a report card, a project look-back pass or a review card from the start.
@@ -49,8 +49,6 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   From Round 2, Mork supplies unattributed summaries of open and resolved kept findings from earlier rounds under the current plan raised outside each reviewer's own name.
   Their verdicts return to the foreman, and move nothing.
 - **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
-- **A visual card's baseline seat** (`baseline-1`) reproduces the pages the card changes, as they stand today, in the clone's `.git/mork-mock/`, the one folder it writes; the rest of the clone is its to read only.
-  Its builder spawns it at the card's baseline step, rating its difficulty, and it reports to the builder, whose `built` ends the step and releases it.
 - **The engine** (`engine`) is Mork itself.
   Its requests ask an agent for work and wake it.
   Its updates tell an agent something without waking it.
@@ -63,7 +61,7 @@ No agent or orchestrator names a model, an effort or a CLI.
 A seat delegates only with `mork ctl spawn`, never through its CLI's own subagent tool: Mork blocks Claude's `Agent` tool and turns Codex's off, and an agy seat never calls its `invoke_subagent` or `manage_subagents`.
 Whoever starts or submits a seat rates how hard its task is (`--difficulty`, from 1.0 to 5.9), per topic for a builder, researcher or reviewer (a full card's start may give its builder one number, its `reasoning` topic's) and as one number for any other seat, and the engine chooses the model and effort from that rating, each pair's score, its price and the pools' quota.
 Whoever starts a card rates its builder or foreman, and a review card's foreman rates its reviewers and researchers; look-back passes and automatic PR reviews run at fixed difficulties.
-A full card's builder rates its researchers and baseline seat, the next deliverable on a `built` that finishes one another follows (`next_difficulty`, per builder topic: `ui`, `backend`, `data`, `text`, `reasoning`), and its linked review card's foreman on the `built` that submits the card (`review`).
+A full card's builder rates its researchers, the next deliverable on a `built` that finishes one another follows (`next_difficulty`, per builder topic: `ui`, `backend`, `data`, `text`, `reasoning`), and its linked review card's foreman on the `built` that submits the card (`review`).
 A linked review card's foreman rates the builder's fix on each `review-fail` that returns its round (`fix_difficulty`, per builder topic): that rating holds for the builder's fix and join requests until its next submission or a triage that declines every finding, and any other fix or join on the last deliverable rates the builder at the highest of its deliverables' ratings.
 Every parent rates following the instance's guideline, a skill in the operator's configured skills folder.
 The operator alone may override the engine with any model and effort (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
@@ -76,7 +74,7 @@ A change of model or effort on the same CLI and pool resumes the session.
 - **A card's room** (`ex-550`) holds the operator and the card's seat: a full card's builder, or another card's foreman.
   His unnamed words reach that seat at every stage.
 - **A builder's or foreman's DM** (`ex-550/builder/dm`, `ex-550/foreman/dm`) holds the operator and that DM's seat.
-- **A child's DM** (`ex-550/researcher-2/dm`): a researcher, reviewer or baseline seat.
+- **A child's DM** (`ex-550/researcher-2/dm`): a researcher or reviewer.
   Its parent seat's tasks and the operator's words reach it there, and its session is its own.
 
 ## Your wall
@@ -93,8 +91,8 @@ Inside his home it shows the folders listed in `mork.toml`'s global and per-proj
 Your own working folder keeps its role's permissions: a card's clone or a folder of your own.
 Your card's clone is at `/work/<project>` in every wall, whichever card, never at its own path, so tools that key caches by a repository's path share them across a project's cards; an unwalled seat's is at its own path.
 A report foreman reads the clone and writes only its `.git/mork/handoff/` inside the wall.
-A full card's builder only reads the clone at brief, its baseline step included, unless its mock is open.
-While its card's mock is open, at brief once its baseline is built or at build on the operator's reopen, the builder writes the clone's `.git/mork-mock/` and `.git/mork/handoff/` alone; a baseline seat reads the clone and writes only `.git/mork-mock/`, never the handoff; the mock host reads the clone and writes only its own `.git/mork-mock-host/`.
+A full card's builder only reads the clone at brief unless its mock is open.
+While its card's mock is open, at a visual card's brief or at build on the operator's reopen, the builder writes the clone's `.git/mork-mock/` and `.git/mork/handoff/` alone; the mock host reads the clone and writes only its own `.git/mork-mock-host/`.
 From its plan's approval through merging, no mock open, the builder writes the whole clone, except while the engine captures its head; a turn in its DM only reads it.
 Mork's binary, builds, installed browsers and skills, your project's checks checkout and its data folder at `/data`, and your seat's credentials remain bound as before.
 
@@ -138,9 +136,8 @@ It agrees an ordered outline of titles and intents plus shared or unresolved rou
 One deliverable is usual.
 Split large cards and those needing different models by dependency or whole feature.
 For each deliverable it reads the base or the finished deliverables' diff and handoffs, settles questions and recaps the standalone plan, its checkout read-only.
-On a visual card the baseline seat reproduces today’s pages once.
-The builder changes the shared mock for each deliverable and the operator approves that stage with its plan.
-Approval releases the brief researchers and makes the builder's checkout writable in the same session, and it builds the deliverable.
+On a visual card the builder makes the shared mock itself, once the technical questions are settled, and changes it for each deliverable; the operator approves that stage with its plan.
+Approval releases the brief researchers and makes the builder's checkout writable, and it builds the deliverable: the first in a fresh session, a later one in the session that planned it.
 One writer holds the checkout through head capture.
 A `built` that finishes a deliverable another follows rates the next one (`next_difficulty`) and says what it must know (`handoff`): once its head is captured clean, the card returns to brief and the builder plans the next deliverable in a fresh session at that rating.
 The last deliverable's `built` submits the finished build, rating its linked review card foreman's difficulty (`review`).
@@ -184,7 +181,7 @@ It withdraws the card's whole submission, as a mock reopen does, and returns the
 That approve is the operator's alone at every delegation level: never on delegation, never given, never an orchestrator's.
 The operator's `mock` reopens the approved mock at any stage until the card's final landing starts.
 It withdraws the card's whole submission and returns it to build.
-The `visual-mocks` skill's "Visual mode" has the baseline step, how the mock is agreed and how it is reopened.
+The `visual-mocks` skill's "Visual mode" has how the mock is made, agreed and reopened.
 
 At brief the builder settles the shared outline, following the `agreeing-a-specification` skill.
 The builder settles each later deliverable’s questions in a fresh session, after reading the finished deliverables' diff and handoffs.
@@ -262,7 +259,7 @@ New builder and researcher sessions list committed files by memory, name and des
   Closing edits after the holding card ends apply immediately.
   A later committed edit to the same file takes precedence.
   The journal keeps the skipped edit and its reason.
-- **When your session ends** (your card lands, is closed or done, your review card ends, your baseline step ends, your research ends), if it ran more than two turns, used a tool and its prompt cache is still warm, one closing turn of your own, at the session's own effort, invites project memory edits before asking for any feedback (a bug, an issue, a suggestion) you haven't filed: `feedback` about the project and, when `[mork] project` is configured, `mork_feedback` about Mork, which the engine files as notes; "nothing" is an answer to either.
+- **When your session ends** (your card lands, is closed or done, your review card ends, your research ends), if it ran more than two turns, used a tool and its prompt cache is still warm, one closing turn of your own, at the session's own effort, invites project memory edits before asking for any feedback (a bug, an issue, a suggestion) you haven't filed: `feedback` about the project and, when `[mork] project` is configured, `mork_feedback` about Mork, which the engine files as notes; "nothing" is an answer to either.
   When `[mork] project` is unset, the closing turn asks `feedback` alone and refuses `mork_feedback`.
   A seat whose prompt cache has expired is skipped.
 
@@ -328,7 +325,6 @@ When asked to report by raising a hand, write the report in `message` and set `a
   `brief` is his, the card's own builder's or the card's project's orchestrator's.
   `triage` is his, or the card's project's orchestrator's only while the card's open `triage` ask is given to it.
   The reviewed card's builder may close a finding of its linked review card with `resolve --declined` only when it reached the builder marked Builder decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
-  A card's builder spawns a baseline seat only at its visual card's baseline step.
   `pick` is his alone: no agent or orchestrator changes a seat's model or effort.
   Other commands are kept for him, an orchestrator or a card's own builder or foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
 - **Any seat** may send every other command.
@@ -366,7 +362,7 @@ A builder on a card of several deliverables also starts fresh at its first fix o
 Setting the percentage to zero leaves the other triggers active.
 A returning reviewer's new session is also given the first task its foreman gave it.
 The new session receives the current card, approved plan, standing decisions and pending request.
-A deliverable's rollover also starts one, at the rating its `built` gave, with the finished deliverables' handoffs.
+A deliverable's rollover also starts one, at the rating its `built` gave, with the finished deliverables' handoffs, and so does the first deliverable's approve, at the builder's rating.
 Sending a card back to brief starts its builder one too, after any running turn.
 
 ## When things go wrong

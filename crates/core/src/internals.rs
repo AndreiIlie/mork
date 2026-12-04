@@ -66,11 +66,11 @@ pub fn in_commits(cfg: &Internals, home_root: &str, commits: &[(String, String)]
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
-// Seat-name patterns (fac-95, fac-722): `reviewer-1`, `researcher-3`, `baseline-1`
+// Seat-name patterns (fac-95, fac-722): `reviewer-1`, `researcher-3`
 // (a key's `web-1/foreman` is a configured word's).
 fn agent_names(text: &str) -> Vec<&str> {
     let named = |w: &&str| {
-        ["reviewer-", "researcher-", "baseline-"].iter().any(|role| {
+        ["reviewer-", "researcher-"].iter().any(|role| {
             w.to_lowercase().strip_prefix(role).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         })
     };

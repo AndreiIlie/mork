@@ -104,7 +104,7 @@ fn a_full_card_starts_its_builder_with_a_bare_rating_as_its_reasoning() {
 }
 
 #[test]
-fn the_builder_plans_read_only_and_builds_writable_in_the_same_session() {
+fn the_builder_plans_read_only_and_builds_its_first_deliverable_writable_in_a_fresh_session() {
     let mut s = Sim::new();
     start(&mut s);
     assert!(offers(&s, Outcome::BriefReady) && !offers(&s, Outcome::Built));
@@ -118,10 +118,13 @@ fn the_builder_plans_read_only_and_builds_writable_in_the_same_session() {
     assert!(s.open_jobs(|p| matches!(p, Purpose::Bundle { .. })).is_empty(), "a read-only turn captures nothing");
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert!(offers(&s, Outcome::Built) && !offers(&s, Outcome::BriefReady));
+    let a = &s.state.agents[BUILDER];
+    assert!(a.session.is_none() && a.fresh.as_ref().is_some_and(|f| f.replaces.is_some()));
     let build = s.turn_started(BUILDER);
     let job = &s.state.jobs[&build];
-    assert!(job.checkout_writer && !job.opening, "the build resumes the planning session, writable");
-    assert!(job.stdin.contains("Your checkout is writable now."));
+    assert!(job.checkout_writer && job.opening, "the first deliverable builds in a fresh session, writable");
+    assert!(job.stdin.contains("Your checkout is writable now. This session is fresh for it"));
+    assert!(job.stdin.contains("Build the approved deliverable."), "its card holds the approved plan");
 }
 
 // A turn's end in the builder's resumable session: an agy conversation, tracked, so it holds what it was sent.
@@ -168,19 +171,23 @@ fn the_builders_schema_holds_for_its_session_and_its_outcomes_are_read_at_launch
     let (reading, schema) = resumed_brief_turn(&mut s);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     ended(&mut s, reading, Ok(reply("built", "Built before the build")), None);
-    match &s.state.agents[BUILDER].owed {
-        Some(Owed::Correction { reason, .. }) => {
-            assert!(reason.contains("(working, brief-ready, blocked)"), "{reason}")
-        }
-        other => panic!("a `built` launched at brief wasn't refused: {other:?}"),
-    }
-    assert!(s.state.agents[BUILDER].held["reply"].contains("working, brief-ready, blocked"));
-    let (correcting, prompt) = agy_turn(&mut s);
-    assert!(prompt.contains("Your outcomes: working, built, blocked."), "the correction says what it may end with now");
-    assert_eq!(s.state.jobs[&correcting].outcomes, [Outcome::Working, Outcome::Built, Outcome::Blocked]);
-    assert_eq!(s.state.jobs[&correcting].io_files["schema.json"], schema, "the build keeps the brief's schema");
-    ended(&mut s, correcting, Ok(reply("working", "Building")), None);
+    assert!(!s.card(CARD).gates.built_pending, "a `built` launched at brief is refused");
+    // The approve renewed the session once that turn ended (fac-916): its correction is the build session's wake.
+    assert!(matches!(s.state.agents[BUILDER].owed, Some(Owed::Wake)));
+    let (building, prompt) = agy_turn(&mut s);
+    assert!(s.state.jobs[&building].opening, "the first deliverable builds in a fresh session");
+    assert!(prompt.contains("Your outcomes: working, built, blocked."), "the build says what it may end with now");
+    assert_eq!(s.state.jobs[&building].outcomes, [Outcome::Working, Outcome::Built, Outcome::Blocked]);
+    assert_eq!(s.state.jobs[&building].io_files["schema.json"], schema, "the build keeps the brief's schema");
+    ended(&mut s, building, Ok(reply("working", "Building")), None);
     settle_empty_bundle(&mut s);
+    // Two more turns earn the build session its closing turn.
+    for words in ["Go on", "Finish it"] {
+        s.operator(json!({"say": {"place": CARD, "text": words}})).unwrap();
+        let id = agy_turn(&mut s).0;
+        ended(&mut s, id, Ok(reply("working", "Building")), None);
+        settle_empty_bundle(&mut s);
+    }
     s.operator(json!({"close": {"card": CARD, "why": "Done."}})).unwrap();
     s.settle_actions();
     for id in s.open_jobs(|_| true) {
@@ -696,7 +703,7 @@ fn window_planned(s: &mut Sim, visual: bool) {
     s.take(CARD, "h1", "base1", &["src/a.rs"]);
     assert_eq!(s.card(CARD).mock.map(|m| m.step), visual.then_some(MockStep::Open));
     let planning = s.turn_started(BUILDER);
-    let rule = "While planning Window, update the shared mock for the screens it changes.";
+    let rule = "and update the screens Window changes.";
     assert_eq!(s.state.jobs[&planning].stdin.contains(rule), visual);
     finish(s, planning, draft());
 }
@@ -738,26 +745,21 @@ fn visual_at_the_next_plan(early: bool, after: bool) -> Sim {
     s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     if after {
-        let baseline = s.card(CARD).mock.unwrap();
+        let opened = s.card(CARD).mock.unwrap();
         s.operator(json!({"brief": {"card": CARD}})).unwrap();
-        assert_eq!(s.card(CARD).mock.unwrap(), baseline, "going back to brief keeps the baseline under way");
+        assert_eq!(s.card(CARD).mock.unwrap(), opened, "going back to brief keeps the mock open");
         cut(&mut s, &["Window"]);
     }
     s
 }
 
 #[test]
-fn visual_mode_enabled_during_build_starts_the_baseline_at_the_next_plan() {
+fn visual_mode_enabled_during_build_opens_the_mock_at_the_next_plan() {
     for (early, after) in [(false, false), (true, false), (false, true)] {
         let mut s = visual_at_the_next_plan(early, after);
-        let baseline = s.card(CARD).mock.unwrap();
-        assert_eq!((s.stage(CARD), baseline.step), (Stage::Brief, MockStep::Baseline));
-        let port = baseline.port.unwrap();
-        let asked = s.engine_to(CARD, "builder");
-        assert!(asked.iter().any(|m| m.headline == mork_core::lifecycle::baseline::HEADLINE));
-        s.turn(BUILDER, rollover(Value::Null, Value::Null, Value::Null));
-        assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Open, "the baseline's `built` ends its step alone");
-        assert!(!s.card(CARD).gates.built_pending && s.stage(CARD) == Stage::Brief);
+        let opened = s.card(CARD).mock.unwrap();
+        assert_eq!((s.stage(CARD), opened.step), (Stage::Brief, MockStep::Open));
+        let port = opened.port.unwrap();
         s.turn(BUILDER, draft());
         let offer = offered(&s);
         let link = format!("mock: http://{CARD}.localhost:{port}/");
@@ -825,26 +827,8 @@ fn archived_numbered_builder_turns_stay_out_of_card_room() {
 }
 
 #[test]
-fn baseline_built_rejects_non_null_submission_fields() {
-    for bad in [
-        rollover(json!(2.5), Value::Null, Value::Null),
-        rollover(Value::Null, json!("reasoning=3.0"), Value::Null),
-        rollover(Value::Null, Value::Null, json!("notes")),
-    ] {
-        let mut s = visual_at_the_next_plan(false, false);
-        assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Baseline);
-        s.turn(BUILDER, bad);
-        match &s.state.agents[BUILDER].owed {
-            Some(Owed::Correction { reason, .. }) => assert!(reason.contains("null"), "{reason}"),
-            other => panic!("baseline `built` with submission fields wasn't refused: {other:?}"),
-        }
-    }
-}
-
-#[test]
 fn reopen_continuation_keeps_commit_and_checks_instructions_on_intermediate_deliverable() {
     let mut s = visual_at_the_next_plan(true, false);
-    s.turn(BUILDER, rollover(Value::Null, Value::Null, Value::Null));
     cut(&mut s, &["Engine", "Window"]);
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
@@ -885,21 +869,13 @@ fn stage_seats_are_sorted_by_role_then_number() {
     let mut s = Sim::new();
     start(&mut s);
     let t = s.now + 100;
-    for seat in ["researcher-2", "baseline-1", "researcher-1", "researcher-10"] {
+    for seat in ["researcher-2", "researcher-1", "researcher-10"] {
         s.now = t;
         s.journal.push((s.now, "child.spawned".into(), Some(CARD.into()), json!({"agent": format!("{CARD}/{seat}")})));
     }
     let (stages, _) = rail(&s);
     let got: Vec<&str> = stages[0].seats.iter().map(|a| a.as_str()).collect();
-    assert_eq!(
-        got,
-        [
-            format!("{CARD}/baseline-1"),
-            format!("{CARD}/researcher-1"),
-            format!("{CARD}/researcher-2"),
-            format!("{CARD}/researcher-10"),
-        ]
-    );
+    assert_eq!(got, [format!("{CARD}/researcher-1"), format!("{CARD}/researcher-2"), format!("{CARD}/researcher-10"),]);
 }
 
 #[test]

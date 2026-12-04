@@ -135,6 +135,9 @@ impl Store {
             if version != 0 && version < retired::SEATS_GONE {
                 retired::drop_old_seats(&tx)?;
             }
+            if version != 0 && version < retired::BASELINE_GONE {
+                retired::drop_baselines(&tx)?;
+            }
             set_meta_in(&tx, "migrated_by", build)?;
             tx.pragma_update(None, "user_version", schema::NEWEST)?;
             version = schema::NEWEST;

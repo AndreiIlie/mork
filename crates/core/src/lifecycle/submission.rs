@@ -37,9 +37,7 @@ pub(crate) fn fields(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Result<
     let empty = r.review.is_none() && r.next_difficulty.is_none() && r.handoff.is_none();
     let Some(card) = submitted(p, who, r, job) else {
         // A builder's `built` the card can't take now meant to submit: its fields go unused, and the reply is told why.
-        let baseline =
-            p.card(&CardId::new(who.place.as_str())).is_some_and(|c| super::baseline::ends(p, &c, who, r, job));
-        let stale = who.role == Role::Builder && r.outcome == Outcome::Built && !baseline;
+        let stale = who.role == Role::Builder && r.outcome == Outcome::Built;
         return if empty || stale { Ok(Submission::default()) } else { Err(NULLS.into()) };
     };
     if !rolls_over(&card) {

@@ -20,6 +20,22 @@ pub(super) fn drop_old_seats(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
     )
 }
 
+/// The version whose upgrade deletes the retired baseline seats and rewrites their cards' baseline mock step (fac-916).
+pub(super) const BASELINE_GONE: u32 = 71;
+
+// INVARIANT: no role or mock step decodes `baseline`, so these rows would stop a load or every read of their card.
+// A card left at its baseline step reads as its mock open at brief, where a visual brief now starts.
+pub(super) fn drop_baselines(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
+    let seats =
+        tx.execute("DELETE FROM entities WHERE kind = 'agent' AND json_extract(data, '$.role') = 'baseline'", [])?;
+    let steps = tx.execute(
+        "UPDATE entities SET data = json_set(data, '$.mock.step', 'open')
+             WHERE kind = 'card' AND json_extract(data, '$.mock.step') = 'baseline'",
+        [],
+    )?;
+    Ok(seats + steps)
+}
+
 const PURPOSES: [&str; 2] = ["research", "research-install"];
 
 // Its purposes are no variant this build decodes: their records would stop the state loading.
@@ -123,7 +139,7 @@ mod tests {
         store.conn.pragma_update(None, "user_version", 69).unwrap();
         drop(store);
         let store = Store::open(&db, "test").unwrap();
-        assert_eq!(store.version, super::SEATS_GONE);
+        assert_eq!(store.version, crate::store::schema::NEWEST);
         let mut kept = store.conn.prepare("SELECT id FROM entities WHERE kind = 'agent' ORDER BY id").unwrap();
         let kept: Vec<String> = kept.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
         assert_eq!(kept, ["web-1/foreman", "web-2/builder", "web-2/builder/dm"]);
@@ -135,6 +151,43 @@ mod tests {
         let (_, records) = store.cards_records(&[mork_types::CardId::new("web-1")].into()).unwrap().remove(0);
         assert_eq!(records.card.unwrap().stage, Stage::Done);
         assert_eq!(records.agents.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(), ["web-1/foreman"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn a_version_70_state_opens_at_71_without_its_baseline_seats_or_steps() {
+        let dir = std::env::temp_dir().join(format!("mork-state-v70-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let db = dir.join("state.db");
+        let mut store = Store::open(&db, "test").unwrap();
+        store.commit(&[card("web-1", Stage::Closed), card("web-2", Stage::Brief)], &[], 1).unwrap();
+        for id in ["web-1", "web-2"] {
+            let sql =
+                "UPDATE entities SET data = json_set(data, '$.mock', json('{\"step\":\"baseline\",\"port\":41001}'))
+                 WHERE kind = 'card' AND id = ?1";
+            store.conn.execute(sql, [id]).unwrap();
+        }
+        let rows = [
+            ("web-2/builder", row("web-2/builder", "builder", None)),
+            ("web-2/baseline-1", row("web-2/baseline-1", "baseline", Some("web-2/builder"))),
+        ];
+        for (id, data) in rows {
+            store.conn.execute("INSERT INTO entities (kind, id, data) VALUES ('agent', ?1, ?2)", [id, &data]).unwrap();
+        }
+        store.conn.pragma_update(None, "user_version", 70).unwrap();
+        drop(store);
+        let store = Store::open(&db, "test").unwrap();
+        assert_eq!(store.version, super::BASELINE_GONE);
+        let state = store.load().unwrap();
+        let live: Vec<&str> = state.agents.keys().map(|k| k.as_str()).collect();
+        assert_eq!(live, ["web-2/builder"]);
+        let mock = state.cards["web-2"].mock.unwrap();
+        assert_eq!((mock.step, mock.port), (mork_types::card::MockStep::Open, Some(41001)));
+        // The closed card's records, as a view or a history search reads them, decode again.
+        let (_, records) = store.cards_records(&[mork_types::CardId::new("web-1")].into()).unwrap().remove(0);
+        assert_eq!(records.card.unwrap().mock.unwrap().step, mork_types::card::MockStep::Open);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

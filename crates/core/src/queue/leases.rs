@@ -469,7 +469,7 @@ pub fn job_done(p: &mut Poster<'_>, job: Option<&JobId>, purpose: &Purpose, ctx:
     }
 }
 
-// A researcher's run, or a baseline seat's (fac-636), takes no card slot: neither writes the card's code.
+// A researcher's run takes no card slot: it never writes the card's code.
 fn slotless(role: Role) -> bool {
-    matches!(role, Role::Researcher | Role::Baseline)
+    role == Role::Researcher
 }

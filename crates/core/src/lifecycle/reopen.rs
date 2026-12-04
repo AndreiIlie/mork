@@ -48,7 +48,7 @@ pub fn reopenable(state: &State, c: &Card) -> Result<(), String> {
     }
     match c.mock.map(|m| m.step) {
         Some(MockStep::Approved) => {}
-        Some(MockStep::Open | MockStep::Baseline) => return Err(format!("{id}'s mock is already open")),
+        Some(MockStep::Open) => return Err(format!("{id}'s mock is already open")),
         Some(MockStep::Skipped) | None => return Err(format!("{id} has no approved mock in this run")),
     }
     if landing_started(state, c) {

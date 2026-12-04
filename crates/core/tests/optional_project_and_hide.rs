@@ -210,13 +210,13 @@ fn internals_hide_on_refuses_mork_in_any_case() {
 #[test]
 fn internals_all_lists_every_match_once_and_internals_is_its_first() {
     let on = Internals { hide: true, words: vec!["Claude".into(), "Gemini".into()] };
-    let text = "Generated with Claude. mork, Mork, reviewer-2 and baseline-1, Claude again, gemini";
+    let text = "Generated with Claude. mork, Mork, reviewer-2 and researcher-1, Claude again, gemini";
     assert_eq!(
         all(&on, "/f", text),
         [
             "`Generated with`",
             "`mork`",
-            "the agent name `baseline-1`",
+            "the agent name `researcher-1`",
             "the agent name `reviewer-2`",
             "`Claude`",
             "`Gemini`"

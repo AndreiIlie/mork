@@ -310,13 +310,14 @@ fn context_line_uses_effective_cap_for_agy_and_claude_and_the_reported_window_fo
 #[test]
 fn builder_cut_resends_sections_through_retry_and_second_cut() {
     let mut s = approved_agy_card();
-    // The build turn's ask keeps the plan held in its session; its writable end is captured before the next turn.
+    // The build's fresh session reads the approved plan in its card, holding no brief draft; its writable end is
+    // captured before the next turn (fac-916).
     let mut ask_reply = reply("working", "Question");
     ask_reply["hand"]["message"] = json!("Clarify one detail?");
     ask_reply["hand"]["ask"] = json!(true);
     run_agy_turn(&mut s, BUILDER, ask_reply, agy_session("conv-1"));
     s.take(CARD, "h0", "base1", &["src/a.rs"]);
-    assert_eq!(s.state.agents[BUILDER].held.get("plan").map(String::as_str), Some(PLAN_TEXT));
+    assert!(!s.state.agents[BUILDER].held.contains_key("plan"));
 
     // The resumed turn omits held sections and plan; cutting it clears held while keeping session facts.
     s.operator(json!({"say": {"place": CARD, "text": "Proceed with the build."}})).unwrap();

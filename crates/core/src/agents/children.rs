@@ -13,7 +13,7 @@ use crate::state::State;
 mod spawn;
 pub(crate) use spawn::spawn;
 
-const ROLES: [Role; 3] = [Role::Baseline, Role::Researcher, Role::Reviewer];
+const ROLES: [Role; 2] = [Role::Researcher, Role::Reviewer];
 
 /// The role a child's name says (`reviewer-2`, `researcher-1`), if it is one.
 pub fn role_of(name: &str) -> Option<Role> {
@@ -21,10 +21,11 @@ pub fn role_of(name: &str) -> Option<Role> {
     ROLES.into_iter().find(|r| r.as_str() == role).filter(|_| numbered(n))
 }
 
-/// Whether a name is a child's: one of a role this build has, or a retired mocker's or builder's, whose DMs stay as
-/// history (fac-591).
+/// Whether a name is a child's: one of a role this build has, or a retired mocker's, builder's or baseline seat's,
+/// whose DMs stay as history (fac-591, fac-916).
 pub fn child_name(name: &str) -> bool {
-    role_of(name).is_some() || ["mocker-", "builder-"].iter().any(|p| name.strip_prefix(p).is_some_and(numbered))
+    role_of(name).is_some()
+        || ["mocker-", "builder-", "baseline-"].iter().any(|p| name.strip_prefix(p).is_some_and(numbered))
 }
 
 fn numbered(n: &str) -> bool {
@@ -38,7 +39,7 @@ pub fn named(state: &State, card: &CardId, name: &str) -> Option<Who> {
     places::who_of(state, &a.key)
 }
 
-/// A card's children, grouped by role in lifecycle order (baseline, researcher, reviewer), then by number.
+/// A card's children, grouped by role in lifecycle order (researcher, reviewer), then by number.
 pub fn of_card(state: &State, card: &CardId) -> Vec<Who> {
     let mut kids: Vec<Who> = state
         .agents
@@ -54,7 +55,7 @@ fn role_order(role: Role) -> usize {
     ROLES.iter().take_while(|r| **r != role).count()
 }
 
-/// Sorts child seat keys in lifecycle role order (baseline, researcher, reviewer), then by numeric suffix.
+/// Sorts child seat keys in lifecycle role order (researcher, reviewer), then by numeric suffix.
 pub(crate) fn sort_keys(keys: &mut Vec<AgentKey>) {
     keys.sort_by(|a, b| key_order(a).cmp(&key_order(b)));
     keys.dedup();
@@ -86,7 +87,7 @@ fn next_name(state: &State, card: &Card, role: Role) -> String {
     let running = state.jobs.values().filter(|j| j.settled.is_none() && j.owner.as_str().starts_with(&owners));
     // A child’s first task still reserves its DM for this run; a reviewer's, whose
     // topic is its DM's first task and whose history spans a review card's runs, for good.
-    let run = matches!(role, Role::Researcher | Role::Baseline);
+    let run = role == Role::Researcher;
     let research = state
         .messages
         .iter()
@@ -106,7 +107,7 @@ fn next_name(state: &State, card: &Card, role: Role) -> String {
     format!("{prefix}{}", last + 1)
 }
 
-// Reviewers and baseline seats need the corresponding card step.
+// Reviewers need a review card.
 pub(super) fn spawnable(card: &Card, role: Role) -> Result<(), String> {
     let id = &card.id;
     if !card.stage.is_live() {
@@ -119,32 +120,10 @@ pub(super) fn spawnable(card: &Card, role: Role) -> Result<(), String> {
             "{id} is a {} card: only a review card's foreman spawns reviewers",
             crate::lifecycle::facts::mode_word(card.mode)
         )),
-        Role::Baseline if crate::lifecycle::mock::baseline(card) => Ok(()),
-        Role::Baseline => Err(format!(
-            "{id} isn't at its baseline step: a builder spawns a baseline seat only on its visual card, while the \
-             engine's request to build the baseline stands"
-        )),
         Role::Builder | Role::Foreman | Role::Echo => {
-            Err(format!("a card's seat spawns a researcher, a reviewer or a baseline seat, not a {}", role.as_str()))
+            Err(format!("a card's seat spawns a researcher or a reviewer, not a {}", role.as_str()))
         }
     }
-}
-
-// Only one baseline seat writes the mock at a time.
-fn one_seat(state: &State, card: &Card, role: Role) -> Result<(), String> {
-    let name = |w: Who| w.key.as_str().rsplit('/').next().unwrap_or_default().to_owned();
-    match role {
-        Role::Baseline => seated(state, &card.id, Role::Baseline).map_or(Ok(()), |b| {
-            Err(format!("{} already has its baseline seat `{}`: send it on by name", card.id, name(b)))
-        }),
-        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo => Ok(()),
-    }
-}
-
-// A card's child of a role still in its seat, not retiring.
-fn seated(state: &State, card: &CardId, role: Role) -> Option<Who> {
-    let active = |w: &Who| w.role == role && state.agents.get(&w.key).is_some_and(|a| a.retiring.is_none());
-    of_card(state, card).into_iter().find(active)
 }
 
 /// A card's new child, reading its run's news from its own DM on.
@@ -257,25 +236,6 @@ pub(crate) fn release_researchers(p: &mut Poster<'_>, holder: &AgentKey, config:
     }
 }
 
-/// Ends a card's baseline seats when its baseline step ends (fac-636); with `stop`, visual mode turned off, their
-/// running turns are stopped too. A seat already retiring keeps its closing turn.
-pub(crate) fn release_baselines(p: &mut Poster<'_>, card: &CardId, stop: bool, config: &mork_types::config::Config) {
-    let mine = |a: &&Agent| {
-        a.role == Role::Baseline && a.retiring.is_none() && places::card_of(p.state, &a.place).as_ref() == Some(card)
-    };
-    let keys: Vec<AgentKey> = p.state.agents.values().filter(mine).map(|a| a.key.clone()).collect();
-    for key in keys {
-        if stop
-            && crate::lifecycle::brief::stop_brief_turns(p, &key)
-            && let Some(mut a) = p.agent(&key).filter(|a| a.session_started)
-        {
-            a.last_turn_ms = Some(p.now);
-            p.put_agent(a);
-        }
-        super::closing::retire(p, &key, true, config);
-    }
-}
-
 /// The round `who`'s turn was given when it is a reviewer's and still the one under way (fac-325).
 pub(super) fn job_round(p: &Poster<'_>, who: &Who, job: &Job) -> Option<u32> {
     let card = places::card_of(p.state, &who.place).and_then(|c| p.card(&c))?;
@@ -370,13 +330,6 @@ pub(super) fn line(a: &Agent) -> Option<String> {
             format!(
                 "You review in the card's clone, at the commit under review, beside its other reviewers: run what you need there, and change no tracked file. Save each executable proof there under `.git/mork/proofs/`, named by its finding, and keep that path out of the finding's proof text; your foreman puts the ones it keeps into the round's folder there, and you rerun an earlier round's from its own `round-<n>/` folder. {}",
                 crate::reviews::verdict::PROOF_RULE
-            ),
-        ),
-        Role::Baseline => (
-            "`built` or `blocked`",
-            format!(
-                "You write only the mock's folder, `{}/` in the card's clone; the rest of the clone is yours to read.",
-                crate::lifecycle::mock::FOLDER
             ),
         ),
         Role::Builder | Role::Foreman | Role::Echo => return None,

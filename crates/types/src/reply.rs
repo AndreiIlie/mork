@@ -19,14 +19,11 @@ pub enum Role {
     Foreman,
     Reviewer,
     Researcher,
-    /// A visual card's baseline seat (fac-636): the foreman's child reproducing today's pages in the mock's folder.
-    Baseline,
     Echo,
 }
 
 impl Role {
-    pub const ALL: [Self; 6] =
-        [Self::Builder, Self::Foreman, Self::Reviewer, Self::Researcher, Self::Baseline, Self::Echo];
+    pub const ALL: [Self; 5] = [Self::Builder, Self::Foreman, Self::Reviewer, Self::Researcher, Self::Echo];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -34,7 +31,6 @@ impl Role {
             Self::Foreman => "foreman",
             Self::Reviewer => "reviewer",
             Self::Researcher => "researcher",
-            Self::Baseline => "baseline",
             Self::Echo => "echo",
         }
     }
@@ -47,7 +43,6 @@ impl Role {
             }
             // A full card's builder's `built` submits the card it runs, or finishes its current deliverable.
             Self::Builder => &[Outcome::Working, Outcome::BriefReady, Outcome::Built, Outcome::Blocked],
-            Self::Baseline => &[Outcome::Working, Outcome::Built, Outcome::Blocked],
             Self::Reviewer => &[Outcome::ReviewPass, Outcome::ReviewFail, Outcome::Blocked],
             Self::Researcher => &[Outcome::Reported, Outcome::Blocked],
             Self::Echo => &[Outcome::None],

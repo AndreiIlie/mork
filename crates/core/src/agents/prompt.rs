@@ -310,7 +310,7 @@ fn eligible(a: &Agent, m: &Message) -> bool {
     let announced = announce::is(m);
     match a.role {
         Role::Echo => true,
-        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline => {
+        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher => {
             !announced || (resumes(a) && manual.is_none_or(|role| role == a.role))
         }
     }
@@ -367,7 +367,7 @@ fn append_news(out: &mut String, a: &Agent, m: &Message) {
 }
 
 // What a seat's news says of a message: a room seat reads a specification's approval in one line, the plan being in its
-// session already (fac-622), and a card's new notes leave out the seat's own (fac-625).
+// session or its card already (fac-622, fac-916), and a card's new notes leave out the seat's own (fac-625).
 fn news_line(a: &Agent, m: &Message) -> Option<String> {
     if matches!(a.role, Role::Foreman | Role::Builder)
         && let Some(lead) = announce::approval_lead(m)

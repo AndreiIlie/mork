@@ -325,15 +325,19 @@ fn first_turn(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     card.stage = if card.mode == Mode::Report { Stage::Report } else { Stage::Brief };
     card.awaits = Some(Vec::new());
     p.put_card(card.clone());
-    // A visual brief starts once the baseline is available.
-    if super::baseline::wanted(&card) {
-        super::baseline::open(p, card, ctx);
-        return;
+    // A visual brief starts with its mock open for the builder (fac-916).
+    let visual = card.visual && card.mode == Mode::Full;
+    if visual {
+        super::visual::open(p, &mut card, ctx);
+        p.put_card(card.clone());
     }
     let (role, headline, text) = match card.mode {
         Mode::Report => (Role::Foreman, "Write the report", report_request(&id)),
         Mode::Full => {
-            let text = first(&card) + &carrying(&card);
+            let mut text = first(&card) + &carrying(&card);
+            if visual {
+                text = format!("{text}\n\n{}", super::visual::mock_words(&card, ctx.config));
+            }
             (Role::Builder, AGREE_HEADLINE, text)
         }
         Mode::Light | Mode::Review => return,
@@ -369,7 +373,7 @@ pub(crate) const BRIEF_ASKS: &str = "Put in-scope defaults that follow establish
 pub(super) fn first(card: &Card) -> String {
     let id = &card.id;
     let writes = if card.visual {
-        "Edit no tracked repository files before approval. Follow the visual brief for edits to `.git/mork-mock/` after the baseline step."
+        "Edit no tracked repository files before approval. The mock in `.git/mork-mock/` is yours to make, as the visual brief says."
     } else {
         "Write, edit and commit nothing before approval."
     };
@@ -387,6 +391,6 @@ pub(super) fn first(card: &Card) -> String {
          ask (given to the project's orchestrator automatically on a delegated non-visual card) and waits for \
          `approve` from the operator, or from the project's orchestrator while that ask is given to it; a visual card's \
          waits for the operator's own. At approval your brief researchers are released, your checkout becomes writable \
-         and the build request comes to you in this session."
+         and the first deliverable's build request starts a fresh session of yours."
     )
 }

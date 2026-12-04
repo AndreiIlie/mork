@@ -73,8 +73,6 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         .filter(|a| a.retiring.is_some() || !crate::queue::holds::held(state, a))
         // The build waits for a reopened mock's approve; running turns finish (fac-591, decision 1).
         .filter(|a| a.retiring.is_some() || !crate::lifecycle::mock::holds(state, a))
-        // A visual card's mock folder has one writer: the baseline seat first, then the builder (fac-636).
-        .filter(|a| !crate::lifecycle::baseline::waits(state, a))
         .map(|a| a.key.clone())
         .collect()
 }
@@ -339,7 +337,7 @@ fn review_head(state: &State, a: &Agent) -> Option<mork_types::Sha> {
         Role::Foreman | Role::Reviewer if card.mode == Mode::Review => {
             card.review.as_deref()?.open().filter(|o| o.asked.is_some()).map(|o| o.commit.clone())
         }
-        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => None,
+        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo => None,
     }
 }
 

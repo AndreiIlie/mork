@@ -216,7 +216,7 @@ pub(super) fn rollover_brief(card: &Card) -> bool {
 }
 
 fn mock_active(card: &Card) -> bool {
-    card.mock.is_some_and(|m| matches!(m.step, MockStep::Baseline | MockStep::Open))
+    card.mock.is_some_and(|m| m.step == MockStep::Open)
 }
 
 fn step_count(state: &State, card: &Card, step: Step) -> Option<String> {

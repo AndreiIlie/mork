@@ -32,7 +32,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     card.recaps.clear();
     (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
     super::fix_rating::raise_peak(&mut card, &next.next_difficulty);
-    super::baseline::planning(p, card, ctx);
+    super::visual::planning(p, card, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
     record_completed(p, &id, &name, &head, from.as_ref());
     roll(p, &id, next.next_difficulty, ctx);

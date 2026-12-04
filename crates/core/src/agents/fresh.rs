@@ -25,7 +25,7 @@ pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>, planned: O
             Some(card)
         }
         Role::Foreman | Role::Reviewer if later_round(state, a) => None,
-        Role::Foreman | Role::Reviewer | Role::Researcher | Role::Baseline | Role::Echo => return,
+        Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo => return,
     };
     // The session the last deliverable's rollover started saw none of the earlier ones.
     let partial =

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mork_types::config::{CONTEXT_CAP_MAX, CONTEXT_CAP_MIN, Config, PROJECT_REQUIRED, REQUIRED, SEAT_NAMES, Wall};
+use mork_types::config::{CONTEXT_CAP_MAX, CONTEXT_CAP_MIN, Config, PROJECT_REQUIRED, REQUIRED, SEAT_NAMES};
 
 /// What is wrong with the config (1.14), with its line where it has one.
 #[derive(Debug)]
@@ -114,13 +114,13 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
     config.project_order = check_projects(text, table.get_ref())?;
     config.pool_order = file_order(table.get_ref(), "pools");
     config.seats.remove("planner");
+    config.seats.remove("baseline");
     for name in config.seats.keys() {
         if !SEAT_NAMES.contains(&name.as_str()) {
             let line = text.find(&format!("[seats.{name}]")).map_or(1, |o| line_of(text, o));
             return Err(ConfigError::UnknownSeat { line, name: name.clone() });
         }
     }
-    walled_seats(text, &config)?;
     if config.mork.max_test_runs < 1 {
         return Err(ConfigError::Value {
             line: line_at(text, "max_test_runs"),
@@ -145,17 +145,6 @@ fn context_settings(text: &str, settings: &mork_types::config::MorkConfig) -> Re
         return Err(ConfigError::Value {
             line: key_line(text, &["mork"], "fresh_context_percent"),
             message: "`fresh_context_percent` must be a whole percentage from 0 to 100".into(),
-        });
-    }
-    Ok(())
-}
-
-// The baseline seat writes the mock before any approval.
-fn walled_seats(text: &str, config: &Config) -> Result<(), ConfigError> {
-    if config.seat_wall("baseline") == Wall::None {
-        return Err(ConfigError::Value {
-            line: key_line(text, &["seats", "baseline"], "wall"),
-            message: "`wall = \"none\"` isn't allowed on the baseline seat: it is always walled".into(),
         });
     }
     Ok(())

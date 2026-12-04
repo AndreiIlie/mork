@@ -494,7 +494,8 @@ fn sign_in_waits_follow_their_own_credentials_and_leave_quota_waits_alone() {
     let quota = mork_types::state::PoolWait { pool: "claude max".into(), since_ms: s.now, retry_ms: None };
     let other = s.state.agents.get_mut("web-2/builder").unwrap();
     other.status = AgentStatus::Waiting { until: reset, pool: Some(quota) };
-    other.not_before = Some(reset);
+    // Its build session launched on that pool: the first deliverable's approve renewed the brief's (fac-916).
+    (other.not_before, other.session_started) = (Some(reset), true);
     let j2 = s.turn_started(BUILDER);
     s.apply(Event::JobEnded { id: j2, end: JobEnd::Finished { reply: Err("401".into()), session: expired } });
     assert_eq!(s.state.auth_expired.get("max").map(String::as_str), Some("s2"));

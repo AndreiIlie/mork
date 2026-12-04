@@ -1,15 +1,24 @@
 //! A card's visual mode (fac-258): the operator's switch on a live full card, any time; an orchestrator's only
-//! as it starts one (`start --visual`).
+//! as it starts one (`start --visual`). Its mock opens for the builder at brief (fac-636, fac-916).
 
 use mork_types::CardId;
-use mork_types::card::{Card, MockStep, Mode, Stage};
+use mork_types::card::{Card, Mock, MockStep, Mode, Stage};
+use mork_types::config::Config;
+use mork_types::reply::Role;
+use mork_types::state::{Job, Message, Sender};
 use serde_json::json;
 
+use super::mock::{self, FOLDER};
 use crate::decide::{Ctx, Decision};
+use crate::messages::places::Who;
+use crate::messages::requests::{ask_agent, tell_agent};
 use crate::post::Poster;
 use crate::state::State;
 
-/// At brief, visual mode opens the shared mock or starts its baseline. During an approved build it applies to the next plan.
+// Posted to a holder already at brief when visual mode opens its mock: a recap counts only from a turn launched after it.
+const OPENED: &str = "The mock is open";
+
+/// At brief, visual mode opens the shared mock. During an approved build it applies to the next plan.
 pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> Decision {
     let id = CardId::new(card.as_str().to_lowercase());
     let Some(c) = state.cards.get(&id) else {
@@ -23,22 +32,16 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> De
     if c.visual != on {
         let (level, rule) = toggle_rule(on);
         let text = format!("The operator turned {id}'s visual mode {level}.\n{rule}");
-        crate::messages::requests::tell_agent(
-            &mut p,
-            &id,
-            mork_types::reply::Role::Builder,
-            "Visual mode changed",
-            &text,
-        );
+        tell_agent(&mut p, &id, Role::Builder, "Visual mode changed", &text);
     }
     let was = c.visual;
     let c = Card { visual: on, ..c.clone() };
-    if !on && super::mock::open(&c) {
-        super::mock::end(&mut p, c, MockStep::Skipped);
+    if !on && mock::open(&c) {
+        mock::end(&mut p, c, MockStep::Skipped);
     } else if !on && was && at_brief(&c) {
-        super::baseline::turned_off(&mut p, c, ctx);
+        turned_off(&mut p, c, ctx);
     } else if on && !was && at_brief(&c) {
-        super::baseline::turned_on(&mut p, c, ctx);
+        turned_on(&mut p, c, ctx);
     } else {
         p.put_card(c);
     }
@@ -51,16 +54,13 @@ fn toggle_rule(on: bool) -> (&'static str, String) {
     if !on {
         return (
             "off",
-            "The mock ends: a baseline under way stops, and the plan's approve, or an open mock's at build, starts the \
-             build without it."
-                .to_owned(),
+            "The mock ends: the plan's approve, or an open mock's at build, starts the build without it.".to_owned(),
         );
     }
     (
         "on",
-        "At brief, update the shared mock for the current deliverable. If its baseline is missing or was skipped, \
-         have the baseline built first. During an approved build, the mock opens when planning begins again, \
-         and the operator approves the next plan with it."
+        "At brief, the shared mock opens for you to update for the current deliverable. During an approved build, \
+         the mock opens when planning begins again, and the operator approves the next plan with it."
             .to_owned(),
     )
 }
@@ -98,4 +98,82 @@ pub(super) fn of_run(run: &Card, asked: bool, prior: Option<&Card>) -> Result<bo
         ));
     }
     Ok(asked || inherited(run.mode, prior))
+}
+
+/// Opens a visual card's mock for its builder at brief, its host's port taken; its caller stages the card.
+pub(super) fn open(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>) {
+    let port = c.mock.and_then(|m| m.port).or_else(|| super::start::port(p, ctx));
+    c.mock = Some(Mock { step: MockStep::Open, port, ..Mock::default() });
+    // A brief-time opening: the strip's mock lights only at build.
+    p.journal("mock.opened", Some(c.id.as_str()), json!({"port": port, "brief": true}));
+}
+
+/// Reopens the shared mock for the next plan, or opens it when visual mode was enabled during build.
+pub(super) fn planning(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
+    if c.visual {
+        match c.mock.as_mut() {
+            Some(m) if m.step == MockStep::Approved => m.step = MockStep::Open,
+            None | Some(Mock { step: MockStep::Skipped, .. }) => open(p, &mut c, ctx),
+            Some(_) => {}
+        }
+    }
+    p.put_card(c);
+}
+
+/// The open mock's words in a request to its builder at brief: where it is served, and the brief's rule for it.
+pub(super) fn mock_words(c: &Card, config: &Config) -> String {
+    format!(
+        "{} is a visual card: its mock is open in your clone's `{FOLDER}/`, {}. {}",
+        c.id,
+        mock::served(c, config),
+        mock::at_brief_rule(c)
+    )
+}
+
+/// Withholds a visual card's recap made by a turn launched before visual mode opened its mock, telling its
+/// specification holder why: whether it was withheld.
+pub(super) fn recap_withheld(p: &mut Poster<'_>, c: &Card, who: &Who, job: &Job) -> bool {
+    if !c.visual || who.role != Role::Builder {
+        return false;
+    }
+    let opened = |m: &&Message| m.seq >= c.first_seq && m.from == Sender::Engine && m.headline == OPENED;
+    let last = p.state.messages_in(&c.id).filter(opened).last().map(|m| m.seq);
+    if !last.is_some_and(|seq| job.seen.is_none_or(|seen| seen <= seq)) {
+        return false;
+    }
+    let text = "This turn began before the mock opened, so follow the visual brief in your next turn to draft the mock and recap.";
+    tell_agent(p, &c.id, Role::Builder, "recap not offered: the mock first", text);
+    p.journal("brief.withheld", Some(c.id.as_str()), json!({"visual": true}));
+    true
+}
+
+// Restoring visual mode withdraws the nonvisual draft and gives the builder a turn with the editable mock.
+fn turned_on(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
+    super::brief::redraft(p, &mut c);
+    let id = c.id.clone();
+    planning(p, c, ctx);
+    if let Some(c) = p.card(&id).filter(mock::briefing) {
+        let text = format!(
+            "{} A recap from a turn that began before this request isn't offered. Go on agreeing the specification.",
+            mock_words(&c, ctx.config)
+        );
+        ask_agent(p, &id, Role::Builder, OPENED, &text);
+    }
+}
+
+// Visual mode turned off at brief: the open mock skipped, and a waiting plan re-offered under the card's delegation
+// level without the mock link.
+fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
+    let id = c.id.clone();
+    let open = c.mock.as_mut().filter(|m| m.step == MockStep::Open);
+    let ended = open.map(|m| m.step = MockStep::Skipped).is_some();
+    let waiting = c.recap;
+    p.put_card(c.clone());
+    if ended {
+        p.journal("mock.ended", Some(id.as_str()), json!({"step": MockStep::Skipped}));
+    }
+    if waiting {
+        super::brief::offer(p, &mut c, ctx, None);
+        p.put_card(c);
+    }
 }

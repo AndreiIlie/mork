@@ -1,4 +1,4 @@
-// fac-688: visual mode on full cards: baseline step, brief mock, reopen, toggles, and prior-run inheritance.
+// fac-688, fac-916: visual mode on full cards: brief mock, reopen, toggles, and prior-run inheritance.
 
 mod common;
 
@@ -6,7 +6,7 @@ use common::{Sim, reply};
 use mork_core::agents::reply::outcomes;
 use mork_core::agents::turns;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
-use mork_core::lifecycle::{baseline, mock};
+use mork_core::lifecycle::mock;
 use mork_types::ask::AskKind;
 use mork_types::card::{MockStep, Stage};
 use mork_types::protocol::ErrorCode;
@@ -40,13 +40,6 @@ fn start_brief(s: &mut Sim, extra: Value) {
     s.end_job(&clone, json!({}));
     s.settle_actions();
     assert_eq!(s.stage(CARD), Stage::Brief);
-}
-
-// A `built` that submits nothing carries no review difficulty: the reply's `review` is null there.
-fn unrated(headline: &str) -> Value {
-    let mut r = reply("built", headline);
-    r["review"] = Value::Null;
-    r
 }
 
 fn recap_reply() -> Value {
@@ -96,26 +89,6 @@ fn open_ask(s: &Sim, kind: AskKind) -> &mork_types::ask::Ask {
     s.state.asks.values().find(|a| a.open && a.kind == kind).unwrap()
 }
 
-fn spawn_baseline(s: &mut Sim, builder: &str) {
-    let baseline_turn = s.turn_started(builder);
-    assert!(s.state.jobs[&baseline_turn].stdin.contains("## The baseline"));
-    assert!(
-        s.cmd(
-            Sender::Agent(builder.to_owned().into()),
-            json!({"spawn": {"card": CARD, "role": "baseline", "task": "Reproduce the page", "difficulty": "3.5"}}),
-        )
-        .is_ok()
-    );
-    let base_seat = format!("{CARD}/baseline-1");
-    assert!(s.owed(&base_seat), "baseline seat must run while builder is mid-turn during Baseline");
-    let base_job = s.turn_started(&base_seat);
-    let prompt = &s.state.jobs[&base_job].stdin;
-    assert!(prompt.contains("# The baseline seat\n") && prompt.contains("## Verification and the merge queue\n"));
-    assert!(!prompt.contains("## A card's life\n"));
-    finish_turn(s, &baseline_turn, reply("working", "Spawned baseline"));
-    finish_turn(s, &base_job, unrated("Baseline reproduced"));
-}
-
 fn assert_visual_plan_stays_operators(s: &mut Sim, builder: &str) {
     let ask = open_ask(s, AskKind::ApproveBrief);
     assert_eq!(ask.place.as_str(), CARD);
@@ -130,22 +103,23 @@ fn assert_visual_plan_stays_operators(s: &mut Sim, builder: &str) {
 }
 
 #[test]
-fn visual_runs_baseline_then_brief_and_operators_approve() {
+fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     let mut s = Sim::new();
     let builder = format!("{CARD}/builder");
     start_brief(&mut s, json!({"visual": true, "delegated": true}));
 
     assert!(!s.state.agents.contains_key(format!("{CARD}/planner").as_str()));
-    assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Baseline);
-    assert_eq!(request_headlines(&s), vec![baseline::HEADLINE]);
-    assert!(!outcomes(&s.state, &s.state.agents[builder.as_str()]).contains(&Outcome::BriefReady));
-
-    spawn_baseline(&mut s, &builder);
-    s.turn(&builder, unrated("Baseline done"));
-    assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Open);
-    assert!(!s.state.agents.contains_key(format!("{CARD}/baseline-1").as_str()));
-    assert_eq!(request_headlines(&s), vec![baseline::HEADLINE, "Agree the specification"]);
-    assert!(outcomes(&s.state, &s.state.agents[builder.as_str()]).contains(&Outcome::BriefReady));
+    let card = s.card(CARD);
+    assert_eq!(card.mock.unwrap().step, MockStep::Open);
+    assert!(mock::writes(&card), "the builder writes the mock from the brief's start");
+    assert_eq!(request_headlines(&s), vec!["Agree the specification"]);
+    let agree = s.engine_to(CARD, "builder").pop().unwrap().text;
+    assert!(agree.contains("its mock is open in your clone's `.git/mork-mock/`"), "{agree}");
+    assert!(agree.contains("Settle the technical questions first, then make the shared mock yourself"), "{agree}");
+    let offered = outcomes(&s.state, &s.state.agents[builder.as_str()]);
+    assert!(offered.contains(&Outcome::BriefReady) && !offered.contains(&Outcome::Built));
+    let spawn = json!({"spawn": {"card": CARD, "role": "baseline", "task": "Reproduce the page", "difficulty": "3.5"}});
+    assert!(s.cmd(Sender::Agent(builder.clone().into()), spawn).is_err(), "no baseline seat is spawned");
 
     s.outline(CARD);
     let brief_turn = s.turn_started(&builder);
@@ -157,9 +131,8 @@ fn visual_runs_baseline_then_brief_and_operators_approve() {
     assert_visual_plan_stays_operators(&mut s, &builder);
 }
 
-fn approve_visual(s: &mut Sim, builder: &str) {
+fn approve_visual(s: &mut Sim) {
     start_brief(s, json!({"visual": true}));
-    s.turn(builder, unrated("No existing page"));
     s.recap(CARD, recap_reply());
     assert!(s.operator(json!({"approve": {"card": CARD}})).is_ok());
 }
@@ -186,7 +159,7 @@ fn assert_offer_retracted_and_approved(s: &mut Sim, builder: &str) {
 fn reopened_mock_on_card_uses_builder_in_card_room() {
     let mut s = Sim::new();
     let builder = format!("{CARD}/builder");
-    approve_visual(&mut s, &builder);
+    approve_visual(&mut s);
 
     let pre_reopen = s.turn_started(&builder);
     s.operator(json!({"mock": {"card": CARD}})).unwrap();
@@ -210,7 +183,7 @@ fn reopened_mock_on_card_uses_builder_in_card_room() {
 fn reopened_mock_refuses_empty_offer_and_holds_builder_dm() {
     let mut s = Sim::new();
     let builder = format!("{CARD}/builder");
-    approve_visual(&mut s, &builder);
+    approve_visual(&mut s);
 
     let dm = format!("{CARD}/builder/dm");
     s.operator(json!({"say": {"place": dm, "text": "Check the DM"}})).unwrap();
@@ -239,17 +212,18 @@ fn visual_toggles_and_prior_inheritance_work_on_cards() {
     let mut s = Sim::new();
     let builder = format!("{CARD}/builder");
     start_brief(&mut s, json!({}));
+    s.outline(CARD);
     let in_flight = s.turn_started(&builder);
 
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
     assert!(s.card(CARD).visual);
-    assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Baseline);
-    finish_turn(&mut s, &in_flight, recap_reply());
-    assert!(!s.card(CARD).recap, "recap from turn before baseline must be withheld");
-
-    s.turn(&builder, unrated("Baseline done"));
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Open);
-    assert!(s.engine_to(CARD, "builder").iter().any(|m| m.headline == "The baseline is ready"));
+    assert!(s.engine_to(CARD, "builder").iter().any(|m| m.headline == "The mock is open"));
+    finish_turn(&mut s, &in_flight, recap_reply());
+    assert!(!s.card(CARD).recap, "recap from a turn begun before the mock opened must be withheld");
+    assert!(s.engine_to(CARD, "builder").iter().any(|m| m.headline == "recap not offered: the mock first"));
+    s.turn(&builder, recap_reply());
+    assert!(s.card(CARD).recap, "a turn that read the opened mock recaps");
 
     s.operator(json!({"close": {"card": CARD, "why": "restart"}})).unwrap();
     for id in s.open_jobs(|p| matches!(p, Purpose::Bundle { .. })) {
@@ -263,7 +237,7 @@ fn visual_toggles_and_prior_inheritance_work_on_cards() {
     s.end_job(&clone, json!({}));
     s.settle_actions();
     assert!(s.card(CARD).visual, "a later run inherits prior visual mode");
-    assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Baseline);
+    assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Open);
 
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
     assert!(!s.card(CARD).visual);
@@ -271,27 +245,4 @@ fn visual_toggles_and_prior_inheritance_work_on_cards() {
     let last = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
     assert_eq!(last.headline, "Agree the specification");
     assert!(last.text.contains("specification at brief and after approval"));
-}
-
-#[test]
-fn builder_waits_for_unsettled_baseline_job_once_mock_opens() {
-    let mut s = Sim::new();
-    let builder = format!("{CARD}/builder");
-    start_brief(&mut s, json!({"visual": true}));
-    let turn = s.turn_started(&builder);
-    s.cmd(
-        Sender::Agent(builder.clone().into()),
-        json!({"spawn": {"card": CARD, "role": "baseline", "task": "Reproduce the page", "difficulty": "3.5"}}),
-    )
-    .unwrap();
-    let base_job = s.turn_started(&format!("{CARD}/baseline-1"));
-    finish_turn(&mut s, &turn, unrated("Ended baseline early"));
-
-    assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Open);
-    assert!(baseline::waits(&s.state, &s.state.agents[builder.as_str()]));
-    assert!(!s.owed(&builder));
-
-    finish_turn(&mut s, &base_job, unrated("Finished late"));
-    assert!(!baseline::waits(&s.state, &s.state.agents[builder.as_str()]));
-    assert!(s.owed(&builder));
 }
