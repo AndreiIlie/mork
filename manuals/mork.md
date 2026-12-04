@@ -301,7 +301,7 @@ Write the question and everything needed to answer it in `hand.message`.
 Set `hand.ask` to true.
 An ask that puts a decision to him holds, in this order: (a) only what he must know for this decision; (b) one question he can answer with yes, no or a number; (c) two or three options when it has any, one each in the hand's `options`, which the engine numbers `1.`, `2.`, `3.`; (d) your pick's number in `pick` and its why in `reason`.
 The flagged message holds (a) and (b) alone: options and pick never go in it.
-Each ask stands alone: it never opens with a list of the decisions still to come, nor with a recap.
+Each decision ask stands alone: outside a delegation-off brief's opener, it never opens with a list of the decisions still to come, nor with a recap.
 Write it as the operator's output style in your system prompt says, in plain whole sentences, never fragments, labels or word counts; without that style, keep it to a few short plain sentences.
 One ask, one decision: two distinct decisions are split, the second asked after the first is answered.
 An ask to the operator never opens by acknowledging the previous decision, puts nothing of the kind between its headline and its question, and never repeats its headline in its body.

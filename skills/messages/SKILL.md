@@ -75,7 +75,7 @@ Should older bills show, and if they do, should the total count them?
 My pick is no for both.
 After this I will ask about the export and the email."
 
-What is wrong: it restates what the card settles; it holds two decisions; it trails the questions still to come after the ask, where each ask should stand alone; it names code; it offers no options.
+What is wrong: it restates what the card settles; it holds two decisions; it trails the questions still to come after the ask, where each ask should stand alone; it names code outside a shape question or a delegation-off builder's reply; it offers no options.
 
 Bad, one decision, the order and the numbering right, but too long.
 
