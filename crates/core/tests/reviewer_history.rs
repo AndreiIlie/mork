@@ -1107,21 +1107,14 @@ fn still_open_pr_reply_includes_updated_explanation_and_respects_suppression() {
     assert_round_three_and_kept_head_replies(&mut sim, RC, FOREMAN, &mut next_id);
 }
 
-#[test]
-fn refused_still_open_reply_returns_to_its_reviewer_for_rewording() {
-    use mork_types::action::{ActionStatus, ActionWhat};
-    use mork_types::card::Stage;
-    use mork_types::work::ActionFailure;
-
-    let (rc, foreman, reviewer) = ("pr-ex-5610", "pr-ex-5610/foreman", "pr-ex-5610/reviewer-1");
-    let mut sim = Sim::new();
+fn setup_recheck_reply(sim: &mut Sim, rc: &str, foreman: &str, reviewer: &str) -> mork_types::Sha {
     let mut next_comment = 100;
     let (h1, h2) = (sha("h1"), sha("h2"));
     for (head, commit) in [(&h1, sha("c1")), (&h2, sha("c2"))] {
         sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr_entry(5610, head)] });
-        settle_pr_fetch(&mut sim, "feat-5610", head);
-        drive_pr_candidate(&mut sim, rc, &commit, &["src/a.rs"], &["src/a.rs"]);
-        finish_pr_clone(&mut sim, rc, &commit, still_open_threads(json!([])));
+        settle_pr_fetch(sim, "feat-5610", head);
+        drive_pr_candidate(sim, rc, &commit, &["src/a.rs"], &["src/a.rs"]);
+        finish_pr_clone(sim, rc, &commit, still_open_threads(json!([])));
         let summary = if head == &h1 {
             sim.turn_sending(foreman, &[spawn_cmd(rc, "correctness", "Check")], reply("working", "Spawned"));
             sim.turn(reviewer, verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, "Missing guard")]));
@@ -1132,10 +1125,21 @@ fn refused_still_open_reply_returns_to_its_reviewer_for_rewording() {
         sim.turn(foreman, verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, summary)]));
         sim.suite(rc, 0);
         if head == &h1 {
-            settle_pr_comments(&mut sim, &mut next_comment);
+            settle_pr_comments(sim, &mut next_comment);
         }
     }
+    h2
+}
 
+#[test]
+fn refused_still_open_reply_returns_to_its_reviewer_for_rewording() {
+    use mork_types::action::{ActionStatus, ActionWhat};
+    use mork_types::card::Stage;
+    use mork_types::work::ActionFailure;
+
+    let (rc, foreman, reviewer) = ("pr-ex-5610", "pr-ex-5610/foreman", "pr-ex-5610/reviewer-1");
+    let mut sim = Sim::new();
+    let h2 = setup_recheck_reply(&mut sim, rc, foreman, reviewer);
     let refused = sim.action_of(|what| matches!(what, ActionWhat::ReplyComment { comment: 101, .. }));
     let words = "the reply on the PR names an internal term";
     sim.returned(&refused.id, Err(ActionFailure::Internals { words: words.into() }));
