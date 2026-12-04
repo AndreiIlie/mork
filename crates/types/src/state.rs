@@ -270,6 +270,9 @@ pub struct Agent {
     /// Only a correction of this turn can confirm its empty reviewer failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_empty_review: Option<JobId>,
+    /// Only a correction of this turn can keep a PR verdict's findings the outward check would refuse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_outward: Option<JobId>,
     /// Its session's launched pair, or the pair chosen for an unstarted child.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<Choice>,

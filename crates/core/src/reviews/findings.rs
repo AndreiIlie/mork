@@ -123,15 +123,21 @@ fn ask_earlier(p: &mut Poster<'_>, card: &Card, x: &Raised, ctx: Ctx<'_>) {
     let Some(pr) = card.pr else { return };
     let f = Finding { file: x.file.clone(), line: x.line, summary: x.summary.clone(), proof: x.proof.clone() };
     let saved = x.action.as_ref().and_then(|id| p.action(id.as_str())).map(|a| a.what);
-    let what = saved.filter(|w| matches!(w, ActionWhat::Comment { .. })).unwrap_or_else(|| ActionWhat::Comment {
-        source: source(card, x.round),
-        card: card.id.clone(),
-        pr,
-        file: x.file.clone(),
-        line: u64::try_from(x.line).unwrap_or(0),
-        body: body(&f),
-        repo: crate::queue::pr::repo_of(card, ctx.config),
-    });
+    // A dropped comment keeps where it was asked, never its refused words: the finding's current ones replace them.
+    let what = match saved {
+        Some(ActionWhat::Comment { source, card, pr, file, line, repo, .. }) => {
+            ActionWhat::Comment { source, card, pr, file, line, body: body(&f), repo }
+        }
+        _ => ActionWhat::Comment {
+            source: source(card, x.round),
+            card: card.id.clone(),
+            pr,
+            file: x.file.clone(),
+            line: u64::try_from(x.line).unwrap_or(0),
+            body: body(&f),
+            repo: crate::queue::pr::repo_of(card, ctx.config),
+        },
+    };
     ask(p, &card.id, &f, what);
 }
 
@@ -330,7 +336,7 @@ fn body(f: &Finding) -> String {
     parts_body(&f.summary, &f.proof)
 }
 
-fn parts_body(summary: &str, proof: &str) -> String {
+pub(super) fn parts_body(summary: &str, proof: &str) -> String {
     let parts: Vec<&str> = [summary.trim(), proof.trim()].into_iter().filter(|s| !s.is_empty()).collect();
     parts.join("\n\n")
 }

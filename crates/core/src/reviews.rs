@@ -9,6 +9,7 @@ pub(crate) mod history;
 pub(crate) mod picks;
 pub(crate) mod responses;
 pub mod results;
+pub mod reword;
 pub mod rounds;
 // The standard colleague bar filters these ESLint core rules as house style.
 mod style_rules;
@@ -42,6 +43,9 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         }
     } else if let Command::Answer { card, n, text } = cmd {
         responses::respond(state, from, card, (*n, text, false), ctx)
+    } else if let Command::Reword { card, n, summary, proof } = cmd {
+        let words = reword::Words { summary: summary.as_deref(), proof: proof.as_deref() };
+        reword::reword(state, from, card, *n, &words, ctx)
     } else if let Command::Rereview { card, difficulty } = cmd {
         cards::rereview(state, card, difficulty.as_deref(), ctx)
     } else if let Command::Triage { card, fix, decline, builder } = cmd {

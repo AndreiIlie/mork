@@ -290,6 +290,11 @@ fn new_raised(n: u32, round: u32, by: &str, f: &Finding) -> Raised {
 }
 
 // A finding's number, from a leading `#<n>` naming one still open, and its summary without it.
+/// A verdict finding's summary as its comment shows it, without its raiser's tag or its kept number.
+pub(super) fn bare_summary(summary: &str) -> &str {
+    numbered(raiser(summary).1).1
+}
+
 fn numbered(summary: &str) -> (Option<u32>, &str) {
     let Some(rest) = summary.strip_prefix('#') else { return (None, summary) };
     let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());

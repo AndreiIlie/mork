@@ -1294,3 +1294,83 @@ fn round_two_plus_reviewers_see_unattributed_other_prior_kept_findings() {
 
     assert_round_three_and_afresh_other_kept(&mut sim, "web-4", &rc);
 }
+
+// A PR review's first round, its one reviewer's finding taken into the foreman's verdict as `verdict`.
+fn pr_round_one_verdict(sim: &mut Sim, rc: &str, verdict: Value) -> mork_core::decide::Decision {
+    let (foreman, reviewer) = (format!("{rc}/foreman"), format!("{rc}/reviewer-1"));
+    let (h1, c1) = (sha("h1"), sha("c1"));
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr_entry(5610, &h1)] });
+    settle_pr_fetch(sim, "feat-5610", &h1);
+    drive_pr_candidate(sim, rc, &c1, &["src/a.rs"], &["src/a.rs"]);
+    finish_pr_clone(sim, rc, &c1, json!({}));
+    sim.turn_sending(&foreman, &[spawn_cmd(rc, "correctness", "Check")], reply("working", "Spawned"));
+    sim.turn(&reviewer, verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, "Missing guard")]));
+    sim.turn(&foreman, verdict)
+}
+
+fn refusals(sim: &Sim) -> Vec<String> {
+    sim.journal.iter().filter(|(_, k, _, _)| k == "reply.refused").map(|(_, _, _, d)| d["reason"].to_string()).collect()
+}
+
+#[test]
+fn refused_finding_comment_is_reworded_by_its_foreman_and_posted_again() {
+    use mork_types::action::{ActionStatus, ActionWhat};
+    use mork_types::card::Stage;
+    use mork_types::protocol::ErrorCode;
+    use mork_types::work::ActionFailure;
+
+    let (rc, foreman) = ("pr-ex-5610", "pr-ex-5610/foreman");
+    let mut sim = Sim::new();
+    sim.config.internals.hide = true;
+    let found = finding_with_proof("src/a.rs", 4, "[reviewer-1] Missing guard", "Run the proof in proofs/round-1.");
+    pr_round_one_verdict(&mut sim, rc, verdict_reply("review-fail", "Issue", vec![found]));
+    assert!(refusals(&sim).is_empty(), "a clean verdict is never sent back");
+    sim.suite(rc, 0);
+    let refused = sim.action_of(|what| matches!(what, ActionWhat::Comment { file, .. } if file == "src/a.rs"));
+    let words = "internals: `mork` in the comment on the PR at src/a.rs:4";
+    sim.returned(&refused.id, Err(ActionFailure::Internals { words: words.into() }));
+    assert_eq!(sim.state.actions[&refused.id].status, ActionStatus::Dropped);
+    assert_eq!(sim.card(rc).stage, Stage::Review);
+    assert!(sim.card(rc).review.unwrap().reword.contains_key(&1));
+    assert!(sim.owed(foreman));
+
+    let reword =
+        json!({"reword": {"card": rc, "n": 1, "summary": "Missing guard on empty input", "proof": "Run the test."}});
+    let by_reviewer = sim.cmd(Sender::Agent(AgentKey::new("pr-ex-5610/reviewer-1")), reword.clone());
+    assert_eq!(by_reviewer.unwrap_err().code, ErrorCode::Buzz);
+    let prompt = run_turn(&mut sim, foreman, &[reword], reply("working", "Reworded"));
+    assert!(prompt.contains("Finding #1's comment was refused") && prompt.contains("mork ctl reword pr-ex-5610 1"));
+
+    let again = sim.action_of(|what| matches!(what, ActionWhat::Comment { file, .. } if file == "src/a.rs"));
+    assert_ne!(again.id, refused.id);
+    let ActionWhat::Comment { body, line, .. } = &again.what else { panic!("{again:?}") };
+    assert_eq!((body.as_str(), *line), ("Missing guard on empty input\n\nRun the test.", 4));
+    let card = sim.card(rc);
+    assert_eq!(card.stage, Stage::Review);
+    let raised = &card.review.as_ref().unwrap().raised[0];
+    assert_eq!((raised.summary.as_str(), raised.action.as_ref()), ("Missing guard on empty input", Some(&again.id)));
+    assert_eq!(card.findings[0].summary, "Missing guard on empty input");
+    sim.returned(&again.id, Ok(json!({"id": 101})));
+    assert_eq!(sim.card(rc).stage, Stage::Done);
+}
+
+#[test]
+fn pr_verdict_whose_finding_the_hide_list_refuses_is_sent_back_once() {
+    use mork_types::review::Verdict;
+
+    let (rc, foreman) = ("pr-ex-5610", "pr-ex-5610/foreman");
+    let mut sim = Sim::new();
+    sim.config.internals.hide = true;
+    let leaky = finding_with_proof("src/a.rs", 4, "[reviewer-1] Missing guard", "See .git/mork/proofs/round-1/a.rs.");
+    pr_round_one_verdict(&mut sim, rc, verdict_reply("review-fail", "Issue", vec![leaky.clone()]));
+    let refused = refusals(&sim);
+    assert_eq!(refused.len(), 1);
+    assert!(refused[0].contains("Finding 1 (src/a.rs:4) would be refused as a PR comment: `mork`"), "{refused:?}");
+    assert!(sim.owed(foreman));
+    assert!(sim.card(rc).review.unwrap().rounds[0].verdict.is_none());
+
+    let prompt = run_turn(&mut sim, foreman, &[], verdict_reply("review-fail", "Issue", vec![leaky]));
+    assert!(prompt.contains("repeat the verdict to keep it as it is"), "{prompt}");
+    assert_eq!(refusals(&sim).len(), 1, "the correction is accepted whatever it holds");
+    assert_eq!(sim.card(rc).review.unwrap().rounds[0].verdict, Some(Verdict::Failed));
+}
