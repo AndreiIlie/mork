@@ -179,6 +179,7 @@ fn assert_round_two_prompts(sim: &mut Sim, rc: &str) {
     assert_contains_all(
         &p1,
         &[
+            "Review round 2 with the full name in --to",
             "## Your earlier rounds",
             "Round 1 (commit `",
             "failed, 1 finding(s) reported",
@@ -209,6 +210,7 @@ fn assert_round_two_prompts(sim: &mut Sim, rc: &str) {
     assert_contains_all(
         &p3,
         &[
+            "Review round 2 with the full name in the mention",
             "failed, 2 finding(s) reported",
             "1. src/a.rs:10: duplicate of shared bug",
             "2. src/c.rs:5: style nit dropped by foreman",
@@ -242,15 +244,7 @@ fn returning_reviewer_sees_verdict_reported_and_kept_findings_and_foreman_sees_k
     );
     assert_contains_all(&round2_req, &["Kept reviewers from earlier rounds", &r1_line, &r2_line, &r3_line]);
 
-    sim.turn_sending(
-        &foreman,
-        &[
-            say_cmd(&rc, "reviewer-1", "Check round 2"),
-            say_cmd(&rc, "reviewer-2", "Verify #2 and check round 2"),
-            say_cmd(&rc, "reviewer-3", "Check round 2"),
-        ],
-        reply("working", "Tasked returning reviewers"),
-    );
+    task_returning_reviewers(&mut sim, &rc, &foreman);
     assert_round_two_prompts(&mut sim, &rc);
 
     // Re-raising #2 in round 2 shows passed verdicts in round 3's foreman request and survives `fresh`.
@@ -274,6 +268,29 @@ fn returning_reviewer_sees_verdict_reported_and_kept_findings_and_foreman_sees_k
         verdict_reply("review-pass", "Fixed", vec![]),
     );
     assert!(p2_r3.contains("- #2 (from round 1, open) src/b.rs:22: Still broken in round 2"), "{p2_r3}");
+}
+
+fn task_returning_reviewers(sim: &mut Sim, rc: &str, foreman: &str) {
+    let r1 = format!("{rc}/reviewer-1");
+    let r1_dm = format!("{r1}/dm");
+    let r2 = format!("{rc}/reviewer-2");
+    let r3 = format!("{rc}/reviewer-3");
+    let refused = sim.cmd(Sender::Agent(AgentKey::new(foreman)), say_cmd(&r1_dm, &r2, "Wrong reviewer")).unwrap_err();
+    assert_eq!(refused.message, format!("a DM holds only its agent, not `{r2}`"));
+
+    sim.turn_sending(
+        foreman,
+        &[
+            say_cmd(&r1_dm, &r1, "Review round 2 with the full name in --to"),
+            say_cmd(rc, "reviewer-2", "Verify #2 and check round 2"),
+            json!({"say": {
+                "place": format!("{r3}/dm"),
+                "text": format!("@{r3} Review round 2 with the full name in the mention"),
+                "kind": "request",
+            }}),
+        ],
+        reply("working", "Tasked returning reviewers"),
+    );
 }
 
 fn resumes(sim: &Sim, key: &str) -> bool {
