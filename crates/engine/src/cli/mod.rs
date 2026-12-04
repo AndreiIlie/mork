@@ -37,6 +37,8 @@ pub struct StreamState {
     pub rejected_pool: Option<String>,
     /// Claude refused the turn's login (`authentication_failed`): its pool needs a new one.
     pub auth_expired: bool,
+    /// The provider refused the turn for a content policy (fac-827).
+    pub policy_refused: bool,
     /// The steps, in words, once each (1.4.8, Claude 8; Codex 4).
     pub steps: Vec<Step>,
     /// What the seat says it is doing until its next step (Codex's commentary).

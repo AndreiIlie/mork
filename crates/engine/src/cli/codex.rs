@@ -13,6 +13,9 @@ pub fn read_line(st: &mut StreamState, line: &str) {
     event(st, &ev);
 }
 
+// The exec stream carries no refusal code: these words match the provider's text and Codex's own (fac-827).
+const REFUSALS: [&str; 2] = ["flagged for possible cybersecurity risk", "flagged for possible biological risk"];
+
 fn event(st: &mut StreamState, ev: &Value) {
     match ev.get("type").and_then(Value::as_str) {
         Some("thread.started") => {
@@ -26,6 +29,7 @@ fn event(st: &mut StreamState, ev: &Value) {
         Some("turn.failed") | Some("error") => {
             turn::finished(st);
             let msg = error_words(ev);
+            st.policy_refused |= REFUSALS.iter().any(|r| msg.contains(r));
             if !matches!(st.result, Some(Err(_))) {
                 st.result = Some(Err(msg));
             }

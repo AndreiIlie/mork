@@ -45,6 +45,7 @@ pub fn new_agent(who: &Who) -> Agent {
         }),
         pending: None,
         makers: std::collections::BTreeSet::new(),
+        refused_clis: std::collections::BTreeSet::new(),
         difficulty: None,
         retiring: None,
         ran: Default::default(),

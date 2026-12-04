@@ -904,6 +904,7 @@ The child is `<card>/<role>-<n>` (`ex-550/researcher-2`), numbered after the las
 Its parent posts `task` to the child’s DM, `<card>/<role>-<n>/dm`, as a request that wakes it.
 It has a session of its own, which its later tasks resume: its parent's message to it by name (`researcher-1`), or the operator's in its DM.
 The engine reports its `built`, `reported` or `blocked` to its parent in its parent's room, reaching its running turn between tool calls or waking it for its next turn.
+A turn its provider refuses for a content policy raises no error ask: the engine reports it to its parent there as a request, naming the CLI, the refusal's first line and the pair the child's next turn runs on, and a message to the child retries it.
 No child submits the card: a full card's builder submits it with its last deliverable's `built`, after merging `origin/<base>` in that turn.
 Between its parent's turns, a question, `blocked`, or a red hand outside a reviewer's verdict wakes it at once.
 A plain completion or a reviewer's verdict with `ask` false, reaching its parent between turns with no wake owed, while another numbered child is at work (its turn running, or one owed it that may start now: unpaused, any usage limit reset) is held: the held reports wake their parent once, carrying their round, when its last numbered child at work stops, and stay held until a turn reads them in its news.
@@ -1163,6 +1164,7 @@ Demand is the Elo a dollar must buy at the rating: the table's value for its ste
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
 The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring its windows' pace) and doubled by `save`.
 The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*` or `gemini-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
+A CLI whose provider refused one of a child's turns for a content policy is left out of that seat's engine choices from then on, and its engine pair is chosen again at once; an operator's pick stays.
 Each choice journals `seat.choice` on the seat's card (see `history.journal` and docs/journal.md).
 A seat with no open candidate is refused at the command; an engine-started one waits, asking nobody, and the engine chooses once a candidate opens.
 Only the engine's choice is ever made again: when a turn reaches a usage limit, or a reached window closes its pool, the engine chooses again at the same rating, leaving out the pool that turn hit; with no other open candidate it waits for the reset.
