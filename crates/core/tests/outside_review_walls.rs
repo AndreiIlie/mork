@@ -407,6 +407,11 @@ fn train_of(card: &str) -> impl Fn(&Purpose) -> bool + '_ {
     move |w| matches!(w, Purpose::TrainRun { card: c, .. } if c == card)
 }
 
+fn assert_cargo_wait(s: &Sim, card: &str) {
+    assert!(s.card(card).gates.slot_wait.as_ref().is_some_and(train_of(card)), "{card} should wait");
+    assert!(!s.state.owed_work.values().any(train_of(card)), "{card} should not dispatch yet");
+}
+
 #[test]
 fn rust_suite_waits_without_a_lease_and_non_rust_suite_can_use_it() {
     let mut s = sim_on("web");
@@ -420,7 +425,7 @@ fn rust_suite_waits_without_a_lease_and_non_rust_suite_can_use_it() {
         s.end_job(&candidate, made(&sha(head), cargo));
     }
 
-    assert!(s.card("web-2").gates.slot_wait.as_ref().is_some_and(train_of("web-2")));
+    assert_cargo_wait(&s, "web-2");
     assert!(!s.state.leases.contains_key("engine-web-2"));
     assert!(s.state.leases.contains_key("engine-web-3"));
     let first = s.open_jobs(train_of("web-1"))[0].clone();
@@ -453,9 +458,8 @@ fn rust_pr_checks_wait_for_owed_work_and_for_a_stopped_job_to_settle() {
     let third = "pr-ex-5605";
     rust_pr_candidates(&mut s, [("ex-1", 5603, PR), ("ex-2", 5604, second), ("ex-3", 5605, third)]);
     assert!(s.state.owed_work.values().any(train_of(PR)));
-    assert!(s.card(second).gates.slot_wait.as_ref().is_some_and(train_of(second)));
-    assert!(s.card(third).gates.slot_wait.as_ref().is_some_and(train_of(third)));
-    assert!(s.state.owed_work.values().all(|w| !train_of(second)(w)));
+    assert_cargo_wait(&s, second);
+    assert_cargo_wait(&s, third);
 
     let first = s.open_jobs(train_of(PR))[0].clone();
     s.operator(json!({"stop": {"card": PR}})).unwrap();
@@ -465,9 +469,8 @@ fn rust_pr_checks_wait_for_owed_work_and_for_a_stopped_job_to_settle() {
 
     s.apply(Event::JobEnded { id: first, end: JobEnd::Stopped });
     let (started, waiting) = if s.card(second).gates.slot_wait.is_none() { (second, third) } else { (third, second) };
-    assert!(s.card(waiting).gates.slot_wait.as_ref().is_some_and(train_of(waiting)));
+    assert_cargo_wait(&s, waiting);
     assert!(s.state.owed_work.values().any(train_of(started)));
-    assert!(s.state.owed_work.values().all(|w| !train_of(waiting)(w)));
 
     let owner = if waiting == second { "ex-2" } else { "ex-3" };
     s.state.cards.get_mut(owner).unwrap().pr = None;
