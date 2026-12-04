@@ -112,6 +112,7 @@ pub struct Sim {
     pub now: i64,
     pub claude_accounts: BTreeMap<String, ClaudeAccountStatus>,
     pub reservation_costs: Option<Costs>,
+    pub unavailable_ports: std::collections::BTreeSet<u16>,
     /// The score table engine choices read.
     pub scores: mork_types::choice::Scores,
     /// Intents not yet carried out.
@@ -146,6 +147,7 @@ impl Sim {
             now: 1_792_000_000_000,
             claude_accounts: [("live".into(), ClaudeAccountStatus::ready_with("stamp-live"))].into(),
             reservation_costs: None,
+            unavailable_ports: Default::default(),
             scores: scores(),
             intents: Vec::new(),
             journal: Vec::new(),
@@ -198,6 +200,7 @@ impl Sim {
             scores: &self.scores,
             now: self.now,
             config: &self.config,
+            unavailable_ports: &self.unavailable_ports,
             faults: false,
             skip_stall_nudges: false,
             claude_accounts: &self.claude_accounts,

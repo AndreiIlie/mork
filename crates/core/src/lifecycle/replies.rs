@@ -150,7 +150,9 @@ pub fn carried_on(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 /// What an accepted reply of a card's agent moves.
 pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent: Submission, ctx: Ctx<'_>) {
     let Some(card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
-    if super::mock::replied(p, &card, who, r, job) || crate::agents::children::replied(p, &card, who, r, job) {
+    if super::mock::replied(p, &card, who, r, job, ctx.config)
+        || crate::agents::children::replied(p, &card, who, r, job)
+    {
         return;
     }
 

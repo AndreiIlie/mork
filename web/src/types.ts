@@ -1536,7 +1536,9 @@ export type StartModes = {
 export type StepStatus =
   | "pending"
   | "in-progress"
-  | "completed";
+  | "completed"
+  | "skipped"
+  | "failed";
 
 export type StepView = {
   id: string;

@@ -249,7 +249,7 @@ pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<
 
 // The approve ask's words: the recap's typed sketch (fac-696), then a visual card's mock link, which the approve
 // approves with it (fac-636).
-fn approve_words(c: &Card, config: &mork_types::config::Config) -> String {
+pub(super) fn approve_words(c: &Card, config: &mork_types::config::Config) -> String {
     let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| &d.name);
     let link = super::mock::link(c, config).filter(|_| super::mock::briefing(c));
     let mock = link.map(|l| format!("\n\nmock: {l}")).unwrap_or_default();

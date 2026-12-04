@@ -1,11 +1,12 @@
 //! A visual card's builder makes its mock in the spec conversation, and the plan's approve ends it; the operator's
 //! reopen after it is a step of its own (fac-499, fac-591, fac-633, fac-636, fac-916).
 
+use mork_types::CardId;
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, MockStep, Mode, Stage};
 use mork_types::config::Config;
 use mork_types::reply::{Outcome, Reply, Role};
-use mork_types::state::{Agent, Job, Owed, Sender};
+use mork_types::state::{Agent, Job, MessageKind, Owed, Sender};
 use serde_json::json;
 
 use crate::agents::prompt::held::{self, Sections};
@@ -85,6 +86,54 @@ pub fn wanted(state: &State) -> Vec<(mork_types::CardId, u16)> {
     kept.filter_map(|(c, m)| Some((c.id.clone(), m.port?))).collect()
 }
 
+/// Moves a live mock after a bind collision, retaining its step and any outstanding approval.
+pub(crate) fn collided(state: &State, id: &CardId, failed: u16, ctx: Ctx<'_>) -> Decision {
+    if ctx.config.mork.vite.is_none() {
+        return Decision::default();
+    }
+    let Some(mut c) = state.cards.get(id).filter(|c| c.stage.is_live() && c.mode == Mode::Full).cloned() else {
+        return Decision::default();
+    };
+    let Some(m) = c.mock.as_mut().filter(|m| m.step != MockStep::Skipped && m.port == Some(failed)) else {
+        return Decision::default();
+    };
+    let mut p = Poster::for_ctx(state, ctx);
+    // The failed port is still reserved by the old card while the replacement is selected.
+    m.port = super::start::port(&p, ctx);
+    let replacement = m.port;
+    let current = link(&c, ctx.config);
+    refresh_approval(&mut p, &mut c, failed, current.as_deref(), ctx.config);
+    p.put_card(c);
+    let (headline, text) = match current {
+        Some(url) => ("Mock moved", format!("The mock could not bind port {failed}. Its new link is {url}")),
+        None => (
+            "Mock unavailable",
+            format!("The mock could not bind port {failed}, and no port in the configured range is available."),
+        ),
+    };
+    p.post(id.as_str(), Sender::Engine, None, MessageKind::Update, headline, &text);
+    p.journal("mock.port_changed", Some(id.as_str()), json!({"from": failed, "port": replacement}));
+    let mut d = Decision::default();
+    p.finish(&mut d);
+    d
+}
+
+fn refresh_approval(p: &mut Poster<'_>, c: &mut Card, failed: u16, current: Option<&str>, config: &Config) {
+    let old = super::preview::url(&c.id, failed);
+    let open = asks::open_of_card(p, c.id.as_str());
+    for mut ask in open.into_iter().filter(|a| matches!(a.kind, AskKind::ApproveBrief | AskKind::Mock)) {
+        ask.text = if ask.kind == AskKind::ApproveBrief {
+            super::brief::approve_words(c, config)
+        } else {
+            approval_text(c, config)
+        };
+        if let Some(draft) = c.draft.as_mut() {
+            *draft = draft.replace(&old, current.unwrap_or("mock unavailable"));
+        }
+        p.put_ask(ask);
+    }
+}
+
 const OFFER: &str = "When the mock is ready, offer it with its link in your hand's message, asking nothing, and end `brief-ready`: that raises a mock ask in the card's room with an approve button, the operator's alone. Every turn of yours takes the offer down and closes the ask; approve is refused until you offer again. Your next clear `brief-ready` raises a new ask and notifies the operator again, unless a message to you was left unread: that message already owes you another turn. While the mock is open his words in the card's room reach you: change the mock and record each change he asks for as a decision on the card. Edit no tracked repository files and do not submit `built` while the mock is open. The plan is never recapped again. His approve ends the mock and asks you to continue the build, with no final recap.";
 
 pub(super) fn request(c: &Card, config: &Config) -> String {
@@ -139,7 +188,7 @@ pub(super) fn end(p: &mut Poster<'_>, mut c: Card, step: MockStep) {
 }
 
 /// Takes the builder's clear mock offer, withholding one with unread messages: whether its reply offered.
-pub(super) fn replied(p: &mut Poster<'_>, c: &Card, who: &Who, r: &Reply, job: &Job) -> bool {
+pub(super) fn replied(p: &mut Poster<'_>, c: &Card, who: &Who, r: &Reply, job: &Job, config: &Config) -> bool {
     if !clear_offer(p, c, who, r, job) {
         return false;
     }
@@ -148,7 +197,7 @@ pub(super) fn replied(p: &mut Poster<'_>, c: &Card, who: &Who, r: &Reply, job: &
         return true;
     }
     let first = !offered(c);
-    let text = approval_text(c);
+    let text = approval_text(c, config);
     let mut c = c.clone();
     c.draft = Some(r.hand.message.clone());
     if let Some(m) = c.mock.as_mut() {
@@ -186,8 +235,12 @@ fn unread(p: &Poster<'_>, who: &Who, job: &Job) -> bool {
     matches!(a.owed, Some(Owed::Wake)) || a.wake_after || job.delivered.iter().any(|s| !a.taken.contains(s))
 }
 
-fn approval_text(c: &Card) -> String {
-    format!("approve {}'s mock if it looks right, or comment in its room to change it", c.id)
+fn approval_text(c: &Card, config: &Config) -> String {
+    let mut text = format!("approve {}'s mock if it looks right, or comment in its room to change it", c.id);
+    if let Some(url) = link(c, config) {
+        text.push_str(&format!("\n\nmock: {url}"));
+    }
+    text
 }
 
 /// Whether a job read the engine's last request of `headline` in `place`, of seq `from` on, before it launched or
@@ -246,22 +299,43 @@ pub(crate) fn at_brief(c: &Card, s: &mut Sections<'_>, out: &mut String) {
 }
 
 /// A visual card seat's line on its mock, at its session's start.
-pub fn line(state: &State, a: &Agent, config: &Config) -> Option<String> {
+pub fn line(state: &State, a: &Agent) -> Option<String> {
     let id = crate::messages::places::card_of(state, &a.place)?;
     let c = state.cards.get(&id).filter(|c| c.visual && c.mode == Mode::Full)?;
-    let served = match (link(c, config), config.mork.vite.is_some()) {
-        (Some(link), _) => format!("serves it with Vite at {link} until the card ends, its output in `{LOG}`"),
-        (None, true) => "serves it with Vite once its mock opens at brief".to_owned(),
-        (None, false) => "serves nothing: Mork has no Vite host set (mork.toml's `[mork] vite`)".to_owned(),
-    };
+    let id = &c.id;
     Some(format!(
-        "{id} is a visual card. At brief its builder makes the mock itself: once the technical questions are settled, it reproduces and renders today's pages the card changes, then drafts their changes after settling any open design tradeoffs or departures. The plan's approve includes the mock. The mock is kept in the clone's `{FOLDER}/`, untracked and never committed; an earlier run's mock is put back there when a later run's clone is made, and its builder keeps it. The engine {served}. No seat starts or stops its host."
+        "{id} is a visual card. At brief its builder makes the mock itself: once the technical questions are settled, it reproduces and renders today's pages the card changes, then drafts their changes after settling any open design tradeoffs or departures. The plan's approve includes the mock. The mock is kept in the clone's `{FOLDER}/`, untracked and never committed; an earlier run's mock is put back there when a later run's clone is made, and its builder keeps it. The host logs to `{LOG}`. No seat starts or stops it."
     ))
+}
+
+/// The live mock address for a seat, including when a turn rereads an earlier request.
+pub(crate) fn turn_line(state: &State, a: &Agent, config: &Config) -> Option<String> {
+    let id = crate::messages::places::card_of(state, &a.place)?;
+    let card = state.cards.get(&id).filter(|c| c.stage.is_live())?;
+    let subject = match a.role {
+        Role::Builder | Role::Researcher => card,
+        Role::Foreman | Role::Reviewer => {
+            let id = crate::reviews::gate::reviewed_card_id(state, card)?;
+            state.cards.get(id).filter(|c| reviewable(c))?
+        }
+        Role::Echo => return None,
+    };
+    subject.mock.filter(|m| m.step != MockStep::Skipped)?;
+    let current = match (link(subject, config), config.mork.vite.is_some()) {
+        (Some(url), _) => format!("Use {url} to render it."),
+        (None, true) => "No port in the configured range is available.".to_owned(),
+        (None, false) => "No Vite host is configured.".to_owned(),
+    };
+    Some(format!("Current mock for {}. {current}\n\n", subject.id))
 }
 
 /// The mock port advertised to reviewers while the visual card is live and its mock approved.
 pub fn approved_port(c: &Card, config: &Config) -> Option<u16> {
-    port(c, config).filter(|_| c.stage.is_live() && c.visual && c.mock.is_some_and(|m| m.step == MockStep::Approved))
+    port(c, config).filter(|_| reviewable(c))
+}
+
+fn reviewable(c: &Card) -> bool {
+    c.stage.is_live() && c.visual && c.mock.is_some_and(|m| m.step == MockStep::Approved)
 }
 
 /// The mock's line in a review round's request, beside the specification its reviewers read.

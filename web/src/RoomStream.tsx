@@ -247,7 +247,7 @@ function MessageRow({ m, place, reviewForeman, tzOffsetMin, nowMs, live, hand, t
   const operator = m.kind === "operator";
   const engine = m.kind === "engine";
   let body = m.text || m.headline;
-  if (hand?.kind === "approve-brief") {
+  if (hand?.kind === "approve-brief" || hand?.kind === "mock") {
     body = hand.brief?.detail === undefined ? m.hand?.message || m.hand?.headline || "" : "";
   } else if (m.hand !== null) {
     const options = hand?.kind === "answer" ? "" : askText(m.hand);

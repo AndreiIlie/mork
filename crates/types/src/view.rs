@@ -177,7 +177,7 @@ pub struct HandView {
     pub door: Option<crate::ask::DoorCommand>,
 }
 
-/// What an `approve-brief` hand shows beside its decisions (fac-696).
+/// The live plan and mock details an approval hand shows beside its decisions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BriefView {
     #[serde(default, skip_serializing_if = "Option::is_none")]

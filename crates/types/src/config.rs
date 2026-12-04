@@ -453,7 +453,7 @@ pub fn default_ports() -> Vec<u16> {
     vec![443, 80, 53]
 }
 fn d_port_range() -> String {
-    "41000-41999".into()
+    "26000-26999".into()
 }
 fn d_poll() -> u64 {
     60
