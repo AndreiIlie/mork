@@ -88,7 +88,7 @@ No refused merge is retried by itself: `action.retry` retries it, his approval c
 
 **Outward checks on the forge.**
 The engine always refuses secrets and paths inside Mork's home on outward text.
-When `[internals] hide` is on in `mork.toml`, it also checks its word list, markers, the whole word `mork` in any letter case and seat-name patterns: a caught comment is handed back to reword, a caught commit message refuses the push, a caught PR title or description raises a red ask to the operator, and a caught branch name is renamed by the engine.
+When `[internals] hide` is on in `mork.toml`, it also checks its word list, markers, the whole word `mork` in any letter case and seat-name patterns: an open finding's caught comment is handed back to reword and any other caught comment is skipped with a room notice, a caught commit message refuses the push, a caught PR title or description raises a red ask to the operator, and a caught branch name is renamed by the engine.
 A finding names the line, what is wrong and its proof, briefly.
 
 **The operator's words for the rest:** `mork ctl review <project> <n>` and `review.merge` both post findings or “No findings.” at completion and close after posting; `post` requests any findings not yet posted.
