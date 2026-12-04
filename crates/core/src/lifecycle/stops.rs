@@ -111,7 +111,9 @@ pub fn new_run(p: &mut Poster<'_>, id: &CardId) {
 
 // Only a live card stops, resumes or closes.
 fn live(state: &State, id: &str) -> Result<Card, Decision> {
-    let c = super::card_exact_or_lowercase(state, id)?;
+    let c = super::card_exact_or_lowercase(state, id)
+        .cloned()
+        .ok_or_else(|| Decision::refused(format!("no card `{id}`")))?;
     if !c.stage.is_live() {
         return Err(Decision::refused(format!("{} isn't live: it is {}", c.id, c.stage.as_str())));
     }
@@ -283,9 +285,8 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
 
 /// `done <card>`: ends a report or review card, closing a report on its board (4.4.2).
 pub(super) fn done(state: &State, from: &Sender, id: &str, ctx: Ctx<'_>) -> Decision {
-    let c = match super::card_exact_or_lowercase(state, id) {
-        Ok(c) => c,
-        Err(d) => return d,
+    let Some(c) = super::card_exact_or_lowercase(state, id).cloned() else {
+        return Decision::refused(format!("no card `{id}`"));
     };
     let cid = c.id.clone();
     let id = cid.as_str();

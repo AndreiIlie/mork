@@ -95,7 +95,9 @@ fn other_kept<'a>(review: &'a Review, name: &str) -> Vec<&'a Raised> {
                 && !f.declined
                 && !f.is_dropped()
                 && !f.withdrawn
-                && review.afresh.is_none_or(|from| f.round >= from)
+                && review.afresh.is_none_or(|from| {
+                    f.round >= from || review.rounds.iter().any(|r| r.n >= from && r.named.contains(&f.n))
+                })
                 && completed(f.round)
         })
         .collect()

@@ -263,6 +263,31 @@ impl Drop for Rig {
     fn drop(&mut self) {
         self.let_work_end();
         let _ = self.term();
+        if std::thread::panicking() {
+            self.print_failed_jobs();
+        }
+    }
+}
+
+impl Rig {
+    // A job's failure words stay in the state alone, so a failed test prints them before the app log (fac-919).
+    fn print_failed_jobs(&self) {
+        use mork_types::state::Settlement;
+        let Some(state) = self.try_state() else { return };
+        let mut failed: Vec<_> = state
+            .jobs
+            .values()
+            .filter_map(|j| match &j.settled {
+                Some(Settlement::Failed { words }) => {
+                    Some((j.spec.created_ms, format!("{}'s job {} failed: {words}", j.owner, j.id)))
+                }
+                _ => None,
+            })
+            .collect();
+        failed.sort();
+        for (_, line) in failed {
+            eprintln!("{line}");
+        }
     }
 }
 

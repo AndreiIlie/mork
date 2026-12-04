@@ -79,6 +79,7 @@ fn card(state: &State, id: &str) -> Result<Card, Decision> {
         .ok_or_else(|| Decision::refused(format!("no card `{id}`")))
 }
 
-fn card_exact_or_lowercase(state: &State, id: &str) -> Result<Card, Decision> {
-    state.cards.get(id).cloned().map_or_else(|| card(state, id), Ok)
+/// Finds the loaded card with this spelling, falling back to lowercase if it is absent.
+pub fn card_exact_or_lowercase<'a>(state: &'a State, id: &str) -> Option<&'a Card> {
+    state.cards.get(id).or_else(|| state.cards.get(id.to_lowercase().as_str()))
 }

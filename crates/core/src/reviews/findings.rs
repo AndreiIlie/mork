@@ -12,6 +12,7 @@ use mork_types::{ActionId, CardId, Sha};
 use serde_json::{Value, json};
 
 use crate::decide::{Ctx, Decision};
+use crate::lifecycle::card_exact_or_lowercase;
 use crate::post::Poster;
 use crate::state::State;
 
@@ -195,10 +196,12 @@ pub(super) fn mark_resolved(
 /// Resolves finding `n` and its PR thread after its raiser verifies it in the current round, or
 /// `declined`, its thread first told so.
 pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, declined: bool, ctx: Ctx<'_>) -> Decision {
-    let id = CardId::new(card.as_str().to_lowercase());
-    let Some(mut c) = state.cards.get(&id).cloned().filter(|c| c.mode == Mode::Review && c.review.is_some()) else {
-        return Decision::refused(format!("`resolve` resolves a review card's finding; {id} isn't one"));
+    let Some(mut c) =
+        card_exact_or_lowercase(state, card).filter(|c| c.mode == Mode::Review && c.review.is_some()).cloned()
+    else {
+        return Decision::refused(format!("`resolve` resolves a review card's finding; {card} isn't one"));
     };
+    let id = c.id.clone();
     let any_time = declined && reviewed_builder(from, &c);
     if let Err(words) = current(state, from, &c).or_else(|e| if any_time { Ok(()) } else { Err(e) }) {
         return Decision::refused(words);
@@ -271,8 +274,7 @@ pub(super) fn foreman_can_drop(rc: &Card, seat: Option<&str>, finding: &Raised) 
 
 /// Checks who may resolve or answer a finding, including the branch foreman's earlier-round drop exception.
 pub fn buzz(state: &State, from: &Sender, card: &CardId, n: u64, declines: bool, drops: bool) -> Option<ErrorBody> {
-    let id = CardId::new(card.as_str().to_lowercase());
-    let rc = state.cards.get(&id)?;
+    let rc = card_exact_or_lowercase(state, card)?;
     let x = rc.review.as_ref()?.raised.iter().find(|x| u64::from(x.n) == n)?;
     if declines && reviewed_builder(from, rc) {
         return None;

@@ -105,8 +105,8 @@ impl TestHome {
     /// Links the fakes, built beside `mork_exe`, into `bin/` under their CLI names. The
     /// fakes are built first (once per test binary), so a test never runs a stale one.
     pub fn link_fakes(&self, mork_exe: &Path) {
-        build_fakes_once();
         let dir = mork_exe.parent().unwrap_or(Path::new("."));
+        build_fakes_once(dir.parent().filter(|p| !p.as_os_str().is_empty()));
         for (link, bin) in FAKE_LINKS {
             let target = dir.join(bin);
             let _ = std::os::unix::fs::symlink(&target, self.bin().join(link));
@@ -147,14 +147,18 @@ impl Default for TestHome {
 static BUILT: std::sync::Once = std::sync::Once::new();
 
 // Once per test binary: `cargo test -p mork-app` alone doesn't build another package's binaries.
-fn build_fakes_once() {
+fn build_fakes_once(target_dir: Option<&Path>) {
     BUILT.call_once(|| {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-        let ok = std::process::Command::new(cargo)
-            .args(["build", "--quiet", "--bins", "--manifest-path", manifest])
-            .status()
-            .is_ok_and(|s| s.success());
+        let mut build = std::process::Command::new(cargo);
+        build.args(["build", "--quiet", "--bins", "--manifest-path", manifest]);
+        // A run with its own --target-dir (`mork test --walls`) tests a mork outside target/: its fakes go
+        // beside it (fac-919).
+        if let Some(dir) = target_dir {
+            build.arg("--target-dir").arg(dir);
+        }
+        let ok = build.status().is_ok_and(|s| s.success());
         assert!(ok, "couldn't build the fakes");
     });
 }

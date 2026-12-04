@@ -5,10 +5,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mork_core::decide::Event;
+use mork_core::lifecycle::card_exact_or_lowercase;
 use mork_types::config::Config;
 use mork_types::protocol::{ErrorBody, ErrorCode, Request};
 use mork_types::state::{ORCHESTRATOR, Sender};
-use mork_types::{CardId, Command, JobId};
+use mork_types::{Command, JobId};
 use serde_json::{Value, json};
 
 use super::{Engine, Input, Phase};
@@ -398,8 +399,7 @@ fn check_review_reply_words(
         }
         _ => return Ok(()),
     };
-    let id = CardId::new(card.as_str().to_lowercase());
-    if !state.cards.get(&id).is_some_and(|c| c.pr.is_some()) {
+    if !card_exact_or_lowercase(state, card).is_some_and(|c| c.pr.is_some()) {
         return Ok(());
     }
     let secrets = secrets();
@@ -419,6 +419,7 @@ fn check_review_reply_words(
 mod tests {
     use std::path::PathBuf;
 
+    use mork_types::CardId;
     use mork_types::card::{Card, Mode};
     use mork_types::review::Review;
 
@@ -446,20 +447,22 @@ mod tests {
     fn review_cards() -> mork_core::state::State {
         let mut state = mork_core::state::State::default();
         let branch_rc = Card {
-            id: CardId::new("branch-web-web-1"),
-            project: "web".into(),
+            id: CardId::new("branch-Web-web-1"),
+            project: "Web".into(),
             mode: Mode::Review,
             review: Some(Box::new(Review { of: Some(CardId::new("web-1")), ..Review::default() })),
             ..Card::default()
         };
         let adopted_pr = Card {
-            id: CardId::new("pr-web-7"),
-            project: "web".into(),
+            id: CardId::new("pr-Web-7"),
+            project: "Web".into(),
             mode: Mode::Review,
             pr: Some(7),
             review: Some(Box::new(Review { of: Some(CardId::new("web-1")), ..Review::default() })),
             ..Card::default()
         };
+        let lowercase_pr = Card { id: CardId::new("branch-web-web-1"), ..adopted_pr.clone() };
+        state.cards.insert(lowercase_pr.id.clone(), lowercase_pr);
         state.cards.insert(branch_rc.id.clone(), branch_rc);
         state.cards.insert(adopted_pr.id.clone(), adopted_pr);
         state
@@ -495,20 +498,20 @@ mod tests {
                     gathered = true;
                     crate::secrets::Secrets::default()
                 },
-                &drop_cmd("BRANCH-WEB-WEB-1")
+                &drop_cmd("branch-Web-web-1")
             )
             .is_ok()
         );
         assert!(!gathered, "internal branch review should skip outward secret and hide checks");
 
         let err =
-            check_review_reply_words(&state, &home, &config, crate::secrets::Secrets::default, &drop_cmd("pr-web-7"))
+            check_review_reply_words(&state, &home, &config, crate::secrets::Secrets::default, &drop_cmd("pr-Web-7"))
                 .unwrap_err();
         assert_eq!(err.code, ErrorCode::Internals);
         assert!(err.message.contains("Reword the reply"), "{}", err.message);
 
         let reword = Command::Reword {
-            card: CardId::new("pr-web-7"),
+            card: CardId::new("pr-Web-7"),
             n: 1,
             summary: Some("The cache misses.".into()),
             proof: Some("Run the proof in .git/mork/proofs/round-2/.".into()),

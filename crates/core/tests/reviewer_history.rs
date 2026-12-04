@@ -1259,6 +1259,16 @@ fn assert_round_three_and_afresh_other_kept(sim: &mut Sim, card: &str, rc: &str)
     sim.turn_sending(&foreman, &[say_cmd(rc, "reviewer-2", "Check after replan")], reply("working", "Tasked"));
     let p2_r4 = run_turn(sim, &r2, &[], verdict_reply("review-pass", "Clean", vec![]));
     assert!(!p2_r4.contains("## Other prior-round kept findings"), "pre-afresh findings leaked: {p2_r4}");
+
+    sim.round_ends(card, &[], &[finding("src/b.rs", 21, "#2 Still open after replan")]);
+    resubmit_after_triage(sim, card, "h5", &["2"], &[]);
+    sim.turn_sending(&foreman, &[say_cmd(rc, "reviewer-2", "Check round 5")], reply("working", "Tasked"));
+    let p2_r5 = run_turn(sim, &r2, &[], verdict_reply("review-pass", "Clean", vec![]));
+    assert_contains_all(
+        &p2_r5,
+        &["## Other prior-round kept findings", "- Round 1 (open) src/b.rs:21: Still open after replan"],
+    );
+    assert!(!p2_r5.contains("Enforce Redis TTL on session keys"), "unrelated pre-afresh finding leaked: {p2_r5}");
 }
 
 #[test]
