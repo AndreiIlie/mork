@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 
 interface MdNode {
@@ -117,15 +117,75 @@ const BASE_COMPONENTS: Components = {
   hr: () => <hr className="my-3 border-gray-400" />,
 };
 
-function makeComponents(codeBg: string): Components {
-  return {
-    ...BASE_COMPONENTS,
-    pre: ({ children }) => (
+const COPIED_MS = 1800;
+
+function CodeBlock({ codeBg, hoverBg, children }: { codeBg: string; hoverBg: string; children?: ReactNode }) {
+  const preRef = useRef<HTMLPreElement>(null);
+  const timerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const copy = () => {
+    const text = (preRef.current?.textContent ?? "").replace(/\n$/, "");
+    if (!navigator.clipboard?.writeText) return;
+    try {
+      void Promise.resolve(navigator.clipboard.writeText(text))
+        .then(() => {
+          if (!mountedRef.current) return;
+          setCopied(true);
+          if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+          timerRef.current = window.setTimeout(() => {
+            timerRef.current = null;
+            setCopied(false);
+          }, COPIED_MS);
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore synchronous clipboard denials so the label stays Copy.
+    }
+  };
+
+  return (
+    <div className="relative mb-2 last:mb-0">
       <pre
-        className={`mb-2 overflow-x-auto border border-gray-400 ${codeBg} p-3 font-mono text-label-13 text-gray-1000 last:mb-0`}
+        ref={preRef}
+        className={`overflow-x-auto border border-gray-400 ${codeBg} p-3 pr-20 font-mono text-label-13 text-gray-1000`}
       >
         {children}
       </pre>
+      <div className={`absolute top-px right-px ${codeBg} pt-2 pr-2 pl-2`}>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label={copied ? "Copied" : "Copy code"}
+          className={`block h-6 cursor-pointer border px-2 font-sans text-label-12 transition-colors ${codeBg} ${hoverBg} ${
+            copied
+              ? "border-gray-500 text-gray-1000"
+              : "border-gray-400 text-gray-700 hover:border-gray-500 hover:text-gray-1000 focus-visible:border-gray-500 focus-visible:text-gray-1000"
+          }`}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function makeComponents(codeBg: string, hoverBg: string): Components {
+  return {
+    ...BASE_COMPONENTS,
+    pre: ({ children }) => (
+      <CodeBlock codeBg={codeBg} hoverBg={hoverBg}>
+        {children}
+      </CodeBlock>
     ),
     code: ({ children }) => (
       <code className={`${codeBg} px-1 font-mono text-label-13 text-gray-1000 [pre_&]:bg-transparent [pre_&]:p-0`}>
@@ -135,8 +195,8 @@ function makeComponents(codeBg: string): Components {
   };
 }
 
-const COMPONENTS = makeComponents("bg-gray-100");
-const ELEVATED_COMPONENTS = makeComponents("bg-background-100");
+const COMPONENTS = makeComponents("bg-gray-100", "hover:bg-gray-200");
+const ELEVATED_COMPONENTS = makeComponents("bg-background-100", "hover:bg-gray-100");
 
 export const Markdown = memo(function Markdown({
   text,
