@@ -26,6 +26,9 @@ pub fn enter(p: &mut Poster<'_>, mut c: Card, base: Sha, head: Sha, ctx: Ctx<'_>
     c.stage = Stage::Merging;
     c.checks_output = None;
     c.findings.clear();
+    if let Some(review) = c.review.as_deref_mut() {
+        review.reword.clear();
+    }
     c.landing = Some(Landing::Queued { at });
     crate::messages::asks::close(p, c.id.as_str(), &[AskKind::Done]);
     p.journal("entry.entered", Some(c.id.as_str()), json!({"head": head, "on": base}));

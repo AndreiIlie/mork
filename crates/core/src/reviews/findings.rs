@@ -44,6 +44,7 @@ pub(super) fn failed(p: &mut Poster<'_>, card: &Card, ctx: Ctx<'_>) -> String {
     let review = card.review.as_deref();
     let round = run_round(card);
     let named = current_named(card);
+    let finished = review.and_then(|r| r.finished.as_ref());
     let earlier: Vec<&Raised> =
         review.into_iter().flat_map(Review::open_findings).filter(|x| x.round < round).collect();
     let new = card.findings.iter().filter(|f| !earlier.iter().any(|x| same(x, f))).count();
@@ -60,7 +61,12 @@ pub(super) fn failed(p: &mut Poster<'_>, card: &Card, ctx: Ctx<'_>) -> String {
             continue;
         }
         let detail = if named.contains(&x.n) { parts_body(&x.summary, &x.proof) } else { String::new() };
-        let recheck = (!detail.is_empty()).then_some(RecheckSource { run: card.run, round, finding: x.n });
+        let recheck = finished.filter(|_| !detail.is_empty()).map(|f| RecheckSource {
+            run: card.run,
+            round,
+            finding: x.n,
+            base: f.on.clone(),
+        });
         let body = still_open_body(&commit, &detail);
         let repo = crate::queue::pr::repo_of(card, ctx.config);
         let what = ActionWhat::ReplyComment { card: card.id.clone(), pr, comment: thread, commit, body, repo, recheck };

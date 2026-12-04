@@ -10,11 +10,12 @@ pub struct CommentSource {
     pub candidate: Sha,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecheckSource {
     pub run: u32,
     pub round: u32,
     pub finding: u32,
+    pub base: Sha,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -116,7 +116,7 @@ fn current_recheck<'a>(c: &'a Card, reply: &ActionWhat) -> Option<&'a Raised> {
         || !super::gate::entry(c)
         || c.pr != Some(*pr)
         || c.head.as_ref() != Some(commit)
-        || review.finished.as_ref().is_none_or(|f| f.head != *commit)
+        || review.finished.as_ref().is_none_or(|f| f.head != *commit || f.on != source.base)
         || c.run != source.run
         || round.n != source.round
         || round.is_pending()
