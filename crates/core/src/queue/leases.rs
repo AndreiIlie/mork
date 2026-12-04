@@ -351,7 +351,7 @@ fn engine_lease(card: &CardId) -> mork_types::LeaseId {
 }
 
 /// Starts a job of no agent's turn; the engine's test runs wait for a slot first (4.9.7).
-pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
+pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
     let (card, kind) = match &purpose {
         // A clone's imports run one at a time (fac-97).
         Purpose::Bundle { card, base_in: Some(_), recover, .. } => {
@@ -381,6 +381,12 @@ pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
         }
     };
     let Some(mut c) = p.card(&card) else { return };
+    if let Purpose::TrainRun { cargo_target, .. } = &mut purpose
+        && cargo_target.is_some()
+        && super::runs::outside_review(p.state, &c)
+    {
+        *cargo_target = None;
+    }
     if cargo_busy(p, &purpose) || kind.is_some_and(|kind| !lease_job(p, &c, kind, ctx)) {
         if c.gates.slot_wait.as_ref() != Some(&purpose) {
             c.gates.slot_wait = Some(purpose);

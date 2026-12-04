@@ -434,23 +434,25 @@ fn rust_suite_waits_without_a_lease_and_non_rust_suite_can_use_it() {
     assert_eq!(s.open_jobs(train_of("web-2")).len(), 1);
 }
 
+fn rust_pr_candidates(s: &mut Sim, entries: [(&str, u64, &str); 3]) {
+    for (owner, pr, _) in entries {
+        s.through_brief(owner, "ex");
+        s.state.cards.get_mut(owner).unwrap().pr = Some(pr);
+        pr_read(s, pr, &sha("h1"));
+    }
+    let candidates = entries.map(|(_, _, card)| candidate_job(s, card));
+    for (candidate, commit) in candidates.iter().zip(["c1", "c2", "c3"]) {
+        s.end_job(candidate, made(&sha(commit), true));
+    }
+}
+
 #[test]
 fn rust_pr_checks_wait_for_owed_work_and_for_a_stopped_job_to_settle() {
     let mut s = sim_on("ex");
     let second = "pr-ex-5604";
     let third = "pr-ex-5605";
-    for (card, pr) in [("ex-1", 5603), ("ex-2", 5604), ("ex-3", 5605)] {
-        s.through_brief(card, "ex");
-        s.state.cards.get_mut(&CardId::new(card)).unwrap().pr = Some(pr);
-        pr_read(&mut s, pr, &sha("h1"));
-    }
-    let first_candidate = candidate_job(&mut s, PR);
-    let second_candidate = candidate_job(&mut s, second);
-    let third_candidate = candidate_job(&mut s, third);
-    s.end_job(&first_candidate, made(&sha("c1"), true));
+    rust_pr_candidates(&mut s, [("ex-1", 5603, PR), ("ex-2", 5604, second), ("ex-3", 5605, third)]);
     assert!(s.state.owed_work.values().any(train_of(PR)));
-    s.end_job(&second_candidate, made(&sha("c2"), true));
-    s.end_job(&third_candidate, made(&sha("c3"), true));
     assert!(s.card(second).gates.slot_wait.as_ref().is_some_and(train_of(second)));
     assert!(s.card(third).gates.slot_wait.as_ref().is_some_and(train_of(third)));
     assert!(s.state.owed_work.values().all(|w| !train_of(second)(w)));
@@ -467,9 +469,12 @@ fn rust_pr_checks_wait_for_owed_work_and_for_a_stopped_job_to_settle() {
     assert!(s.state.owed_work.values().any(train_of(started)));
     assert!(s.state.owed_work.values().all(|w| !train_of(waiting)(w)));
 
+    let owner = if waiting == second { "ex-2" } else { "ex-3" };
+    s.state.cards.get_mut(owner).unwrap().pr = None;
     s.operator(json!({"stop": {"card": started}})).unwrap();
     assert!(s.card(waiting).gates.slot_wait.is_none());
-    assert!(s.state.owed_work.values().any(train_of(waiting)));
+    let purpose = s.state.owed_work.values().find(|w| train_of(waiting)(w)).unwrap();
+    assert!(matches!(purpose, Purpose::TrainRun { cargo_target: None, .. }));
     assert!(s.state.owed_work.values().all(|w| !train_of(started)(w)));
     assert!(s.state.leases.is_empty());
 }
