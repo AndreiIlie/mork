@@ -29,6 +29,7 @@ pub(super) struct Plan {
     pub files: BTreeMap<String, String>,
     pub copies: BTreeMap<String, String>,
     pub project: Option<String>,
+    pub cargo_target: Option<std::path::PathBuf>,
     /// Run outside every wall: Mork's own wall tests, which no wall can start inside (fac-65).
     pub unwalled: bool,
     /// The card clone it works in, which a wall shows where its project's walls do (fac-875).
@@ -257,6 +258,9 @@ fn job_of_plan(ctx: &Context, purpose: &Purpose, plan: Plan, id: &JobId, io: &Pa
         env.insert("GIT_COMMITTER_NAME".into(), name.into());
         env.insert("GIT_COMMITTER_EMAIL".into(), email.into());
     }
+    if let Some(target) = &plan.cargo_target {
+        env.insert("CARGO_TARGET_DIR".into(), target.display().to_string());
+    }
     if plan.unwalled {
         env.insert("TMPDIR".into(), io.join("tmp").display().to_string());
     }
@@ -291,6 +295,7 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         copies: BTreeMap::new(),
         project: Some(project.to_owned()),
         unwalled: false,
+        cargo_target: None,
         clone: None,
     }
 }

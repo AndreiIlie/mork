@@ -68,21 +68,32 @@ fn branch_review(s: &mut Sim, branch: &str, head: &Sha) -> String {
     rc
 }
 
-// The entry's candidate made at `commit` in tree `tree-<commit>`, its checks passed and its review clone made.
-fn prepared(s: &mut Sim, rc: &str, commit: &Sha) {
-    let id = s.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
-    let tree = format!("tree-{commit}");
-    let made = Made {
+fn candidate_job(s: &mut Sim, rc: &str) -> mork_types::JobId {
+    s.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone()
+}
+
+fn made(commit: &Sha, cargo: bool) -> Value {
+    json!(Made {
+        cargo,
         diff_size: Some(DiffSize { lines: 5, files: 1 }),
         commit: Some(commit.clone()),
-        tree: Some(tree.clone()),
+        tree: Some(format!("tree-{commit}")),
         contents: contents(commit.as_str(), &["src/a.rs"]),
         conflicts: Vec::new(),
         into_pushed: false,
         review_changes: Some(contents(commit.as_str(), &["src/a.rs"])),
-    };
-    s.end_job(&id, serde_json::to_value(made).unwrap());
+    })
+}
+
+// The entry's candidate made at `commit` in tree `tree-<commit>`, its checks passed and its review clone made.
+fn prepared(s: &mut Sim, rc: &str, commit: &Sha) {
+    let id = candidate_job(s, rc);
+    let tree = format!("tree-{commit}");
+    s.end_job(&id, made(commit, true));
     let check = s.open_jobs(|p| matches!(p, Purpose::TrainRun { card, checks: true, .. } if card.as_str() == rc));
+    if mork_core::queue::runs::outside_review(&s.state, &s.card(rc)) {
+        assert!(matches!(s.purpose(&check[0]), Purpose::TrainRun { cargo_target: None, .. }));
+    }
     let at = Checkout { head: Some(commit.clone()), tree: Some(tree), tracked_clean: true, clean: true };
     let checks = CheckRun {
         head: commit.clone(),
@@ -390,4 +401,75 @@ fn our_cards_pr_still_runs_both_phases() {
     let rows = suite_rows(&s, PR);
     assert_eq!(rows[0]["phases"], json!(["walled", "unwalled"]));
     assert!(rows[0].get("walled_only").is_none());
+}
+
+fn train_of(card: &str) -> impl Fn(&Purpose) -> bool + '_ {
+    move |w| matches!(w, Purpose::TrainRun { card: c, .. } if c == card)
+}
+
+#[test]
+fn rust_suite_waits_without_a_lease_and_non_rust_suite_can_use_it() {
+    let mut s = sim_on("web");
+    s.config.projects.get_mut("web").unwrap().slots = 2;
+    s.config.mork.max_test_runs = 2;
+    for (card, head, cargo) in [("web-1", "h1", true), ("web-2", "h2", true), ("web-3", "h3", false)] {
+        s.through_brief(card, "web");
+        s.built(card, head, "base1");
+        s.checks(card, 0, &[]);
+        let candidate = candidate_job(&mut s, card);
+        s.end_job(&candidate, made(&sha(head), cargo));
+    }
+
+    assert!(s.card("web-2").gates.slot_wait.as_ref().is_some_and(train_of("web-2")));
+    assert!(!s.state.leases.contains_key("engine-web-2"));
+    assert!(s.state.leases.contains_key("engine-web-3"));
+    let first = s.open_jobs(train_of("web-1"))[0].clone();
+    assert!(s.open_jobs(train_of("web-2")).is_empty());
+    let cold = s.open_jobs(train_of("web-3"))[0].clone();
+    assert!(matches!(s.purpose(&cold), Purpose::TrainRun { cargo_target: None, .. }));
+
+    s.apply(Event::JobEnded { id: first, end: JobEnd::Failed { words: "run failed".into() } });
+    assert!(s.card("web-2").gates.slot_wait.is_none());
+    assert!(s.state.leases.contains_key("engine-web-2"));
+    assert_eq!(s.open_jobs(train_of("web-2")).len(), 1);
+}
+
+#[test]
+fn rust_pr_checks_wait_for_owed_work_and_for_a_stopped_job_to_settle() {
+    let mut s = sim_on("ex");
+    let second = "pr-ex-5604";
+    let third = "pr-ex-5605";
+    for (card, pr) in [("ex-1", 5603), ("ex-2", 5604), ("ex-3", 5605)] {
+        s.through_brief(card, "ex");
+        s.state.cards.get_mut(&CardId::new(card)).unwrap().pr = Some(pr);
+        pr_read(&mut s, pr, &sha("h1"));
+    }
+    let first_candidate = candidate_job(&mut s, PR);
+    let second_candidate = candidate_job(&mut s, second);
+    let third_candidate = candidate_job(&mut s, third);
+    s.end_job(&first_candidate, made(&sha("c1"), true));
+    assert!(s.state.owed_work.values().any(train_of(PR)));
+    s.end_job(&second_candidate, made(&sha("c2"), true));
+    s.end_job(&third_candidate, made(&sha("c3"), true));
+    assert!(s.card(second).gates.slot_wait.as_ref().is_some_and(train_of(second)));
+    assert!(s.card(third).gates.slot_wait.as_ref().is_some_and(train_of(third)));
+    assert!(s.state.owed_work.values().all(|w| !train_of(second)(w)));
+
+    let first = s.open_jobs(train_of(PR))[0].clone();
+    s.operator(json!({"stop": {"card": PR}})).unwrap();
+    assert!(s.state.jobs[&first].stop_requested);
+    assert!(s.open_jobs(train_of(second)).is_empty());
+    assert!(s.state.leases.is_empty());
+
+    s.apply(Event::JobEnded { id: first, end: JobEnd::Stopped });
+    let (started, waiting) = if s.card(second).gates.slot_wait.is_none() { (second, third) } else { (third, second) };
+    assert!(s.card(waiting).gates.slot_wait.as_ref().is_some_and(train_of(waiting)));
+    assert!(s.state.owed_work.values().any(train_of(started)));
+    assert!(s.state.owed_work.values().all(|w| !train_of(waiting)(w)));
+
+    s.operator(json!({"stop": {"card": started}})).unwrap();
+    assert!(s.card(waiting).gates.slot_wait.is_none());
+    assert!(s.state.owed_work.values().any(train_of(waiting)));
+    assert!(s.state.owed_work.values().all(|w| !train_of(started)(w)));
+    assert!(s.state.leases.is_empty());
 }

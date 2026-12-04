@@ -63,6 +63,8 @@ pub enum Purpose {
         test: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         unwalled: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cargo_target: Option<crate::ids::ProjectId>,
     },
     /// The project's suite on a review card's head, before its review (4.4.1, 4.16.2).
     Suite { card: CardId, head: Sha },
@@ -194,6 +196,8 @@ pub struct CheckRun {
 /// commit made, in the mirror, and its tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cargo: bool,
     #[serde(default)]
     pub diff_size: Option<crate::review::DiffSize>,
     pub conflicts: Vec<String>,

@@ -8,7 +8,7 @@ use mork_types::lease::{Lease, LeaseKind};
 use mork_types::reply::Role;
 use mork_types::state::Sender;
 use mork_types::work::Purpose;
-use mork_types::{AgentKey, CardId, JobId};
+use mork_types::{AgentKey, CardId};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision, Intent};
@@ -289,9 +289,13 @@ fn not_holder(l: &Lease, from: &Sender) -> Option<String> {
 }
 
 pub(crate) fn free(p: &mut Poster<'_>, id: &str, ctx: Ctx<'_>) {
+    remove(p, id);
+    start_waiting(p, ctx);
+}
+
+fn remove(p: &mut Poster<'_>, id: &str) {
     p.other.push(Change::RemoveLease { id: id.into() });
     p.intent(Intent::SlotFreed);
-    start_waiting(p, ctx);
 }
 
 /// A client's connection ended: its lease goes with it (4.9.3).
@@ -346,17 +350,6 @@ fn engine_lease(card: &CardId) -> mork_types::LeaseId {
     mork_types::LeaseId::new(format!("{ENGINE}-{card}"))
 }
 
-fn engine_run_of(p: &Poster<'_>, card: &CardId) -> bool {
-    p.state.jobs.values().any(|j| {
-        j.settled.is_none() && p.ending.as_ref() != Some(&j.id) && j.purpose.as_ref().is_some_and(|x| runs_of(x, card))
-    })
-}
-
-// The engine's test runs of a card, under its one lease.
-fn runs_of(x: &Purpose, card: &CardId) -> bool {
-    matches!(x, Purpose::Check { card: c, .. } | Purpose::TrainRun { card: c, .. } if c == card)
-}
-
 /// Starts a job of no agent's turn; the engine's test runs wait for a slot first (4.9.7).
 pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
     let (card, kind) = match &purpose {
@@ -370,15 +363,14 @@ pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
         | Purpose::Incorporate { .. }
         | Purpose::Final { .. }
         | Purpose::WallTests { .. } => return,
-        Purpose::Check { card, .. } => (card.clone(), LeaseKind::Checks),
+        Purpose::Check { card, .. } => (card.clone(), Some(LeaseKind::Checks)),
         // A PR's train checks take no slot, so its round starts while suites hold them (fac-356).
         Purpose::TrainRun { card, checks: true, test: None, .. }
-            if p.card(card).is_some_and(|c| super::runs::pr_entry(&c)) =>
+            if p.card_ref(card).is_some_and(super::runs::pr_entry) =>
         {
-            p.intent(Intent::StartJob { purpose });
-            return;
+            (card.clone(), None)
         }
-        Purpose::TrainRun { card, .. } => (card.clone(), LeaseKind::Suite),
+        Purpose::TrainRun { card, .. } => (card.clone(), Some(LeaseKind::Suite)),
         Purpose::Clone { .. }
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }
@@ -389,31 +381,39 @@ pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
         }
     };
     let Some(mut c) = p.card(&card) else { return };
-    let id = engine_lease(&card);
-    let held = live(p).contains_key(&id);
-    // One engine run of a card at a time, under its one lease (4.9.2, M3.13): the next waits for
-    // the one still running, and starts when its lease is freed.
-    if (held && engine_run_of(p, &card)) || (!held && no_slot(p, &c.project, Some(&card), ctx).is_some()) {
-        c.gates.slot_wait = Some(purpose);
-        p.put_card(c);
+    if cargo_busy(p, &purpose) || kind.is_some_and(|kind| !lease_job(p, &c, kind, ctx)) {
+        if c.gates.slot_wait.as_ref() != Some(&purpose) {
+            c.gates.slot_wait = Some(purpose);
+            p.put_card(c);
+        }
         return;
-    }
-    if !held {
-        grant(
-            p,
-            Lease {
-                id,
-                project: c.project.clone(),
-                card: Some(card),
-                holder: AgentKey::new(ENGINE),
-                kind,
-                reclaim_by: None,
-            },
-        );
     }
     c.gates.slot_wait = None;
     p.put_card(c);
     p.intent(Intent::StartJob { purpose });
+}
+
+fn lease_job(p: &mut Poster<'_>, c: &mork_types::card::Card, kind: LeaseKind, ctx: Ctx<'_>) -> bool {
+    let id = engine_lease(&c.id);
+    // A replacement may reuse its card's lease once the previous run stops using it.
+    if live(p).contains_key(&id) {
+        return !running(p, |w| runs_of(w, &c.id));
+    }
+    if no_slot(p, &c.project, Some(&c.id), ctx).is_some() {
+        return false;
+    }
+    grant(
+        p,
+        Lease {
+            id,
+            project: c.project.clone(),
+            card: Some(c.id.clone()),
+            holder: AgentKey::new(ENGINE),
+            kind,
+            reclaim_by: None,
+        },
+    );
+    true
 }
 
 // Engine runs waiting for a slot get one, in no promised order.
@@ -435,45 +435,52 @@ fn start_waiting(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             crate::lifecycle::gates::start_checks(p, c, ctx);
             continue;
         }
-        let project = p.card(&id).map(|c| c.project).unwrap_or_default();
-        if no_slot(p, &project, Some(&id), ctx).is_none() {
-            start_job(p, purpose, ctx);
-        }
+        start_job(p, purpose, ctx);
     }
 }
 
-/// A recorded or owed job ended: its lease goes with it, unless another run of the card holds it
-/// now (a newer head's checks, started while a stale one ran: R5).
-pub fn job_done(p: &mut Poster<'_>, job: Option<&JobId>, purpose: &Purpose, ctx: Ctx<'_>) {
-    let card = match purpose {
-        Purpose::Check { card, .. } | Purpose::TrainRun { card, .. } => card,
-        Purpose::Clone { .. }
-        | Purpose::Install { .. }
-        | Purpose::Bundle { .. }
-        | Purpose::Suite { .. }
-        | Purpose::JoinTest { .. }
-        | Purpose::Incorporate { .. }
-        | Purpose::Final { .. }
-        | Purpose::Candidate { .. }
-        | Purpose::WallTests { .. }
-        | Purpose::Build { .. } => return,
-    };
-    let id = engine_lease(card);
-    // Another engine run of the card holds the lease on: one running, or one owed and not yet recorded, this decision's
-    // included (a review card's suite, started as its checks end: M4.20).
-    let of_card = |x: &Purpose| runs_of(x, card);
-    let running = p
-        .state
+fn running(p: &Poster<'_>, of: impl Fn(&Purpose) -> bool) -> bool {
+    p.state
         .jobs
         .values()
-        .any(|j| Some(&j.id) != job && j.settled.is_none() && j.purpose.as_ref().is_some_and(of_card));
-    let owed = p.state.owed_work.iter().any(|(key, w)| {
-        of_card(w) && !p.other.iter().any(|c| matches!(c, Change::RemoveOwedWork { key: k } if k == key))
-    }) || p.intents.iter().any(|i| matches!(i, Intent::StartJob { purpose: w } if of_card(w)));
-    let other = running || owed;
-    if !other && live(p).contains_key(&id) {
-        p.journal("lease.done", Some(card.as_str()), json!({"lease": id}));
-        free(p, &id, ctx);
+        .any(|j| j.settled.is_none() && p.ending.as_ref() != Some(&j.id) && j.purpose.as_ref().is_some_and(&of))
+}
+
+fn owed(p: &Poster<'_>, of: impl Fn(&Purpose) -> bool) -> bool {
+    p.state
+        .owed_work
+        .iter()
+        .any(|(key, w)| of(w) && !p.other.iter().any(|c| matches!(c, Change::RemoveOwedWork { key: k } if k == key)))
+        || p.intents.iter().any(|i| matches!(i, Intent::StartJob { purpose } if of(purpose)))
+}
+
+fn cargo_busy(p: &Poster<'_>, purpose: &Purpose) -> bool {
+    let Purpose::TrainRun { cargo_target: Some(project), .. } = purpose else { return false };
+    let uses = |w: &Purpose| matches!(w, Purpose::TrainRun { cargo_target: Some(other), .. } if other == project);
+    running(p, uses) || owed(p, uses)
+}
+
+fn runs_of(w: &Purpose, card: &CardId) -> bool {
+    matches!(w, Purpose::Check { card: c, .. } | Purpose::TrainRun { card: c, .. } if c == card)
+}
+
+pub(super) fn release_job_lease(p: &mut Poster<'_>, card: &CardId) -> bool {
+    let id = engine_lease(card);
+    let of_card = |w: &Purpose| runs_of(w, card);
+    if !live(p).contains_key(&id) || running(p, of_card) || owed(p, of_card) {
+        return false;
+    }
+    p.journal("lease.done", Some(card.as_str()), json!({"lease": id}));
+    remove(p, &id);
+    true
+}
+
+/// A recorded or owed job ended. Its slot and Cargo target can now go to waiting jobs.
+pub fn job_done(p: &mut Poster<'_>, purpose: &Purpose, ctx: Ctx<'_>) {
+    let (Purpose::Check { card, .. } | Purpose::TrainRun { card, .. }) = purpose else { return };
+    let released = release_job_lease(p, card);
+    if released || matches!(purpose, Purpose::TrainRun { cargo_target: Some(_), .. }) {
+        start_waiting(p, ctx);
     }
 }
 

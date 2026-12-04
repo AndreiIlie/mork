@@ -42,7 +42,7 @@ pub fn retire(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
         .collect();
     for w in owed {
         p.other.push(Change::RemoveOwedWork { key: w.key() });
-        crate::queue::leases::job_done(p, None, &w, ctx);
+        crate::queue::leases::job_done(p, &w, ctx);
     }
     listed.sort();
     listed.dedup();

@@ -69,7 +69,7 @@ pub(crate) fn job_ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) ->
     {
         crate::queue::refresh::cloned(&mut p, card, &how);
     }
-    crate::queue::leases::job_done(&mut p, Some(&job.id), &purpose, ctx);
+    crate::queue::leases::job_done(&mut p, &purpose, ctx);
     p.journal("job.settled", purpose.card().map(|c| c.as_str()), json!({"job": job.id.as_str(), "how": how}));
     let mut d = Decision { changes: vec![settle(job, how, ctx.now)], ..Decision::default() };
     p.finish(&mut d);
@@ -89,7 +89,7 @@ pub(crate) fn stop_owed(p: &mut Poster<'_>, purpose: &Purpose, ctx: Ctx<'_>) {
         c.failed_job = Some(purpose.clone());
         p.put_card(c);
     }
-    crate::queue::leases::job_done(p, None, purpose, ctx);
+    crate::queue::leases::job_done(p, purpose, ctx);
 }
 
 fn settlement(end: &JobEnd) -> Settlement {

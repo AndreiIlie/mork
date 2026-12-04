@@ -26,11 +26,13 @@ fn train_plan(
     own: bool,
     argv: Vec<String>,
     dir: String,
+    home: &crate::paths::Home,
 ) -> Result<Plan, String> {
     let (name, p) = project;
-    let Purpose::TrainRun { card: _, commit, on, clone: _, checks, test, unwalled } = purpose else {
+    let Purpose::TrainRun { commit, on, checks, test, unwalled, cargo_target, .. } = purpose else {
         return Err("not a train's run".into());
     };
+    let target = cargo_target.as_ref().map(|project| home.train_target(project));
     let k = p.checks.clone().filter(|_| *checks);
     let order = Order::Final {
         expect: commit.0.clone(),
@@ -38,12 +40,18 @@ fn train_plan(
         checks: k.as_ref().map(|k| FinalChecks { command: k.command.clone(), base: on.0.clone() }),
         // The command the job was made with, whatever a reload set since (M4.11).
         test: test.clone(),
+        cargo_inputs: target.as_ref().map(|_| p.copy.clone()),
         // A run outside every wall runs the recorded wall tests alone, whatever the config says now; Mork's `own`
         // suite otherwise runs walled; any other suite has no phase.
         phase: if *unwalled { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) },
     };
     let mut pl = plan(purpose, JobKind::Check, argv, &dir, name).rw(dir);
     pl.unwalled = *unwalled;
+    if let Some(target) = target {
+        std::fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+        pl = pl.rw(target.display().to_string());
+        pl.cargo_target = Some(target);
+    }
     if *unwalled {
         pl.files.insert("tmp/.keep".into(), String::new());
     }
@@ -121,7 +129,7 @@ impl Engine {
         }
         let dir = self.train_dir(card, *clone).display().to_string();
         let own = self.ctx.config.mork.project.as_ref() == Some(&c.project);
-        train_plan(purpose, (c.project.as_str(), &p), own, self.work_argv(), dir)
+        train_plan(purpose, (c.project.as_str(), &p), own, self.work_argv(), dir, &self.opts.home)
     }
 
     pub(super) fn train_result(
@@ -230,5 +238,61 @@ impl Engine {
             logs: BTreeMap::new(),
         };
         Some(finished(serde_json::to_value(run).unwrap_or_default()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // why: a failed fixture or assertion must fail the test.
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::paths::Home;
+    use serde_json::json;
+
+    #[test]
+    fn cargo_target_is_mounted_only_for_eligible_runs() {
+        let home = Home::new(std::env::temp_dir().join(format!("train-targets-{}", crate::random::uuid().unwrap())));
+        let config: Project = serde_json::from_value(json!({
+            "repo": "/repo", "test": "cargo test", "copy": ["generated.rs"],
+            "board": {"kind": "markdown", "path": "/board"}
+        }))
+        .unwrap();
+        let card = CardId::new("test-1");
+        let project = "test".into();
+        let target = home.train_target(&project);
+        for (clone, cargo_target, unwalled) in
+            [(1, None, false), (2, Some(project.clone()), false), (3, Some(project), true)]
+        {
+            let warm = cargo_target.is_some();
+            let dir = home.trains().join(format!("{card}-{clone}"));
+            let cwd = dir.display().to_string();
+            let purpose = Purpose::TrainRun {
+                card: card.clone(),
+                commit: Sha::new("head"),
+                on: Sha::new("base"),
+                clone,
+                checks: false,
+                test: Some("cargo test".into()),
+                unwalled,
+                cargo_target,
+            };
+
+            let plan = train_plan(&purpose, ("test", &config), true, Vec::new(), cwd.clone(), &home).unwrap();
+            assert_eq!(plan.cwd, cwd);
+            assert_eq!(plan.unwalled, unwalled);
+            assert_eq!(plan.cargo_target.as_ref(), warm.then_some(&target));
+            let mut writable = vec![cwd];
+            if warm {
+                writable.push(target.display().to_string());
+            }
+            assert_eq!(plan.read_write, writable);
+            let order: Order = serde_json::from_str(&plan.files["work.json"]).unwrap();
+            assert!(matches!(order, Order::Final { cargo_inputs, .. }
+                if cargo_inputs == warm.then(|| config.copy.clone())));
+            assert_eq!(target.is_dir(), warm);
+            assert!(!target.starts_with(home.trains()));
+        }
+        std::fs::remove_dir_all(home.root()).unwrap();
     }
 }

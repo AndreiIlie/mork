@@ -74,6 +74,7 @@ impl Sim {
     pub fn candidate(&mut self, card: &str) -> Decision {
         let c = self.card(card);
         let m = Made {
+            cargo: false,
             diff_size: None,
             conflicts: Vec::new(),
             into_pushed: false,

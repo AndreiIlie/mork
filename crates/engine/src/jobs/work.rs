@@ -85,6 +85,8 @@ pub enum Order {
         /// Mork's own suite's phase in the train, its `MORK_TRAIN_PHASE` (fac-65).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         phase: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cargo_inputs: Option<Vec<String>>,
     },
 }
 
@@ -125,9 +127,13 @@ pub(super) fn io_err(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> 
 pub(super) const NO_HOOKS: [&str; 4] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String, WorkError> {
+    git_bytes(dir, args).map(|out| String::from_utf8_lossy(&out).trim_end().to_owned())
+}
+
+pub(super) fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, WorkError> {
     let out = Command::new("git").args(args).current_dir(dir).output().map_err(WorkError::Run)?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
+        Ok(out.stdout)
     } else {
         Err(WorkError::Git { args: args.join(" "), stderr: String::from_utf8_lossy(&out.stderr).trim().to_owned() })
     }
@@ -177,15 +183,7 @@ pub fn run(order_path: &Path) -> Result<(), WorkError> {
             };
             super::runner::candidate(&here, &io, &o)
         }
-        Order::Final { expect, install, checks, test, phase } => {
-            let run = super::runner::RunOrder {
-                install: install.as_deref(),
-                checks: checks.as_ref(),
-                test: test.as_deref(),
-                phase: phase.as_deref(),
-            };
-            super::runner::final_run(&here, &io, &expect, &run)
-        }
+        Order::Final { .. } => super::runner::final_run(&here, &io, &order),
     }
 }
 

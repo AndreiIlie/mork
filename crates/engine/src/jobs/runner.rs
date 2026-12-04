@@ -1,13 +1,15 @@
 //! The merge train's work in a disposable clone of a card's own (fac-68), inside its wall: the candidate is made
 //! from the mirror's commits, never touching the card's branch; each run writes what the engine reads into `io/`.
 
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::work::{BundleIn, WorkError, dirty_paths, io_err, sh, write};
+use super::work::{BundleIn, NO_HOOKS, Order, WorkError, dirty_paths, git_bytes, io_err, sh, write};
 
 /// A final run's checks: their command, and the base they run against.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,26 +147,23 @@ fn suite(dir: &Path, io: &Path, test: &str, phase: Option<&str>) -> Result<(Opti
     Ok((status.code(), tail.into_iter().rev().collect::<Vec<_>>().join("\n")))
 }
 
-/// What a run runs: the project's install, its checks, and its suite, told its phase in the train.
-#[derive(Clone, Copy)]
-pub struct RunOrder<'a> {
-    pub install: Option<&'a str>,
-    pub checks: Option<&'a FinalChecks>,
-    pub test: Option<&'a str>,
-    pub phase: Option<&'a str>,
-}
-
-/// The run: the checkout read, the install, the checks and the suite when it is the expected
-/// candidate and clean, the checkout read again. `core` judges whether it changed.
-pub fn final_run(dir: &Path, io: &Path, expect: &str, run: &RunOrder<'_>) -> Result<(), WorkError> {
-    let RunOrder { install, checks, test, phase } = *run;
+/// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after.
+pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
+    let Order::Final { expect, install, checks, test, phase, cargo_inputs } = order else {
+        return Err(WorkError::Order("not a train's run".into()));
+    };
+    let phase = phase.as_deref();
     let before = checkout(dir)?;
-    let ready = before["head"].as_str() == Some(expect) && before["clean"].as_bool() == Some(true);
+    let ready = before["head"].as_str() == Some(expect.as_str()) && before["clean"].as_bool() == Some(true);
+    if let Some(copies) = cargo_inputs.as_deref().filter(|_| ready) {
+        let args = [NO_HOOKS.as_slice(), &["ls-files", "--stage", "-z"]].concat();
+        refresh_inputs(dir, &git_bytes(dir, &args)?, copies, crate::clock::system_time())?;
+    }
     let (mut checks_exit, mut ran, mut exit, mut output) = (None, false, None, String::new());
     let mut checks_output = String::new();
     // The project's install first, in a clone just made: a failure is the run's, its exit read as
     // the suite's would be.
-    if let Some(i) = install.filter(|_| ready) {
+    if let Some(i) = install.as_deref().filter(|_| ready) {
         let (code, words) = suite(dir, io, i, None)?;
         if code != Some(0) {
             let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": true,
@@ -190,4 +189,61 @@ pub fn final_run(dir: &Path, io: &Path, expect: &str, run: &RunOrder<'_>) -> Res
     let j = json!({"before": before, "after": after, "checks_exit": checks_exit, "checks_output": checks_output, "ran": ran, "exit": exit,
                    "output": output, "phase": phase.filter(|_| ran)});
     write(io, "final.json", &j)
+}
+
+// The candidate may have been checked out before the Cargo target's last build.
+fn refresh_inputs(dir: &Path, index: &[u8], copies: &[String], now: std::time::SystemTime) -> Result<(), WorkError> {
+    let tracked = index.split(|&b| b == 0).filter_map(|entry| {
+        let tab = entry.iter().position(|&b| b == b'\t')?;
+        let (info, path) = (&entry[..tab], &entry[tab + 1..]);
+        // A symlink's target is only an input we can touch if it is itself in the clone's file list.
+        info.starts_with(b"100").then(|| Path::new(OsStr::from_bytes(path)))
+    });
+    let root = std::fs::File::open(dir).map_err(io_err(dir.display().to_string()))?;
+    let copied = copies.iter().map(|p| (Path::new(p), true));
+    for (path, copy) in tracked.map(|path| (path, false)).chain(copied) {
+        let file = match mork_sys::open_file_beneath(&root, path) {
+            // The configured copy list can change after the candidate was prepared.
+            Err(e) if copy && e.kind() == std::io::ErrorKind::NotFound => continue,
+            result => result.map_err(io_err(path.display().to_string()))?,
+        };
+        crate::files::require_regular(file)
+            .and_then(|f| f.set_modified(now))
+            .map_err(io_err(path.display().to_string()))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    // why: a failed fixture or assertion must fail the test.
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use std::fs;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn cargo_input_refresh_leaves_link_targets_alone() {
+        let temp = std::env::temp_dir().join(format!("cargo-inputs-{}", crate::random::uuid().unwrap()));
+        fs::create_dir(&temp).unwrap();
+        let dir = temp.as_path();
+        let source = dir.join("main.rs");
+        let copy = dir.join("copied");
+        let skipped = dir.join("skipped");
+        for p in [&source, &copy, &skipped] {
+            fs::write(p, "input").unwrap();
+            fs::File::open(p).unwrap().set_modified(UNIX_EPOCH).unwrap();
+        }
+        std::os::unix::fs::symlink(&skipped, dir.join("link")).unwrap();
+
+        let index = b"100644 hash 0\tmain.rs\x00120000 hash 0\tlink\x00";
+        let now = UNIX_EPOCH + Duration::from_secs(300);
+        refresh_inputs(dir, index, &["copied".into()], now).unwrap();
+
+        assert_eq!(fs::metadata(source).unwrap().modified().unwrap(), now);
+        assert_eq!(fs::metadata(copy).unwrap().modified().unwrap(), now);
+        assert_eq!(fs::metadata(skipped).unwrap().modified().unwrap(), UNIX_EPOCH);
+        fs::remove_dir_all(temp).unwrap();
+    }
 }

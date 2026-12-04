@@ -73,6 +73,9 @@ pub struct Candidate {
     /// The commit made in its clone, and its tree; none while it is made, or when it conflicted.
     pub commit: Option<crate::ids::Sha>,
     pub tree: Option<String>,
+    /// The candidate has a root Cargo manifest.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cargo: bool,
     /// What its checks or its suite found, kept until its round ends too; none for a conflict.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,

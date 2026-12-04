@@ -873,6 +873,7 @@ fn drive_pr_candidate(sim: &mut Sim, rc: &str, commit: &mork_types::Sha, files: 
     let id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
     let tree = format!("tree-{commit}");
     let made = Made {
+        cargo: false,
         diff_size: Some(DiffSize { lines: 20, files: files.len() as u64 }),
         commit: Some(commit.clone()),
         tree: Some(tree.clone()),

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The system time in UTC milliseconds since the epoch.
 pub fn now_ms() -> i64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match system_time().duration_since(UNIX_EPOCH) {
         Ok(d) => i64::try_from(d.as_millis()).unwrap_or(i64::MAX),
         Err(e) => -i64::try_from(e.duration().as_millis()).unwrap_or(i64::MAX),
     }
@@ -23,4 +23,8 @@ pub fn sleep(d: Duration) {
 /// Real time passed since an instant (process-bounding waits keep real time, 1.10.6).
 pub fn elapsed(since: Instant) -> Duration {
     since.elapsed()
+}
+
+pub(crate) fn system_time() -> SystemTime {
+    SystemTime::now()
 }

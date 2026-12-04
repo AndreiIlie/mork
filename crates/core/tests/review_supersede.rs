@@ -100,6 +100,7 @@ fn prepare_entry_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
     let id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
     let tree = format!("tree-{commit}");
     let made = Made {
+        cargo: false,
         diff_size: Some(DiffSize { lines: 57, files: files.len() as u64 }),
         commit: Some(commit.clone()),
         tree: Some(tree.clone()),
@@ -456,6 +457,7 @@ fn setup_linked_round_two(sim: &mut Sim, card: &str, c2: &Sha) -> (String, JobId
     let cand_id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card: c, .. } if c.as_str() == card))[0].clone();
     let tree = format!("tree-{c2}");
     let made = Made {
+        cargo: false,
         diff_size: None,
         commit: Some(c2.clone()),
         tree: Some(tree.clone()),
@@ -595,6 +597,7 @@ fn sync_open_head_skips_while_prepare_runs() {
 
     let cand_id = sim.open_jobs(|p| matches!(p, Purpose::Candidate { card, .. } if card.as_str() == rc))[0].clone();
     let made = Made {
+        cargo: false,
         diff_size: None,
         commit: Some(c2.clone()),
         tree: Some(format!("tree-{c2}-rebuilt")),
@@ -745,6 +748,7 @@ fn overlapping_base_move_reverifies_with_the_same_reviewer() {
     sim.returned(&move_base(&sim), Ok(json!({"base_moved":true,"base_tip":sha("base2")})));
     let merged = sha("merged");
     let made = Made {
+        cargo: false,
         diff_size: None,
         conflicts: Vec::new(),
         into_pushed: false,
@@ -779,7 +783,6 @@ fn overlapping_base_move_reverifies_with_the_same_reviewer() {
     assert!(sim.state.agents[reviewer.as_str()].retiring.is_none());
 
     sim.returned(&move_base(&sim), Ok(json!({})));
-    assert_eq!(sim.stage(card), Stage::Done);
-    assert_eq!(sim.stage(&review), Stage::Done);
+    assert_eq!([sim.stage(card), sim.stage(&review)], [Stage::Done, Stage::Done]);
     assert!(sim.state.agents.get(reviewer.as_str()).is_none_or(|a| a.retiring.is_some()));
 }

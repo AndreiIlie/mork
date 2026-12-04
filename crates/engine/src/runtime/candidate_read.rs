@@ -79,6 +79,7 @@ impl Worktree {
             super::work_end::copy_in(&Path::new(&p.repo).join(f), &dir, f)
                 .map_err(|e| format!("the copy file {f}: {e}"))?;
         }
+        m.cargo = dir.join("Cargo.toml").symlink_metadata().is_ok_and(|m| m.is_file() || m.is_symlink());
         Ok(finished(serde_json::to_value(m).map_err(|e| e.to_string())?))
     }
 

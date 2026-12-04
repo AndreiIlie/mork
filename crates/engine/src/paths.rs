@@ -133,6 +133,10 @@ impl Home {
     pub fn trains(&self) -> PathBuf {
         self.root.join("trains")
     }
+    /// Cargo build outputs shared by a project's train runs across candidate cleanup.
+    pub(crate) fn train_target(&self, project: &mork_types::ProjectId) -> PathBuf {
+        self.root.join("train-targets").join(project.as_str())
+    }
     /// A review card's handoff, set aside while its clone is made again (fac-287).
     pub fn handoffs(&self) -> PathBuf {
         self.root.join("handoffs")

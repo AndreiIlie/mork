@@ -37,6 +37,7 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
         clone,
         commit: None,
         tree: None,
+        cargo: false,
         failure: None,
         contents: Default::default(),
         review_changes: None,
@@ -97,10 +98,17 @@ pub fn drop_candidate(p: &mut Poster<'_>, c: &mut Card) {
     let Some(k) = candidate(c).cloned() else { return };
     // A job asked for and not yet started never starts: its clone would outlive the release.
     let mine = |x: &Purpose| is_train(Some(x)) && x.card() == Some(&c.id);
+    let pending = p.intents.iter().filter_map(|i| {
+        let Intent::StartJob { purpose } = i else { return None };
+        Some(purpose)
+    });
+    let owed: Vec<_> = p.state.owed_work.values().chain(pending).filter(|w| mine(w)).cloned().collect();
     p.intents.retain(|i| !matches!(i, Intent::StartJob { purpose } if mine(purpose)));
-    let owed: Vec<String> = p.state.owed_work.iter().filter(|(_, w)| mine(w)).map(|(k, _)| k.clone()).collect();
-    for key in owed {
-        p.other.push(Change::RemoveOwedWork { key });
+    for work in &owed {
+        p.other.push(Change::RemoveOwedWork { key: work.key() });
+    }
+    if owed.iter().any(|w| matches!(w, Purpose::TrainRun { cargo_target: Some(_), .. })) {
+        super::leases::release_job_lease(p, &c.id);
     }
     let (running, _) = jobs_of(p, &c.id);
     if running.is_empty() {
@@ -183,7 +191,7 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
         if m.commit != k.commit || m.tree != k.tree || !m.conflicts.is_empty() {
             return hold(p, c, purpose.clone(), AskKind::Error, "the fresh clone did not match its candidate");
         }
-        let k = k.clone();
+        let k = Candidate { cargo: m.cargo, ..k.clone() };
         return super::runs::start(p, c, k, on.clone(), retry.checks, retry.test.clone(), ctx);
     }
     let Some(Landing::Prepare(mut k)) = c.landing.clone() else { return };
@@ -205,6 +213,7 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
         return hold(p, c, purpose.clone(), AskKind::Error, "its candidate named no commit or tree");
     };
     (k.commit, k.tree, k.contents) = (Some(commit.clone()), Some(tree), m.contents);
+    k.cargo = m.cargo;
     k.review_changes = m.review_changes;
     if let Some(review) = c.review.as_deref_mut() {
         review.entry_size = m.diff_size;

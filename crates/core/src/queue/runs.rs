@@ -68,7 +68,12 @@ pub(super) fn start(
 ) {
     let Some(commit) = k.commit.clone() else { return };
     let (card, clone) = (c.id.clone(), k.clone);
-    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, unwalled: false }, ctx);
+    let cargo_target = cargo_target(p, &c, &k);
+    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, unwalled: false, cargo_target }, ctx);
+}
+
+fn cargo_target(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::ProjectId> {
+    (k.cargo && !outside_review(p.state, c)).then(|| c.project.clone())
 }
 
 fn job(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: Purpose, ctx: Ctx<'_>) {
@@ -119,7 +124,17 @@ fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: T
 fn held(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: &Sha, rid: &CardId) {
     let Some(commit) = k.commit.clone() else { return };
     let (card, clone) = (c.id.clone(), k.clone);
-    let purpose = Purpose::TrainRun { card, commit, on: on.clone(), clone, checks: true, test: None, unwalled: false };
+    let cargo_target = cargo_target(p, &c, &k);
+    let purpose = Purpose::TrainRun {
+        card,
+        commit,
+        on: on.clone(),
+        clone,
+        checks: true,
+        test: None,
+        unwalled: false,
+        cargo_target,
+    };
     c.landing = Some(Landing::Test(Candidate { checked: false, ..k }));
     let why =
         format!("{rid}, the operator's review of its branch, is under way: its review card waits for `done {rid}`");
@@ -219,7 +234,14 @@ pub(crate) fn suite_passed(
         // A recovered legacy run made no wall-test records: only an explicit walled pass owes host work.
         let unwalled = !*unwalled && phase == Some("walled");
         let (card, commit, on, clone, test) = (card.clone(), commit.clone(), on.clone(), *clone, Some(test.clone()));
-        return job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks: false, test, unwalled }, ctx);
+        let cargo_target = cargo_target(p, &c, &k);
+        return job(
+            p,
+            c,
+            k,
+            Purpose::TrainRun { card, commit, on, clone, checks: false, test, unwalled, cargo_target },
+            ctx,
+        );
     }
     // Remembered under the command its job ran, whatever the config says now (M4.11).
     let mut command = vec![test.clone()];
