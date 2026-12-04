@@ -58,7 +58,7 @@ Nothing reviews a review card in turn.
    Then weigh the reviewer's reason for treating it as blocking or nonblocking.
    Keep a finding only once you hold it proven and step 3 of the `reviewing-a-topic` skill makes it one for its reviewer's topic and review bar: that step alone says what blocks the round, in a later round too, and what stays a note.
    Weigh a reviewer's note outside its topic like any discrepancy in its message, and keep one that blocks as your own finding.
-   Of what step 3 makes a note, a failure that needs a crash or infrastructure fault stays a note in your message, filed as no project note even when the base has it; file each other proven defect the base already has as one smell note (`mork ctl notes.add smell`), never as a finding; every other note stays in your message and never blocks a merge or landing.
+   Of what step 3 makes a note, a failure that needs a crash or infrastructure fault stays a note in your message, filed as no project note even when the base has it; file each other proven defect the base already has that the change neither widens nor fails its contract by as one smell note (`mork ctl notes.add smell`), never as a finding; every other note stays in your message and never blocks a merge or landing.
    A claim without proof can be dropped or returned to the reviewer for proof.
    If you dispute what a reviewer's proof shows, disagree about whether the discrepancy blocks, or intend to drop or downgrade a proved finding, get one reply before deciding.
    Group the original reviewer's disputed findings in one request and name the exact points you dispute.
