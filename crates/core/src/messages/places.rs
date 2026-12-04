@@ -191,7 +191,7 @@ pub(super) fn addressed(state: &State, place: &str, to: Option<&str>, text: &str
         PlaceKind::Child(card, key) => {
             let own = key.as_str().rsplit('/').next().unwrap_or_default();
             match (named, crate::agents::children::named(state, &card, own)) {
-                (Some(n), _) if n != own => Err(format!("a DM holds only its agent, not `{n}`")),
+                (Some(n), _) if n != own && n != key.as_str() => Err(format!("a DM holds only its agent, not `{n}`")),
                 (_, Some(who)) => Ok(who),
                 (_, None) => Err(format!("no agent `{own}` in {card}")),
             }
