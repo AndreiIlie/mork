@@ -100,6 +100,10 @@ fn clippy(targets: &[&str], tests: bool, json: bool) -> Command {
     }
     cmd.args(["--", "-D", "warnings"]);
     if tests {
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| xtask::root().join("target"));
+        cmd.env("CARGO_TARGET_DIR", target.join("clippy-tests"));
         cmd.args(["-A", "clippy::too_many_lines", "-A", "clippy::cognitive_complexity"]);
     }
     cmd
