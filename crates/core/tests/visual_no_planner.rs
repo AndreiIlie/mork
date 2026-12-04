@@ -177,7 +177,7 @@ fn approve_visual(s: &mut Sim) {
     assert!(s.operator(json!({"approve": {"card": CARD}})).is_ok());
 }
 
-fn assert_offer_retracted_and_approved(s: &mut Sim, builder: &str) {
+fn assert_offer_retracted_and_approved(s: &mut Sim, builder: &str, url: &str) {
     let ask = open_ask(s, AskKind::Mock);
     assert_eq!(ask.place.as_str(), CARD);
     assert!(ask.text.contains("comment in its room"));
@@ -185,6 +185,7 @@ fn assert_offer_retracted_and_approved(s: &mut Sim, builder: &str) {
 
     assert!(s.operator(json!({"say": {"place": CARD, "text": "Tighten the header spacing"}})).is_ok());
     let next = s.turn_started(builder);
+    assert!(s.state.jobs[&next].stdin.starts_with(&format!("Current mock for {CARD}. Use {url}")));
     assert!(s.card(CARD).mock.is_some_and(|m| !m.offered));
     let refused = s.operator(json!({"approve": {"card": CARD}}));
     assert!(matches!(refused, Err(e) if e.message.contains("its builder offers it")));
@@ -223,9 +224,7 @@ fn reopened_mock_on_card_uses_builder_in_card_room() {
     assert_eq!(open_ask(&s, AskKind::Mock).id, ask);
     assert!(open_ask(&s, AskKind::Mock).text.contains(url));
     assert!(s.card(CARD).draft.unwrap().contains(url));
-    assert_offer_retracted_and_approved(&mut s, &builder);
-    let turn = s.turn_started(&builder);
-    assert!(s.state.jobs[&turn].stdin.starts_with(&format!("Current mock for {CARD}. Use {url}")));
+    assert_offer_retracted_and_approved(&mut s, &builder, url);
 }
 
 #[test]
