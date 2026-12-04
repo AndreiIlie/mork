@@ -813,6 +813,33 @@ fn start_visual_approved(sv: &mut Sim, delegated: bool) {
     sv.settle_actions();
 }
 
+#[test]
+fn overview_reopening_mock_during_fix_moves_builder_back_to_build() {
+    use mork_types::view::{OverviewStageAt, OverviewStageKind};
+
+    let mut s = Sim::new();
+    start_visual_approved(&mut s, false);
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    s.round_ends(CARD, &[], &[]);
+    s.suite(CARD, 1);
+    let before = place(&s.state, CARD, None, &timeline_outside(&s), s.ctx()).overview.unwrap();
+    let fix = before.stages.last().unwrap();
+    assert_eq!((fix.kind, fix.at), (OverviewStageKind::Fix, OverviewStageAt::Current));
+
+    s.operator(json!({"mock": {"card": CARD}})).unwrap();
+    let after = place(&s.state, CARD, None, &timeline_outside(&s), s.ctx()).overview.unwrap();
+    let active: Vec<_> = after.stages.iter().filter(|stage| stage.at == OverviewStageAt::Current).collect();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].kind, OverviewStageKind::Build);
+    let past_fix = &after.stages[before.stages.len() - 1];
+    assert_eq!((past_fix.kind, past_fix.at), (OverviewStageKind::Fix, OverviewStageAt::Passed));
+    assert_eq!(past_fix.start_ms, fix.start_ms);
+    assert_eq!(past_fix.end_ms, Some(active[0].start_ms));
+}
+
 fn verify_reopened_mock_next_round(sv: &mut Sim, vrc: &str) {
     use mork_types::AgentKey;
     use mork_types::review::Verdict;
