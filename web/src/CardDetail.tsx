@@ -4,6 +4,7 @@ import { Markdown } from "./Markdown";
 import type { CardHeader } from "./types";
 import { Button } from "./ui/Button";
 import { PaneList, Row } from "./ui/List";
+import { NumberedRows, PaneHeading } from "./ui/PaneSection";
 import { RoomDialog } from "./ui/RoomDialog";
 
 /** The fields the Card modal reads from `card.show`'s answer, which Rust leaves untyped; a missing one reads as empty. */
@@ -15,8 +16,6 @@ interface CardShow {
 }
 
 type Read = { show: CardShow } | { error: string } | null;
-
-const HEAD = "px-gutter pb-2 pt-5 text-heading-14 text-gray-1000";
 
 // Reads the card once when the modal opens: closing and opening it reads again.
 function useCardShow(card: string): Read {
@@ -40,7 +39,7 @@ function Body({ show }: { show: CardShow }) {
   const carries = show.carries ?? [];
   return (
     <>
-      <h3 className={HEAD}>Description</h3>
+      <PaneHeading>Description</PaneHeading>
       <div className="border-t border-gray-400 px-gutter py-4">
         {description === "" ? (
           <p className="text-copy-14 text-gray-700">This card has no description.</p>
@@ -50,12 +49,12 @@ function Body({ show }: { show: CardShow }) {
       </div>
       {acceptance.length > 0 && (
         <>
-          <h3 className={HEAD}>Acceptance criteria</h3>
+          <PaneHeading>Acceptance criteria</PaneHeading>
           <div className="border-t border-gray-400">
             <PaneList>
               {acceptance.map((a, i) => (
                 <Row key={i} pane>
-                  <span className={`w-3 shrink-0 font-mono text-label-12 ${a.done ? "text-green-700" : "text-gray-700"}`}>{a.done ? "✓" : "·"}</span>
+                  <span className={`w-3 shrink-0 font-mono text-label-12 ${a.done ? "text-gray-1000" : "text-gray-700"}`}>{a.done ? "✓" : "·"}</span>
                   <span className="min-w-0 max-w-[86ch] flex-1 text-copy-14 text-gray-1000">{a.text}</span>
                 </Row>
               ))}
@@ -65,20 +64,13 @@ function Body({ show }: { show: CardShow }) {
       )}
       {notes.length > 0 && (
         <>
-          <h3 className={HEAD}>Notes</h3>
-          <ol className="border-y border-gray-400 divide-y divide-gray-400">
-            {notes.map((n) => (
-              <li key={n.number} className="flex gap-3 px-gutter py-3 text-copy-14 text-gray-1000">
-                <span className="w-5 shrink-0 font-mono text-label-12 tabular-nums leading-5 text-gray-700">{n.number}</span>
-                <span className="min-w-0 max-w-[86ch]">{n.text}</span>
-              </li>
-            ))}
-          </ol>
+          <PaneHeading>Notes</PaneHeading>
+          <NumberedRows items={notes} />
         </>
       )}
       {carries.length > 0 && (
         <>
-          <h3 className={HEAD}>Carried cards</h3>
+          <PaneHeading>Carried cards</PaneHeading>
           <div className="border-t border-gray-400">
             <PaneList>
               {carries.map((c) => (

@@ -6,10 +6,10 @@ import { ChevronIcon } from "./icons";
 import type { Color, DeliverableView, FindingView, LiveRow, PlanView, SessionPick, SuiteProgress } from "./types";
 import { Dot } from "./ui/Dot";
 import { PaneList, Row } from "./ui/List";
+import { NumberedRows, PaneHeading } from "./ui/PaneSection";
 import { ProgressBar } from "./ui/ProgressBar";
 import type { StageNode } from "./CardTree";
 
-const HEAD = "px-gutter pb-2 pt-5 text-heading-14 text-gray-1000";
 const DEEP = "pl-[calc(var(--spacing-gutter)+48px)] pr-gutter";
 
 function PlanRows({ plan }: { plan: PlanView }) {
@@ -51,7 +51,7 @@ function PlanRows({ plan }: { plan: PlanView }) {
 function Outline({ plan, parts }: { plan: PlanView; parts: StageNode[] }) {
   return (
     <>
-      <h3 className={HEAD}>Outline</h3>
+      <PaneHeading>Outline</PaneHeading>
       <ol className="border-y border-gray-400 divide-y divide-gray-400">
         {plan.deliverables.map((d, i) => {
           const row = parts.find((n) => n.n === i + 1)?.at;
@@ -279,15 +279,8 @@ export function StageDetail({
         {node.kind === "spec" && plan !== undefined && plan.deliverables.length > 0 && <Outline plan={plan} parts={parts} />}
         {node.kind === "spec" && (
           <>
-            <h3 className={HEAD}>Decisions</h3>
-            <ol className="border-y border-gray-400 divide-y divide-gray-400">
-              {decisions.map((d, i) => (
-                <li key={i} className="flex gap-3 px-gutter py-3 text-copy-14 text-gray-1000">
-                  <span className="w-5 shrink-0 font-mono text-label-12 tabular-nums leading-5 text-gray-700">{i + 1}</span>
-                  <span className="min-w-0 max-w-[86ch]">{d}</span>
-                </li>
-              ))}
-            </ol>
+            <PaneHeading>Decisions</PaneHeading>
+            <NumberedRows items={decisions.map((text, i) => ({ number: i + 1, text }))} />
           </>
         )}
         {node.kind === "deliverable" && plan !== undefined && node.n !== undefined && plan.deliverables[node.n - 1] !== undefined && (
@@ -295,7 +288,7 @@ export function StageDetail({
         )}
         {steps.length > 0 && (
           <>
-            <h3 className={HEAD}>Checks and suite</h3>
+            <PaneHeading>Checks and suite</PaneHeading>
             <div className="border-t border-gray-400">
               <StepRows rows={steps} nowMs={nowMs} />
             </div>
@@ -303,7 +296,7 @@ export function StageDetail({
         )}
         {plan !== undefined && node.kind === "build" && (
           <>
-            <h3 className={HEAD}>Plan</h3>
+            <PaneHeading>Plan</PaneHeading>
             <div className="border-t border-gray-400">
               <PlanRows plan={plan} />
             </div>
@@ -311,7 +304,7 @@ export function StageDetail({
         )}
         {round && reviewers.length > 0 && (
           <>
-            <h3 className={HEAD}>Reviewers</h3>
+            <PaneHeading>Reviewers</PaneHeading>
             <div className="border-t border-gray-400">
               <PaneList>
                 {reviewers.map(([name, count]) => (
@@ -326,7 +319,7 @@ export function StageDetail({
         )}
         {findings.length > 0 && (
           <>
-            <h3 className={HEAD}>Findings</h3>
+            <PaneHeading>Findings</PaneHeading>
             <div className="border-t border-gray-400">
               <FindingRows findings={findings} />
             </div>
