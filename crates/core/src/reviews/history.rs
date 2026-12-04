@@ -108,7 +108,7 @@ fn write_other_kept(out: &mut String, other: &[&Raised]) {
         return;
     }
     out.push_str(
-        "\n## Other prior-round kept findings\n\nUnattributed summaries of kept findings from earlier rounds outside your own, so you know which changes were required by other topics. Do not flag a fix addressing one as an unrequested addition or demand a contradictory reversal; still report genuine defects in your own topic that a fix introduces:\n",
+        "\n## Other prior-round kept findings\n\nUnattributed summaries of kept findings from earlier rounds outside your own, so you know which changes were required by other topics; judge a fix that addresses one as step 3 of the `reviewing-a-topic` skill says:\n",
     );
     for f in other {
         let status = if f.resolved { "resolved" } else { "open" };

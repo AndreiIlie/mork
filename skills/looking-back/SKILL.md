@@ -71,6 +71,8 @@ Split the whole code among researchers by module and cover four passes at the fi
 
 Group finds by the one change that would fix them.
 Deduplicate against each other, the input file's `open_cards`, and the existing proposals and feedback from `mork ctl notes <project>`.
+The notes array is at `.notes.notes[]` and each note has a top-level `kind`.
+With jq, use `.notes.notes[] | select(.kind == "proposal" or .kind == "feedback")`.
 File at most seven proposals per run, strongest first, with `mork ctl notes.add proposal '<text>' --title '<title>' --file <path>`.
 Add one `--file` per affected path.
 Use a card-ready title and say what to change, why it matters and which finds it covers.

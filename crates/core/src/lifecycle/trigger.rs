@@ -198,7 +198,13 @@ pub(crate) fn auto_view(state: &State, project: &ProjectId, read: Read, ctx: Ctx
         }
         None => (progress.target(None), "no spare quota".into()),
     };
-    AutoView { score: progress.displayed(), target, active: progress.active(), waiting: Some(waiting) }
+    AutoView {
+        score: progress.displayed(),
+        target,
+        active: progress.active(),
+        target_met: target.is_some_and(|target| progress.blocking(target).is_none()),
+        waiting: Some(waiting),
+    }
 }
 
 pub(crate) enum Progress {
@@ -232,7 +238,7 @@ impl Progress {
     fn active(&self) -> bool {
         match self {
             Self::Scored { score, floor } => score.total >= f64::from(*floor),
-            Self::Sweep { pulses, cooling_down } => *pulses >= SWEEP_PULSES && !cooling_down,
+            Self::Sweep { .. } => self.blocking(SWEEP_PULSES).is_none(),
         }
     }
 
