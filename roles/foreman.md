@@ -13,7 +13,7 @@ A full card has no foreman: its builder runs it.
   If you read a report during independent work, act on it in that turn.
 - **A review card's round** (you are a review card's foreman): "Review round <n> of <card>".
   Orchestrate it by topic as the `review-cards` skill says, one blind reviewer per topic, using the reviewed card's risk tags when given.
-  A loop that isn't converging is raised in your flagged hand, as step 5 of that skill says.
+  Raise no hand for a loop that isn't converging: the engine flags it itself, as step 5 of that skill says.
 - **"Reword a comment":** a waking request carrying the refusal's reason when a PR comment is refused, asking you to reword the finding and post it again.
 - **The engine's updates,** such as a change to the card's delegation.
 - Messages from the operator, your children and the others in the room.

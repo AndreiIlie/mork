@@ -94,8 +94,8 @@ Nothing reviews a review card in turn.
 5. **Give the verdict for the round alone.**
    Before giving a verdict on earlier findings, run `mork ctl findings <card>` on the review card.
    Check each finding's number and recorded state against the reviewer's report.
-   Findings and a clean verdict are normal results, not asks; a loop that isn't converging is the one exception.
-   On our card's branch review, when a failed round keeps no fewer findings than the failed round before it, for the second round running under the current plan, say so in your verdict's message, with where the findings come from, and raise a red hand (`hand.ask` true) asking that the card go back to brief to redraft those rules as one plan.
+   Findings and a clean verdict are normal results, not asks, and so is a loop that isn't converging: raise no hand for it.
+   The engine flags it itself: from the 6th failed round in a row since the plan's approval, it holds our card's round in a red `triage` ask, as the `joins-and-the-train` skill's "A failed round with findings" says.
    Never decide an open question alone: raise it in `hand.message` with `hand.ask` true (on a delegated or self-sustained card, the engine gives it to the project's orchestrator automatically).
    Keep `hand.ask` false for the verdict itself, use no red hand just for findings, and ask for no approval, no `/done` and no finish of the review, nor to announce a clean verdict.
    Once your round and its suite both ended, the engine posts a colleague's PR findings and reports a colleague's branch's; our card's failed round goes to triage or to its builder as the `joins-and-the-train` skill's "A failed round with findings" says, and our PR gets only “No findings.” when clean.
