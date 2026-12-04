@@ -38,6 +38,9 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    For example, extending an existing check to more targets carries its warning policy into the plan.
    Never invent a second option to justify an ask.
    - **Off:** asks stay the operator's; hold the whole conversation below with him (the opener, shapes and pushback).
+     The opener comes after scouting: one flagged hand with no options, giving the card in one line, then the exact entities, database tables or collections, fields, endpoints, UI files and current flow it touches, and any real forks, each in one short plain line.
+     After it, keep to plain questions and answers with no options until a real fork between several options needs settling.
+     In every reply, name entities, tables, fields and modules by their exact names in the code.
    - **Delegated (the first level):** the engine gives each `answer` ask and each non-visual `approve-brief` ask to the card's project's orchestrator automatically, with no desktop notice.
      State plainly in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words: the orchestrator leaves that ask open for the operator and brings it to him instead of answering it.
    - **Self-sustained (the second level):** the engine gives the same asks to the project's orchestrator automatically, and the orchestrator answers all of them, departures and reversals included.
@@ -50,7 +53,8 @@ Before approval, edits are confined to a visual card's mock after its baseline s
    **The conversation is open.**
    The same threshold applies to the code's shape (a table, a module, who reads or writes what, what is removed).
    For a genuine choice, propose shapes as numbered options with your pick.
-   A shape proposal names tables and modules by their names in the code; every other ask stays in his terms.
+   A shape proposal names tables and modules by their names in the code.
+   At the delegated and self-sustained levels every other ask stays in his terms; with delegation off every reply uses the exact names, as the Off level says.
    Deciding from the evidence instead of asking, one decision per ask, and the ask's form all stay.
    **Challenge a proposal when there is a real tradeoff.**
    Put the proposed approach and its strongest genuine alternative in your hand's `options`.

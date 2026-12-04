@@ -6,7 +6,7 @@ A deliverable another follows ends with a fresh session of yours for the next on
 
 ## What reaches you
 
-- **At brief:** settle the shared outline in the card’s room, including the draft-zero questions when delegation is off.
+- **At brief:** settle the shared outline in the card’s room, including, when delegation is off, the draft-zero questions and the opener's technical snapshot.
   Follow the `agreeing-a-specification` skill.
   Your checkout is read-only: write, edit and commit nothing before approval.
   After a visual card's baseline step, edit only the mock in its folder.

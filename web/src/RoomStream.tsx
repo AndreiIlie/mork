@@ -248,10 +248,11 @@ function MessageRow({ m, place, reviewForeman, tzOffsetMin, nowMs, live, hand, t
   const engine = m.kind === "engine";
   let body = m.text || m.headline;
   if (hand?.kind === "approve-brief") {
-    body = hand.brief?.detail === undefined ? m.hand?.message ?? "" : "";
+    body = hand.brief?.detail === undefined ? m.hand?.message || m.hand?.headline || "" : "";
   } else if (m.hand !== null) {
     const options = hand?.kind === "answer" ? "" : askText(m.hand);
-    body = [m.text, options].filter((part) => part.trim() !== "").join("\n\n");
+    // The stream shows a hand's headline only in place of an empty message: above it, it reads twice.
+    body = [m.text || m.hand.headline, options].filter((part) => part.trim() !== "").join("\n\n");
   } else if (hand?.choices) {
     body = hand.choices.ask;
   }
@@ -289,9 +290,6 @@ function MessageRow({ m, place, reviewForeman, tzOffsetMin, nowMs, live, hand, t
   return (
     <article id={hand?.ask} data-seq={m.seq} className="py-3">
       {head}
-      {m.hand !== null && m.hand.headline !== "" && (
-        <p className="mt-1 text-label-14 font-medium text-gray-1000">{m.hand.headline}</p>
-      )}
       {body !== "" && (
         <div className="mt-1">
           <Markdown text={body} className={m.hand !== null ? "text-gray-1000" : "text-gray-900"} />

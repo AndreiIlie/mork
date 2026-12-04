@@ -47,6 +47,7 @@ Write a decision ask as the operator's output style in your system prompt says, 
 - A proposal to change content (titles, texts, numbers) names the exact items and their old and new values: a rule or a criterion alone doesn't show him the result.
   A report with no decision keeps the old and new values side by side in a short table.
 - Write everything needed to answer in the flagged message, in his terms, what the person sees and does, never code names, except a question about the code's shape, which may name tables and modules as the sketch does.
+  A full card's builder whose card's delegation is off names entities, tables, fields and modules by their exact names in every reply (`agreeing-a-specification`, step 3).
   A decision ask may carry a tiny worked example (bill 1000 = BL1 600 + BL2 400) or a rule's formula and one worked number in a line before the question; otherwise cut them.
   A question about a state may use screenshots labelled 1 and 2, your pick after the options.
   A report he asked for may keep its full examples and formulas.

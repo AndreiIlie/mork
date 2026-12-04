@@ -1,8 +1,9 @@
 use std::fmt::Write as _;
 
+use mork_types::ask::Ask;
 use mork_types::card::Mode;
 use mork_types::reply::Role;
-use mork_types::state::Agent;
+use mork_types::state::{Agent, Message, Sender};
 
 use super::card_of;
 use super::held::Sections;
@@ -78,14 +79,25 @@ fn latest_ask(state: &State, a: &Agent, first: u64, out: &mut String) {
             ask.kind == AskKind::Answer && ask.agent.as_ref() == Some(&a.key) && ask.seq.is_some_and(|seq| seq >= first)
         })
         .max_by_key(|ask| ask.seq);
-    if let Some(ask) = last {
-        let status = if ask.open {
-            "open"
-        } else if ask.answered_ms.is_some() {
-            "answered"
-        } else {
-            "closed"
-        };
-        let _ = writeln!(out, "Your latest ask is {status}: {}", ask.text);
+    let Some(ask) = last else { return };
+    if ask.open {
+        let _ = writeln!(out, "Your latest ask is open: {}", ask.text);
+    } else if let Some(at) = ask.answered_ms {
+        // The ask's own words are labelled apart: after "answered:" a seat read them as the answer (fac-913).
+        let _ = writeln!(out, "Your latest ask is answered.\nYou asked: {}", ask.text);
+        if let Some(m) = closing_reply(state, ask, at) {
+            let chose = m.choice.map(|n| format!(" (option {n} of your ask)")).unwrap_or_default();
+            let _ = writeln!(out, "{} answered: {}{chose}", super::author(m), m.text);
+        }
+    } else {
+        let _ = writeln!(out, "Your latest ask is closed: {}", ask.text);
     }
+}
+
+// The message that answered an ask: the operator's or an orchestrator's, posted in the decision that closed it.
+fn closing_reply<'s>(state: &'s State, ask: &Ask, at: i64) -> Option<&'s Message> {
+    let after = ask.seq.unwrap_or_default();
+    state
+        .messages_in(ask.place.as_str())
+        .find(|m| m.seq > after && m.time == at && (m.from == Sender::Operator || m.from.is_orchestrator()))
 }

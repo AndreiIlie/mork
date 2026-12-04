@@ -60,7 +60,9 @@ fn specification_prompt_distinguishes_open_answered_and_withdrawn_asks() {
     let plan = |s: &Sim| mork_core::agents::turns::plan(&s.state, &builder.into(), s.ctx(), false).unwrap().prompt;
     let wake = json!({"say": {"place": "web-1", "text": "Check again"}});
     s.operator(json!({"say": {"place": "web-1", "text": "Yes"}})).unwrap();
-    assert!(plan(&s).contains("Your latest ask is answered: Ship the change?"));
+    let answered = plan(&s);
+    assert!(answered.contains("Your latest ask is answered.\nYou asked: Ship the change?\noperator answered: Yes\n"));
+    assert!(!answered.contains("answered: Ship the change?"), "the ask's own words read as its answer");
     s.turn(builder, question);
 
     s.state.agents.get_mut(builder).unwrap().owed = Some(mork_types::state::Owed::Wake);
