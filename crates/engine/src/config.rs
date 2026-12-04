@@ -274,11 +274,20 @@ mod tests {
     }
 
     #[test]
-    fn project_passes_validate_modes_thresholds_and_dream_budget() -> Result<(), ConfigError> {
+    fn project_passes_validate_modes_thresholds_and_reject_retired_keys() -> Result<(), ConfigError> {
+        use mork_types::lookback::{Read, Trigger};
+
         let config =
             |fields: &str| parse(&format!("{WAKE_PROJECT}\n[projects.\"example.com\".passes.dream]\n{fields}"));
-        let valid = config("mode='auto'\nbudget=10")?;
-        assert_eq!(valid.projects["example.com"].passes[&mork_types::lookback::Read::Dream].budget, Some(10));
+        let auto = config("mode='auto'")?;
+        assert_eq!(auto.projects["example.com"].passes[&Read::Dream].mode, Trigger::Auto);
+        let scheduled = config("mode='scheduled'\ndays=7")?;
+        let pass = &scheduled.projects["example.com"].passes[&Read::Dream];
+        assert_eq!((pass.mode, pass.days), (Trigger::Scheduled, Some(7)));
+        assert!(matches!(
+            config("mode='auto'\nbudget=10"),
+            Err(ConfigError::Toml { message, .. }) if message.contains("unknown field") && message.contains("budget")
+        ));
         for fields in ["mode='scheduled'", "days=0", "spare=30", "mode='auto'\nedits=8"] {
             assert!(config(fields).is_err(), "{fields}");
         }

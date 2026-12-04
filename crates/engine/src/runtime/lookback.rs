@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use mork_core::lifecycle::lookback::withdrawals;
 use mork_types::card::Card;
-use mork_types::lookback::{DEFAULT_DREAM_BUDGET, INPUT_FILE, Read, Run};
+use mork_types::lookback::{INPUT_FILE, Read, Run};
 use mork_types::{CardId, ProjectId, Sha};
 use serde_json::{Value, json};
 
@@ -17,8 +17,6 @@ impl Engine {
     pub(super) fn write_lookback(&self, card: &Card, run: &Run, at: &str, dir: &Path) -> Result<Option<Sha>, String> {
         let mut inputs = json!({"read": run.read, "through": at, "started_ms": card.started_ms});
         if run.read == Read::Dream {
-            let pass = self.ctx.config.projects.get(&card.project).and_then(|p| p.passes.get(&Read::Dream));
-            inputs["budget"] = json!(pass.and_then(|p| p.budget).unwrap_or(DEFAULT_DREAM_BUDGET));
             inputs["last"] = json!(self.state.lookbacks.get(&card.project).and_then(|m| m.get(&Read::Dream)));
             let since = run.since_ms.ok_or("dream has no starting time for landed cards")?;
             inputs["corrections_since_ms"] = json!(since);

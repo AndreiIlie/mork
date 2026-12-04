@@ -75,9 +75,6 @@ pub enum Trigger {
     Auto,
 }
 
-/// Number of memory files Dream keeps when the project omits its budget.
-pub const DEFAULT_DREAM_BUDGET: u64 = 60;
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PassConfig {
@@ -86,7 +83,6 @@ pub struct PassConfig {
     pub edits: Option<u64>,
     pub notes: Option<u64>,
     pub days: Option<u64>,
-    pub budget: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -43,16 +43,15 @@ days = 7
 
 [projects.factory.passes.dream]
 mode = "auto"
-budget = 60
 ```
 
 Scheduled passes require at least one positive threshold.
-Auto accepts only its mode and, for Dream, its budget.
+Auto accepts only its mode.
 See `lookback` for how each threshold is counted.
-Dream's `budget` is the maximum number of project memory files to keep and defaults to 60.
 Every pass's foreman runs at its kind's fixed difficulty from the shipped score table, rated by nobody, and the engine chooses its model and effort (see `pick`).
 Engine-started scheduled and auto passes ask nobody: with no open candidate the foreman waits until one opens.
 A pass table containing the retired `spare` key fails to load.
+Remove the retired `budget` key from every `[projects.<name>.passes.dream]` table in `mork.toml` before loading the new build.
 
 ### Project board and forge
 

@@ -29,18 +29,18 @@ fn adds_an_absent_setting_and_keeps_explicit_empty_ports() {
     let set = change("reach", "ports", json!({"entries":["443","80","53"]}), json!({"entries":[]}));
     let (text, cfg) = candidate(BASE, &cfg, &set, &Secrets::default()).unwrap();
     assert!(cfg.mork.ports.is_empty());
-    let new = change("project", "passes.dream.budget", json!({"text":"60"}), json!({"text":"72"}));
+    let new = change("project", "passes.dream.days", json!({"text":""}), json!({"text":"7"}));
     let (_, cfg) = candidate(&text, &cfg, &new, &Secrets::default()).unwrap();
-    assert_eq!(cfg.projects["web"].passes[&mork_types::lookback::Read::Dream].budget, Some(72));
+    assert_eq!(cfg.projects["web"].passes[&mork_types::lookback::Read::Dream].days, Some(7));
 }
 
 #[test]
-fn only_auto_clears_the_pass_thresholds_and_keeps_its_budget() {
+fn only_auto_clears_the_pass_thresholds() {
     use mork_types::lookback::Read;
-    let text = format!(
-        "{BASE}[projects.web.passes.dream]\nmode='scheduled'\nlandings=5\nedits=6\nnotes=7\ndays=8\nbudget=9\n"
-    );
+    let text = format!("{BASE}[projects.web.passes.dream]\nmode='scheduled'\nlandings=5\nedits=6\nnotes=7\ndays=8\n");
     let cfg = config::parse(&text).unwrap();
+    let retired = change("project", "passes.dream.budget", json!({"text":"60"}), json!({"text":"72"}));
+    assert_eq!(candidate(&text, &cfg, &retired, &Secrets::default()).unwrap_err(), "Unknown setting.");
     let mode = |from: &str, to: &str| change("project", "passes.dream.mode", json!({"text":from}), json!({"text":to}));
     let (text, cfg) = candidate(&text, &cfg, &mode("scheduled", "manual"), &Secrets::default()).unwrap();
     let pass = &cfg.projects["web"].passes[&Read::Dream];
@@ -48,7 +48,6 @@ fn only_auto_clears_the_pass_thresholds_and_keeps_its_budget() {
     let (_, cfg) = candidate(&text, &cfg, &mode("manual", "auto"), &Secrets::default()).unwrap();
     let pass = &cfg.projects["web"].passes[&Read::Dream];
     assert_eq!([pass.landings, pass.edits, pass.notes, pass.days], [None; 4]);
-    assert_eq!(pass.budget, Some(9));
 }
 
 #[test]

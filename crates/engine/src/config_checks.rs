@@ -207,7 +207,7 @@ fn check_rate(text: &str, name: &str, key: &str, rate: Option<f64>) -> Result<()
 }
 
 fn check_passes(text: &str, name: &str, project: &mork_types::config::ProjectConfig) -> Result<(), ConfigError> {
-    use mork_types::lookback::{Read, Trigger};
+    use mork_types::lookback::Trigger;
     for (read, pass) in &project.passes {
         let thresholds = [pass.landings, pass.edits, pass.notes, pass.days];
         let problem = if pass.mode == Trigger::Auto && thresholds.iter().any(Option::is_some) {
@@ -216,8 +216,6 @@ fn check_passes(text: &str, name: &str, project: &mork_types::config::ProjectCon
             "thresholds must be positive"
         } else if pass.mode == Trigger::Scheduled && thresholds.iter().all(Option::is_none) {
             "scheduled requires a threshold"
-        } else if *read != Read::Dream && pass.budget.is_some() {
-            "only dream takes a budget"
         } else {
             continue;
         };

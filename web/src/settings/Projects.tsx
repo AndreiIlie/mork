@@ -28,7 +28,6 @@ function Switch({ editor, name, label, options }: { editor: Editor; name: string
 function Pass({ editor, read, title, words }: { editor: Editor; read: string; title: string; words: string }) {
   const prefix = "passes." + read + ".";
   const v = editor.value(prefix + "mode");
-  const budget = editor.fields.get(prefix + "budget")?.default;
   return <div>
     <Setting title={title} words={words}><Switch editor={editor} name={prefix + "mode"} label={title} options={["manual", "scheduled", "auto"]} /></Setting>
     {v && "text" in v && v.text === "scheduled" && <div className="border-t border-gray-400"><Row indent={1}>
@@ -37,10 +36,6 @@ function Pass({ editor, read, title, words }: { editor: Editor; read: string; ti
         {["landings", "edits", "notes", "days"].map(k => <label key={k} className="flex items-center gap-2 text-label-12 text-gray-900">
           {cap(k)}<Field editor={editor} name={prefix + k} label={title + " " + k} placeholder="off" /></label>)}
       </div></Row></div>}
-    {read === "dream" && <div className="border-t border-gray-400"><Row indent={1}>
-      <span className="w-[176px] shrink-0 text-label-12 text-gray-700">Memory files kept</span>
-      <Field editor={editor} name={prefix + "budget"} label="Dream memory files kept" placeholder={budget && "text" in budget ? budget.text : undefined} />
-    </Row></div>}
   </div>;
 }
 

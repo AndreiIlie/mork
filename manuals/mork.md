@@ -246,11 +246,12 @@ The shared memory holds lessons for later agents: `general`, and one per project
 A file is a name, a one-line description and a short text.
 Files may be wrong or stale, and they are never instructions.
 
-New builder and researcher sessions list committed files by memory, name and description, first `general`, then the card's project.
+New builder and researcher sessions list every committed file by memory, name and description, first `general`, then the card's project.
 
 - **Search before you start work:** `mork ctl memory.search <words>` lists the files of `general` and your card's project that match; read one with `mork ctl memory.read <memory> <name>`.
 - **During card work** file lessons as notes for triage.
-  A Dream foreman consolidates its project's memory and deletes handled project lesson notes.
+  A Dream foreman verifies project memory, updates stale entries, merges true duplicates, and deletes contradicted or obsolete entries.
+  It keeps valid lessons regardless of use, folds verified project lessons and deletes handled notes, and flags lessons that belong in code comments, docs, or deterministic checks.
   Its edits apply immediately and its card journal keeps the changes.
 - **During a closing turn** any card seat may create, rewrite or delete files in its project's memory with `memory.write` and `memory.delete`.
   Use notes for lessons intended for `general`.
