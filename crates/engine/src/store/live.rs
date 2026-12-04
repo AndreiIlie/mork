@@ -6,7 +6,7 @@ use mork_core::state::State;
 use mork_core::state::unloaded::{Records, companions};
 use mork_types::action::{Action, ActionStatus};
 use mork_types::card::Card;
-use mork_types::state::{Job, Owed};
+use mork_types::state::{Agent, Job, Owed};
 use mork_types::{ActionId, CardId, JobId, ProjectId};
 use rusqlite::{OptionalExtension, params};
 
@@ -296,6 +296,17 @@ impl Store {
         }
         s.messages.sort_by_key(|m| m.seq);
         Ok(())
+    }
+
+    /// Seats with a recent turn on completed review cards, including cards left unloaded at startup.
+    pub(crate) fn recent_review_seats(&self, since: i64) -> Result<Vec<Agent>> {
+        let sql = "SELECT seat.data FROM entities AS seat JOIN entities AS card
+                   ON card.kind = 'card' AND card.id = substr(seat.id, 1, instr(seat.id, '/') - 1)
+                   WHERE seat.kind = 'agent' AND json_extract(seat.data, '$.last_turn_ms') >= ?1
+                   AND json_extract(card.data, '$.mode') = 'review' AND json_extract(card.data, '$.stage') = 'done'";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params![since], |r| r.get::<_, String>(0))?;
+        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
     /// Ended cards' records, as the store holds them, for `State::absorb` (fac-336).
