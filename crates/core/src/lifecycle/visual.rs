@@ -120,14 +120,9 @@ pub(super) fn planning(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     p.put_card(c);
 }
 
-/// The open mock's words in a request to its builder at brief: where it is served, and the brief's rule for it.
+/// The open mock's words in a request to its builder at brief: where it is and how it is served.
 pub(super) fn mock_words(c: &Card, config: &Config) -> String {
-    format!(
-        "{} is a visual card: its mock is open in your clone's `{FOLDER}/`, {}. {}",
-        c.id,
-        mock::served(c, config),
-        mock::at_brief_rule(c)
-    )
+    format!("{} is a visual card: its mock is open in your clone's `{FOLDER}/`, {}.", c.id, mock::served(c, config))
 }
 
 /// Withholds a visual card's recap made by a turn launched before visual mode opened its mock, telling its

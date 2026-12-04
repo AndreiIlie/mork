@@ -219,8 +219,8 @@ pub(crate) fn standing(c: &Card, s: &mut Sections<'_>, out: &mut String) {
     ));
 }
 
-/// The brief-time mock's rule for its specification holder, in its requests and its standing section.
-pub(super) fn at_brief_rule(c: &Card) -> String {
+// The brief-time mock's rule for its specification holder, in its standing section.
+fn at_brief_rule(c: &Card) -> String {
     let deliverable = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the current deliverable", |d| &d.name);
     format!(
         "Settle the technical questions first, then make the shared mock yourself: reproduce each page the card \

@@ -367,7 +367,7 @@ fn report_request(id: &CardId) -> String {
 }
 
 /// The scope of a specification ask before plan approval, shared by both brief holders.
-pub(crate) const BRIEF_ASKS: &str = "Put in-scope defaults that follow established practice in the recap for `approve`. Raise a specification ask only for two defensible options with a material tradeoff or a proposed departure from the card or a standing decision.";
+pub(crate) const BRIEF_ASKS: &str = "Put in-scope defaults that follow established practice in the recap for `approve`. Raise a specification ask only for two defensible options with a material tradeoff or a proposed departure from the card or a standing decision. With delegation off, the `agreeing-a-specification` skill's opener comes first, one flagged hand with no options, and plain questions and answers without options may follow until a real fork needs them.";
 
 /// The first specification request to the builder.
 pub(super) fn first(card: &Card) -> String {

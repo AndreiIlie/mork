@@ -115,7 +115,8 @@ fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     assert_eq!(request_headlines(&s), vec!["Agree the specification"]);
     let agree = s.engine_to(CARD, "builder").pop().unwrap().text;
     assert!(agree.contains("its mock is open in your clone's `.git/mork-mock/`"), "{agree}");
-    assert!(agree.contains("Settle the technical questions first, then make the shared mock yourself"), "{agree}");
+    let rule = "Settle the technical questions first, then make the shared mock yourself";
+    assert!(!agree.contains(rule), "{agree}");
     let offered = outcomes(&s.state, &s.state.agents[builder.as_str()]);
     assert!(offered.contains(&Outcome::BriefReady) && !offered.contains(&Outcome::Built));
     let spawn = json!({"spawn": {"card": CARD, "role": "baseline", "task": "Reproduce the page", "difficulty": "3.5"}});
@@ -125,6 +126,7 @@ fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     let brief_turn = s.turn_started(&builder);
     let brief_prompt = &s.state.jobs[&brief_turn].stdin;
     assert!(brief_prompt.contains("## The mock"));
+    assert_eq!(brief_prompt.matches(rule).count(), 1);
     assert!(brief_prompt.contains("Edit no tracked repository files before approval"));
     assert!(!brief_prompt.contains("Write, edit and commit nothing before approval"));
     finish_turn(&mut s, &brief_turn, recap_reply());
