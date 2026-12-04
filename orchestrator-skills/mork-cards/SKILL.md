@@ -26,7 +26,8 @@ Start it when your session starts, and again at the start of every turn it wakes
 A second `wakes` for the same project replaces the first.
 The lines: `ask given to you: <ask>` (on a delegated card, `ask given to you (delegated): <ask>` or `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
 A wake line never carries a request's or a message's text: read it with `history <place> 999999 <n>` or `card.show <card>`.
-Keep the `seq` of the last message you handled in each place, and match each wake line to the sender's messages after it in that place's history (`history main` for another orchestrator's): a batch can hold several lines, and a line can come again after a reload cuts a run, so each message is handled once.
+Keep the `seq` of the last message you handled in each place.
+When a batch wakes you for a place (`history main` for another orchestrator's), read its history after that `seq` in `seq` order, keep only messages addressed to you (`to` is `orchestrator:<project>`, `orchestrators` from another sender, or `orchestrator` for your project) that match a wake (a `request`, or another orchestrator's message), handle them in `seq` order, and advance the place's `seq` only past what you handled: a batch can interleave lines from several senders, and a line can come again after a reload cuts a run, so each message is handled once.
 An `opinion` line asks your opinion in your own chat with the operator: send nothing to the seat.
 
 ## Cards
