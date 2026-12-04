@@ -99,6 +99,7 @@ pub fn turn_of(st: &StreamState, job: &JobId) -> TurnView {
         .map(|s| StepView {
             id: s.id.clone(),
             words: s.words.clone(),
+            failed: s.failed,
             command: s.command.clone(),
             details: s.details.clone(),
             start_ms: s.start_ms,
