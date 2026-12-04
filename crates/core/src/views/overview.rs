@@ -198,7 +198,7 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, points: &[Point], i: usize) {
                 push_phase(out, RawKind::Verify(None), pt.at);
             }
         }
-        Mark::Mocking if out.last().is_some_and(|s| matches!(s.kind, RawKind::Verify(_))) => {
+        Mark::Mocking if out.last().is_some_and(|s| matches!(s.kind, RawKind::Verify(_) | RawKind::Fix)) => {
             push_phase(out, RawKind::Build, pt.at)
         }
         Mark::Verified => push_if_diff(out, RawKind::Land, pt.at),
