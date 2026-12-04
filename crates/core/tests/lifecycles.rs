@@ -568,6 +568,47 @@ fn a_passing_checks_report_sends_test_changes_to_the_round() {
 }
 
 #[test]
+fn round_requests_split_carried_test_edits_until_the_plan_changes() {
+    let modified = "crates/engine/src/web/composer.rs:153: modified assert_eq! in tests::console_matches";
+    let deleted = "tests/edge: cases.rs:3 (base): deleted test in example";
+    let fresh = "tests/edge.rs:8: modified assert_eq! in example";
+    for afresh in [false, true] {
+        let mut s = Sim::new();
+        s.through_brief(LOCAL, "web");
+        s.built(LOCAL, "h1", "base1");
+        verifying(&mut s, LOCAL);
+        let id = s.review_card(LOCAL);
+        let review = s.state.cards.get_mut(id.as_str()).unwrap().review.as_mut().unwrap();
+        let mut prior = review.rounds[0].clone();
+        prior.verdict = Some(mork_types::review::Verdict::Failed);
+        let round = &mut review.rounds[0];
+        round.n = 2;
+        round.test_changes = [modified, deleted, fresh].map(str::to_owned).to_vec();
+        round.carried.insert("crates/engine/src/web/composer.rs".into(), "100644 blob".into());
+        round.carried.insert("tests/edge: cases.rs".into(), "000000 0000".into());
+        review.rounds.insert(0, prior);
+        review.afresh = afresh.then_some(2);
+        s.round_asked(LOCAL);
+
+        let requests = s.engine_to(&id, "foreman");
+        let text = &requests.iter().rev().find(|m| m.kind == MessageKind::Request).unwrap().text;
+        let section = |heading: &str| text.split("\n\n").find(|part| part.starts_with(heading));
+        let required = section("Existing test changes requiring written justification.").unwrap();
+        assert!(required.contains(fresh));
+        let carried = section("Carried test edits.");
+        if afresh {
+            assert!(required.contains(modified) && required.contains(deleted));
+            assert!(carried.is_none());
+        } else {
+            assert!(!required.contains(modified) && !required.contains(deleted));
+            let carried = carried.unwrap();
+            assert!(carried.contains(modified) && carried.contains(deleted));
+            assert!(!carried.contains(fresh));
+        }
+    }
+}
+
+#[test]
 fn a_secret_in_the_submitted_history_stops_verification() {
     let mut s = Sim::new();
     s.through_brief(LOCAL, "web");
