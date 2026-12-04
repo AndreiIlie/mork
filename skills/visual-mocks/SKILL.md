@@ -7,11 +7,10 @@ description: "Use on any visual card's mock (Mork web pages included), or to ren
 
 ## Headless Chromium
 
-A headless Chromium is installed outside seat homes, in Mork's `browsers` folder, read-only in every wall and found by `PLAYWRIGHT_BROWSERS_PATH`: launch `$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell` with `--no-sandbox --disable-gpu` (the wall is the sandbox) and a `--user-data-dir` in a folder you may write, and render a page you serve yourself (`--dump-dom`, or `--screenshot=<file>.png --window-size=1280,800 <url>`).
-The wall also shows the system Chrome, including its target outside `/usr`; use a writable `--user-data-dir` for it too.
+A headless Chromium is installed outside seat homes, in Mork's `browsers` folder, read-only in every wall and found by `PLAYWRIGHT_BROWSERS_PATH`: launch `$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell` with `--no-sandbox --disable-gpu` (the wall is the sandbox) and a `--user-data-dir` under `/tmp` (at brief the clone's `.git/` is read-only but for the mock folder), and render a page you serve yourself (`--dump-dom`, or `--screenshot=<file>.png --window-size=1280,800 <url>`).
+The wall also shows the system Chrome, including its target outside `/usr`; give it a `--user-data-dir` under `/tmp` too.
 Give a library such as Puppeteer the installed binary as its `executablePath`, with `--no-sandbox`, never its own download.
 A screenshot meant for your reply goes in your seat's `io/` folder (`MORK_IO`).
-Render each page you reproduce in the mock once, before you change it.
 Render a mock before each recap or offer of it when the request gives a link, and during review when the round requests it.
 Otherwise, render when seeing the page settles something reading its code leaves open.
 A project may say more on what a render loads in a preview skill of its own among your skills.
@@ -37,7 +36,7 @@ The builder holds the visual brief in three steps.
 2. **Reproduce today's pages and read the card against them**
 
    Reproduce each page the card changes that the folder lacks, as it stands today.
-   Then render and inspect every page the card changes, those the folder already held included.
+   Then render and inspect, once before changing it, every page the card changes, those you reproduced and those the folder already held.
    When the card specifies the design, go straight to the first draft.
    Ask about direction, information hierarchy or concrete changes only for a real tradeoff or proposed departure.
    Attach that page's screenshot to the design ask.

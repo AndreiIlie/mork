@@ -229,3 +229,19 @@ fn reviewer_summary(r: &Round, v: &ReviewerVerdict) -> String {
     }
     format!("last reviewed round {} ({meta}): {}", r.n, verdict_summary(v))
 }
+
+/// The bases of the rounds before `n` that returned a review verdict, for the round's request.
+pub(super) fn earlier_bases(out: &mut String, rc: &Card, n: u32) {
+    let Some(review) = rc.review.as_deref() else { return };
+    let mut read = review
+        .rounds
+        .iter()
+        .filter(|r| r.n < n && matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))
+        .peekable();
+    if read.peek().is_some() {
+        out.push_str("\n\nBases of earlier rounds with a review verdict:");
+        for round in read {
+            let _ = write!(out, "\n- Round {}: `{}`", round.n, round.base);
+        }
+    }
+}

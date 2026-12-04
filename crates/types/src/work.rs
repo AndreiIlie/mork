@@ -111,6 +111,9 @@ pub enum RebasedPrevious {
         conflicted: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         conflicts: Vec<String>,
+        /// The paths the merged base changed that the card's own changes since that round leave alone.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        merged_only: Vec<String>,
     },
     /// The round's commit does not contain the moved base, so no merged base needed stripping.
     Unmerged,

@@ -13,6 +13,7 @@ Before approval, edits are confined to a visual card's mock.
    Give researcher seats the other questions the plan depends on: the code and data's facts, what to reuse and the house style, outside documentation, best practices, and whether several paths do the same business thing.
    How many and which questions are yours, with no fixed roster, and you may skip scouting when the card names the place already.
    The `delegating` skill has how to spawn and task them.
+   When the card changes a rule or adds an exception to one, find every copy of that rule at brief (manuals, roles, skills and the code's prompt strings) and plan each copy's change.
    On a delegated or self-sustained card, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach, and skip the draft-zero questioning and the moonshot that follow.
    With delegation off, treat the proposed solution as draft zero.
    Identify the underlying problem and use your judgment and the scouts' evidence to question the premise.

@@ -81,6 +81,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Close an ask that needs no reply with `ack <ask>`.
   Send no "not yet": answer once what it needs is done.
 - A seat's direct request to you is a mechanical need (a file, a path, a count, a port outside its wall): do it, then answer.
+  A response without `--choice` to a seat's unanswered mechanical request leaves its given `answer` asks open: answer them separately, or use `--choice`.
   A specification question never comes that way: a seat raises it as an ask.
 - Forward a card's error or failure straight to its builder or foreman as a request (`say <card> --kind request`) with what you already know, without debugging it yourself.
 - A held door call (`<place>/held/<n>`) is cleared only by the operator (`action.drop`, `action.done`): tell him its id at once.
@@ -121,5 +122,6 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Check each against the current code: make a card of an obvious bug, drop stale or trivial notes, fold a sound lesson into memory or a skill, and bring the operator only knife-edge decisions, one at a time.
   Before turning a Deep Sweep or Pulse proposal into a card, confirm on the current code that its failure happens in normal use: drop one whose harm needs a crash, a race or a rare chain of unusual events, or that hardens what nothing in normal use breaks.
   Delete what you handled with `notes.delete <project> <ids>`, copying any handoff files you need first.
+  Before deleting a note a card was made from, copy its text and evidence into that card, not only its number.
   A handoff a live card cites can't be deleted.
 - **Backlog:** a markdown board's cards are files in its `backlog/tasks/`: `grep -l "^status: *Backlog"` lists those waiting.

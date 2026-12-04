@@ -307,6 +307,7 @@ An ask with no decision in it keeps its own rule: an answer to his question is o
 The `messages` skill shows good asks and two bad examples, including one with the right parts but too long.
 
 **An ask to the operator about something on a screen** carries a screenshot of that thing in the hand's `images` where the seat can render it.
+A seat that can't render it (its page needs the card's preview, which runs only on the operator's call) says in the ask that it has no screenshot and why.
 For a web page, use the wall's headless Chromium, as the `visual-mocks` skill says.
 When a project has a preview skill of its own among your skills, follow its rendering rules.
 

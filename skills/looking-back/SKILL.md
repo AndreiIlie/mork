@@ -13,6 +13,7 @@ Change no code and write no card.
 ## Method
 
 - Group merged changes by subsystem or area, in pieces of about three large changes or fifteen small ones.
+  A landing that changes 100 or more files, or a chain of landings in the window replacing one another's code, is a piece of its own, read as the chain's net change from before its first landing to after its last, and split by module across researchers when one can't read it whole.
   For a whole-code read, use module boundaries.
   Spawn each researcher with `--difficulty`, rated per topic (`code`, `web`) as the instance's guideline in your skills folder says; the engine chooses its model and effort.
   Give each researcher the fixed commit and the files, changes or cards it owns.

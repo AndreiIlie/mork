@@ -276,7 +276,21 @@ fn project_previous(dir: &Path, io: &Path, rp: &RebasePrevious) -> Result<(), Wo
     if git_no_hooks(dir, &["update-ref", &rp.into, &commit]).is_err() {
         return Ok(());
     }
-    write(io, "rebased.json", &json!({"status": "projected", "conflicted": conflicted, "conflicts": conflicts}))
+    let merged_only = merged_only(dir, &rp.prev_ref, &commit);
+    let rebased =
+        json!({"status": "projected", "conflicted": conflicted, "conflicts": conflicts, "merged_only": merged_only});
+    write(io, "rebased.json", &rebased)
+}
+
+// The files the merge of the base changed that the card's own changes since the round leave alone: none when
+// either diff fails, so no file is wrongly labelled. A conflicted file differs in both and is never one.
+fn merged_only(dir: &Path, prev_ref: &str, projected: &str) -> Vec<String> {
+    let names = |from: &str, to: &str| {
+        let out = git_no_hooks(dir, &["diff", "--no-renames", "--name-only", "-z", from, to]).ok()?;
+        Some(out.split('\0').filter(|p| !p.is_empty()).map(str::to_owned).collect::<std::collections::BTreeSet<_>>())
+    };
+    let (Some(merged), Some(since)) = (names(prev_ref, projected), names(projected, "HEAD")) else { return Vec::new() };
+    merged.difference(&since).cloned().collect()
 }
 
 fn status(dir: &Path, io: &Path, base_tip: &str, diff: bool) -> Result<(String, Option<String>, usize), WorkError> {
@@ -447,7 +461,8 @@ mod tests {
         let c2 = commit(&src, &[("shared.txt", "card-top-fixed\n\nmid\n\nmaster-bot\n")], "r2");
 
         let (rebased, diff, dst) = run_rebased_clone(&root, &src, "clean", (&b1, &b2), (&c1, &c2));
-        assert_eq!(rebased, json!({"status": "projected", "conflicted": false, "conflicts": []}));
+        let merged = json!({"status": "projected", "conflicted": false, "conflicts": [], "merged_only": ["other.txt"]});
+        assert_eq!(rebased, merged, "a base-only file is listed, the card-changed shared.txt is not");
         assert_eq!(git(&dst, &["rev-parse", "refs/rounds/1"]).unwrap(), c1);
         assert_eq!(git(&dst, &["for-each-ref", "refs/mork/"]).unwrap(), "");
         assert!(diff.contains("-card-top") && diff.contains("+card-top-fixed"), "missing card fix: {diff}");
@@ -459,7 +474,8 @@ mod tests {
         let _ = git(&src, &["merge", &b3]);
         let c3 = commit(&src, &[("shared.txt", "resolved-top\n\nmid\n\nmaster-bot\n")], "merge b3");
         let (rebased, diff, _) = run_rebased_clone(&root, &src, "conflict", (&b2, &b3), (&c2, &c3));
-        assert_eq!(rebased, json!({"status": "projected", "conflicted": true, "conflicts": ["shared.txt"]}));
+        let conflicted = json!({"status": "projected", "conflicted": true, "conflicts": ["shared.txt"], "merged_only": ["other.txt"]});
+        assert_eq!(rebased, conflicted);
         assert!(diff.contains("+resolved-top") && !diff.contains("other.txt"), "bad conflict diff: {diff}");
         let _ = std::fs::remove_dir_all(&root);
     }

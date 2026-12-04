@@ -169,13 +169,16 @@ A full card's one builder finishing a deliverable another follows records `deliv
 deliverable, its captured head, the commit its work started from, and the finished session's `cli`, `model`,
 `effort` and `difficulty` before the next one is rated
 ([lifecycle/handoff.rs: `rollover`](../crates/core/src/lifecycle/handoff.rs)).
+The last deliverable records it too, at its first submission, a later fix keeping that first head and pick
+([lifecycle/gates.rs: `finish_deliverable`](../crates/core/src/lifecycle/gates.rs)).
 The Card Room reads these rows and `child.spawned` for its deliverable rows: the `card.stage` brief journaled with
 a `deliverable.completed` stays in Build, a `card.rebriefed` starts a new Spec, and each Spec's and deliverable's
 seats are those spawned in its window ([views/deliverables.rs](../crates/core/src/views/deliverables.rs)); older
 rows without the pick show none.
 A `cost` row marks whether its turn held the checkout for writing.
-The retired journal writer recovery no longer selects review vendors; reviews
-read their inside or outside settings from configuration.
+The retired journal writer recovery no longer selects review vendors. A review is inside or outside by
+whether it reviews our card ([reviews/gate.rs: `kind`](../crates/core/src/reviews/gate.rs)), and its seats'
+walls come from configuration.
 
 When `taken` accepts a moved head on a live card, the gates' results are reset to
 defaults while `clean` and `built_pending` are preserved. Current gates therefore

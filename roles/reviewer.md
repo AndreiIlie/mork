@@ -36,4 +36,5 @@ Say in your message what you could not verify when it matters.
 In a later round, read what changed since your own last reviewed round, verify your own findings' fixes and resolve them (or withdraw a mistaken one on our card's branch review or a PR review), and judge colleagues’ thread replies, as step 8 of the `reviewing-a-topic` skill says.
 On our card's branch or PR card, read each fix against the approved plan, the card's decisions, and prior-round kept findings first: do not flag a change addressing a prior-round kept finding as an unrequested addition or demand a contradictory reversal; a mechanism a fix added that none of them requires is one finding to remove it, never a source of edge-case findings.
 Stay idle between rounds until your topic applies or your open findings need checking.
+A "Reword the still-open reply" request after your verdict is answered with `answer` in the turn it wakes, as step 8 of the `reviewing-a-topic` skill says.
 Your closing turn follows the normal rules when the review card ends.

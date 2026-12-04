@@ -51,7 +51,7 @@ function kpis(burn: RecentBurn | null, shares: Share[], nowMs: number): Kpi[] {
     {
       label: "Cards Left",
       value: left !== undefined ? `~${left.cards}` : "?",
-      sub: left !== undefined ? `on ${left.pool} ${left.window}${resets}` : "no weekly pool read yet",
+      sub: left !== undefined ? `on ${left.pool} ${left.window}${resets}` : "no pool window read yet",
     },
   ];
 }

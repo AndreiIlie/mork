@@ -254,6 +254,16 @@ fn a_colleagues_clean_pr_runs_walled_alone_and_says_so() {
 }
 
 #[test]
+fn a_colleagues_pr_round_leaves_out_the_not_converging_clause() {
+    let mut s = sim_on("ex");
+    pr_read(&mut s, 5603, &sha("h1"));
+    prepared(&mut s, PR, &sha("c1"));
+    let asked = s.engine_to(PR, "foreman").into_iter().rfind(|m| m.headline.starts_with("Review round 1")).unwrap();
+    assert!(asked.text.contains("Findings and a clean verdict are normal results"), "{}", asked.text);
+    assert!(!asked.text.contains("isn't converging"), "{}", asked.text);
+}
+
+#[test]
 fn a_colleagues_pr_with_findings_gets_no_walled_comment_beside_them() {
     let mut s = sim_on("ex");
     pr_read(&mut s, 5603, &sha("h1"));
