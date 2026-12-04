@@ -249,9 +249,16 @@ pub struct BoardRow {
     /// Backlog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
-    /// The room a click opens when it isn't the card's own: the run carrying it (fac-563).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub room: Option<CardId>,
+    /// The cards a live run carries, each drawn under the run's own row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carried: Vec<CarriedCard>,
+}
+
+/// A board card a live run carries: its id and title, as its run's row shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarriedCard {
+    pub id: CardId,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
