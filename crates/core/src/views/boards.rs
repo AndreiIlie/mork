@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use mork_types::card::{BoardCard, Card, Landing, Stage};
-use mork_types::view::{AgentLight, BoardGroup, BoardRow, BoardView, LiveMarks, MergeQueue};
+use mork_types::view::{AgentLight, BoardGroup, BoardRow, BoardView, CarriedCard, LiveMarks, MergeQueue};
 use mork_types::{CardId, ProjectId};
 
 use super::findings::{folded_parent, folded_review};
@@ -38,25 +38,24 @@ fn board(state: &State, project: &ProjectId, outside: &Outside, ctx: Ctx<'_>) ->
     BoardView {
         auto: crate::messages::auto::on(state, project),
         project: project.clone(),
-        live: group("Live".to_owned(), live.iter().flat_map(|c| with_carried(state, c, row(&c.id))).collect()),
+        live: group("Live".to_owned(), live.iter().map(|c| with_carried(state, c, row(&c.id))).collect()),
         merge: merge_queue(state, project, outside, ctx),
         areas: areas(&open, row),
         done: group(done_name, done.iter().map(|b| row(&b.id)).collect()),
     }
 }
 
-// A run's row, then a row for each card it carries, with the run's marks, its click opening the run's room (fac-563).
-fn with_carried(state: &State, c: &Card, own: BoardRow) -> Vec<BoardRow> {
-    let carried = c.carries.iter().map(|k| BoardRow {
-        id: k.id.clone(),
-        title: state.board.get(&k.id).map_or_else(|| k.title.clone(), |b| b.title.clone()),
-        ran: true,
-        live: own.live.clone(),
-        status: None,
-        room: Some(c.id.clone()),
-    });
-    let carried: Vec<BoardRow> = carried.collect();
-    std::iter::once(own).chain(carried).collect()
+// A run's row, listing the cards it carries by id and title, so the run counts once (fac-690).
+fn with_carried(state: &State, c: &Card, mut own: BoardRow) -> BoardRow {
+    own.carried = c
+        .carries
+        .iter()
+        .map(|k| CarriedCard {
+            id: k.id.clone(),
+            title: state.board.get(&k.id).map_or_else(|| k.title.clone(), |b| b.title.clone()),
+        })
+        .collect();
+    own
 }
 
 /// A card's area: its first `area:` label's name.
@@ -158,6 +157,6 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
         ran: card.is_some() || state.unloaded.cards.contains_key(id),
         live,
         status: None,
-        room: None,
+        carried: Vec::new(),
     }
 }

@@ -1,4 +1,4 @@
-//! Typechecking, building, and class-rule scanning for `web/` (fac-672, fac-695).
+//! Testing, typechecking, building, and class-rule scanning for `web/`.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -66,7 +66,7 @@ pub fn check_classes(web: &Path) -> Result<Vec<TscError>, String> {
     serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid web class findings: {e}"))
 }
 
-/// Runs install (when needed), class-rule checks, typecheck, and build for `xtask checks`.
+/// Runs install (when needed), tests, class-rule checks, typecheck, and build for `xtask checks`.
 pub fn check_findings(root: &Path) -> Result<Vec<TscError>, String> {
     let web = root.join("web");
     if needs_install(&web) {
@@ -74,6 +74,10 @@ pub fn check_findings(root: &Path) -> Result<Vec<TscError>, String> {
         if !out.status.success() {
             return Err(format!("npm ci failed ({})\n{}", out.status, combined(&out)));
         }
+    }
+    let tests = capture(&web, &["test"])?;
+    if !tests.status.success() {
+        return Err(format!("npm test failed ({})\n{}", tests.status, combined(&tests)));
     }
     let mut findings = check_classes(&web)?;
     let tc = capture(&web, &["run", "typecheck"])?;

@@ -33,7 +33,7 @@ pub(super) fn run(mut link: Link, args: &[String], paths: &[String], own: &str, 
         (Err(e), _) | (_, Err(e)) => return fail(&e, 2),
     };
     let extra = if dirty { ", with the uncommitted changes and new files" } else { "" };
-    println!("mork test --checks: the project's checks command on the whole committed diff, {fork}..{head}{extra}");
+    println!("mork test --checks: whole committed diff, {fork}..{head}{extra}");
     if !paths.is_empty() {
         println!("  the paths given are ignored: {}", paths.join(" "));
     }
@@ -46,7 +46,7 @@ pub(super) fn run(mut link: Link, args: &[String], paths: &[String], own: &str, 
             println!("  checks: {command} --base {fork}, from {}", root.display());
             println!("    the checks folder {} at {commit}, {state}", checks["folder"].as_str().unwrap_or_default());
         }
-        None => println!("  checks: none: {}", answer["no_checks"].as_str().unwrap_or("the project has none")),
+        None => println!("  {}", answer["no_checks"].as_str().unwrap_or("No separate checks command is configured.")),
     }
     let hidden = hide_scan(&root, &fork, &answer["internals"]);
     let code = match answer["lease"]["id"].as_str() {

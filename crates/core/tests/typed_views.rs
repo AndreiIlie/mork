@@ -412,3 +412,17 @@ fn a_messages_stored_intent_shows_in_every_conversation_view_and_is_absent_when_
         assert!(serde_json::to_value(plain).expect("json").get("intent").is_none());
     }
 }
+
+// fac-690: a run carrying cards is one live row, its carried cards riding on it in order.
+#[test]
+fn a_run_carrying_cards_is_one_live_row_listing_them() {
+    let mut s = board_with_cards(&["web-2", "web-3"]);
+    s.operator(json!({"start": {"card": CARD, "carries": ["web-2", "web-3"], "difficulty": "3.5"}})).unwrap();
+    let boards = screen(&s.state, &Outside::default(), s.ctx()).boards;
+    let live = &boards.iter().find(|b| b.project == "web").unwrap().live;
+    assert_eq!(live.count, 1);
+    assert_eq!(live.cards.len(), 1);
+    assert_eq!(live.cards[0].id, CARD);
+    let carried: Vec<(&str, &str)> = live.cards[0].carried.iter().map(|k| (k.id.as_str(), k.title.as_str())).collect();
+    assert_eq!(carried, [("web-2", "The title of web-2"), ("web-3", "The title of web-3")]);
+}
