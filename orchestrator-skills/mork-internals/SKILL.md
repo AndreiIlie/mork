@@ -31,7 +31,7 @@ It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirro
   `folder`'s git checkout is mounted read-only in its wall, its commit and whether it is clean reported; a checkout with uncommitted changes isn't run.
   To ship a change to a checks tool kept in its own checkout, make a new checkout of the new commit, point `folder` and any path in `command` at it (backing up `mork.toml` first) and reload.
 - **Dropping a project:** delete its memory and notes while it is still configured (`memory.delete` and `notes.delete` refuse a project that isn't).
-  Then remove its `[projects.<name>]` section, and delete `mirrors/<name>`, `mirrors/<name>.bundles` and `records/<name>`.
+  Then remove its `[projects.<name>]` section, and delete `mirrors/<name>` and `records/<name>`.
   Remove a config key a card retires before that card lands.
 
 ## Builds, pins and reloads
@@ -52,4 +52,4 @@ It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirro
   Bring him every candidate cut one at a time, then land the approved cuts in a normal card.
   Never run it while another card rewrites those files.
 - **Disk cleanup** (on the operator's word): measure first (`du -sh <mork home>/*`).
-  Delete only finished job folders (those holding `exit.json`) and bundles older than 120 minutes (`find <mork home>/mirrors/*.bundles -maxdepth 1 -name '*.bundle' -mmin +120 -delete`).
+  Delete only finished job folders (those holding `exit.json`) and bundles older than 120 minutes (`find <mork home>/jobs/.bundles -maxdepth 1 -name '*.bundle' -mmin +120 -delete`).
