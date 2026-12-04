@@ -87,6 +87,8 @@ fn seat_sweep_reclaims_recent_orphans_and_protects_live_seats_and_unsettled_jobs
     let home_only = dir(home.seat_home("home-only"));
     let io_only = dir(home.seat_io("io-only"));
     let outside = dir(home.root().join("outside"));
+    let sentinel = outside.join("keep");
+    fs::write(&sentinel, "outside the sweep").unwrap();
     symlink(&outside, home_only.join("nested-link")).unwrap();
     let link = home.homes().join("top-level-link");
     symlink(&outside, &link).unwrap();
@@ -110,7 +112,7 @@ fn seat_sweep_reclaims_recent_orphans_and_protects_live_seats_and_unsettled_jobs
     }
     assert!(job_home.is_dir());
     assert!(job_io.is_dir());
-    assert!(outside.is_dir());
+    assert!(sentinel.is_file());
     assert!(link.is_symlink());
 
     state.jobs.values_mut().next().unwrap().settled = Some(Settlement::Applied);

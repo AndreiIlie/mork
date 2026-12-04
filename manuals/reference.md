@@ -747,10 +747,6 @@ Builds Mork's own binary from a commit of its repository, in a wall.
 The build runs as a job: `cargo build --release --locked`, then the binary and its manifest go to `builds/<commit>/`.
 For a commit with `web/package.json`, the same job then runs `npm ci --prefer-offline` and `npm run build` in `web/`, and its `web/dist` goes to `builds/<commit>/web/dist`; the build fails without it, or when it holds a symlink, an entry neither a file nor a folder, or no `index.html`.
 A build already installed is kept as it is.
-Daily upkeep keeps the running build, the pinned build and the two newest other complete builds by manifest build time, plus any build needed by an ongoing reload or unsettled job.
-It also keeps the two newest daily backups and prunes settled job folders older than three days.
-The daily sweep removes unused homes and seat I/O for ended, non-retiring seats, work folders of ended cards with settled jobs, and orphaned clones of ended cards with no live or retiring seat or unsettled job.
-It keeps review proof folders for later rounds and clones still needed by normal cleanup.
 It never reloads.
 A build of a commit on the base branch past the pin is pinned, checked as `pin` checks it, so an older build never moves the pin back.
 A failed build is said to the operator in main.
@@ -761,6 +757,11 @@ For the orchestrators: Mork updates itself the same way: its base branch's tip, 
 The top line says the update is ready, and its `reload` button, a `reload`, or a restart runs it.
 A failed build, or a refused pin, is said in main, the pin left where it was, and waits for a retry: the top line's `retry`, or `build` or `pin` again.
 A commit once pinned is never pinned by itself again, so a pin moved back by hand stays.
+
+Daily upkeep keeps the running build, the pinned build and the two newest other complete builds by manifest build time, plus any build needed by an ongoing reload or unsettled job.
+It also keeps the two newest daily backups and prunes settled job folders older than three days.
+The daily sweep removes unused homes and seat I/O for ended, non-retiring seats, work folders of ended cards with settled jobs, and orphaned clones of ended cards with no live or retiring seat or unsettled job.
+It keeps review proof folders for later rounds and clones still needed by normal cleanup.
 
 Example: `mork ctl build 3f2a9c1`
 
@@ -1676,9 +1677,9 @@ The door obtains a token from `token_path` (default `/oauth2/token`) at that ori
 It sends `scope` only when configured.
 Set `scope = "default"` if the service requires that literal value.
 An orchestrator's `file.get` outside a turn copies to `<mork home>/door/files/<call id>-<file name>` (`<call id>` is the action id), private to the operator's user and outside every wall.
+The answer's `file` gives the full path; the caller never chooses a destination.
 The daily sweep removes copies, call logs and local dispatcher receipts older than three days.
 It preserves the receipts store identity and recovery records for calls still in progress.
-The answer's `file` gives the full path; the caller never chooses a destination.
 `elapsed` is the dispatcher's milliseconds for the run, its ssh and the client's login included, not the engine's bookkeeping; `server_us` is the server's own time for the statement in microseconds, null when it can't be told, including a SQL client cut at the target's size cap: unknown, never cheap.
 In that case, `server_us_why` says the answer was cut at that cap before the query's time could be read from its server; a completed read trimmed afterwards keeps its time.
 The `the-door-and-databases` skill says what each reads and refuses and how to judge a query's timing; `door.help` says what a target allows.
