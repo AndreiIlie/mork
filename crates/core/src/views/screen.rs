@@ -201,9 +201,18 @@ fn hands(state: &State, ctx: Ctx<'_>) -> Vec<HandView> {
         .collect()
 }
 
-// An `approve-brief` hand's sections (fac-696): its card's typed sketch and the mock link its approve covers.
+// The live approval reads the draft and mock address from the card, so a saved hand can keep its original words.
 fn brief(state: &State, a: &mork_types::ask::Ask, ctx: Ctx<'_>) -> Option<mork_types::view::BriefView> {
-    let c = a.card.as_ref().and_then(|id| state.cards.get(id)).filter(|_| a.kind == AskKind::ApproveBrief)?;
+    let c = a.card.as_ref().and_then(|id| state.cards.get(id))?;
+    if a.kind == AskKind::Mock {
+        let detail = c.draft.clone();
+        let mock = crate::lifecycle::mock::link(c, ctx.config)
+            .filter(|url| !detail.as_ref().is_some_and(|draft| draft.contains(url)));
+        return Some(mork_types::view::BriefView { detail, mock, ..Default::default() });
+    }
+    if a.kind != AskKind::ApproveBrief {
+        return None;
+    }
     let mock = crate::lifecycle::mock::link(c, ctx.config).filter(|_| crate::lifecycle::mock::briefing(c));
     let sketch = c.sketch.clone().unwrap_or_default();
     let detail = c.draft.as_deref().map(|plan| plan.strip_prefix(&sketch.words()).unwrap_or(plan).trim().to_owned());

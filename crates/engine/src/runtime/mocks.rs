@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use mork_core::lifecycle::mock::{FOLDER, HOST, LOG};
+use mork_core::decide::Event;
+use mork_core::lifecycle::mock::{self, FOLDER, HOST, LOG};
 use mork_types::{AgentKey, CardId};
 
 use super::Engine;
@@ -12,11 +13,13 @@ use crate::jobs::door_ssh::quoted;
 use crate::jobs::preview::{self as worker, Worker};
 use crate::{clock, random};
 
+const BIND_COLLISION: i32 = 98;
+
 /// The hosts running, those left down until the app starts again, and the cards whose mock
 /// folder is made.
 #[derive(Default)]
 pub struct Mocks {
-    running: BTreeMap<CardId, Worker>,
+    running: BTreeMap<CardId, (u16, Worker)>,
     down: BTreeSet<CardId>,
     made: BTreeSet<CardId>,
 }
@@ -25,24 +28,18 @@ impl Engine {
     /// Ends the hosts of cards whose step is over, marks down those that exited, makes the wanted
     /// cards' mock folders and, with a Vite host set, starts their hosts.
     pub(super) fn mocks_tick(&mut self) {
-        let wanted: BTreeMap<CardId, u16> = mork_core::lifecycle::mock::wanted(&self.state).into_iter().collect();
-        self.mocks.running.retain(|id, _| wanted.contains_key(id));
+        let wanted: BTreeMap<CardId, u16> = mock::wanted(&self.state).into_iter().collect();
+        self.mocks.running.retain(|id, (port, _)| wanted.get(id) == Some(port));
         self.mocks.down.retain(|id| wanted.contains_key(id));
         self.mocks.made.retain(|id| wanted.contains_key(id));
-        let exited: Vec<(CardId, String)> =
-            self.mocks.running.iter_mut().filter_map(|(id, w)| w.exited().map(|s| (id.clone(), s))).collect();
-        for (id, status) in exited {
-            self.mocks.running.remove(&id);
-            self.mocks.down.insert(id.clone());
-            self.log(&format!("{id}'s mock host exited ({status}): it stays down until the app starts again"));
-        }
-        for (id, port) in wanted {
+        self.mock_exits();
+        for (id, port) in mock::wanted(&self.state) {
             if self.mocks.running.contains_key(&id) || self.mocks.down.contains(&id) {
                 continue;
             }
             match self.mock_start(&id, port) {
                 Ok(Some(w)) => {
-                    self.mocks.running.insert(id, w);
+                    self.mocks.running.insert(id, (port, w));
                 }
                 Ok(None) => {}
                 Err(e) => {
@@ -50,6 +47,29 @@ impl Engine {
                     self.mocks.down.insert(id);
                 }
             }
+        }
+    }
+
+    fn mock_exits(&mut self) {
+        let exited: Vec<_> = self
+            .mocks
+            .running
+            .iter_mut()
+            .filter_map(|(id, (port, worker))| worker.exited().map(|status| (id.clone(), *port, status)))
+            .collect();
+        for (id, port, status) in exited {
+            if status.as_ref().is_ok_and(|s| s.code() == Some(BIND_COLLISION)) {
+                // Keep the exited worker available for the next tick if the replacement couldn't be saved.
+                let d = self.apply(&Event::MockPortCollision { card: id.clone(), port });
+                if d.answer.is_none() {
+                    self.mocks.running.remove(&id);
+                }
+                continue;
+            }
+            self.mocks.running.remove(&id);
+            self.mocks.down.insert(id.clone());
+            let status = status.map_or_else(|e| format!("it couldn't be checked: {e}"), |s| s.to_string());
+            self.log(&format!("{id}'s mock host exited ({status}): it stays down until the app starts again"));
         }
     }
 
@@ -181,6 +201,17 @@ const relay = { name: "mork-mock-watch", configureServer(server) {
   add(root, false);
   server.httpServer?.once("close", () => { clearTimeout(timer); clearTimeout(styled); up?.close(); watched.forEach((w) => w.close()); });
 } };
+const collision = { name: "mork-mock-bind", configureServer({ httpServer }) {
+  const listening = Symbol.for("mork.mock.listening");
+  if (!httpServer || process[listening]) return;
+  httpServer.once("listening", () => { process[listening] = true; });
+  httpServer.once("error", (e) => {
+    if (!process[listening] && e.code === "EADDRINUSE") {
+      console.error(e.message);
+      process.exit(@BIND_COLLISION@);
+    }
+  });
+} };
 export default () => {
   const postcss = own() ? undefined : tailwind();
   const modules = join(web, "node_modules");
@@ -189,7 +220,7 @@ export default () => {
     : {};
   return {
     cacheDir: @CACHE@,
-    plugins: [relay],
+    plugins: [collision, relay],
     resolve: { alias },
     ...(postcss ? { css: { postcss } } : {}),
     server: { fs: { strict: true, allow: [@CLONE@, @VITE@], deny: @DENY@ } },
@@ -208,6 +239,7 @@ fn host_config(clone: &Path, shown: &Path, vite: &str) -> Result<String, String>
         .replace("@CACHE@", &path(&shown.join(HOST).join("cache")))
         .replace("@CLONE@", &path(shown))
         .replace("@VITE@", &path(Path::new(vite)))
+        .replace("@BIND_COLLISION@", &BIND_COLLISION.to_string())
         .replace("@DENY@", DENY);
     let file = Path::new(HOST).join("vite.config.mjs");
     mork_sys::write_beneath(clone, &file, text.as_bytes()).map_err(|e| format!("`{}`: {e}", file.display()))?;

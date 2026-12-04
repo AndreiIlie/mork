@@ -274,6 +274,14 @@ mod tests {
     }
 
     #[test]
+    fn port_range_defaults_only_when_omitted() -> Result<(), ConfigError> {
+        let config = |fields: &str| parse(&format!("[mork]\n{fields}\n[git]\nauthor = 'A <a@b>'"));
+        assert_eq!(config("")?.mork.port_range, "26000-26999");
+        assert_eq!(config("port_range = '41000-41999'")?.mork.port_range, "41000-41999");
+        Ok(())
+    }
+
+    #[test]
     fn project_passes_validate_modes_thresholds_and_reject_retired_keys() -> Result<(), ConfigError> {
         use mork_types::lookback::{Read, Trigger};
 

@@ -159,7 +159,10 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     // A session resumes only once it has started (1.4.6.4).
     let resume = resume && a.session_started;
     let mut short = request.filter(|_| resume).map(|r| short(state, a, (r, codex_exec)));
-    let specification = super::prompt::after_compaction(state, a);
+    let mut specification = super::prompt::after_compaction(state, a);
+    if let Some(mock) = crate::lifecycle::mock::turn_line(state, a, ctx.config) {
+        specification.push_str(&mock);
+    }
     prompt.insert_str(0, &specification);
     if let Some((text, _)) = &mut short {
         text.insert_str(0, &specification);

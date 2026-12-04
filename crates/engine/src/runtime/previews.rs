@@ -36,11 +36,12 @@ impl Engine {
             self.previews.running.remove(&id);
             self.previews.down.remove(&id);
         }
-        let exited: Vec<(CardId, String)> =
+        let exited: Vec<_> =
             self.previews.running.iter_mut().filter_map(|(id, w)| w.exited().map(|s| (id.clone(), s))).collect();
         for (id, status) in exited {
             self.previews.running.remove(&id);
             self.previews.down.insert(id.clone());
+            let status = status.map_or_else(|e| format!("it couldn't be checked: {e}"), |s| s.to_string());
             self.log(&format!("{id}'s preview exited ({status}): it stays down until started again"));
         }
         for (id, (command, port)) in wanted {

@@ -119,8 +119,9 @@ Configure the hosts for the model APIs and package registries your seats use bef
 Each port must be at least 1024, including the first port in a range.
 The list defaults to empty.
 A card also gets its preview and mock ports.
-A review of a card's branch or its PR also gets the approved mock port named in the round request.
-When assigning these, Mork skips live cards' preview and mock ports, the configured web port and every local tunnel port.
+A review of a card's branch or its PR also gets the reviewed card's current approved mock port.
+The default `[mork] port_range` is `"26000-26999"`, outside Linux's default ephemeral range.
+When assigning a preview or mock port, Mork skips live cards' preview and mock ports, the configured web port, every local tunnel port and ports it cannot bind on `127.0.0.1`.
 With `web_port = 0` it skips the port assigned by the OS.
 The bound web bridge port and every configured tunnel port are excluded even when listed.
 Each bridged port appears at the same port on the turn's private loopback, alongside its own test servers.
@@ -1849,10 +1850,14 @@ The builder owns the mock.
 The retired `[seats.mocker]` is refused as a config error; the retired `[seats.baseline]` is ignored.
 
 `[mork] vite` in mork.toml names a folder where the operator ran `npm install vite sass`: the engine serves the mock's folder with it on a second port of the card's, at `http://<card>.localhost:<port>/`, its output in `.git/mork-mock-host/host.log` in the clone, from its opening until the card lands, closes or is done, or its mock is skipped.
+If the mock host hits a bind collision at startup, the engine moves it to a free port in `port_range`, updates the live approval link and posts the new address in the card's room.
+If no port is available, the engine removes the live link and posts that the mock is unavailable.
 No command starts or stops it.
 Its host reads the clone and writes only its own `.git/mork-mock-host/`, where its configuration, cache and log live.
 With no `vite` set, or no free port, the mock runs unserved: the engine's requests say so, and the specification holder raises it in its flagged hand message.
-The card's seats get a line at their session's start with the mock's folder and link, and its review card's round request carries the link and says how the mock is judged.
+The card's seats get the mock's folder at their session's start.
+The review card's round request carries the link and says how the mock is judged.
+Each new turn uses the current mock link and wall port.
 Kept on the card across restarts and its later full runs; `card.show` says `visual`.
 Answers `{"visual": {"card", "visual"}}`.
 Refused for a card not in the state, a card that is not full, and a card that has ended.

@@ -117,7 +117,7 @@ When work needs one of his hidden files, what he runs or its ports, send your pr
 Where the clone's `.git/` is read-only, a full card's builder at brief and a report card's foreman, it lives in the card's shared `work/<card>/` folder instead.
 A walled turn can run loopback servers of its own.
 It reaches the machine on its project's `host_ports` and its card's preview (`MORK_PORT`) and mock ports, excluding the web bridge and configured tunnels.
-A linked review card can also reach the approved mock port named in its round request.
+A linked review card can also reach the reviewed card's current approved mock port.
 For web access, use the HTTP proxy in `HTTPS_PROXY`.
 It opens CONNECT tunnels only to the hosts and ports listed in `mork.toml` under `domains`.
 Direct external TCP, UDP and DNS are closed.

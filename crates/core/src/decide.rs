@@ -25,6 +25,8 @@ pub use crate::agents::turns::SessionSeen;
 pub struct Ctx<'a> {
     pub now: i64,
     pub config: &'a Config,
+    /// Host ports the engine could not bind on IPv4 loopback.
+    pub unavailable_ports: &'a std::collections::BTreeSet<u16>,
     pub claude_accounts: &'a std::collections::BTreeMap<String, mork_types::usage::ClaudeAccountStatus>,
     pub reservation_costs: Option<&'a mork_types::routing::Costs>,
     /// The score table every engine choice of a model and effort reads (fac-835).
@@ -99,6 +101,11 @@ pub enum Event {
         text: String,
         /// What makes it once only (`reload:<id>`), journaled with it so a repeat is seen.
         key: Option<String>,
+    },
+    /// The mock worker reported a bind collision before it began listening.
+    MockPortCollision {
+        card: CardId,
+        port: u16,
     },
     /// A job that belongs to no agent's turn (a build) is recorded, `launching` (1.4.3.1).
     JobRecorded {
@@ -315,6 +322,7 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         }
         Event::MasterSeen { tip, current, pinned } => updates::seen(state, tip, current, pinned.as_ref(), ctx),
         Event::EngineSays { place, text, key } => crate::messages::engine_says(state, place, text, key.as_deref(), ctx),
+        Event::MockPortCollision { card, port } => crate::lifecycle::mock::collided(state, card, *port, ctx),
         Event::JobRecorded { job } => turns::recorded(state, job),
         Event::LimitsSeen { limits, at, whole } => usage::seen(state, limits, at.as_ref(), *whole, ctx),
         Event::DoorAsked { call, validator, stopped, door } => {

@@ -61,15 +61,19 @@ pub fn live_card_ports(state: &State) -> impl Iterator<Item = (u16, &CardId)> {
         .flat_map(|c| [c.port, c.mock.and_then(|m| m.port)].into_iter().flatten().map(|port| (port, &c.id)))
 }
 
-// One port per live card (4.3.4).
-pub(super) fn port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
-    let (from, to) = ctx.config.mork.port_range.split_once('-')?;
+/// The configured range of concrete preview and mock ports.
+pub fn port_range(configured: &str) -> Option<std::ops::RangeInclusive<u16>> {
+    let (from, to) = configured.split_once('-')?;
     let (from, to): (u16, u16) = (from.trim().parse().ok()?, to.trim().parse().ok()?);
+    Some(from.max(1)..=to)
+}
+
+pub(super) fn port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
     let mut used: std::collections::BTreeSet<_> = live_card_ports(p.state).map(|(port, _)| port).collect();
-    used.extend(p.all_new_cards().iter().filter_map(|c| c.port));
+    used.extend(p.all_new_cards().iter().flat_map(|c| [c.port, c.mock.and_then(|m| m.port)].into_iter().flatten()));
     used.extend(ctx.config.mork.web_port);
     used.extend(ctx.config.tunnels.values().map(|t| t.port));
-    (from..=to).find(|n| !used.contains(n))
+    port_range(&ctx.config.mork.port_range)?.find(|n| !used.contains(n) && !ctx.unavailable_ports.contains(n))
 }
 
 // Refusal must precede the fetch, clone and first turn of a new run.
