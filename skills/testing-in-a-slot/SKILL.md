@@ -15,6 +15,8 @@ A researcher's run takes a project slot and a machine test run, but not its card
 - **One wall-test file of a full card on `[mork] project`:** when `[mork] project` is configured, its full card's builder at brief or in a writable turn may use `mork test --walls [--no-default-features] <file> [<filter>]`.
   If a disconnect, turn end, reload or restart stops the run, request it again.
 - **A JavaScript proof kept under `.git/`** runs with plain `node`, written with `node:test` or `assert`, never as a Jest test, which never looks inside `.git/`: `mork test --run node .git/mork/review-proofs/round-<n>/<proof>.js`, from the clone's root.
+- **A Rust proof kept under `.git/`** runs from the clone's root with `TMPDIR` set to the absolute path of a scratch folder of your own in the clone: `TMPDIR=<your scratch folder> mork test --run sh .git/mork/review-proofs/round-<n>/<proof>.sh`.
+  Step 7 of the `reviewing-a-topic` skill says how it builds.
 - **Each deliverable’s `built`:** on the committed change run the checks and tests covering the files it touched.
   Report the commit, commands and results in that reply.
 - **The checks gate, before you hand on:** `mork test --checks`, the project's checks command on your clone as it stands, uncommitted changes and new files included, so you can run it before you commit.

@@ -4,6 +4,8 @@ Restrained developer-tool visual system for the web UI, built on Cold Geist dark
 
 Dark only (`color-scheme: dark`). No light theme.
 
+Desktop only, down to 850px wide: there the 260px Sidebar and the 360px Card Tree leave the Card Room's right pane about 230px.
+
 All tokens are defined in `web/src/index.css` inside `@theme`, where Tailwind's default colour palette (`--color-*`), radii (`--radius-*`), and text scale (`--text-*`) are reset to `initial` so only the tokens below exist. Global `html, body` and `:focus-visible` rules live in `@layer base` so utility overrides (such as `focus-visible:outline-none` on the fused composer textarea) work cleanly while keeping `:focus-visible` outlines everywhere else.
 
 ## Fonts

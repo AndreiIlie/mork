@@ -31,9 +31,11 @@ Before approval, edits are confined to a visual card's mock.
    Its title and description are the issue and the operator's words, whoever typed them; they and his explicit decisions, plus decisions settled on his delegation by the project's orchestrator answering given asks, are authoritative.
    Build on them and challenge an earlier decision by raising a question in your flagged hand message (never deciding a change alone).
    A solution the text names is his idea, open to that same challenge.
+   An agreed document the card cites (a written design rule such as Mork's `web/DESIGN.md`, an earlier card's approved plan or decisions) is settled like the card's words: build on it and ask only about a departure from it.
    A note that is not a decision stays a proposal.
 3. **At brief, raise a specification ask only for a real tradeoff or a departure.**
    Ask when two defensible options have materially different consequences or when you propose to widen, drop or contradict the card's words or a standing decision.
+   Judge how material a choice is by how hard it is to undo: a choice between defensible options that is hard to undo (persisted data or its format, a public interface, money, permissions or security) is always an ask, and one an ordinary later change could undo inside the code is a default stated in the recap, naming the alternative set aside.
    Use your flagged hand in your own room at every delegation level.
    When an in-scope detail follows established practice, state the default in the recap.
    For example, extending an existing check to more targets carries its warning policy into the plan.
@@ -66,6 +68,7 @@ Before approval, edits are confined to a visual card's mock.
    A question of his is a probe, answered and never pushed back on, and his 1, 2, yes or no to an ask answers it and is no new proposal.
    **Ask one decision at a time,** in your own room, in your flagged hand message, and end `working`.
    Every ask, delegated or not, follows the Mork manual's form ("Messages"), its question naming the behaviour; the delegation-off opener above is the one exception, listing the touched code and real forks with no options.
+   An ask's first sentence never repeats its headline.
    For a consequential tradeoff, include the strongest materially different option and its cost.
    A design question (where a window lives, what a button does, anything that changes gameplay or existing visuals) gets `design` true in that hand, tagging it "design"; leave every other unmarked; a child's question is its parent's to mark.
    **A message of his that asks something is answered** in your flagged hand message, ending `working`, following the probe rule in the Mork manual's "When things go wrong": never recorded as a decision, never folded into a recap.
@@ -87,6 +90,7 @@ Before approval, edits are confined to a visual card's mock.
    Plan each later one in the fresh session its rollover starts, from the finished deliverables' committed diff and handoffs, bringing its questions then.
    Your hand's `changes` and `code_shape` hold the sketch of the shape, written after you read the code, and its `message` the long plan.
    Give this deliverable’s change, code shape by file, proof and risks.
+   Before recapping, check that each rule the plan states depends only on fields the code can read where the rule applies.
    State convention-following defaults in the sketch for `approve` to settle.
    They need no separate ask or decision note.
    The recap adds nothing outside the card's scope.

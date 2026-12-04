@@ -71,6 +71,7 @@ Nothing reviews a review card in turn.
    A finding raised again by its number keeps that `#<n>` after the name (`[reviewer-1] #5 …`), or at the start of your own: it stays that open finding, at its new place and in its new words, which Mork posts on its unresolved pull-request thread to explain why it is still open on the new commit (not on a head where an `answer` was already posted).
    Executable proofs, your reviewers' and your own, are written and saved as step 7 of the `reviewing-a-topic` skill says.
    For your verdict, put each kept finding's proofs in `.git/mork/proofs/round-<n>/`, <n> this round's number, named by the finding's number in that verdict (`1-overflow.sh` proves finding 1); a finding raised again gets its proof there too, copied from the earlier round's folder under its new number.
+   A performance finding's proof there keeps the command that makes its data and the command that measures it, as step 5 of the `reviewing-a-topic` skill says.
    A failed round's own folder alone is copied into our card's clone for its fix, as the `joins-and-the-train` skill says.
    The review clone's whole `.git/mork/` is kept through the later rounds by each replacement clone: your working files there, and each earlier round's proofs folder for rechecks.
    For your own proofs that need a browser, follow the Chromium sentence in step 7 of the `reviewing-a-topic` skill.

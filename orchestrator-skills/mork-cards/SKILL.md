@@ -26,6 +26,7 @@ Start it when your session starts, and again at the start of every turn it wakes
 A second `wakes` for the same project replaces the first.
 The lines: `ask given to you: <ask>` (on a delegated card, `ask given to you (delegated): <ask>` or `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
 A wake line never carries a request's or a message's text: read it with `history <place> 999999 <n>` or `card.show <card>`.
+Keep the `seq` of the last message you handled in each place, and match each wake line to the sender's messages after it in that place's history (`history main` for another orchestrator's): a batch can hold several lines, and a line can come again after a reload cuts a run, so each message is handled once.
 An `opinion` line asks your opinion in your own chat with the operator: send nothing to the seat.
 
 ## Cards
@@ -89,6 +90,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Keep other card asks, questions and status in Mork.
   Anything you bring him is 3 lines at most: the question, your pick, one line why.
 - **Approving:** while a non-visual card's `approve-brief` ask is given to you, `approve <card>` approves the plan as last recapped.
+  Approve it with `approve <card> --ask <id>`, naming the given ask: each deliverable's plan opens its own `approve-brief` ask, and one a newer recap superseded is refused.
   Before approving, test every check, guard, alarm, state or recovery path the plan adds: it must stop a failure that happens in normal use, and someone must be able to act when it fires.
   A race, a rare chain of unusual events, or a check that can only report what already happened (a merge already done) fails it: instead of approving, message the holder to drop it, or leave the ask for the operator.
   Give a given ask whose option adds such a mechanism the same test.

@@ -50,7 +50,7 @@ A full card's builder at brief or in an approved writable turn on the configured
 
 ## Tests
 
-Four things are tested: the wall (what a seat's job can see, reach and write), the door (it runs nothing without its approval, passes arguments as literal words and leaks no credential), pure state-machine transitions in `mork-core` (`decide` in memory, with no filesystem, git, or sandbox), and narrow unit or isolated temp-dir tests in `crates/engine` for parsers, symlink/filesystem safety helpers, and in-flight turn recovery. Recovery fixtures replay saved job folders and state in a temporary directory without starting processes or waiting on timers.
+Four things are tested: the wall (what a seat's job can see, reach and write), the door (it runs nothing without its approval, passes arguments as literal words and leaks no credential), pure state-machine transitions in `mork-core` (`decide` in memory, with no filesystem, git, or sandbox), and narrow unit or isolated temp-dir tests in `crates/engine` for parsers, symlink/filesystem safety helpers, secret-masking and hide-list safety helpers (tested in memory), and in-flight turn recovery. Recovery fixtures replay saved job folders and state in a temporary directory without starting processes or waiting on timers.
 
 No other integration test is added: none for crash recovery, timing, or the window. A change to the wall, the door, a `mork-core` transition, or a tested `crates/engine` parser, safety helper, or turn recovery path keeps its tests true. When a test flakes, fix the source of nondeterminism or use a deterministic fixture that exercises the same behavior. Never mask a flake with sleeps or retries.
 
