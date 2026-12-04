@@ -508,6 +508,71 @@ fn overview_checks_failure_unasked_round_and_restarted_review_run() {
 }
 
 #[test]
+fn overview_keeps_passed_pr_review_round_when_closed() {
+    use mork_types::card::{Card, Mode};
+    use mork_types::review::{Review, Round, Verdict};
+    use mork_types::view::OverviewStageAt;
+    use mork_types::{CardId, Sha};
+
+    let mut s = Sim::new();
+    let id = CardId::new("pr-web-9");
+    let mut card = Card::new(id.clone(), "web", "PR 9", Mode::Review, 1, 200);
+    card.stage = Stage::Review;
+    card.pr = Some(9);
+    card.first_seq = 1;
+    card.review = Some(Box::new(Review {
+        rounds: vec![Round {
+            size: None,
+            test_changes: Vec::new(),
+            n: 1,
+            head: None,
+            commit: Sha::new("aaa"),
+            base: Sha::new("bbb"),
+            files: Default::default(),
+            carried: Default::default(),
+            asked: Some(10),
+            verdict: Some(Verdict::Passed),
+            proofs: None,
+            submitted: None,
+            named: Vec::new(),
+            reviewers: Default::default(),
+        }],
+        ..Review::default()
+    }));
+    s.state.cards.insert(id.clone(), card);
+    s.operator(json!({"close": {"card": id, "why": "Review finished"}})).unwrap();
+    assert_eq!(s.stage(id.as_str()), Stage::Closed);
+
+    let overview = place(&s.state, id.as_str(), None, &Outside::default(), s.ctx()).overview.unwrap();
+    assert_eq!(overview_labels(&overview), ["Review · Round 1"]);
+    assert_eq!(overview.stages[0].at, OverviewStageAt::Passed);
+}
+
+#[test]
+fn overview_keeps_passed_verify_round_when_closed_at_ready() {
+    use mork_types::view::OverviewStageAt;
+
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    s.round_ends(CARD, &[], &[]);
+
+    let card = s.state.cards.get_mut(CARD).unwrap();
+    card.stage = Stage::Ready;
+    card.landing = None;
+    s.journal.push((s.now, "card.stage".into(), Some(CARD.into()), json!({"stage": "ready"})));
+    s.operator(json!({"close": {"card": CARD, "why": "No longer needed"}})).unwrap();
+    assert_eq!(s.stage(CARD), Stage::Closed);
+
+    let overview = place(&s.state, CARD, None, &timeline_outside(&s), s.ctx()).overview.unwrap();
+    assert_eq!(overview_labels(&overview), ["Spec", "Implementation", "Verify · Round 1"]);
+    assert_eq!(overview.stages.last().unwrap().at, OverviewStageAt::Passed);
+}
+
+#[test]
 fn overview_pause_in_land_and_reopened_standalone_review_drop_prior_rounds() {
     use mork_types::card::{Card, Mode};
     use mork_types::review::{Review, Round, Verdict};

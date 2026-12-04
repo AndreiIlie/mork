@@ -376,18 +376,18 @@ fn stage_at(kind: RawKind, last_stage: Option<Stage>, to_fix: bool, review: Opti
     if last_stage.is_some_and(Stage::is_live) {
         return OverviewStageAt::Current;
     }
-    if kind == RawKind::LandBaseMoved {
-        return OverviewStageAt::BaseMoved;
+    let round = match kind {
+        RawKind::Verify(Some(n)) | RawKind::Review(Some(n)) => review.and_then(|r| r.rounds.iter().find(|r| r.n == n)),
+        _ => None,
+    };
+    match (kind, last_stage, round.and_then(|r| r.verdict.as_ref())) {
+        (RawKind::LandBaseMoved, _, _) => OverviewStageAt::BaseMoved,
+        (RawKind::Land, end, _) if end != Some(Stage::Done) => OverviewStageAt::Failed,
+        (RawKind::Verify(_), _, _) if to_fix => OverviewStageAt::Failed,
+        (_, _, Some(Verdict::Failed)) => OverviewStageAt::Failed,
+        (_, Some(Stage::Closed), verdict) if verdict != Some(&Verdict::Passed) => OverviewStageAt::Closed,
+        _ => OverviewStageAt::Passed,
     }
-    let failed_round = matches!(kind, RawKind::Verify(Some(n)) | RawKind::Review(Some(n))
-        if review.and_then(|r| r.rounds.iter().find(|x| x.n == n)).is_some_and(|r| r.verdict == Some(Verdict::Failed)));
-    if (kind == RawKind::Land && last_stage != Some(Stage::Done))
-        || (matches!(kind, RawKind::Verify(_)) && to_fix)
-        || failed_round
-    {
-        return OverviewStageAt::Failed;
-    }
-    if last_stage == Some(Stage::Closed) { OverviewStageAt::Closed } else { OverviewStageAt::Passed }
 }
 
 fn stage_summary(
