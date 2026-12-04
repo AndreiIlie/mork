@@ -34,14 +34,19 @@ fn carries(state: &State, run: Option<&mork_types::card::Card>) -> Vec<Value> {
     all.iter().map(|k| json!({"card": k.id, "title": title(k)})).collect()
 }
 
-// `card.show <card>`: its board file's text and its run, each `null` when it has none; its plan texts only when `full`.
-pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
+// A mixed-case review card is found by its exact spelling first, as `card_exact_or_lowercase` finds a run.
+fn exact_or_lowercase(state: &State, card: &str) -> CardId {
     let exact = CardId::new(card);
-    let id = if state.board.contains_key(&exact) || state.cards.contains_key(&exact) {
+    if state.board.contains_key(&exact) || state.cards.contains_key(&exact) {
         exact
     } else {
         CardId::new(card.to_lowercase())
-    };
+    }
+}
+
+// `card.show <card>`: its board file's text and its run, each `null` when it has none; its plan texts only when `full`.
+pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
+    let id = exact_or_lowercase(state, card);
     let on_board = state.board.get(&id);
     let run = state.cards.get(&id);
     let (title, project) = match (on_board, run) {
