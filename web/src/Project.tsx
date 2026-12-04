@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NewCard, StartStrip } from "./BoardForms";
-import { cardTarget, duration, plural, shortAge } from "./format";
+import { duration, plural, shortAge } from "./format";
 import { ChevronIcon } from "./icons";
 import { RefusalLine, useHandOffers } from "./offers";
 import { PageLink, cardPath, settingsProjectPath } from "./route";
@@ -26,7 +26,7 @@ function MergeQueueSection({ queue, nowMs }: { queue: MergeQueue; nowMs: number 
       />
       <List>
         {queue.slot !== null ? (
-          <Row to={cardPath(cardTarget(queue.slot[0]))}>
+          <Row to={cardPath(queue.slot[0].id)}>
             <span className={`${place} text-gray-1000`}>In slot</span>
             <span title={queue.slot[0].id} className={ID}>{queue.slot[0].id}</span>
             <span className="min-w-0 flex-1 truncate text-label-14 text-gray-1000">{queue.slot[0].title}</span>
@@ -39,7 +39,7 @@ function MergeQueueSection({ queue, nowMs }: { queue: MergeQueue; nowMs: number 
           </Row>
         )}
         {queue.waiting.map(([r, at], i) => (
-          <Row key={r.id} to={cardPath(cardTarget(r))}>
+          <Row key={r.id} to={cardPath(r.id)}>
             <span className={`${place} text-gray-700`}>#{i + 1} in line</span>
             <span title={r.id} className={ID}>{r.id}</span>
             <span className="min-w-0 flex-1 truncate text-label-14 text-gray-900">{r.title}</span>
@@ -148,9 +148,9 @@ function AreaRows({ group, startable, start, live }: { group: BoardGroup; starta
           <div key={r.id}>
             <Row
               indent={1}
-              to={r.ran ? cardPath(cardTarget(r)) : undefined}
+              to={r.ran ? cardPath(r.id) : undefined}
               actions={
-                startable && !r.room ? (
+                startable ? (
                   <Button tier="secondary" size="sm" pressed={start.id === r.id} disabled={!live} onClick={() => start.select(start.id === r.id ? null : r.id)}>
                     Start
                   </Button>
@@ -163,7 +163,7 @@ function AreaRows({ group, startable, start, live }: { group: BoardGroup; starta
               <span className="min-w-0 flex-1 truncate text-label-14 text-gray-1000">{r.title}</span>
               {r.status !== undefined && <span className={`shrink-0 ${MONO} text-gray-700`}>{r.status}</span>}
             </Row>
-            {startable && !r.room && start.id === r.id && <StartStrip card={r} view={start.view} live={live} onDone={() => start.select(null)} />}
+            {startable && start.id === r.id && <StartStrip card={r} view={start.view} live={live} onDone={() => start.select(null)} />}
           </div>
         ))}
     </>
