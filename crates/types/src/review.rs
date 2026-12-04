@@ -1,6 +1,8 @@
 //! Review state binds rounds and findings to file content, retaining approvals for unchanged files.
 //! Changed content needs another round (fac-95, fac-111).
 
+pub mod test_changes;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -122,13 +124,14 @@ pub struct Raised {
     pub answer: Option<ActionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped: Option<ActionId>,
-    /// Explanation given when a finding is dropped on a branch review.
+    /// Explanation given when a finding with no thread is dropped: on a branch review, or on a PR before its
+    /// comment posted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped_words: Option<String>,
 }
 
 impl Raised {
-    /// Whether this finding was dropped on a PR thread or a branch review.
+    /// Whether this finding was dropped, on its PR thread or with no thread.
     pub fn is_dropped(&self) -> bool {
         self.dropped.is_some() || self.dropped_words.is_some()
     }
@@ -190,9 +193,8 @@ pub struct Round {
     /// The commit its reviewers read, and the base its diff is against.
     pub commit: Sha,
     pub base: Sha,
-    /// Existing tests and assertions the checks flagged against this round's base.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub test_changes: Vec<String>,
+    #[serde(flatten)]
+    pub test_changes: test_changes::TestChanges,
     /// Files reviewed as `commit` has them: an entry's source-head changes, otherwise unread, unapproved content.
     /// Later rounds omit paths matching their own base in both this candidate and the last round with a verdict.
     pub files: Contents,

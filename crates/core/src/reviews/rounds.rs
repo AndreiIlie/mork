@@ -1,7 +1,7 @@
 //! A review round's request (fac-95, fac-111): the review card's foreman is asked each round with its
 //! commit, its base, the files it reviews and the plan of the card under review, and orchestrates it.
 
-use std::fmt::Write as _;
+use std::{collections::BTreeMap, fmt::Write as _};
 
 use mork_types::CardId;
 use mork_types::card::Card;
@@ -104,11 +104,25 @@ pub(super) fn request(
 }
 
 fn test_changes(out: &mut String, rc: &Card, round: &Round) {
-    let can_carry = !round.carried.is_empty() && !afresh(rc, round.n);
-    let (carried, required): (Vec<_>, Vec<_>) = round
-        .test_changes
-        .iter()
-        .partition(|flag| can_carry && test_flag_path(flag).is_some_and(|path| round.carried.contains_key(path)));
+    let previous = rc.review.as_ref().and_then(|review| {
+        review.current().rev().find(|r| r.n < round.n && matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))
+    });
+    let mut remaining = BTreeMap::new();
+    for key in previous.into_iter().flat_map(|r| &r.test_changes.keys).filter(|key| !key.is_empty()) {
+        *remaining.entry(key).or_insert(0usize) += 1;
+    }
+    let changes = &round.test_changes;
+    let mut carried = Vec::new();
+    let mut required = Vec::new();
+    for (i, flag) in changes.flags.iter().enumerate() {
+        let count = changes.keys.get(i).and_then(|key| remaining.get_mut(key));
+        if let Some(count) = count.filter(|n| **n > 0) {
+            *count -= 1;
+            carried.push(flag);
+        } else {
+            required.push(flag);
+        }
+    }
     for (flags, heading) in [
         (required, "Existing test changes requiring written justification. Give these to the correctness reviewer:"),
         (
@@ -123,15 +137,9 @@ fn test_changes(out: &mut String, rc: &Card, round: &Round) {
             }
         }
     }
-    if !round.test_changes.is_empty() {
+    if !changes.flags.is_empty() {
         out.push_str("\n\n");
     }
-}
-
-fn test_flag_path(flag: &str) -> Option<&str> {
-    let (location, _) = flag.split_once(": modified ").or_else(|| flag.split_once(": deleted "))?;
-    let (path, line) = location.strip_suffix(" (base)").unwrap_or(location).rsplit_once(':')?;
-    line.parse::<usize>().ok().map(|_| path)
 }
 
 fn comparisons(out: &mut String, rc: &Card, round: &Round, rebased: Option<&RebasedPrevious>) -> bool {

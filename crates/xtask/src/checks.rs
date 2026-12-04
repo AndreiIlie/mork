@@ -109,7 +109,7 @@ pub(super) fn run() -> u8 {
         "test changes",
         test_changes::against(&root, &base).map(|flags| {
             for flag in &flags {
-                eprintln!("xtask: test change: {flag}");
+                eprintln!("xtask: test change: {}", flag.text);
             }
             test_changes = flags;
             Vec::new()
@@ -124,8 +124,9 @@ pub(super) fn run() -> u8 {
     }
     report.step("audits", problems(&root, super::audits(), "audits"));
     report.step("web", web(&root));
+    let (flags, keys): (Vec<_>, Vec<_>) = test_changes.into_iter().map(|flag| (flag.text, flag.key)).unzip();
     let document = json!({"status": report.status, "components": report.components,
-        "findings": report.findings, "test_changes": test_changes, "base": base, "head": head.ok()});
+        "findings": report.findings, "test_changes": flags, "test_change_keys": keys, "base": base, "head": head.ok()});
     if let Err(e) = write(&path, &document) {
         eprintln!("xtask checks: couldn't write {}: {e}", path.display());
         return 2;

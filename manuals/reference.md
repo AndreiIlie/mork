@@ -1385,13 +1385,14 @@ Example: `mork ctl resolve pr-web-42 3`, or `mork ctl resolve pr-web-42 4 --decl
 On our card's branch review, the raiser may withdraw a mistaken finding.
 On a branch review, its foreman may drop an open finding raised by one of its reviewers in an earlier round after reconsideration.
 On a PR review, the raiser may withdraw a mistaken finding before anyone replies.
-A PR drop by the operator or an orchestrator requires a person's reply read on the thread.
+A PR drop by the operator or an orchestrator requires a person's reply read on the thread once its comment is posted.
 An agent must act in a turn of the round under way, on its commit.
 On a PR its reply posts once, then the thread is resolved if it was not already.
+A PR finding whose comment was never posted closes at once with nothing posted, ending any wait for its reword; a comment of it still on its way has its thread resolved once posted.
 A person resolving the thread alone closes no finding.
 `--dropped` and `--declined` cannot be combined.
 Words refused by the engine's outward check on a PR reply close no finding: reword the same reply.
-Answers `{"resolve": {"card", "n", "action"}}` for a PR drop’s reply action, or `{"resolve": {"card", "n", "dropped": true}}` for a branch drop.
+Answers `{"resolve": {"card", "n", "action"}}` for a PR drop’s reply action, or `{"resolve": {"card", "n", "dropped": true}}` for a branch drop or a PR finding never posted.
 Later rounds list the drop as settled, not to be raised again.
 
 Example: `mork ctl resolve pr-web-42 3 --dropped 'The address has no account, so the history entry is not needed.'`

@@ -6,6 +6,7 @@ use mork_types::card::{Candidate, Card, Landing};
 use mork_types::config::{Config, ReviewKind};
 use mork_types::landing::HeldRound;
 use mork_types::lease::Pass;
+use mork_types::review::test_changes::TestChanges;
 use mork_types::suites::SuiteNews;
 use mork_types::work::{FinalRun, Purpose};
 use mork_types::{CardId, Sha};
@@ -43,13 +44,16 @@ pub(crate) fn run(p: &mut Poster<'_>, c: Card, k: Candidate, on: Sha, ctx: Ctx<'
     start(p, c, k, on, true, None, ctx);
 }
 
-fn test_changes(report: Option<&serde_json::Value>) -> Vec<String> {
-    report
-        .and_then(|r| r["test_changes"].as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|flag| flag.as_str().map(str::to_owned))
-        .collect()
+fn test_changes(report: Option<&serde_json::Value>) -> TestChanges {
+    let Some(report) = report else { return TestChanges::default() };
+    let Some(entries) = report["test_changes"].as_array() else { return TestChanges::default() };
+    let flags: Vec<_> = entries.iter().filter_map(|flag| flag.as_str().map(str::to_owned)).collect();
+    let keys = report["test_change_keys"]
+        .as_array()
+        .filter(|keys| keys.len() == flags.len() && flags.len() == entries.len())
+        .map(|keys| keys.iter().map(|key| key.as_str().unwrap_or_default().to_owned()).collect())
+        .unwrap_or_default();
+    TestChanges { flags, keys }
 }
 
 // A run of its candidate: its checks against `on`, or its suite, walled.
@@ -76,7 +80,7 @@ fn job(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: Purpose, ctx: Ctx
 
 // Its checks passed: at the queue's front, its suite alone while its rounds approve all it has, else it is verified
 // again; verified, its round, unless none is owed, and its suite start at once, neither waiting for the other.
-fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: Vec<String>, ctx: Ctx<'_>) {
+fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: TestChanges, ctx: Ctx<'_>) {
     k.checked = true;
     if k.queue {
         if !gate::reviewed(&c) || gate::settles(p, &c, &k.contents) || gate::declined(p, &c, on, &k.contents) {

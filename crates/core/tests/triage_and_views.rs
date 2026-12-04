@@ -523,7 +523,7 @@ fn overview_keeps_passed_pr_review_round_when_closed() {
     card.review = Some(Box::new(Review {
         rounds: vec![Round {
             size: None,
-            test_changes: Vec::new(),
+            test_changes: Default::default(),
             n: 1,
             head: None,
             commit: Sha::new("aaa"),
@@ -599,7 +599,7 @@ fn overview_pause_in_land_and_reopened_standalone_review_drop_prior_rounds() {
     rc.review = Some(Box::new(Review {
         rounds: vec![Round {
             size: None,
-            test_changes: Vec::new(),
+            test_changes: Default::default(),
             n: 1,
             head: None,
             commit: Sha::new("aaa"),

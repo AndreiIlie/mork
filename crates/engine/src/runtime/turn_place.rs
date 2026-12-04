@@ -32,7 +32,7 @@ impl Engine {
         };
         let clone = self.opts.home.root().join("clones").join(card.id.as_str());
         if !clone.is_dir() {
-            return Err(format!("{} has no clone", card.id));
+            return cloneless_place(a, card, &clone);
         }
         let clone_s = clone.display().to_string();
         // A foreman's researcher reads the clone from a folder of its own (fac-94).
@@ -99,10 +99,16 @@ impl Engine {
         Ok(TurnPlace { cwd, ..TurnPlace::default() })
     }
 
-    // An unwalled closing turn needs its gone clone's path on the host: an empty folder, kept
-    // until no turn is in it.
+    // An unwalled closing turn, or a review card's foreman with no clone, needs its clone's path on
+    // the host: an empty folder, kept until no turn is in it.
     pub(super) fn closing_dir(&mut self, key: &AgentKey) -> std::io::Result<()> {
-        let Some(a) = self.state.agents.get(key).filter(|a| a.retiring.is_some()) else { return Ok(()) };
+        let cloneless = |a: &mork_types::state::Agent| {
+            let card = mork_core::messages::places::card_of(&self.state, &a.place);
+            card.and_then(|id| self.state.cards.get(&id)).is_some_and(|c| review_foreman(a, c))
+        };
+        let Some(a) = self.state.agents.get(key).filter(|a| a.retiring.is_some() || cloneless(a)) else {
+            return Ok(());
+        };
         let (dir, clone) = self.closing_cwd(a);
         if clone && !dir.exists() {
             std::fs::create_dir_all(&dir)?;
@@ -147,6 +153,29 @@ pub(super) fn show_clone(
         *var = places.shown(var);
     }
     Ok(())
+}
+
+// A review card's foreman is asked to reword even after a run that made no clone (fac-929).
+fn review_foreman(a: &mork_types::state::Agent, card: &mork_types::card::Card) -> bool {
+    card.mode == mork_types::card::Mode::Review && a.role == mork_types::reply::Role::Foreman
+}
+
+// That foreman runs in an empty read-only folder at the clone's path, as a closing turn does, so its
+// session resumes where it ran; any other seat has no turn there.
+fn cloneless_place(
+    a: &mork_types::state::Agent,
+    card: &mork_types::card::Card,
+    clone: &Path,
+) -> Result<TurnPlace, String> {
+    if !review_foreman(a, card) {
+        return Err(format!("{} has no clone", card.id));
+    }
+    let cwd = clone.display().to_string();
+    let env = BTreeMap::from([
+        ("MORK_CARD".to_owned(), card.id.as_str().to_owned()),
+        ("MORK_PROJECT".to_owned(), card.project.to_string()),
+    ]);
+    Ok(TurnPlace { cwd: cwd.clone(), empty: Some(cwd), env, ..TurnPlace::default() })
 }
 
 // Made beneath the clone through no link, so the wall mounts a real folder and `.git` is never made.

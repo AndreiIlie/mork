@@ -985,6 +985,7 @@ dependencies = [
  "serde",
  "serde_derive_internals",
  "serde_json",
+ "sha2",
  "syn 2.0.119",
  "toml",
 ]
