@@ -31,6 +31,8 @@ pub enum Why {
     Start,
     /// Its engine choice's pool closed under it.
     PoolClosed,
+    /// A child's provider refused its turn for a content policy (fac-827).
+    PolicyRefused,
 }
 
 impl Why {
@@ -38,6 +40,7 @@ impl Why {
         match self {
             Self::Start => "start",
             Self::PoolClosed => "pool closed",
+            Self::PolicyRefused => "policy refused",
         }
     }
 }
@@ -180,7 +183,9 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
                 Eligible::Unpriced(pool) => {
                     field.unpriced.insert(pool);
                 }
-                Eligible::Runs { pool, monthly, quote } if without != Some(pool.as_str()) => {
+                Eligible::Runs { pool, monthly, quote }
+                    if without != Some(pool.as_str()) && !a.refused_clis.contains(&key.cli) =>
+                {
                     // Elo less penalty and demand times the price in the operator's dollars, a quota point being a
                     // hundredth of the pool's week, times the pool's quota factor.
                     let price = row.price
@@ -439,4 +444,15 @@ pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, repor
         return follow_room(p, a, &AgentKey::new(room), reported.then_some(hit.as_str()), ctx);
     }
     assign(p, a, Why::PoolClosed, Some(&hit), ctx).is_ok()
+}
+
+/// A child's turn its provider refused for a content policy (fac-827): its CLI is left out of the seat's engine
+/// choices for good, and an engine pair is chosen again at once. `Err` says why the pair stays.
+pub(crate) fn after_refusal(p: &mut Poster<'_>, a: &mut Agent, cli: Cli, ctx: Ctx<'_>) -> Result<(), &'static str> {
+    a.refused_clis.insert(cli);
+    let at = super::models::standing(p.state, a);
+    if super::models::next(ctx.config, a, at).is_some_and(|c| c.by != ENGINE) {
+        return Err("it is the operator's pick");
+    }
+    assign(p, a, Why::PolicyRefused, None, ctx).map_err(|_| "no other CLI is open")
 }

@@ -211,8 +211,26 @@ fn failed_or_waits(
             wait_for_limit(p, a, job, until, session, ctx);
             Settlement::Failed { words: words.to_owned() }
         }
-        None => failed(p, a, words),
+        None => match refusing_cli(a, session) {
+            Some(cli) => {
+                in_error(a, words);
+                super::children::refused(p, a, cli, words, ctx);
+                Settlement::Failed { words: words.to_owned() }
+            }
+            None => failed(p, a, words),
+        },
     }
+}
+
+// A child's policy refusal goes to its parent, never to an error ask (fac-827): the CLI its turn launched on.
+fn refusing_cli(a: &Agent, session: &SessionSeen) -> Option<mork_types::config::Cli> {
+    let launched = session.selection.as_ref().map(|s| s.cli).or_else(|| a.choice.as_ref().map(|c| c.cli));
+    launched.filter(|_| session.policy_refused && super::children::is_child(a))
+}
+
+fn in_error(a: &mut Agent, words: &str) {
+    a.status = AgentStatus::Error { words: words.to_owned() };
+    super::turns::rewind_news(a);
 }
 
 fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, account: &str, ctx: Ctx<'_>) {
@@ -232,8 +250,7 @@ fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, account: &str, ct
 
 // Its news is given back so a message retries it (1.4.10.1, 4.13.3).
 fn failed(p: &mut Poster<'_>, a: &mut Agent, words: &str) -> Settlement {
-    a.status = AgentStatus::Error { words: words.to_owned() };
-    super::turns::rewind_news(a);
+    in_error(a, words);
     if let Some(card) = crate::messages::places::card_of(p.state, &a.place) {
         let text = if super::fresh::session_missing(words) {
             super::fresh::missing(a)

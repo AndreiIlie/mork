@@ -1,5 +1,6 @@
 use mork_types::CardId;
 use mork_types::action::{Action, ActionStatus};
+use mork_types::ask::{Ask, AskKind};
 use mork_types::card::{Card, Stage};
 use serde_json::{Value, json};
 
@@ -58,7 +59,10 @@ pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
         .asks
         .values()
         .filter(|a| a.open && a.card.as_ref() == Some(&id))
-        .map(|a| json!({"id": a.id, "kind": crate::messages::asks::word(a.kind), "text": a.text, "place": a.place}))
+        .map(|a| {
+            let text = if full { ask_text(a, run) } else { a.text.clone() };
+            json!({"id": a.id, "kind": crate::messages::asks::word(a.kind), "text": text, "place": a.place})
+        })
         .collect();
     let run_json = run.map_or(Value::Null, |c| {
         json!({"run": c.run, "stage": c.stage.as_str(), "mode": mode_word(c.mode), "paused": c.paused,
@@ -93,6 +97,17 @@ pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
     Decision::ok(json!({"card.show": if full { show } else { compact(show) }}))
 }
 
+// The approval text ends with the mock link, if any, after the sketch already shown in the brief.
+fn ask_text(ask: &Ask, run: Option<&Card>) -> String {
+    if ask.kind == AskKind::ApproveBrief
+        && let Some(sketch) = run.and_then(|c| c.sketch.as_ref())
+        && let Some((label, suffix)) = ask.text.split_once(&format!("\n\n{}", sketch.words()))
+    {
+        return format!("{label}{suffix}");
+    }
+    ask.text.clone()
+}
+
 // A compact `card.show` leaves out the plan texts and handoffs, which a seat's prompt carries (fac-897).
 fn compact(mut show: Value) -> Value {
     let Some(o) = show.as_object_mut() else { return show };
@@ -104,9 +119,6 @@ fn compact(mut show: Value) -> Value {
     let deliverables = o.get_mut("deliverables").and_then(Value::as_array_mut).into_iter().flatten();
     for d in deliverables.filter_map(Value::as_object_mut) {
         d.remove("handoff");
-        if let Some(approved) = d.get_mut("approved").and_then(Value::as_object_mut) {
-            approved.remove("text");
-        }
     }
     show
 }
@@ -124,7 +136,14 @@ fn deliverables(run: Option<&Card>) -> Value {
     let Some(plan) = run.and_then(|c| c.plan.as_ref()) else { return json!([]) };
     let one = |(i, d): (usize, &mork_types::card::Deliverable)| {
         let task = (!d.tasks.is_empty()).then_some(d.current + 1);
-        json!({"n": i + 1, "name": d.name, "intent": d.intent, "approved": d.approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff})
+        let approved = d.approved.as_ref().map(|a| {
+            let mut metadata = json!({"approval": a.approval, "verified": a.verified});
+            if !a.risks.is_empty() {
+                metadata["risks"] = json!(a.risks);
+            }
+            metadata
+        });
+        json!({"n": i + 1, "name": d.name, "intent": d.intent, "approved": approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff})
     };
     plan.deliverables.iter().enumerate().map(one).collect()
 }
@@ -214,14 +233,15 @@ pub(super) fn actions(state: &State) -> Decision {
 #[cfg(test)]
 mod tests {
     use mork_types::CardId;
-    use mork_types::card::{Approval, ApprovedVia, Card, Mode, Stage};
+    use mork_types::ask::{Ask, AskKind, Color};
+    use mork_types::card::{Approval, ApprovedVia, Card, Mode, Sketch, Stage};
     use mork_types::plan::{ApprovedPlan, Deliverable, Plan};
     use mork_types::state::Sender;
     use serde_json::{Value, json};
 
     use crate::state::State;
 
-    fn state() -> State {
+    fn state(approved_current: bool) -> State {
         let approved = ApprovedPlan {
             text: "The approved plan".into(),
             approval: Approval { by: Sender::Operator, via: ApprovedVia::Approve, at_ms: 7 },
@@ -234,46 +254,74 @@ mod tests {
             handoff: Some("What it left".into()),
             ..Deliverable::default()
         };
+        let sketch = Sketch { changes: vec!["The change".into()], code_shape: vec!["The code".into()] };
+        let mut current = Deliverable { name: "Second".into(), ..Deliverable::default() };
+        if approved_current {
+            current.approved =
+                first.approved.clone().map(|plan| ApprovedPlan { text: "The active plan".into(), ..plan });
+        }
         let card = Card {
             id: CardId::new("fac-1"),
             project: "mork".into(),
             mode: Mode::Full,
-            stage: Stage::Brief,
+            stage: if approved_current { Stage::Build } else { Stage::Brief },
             brief: Some("The outline".into()),
-            draft: Some("The draft".into()),
+            draft: (!approved_current).then(|| format!("{}\n\nThe draft", sketch.words())),
             previous_plan: Some("The previous plan".into()),
-            plan: Some(Plan { deliverables: vec![first, Deliverable::default()], current: 1 }),
+            plan: Some(Plan { deliverables: vec![first, current], current: 1 }),
+            sketch: Some(sketch.clone()),
             ..Card::default()
         };
         let mut state = State::default();
+        if !approved_current {
+            let ask = Ask::new(
+                "fac-1/approve-brief/1".into(),
+                "fac-1",
+                Some(card.id.clone()),
+                AskKind::ApproveBrief,
+                Color::Yellow,
+                &format!("Approve Second\n\n{}\n\nmock: http://fac-1.localhost:40000/", sketch.words()),
+            );
+            state.asks.insert(ask.id.clone(), ask);
+        }
         state.cards.insert(card.id.clone(), card);
         state
     }
 
-    fn show(full: bool) -> Value {
-        let d = super::card(&state(), "fac-1", full);
+    fn show(full: bool, approved_current: bool) -> Value {
+        let d = super::card(&state(approved_current), "fac-1", full);
         d.answer.and_then(Result::ok).unwrap_or_default()["card.show"].clone()
     }
 
     #[test]
     fn a_compact_card_leaves_out_its_plan_texts_and_handoffs() {
-        let compact = show(false);
+        let compact = show(false, false);
         for gone in ["/outline", "/previous_plan", "/brief/message", "/deliverables/0/approved/text"] {
             assert_eq!(compact.pointer(gone), None, "{gone}");
         }
         assert_eq!(compact.pointer("/deliverables/0/handoff"), None);
         assert_eq!(compact.pointer("/brief/state"), Some(&json!("waiting for approval")));
         assert_eq!(compact.pointer("/deliverables/0/approved/approval/at_ms"), Some(&json!(7)));
-        let full = show(true);
-        let texts = [
-            "/outline",
-            "/previous_plan",
-            "/brief/message",
-            "/deliverables/0/approved/text",
-            "/deliverables/0/handoff",
-        ];
-        let said: Vec<_> = texts.iter().filter_map(|p| full.pointer(p)).collect();
-        let want = ["The outline", "The previous plan", "The draft", "The approved plan", "What it left"];
-        assert_eq!(said, want.map(|w| json!(w)).iter().collect::<Vec<_>>());
+        assert!(compact["asks"][0]["text"].as_str().is_some_and(|text| text.contains("The change")));
+    }
+
+    #[test]
+    fn a_full_card_shows_only_the_current_deliverables_plan_text() {
+        let draft = show(true, false);
+        assert_eq!(draft["brief"]["message"], "What changes\n- The change\n\nCode shape\n- The code\n\nThe draft");
+        assert_eq!(draft["asks"][0]["text"], "Approve Second\n\nmock: http://fac-1.localhost:40000/");
+
+        let approved = show(true, true);
+        assert_eq!(approved["brief"]["message"], "The active plan");
+        assert_eq!(approved["brief"]["state"], "approved");
+        assert_eq!(approved.pointer("/deliverables/1/approved/text"), None);
+
+        for full in [draft, approved] {
+            assert_eq!(full["outline"], "The outline");
+            assert_eq!(full["previous_plan"], "The previous plan");
+            assert_eq!(full["deliverables"][0]["handoff"], "What it left");
+            assert_eq!(full["deliverables"][0]["approved"]["approval"]["at_ms"], 7);
+            assert_eq!(full.pointer("/deliverables/0/approved/text"), None);
+        }
     }
 }

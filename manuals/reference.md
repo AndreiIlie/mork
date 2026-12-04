@@ -904,6 +904,7 @@ The child is `<card>/<role>-<n>` (`ex-550/researcher-2`), numbered after the las
 Its parent posts `task` to the child’s DM, `<card>/<role>-<n>/dm`, as a request that wakes it.
 It has a session of its own, which its later tasks resume: its parent's message to it by name (`researcher-1`), or the operator's in its DM.
 The engine reports its `built`, `reported` or `blocked` to its parent in its parent's room, reaching its running turn between tool calls or waking it for its next turn.
+A turn its provider refuses for a content policy raises no error ask: the engine reports it to its parent there as a request, naming the CLI, the refusal's first line and the pair the child's next turn runs on, and a message to the child retries it.
 No child submits the card: a full card's builder submits it with its last deliverable's `built`, after merging `origin/<base>` in that turn.
 Between its parent's turns, a question, `blocked`, or a red hand outside a reviewer's verdict wakes it at once.
 A plain completion or a reviewer's verdict with `ask` false, reaching its parent between turns with no wake owed, while another numbered child is at work (its turn running, or one owed it that may start now: unpaused, any usage limit reset) is held: the held reports wake their parent once, carrying their round, when its last numbered child at work stops, and stay held until a turn reads them in its news.
@@ -1163,6 +1164,7 @@ Demand is the Elo a dollar must buy at the rating: the table's value for its ste
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
 The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring its windows' pace) and doubled by `save`.
 The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*` or `gemini-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
+A CLI whose provider refused one of a child's turns for a content policy is left out of that seat's engine choices from then on, and its engine pair is chosen again at once; an operator's pick stays.
 Each choice journals `seat.choice` on the seat's card (see `history.journal` and docs/journal.md).
 A seat with no open candidate is refused at the command; an engine-started one waits, asking nobody, and the engine chooses once a candidate opens.
 Only the engine's choice is ever made again: when a turn reaches a usage limit, or a reached window closes its pool, the engine chooses again at the same rating, leaving out the pool that turn hit; with no other open candidate it waits for the reset.
@@ -1506,7 +1508,9 @@ A card whole: its board file's text, notes and acceptance, its run, its open ask
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
 Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
-With `--full` (JSON: `"full": true`) `brief` also carries its `message`, each `approved` its `text`, each deliverable its `handoff`, and the card its `outline` and `previous_plan`.
+With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.
+Each deliverable's `approved` carries approval metadata.
+An approval ask's `text` keeps its label and any mock link, with the plan sketch in `brief.message`.
 `carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
 A read.
 
@@ -2150,7 +2154,8 @@ Its checks folder's git checkout is mounted read-only in the wall (the folder al
 The output names the checks command, the checks folder's commit and whether it is clean, then the checks' exit, the log's path and the findings their report names; nothing it finds is kept.
 A run the gate wouldn't trust (no report, a report without a findings list, a status that isn't the exit, exit 0 naming findings, exit 1 naming nothing, a finding outside the clone, any other exit) says why, after what failed, the log's last 30 lines and its path.
 It exits 0 when the checks pass, 1 for findings, 2 for a run the gate wouldn't trust or a checks folder with uncommitted changes, which isn't run.
-A project with no checks says so and exits 0.
+When the project has no separate checks command, the output says so and shows the configured test command verification runs, if any.
+In that case it takes no test slot and exits 0 unless the commit-message scan fails.
 
 Example: `mork test --checks`
 
