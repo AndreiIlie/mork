@@ -1,7 +1,7 @@
 //! A review's findings on its PR (fac-111): each comment kept with its finding, resolved once its raiser
 //! verified its fix (`resolve`), or a decision of the operator's rules it out, said on its thread (fac-349).
 
-use mork_types::action::{ActionStatus, ActionWhat};
+use mork_types::action::{ActionStatus, ActionWhat, RecheckSource};
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::protocol::{ErrorBody, ErrorCode};
@@ -59,9 +59,11 @@ pub(super) fn failed(p: &mut Poster<'_>, card: &Card, ctx: Ctx<'_>) -> String {
         if super::threads::silent(x) || super::threads::answered_here(p, x, card.head.as_ref()) {
             continue;
         }
-        let body = still_open_body(x, &commit, named.contains(&x.n));
+        let detail = if named.contains(&x.n) { parts_body(&x.summary, &x.proof) } else { String::new() };
+        let recheck = (!detail.is_empty()).then_some(RecheckSource { run: card.run, round, finding: x.n });
+        let body = still_open_body(&commit, &detail);
         let repo = crate::queue::pr::repo_of(card, ctx.config);
-        let what = ActionWhat::ReplyComment { card: card.id.clone(), pr, comment: thread, commit, body, repo };
+        let what = ActionWhat::ReplyComment { card: card.id.clone(), pr, comment: thread, commit, body, repo, recheck };
         comment(p, what, false);
         replies.push(format!("#{}", x.n));
     }
@@ -150,7 +152,7 @@ pub(super) fn reply_declined(p: &mut Poster<'_>, c: &Card, comment: u64, ctx: Ct
     let (Some(pr), Some(commit)) = (c.pr, c.head.clone()) else { return };
     let body = DECLINED.to_owned();
     let repo = crate::queue::pr::repo_of(c, ctx.config);
-    p.act_as(ActionWhat::ReplyComment { card: c.id.clone(), pr, comment, commit, body, repo }, true);
+    p.act_as(ActionWhat::ReplyComment { card: c.id.clone(), pr, comment, commit, body, repo, recheck: None }, true);
 }
 
 // Neutral wording naming nobody (fac-725).
@@ -171,10 +173,12 @@ pub(super) fn mark_resolved(
     from: &Sender,
     declined: bool,
 ) -> Option<Option<u64>> {
-    let x = c.review.as_deref_mut()?.raised.iter_mut().find(|x| x.n == n && !x.resolved)?;
+    let review = c.review.as_deref_mut()?;
+    let x = review.raised.iter_mut().find(|x| x.n == n && !x.resolved)?;
     x.resolved = true;
     x.declined = declined;
     let (comment, by) = (x.comment, x.by.clone());
+    review.reword.remove(&n);
     let data = json!({"n": n, "by": by, "from": from.label(), "declined": declined});
     p.journal("review.resolved", Some(c.id.as_str()), data);
     Some(comment)
@@ -199,6 +203,7 @@ pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, decli
         return Decision::ok(json!({"resolve": {"card": id.as_str(), "n": n, "already": true}}));
     }
     let found_n = found.n;
+    let rewording = c.review.as_ref().is_some_and(|r| r.reword.contains_key(&found_n));
     let mut p = Poster::for_ctx(state, ctx);
     let Some(comment) = mark_resolved(&mut p, &mut c, found_n, from, declined) else {
         return Decision::ok(json!({"resolve": {"card": id.as_str(), "n": n, "already": true}}));
@@ -208,6 +213,9 @@ pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, decli
         Some(comment) if declined => reply_declined(&mut p, &c, comment, ctx),
         Some(comment) => thread(&mut p, &c, comment, ctx),
         None => {}
+    }
+    if rewording {
+        super::results::done_once_posted(&mut p, &id, ctx);
     }
     let mut d = Decision::ok(json!({"resolve": {"card": id.as_str(), "n": n, "comment": comment.is_some()}}));
     p.finish(&mut d);
@@ -306,12 +314,8 @@ fn current_named(card: &Card) -> &[u32] {
     }
 }
 
-fn still_open_body(x: &Raised, commit: &Sha, rechecked: bool) -> String {
+pub(super) fn still_open_body(commit: &Sha, detail: &str) -> String {
     let head = format!("Still open at {}.", commit.short());
-    if !rechecked {
-        return head;
-    }
-    let detail = parts_body(&x.summary, &x.proof);
     if detail.is_empty() { head } else { format!("{head}\n\n{detail}") }
 }
 

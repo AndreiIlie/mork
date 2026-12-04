@@ -1107,6 +1107,61 @@ fn still_open_pr_reply_includes_updated_explanation_and_respects_suppression() {
     assert_round_three_and_kept_head_replies(&mut sim, RC, FOREMAN, &mut next_id);
 }
 
+#[test]
+fn refused_still_open_reply_returns_to_its_reviewer_for_rewording() {
+    use mork_types::action::{ActionStatus, ActionWhat};
+    use mork_types::card::Stage;
+    use mork_types::work::ActionFailure;
+
+    let (rc, foreman, reviewer) = ("pr-ex-5610", "pr-ex-5610/foreman", "pr-ex-5610/reviewer-1");
+    let mut sim = Sim::new();
+    let mut next_comment = 100;
+    let (h1, h2) = (sha("h1"), sha("h2"));
+    for (head, commit) in [(&h1, sha("c1")), (&h2, sha("c2"))] {
+        sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![pr_entry(5610, head)] });
+        settle_pr_fetch(&mut sim, "feat-5610", head);
+        drive_pr_candidate(&mut sim, rc, &commit, &["src/a.rs"], &["src/a.rs"]);
+        finish_pr_clone(&mut sim, rc, &commit, still_open_threads(json!([])));
+        let summary = if head == &h1 {
+            sim.turn_sending(foreman, &[spawn_cmd(rc, "correctness", "Check")], reply("working", "Spawned"));
+            sim.turn(reviewer, verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, "Missing guard")]));
+            "[reviewer-1] Missing guard"
+        } else {
+            "[reviewer-1] #1 Missing guard in generated code"
+        };
+        sim.turn(foreman, verdict_reply("review-fail", "Issue", vec![finding("src/a.rs", 4, summary)]));
+        sim.suite(rc, 0);
+        if head == &h1 {
+            settle_pr_comments(&mut sim, &mut next_comment);
+        }
+    }
+
+    let refused = sim.action_of(|what| matches!(what, ActionWhat::ReplyComment { comment: 101, .. }));
+    let words = "the reply on the PR names an internal term";
+    sim.returned(&refused.id, Err(ActionFailure::Internals { words: words.into() }));
+    assert_eq!(sim.state.actions[&refused.id].status, ActionStatus::Dropped);
+    assert_eq!(sim.card(rc).stage, Stage::Review);
+    assert!(sim.owed(reviewer));
+    let revised = "The guard also needs to check empty input.";
+    let answer = json!({"answer": {"card": rc, "n": 1, "text": revised}});
+    assert!(sim.operator(answer.clone()).is_err());
+    let prompt = run_turn(&mut sim, reviewer, &[answer], verdict_reply("review-pass", "Reply reworded", vec![]));
+    assert!(prompt.contains(words) && prompt.contains("mork ctl answer pr-ex-5610 1"), "{prompt}");
+    let replacement = sim.action_of(|what| matches!(what, ActionWhat::ReplyComment { comment: 101, .. }));
+    assert_ne!(replacement.id, refused.id);
+    assert!(matches!(
+        &replacement.what,
+        ActionWhat::ReplyComment { commit, body, .. }
+            if commit == &h2 && body == &format!("Still open at {}.\n\n{revised}", h2.short())
+    ));
+    assert_eq!(sim.card(rc).stage, Stage::Review);
+    sim.returned(&replacement.id, Ok(json!({})));
+    let card = sim.card(rc);
+    assert_eq!(card.stage, Stage::Done);
+    let finding = &card.review.unwrap().raised[0];
+    assert!(!finding.resolved && finding.answer.is_none());
+}
+
 fn setup_other_prior_kept_round_two(sim: &mut Sim, card: &str) -> String {
     let rc = start_round_one(sim, card, "h1");
     let foreman = format!("{rc}/foreman");

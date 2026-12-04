@@ -1,6 +1,7 @@
-use mork_types::action::{ActionStatus, ActionWhat};
-use mork_types::card::{Card, Mode};
-use mork_types::state::{MessageKind, Sender};
+use mork_types::action::{Action, ActionStatus, ActionWhat, RewordReply};
+use mork_types::card::{Card, Mode, Stage};
+use mork_types::review::Raised;
+use mork_types::state::{AgentStatus, MessageKind, Sender};
 use mork_types::{ActionId, CardId};
 use serde_json::json;
 
@@ -19,6 +20,12 @@ pub(super) fn respond(
     let Some(mut c) = state.cards.get(&id).cloned().filter(|c| c.mode == Mode::Review && c.review.is_some()) else {
         return Decision::refused(format!("{id} isn't a review card"));
     };
+    if !dropped
+        && let Ok(n) = u32::try_from(n)
+        && let Some(request) = c.review.as_ref().and_then(|r| r.reword.get(&n)).cloned()
+    {
+        return replace_recheck(state, from, c, &request, text.trim(), ctx);
+    }
     let branch_drop =
         match super::findings::current(state, from, &c).and_then(|()| eligible(&c, from, n, text, dropped)) {
             Ok(branch_drop) => branch_drop,
@@ -36,7 +43,15 @@ pub(super) fn respond(
     let Some(comment) = f.comment else { return Decision::refused("the finding has no comment") };
     let repo = crate::queue::pr::repo_of(&c, ctx.config);
     let mut p = Poster::for_ctx(state, ctx);
-    let what = ActionWhat::ReplyComment { card: id.clone(), pr, comment, commit, body: text.trim().into(), repo };
+    let what = ActionWhat::ReplyComment {
+        card: id.clone(),
+        pr,
+        comment,
+        commit,
+        body: text.trim().into(),
+        repo,
+        recheck: None,
+    };
     let action = p.act_as(what, true);
     remember(&mut c, n, &action, dropped);
     p.put_card(c);
@@ -49,6 +64,66 @@ pub(super) fn respond(
     let mut d = Decision::ok(json!({name: {"card": id, "n": n, "action": action}}));
     p.finish(&mut d);
     d
+}
+
+fn replace_recheck(
+    state: &State,
+    from: &Sender,
+    mut c: Card,
+    request: &RewordReply,
+    text: &str,
+    ctx: Ctx<'_>,
+) -> Decision {
+    let Some(mut reply) = state.actions.get(&request.action).map(|a| a.what.clone()) else {
+        return Decision::refused("the refused recheck reply is no longer available");
+    };
+    let Some(f) = current_recheck(&c, &reply) else {
+        return Decision::refused("the refused recheck reply is no longer current");
+    };
+    if super::findings::seat_name(&c, from) != Some(f.by.as_str()) || !received(state, from, request.request) {
+        return Decision::refused("reword the still-open reply in the reviewer's turn that received the request");
+    }
+    if text.is_empty() {
+        return Decision::refused("a reply needs the reviewer's words");
+    }
+    let ActionWhat::ReplyComment { body, commit, .. } = &mut reply else {
+        return Decision::refused("the refused action isn't a reply");
+    };
+    *body = super::findings::still_open_body(commit, text);
+    let (id, n) = (c.id.clone(), f.n);
+    let Some(r) = c.review.as_deref_mut() else { return Decision::refused("the card has no review") };
+    r.reword.remove(&n);
+    let mut p = Poster::for_ctx(state, ctx);
+    p.put_card(c);
+    let action = super::findings::comment(&mut p, reply, false);
+    let mut d = Decision::ok(json!({"answer": {"card": id, "n": n, "action": action}}));
+    p.finish(&mut d);
+    d
+}
+
+fn received(state: &State, from: &Sender, seq: u64) -> bool {
+    let Sender::Agent(key) = from else { return false };
+    let Some(AgentStatus::Working { job }) = state.agents.get(key).map(|a| &a.status) else { return false };
+    state.jobs.get(job).and_then(|j| j.seen).is_some_and(|seen| seen > seq)
+}
+
+fn current_recheck<'a>(c: &'a Card, reply: &ActionWhat) -> Option<&'a Raised> {
+    let ActionWhat::ReplyComment { pr, comment, commit, recheck: Some(source), .. } = reply else { return None };
+    let review = c.review.as_deref()?;
+    let round = review.rounds.last()?;
+    if c.stage != Stage::Review
+        || c.landing.is_some()
+        || !super::gate::entry(c)
+        || c.pr != Some(*pr)
+        || c.head.as_ref() != Some(commit)
+        || review.finished.as_ref().is_none_or(|f| f.head != *commit)
+        || c.run != source.run
+        || round.n != source.round
+        || round.is_pending()
+    {
+        return None;
+    }
+    review.open_findings().find(|f| f.n == source.finding && f.comment == Some(*comment))
 }
 
 fn eligible(c: &Card, from: &Sender, n: u64, text: &str, dropped: bool) -> Result<bool, String> {
@@ -99,6 +174,7 @@ fn remember(c: &mut Card, n: u64, action: &ActionId, dropped: bool) {
         if dropped {
             f.dropped = Some(action.clone());
             f.resolved = true;
+            r.reword.remove(&f.n);
         } else {
             f.answer = Some(action.clone());
         }
@@ -118,7 +194,12 @@ pub(super) fn replied(p: &mut Poster<'_>, id: &CardId, action: &ActionId, ctx: C
 }
 
 /// Returns rejected reviewer words without counting an answer or closing its finding (fac-448).
-pub(crate) fn rejected(p: &mut Poster<'_>, id: &CardId, action: &ActionId, words: &str, ctx: Ctx<'_>) -> bool {
+pub(crate) fn rejected(p: &mut Poster<'_>, id: &CardId, a: &Action, words: &str, ctx: Ctx<'_>) -> bool {
+    if matches!(a.what, ActionWhat::ReplyComment { recheck: Some(_), .. }) {
+        refused_recheck(p, id, a, words, ctx);
+        return true;
+    }
+    let action = &a.id;
     let Some(mut c) = p.card(id) else { return false };
     let Some(r) = c.review.as_deref_mut() else { return false };
     let Some(f) = r.raised.iter_mut().find(|f| f.answer.as_ref() == Some(action) || f.dropped.as_ref() == Some(action))
@@ -133,11 +214,7 @@ pub(crate) fn rejected(p: &mut Poster<'_>, id: &CardId, action: &ActionId, words
     }
     let (by, n, underway) = (f.by.clone(), f.n, r.open().is_some());
     p.put_card(c);
-    if let Some(mut a) = p.action(action.as_str()) {
-        a.status = ActionStatus::Dropped;
-        a.words = Some(words.to_owned());
-        p.put_action(a);
-    }
+    drop_refused(p, a.clone(), words);
     let key = mork_types::AgentKey::new(format!("{id}/{by}"));
     if let Some(who) = crate::messages::places::who_of(p.state, &key) {
         let kind = if underway { MessageKind::Request } else { MessageKind::Update };
@@ -151,4 +228,39 @@ pub(crate) fn rejected(p: &mut Poster<'_>, id: &CardId, action: &ActionId, words
     }
     super::results::done_once_posted(p, id, ctx);
     true
+}
+
+fn refused_recheck(p: &mut Poster<'_>, id: &CardId, a: &Action, words: &str, ctx: Ctx<'_>) {
+    drop_refused(p, a.clone(), words);
+    if let Some(mut c) = p.card(id)
+        && let Some(f) = current_recheck(&c, &a.what)
+        && let Some(who) =
+            crate::messages::places::who_of(p.state, &mork_types::AgentKey::new(format!("{id}/{}", f.by)))
+    {
+        let n = f.n;
+        let text = format!(
+            "Finding #{n}'s still-open reply was refused: {words}. Use `mork ctl answer {id} {n} '<updated explanation>'` to replace it on the same thread. The engine includes the “Still open at” heading."
+        );
+        let seq = p.post(
+            who.place.as_str(),
+            Sender::Engine,
+            Some(who.seat.as_str()),
+            MessageKind::Request,
+            "Reword the still-open reply",
+            &text,
+        );
+        if let Some(r) = c.review.as_deref_mut() {
+            r.reword.insert(n, RewordReply { action: a.id.clone(), request: seq });
+        }
+        p.put_card(c);
+        p.wake(&who, &Sender::Engine);
+    }
+    super::results::done_once_posted(p, id, ctx);
+}
+
+fn drop_refused(p: &mut Poster<'_>, mut a: Action, words: &str) {
+    a.status = ActionStatus::Dropped;
+    a.words = Some(words.to_owned());
+    a.done_ms = Some(p.now);
+    p.put_action(a);
 }

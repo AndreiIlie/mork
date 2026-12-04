@@ -200,6 +200,7 @@ fn bound(state: &State, id: &CardId) -> Option<String> {
 // findings not verified fixed; no run finished, and no round under way.
 fn carried(mut r: Review) -> Review {
     r.finished = None;
+    r.reword.clear();
     r.next = None;
     r.head_change = None;
     for x in r.rounds.iter_mut().filter(|x| x.is_pending()) {

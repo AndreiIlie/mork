@@ -223,7 +223,7 @@ fn failure(p: &mut Poster<'_>, mut a: Action, f: &ActionFailure, ctx: Ctx<'_>) {
         (ActionFailure::Failed { words }, ActionWhat::Fetch { .. }) if a.attempts < 3 => retry_fetch(p, a, words),
         (ActionFailure::Internals { words }, ActionWhat::Push { .. }) => refused_push(p, a, words, ctx),
         (ActionFailure::Leak { words } | ActionFailure::Internals { words }, ActionWhat::ReplyComment { card, .. })
-            if crate::reviews::responses::rejected(p, card, &a.id, words, ctx) => {}
+            if crate::reviews::responses::rejected(p, card, &a, words, ctx) => {}
         (
             ActionFailure::Leak { words } | ActionFailure::Internals { words },
             ActionWhat::Push { .. } | ActionWhat::Comment { .. },

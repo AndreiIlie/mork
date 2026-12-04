@@ -143,7 +143,7 @@ fn branch(card: &Card, clean: bool, unmet: Option<&str>) -> String {
 /// Closes a completed entry once its result comments finish, retaining its seats and review history.
 pub fn done_once_posted(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
     let Some(c) = p.card(id).filter(|c| c.stage == Stage::Review && c.landing.is_none()) else { return };
-    let current = c.review.as_ref().and_then(|r| r.finished.as_ref());
+    let current = c.review.as_ref().filter(|r| r.reword.is_empty()).and_then(|r| r.finished.as_ref());
     if !super::gate::entry(&c) || !current.is_some_and(|f| c.head.as_ref() == Some(&f.head)) {
         return;
     }

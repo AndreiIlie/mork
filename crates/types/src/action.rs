@@ -10,6 +10,19 @@ pub struct CommentSource {
     pub candidate: Sha,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecheckSource {
+    pub run: u32,
+    pub round: u32,
+    pub finding: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RewordReply {
+    pub action: crate::ActionId,
+    pub request: u64,
+}
+
 /// What an action does, with what it needs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -50,7 +63,16 @@ pub enum ActionWhat {
         repo: String,
     },
     /// Reply under a finding's comment for the head that still leaves it unresolved.
-    ReplyComment { card: CardId, pr: u64, comment: u64, commit: Sha, body: String, repo: String },
+    ReplyComment {
+        card: CardId,
+        pr: u64,
+        comment: u64,
+        commit: Sha,
+        body: String,
+        repo: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recheck: Option<RecheckSource>,
+    },
     /// Resolve a comment a review posted, once its raiser verified its fix (fac-111).
     ResolveComment {
         card: CardId,

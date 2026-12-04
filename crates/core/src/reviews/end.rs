@@ -103,6 +103,7 @@ fn superseded(p: &mut Poster<'_>, mut rc: Card, head: Option<&Sha>, why: &str) {
     let Some(review) = rc.review.as_deref_mut() else { return };
     review.next = None;
     review.head_change = None;
+    review.reword.clear();
     let Some(open) = review.pending_mut() else { return p.put_card(rc) };
     open.verdict = Some(Verdict::Superseded);
     let (n, asked) = (open.n, open.asked.is_some());
