@@ -219,7 +219,7 @@ pub fn read_line(st: &mut StreamState, line: &str) {
 
 // Main-conversation state: checkpoint marks compaction, agent_response updates context, and tools/responses mark
 // answered; subagent steps carry another conversation_id and leave the parent's state untouched (fac-681).
-fn main_step(st: &mut StreamState, u: &Value, kind: Option<&str>, state: Option<&str>) {
+fn main_step(st: &mut StreamState, u: &Value, kind: Option<&str>, state: Option<&str>, tool: &str) {
     match kind {
         Some("checkpoint") if state == Some("DONE") => st.compacted = true,
         Some("agent_response") => {
@@ -228,18 +228,18 @@ fn main_step(st: &mut StreamState, u: &Value, kind: Option<&str>, state: Option<
         }
         Some("tool") => {
             st.answered = true;
-            plan(st, u);
+            if state == Some("DONE") {
+                plan(st, u, tool);
+            }
         }
         _ => {}
     }
 }
 
-// `update_steps` says the whole list on its ACTIVE and DONE lines alike; a call that failed changed nothing, and a
-// status it doesn't know is still to come.
-fn plan(st: &mut StreamState, u: &Value) {
-    let named = u.get("tool_name").or_else(|| u.pointer("/tool_info/name")).and_then(Value::as_str);
+// Only completed calls can establish that agy accepted the list; an unknown status is still to come.
+fn plan(st: &mut StreamState, u: &Value, tool: &str) {
     let steps = u.pointer("/tool_info/parameters/steps").and_then(Value::as_array);
-    let Some(steps) = steps.filter(|_| named == Some("update_steps") && !call_failed(u)) else { return };
+    let Some(steps) = steps.filter(|_| tool == "update_steps" && !call_failed(u)) else { return };
     let status = |s: &Value| match s.get("status").and_then(Value::as_str) {
         Some("in_progress") => StepStatus::InProgress,
         Some("done") => StepStatus::Completed,
@@ -270,15 +270,15 @@ fn context_of(st: &mut StreamState, u: &Value) {
 fn step(st: &mut StreamState, u: &Value, conversation: String) {
     let field = |k: &str| u.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
     let (kind, state) = (field("step_type"), field("state"));
+    let tool = field("tool_name").or_else(|| u.pointer("/tool_info/name").and_then(Value::as_str)).unwrap_or("tool");
     if conversation.is_empty() || st.thread.as_deref().is_none_or(|t| t == conversation) {
-        main_step(st, u, kind, state);
+        main_step(st, u, kind, state, tool);
     }
     let Some(index) = u.get("step_index").and_then(Value::as_u64) else { return };
     if kind != Some("tool") {
         return;
     }
     let id = format!("{conversation}\0{index}");
-    let tool = field("tool_name").or_else(|| u.pointer("/tool_info/name").and_then(Value::as_str)).unwrap_or("tool");
     let raw = u.pointer("/tool_info/parameters/CommandLine").and_then(Value::as_str).filter(|c| !c.trim().is_empty());
     let file = file_words(st, tool, u);
     let detailed = raw.is_some() || file.is_some();

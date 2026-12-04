@@ -91,6 +91,38 @@ fn agy(st: &mut StreamState, line: &str) {
 }
 
 #[test]
+fn agy_retained_updates() {
+    use StepStatus::{Completed, InProgress, Pending};
+    let mut st = StreamState::default();
+    let expected = [
+        [Completed, Completed, Completed, InProgress, Pending],
+        [Completed, Completed, Completed, Completed, Completed],
+        [Completed, Completed, InProgress, Pending, Pending],
+    ];
+    let titles = [
+        "Inspect lookback inputs and git range",
+        "Run parallel Pulse research passes",
+        "Verify findings and trace origins",
+        "Deduplicate and file proposals",
+        "Deliver Pulse report",
+    ];
+    for (i, line) in include_str!("agy-update-steps.jsonl").lines().enumerate() {
+        let before = st.list.clone();
+        agy(&mut st, line);
+        if i % 2 == 0 {
+            assert_eq!(st.list, before);
+            continue;
+        }
+        let list = shown(&st);
+        assert_eq!(list.len(), 5);
+        for (n, item) in list.iter().enumerate() {
+            assert_eq!(item.1, titles[n]);
+            assert_eq!(item.2, expected[i / 2][n]);
+        }
+    }
+}
+
+#[test]
 fn agy_update_steps_replaces_the_list_from_the_main_conversation_alone() {
     use StepStatus::{Completed, Failed, InProgress, Pending, Skipped};
     let mut st = StreamState::default();
@@ -109,15 +141,22 @@ fn agy_update_steps_replaces_the_list_from_the_main_conversation_alone() {
     assert_eq!(listed, [Completed, Completed, InProgress, Pending, Pending]);
     assert_eq!(shown(&st)[2], ("3", "Verify findings", InProgress));
 
+    let mut fallback: Value = serde_json::from_str(&update_steps(MAIN, "DONE", steps(["done"; 5]), None)).unwrap();
+    fallback["step_update"]["tool_name"] = json!(" ");
+    agy(&mut st, &fallback.to_string());
+    assert_eq!(shown(&st)[2], ("3", "Verify findings", Completed));
+    agy(&mut st, &update_steps(MAIN, "DONE", early, None));
+
     // A subagent's own call and a call that failed leave the list as it was.
     let other = steps(["done"; 5]);
-    agy(&mut st, &update_steps("subagent-conversation", "ACTIVE", other.clone(), None));
+    agy(&mut st, &update_steps("subagent-conversation", "DONE", other.clone(), None));
+    agy(&mut st, &update_steps(MAIN, "ACTIVE", other.clone(), None));
     agy(&mut st, &update_steps(MAIN, "DONE", other, Some("invalid steps")));
     let listed: Vec<_> = shown(&st).iter().map(|s| s.2).collect();
     assert_eq!(listed, [Completed, Completed, InProgress, Pending, Pending]);
 
     let later = steps(["done", "skipped", "failed", "done", "pending"]);
-    agy(&mut st, &update_steps(MAIN, "ACTIVE", later, None));
+    agy(&mut st, &update_steps(MAIN, "DONE", later, None));
     let listed: Vec<_> = shown(&st).iter().map(|s| s.2).collect();
     assert_eq!(listed, [Completed, Skipped, Failed, Completed, Pending]);
 }
