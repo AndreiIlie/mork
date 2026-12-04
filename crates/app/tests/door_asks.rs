@@ -160,6 +160,7 @@ fn fac1_a_changed_configuration_voids_an_approval() {
     let n = news(&rig, "ex-1", "builder").remove(0);
     assert!(n.text.contains("not allowed") && n.text.contains("configuration changed"), "{}", n.text);
     assert_eq!(remote_commands(&rig, "x"), 0, "nothing ran");
+    rig.wait_turns("ex-1/builder", 2);
 }
 
 // Disabling the misc door must invalidate an outstanding once (fac-124).
@@ -185,6 +186,7 @@ fn fac124_a_revoked_misc_door_voids_an_approval() {
     let n = news(&rig, "ex-1", "builder").remove(0);
     assert!(n.text.contains("not allowed") && n.text.contains("no misc door"), "{}", n.text);
     assert_eq!(remote_commands(&rig, "revoke-probe"), 0, "nothing ran");
+    rig.wait_turns("ex-1/builder", 2);
 }
 
 // The generic action commands never run a door call, nor settle one for the operator.
