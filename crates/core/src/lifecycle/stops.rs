@@ -111,9 +111,9 @@ pub fn new_run(p: &mut Poster<'_>, id: &CardId) {
 
 // Only a live card stops, resumes or closes.
 fn live(state: &State, id: &str) -> Result<Card, Decision> {
-    let c = super::card(state, id)?;
+    let c = super::card_exact_or_lowercase(state, id)?;
     if !c.stage.is_live() {
-        return Err(Decision::refused(format!("{id} isn't live: it is {}", c.stage.as_str())));
+        return Err(Decision::refused(format!("{} isn't live: it is {}", c.id, c.stage.as_str())));
     }
     Ok(c)
 }
@@ -125,10 +125,11 @@ fn stop(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     };
     let mut p = Poster::for_ctx(state, ctx);
     let project = c.project.clone();
+    let cid = c.id.clone();
     stop_in(&mut p, c, ctx);
     // Out of its train while it is stopped: what was built on it is made again (fac-68).
     crate::queue::train::maintain(&mut p, project.as_str(), ctx);
-    let mut d = Decision::ok(json!({"stop": {"card": id}}));
+    let mut d = Decision::ok(json!({"stop": {"card": cid}}));
     p.finish(&mut d);
     d
 }
@@ -230,6 +231,7 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
     };
     let mut p = Poster::for_ctx(state, ctx);
     let cid = c.id.clone();
+    let id = cid.as_str();
     stop_in(&mut p, c.clone(), ctx);
     let mut c = p.card(&cid).unwrap_or(c);
     super::lookback::dismissed(&mut p, &c);
@@ -280,10 +282,12 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
 
 /// `done <card>`: ends a report or review card, closing a report on its board (4.4.2).
 pub(super) fn done(state: &State, from: &Sender, id: &str, ctx: Ctx<'_>) -> Decision {
-    let c = match super::card(state, id) {
+    let c = match super::card_exact_or_lowercase(state, id) {
         Ok(c) => c,
         Err(d) => return d,
     };
+    let cid = c.id.clone();
+    let id = cid.as_str();
     if !matches!(c.mode, Mode::Report | Mode::Review) || !c.stage.is_live() {
         return Decision::refused(format!(
             "`done` ends a live report or review card; {id} is a {} card at {}",
@@ -349,7 +353,7 @@ pub(super) fn stop_or_resume(
     match (card, agent, stopping) {
         (None, Some(a), true) => crate::agents::seats::stop(state, a, ctx),
         (None, Some(a), false) => crate::agents::seats::resume(state, a, ctx),
-        (Some(c), None, true) => stop(state, &c.as_str().to_lowercase(), ctx),
+        (Some(c), None, true) => stop(state, c.as_str(), ctx),
         (Some(c), None, false) => resume(state, &c.as_str().to_lowercase(), ctx),
         (Some(_), Some(_), _) | (None, None, _) => Decision::invalid("give exactly one of `card` and `agent`"),
     }

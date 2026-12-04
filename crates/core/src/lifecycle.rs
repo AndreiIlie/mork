@@ -57,9 +57,9 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     } else if let Command::Resume { card, agent } = cmd {
         stops::stop_or_resume(state, false, card.as_ref(), agent.as_ref(), ctx)
     } else if let Command::Close { card, why, fault } = cmd {
-        stops::close(state, &card.as_str().to_lowercase(), why, fault.unwrap_or_default(), ctx)
+        stops::close(state, card.as_str(), why, fault.unwrap_or_default(), ctx)
     } else if let Command::Done { card } = cmd {
-        stops::done(state, from, &card.as_str().to_lowercase(), ctx)
+        stops::done(state, from, card.as_str(), ctx)
     } else if let Command::Preview { card, action } = cmd {
         preview::command(state, from, card, action.as_deref(), false, ctx)
     } else if let Command::Demo { card } = cmd {
@@ -77,4 +77,8 @@ fn card(state: &State, id: &str) -> Result<Card, Decision> {
         .get(&CardId::new(id.to_lowercase()))
         .cloned()
         .ok_or_else(|| Decision::refused(format!("no card `{id}`")))
+}
+
+fn card_exact_or_lowercase(state: &State, id: &str) -> Result<Card, Decision> {
+    state.cards.get(id).cloned().map_or_else(|| card(state, id), Ok)
 }

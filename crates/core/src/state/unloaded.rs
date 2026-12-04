@@ -107,6 +107,9 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
     }
     if let Event::Command { cmd, .. } = event {
         w.words(state, &serde_json::to_value(cmd).unwrap_or_default());
+        if let Command::Close { card, .. } | Command::Stop { card: Some(card), .. } | Command::Done { card } = cmd {
+            w.card(state, card.clone());
+        }
         if let Command::Review { project, pr, .. } | Command::ReviewMerge { project, pr, .. } = cmd {
             w.card(state, crate::reviews::cards::card_id(project.as_str(), *pr));
         }
