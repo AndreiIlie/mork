@@ -61,15 +61,7 @@ pub(super) fn request(
     let (n, id) = (round.n, &subject.id);
     let mut out =
         format!("Review round {n} of {id}: commit `{}` against base `{}`, in your clone.", round.commit, round.base);
-    if !round.test_changes.is_empty() {
-        out.push_str(
-            "\n\nExisting test changes requiring written justification. Give these to the correctness reviewer:",
-        );
-        for flag in &round.test_changes {
-            let _ = write!(out, "\n- {flag}");
-        }
-        out.push_str("\n\n");
-    }
+    test_changes(&mut out, rc, round);
     let projected = comparisons(&mut out, rc, round, cloned.rebased.as_ref());
     out.push_str(&since(rc, n, id));
     out.push('\n');
@@ -109,6 +101,37 @@ pub(super) fn request(
     out.push_str(&ours_notes(state, subject, ours, ctx));
     out.push_str(&orchestrate(rc, id, forge));
     out
+}
+
+fn test_changes(out: &mut String, rc: &Card, round: &Round) {
+    let can_carry = !round.carried.is_empty() && !afresh(rc, round.n);
+    let (carried, required): (Vec<_>, Vec<_>) = round
+        .test_changes
+        .iter()
+        .partition(|flag| can_carry && test_flag_path(flag).is_some_and(|path| round.carried.contains_key(path)));
+    for (flags, heading) in [
+        (required, "Existing test changes requiring written justification. Give these to the correctness reviewer:"),
+        (
+            carried,
+            "Carried test edits. Reuse an earlier correctness justification that covers the same unchanged edit. Give any remaining flags to the correctness reviewer:",
+        ),
+    ] {
+        if !flags.is_empty() {
+            let _ = write!(out, "\n\n{heading}");
+            for flag in flags {
+                let _ = write!(out, "\n- {flag}");
+            }
+        }
+    }
+    if !round.test_changes.is_empty() {
+        out.push_str("\n\n");
+    }
+}
+
+fn test_flag_path(flag: &str) -> Option<&str> {
+    let (location, _) = flag.split_once(": modified ").or_else(|| flag.split_once(": deleted "))?;
+    let (path, line) = location.strip_suffix(" (base)").unwrap_or(location).rsplit_once(':')?;
+    line.parse::<usize>().ok().map(|_| path)
 }
 
 fn comparisons(out: &mut String, rc: &Card, round: &Round, rebased: Option<&RebasedPrevious>) -> bool {

@@ -41,7 +41,9 @@ Nothing reviews a review card in turn.
    The room list shows it beside the reviewer.
    Name the topic first, then what the specification asks, including applicable defaults from the approved plan and later decisions from "Under review".
    Give the reviewer the whole change against the base.
-   Give the correctness reviewer every test change flagged for this round, including on a repeat round.
+   Give the correctness reviewer every test flag listed under “Existing test changes requiring written justification.”
+   For each flag under “Carried test edits,” read the earlier correctness report and use the round comparisons to verify that the justification covers the same unchanged edit under the current plan.
+   Send the flag to correctness if you cannot confirm that match.
    If it joins in a later round, also give it the comparisons from step 2 to trace the merged base's effects.
    Keep how the change was built and other reviewers' conclusions out of the task.
    Give every colleague reviewer the bar named in the round request.
