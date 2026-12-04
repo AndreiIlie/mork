@@ -152,10 +152,9 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
     for id in ["orphan", "proofs", "held", "worker", "busy", "live", "unknown", "cwd"] {
         dir(home.work().join(id));
         dir(home.clones().join(id).join(".git"));
-        if id != "proofs" {
-            fs::write(home.clones().join(id).join("source"), "file").unwrap();
-        }
+        fs::write(home.clones().join(id).join("source"), "file").unwrap();
     }
+    fs::remove_file(home.clones().join("proofs/source")).unwrap();
     let proof = dir(home.clones().join("proofs/.git/mork/round-1")).join("one");
     fs::write(&proof, "saved proof").unwrap();
     fs::write(home.clones().join("proofs/.git/other"), "saved").unwrap();
