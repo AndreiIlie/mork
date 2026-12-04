@@ -9,6 +9,7 @@ use mork_types::state::Sender;
 use mork_types::{AgentKey, CardId};
 
 use crate::decide::Ctx;
+use crate::lifecycle::card_exact_or_lowercase;
 use crate::state::State;
 
 /// A buzzed command's decision: its refusal, which the journal records (3.6.4, M3.20).
@@ -70,7 +71,7 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
         return crate::reviews::findings::buzz(state, from, card, *n, declines, drops);
     }
     if let Command::Reword { card, .. } = cmd {
-        return crate::reviews::reword::buzz(from, card);
+        return crate::reviews::reword::buzz(state, from, card);
     }
     if let Some(e) = landing_buzz(state, from, cmd, ctx) {
         return Some(e);
@@ -112,7 +113,7 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| spawn_buzz(from, cmd))
         .or_else(|| preview_buzz(from, cmd))
         .or_else(|| run_buzz(from, cmd))
-        .or_else(|| rereview_buzz(from, cmd))
+        .or_else(|| rereview_buzz(state, from, cmd))
         .or_else(|| rebrief_buzz(state, from, cmd))
         .or_else(|| findings_triage_buzz(state, from, cmd))
 }
@@ -326,9 +327,9 @@ fn findings_triage_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<E
 }
 
 // Reviewing our card's PR again is its builder's own judgement, the operator's or an orchestrator's (fac-349, fac-352).
-fn rereview_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
+fn rereview_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Rereview { card, .. } = cmd else { return None };
-    let id = CardId::new(card.as_str().to_lowercase());
+    let id = card_exact_or_lowercase(state, card).map_or_else(|| CardId::new(card.to_lowercase()), |c| c.id.clone());
     let builder = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Builder).key;
     if *from == Sender::Operator || from.is_orchestrator() || from.label() == builder.as_str() {
         return None;

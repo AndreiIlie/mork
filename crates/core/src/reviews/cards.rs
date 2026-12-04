@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::agents::foremen;
 use crate::decide::{Ctx, Decision};
+use crate::lifecycle::card_exact_or_lowercase;
 use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 use crate::state::State;
@@ -265,8 +266,11 @@ pub fn fetched(p: &mut Poster<'_>, c: Card, tip: &Sha, result: &Value, ctx: Ctx<
 /// `rereview <card>` (fac-349, fac-352): our card's PR's review card enters the train again on the PR's current
 /// head, nothing pushed, an ended one reopened with its rounds, findings and reviewers, once a round or run failed.
 pub(super) fn rereview(state: &State, card: &CardId, difficulty: Option<&str>, ctx: Ctx<'_>) -> Decision {
-    let id = CardId::new(card.as_str().to_lowercase());
-    let rc = match review_card(state, &id) {
+    let Some(ours) = card_exact_or_lowercase(state, card) else {
+        return Decision::refused(format!("no card `{card}`"));
+    };
+    let id = &ours.id;
+    let rc = match review_card(state, ours) {
         Ok(rc) => rc,
         Err(words) => return Decision::refused(words),
     };
@@ -315,8 +319,8 @@ fn rereview_rating(p: &Poster<'_>, card: &Card, words: Option<&str>) -> Result<R
 }
 
 // Our card's PR's review card, if a round or a run of it failed last and none is under way.
-fn review_card(state: &State, id: &CardId) -> Result<Card, String> {
-    let ours = state.cards.get(id).ok_or_else(|| format!("no card `{id}`"))?;
+fn review_card(state: &State, ours: &Card) -> Result<Card, String> {
+    let id = &ours.id;
     if ours.mode == Mode::Review {
         return Err(format!("`rereview` reviews our card's PR again; {id} is a review card"));
     }
