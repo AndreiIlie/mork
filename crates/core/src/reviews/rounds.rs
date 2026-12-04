@@ -21,7 +21,7 @@ fn tagged(forge: &str) -> String {
 }
 
 // Review verdicts use the normal result routing; only a need from the operator raises an ask.
-const HANDS: &str = " Findings and a clean verdict are normal results, never reasons to raise a hand to the operator; a loop that isn't converging is the one exception, as the `review-cards` skill's step 5 says. Keep hand.ask false unless you need something from him; use no red hand just to report findings. The engine posts a colleague's PR findings on it and reports a colleague's branch's; ours go back to the implementing builder. No ask to approve or finish the review follows your verdict.";
+const HANDS: &str = " Findings and a clean verdict are normal results, never reasons to raise a hand to the operator, and neither is a loop that isn't converging: the engine flags that itself, as the `review-cards` skill's step 5 says. Keep hand.ask false unless you need something from him; use no red hand just to report findings. The engine posts a colleague's PR findings on it and reports a colleague's branch's; ours go back to the implementing builder. No ask to approve or finish the review follows your verdict.";
 
 // A round blocks only on what the change owns or promises: other base defects, faults outside its threat
 // model and points outside a reviewer's topic stay notes (fac-869).
