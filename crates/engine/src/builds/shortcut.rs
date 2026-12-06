@@ -8,6 +8,18 @@ pub fn link_path(user_home: &Path, bin: &Path) -> io::Result<PathBuf> {
     Ok(link)
 }
 
+/// Keeps the selected build's shortcut, creating it from `bin` if missing or dangling.
+pub fn ensure_shortcut(user_home: &Path, bin: &Path) -> io::Result<PathBuf> {
+    let link = destination(user_home)?;
+    match std::fs::metadata(&link) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Err(io::Error::other(format!("{} does not point to a file", link.display()))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => crate::files::link_whole(&link, bin)?,
+        Err(e) => return Err(e),
+    }
+    Ok(link)
+}
+
 pub(super) fn installed() -> io::Result<PathBuf> {
     destination(&user_home()?)
 }
@@ -46,4 +58,39 @@ fn replaceable(user_home: &Path) -> io::Result<PathBuf> {
         Err(e) => return Err(e),
     }
     Ok(link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn desktop_shortcut_preserves_selection_and_repairs_a_pruned_target() -> io::Result<()> {
+        let home = std::env::temp_dir().join(crate::random::uuid()?);
+        let selected = home.join("selected/mork");
+        let invoking = home.join("invoking/mork");
+        for dir in [home.join("selected"), home.join("invoking")] {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(&selected, "selected")?;
+        fs::write(&invoking, "invoking")?;
+
+        let link = home.join(".local/bin/mork");
+        assert_eq!(ensure_shortcut(&home, &selected)?, link);
+        assert_eq!(fs::read_link(&link)?, selected);
+        assert_eq!(ensure_shortcut(&home, &invoking)?, link);
+        assert_eq!(fs::read_link(&link)?, selected);
+
+        fs::remove_file(selected)?;
+        assert_eq!(ensure_shortcut(&home, &invoking)?, link);
+        assert_eq!(fs::read_link(&link)?, invoking);
+
+        fs::remove_file(&link)?;
+        fs::write(&link, "unrelated")?;
+        assert!(ensure_shortcut(&home, &invoking).is_err());
+        assert!(!fs::symlink_metadata(&link)?.is_symlink());
+        assert_eq!(fs::read_to_string(&link)?, "unrelated");
+        fs::remove_dir_all(home)
+    }
 }

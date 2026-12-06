@@ -1,5 +1,7 @@
 // These work whether or not Mork is running.
 
+use std::io;
+use std::path::Path;
 use std::time::Duration;
 
 use mork_engine::jobs::context::Context;
@@ -312,12 +314,11 @@ fn login_spec(
     ))
 }
 
-/// `mork install [--path]`: the desktop entry; with `--path`, `~/.local/bin/mork` linked to
-/// this binary, the operator's switch from v1 (1.7.3, 6.5.3; M5.13).
+/// Installs the desktop entry through the terminal shortcut, or updates just the shortcut with `--path`.
 pub fn install(rest: &[String]) -> i32 {
     let Some(home) = std::env::var_os("HOME") else { return fail("no HOME") };
     if rest.iter().any(|a| a == "--path") {
-        return match builds::link_path(std::path::Path::new(&home), &bin()) {
+        return match builds::link_path(Path::new(&home), &bin()) {
             Ok(link) => {
                 println!("{} → {}", link.display(), bin().display());
                 0
@@ -325,15 +326,42 @@ pub fn install(rest: &[String]) -> i32 {
             Err(why) => fail(&why),
         };
     }
-    let dir = std::path::Path::new(&home).join(".local/share/applications");
-    let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Mork\nExec={}\nTerminal=false\nCategories=Development;\n",
-        bin().display()
-    );
-    match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join("mork.desktop"), entry)) {
-        Ok(()) => 0,
-        Err(e) => fail(&e.to_string()),
+    install_desktop(Path::new(&home)).map_or_else(|e| fail(&e), |()| 0)
+}
+
+fn install_desktop(home: &Path) -> io::Result<()> {
+    let home = std::path::absolute(home)?;
+    let shortcut = builds::ensure_shortcut(&home, &std::env::current_exe()?)?;
+    let exec = desktop_exec(&shortcut)?;
+    let dir = home.join(".local/share/applications");
+    let entry =
+        format!("[Desktop Entry]\nType=Application\nName=Mork\nExec={exec}\nTerminal=false\nCategories=Development;\n");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("mork.desktop"), entry)
+}
+
+fn desktop_exec(path: &Path) -> io::Result<String> {
+    let invalid = || io::Error::other(format!("cannot use {} as a desktop entry executable", path.display()));
+    let mut exec = String::from("\"");
+    // Desktop entry value escapes are decoded before the Exec argument is unquoted.
+    for ch in path.to_str().ok_or_else(invalid)?.chars() {
+        match ch {
+            '\\' => exec.push_str(r"\\\\"),
+            '"' | '`' | '$' => {
+                exec.push_str(r"\\");
+                exec.push(ch);
+            }
+            '%' => exec.push_str("%%"),
+            '\n' => exec.push_str(r"\n"),
+            '\r' => exec.push_str(r"\r"),
+            '\t' => exec.push_str(r"\t"),
+            '=' => return Err(invalid()),
+            ch if ch.is_control() => return Err(invalid()),
+            ch => exec.push(ch),
+        }
     }
+    exec.push('"');
+    Ok(exec)
 }
 
 /// `mork web` (fac-671): prints the local web bridge's keyed link; refused inside walls.

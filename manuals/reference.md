@@ -791,6 +791,8 @@ Refused when `[mork] project` is unset, there is no build of the commit, it isn'
 
 For the orchestrators: every pin, manual or automatic, also points `~/.local/bin/mork` at the pinned build.
 A completed reload does the same for its target, so terminal commands follow the selected version without another `install --path`.
+`mork install` writes the desktop launcher to use that same shortcut.
+It keeps an existing working shortcut and uses the invoking build to create or repair a missing or dangling shortcut.
 As with installation, an existing file that is not a link to a Mork build is not replaced: the pin or reload is refused before anything moves.
 The existing pin and reload records finish an interrupted shortcut update at the next start.
 

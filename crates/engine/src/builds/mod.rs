@@ -80,7 +80,7 @@ fn io(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> BuildError {
 pub use pins::{
     PinNext, ReloadNote, check_reload_target, finish_reload, moved_to_since, pin, reconcile, reload_said, write_pin,
 };
-pub use shortcut::{check_shortcut, link_path};
+pub use shortcut::{check_shortcut, ensure_shortcut, link_path};
 
 pub const MANIFEST_FORMAT: u32 = 1;
 
