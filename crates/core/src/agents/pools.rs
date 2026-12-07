@@ -296,11 +296,7 @@ fn gate(
         .any(|l| l.bucket == bucket && short_name(&l.window) == "week" && (l.percent.is_some() || l.reached));
     // Signed-in Claude pools have no background poller, so unread weekly windows start at neutral pace and zero spare.
     let neutral_week = || Some(Weekly { spare: 0, left: None });
-    let week = if cli == Cli::Claude && !auth_blocked && !has_week {
-        neutral_week()
-    } else {
-        required("week", None)
-    };
+    let week = if cli == Cli::Claude && !auth_blocked && !has_week { neutral_week() } else { required("week", None) };
     gate.constrain(week, false);
     if fable {
         let unread = if auth_blocked { None } else { neutral_week() };
