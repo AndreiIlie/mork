@@ -126,7 +126,7 @@ impl Engine {
         let argv: Vec<String> = match cli {
             Cli::Agy => {
                 env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
-                ["agy", "--output-format", "json", "-p=/usage"].map(str::to_owned).to_vec()
+                ["agy", "usage", "--json"].map(str::to_owned).to_vec()
             }
             _ => vec!["codex".into(), "app-server".into()],
         };
