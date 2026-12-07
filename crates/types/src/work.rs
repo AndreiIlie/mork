@@ -34,6 +34,11 @@ pub enum Purpose {
     },
     /// The checks gate on a head (4.7).
     Check { card: CardId, head: Sha, fork: Sha },
+    /// A plat card's draft plan copied to its sealed snapshot and checked before its approve ask (fac-945), for its
+    /// deliverable numbered from 1.
+    PlatCheck { card: CardId, deliverable: usize },
+    /// The plat approval stamp of a plat card's offered snapshot at its plan's approve (fac-945).
+    PlatApprove { card: CardId, deliverable: usize },
     /// An older build's join of the base's tip into a head, tested in a scratch clone (4.11.2.3):
     /// none is started now, the merge queue incorporating the base in the card's clone (fac-10).
     JoinTest { card: CardId, head: Sha, tip: Sha },
@@ -84,6 +89,8 @@ impl Purpose {
             | Self::Install { card, .. }
             | Self::Bundle { card, .. }
             | Self::Check { card, .. }
+            | Self::PlatCheck { card, .. }
+            | Self::PlatApprove { card, .. }
             | Self::JoinTest { card, .. }
             | Self::Incorporate { card, .. }
             | Self::Final { card, .. }

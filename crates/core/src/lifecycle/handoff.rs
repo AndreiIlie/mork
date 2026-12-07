@@ -32,6 +32,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     card.recaps.clear();
     (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
     super::fix_rating::raise_peak(&mut card, &next.next_difficulty);
+    let plat = super::plat::brief_words(&card, ctx.config);
     super::visual::planning(p, card, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
     record_completed(p, &id, &name, &head, from.as_ref());
@@ -39,7 +40,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     let text = format!(
         "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
          outline, its standing decisions and the finished deliverables' handoffs, and the committed diff (`git log -p \
-         {range}`). Settle {following}'s questions and recap its standalone plan with `brief-ready`.\n\n\
+         {range}`). Settle {following}'s questions and recap its standalone plan with `brief-ready`.{plat}\n\n\
          {name}'s handoff:\n\n{}",
         next.handoff
     );

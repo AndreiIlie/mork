@@ -13,6 +13,7 @@ pub mod lookback;
 pub mod mock;
 pub mod overlaps;
 pub mod plan;
+pub mod plat;
 pub mod preview;
 pub mod rebrief;
 pub mod reopen;

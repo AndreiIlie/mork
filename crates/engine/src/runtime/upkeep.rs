@@ -167,9 +167,12 @@ impl ArtifactUsers {
             let card = CardId::new(path.file_name()?.to_str()?);
             (places::ended(state, card.as_str()) && !self.job_cards.contains(&card)).then_some(card)
         };
-        for path in files::child_dirs(&home.work()).into_iter().flatten() {
-            if eligible(&path).is_some() {
-                let _ = std::fs::remove_dir_all(path);
+        // A plat card's sealed folder goes with its work folder (fac-945).
+        for root in [home.work(), home.plats()] {
+            for path in files::child_dirs(&root).into_iter().flatten() {
+                if eligible(&path).is_some() {
+                    let _ = std::fs::remove_dir_all(path);
+                }
             }
         }
         let cleanup = clone_cleanup(state);

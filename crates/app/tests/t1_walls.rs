@@ -558,6 +558,52 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         rig.wait_settled(LONG);
     }
 
+    // fac-945: a plat_store project's seat reads its store where its clones' `plat.store` names it, writes its draft
+    // plan in the card's shared folder, and never sees the card's sealed plat folder.
+    #[test]
+    fn a_plat_store_is_read_only_and_the_sealed_plat_folder_hidden() {
+        if common::wall_test("fac-945 plat store") {
+            return;
+        }
+        let mut rig = Rig::new();
+        let store = rig.t.home().join("ex-plat");
+        std::fs::create_dir_all(store.join("plans")).unwrap();
+        std::fs::write(store.join("map.json"), "the map").unwrap();
+        let cfg = rig.config(&format!("plat_store = \"{}\"", store.display()));
+        rig.write_config(&cfg);
+        let mut card = rig.card("ex-1", mork_types::card::Mode::Full);
+        card.plat = true;
+        rig.put_cards(vec![card]);
+        let f = rig.fhome();
+        let sealed = f.join("plat/ex-1/state");
+        std::fs::create_dir_all(&sealed).unwrap();
+        std::fs::write(sealed.join("approvals.json"), "the approvals").unwrap();
+        let (map, plans, drafts) = (store.join("map.json"), store.join("plans"), f.join("work/ex-1/plat"));
+        let spec = json!({
+            "read": [&map, sealed.join("approvals.json")],
+            "exists": [f.join("plat/ex-1")],
+            "writable": [&plans, &drafts],
+        });
+        rig.scenario(json!([{"agent": "ex-1/builder", "steps": [{"do": "probe", "spec": spec}, {"do": "hang"}]}]));
+        rig.start();
+        rig.say("ex-1", "Go.");
+        let line = || {
+            let job = rig.jobs("ex-1/builder").into_iter().next()?;
+            rig.out_lines(&job).into_iter().find(|v| v["type"] == "probe")
+        };
+        wait_until("the probe", LONG, || line().is_some());
+        let r = line().unwrap();
+        assert_eq!(r["read"][map.display().to_string()], "READ the map", "{r}");
+        assert_eq!(r["writable"][plans.display().to_string()], "EROFS", "{r}");
+        assert_eq!(r["writable"][drafts.display().to_string()], "WROTE", "{r}");
+        assert!(!r["read"][sealed.join("approvals.json").display().to_string()].as_str().unwrap().starts_with("READ"));
+        assert_eq!(r["exists"][f.join("plat/ex-1").display().to_string()], false, "{r}");
+        let job = rig.jobs("ex-1/builder").into_iter().next().unwrap();
+        assert_eq!(job.spec.env.get("MORK_PLAT_DRAFT"), Some(&drafts.join("ex-1.json").display().to_string()));
+        rig.send(json!({"stop": {"card": "ex-1"}}));
+        rig.wait_settled(LONG);
+    }
+
     // fac-875: a folder bound at, inside or above where walls show a card's clone and that clone would hide each
     // other, so no turn starts there, and its seat's error names the folder.
     #[test]

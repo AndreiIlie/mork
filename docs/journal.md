@@ -152,6 +152,10 @@ brief emits `mock.ended` with step `skipped`
 Older builds' rows stay as they were: their plan's approval opened the mock, with
 `mock.opened` before `brief.approved`, and the mock's own approve emitted
 `mock.ended`; a reopened mock (`mock`) still does.
+A plat card's recap raises no `approve-brief` ask until the check of its draft, `work.owed` with purpose
+`plat-check`, names no problem in it. Its approve owes the `plat-approve` stamp with `brief.approved`; the stamp
+records `plat.approved` with its `deliverable`
+([lifecycle/plat.rs: `checked`, `stamped`](../crates/core/src/lifecycle/plat.rs)).
 
 The strip reads `brief.planned` as the first specification plan's start, not the
 deliverable task lists' `plan` rows. It stays under plan through corrections and the

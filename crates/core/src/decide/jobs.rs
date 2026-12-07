@@ -28,6 +28,10 @@ fn what(purpose: &Purpose) -> String {
         Purpose::Install { card, .. } => format!("the install in {card}'s clone"),
         Purpose::Bundle { card, .. } => format!("the bundle of {card}'s clone"),
         Purpose::Check { card, head, .. } => format!("the checks of {card} on {}", head.short()),
+        Purpose::PlatCheck { card, .. } => format!("the plat check of {card}'s draft"),
+        Purpose::PlatApprove { card, deliverable } => {
+            format!("the plat approval stamp of {card}'s deliverable {deliverable}")
+        }
         Purpose::Suite { card, .. }
         | Purpose::JoinTest { card, .. }
         | Purpose::Incorporate { card, .. }
@@ -186,6 +190,11 @@ fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_ty
             Ok(run) => crate::lifecycle::gates::check_ended(p, card, run, fork, ctx),
             Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
         },
+        Purpose::PlatCheck { .. } => match serde_json::from_value::<Vec<String>>(v["problems"].clone()) {
+            Ok(problems) => crate::lifecycle::plat::checked(p, card, purpose, job, &problems, ctx),
+            Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
+        },
+        Purpose::PlatApprove { .. } => crate::lifecycle::plat::stamped(p, &card.id, purpose),
         // An older build's suite, join or run of the queue in the card's clone: the train runs them now.
         Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {}
         Purpose::Candidate { .. } => match serde_json::from_value::<Made>(v.clone()) {

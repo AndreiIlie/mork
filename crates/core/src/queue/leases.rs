@@ -377,6 +377,8 @@ pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }
         | Purpose::Candidate { .. }
+        | Purpose::PlatCheck { .. }
+        | Purpose::PlatApprove { .. }
         | Purpose::Build { .. } => {
             p.intent(Intent::StartJob { purpose });
             return;

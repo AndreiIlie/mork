@@ -190,6 +190,10 @@ pub struct Card {
     /// The operator's switch or an orchestrator's start; kept across restarts and later runs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub visual: bool,
+    /// A full card of a plat-mapped project (fac-945): its project sets `plat_store`, or the commit its clone started
+    /// from holds `.plat/map.json`. Set once for the run, when its clone is made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plat: bool,
     /// A visual card's mock (fac-413, fac-636, fac-916): made at brief, or reopened at build; this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mock: Option<Mock>,

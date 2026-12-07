@@ -49,6 +49,9 @@ pub enum Order {
         /// Projects `previous` onto the moved base as `refs/rounds/<n>-on-base` (fac-628).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rebase_previous: Option<RebasePrevious>,
+        /// The project's plat store, set as the clone's local `plat.store` (fac-945).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plat: Option<String>,
     },
     /// The clone's status, its commits past `base_tip` bundled out, and the base in first; with
     /// `fork_in`, a fork point the clone lacked, in before the base (fac-12).
@@ -157,10 +160,11 @@ pub fn run(order_path: &Path) -> Result<(), WorkError> {
     let io = order_path.parent().map(Path::to_path_buf).unwrap_or_default();
     let here = std::env::current_dir().map_err(io_err("the working folder"))?;
     match order {
-        Order::Clone { from, branch, start, exclude, base, local_base, previous, extra, rebase_previous } => {
+        Order::Clone { from, branch, start, exclude, base, local_base, previous, extra, rebase_previous, plat } => {
             let ins: Vec<&BundleIn> = base.iter().chain(previous.iter()).chain(extra.iter()).chain([&from]).collect();
             let at = Start { branch: &branch, start: &start, local_base: local_base.as_deref() };
-            clone(&here, &io, &ins, &at, &exclude, &extra, rebase_previous.as_ref())
+            clone(&here, &io, &ins, &at, &exclude, &extra, rebase_previous.as_ref())?;
+            plat.map_or(Ok(()), |store| git(&here, &["config", "--local", "plat.store", &store]).map(drop))
         }
         Order::Bundle { base_tip, base_in, diff, fork_in, local_base, base_only } => {
             if let Some(f) = &fork_in {

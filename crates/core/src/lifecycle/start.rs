@@ -274,10 +274,12 @@ pub fn cloned(p: &mut Poster<'_>, mut card: Card, v: &Value, ctx: Ctx<'_>) {
         p.journal("mock.restored", Some(card.id.as_str()), m.clone());
         p.intent(Intent::DropMock { card: card.id.clone() });
     }
+    // Fixed for the run (fac-945): a card whose starting commit had no map is no plat card.
+    card.plat = card.mode == Mode::Full && v.get("plat").and_then(Value::as_bool) == Some(true);
     if let Some(fork) = v.get("fork").and_then(Value::as_str) {
         card.fork = Some(mork_types::Sha::new(fork));
-        p.put_card(card.clone());
     }
+    p.put_card(card.clone());
     let install = ctx.config.projects.get(&card.project).and_then(|pr| pr.install.clone());
     if install.is_some() {
         p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone(), cloned: None } });
@@ -338,7 +340,7 @@ fn first_turn(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     let (role, headline, text) = match card.mode {
         Mode::Report => (Role::Foreman, "Write the report", report_request(&id)),
         Mode::Full => {
-            let mut text = first(&card) + &carrying(&card);
+            let mut text = first(&card) + &carrying(&card) + &super::plat::brief_words(&card, ctx.config);
             if visual {
                 text = format!("{text}\n\n{}", super::visual::mock_words(&card, ctx.config));
             }

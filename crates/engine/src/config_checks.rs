@@ -13,6 +13,12 @@ pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> 
     for (name, project) in &config.projects {
         let table = ["projects", name.as_str()];
         check_domains(text, &table, &project.domains)?;
+        if project.plat_store.as_deref().is_some_and(|s| !std::path::Path::new(s).is_absolute()) {
+            return Err(ConfigError::Value {
+                line: key_line(text, &table, "plat_store"),
+                message: format!("project {name} plat_store must be an absolute path"),
+            });
+        }
         if let Some(range) = project.host_ports.iter().find(|r| r.from < 1024) {
             return Err(ConfigError::Value {
                 line: key_line(text, &table, "host_ports"),
@@ -452,5 +458,18 @@ url = "https://büro.example/"
         let config = crate::config::parse(text).unwrap();
         assert_eq!(config.projects["ex"].tickets.as_ref().unwrap().page(), "https://bücher.example/tickets");
         assert_eq!(config.tunnels["prod"].url, "https://büro.example/");
+    }
+
+    #[test]
+    fn a_plat_store_must_be_absolute() {
+        let config = |store: &str| {
+            crate::config::parse(&format!(
+                "[mork]\n[git]\nauthor = \"T <t@e.invalid>\"\n[projects.ex]\nrepo = \"/r\"\n\
+                 board = {{ kind = \"markdown\", path = \"/b\" }}\ntest = \"t\"\nplat_store = \"{store}\"\n"
+            ))
+        };
+        assert_eq!(config("/maps/ex").unwrap().projects["ex"].plat_store.as_deref(), Some("/maps/ex"));
+        let refused = config("maps/ex").unwrap_err().to_string();
+        assert_eq!(refused, "line 8: project ex plat_store must be an absolute path");
     }
 }

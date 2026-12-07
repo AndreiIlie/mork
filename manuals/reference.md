@@ -79,6 +79,14 @@ Set `git_author = "Alex Smith <alex@example.org>"` in `[projects.<name>]` to cho
 The project's seats use it in their `.gitconfig`, and the merge queue uses it as both author and committer for merges it creates.
 Projects that omit `git_author` and seats without a project use the required `[git] author`.
 
+### plat_store
+
+Set `plat_store = "/path/to/my-app-plat"` in `[projects.<name>]` to keep that project's plat map, layout and plans in an absolute folder outside its repository; a relative path fails to load, and Settings doesn't show it.
+Its cards' clones get it as `plat.store` in their local git config, and every seat wall of the project shows it read-only at that path.
+A full card is a plat card when its project sets `plat_store` or the commit its clone starts from holds `.plat/map.json`, decided once when its clone is made.
+A plat card's builder and researchers get `MORK_PLAT_DRAFT`, the draft plan's path in the card's shared work folder: the builder writes each deliverable's plat plan there at brief, a later deliverable's starting from the stamped plan, and its recap reaches the approve ask only once `plat check` accepts that draft.
+A walled job copies the draft to a snapshot in the card's sealed folder under Mork's home, which no seat wall shows, and checks it there; a missing draft, a problem in it, or a count of deliverables other than the card's current one withdraws the recap and asks the builder to fix the draft and recap again, and only a failure of the check itself raises a red error ask that `/resume` runs again.
+
 ### backup
 
 In `mork.toml`, `backup = "origin"` in a `[projects.<name>.forge]` table with `kind = "local"` names a remote in the project's `repo` for a project without pull requests.
@@ -1019,6 +1027,7 @@ A proposed departure from the card or a standing decision requires a separate as
 On a visual card it also ends the mock, approved with the plan.
 An approval button carries its displayed ask ID in `--ask`; a superseded offer is refused.
 A typed `approve <card>` approves the current offer.
+On a plat card (see `plat_store`), a walled job then copies the offered snapshot into the plans folder, the clone's `.plat/plans/<card>.json` or the store's `plans/<card>.json`, and runs `plat approve` for the deliverable, plat's approvals kept in the card's sealed folder; the builder's build turn waits until it settles, a failed stamp raises a red error ask that `/resume` runs again, and on an in-repo map the builder commits that plan file as stamped.
 The builder publishes its tasks and builds the deliverable.
 A changed cut withdraws an outstanding recap.
 

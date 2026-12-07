@@ -108,6 +108,7 @@ impl Worktree {
             previous: prev.bundle,
             extra: prev.extra,
             rebase_previous: prev.rebase,
+            plat: p.plat_store.clone(),
         };
         pl.files.insert("work.json".into(), json_of(&order)?);
         pl.copies.insert("start.bundle".into(), bundle);

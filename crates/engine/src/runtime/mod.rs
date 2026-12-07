@@ -24,6 +24,7 @@ mod mock_kept;
 mod mocks;
 mod outside;
 mod pipe;
+mod plat;
 mod ports;
 mod previews;
 mod pump;

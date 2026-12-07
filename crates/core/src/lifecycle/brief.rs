@@ -76,6 +76,7 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     c.stage = Stage::Build;
     let mocked = end_mock(&mut c);
     hand_over(p, &c, ctx);
+    super::plat::approved(p, &c);
     p.put_card(c);
     asks::close(p, cid.as_str(), &[AskKind::ApproveBrief]);
     if let Some(c) = p.card(&cid) {
@@ -124,22 +125,23 @@ fn first_deliverable(c: &Card) -> bool {
 // Asks the builder to build the approved plan, its checkout now writable, without another recap.
 fn build(p: &mut Poster<'_>, c: Card) {
     let cid = c.id.clone();
-    let text = build_words(&c);
+    let text = build_words(&c, p.ctx.config);
     p.put_card(c);
     crate::messages::requests::ask_build(p, &cid, &text);
 }
 
 // What the request to build the current deliverable asks, ending with the `built` that finishes it.
-fn build_words(c: &Card) -> String {
+fn build_words(c: &Card, config: &mork_types::config::Config) -> String {
     let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the approved deliverable", |d| d.name.as_str());
     let fresh = if first_deliverable(c) {
         "This session is fresh for it: its approved plan and the standing decisions are in your card. "
     } else {
         ""
     };
+    let plat = super::plat::build_words(c, config);
     format!(
-        "Your checkout is writable now. {fresh}Implement {name} as approved, publish and mark its tasks with `plan` \
-         and `plan.task`, commit it, run the checks gate and the tests of what you touched, then {}.",
+        "Your checkout is writable now. {fresh}{plat}Implement {name} as approved, publish and mark its tasks with \
+         `plan` and `plan.task`, commit it, run the checks gate and the tests of what you touched, then {}.",
         finish_words(c)
     )
 }
@@ -227,7 +229,11 @@ pub(super) fn recapped(p: &mut Poster<'_>, mut card: Card, (who, job): (&Who, &J
     }
     p.journal("brief.planned", Some(id.as_str()), json!({}));
     let seq = card.recaps.last().copied();
-    offer(p, &mut card, ctx, seq);
+    if card.plat {
+        super::plat::recapped(p, &card);
+    } else {
+        offer(p, &mut card, ctx, seq);
+    }
     p.put_card(card);
 }
 
