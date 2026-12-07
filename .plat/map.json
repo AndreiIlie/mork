@@ -1,0 +1,1471 @@
+{
+  "nodes": {
+    "app": {
+      "title": "App",
+      "summary": "The mork binary: CLI, mork ctl, the launcher and the live wiring, and the wall and door tests.",
+      "owns": [
+        "crates/app/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "core-views"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-builds"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-cli"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-config"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-jobs"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-runtime"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-seats"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-store"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-web"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core": {
+      "title": "Core",
+      "summary": "The pure decisions: decide(&State, Event, ctx) -> Decision. The crate root, its shared text checks and its in-memory state-machine tests.",
+      "owns": [
+        "crates/core/Cargo.toml",
+        "crates/core/src/lib.rs",
+        "crates/core/src/internals.rs",
+        "crates/core/src/search_text.rs",
+        "crates/core/tests/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ],
+      "rules": [
+        {
+          "text": "No clock, randomness, file, process, network or database."
+        }
+      ]
+    },
+    "core-agents": {
+      "title": "Agents and turns",
+      "parent": "core",
+      "summary": "Seats' turns planned, prepared and settled, replies checked, sessions, models and prompts, children, closing turns and DMs.",
+      "owns": [
+        "crates/core/src/agents.rs",
+        "crates/core/src/agents/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "core-memory"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "core-routing"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-board": {
+      "title": "Boards",
+      "parent": "core",
+      "summary": "Backlog.md cards and configs: one parser and writer, board commands and ticket notes.",
+      "owns": [
+        "crates/core/src/board.rs",
+        "crates/core/src/board/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-decide": {
+      "title": "Decide and post",
+      "parent": "core",
+      "summary": "The reducer, the state it decides on and the post that applies one decision in one transaction.",
+      "owns": [
+        "crates/core/src/decide.rs",
+        "crates/core/src/decide/",
+        "crates/core/src/state.rs",
+        "crates/core/src/state/",
+        "crates/core/src/post.rs",
+        "crates/core/src/post/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-door"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "core-memory"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "core-views"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-door": {
+      "title": "Door decisions",
+      "parent": "core",
+      "summary": "Door requests resolved on their target's allowlist; outside calls wait for the operator's once or no.",
+      "owns": [
+        "crates/core/src/door.rs",
+        "crates/core/src/door/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-lifecycle": {
+      "title": "Card lifecycle",
+      "parent": "core",
+      "summary": "A card's run from start to end: brief, approval, gates, fixes, plan, mock step, plat steps, stops and close.",
+      "owns": [
+        "crates/core/src/lifecycle.rs",
+        "crates/core/src/lifecycle/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-memory"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "core-routing"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-maintenance": {
+      "title": "Maintenance",
+      "parent": "core",
+      "summary": "Mork's own updates and reloads, manuals they carry, store backups and pruning, held outward actions.",
+      "owns": [
+        "crates/core/src/maintenance.rs",
+        "crates/core/src/maintenance/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core"
+        },
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-memory": {
+      "title": "Memory and notes",
+      "parent": "core",
+      "summary": "The agents' shared memories and the projects' notes.",
+      "owns": [
+        "crates/core/src/memory.rs",
+        "crates/core/src/memory/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core"
+        },
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-messages": {
+      "title": "Messages and asks",
+      "parent": "core",
+      "summary": "Where a message goes and whom it wakes, the asks it raises and answers delegated to an orchestrator.",
+      "owns": [
+        "crates/core/src/messages.rs",
+        "crates/core/src/messages/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-memory"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "core-views"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-queue": {
+      "title": "Merge queue",
+      "parent": "core",
+      "summary": "The merge train: candidates made and run, only the front lands; test slots leased.",
+      "owns": [
+        "crates/core/src/queue.rs",
+        "crates/core/src/queue/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-reviews": {
+      "title": "Reviews",
+      "parent": "core",
+      "summary": "Review cards of our branches, PRs and colleagues' branches, their rounds, findings and triage.",
+      "owns": [
+        "crates/core/src/reviews.rs",
+        "crates/core/src/reviews/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core"
+        },
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "core-views"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-routing": {
+      "title": "Model routing",
+      "parent": "core",
+      "summary": "Choosing a seat's model and effort from its rating, scores, prices and pool quota.",
+      "owns": [
+        "crates/core/src/routing.rs",
+        "crates/core/src/routing/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-memory"
+        },
+        {
+          "kind": "import",
+          "ref": "core-views"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "core-views": {
+      "title": "Views",
+      "parent": "core",
+      "summary": "The screen, a place's view, offered commands and read commands, worked out from state.",
+      "owns": [
+        "crates/core/src/views.rs",
+        "crates/core/src/views/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core"
+        },
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "core-memory"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine": {
+      "title": "Engine",
+      "summary": "The shell around core: stores its changes, carries out its intents and feeds events back. The crate root, its small shared helpers (home layout, whole-file writes, clock, randomness, machine load) and its tests.",
+      "owns": [
+        "crates/engine/Cargo.toml",
+        "crates/engine/build.rs",
+        "crates/engine/src/lib.rs",
+        "crates/engine/src/paths.rs",
+        "crates/engine/src/files.rs",
+        "crates/engine/src/lock.rs",
+        "crates/engine/src/encoding.rs",
+        "crates/engine/src/clock.rs",
+        "crates/engine/src/random.rs",
+        "crates/engine/src/faults.rs",
+        "crates/engine/src/clipboard.rs",
+        "crates/engine/src/resources.rs",
+        "crates/engine/tests/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-seats"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-board": {
+      "title": "Board files",
+      "parent": "engine",
+      "summary": "Reading and writing the boards' files.",
+      "owns": [
+        "crates/engine/src/board.rs",
+        "crates/engine/src/board/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-builds": {
+      "title": "Builds and updates",
+      "parent": "engine",
+      "summary": "Builds, the pin and reload, and the update check.",
+      "owns": [
+        "crates/engine/src/builds/",
+        "crates/engine/src/update_check.rs"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-config"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-git"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-jobs"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-runtime"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-cli": {
+      "title": "CLI adapters",
+      "parent": "engine",
+      "summary": "How claude, codex and agy are called, and one parser per stream format.",
+      "owns": [
+        "crates/engine/src/cli/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-config": {
+      "title": "Config",
+      "parent": "engine",
+      "summary": "mork.toml read, checked and edited, Claude's settings, project registration and mork doctor.",
+      "owns": [
+        "crates/engine/src/config_edit.rs",
+        "crates/engine/src/config_edit/",
+        "crates/engine/src/init.rs",
+        "crates/engine/src/init/",
+        "crates/engine/src/config.rs",
+        "crates/engine/src/config_checks.rs",
+        "crates/engine/src/settings.rs",
+        "crates/engine/src/doctor.rs"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-board"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-builds"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-git"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-jobs"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-seats"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-secrets"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-store"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-web"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-door": {
+      "title": "Door targets",
+      "parent": "engine",
+      "summary": "The door's targets.toml, the operator's access file and the redaction of outputs.",
+      "owns": [
+        "crates/engine/src/door/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-door"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-jobs"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-secrets"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-forges": {
+      "title": "Forges and trackers",
+      "parent": "engine",
+      "summary": "GitHub, Bitbucket and Azure clients, the forge and tickets traits.",
+      "owns": [
+        "crates/engine/src/forge.rs",
+        "crates/engine/src/github/",
+        "crates/engine/src/bitbucket/",
+        "crates/engine/src/azure.rs",
+        "crates/engine/src/tickets.rs"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-git"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-secrets"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-git": {
+      "title": "Engine git",
+      "parent": "engine",
+      "summary": "Git on the operator's checkouts and the engine's own mirrors.",
+      "owns": [
+        "crates/engine/src/git/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-jobs"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-secrets"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ],
+      "rules": [
+        {
+          "text": "Never runs git with an agent's clone as its repository."
+        }
+      ]
+    },
+    "engine-jobs": {
+      "title": "Jobs and walls",
+      "parent": "engine",
+      "summary": "Supervisors, walls and short commands, and the door's transports.",
+      "owns": [
+        "crates/engine/src/jobs/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core"
+        },
+        {
+          "kind": "import",
+          "ref": "core-door"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-builds"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-cli"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-config"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-door"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-git"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-runtime"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-seats"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-web"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ],
+      "rules": [
+        {
+          "text": "The only place a process starts."
+        }
+      ]
+    },
+    "engine-runtime": {
+      "title": "Runtime",
+      "parent": "engine",
+      "summary": "The engine's loop: commands, decisions committed, intents carried out, job ends read, recovery at start.",
+      "owns": [
+        "crates/engine/src/runtime/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-door"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "core-memory"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-queue"
+        },
+        {
+          "kind": "import",
+          "ref": "core-reviews"
+        },
+        {
+          "kind": "import",
+          "ref": "core-views"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-board"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-builds"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-cli"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-config"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-door"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-forges"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-git"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-jobs"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-seats"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-secrets"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-sockets"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-store"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-web"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-seats": {
+      "title": "Seat homes and logins",
+      "parent": "engine",
+      "summary": "Each seat's private home, shared CLI logins, Claude pools, Codex resets and the shipped score table.",
+      "owns": [
+        "crates/engine/src/choice.rs",
+        "crates/engine/src/choice/",
+        "crates/engine/src/seat_homes.rs",
+        "crates/engine/src/login_files.rs",
+        "crates/engine/src/claude_accounts.rs",
+        "crates/engine/src/codex_resets.rs"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-agents"
+        },
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-cli"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-config"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-jobs"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-secrets": {
+      "title": "Secrets",
+      "parent": "engine",
+      "summary": "What must never leave: secret scans and masking.",
+      "owns": [
+        "crates/engine/src/secrets.rs"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-forges"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-seats"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-web"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-sockets": {
+      "title": "Sockets",
+      "parent": "engine",
+      "summary": "mork.sock, the operator's, and run/agent.sock, the agents'.",
+      "owns": [
+        "crates/engine/src/sockets.rs"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-jobs"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "engine-store": {
+      "title": "Store",
+      "parent": "engine",
+      "summary": "state.db: one SQLite database with one writer, the engine.",
+      "owns": [
+        "crates/engine/src/store/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "core-decide"
+        },
+        {
+          "kind": "import",
+          "ref": "core-door"
+        },
+        {
+          "kind": "import",
+          "ref": "core-lifecycle"
+        },
+        {
+          "kind": "import",
+          "ref": "core-maintenance"
+        },
+        {
+          "kind": "import",
+          "ref": "core-messages"
+        },
+        {
+          "kind": "import",
+          "ref": "core-routing"
+        },
+        {
+          "kind": "import",
+          "ref": "core-views"
+        },
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        },
+        {
+          "kind": "table",
+          "ref": "meta"
+        },
+        {
+          "kind": "table",
+          "ref": "jobs"
+        },
+        {
+          "kind": "table",
+          "ref": "actions"
+        },
+        {
+          "kind": "table",
+          "ref": "events"
+        },
+        {
+          "kind": "table",
+          "ref": "entities"
+        },
+        {
+          "kind": "table",
+          "ref": "messages"
+        },
+        {
+          "kind": "table",
+          "ref": "pa_events"
+        },
+        {
+          "kind": "column",
+          "ref": "meta.key"
+        },
+        {
+          "kind": "column",
+          "ref": "meta.value"
+        },
+        {
+          "kind": "column",
+          "ref": "jobs.id"
+        },
+        {
+          "kind": "column",
+          "ref": "jobs.status"
+        },
+        {
+          "kind": "column",
+          "ref": "jobs.settled_ms"
+        },
+        {
+          "kind": "column",
+          "ref": "jobs.data"
+        },
+        {
+          "kind": "column",
+          "ref": "actions.id"
+        },
+        {
+          "kind": "column",
+          "ref": "actions.natural_key"
+        },
+        {
+          "kind": "column",
+          "ref": "actions.status"
+        },
+        {
+          "kind": "column",
+          "ref": "actions.data"
+        },
+        {
+          "kind": "column",
+          "ref": "events.seq"
+        },
+        {
+          "kind": "column",
+          "ref": "events.time"
+        },
+        {
+          "kind": "column",
+          "ref": "events.card"
+        },
+        {
+          "kind": "column",
+          "ref": "events.kind"
+        },
+        {
+          "kind": "column",
+          "ref": "events.data"
+        },
+        {
+          "kind": "column",
+          "ref": "entities.kind"
+        },
+        {
+          "kind": "column",
+          "ref": "entities.id"
+        },
+        {
+          "kind": "column",
+          "ref": "entities.data"
+        },
+        {
+          "kind": "column",
+          "ref": "messages.seq"
+        },
+        {
+          "kind": "column",
+          "ref": "messages.place"
+        },
+        {
+          "kind": "column",
+          "ref": "messages.data"
+        },
+        {
+          "kind": "column",
+          "ref": "pa_events.seq"
+        },
+        {
+          "kind": "column",
+          "ref": "pa_events.data"
+        },
+        {
+          "kind": "column",
+          "ref": "pa_events.project"
+        }
+      ],
+      "rules": [
+        {
+          "text": "The only place rusqlite appears."
+        }
+      ]
+    },
+    "engine-web": {
+      "title": "Web bridge",
+      "parent": "engine",
+      "summary": "Local HTTP and WebSocket bridge: serves the UI's assets and relays /ws to mork.sock.",
+      "owns": [
+        "crates/engine/src/web/"
+      ],
+      "code": [
+        {
+          "kind": "import",
+          "ref": "engine"
+        },
+        {
+          "kind": "import",
+          "ref": "engine-runtime"
+        },
+        {
+          "kind": "import",
+          "ref": "sys"
+        },
+        {
+          "kind": "import",
+          "ref": "types"
+        }
+      ]
+    },
+    "fakes": {
+      "title": "Fakes",
+      "summary": "Fake CLIs, door clients and homes for the app's tests.",
+      "owns": [
+        "crates/fakes/"
+      ]
+    },
+    "sys": {
+      "title": "Sys",
+      "summary": "Landlock, seccomp, process and openat-based symlink-safe file operations.",
+      "owns": [
+        "crates/sys/"
+      ],
+      "rules": [
+        {
+          "text": "The only place unsafe appears."
+        }
+      ]
+    },
+    "texts": {
+      "title": "Manuals, roles and skills",
+      "summary": "The texts every seat and orchestrator reads: manuals, roles and skills compiled into the binary, orchestrator skills, and the docs folder.",
+      "owns": [
+        "/manuals/",
+        "/roles/",
+        "/skills/",
+        "/orchestrator-skills/",
+        "/docs/"
+      ]
+    },
+    "types": {
+      "title": "Types",
+      "summary": "Shared wire and state types, config and protocol, the commands' catalog; depends on no other crate.",
+      "owns": [
+        "crates/types/"
+      ]
+    },
+    "web": {
+      "title": "Web UI",
+      "summary": "The React window, built by Vite, talking to the engine through the web bridge.",
+      "owns": [
+        "/web/"
+      ]
+    },
+    "workspace": {
+      "title": "Workspace and build",
+      "summary": "The Cargo workspace, its lints and toolchain settings, CI workflows and the example config.",
+      "owns": [
+        "/Cargo.toml",
+        "/Cargo.lock",
+        "/.cargo/",
+        "/.github/",
+        "/.gitignore",
+        "/clippy.toml",
+        "/rustfmt.toml",
+        "/mork.example.toml",
+        "/LICENSE",
+        "/README.md",
+        "/AGENTS.md",
+        "/ARCHITECTURE.md",
+        "/SECURITY.md"
+      ]
+    },
+    "xtask": {
+      "title": "Xtask",
+      "summary": "cargo xtask: the checks, the suite, the comment rules, the crate graph and web type generation.",
+      "owns": [
+        "crates/xtask/"
+      ]
+    }
+  }
+}
