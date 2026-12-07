@@ -123,6 +123,10 @@ impl Engine {
         let c = self.card(card)?;
         let p = self.project(&c.project)?;
         let dir = self.clone_dir(card.as_str());
+        // A plat card's (fac-945): its project keeps its plat map in a store, or its starting commit holds one, read
+        // before the project's copy files go in, so none of them makes it one.
+        let plat =
+            p.plat_store.is_some() || crate::files::regular_file_beneath(&dir, Path::new(".plat/map.json")).is_ok();
         for f in &p.copy {
             copy_in(&Path::new(&p.repo).join(f), &dir, f).map_err(|e| format!("the copy file {f}: {e}"))?;
         }
@@ -136,8 +140,7 @@ impl Engine {
         };
         let resolved = self.operator_resolved(card);
         let mut result = json!({"fork": fork, "resolved": resolved});
-        // A plat card's (fac-945): its project keeps its plat map in a store, or its starting commit holds one.
-        if p.plat_store.is_some() || crate::files::regular_file_beneath(&dir, Path::new(".plat/map.json")).is_ok() {
+        if plat {
             result["plat"] = json!(true);
         }
         if let Some(rebased) = read_report(io, "rebased.json") {

@@ -223,11 +223,7 @@ impl Worktree {
             None => None,
         };
         let branch = c.branch.clone().unwrap_or_else(|| card.as_str().to_owned());
-        let plat = self.plat_part(card, head)?;
-        if let Some(part) = &plat {
-            // plat finds the approvals of a clone at /work/<project>, where the approve job ran.
-            pl = pl.ro(part.state.clone()).in_clone(dir.display().to_string());
-        }
+        let (mut pl, plat) = self.plat_part(pl, card, head, dir.display().to_string())?;
         let order = Order::Candidate {
             head: head_in,
             on: on_in,
@@ -241,15 +237,18 @@ impl Worktree {
         Ok(pl)
     }
 
-    // An in-repo plat map's card's plan applied in its candidate: its ends and its sealed plat state, made if missing.
-    fn plat_part(&self, card: &CardId, head: &Sha) -> Result<Option<PlatPart>, String> {
-        if !self.card.plat || self.project.plat_store.is_some() {
-            return Ok(None);
+    // An in-repo plat map's card's plan applied in its candidate: its ends and sealed plat state, made if missing and
+    // read-only, the clone shown at /work/<project>, where plat finds the approvals the approve job made.
+    fn plat_part(&self, pl: Plan, card: &CardId, head: &Sha, dir: String) -> Result<(Plan, Option<PlatPart>), String> {
+        if !mork_core::lifecycle::plat::in_repo(&self.card, Some(&self.project)) {
+            return Ok((pl, None));
         }
         let state = self.home.plat(card.as_str()).join("state");
         std::fs::create_dir_all(&state).map_err(|e| format!("{}: {e}", state.display()))?;
+        let state = state.display().to_string();
         let ends = mork_core::lifecycle::plat::ends(&self.card, head);
-        Ok(Some(PlatPart { card: card.as_str().to_owned(), ends, state: state.display().to_string() }))
+        let pl = pl.ro(state.clone()).in_clone(dir);
+        Ok((pl, Some(PlatPart { card: card.as_str().to_owned(), ends, state })))
     }
 }
 
@@ -285,16 +284,30 @@ mod tests {
             project: project(store),
             argv: vec![],
         };
-        let part = work(&card, None).plat_part(&card.id, &head).unwrap().unwrap();
-        let state = home.plat("ex-1").join("state");
-        assert_eq!(
-            part,
-            PlatPart { card: "ex-1".into(), ends: vec![head.clone()], state: state.display().to_string() }
-        );
-        assert!(state.is_dir(), "the sealed state is made for its read-only mount");
-        assert_eq!(work(&card, Some("/maps/ex")).plat_part(&card.id, &head).unwrap(), None);
-        card.plat = false;
-        assert_eq!(work(&card, None).plat_part(&card.id, &head).unwrap(), None);
+        let dir = home.trains().join("ex-1-3").display().to_string();
+        let purpose = Purpose::Candidate {
+            card: card.id.clone(),
+            head: head.clone(),
+            on: head.clone(),
+            pushed: None,
+            clone: 3,
+            retry: None,
+        };
+        let candidate = |card: &Card, store| {
+            let pl = plan(&purpose, JobKind::Bundle, vec![], &dir, "ex").rw(dir.clone());
+            work(card, store).plat_part(pl, &card.id, &head, dir.clone()).unwrap()
+        };
+        let (pl, part) = candidate(&card, None);
+        let state = home.plat("ex-1").join("state").display().to_string();
+        assert_eq!(part, Some(PlatPart { card: "ex-1".into(), ends: vec![head.clone()], state: state.clone() }));
+        assert!(std::path::Path::new(&state).is_dir(), "the sealed state is made for its read-only mount");
+        assert_eq!((pl.read_only, pl.read_write), (vec![state], vec![dir.clone()]), "its approvals read-only");
+        assert_eq!(pl.clone.as_deref(), Some(dir.as_str()), "the candidate shown at /work/<project>");
+        for (plat, store) in [(true, Some("/maps/ex")), (false, None)] {
+            card.plat = plat;
+            let (pl, part) = candidate(&card, store);
+            assert_eq!((part, pl.read_only.len(), pl.clone), (None, 0, None), "{store:?}");
+        }
         std::fs::remove_dir_all(home.root()).unwrap();
     }
 }

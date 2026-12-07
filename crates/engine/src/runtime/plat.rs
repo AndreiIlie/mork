@@ -43,11 +43,12 @@ plat verify --json --draft "$pinned" > "$io/verify.json""#;
 // What the apply writes in its `io/`: plat's own words, or the marker of a plan the engine couldn't pin.
 const APPLIED: &str = "apply.out";
 
-// The pinned copy replaces the store's plan, then plat apply folds it into the store's map, one apply at a time.
+// The pinned copy replaces the store's plan in one rename, so no failure leaves it missing, then plat apply folds it
+// into the store's map, one apply at a time.
 const APPLY: &str = r#"pinned="$1" store="$2" card="$3" main="$4" io="$5"
 export XDG_STATE_HOME="$6"
 if [ ! -f "$pinned" ]; then : > "$io/no-plan"; exit 0; fi
-rm -f "$store/plans/$card.json" && cp "$pinned" "$store/plans/$card.json" &&
+new=$(mktemp "$store/plans/.$card.XXXXXX") && cp "$pinned" "$new" && mv -f "$new" "$store/plans/$card.json" &&
 flock "$store" plat apply "$card" --main "$main" > "$io/apply.out""#;
 
 fn offered(home: &Home, card: &str) -> PathBuf {
@@ -56,6 +57,10 @@ fn offered(home: &Home, card: &str) -> PathBuf {
 
 fn snapshot(home: &Home, card: &str) -> PathBuf {
     offered(home, card).join(format!("{card}.json"))
+}
+
+fn stamp_copy(home: &Home, card: &str) -> PathBuf {
+    home.plat(card).join("stamp").join(format!("{card}.json"))
 }
 
 fn pinned(home: &Home, card: &str) -> PathBuf {
@@ -144,7 +149,8 @@ pub(super) fn check_plan(
     })
 }
 
-// The snapshot read-only, plat's state writable; the plans folder's store, or the clone holding it, writable.
+// The snapshot, its start commits cleared so plat stamps each base_commit at HEAD, read-only; plat's state writable;
+// the plans folder's store, or the clone holding it, writable.
 pub(super) fn approve_plan(
     home: &Home,
     purpose: &Purpose,
@@ -154,14 +160,17 @@ pub(super) fn approve_plan(
 ) -> Result<Plan, String> {
     let card = purpose.card().ok_or("a plat job has a card")?.as_str();
     let state = folder(&home.plat(card).join("state"))?;
+    let dir = folder(&home.plat(card).join("stamp"))?;
     let (plans, kept) = match &project.plat_store {
         Some(store) => (format!("{store}/plans"), store.clone()),
         None => (".plat/plans".to_owned(), clone.clone()),
     };
-    let snap = snapshot(home, card).display().to_string();
+    let named = format!("{card}.json");
+    write_pinned(&stamp_copy(home, card), (&offered(home, card), Path::new(&named)), &[])?;
+    let snap = stamp_copy(home, card).display().to_string();
     let n = deliverable.to_string();
     let argv = ["sh", "-c", APPROVE, "sh", &snap, &plans, card, &n, &state].map(str::to_owned).to_vec();
-    let pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(offered(home, card).display().to_string());
+    let pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(dir);
     let pl = if kept == clone { pl } else { pl.ro(clone.clone()) };
     Ok(pl.rw(kept).rw(state).in_clone(clone))
 }
@@ -210,7 +219,7 @@ pub(super) fn apply_plan(
     Ok(pl.in_clone(clone))
 }
 
-// The stamped plan pinned for the verify, or no pinned copy when it can't be read or pinned.
+// A plan pinned to `ends` at `to`, its start commits cleared, or no copy there when it can't be read or pinned.
 fn write_pinned(to: &Path, (root, rel): (&Path, &Path), ends: &[Sha]) -> Result<(), String> {
     let text = crate::files::read_to_string_beneath(root, rel).ok();
     let written = match text.as_deref().and_then(|t| crate::jobs::plat_apply::pin(t, ends)) {
@@ -337,11 +346,12 @@ mod tests {
             let pl = approve_plan(&home, &stamp, ("ex", &project), clone.clone(), 2).unwrap();
             let kept = store.map_or_else(|| clone.clone(), str::to_owned);
             assert_eq!(pl.read_write, [kept, state.clone()], "{store:?}");
-            let mut read = vec![offered.clone()];
+            let stamped = home.plat("ex-1").join("stamp").display().to_string();
+            let mut read = vec![stamped.clone()];
             read.extend(store.map(|_| clone.clone()));
             assert_eq!(pl.read_only, read, "{store:?}");
             let plans = store.map_or_else(|| ".plat/plans".to_owned(), |s| format!("{s}/plans"));
-            let snap = format!("{offered}/ex-1.json");
+            let snap = format!("{stamped}/ex-1.json");
             assert_eq!(pl.argv[3..], ["sh", &snap, &plans, "ex-1", "2", &state], "{store:?}");
             assert!(pl.argv[2].contains("export XDG_STATE_HOME=\"$5\""));
 
@@ -357,6 +367,20 @@ mod tests {
             assert_eq!(pl.argv[3..], ["sh", &pinned, "{io}", &state], "{store:?}");
             assert!(pl.argv[2].contains("export XDG_STATE_HOME=\"$3\""));
         }
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
+
+    #[test]
+    fn the_stamp_copies_the_snapshot_without_its_start_commits() {
+        let home = home();
+        std::fs::create_dir_all(offered(&home, "ex-1")).unwrap();
+        let draft = json!({"title": "t", "deliverables": [{"changes": [], "base_commit": "b1", "start_commit": "s1"}]});
+        std::fs::write(snapshot(&home, "ex-1"), draft.to_string()).unwrap();
+        let stamp = Purpose::PlatApprove { card: CardId::new("ex-1"), deliverable: 1 };
+        approve_plan(&home, &stamp, ("ex", &project(None)), "/clone".into(), 1).unwrap();
+        let copy: Value = serde_json::from_str(&std::fs::read_to_string(stamp_copy(&home, "ex-1")).unwrap()).unwrap();
+        let plain = json!([{"changes": [], "base_commit": "b1"}]);
+        assert_eq!(copy["deliverables"], plain, "with no start_commit, plat stamps base_commit at HEAD");
         std::fs::remove_dir_all(home.root()).unwrap();
     }
 

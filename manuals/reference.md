@@ -91,7 +91,7 @@ The job copies the stamped plan into the card's sealed folder with each finished
 Its hard findings, or a stamped plan that is missing or holds fewer deliverables than the card's, go back to the builder to fix (a fix round before the checks, a plain request before a rollover), its soft ones are ignored, and only a failure of the run itself raises a red error ask that `/resume` runs again.
 On an in-repo map, the merge train's candidate runs `plat apply` after merging the base, its plan's end commits pinned the same way and plat reading a copy of the card's approvals, and commits the map's update and the plan file's removal as one more commit of the candidate; a candidate made on a commit that already applied the plan applies nothing again.
 A refused apply returns the card to its builder with plat's blocking lines, any other failure of plat raises the candidate's red error ask, and the review gate leaves `.plat/map.json` out of the file contents a passed round must have approved, so another plat card landing first sends no waiting card back for a new round; rounds that run still show it.
-With `plat_store` set, `plat apply` runs once the card has landed, in its clone before the clone goes, against the store, one apply at a time, with no commit; a refused or failed apply raises no ask on the landed card, only a note in its room, and leaves the plan in the store's `plans/` for the operator to apply by hand.
+With `plat_store` set, `plat apply` runs once the card has landed, in its clone before the clone goes, against the store, one apply at a time, with no commit; a refused or failed apply raises no ask on the landed card, only a note in its room: a refusal leaves the map as it was and the plan in the store's `plans/` for the operator to apply by hand, and any other end may have stopped partway, so the note asks him to check both first.
 
 ### backup
 
@@ -1045,7 +1045,7 @@ A proposed departure from the card or a standing decision requires a separate as
 On a visual card it also ends the mock, approved with the plan.
 An approval button carries its displayed ask ID in `--ask`; a superseded offer is refused.
 A typed `approve <card>` approves the current offer.
-On a plat card (see `plat_store`), a walled job then copies the offered snapshot into the plans folder, the clone's `.plat/plans/<card>.json` or the store's `plans/<card>.json`, and runs `plat approve` for the deliverable, plat's approvals kept in the card's sealed folder; the builder's build turn waits until it settles, a failed stamp raises a red error ask that `/resume` runs again, and on an in-repo map the builder commits that plan file as stamped.
+On a plat card (see `plat_store`), a walled job then copies the offered snapshot, its `start_commit`s cleared so plat stamps the deliverable's `base_commit` at the head, into the plans folder, the clone's `.plat/plans/<card>.json` or the store's `plans/<card>.json`, and runs `plat approve` for the deliverable, plat's approvals kept in the card's sealed folder; the builder's build turn waits until it settles, a failed stamp raises a red error ask that `/resume` runs again, and on an in-repo map the builder commits that plan file as stamped.
 The builder publishes its tasks and builds the deliverable.
 A changed cut withdraws an outstanding recap.
 

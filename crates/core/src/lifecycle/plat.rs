@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, PendingRollover, Stage};
-use mork_types::config::Config;
+use mork_types::config::{Config, ProjectConfig};
 use mork_types::reply::Role;
 use mork_types::review::Contents;
 use mork_types::work::Purpose;
@@ -118,8 +118,7 @@ pub(super) fn brief_words(c: &Card, config: &Config) -> String {
 
 /// The build request's sentence on an in-repo plat map: the stamped plan is committed as it is.
 pub(super) fn build_words(c: &Card, config: &Config) -> String {
-    let store = config.projects.get(&c.project).and_then(|p| p.plat_store.as_ref());
-    if !c.plat || store.is_some() {
+    if !in_repo(c, config.projects.get(&c.project)) {
         return String::new();
     }
     format!("Commit `.plat/plans/{}.json` exactly as the approve stamped it. ", c.id)
@@ -158,9 +157,10 @@ pub fn ends(c: &Card, head: &Sha) -> Vec<Sha> {
     ends
 }
 
-/// Whether a card's plat map is in its repository: its candidates apply its plan and carry the map's update.
-pub fn in_repo(c: &Card, config: &Config) -> bool {
-    c.plat && config.projects.get(&c.project).is_some_and(|p| p.plat_store.is_none())
+/// Whether a card's plat map is in its repository, its project's config given: its candidates apply its plan and carry
+/// the map's update.
+pub fn in_repo(c: &Card, project: Option<&ProjectConfig>) -> bool {
+    c.plat && project.is_some_and(|p| p.plat_store.is_none())
 }
 
 /// The map an in-repo plat card's candidate updates.
@@ -169,7 +169,7 @@ pub const MAP: &str = ".plat/map.json";
 /// `contents` as the review gate compares it: an in-repo plat card's map left out, Mork's fold of its approved plan,
 /// which changes whenever another plat card lands first.
 pub(crate) fn gated<'a>(c: &Card, contents: &'a Contents, config: &Config) -> Cow<'a, Contents> {
-    if !in_repo(c, config) || !contents.contains_key(MAP) {
+    if !in_repo(c, config.projects.get(&c.project)) || !contents.contains_key(MAP) {
         return Cow::Borrowed(contents);
     }
     let mut out = contents.clone();
@@ -209,28 +209,37 @@ pub(crate) fn landed(p: &mut Poster<'_>, c: &Card, keep: bool, ctx: Ctx<'_>) {
     }
 }
 
-/// plat apply after landing ended, however it did: applied, it is journaled; else the operator is told and the plan left
-/// in the store, as a landed card raises no ask and runs nothing again. Either way its clone goes.
+/// plat apply after landing ended: applied, it is journaled; else the operator is told, a refusal having left the map
+/// and plan as they were and any other end maybe not, as a landed card raises no ask. Either way its clone goes.
 pub(crate) fn applied(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, end: &JobEnd, ctx: Ctx<'_>) {
     let Purpose::PlatApply { card: id, keep, .. } = purpose else { return };
+    let project = card.as_ref().and_then(|c| ctx.config.projects.get(&c.project));
+    let store = project.and_then(|x| x.plat_store.as_deref()).unwrap_or("the plat store");
+    let kept = format!(
+        "The map is unchanged and its plan stays at `{store}/plans/{id}.json`. Apply it by hand once the map is put \
+         right"
+    );
+    let partway = format!(
+        "plat apply may have stopped partway: check `{store}/map.json` and `{store}/plans/{id}.json` before applying \
+         the plan by hand"
+    );
     let failure = match end {
         JobEnd::Finished { reply: Ok(v), .. } if v["applied"].as_bool() == Some(true) => None,
-        JobEnd::Finished { reply: Ok(v), .. } => Some(refusal(v)),
+        JobEnd::Finished { reply: Ok(v), .. } => Some((refusal(v), kept)),
         JobEnd::Failed { words } | JobEnd::Finished { reply: Err(words), .. } => {
-            Some(format!("plat apply couldn't run: {}", words.trim()))
+            Some((format!("plat apply couldn't run: {}", words.trim()), partway))
         }
-        JobEnd::Cut { .. } => Some("plat apply was interrupted".to_owned()),
-        JobEnd::Stopped => Some("plat apply was stopped".to_owned()),
+        JobEnd::Cut { .. } => Some(("plat apply was interrupted".to_owned(), partway)),
+        JobEnd::Stopped => Some(("plat apply was stopped".to_owned(), partway)),
     };
-    p.journal("plat.applied", Some(id.as_str()), json!({"applied": failure.is_none()}));
-    if let Some(why) = failure {
-        let project = card.as_ref().and_then(|c| ctx.config.projects.get(&c.project));
-        let store = project.and_then(|x| x.plat_store.as_deref()).unwrap_or("the plat store");
-        let text = format!(
-            "{id} landed, but {why}\n\nIts plan stays at `{store}/plans/{id}.json` and the map is unchanged. Apply it \
-             by hand once the map is put right, approving it again first: its approvals went with the card."
-        );
-        crate::reviews::cards::to_operator(p, id, &text);
+    match failure {
+        None => p.journal("plat.applied", Some(id.as_str()), json!({})),
+        Some((why, then)) => {
+            let text = format!(
+                "{id} landed, but {why}\n\n{then}, approving it again first: its approvals went with the card."
+            );
+            crate::reviews::cards::to_operator(p, id, &text);
+        }
     }
     if let Some(c) = card {
         crate::queue::landing::clone_goes(p, id, c.run, *keep);

@@ -7,7 +7,7 @@
 mod common;
 
 use common::{Sim, reply, sha};
-use mork_core::decide::{Event, JobEnd};
+use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::Stage;
@@ -251,26 +251,30 @@ fn a_finished_deliverable_rolls_over_once_its_head_passes_plat_verify() {
 
 #[test]
 fn a_later_deliverable_pins_the_finished_ones_end_and_is_verified_before_its_checks() {
-    let mut s = Sim::new();
-    building(&mut s, &["Engine", "Window"]);
-    finished_deliverable(&mut s);
-    let id = verifies(&mut s)[0].0.clone();
-    s.end_job(&id, json!({"findings": []}));
-    recap(&mut s);
-    let id = s.open_jobs(|p| matches!(p, Purpose::PlatCheck { deliverable: 2, .. }))[0].clone();
-    s.end_job(&id, json!({"problems": []}));
-    s.operator(json!({"approve": {"card": CARD}})).unwrap();
-    let id = s.open_jobs(|p| matches!(p, Purpose::PlatApprove { deliverable: 2, .. }))[0].clone();
-    s.end_job(&id, json!({}));
-    s.built(CARD, "h2", "base1");
-    assert_eq!(s.stage(CARD), Stage::Checks);
-    assert_eq!(check_jobs(&mut s), 0, "the checks wait for plat verify");
-    let verify = verifies(&mut s);
-    assert_eq!(verify.len(), 1, "jobs {:?}", s.pending_jobs());
-    assert_eq!(verify[0].1, [sha("h1"), sha("h2")]);
-    s.end_job(&verify[0].0, json!({"findings": []}));
-    assert_eq!(s.card(CARD).gates.plat_verified, Some(sha("h2")));
-    assert_eq!(check_jobs(&mut s), 1);
+    // Its head moved, or not: a plat store's stamp commits nothing, and the first head's pass covers no later plan.
+    for head in ["h2", "h1"] {
+        let mut s = Sim::new();
+        store(&mut s);
+        building(&mut s, &["Engine", "Window"]);
+        finished_deliverable(&mut s);
+        let id = verifies(&mut s)[0].0.clone();
+        s.end_job(&id, json!({"findings": []}));
+        recap(&mut s);
+        let id = s.open_jobs(|p| matches!(p, Purpose::PlatCheck { deliverable: 2, .. }))[0].clone();
+        s.end_job(&id, json!({"problems": []}));
+        s.operator(json!({"approve": {"card": CARD}})).unwrap();
+        let id = s.open_jobs(|p| matches!(p, Purpose::PlatApprove { deliverable: 2, .. }))[0].clone();
+        s.end_job(&id, json!({}));
+        s.built(CARD, head, "base1");
+        assert_eq!(s.stage(CARD), Stage::Checks, "{head}");
+        assert_eq!(check_jobs(&mut s), 0, "the checks wait for plat verify: {head}");
+        let verify = verifies(&mut s);
+        assert_eq!(verify.len(), 1, "{head}: jobs {:?}", s.pending_jobs());
+        assert_eq!(verify[0].1, [sha("h1"), sha(head)]);
+        s.end_job(&verify[0].0, json!({"findings": []}));
+        assert_eq!(s.card(CARD).gates.plat_verified, Some(sha(head)));
+        assert_eq!(check_jobs(&mut s), 1, "{head}");
+    }
 }
 
 #[test]
@@ -337,6 +341,43 @@ fn a_failed_verify_raises_a_red_ask_that_resume_runs_again() {
     assert_eq!(again.len(), 1, "jobs {:?}", s.pending_jobs());
     s.end_job(&again[0].0, json!({"findings": []}));
     assert_eq!(check_jobs(&mut s), 1);
+}
+
+#[test]
+fn a_withdrawn_verify_that_fails_or_is_cut_raises_no_ask_and_never_runs_again() {
+    for cut in [false, true] {
+        let mut s = Sim::new();
+        building(&mut s, &["Engine"]);
+        s.built(CARD, "h1", "base1");
+        let id = verifies(&mut s)[0].0.clone();
+        s.operator(json!({"brief": {"card": CARD}})).unwrap();
+        s.apply(Event::JobRunning { id: id.clone() });
+        let end = if cut {
+            JobEnd::Cut { session: SessionSeen::default() }
+        } else {
+            JobEnd::Failed { words: "plat: cannot read map.json".into() }
+        };
+        s.apply(Event::JobEnded { id, end });
+        assert!(red_errors(&s).is_empty(), "cut: {cut}: {:?}", red_errors(&s));
+        assert_eq!(s.card(CARD).failed_job, None, "cut: {cut}");
+        assert!(verifies(&mut s).is_empty(), "cut: {cut}: jobs {:?}", s.pending_jobs());
+    }
+}
+
+#[test]
+fn a_new_plan_after_brief_asks_to_commit_its_stamped_plan() {
+    let mut s = Sim::new();
+    building(&mut s, &["Engine"]);
+    s.built(CARD, "h1", "base1");
+    s.operator(json!({"brief": {"card": CARD}})).unwrap();
+    recap(&mut s);
+    let id = checks(&mut s)[0].clone();
+    s.end_job(&id, json!({"problems": []}));
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert_eq!(stamps(&mut s).len(), 1, "jobs {:?}", s.pending_jobs());
+    let asked = s.engine_to(CARD, "builder").pop().unwrap().text;
+    assert!(asked.contains("new plan is approved"), "{asked}");
+    assert!(asked.contains("Commit `.plat/plans/web-1.json` exactly as the approve stamped it."), "{asked}");
 }
 
 // The card's head verified by plat, its checks passed and its candidate made on the base it holds, of `contents` or its
@@ -412,7 +453,7 @@ fn a_plat_store_cards_plan_is_applied_after_it_lands_and_its_clone_goes_after() 
     assert_eq!(apply.len(), 1, "jobs {:?}", s.pending_jobs());
     assert_eq!(apply[0].1, Purpose::PlatApply { card: CARD.into(), ends: vec![sha("h1")], keep: false });
     s.end_job(&apply[0].0, json!({"applied": true}));
-    assert_eq!(applied_rows(&s), [json!({"applied": true})]);
+    assert_eq!(applied_rows(&s), [json!({})]);
     assert!(clone_removed(&s));
     assert!(s.engine_to(CARD, "operator").iter().all(|m| !m.text.contains("plat apply")));
 }
@@ -429,11 +470,18 @@ fn a_refused_or_failed_apply_after_landing_tells_the_operator_and_the_clone_stil
         } else {
             fail(&mut s, &id, "plat: cannot read map.json");
         }
-        assert_eq!(applied_rows(&s), [json!({"applied": false})]);
+        assert!(applied_rows(&s).is_empty(), "only an applied plan is journaled");
         assert!(clone_removed(&s), "refused: {refused}");
         let told = s.engine_to(CARD, "operator").pop().unwrap().text;
-        let why = if refused { FINDING } else { "plat apply couldn't run: plat: cannot read map.json" };
-        assert!(told.contains(why) && told.contains("/maps/web/plans/web-1.json"), "{told}");
+        let (why, then) = if refused {
+            (FINDING, "The map is unchanged and its plan stays at `/maps/web/plans/web-1.json`.")
+        } else {
+            (
+                "plat apply couldn't run: plat: cannot read map.json",
+                "plat apply may have stopped partway: check `/maps/web/map.json`",
+            )
+        };
+        assert!(told.contains(why) && told.contains(then), "{told}");
         assert!(red_errors(&s).is_empty(), "a landed card raises no ask: {:?}", red_errors(&s));
     }
 }

@@ -196,9 +196,11 @@ pub(super) fn continued(p: &mut Poster<'_>, mut c: Card, from: usize, back: Back
     } else {
         "Before a `built` that submits the card, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch, commit, and run the checks and the tests of what it touched."
     };
+    // The new plan's approve stamped its plat plan, which an in-repo map's build commits (fac-945).
+    let stamped = if back == Back::Brief { super::plat::build_words(&c, p.ctx.config) } else { String::new() };
     let text = format!(
         "{settled}{}\n\n{decisions}\n\n\
-         Its earlier submission was withdrawn: from a turn that read this request, {}. {before_built}",
+         Its earlier submission was withdrawn: from a turn that read this request, {}. {stamped}{before_built}",
         plan.unwrap_or_default(),
         super::brief::finish_words(&c)
     );

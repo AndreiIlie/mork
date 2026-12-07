@@ -31,6 +31,8 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     (card.draft, card.sketch, card.recap) = (None, None, false);
     card.recaps.clear();
     (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
+    // The next deliverable's `built` passes plat verify of its own plan, its head moved or not (fac-945).
+    (card.gates.plat_verifying, card.gates.plat_verified) = (None, None);
     super::fix_rating::raise_peak(&mut card, &next.next_difficulty);
     let plat = super::plat::brief_words(&card, ctx.config);
     super::visual::planning(p, card, ctx);
