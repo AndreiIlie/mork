@@ -35,6 +35,7 @@ fn what(purpose: &Purpose) -> String {
         Purpose::PlatVerify { card, ends } => {
             format!("the plat verify of {card} on {}", ends.last().map_or("", |h| h.short()))
         }
+        Purpose::PlatAmend { card, deliverable } => format!("the plat amend of {card}'s deliverable {deliverable}"),
         Purpose::PlatApply { card, .. } => format!("the plat apply of {card}'s plan after it landed"),
         Purpose::Suite { card, .. }
         | Purpose::JoinTest { card, .. }
@@ -126,6 +127,13 @@ fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &
         }
         return settlement(end);
     }
+    // An amend that couldn't run raises its card's mismatch ask again under its words, never an error ask (fac-946).
+    if let (Purpose::PlatAmend { .. }, Some(c)) = (purpose, card.as_ref())
+        && let JobEnd::Failed { words } | JobEnd::Finished { reply: Err(words), .. } = end
+    {
+        crate::lifecycle::plat_mismatch::amended(p, c.clone(), purpose, false, std::slice::from_ref(words), ctx);
+        return settlement(end);
+    }
     match (end, card) {
         (JobEnd::Finished { reply: Ok(v), .. }, Some(c)) => {
             finished(p, c, purpose, job, v, ctx);
@@ -208,6 +216,7 @@ fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_ty
             Ok(findings) => crate::lifecycle::plat::verified(p, card, purpose, &findings, ctx),
             Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
         },
+        Purpose::PlatAmend { .. } => crate::lifecycle::plat_mismatch::amend_ended(p, card, purpose, v, ctx),
         // Settled in `routed`, whatever its end.
         Purpose::PlatApply { .. } => {}
         // An older build's suite, join or run of the queue in the card's clone: the train runs them now.

@@ -244,6 +244,7 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
     c.released = !c.carries.is_empty() && super::carried::closed_on_board(p.state, &cid);
     crate::queue::candidates::drop_candidate(&mut p, &mut c);
     crate::reviews::triage::withdraw(&mut p, &mut c);
+    super::plat_mismatch::withdraw(&mut p, &mut c);
     c.landing = None;
     let forge = ctx.config.forge_label(&c.project);
     let pr = c.pr;

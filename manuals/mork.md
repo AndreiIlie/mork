@@ -152,6 +152,7 @@ Once verified, it enters the merge queue, which lands only what its review card 
 A full card's stages are `starting`, `brief`, `build`, `checks`, `ready`, `merging` (verifying, in the merge queue, or waiting outside the queue for a published PR to merge), and `done`.
 Review cards have a `review` stage, report cards have a `report` stage, and a card closed early is `closed`.
 Failed checks, a failed suite and a failed review round come back to the card's builder to fix; checks and suite failures without a failed review round are fixed at once at every level.
+On a plat card with delegation off, a built head's hard `plat verify` mismatches first wait on an ask in the card's room that the operator answers with Fix code or Accept & amend map; on a delegated or self-sustained card they go straight to the builder.
 With delegation off, a failed round's findings first wait on a `triage` ask in the card's room: the operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Builder decides for each finding.
 From the 6th failed round in a row since its plan's approval, that ask is red: the review loop isn't converging.
 On a delegated or self-sustained card they go straight to the builder, each marked Builder decides, unless the engine detects a stalemate of two consecutive failed rounds or a loop not converging and opens a red `triage` ask, given to the card's project's orchestrator automatically.

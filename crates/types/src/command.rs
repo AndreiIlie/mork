@@ -12,6 +12,16 @@ mod catalog;
 
 pub use args::{Delivery, Pick, TextList};
 
+/// The operator's answer to a plat card's mismatch ask (fac-946).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MismatchChoice {
+    /// The findings go to the card's builder to fix.
+    Fix,
+    /// The plat plan is amended to the built code and approved again.
+    Amend,
+}
+
 /// One command, as sent over a socket: `{"<name>": {fields…}}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,6 +94,10 @@ pub enum Command {
     /// The operator's window opens or closes a live plat card's map (fac-946): its plat serve runs while one holds it.
     #[serde(rename = "plat.map")]
     PlatMap { card: CardId, open: bool },
+    /// The operator answers a plat card's open mismatch ask (fac-946): its findings go to the builder, or its plat plan
+    /// is amended to the built code and approved again.
+    #[serde(rename = "plat.mismatch")]
+    PlatMismatch { card: CardId, ask: crate::AskId, choice: MismatchChoice },
     #[serde(rename = "config.change")]
     ConfigChange { change: crate::config::view::ConfigChange },
     #[serde(rename = "quality")]

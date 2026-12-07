@@ -360,10 +360,21 @@ pub struct Gates {
     /// This head of a plat card passed plat verify (fac-945).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plat_verified: Option<crate::ids::Sha>,
+    /// This head's hard plat verify findings wait on the operator's ask, or on the amend he chose (fac-946).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plat_mismatch: Option<PlatMismatch>,
     /// The checks wait for a test slot (4.9.7).
     pub slot_wait: Option<crate::work::Purpose>,
     /// The clone's tree was clean at its last bundle.
     pub clean: bool,
+}
+
+/// A plat card's hard plat verify findings on `head`, held for the operator on `ask` (fac-946).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlatMismatch {
+    pub head: crate::ids::Sha,
+    pub ask: crate::AskId,
+    pub findings: Vec<String>,
 }
 
 /// What a non-final deliverable's `built` hands the next deliverable's fresh session.

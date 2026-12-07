@@ -158,6 +158,9 @@ records `plat.approved` with its `deliverable`
 ([lifecycle/plat.rs: `checked`, `stamped`](../crates/core/src/lifecycle/plat.rs)).
 Each built head of a plat card owes `plat-verify` before its rollover's `deliverable.completed`, or after
 `build.submitted` before its `check` ([lifecycle/plat.rs: `verify_first`, `verified`](../crates/core/src/lifecycle/plat.rs)).
+With delegation off its hard findings raise a `plat-mismatch` `ask`; the operator's Accept & amend map owes `plat-amend`,
+which records `plat.amended` with its `deliverable` once plat amended and approved the plan again
+([lifecycle/plat_mismatch.rs: `answer`, `amended`](../crates/core/src/lifecycle/plat_mismatch.rs)).
 On an external plat store, `card.landed` owes `plat-apply` in place of the clone's removal; an applied plan records
 `plat.applied`, any other end tells the operator in the card's room instead, and the clone goes after either
 ([lifecycle/plat.rs: `landed`, `applied`](../crates/core/src/lifecycle/plat.rs)); an in-repo map's apply is a

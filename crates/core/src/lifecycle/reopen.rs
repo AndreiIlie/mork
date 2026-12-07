@@ -97,6 +97,7 @@ pub(super) fn withdraw(p: &mut Poster<'_>, mut c: Card, back: Back, ctx: Ctx<'_>
     // A failed round's report held for the suite or waiting in triage goes with the submission, never sent.
     let held = crate::queue::order::candidate(&c).is_some_and(|k| k.round.is_some()) || c.triage.is_some();
     crate::reviews::triage::withdraw(p, &mut c);
+    super::plat_mismatch::withdraw(p, &mut c);
     crate::queue::members::drop_landing(p, &mut c);
     c.gates = Gates { clean: c.gates.clean, ..Gates::default() };
     c.draft = None;

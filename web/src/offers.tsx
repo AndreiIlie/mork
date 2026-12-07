@@ -5,7 +5,7 @@ import { Button, type ButtonTier } from "./ui/Button";
 
 function offerTier(label: string): ButtonTier {
   if (label === "merge" || label === "approve") return "primary";
-  if (label === "resume" || label === "retry") return "secondary";
+  if (["resume", "retry", "Fix code", "Accept & amend map"].includes(label)) return "secondary";
   return "ghost";
 }
 

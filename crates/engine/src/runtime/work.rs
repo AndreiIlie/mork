@@ -67,6 +67,7 @@ impl Engine {
             | Purpose::PlatCheck { .. }
             | Purpose::PlatApprove { .. }
             | Purpose::PlatVerify { .. }
+            | Purpose::PlatAmend { .. }
             | Purpose::PlatApply { .. }
             | Purpose::Build { .. } => return None,
         };
@@ -189,6 +190,7 @@ impl Engine {
             Purpose::PlatCheck { .. }
             | Purpose::PlatApprove { .. }
             | Purpose::PlatVerify { .. }
+            | Purpose::PlatAmend { .. }
             | Purpose::PlatApply { .. } => self.plan_plat(purpose),
             Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {
                 Err("an older build's run: the merge train runs none now (fac-68)".into())
@@ -239,6 +241,7 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::PlatCheck { card, .. } => (card.as_str().to_owned(), "plat-check"),
         Purpose::PlatApprove { card, .. } => (card.as_str().to_owned(), "plat-approve"),
         Purpose::PlatVerify { card, .. } => (card.as_str().to_owned(), "plat-verify"),
+        Purpose::PlatAmend { card, .. } => (card.as_str().to_owned(), "plat-amend"),
         Purpose::PlatApply { card, .. } => (card.as_str().to_owned(), "plat-apply"),
         Purpose::JoinTest { card, .. } => (card.as_str().to_owned(), "join"),
         Purpose::Incorporate { card, .. } => (card.as_str().to_owned(), "incorporate"),

@@ -20,10 +20,10 @@ use crate::state::State;
 // The headline of the request to fix a draft its check found problems in.
 const PROBLEMS: &str = "plat check found problems in your draft";
 // The headline of the request to fix a built head plat verify found hard findings in.
-const FINDINGS: &str = "Fix plat verify's hard findings";
+pub(super) const FINDINGS: &str = "Fix plat verify's hard findings";
 
 // The card's current deliverable, numbered from 1 as plat numbers a plan's deliverables.
-fn current(c: &Card) -> usize {
+pub(super) fn current(c: &Card) -> usize {
     c.plan.as_ref().map_or(1, |p| p.current + 1)
 }
 
@@ -127,7 +127,7 @@ pub(super) fn build_words(c: &Card, config: &Config) -> String {
 /// Whether the card's builder waits on the stamp of its approved plan (owed, running, or failed until `/resume`), or on
 /// plat verify of its head (owed or running), which a turn could race into the rollover's fresh session.
 pub(crate) fn holds(state: &State, card: &CardId) -> bool {
-    let held = |w: &Purpose| stamping(w, card) || verifying(w, card);
+    let held = |w: &Purpose| stamping(w, card) || verifying(w, card) || super::plat_mismatch::amending(w, card);
     state.owed_work.values().any(held)
         || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(held))
         || state.cards.get(card).is_some_and(|c| c.failed_job.as_ref().is_some_and(|w| stamping(w, card)))
@@ -143,6 +143,7 @@ pub(super) fn verify_first(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>) -> bo
     let Some(head) = c.head.clone().filter(|h| c.plat && c.gates.plat_verified.as_ref() != Some(h)) else {
         return false;
     };
+    super::plat_mismatch::withdraw(p, c);
     let ends = ends(c, &head);
     c.gates.plat_verifying = Some(head);
     crate::queue::leases::start_job(p, Purpose::PlatVerify { card: c.id.clone(), ends }, ctx);
@@ -157,10 +158,11 @@ pub fn ends(c: &Card, head: &Sha) -> Vec<Sha> {
 }
 
 /// The end commits a plat card's map pins its stamped plan to: the finished deliverables' verified heads, then its head
-/// only once that passed plat verify.
+/// only once that passed plat verify or while its mismatches are held, so the map shows them.
 pub fn shown_ends(c: &Card) -> Vec<Sha> {
     let mut ends = finished_ends(c);
-    ends.extend(c.head.clone().filter(|h| c.gates.plat_verified.as_ref() == Some(h)));
+    let held = |h: &Sha| c.gates.plat_mismatch.as_ref().is_some_and(|m| &m.head == h);
+    ends.extend(c.head.clone().filter(|h| c.gates.plat_verified.as_ref() == Some(h) || held(h)));
     ends
 }
 
@@ -189,7 +191,7 @@ pub(crate) fn gated<'a>(c: &Card, contents: &'a Contents, config: &Config) -> Co
     Cow::Owned(out)
 }
 
-fn numbered(lines: &[String]) -> String {
+pub(super) fn numbered(lines: &[String]) -> String {
     lines.iter().enumerate().map(|(i, l)| format!("{}. {l}", i + 1)).collect::<Vec<_>>().join("\n")
 }
 
@@ -278,33 +280,46 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut c: Card, next: PendingRollover, c
 }
 
 /// plat verify ended with its hard findings: none rolls the deliverable over or starts the head's checks, any goes back
-/// to the builder. One of a head the card moved off, or whose submission was withdrawn, counts for nothing.
+/// to the builder, or with delegation off waits on the operator's ask. One of a head the card moved off, or whose submission was withdrawn, counts for nothing.
 pub(crate) fn verified(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, findings: &[String], ctx: Ctx<'_>) {
     let Purpose::PlatVerify { ends, .. } = purpose else { return };
-    let head = ends.last();
-    if head.is_none() || c.gates.plat_verifying.as_ref() != head || c.head.as_ref() != head {
+    let Some(head) = ends.last() else { return };
+    if c.gates.plat_verifying.as_ref() != Some(head) || c.head.as_ref() != Some(head) {
         return;
     }
     c.gates.plat_verifying = None;
-    let rollover = c.gates.rollover.take();
     if findings.is_empty() {
-        c.gates.plat_verified = head.cloned();
-        return match rollover {
+        c.gates.plat_verified = Some(head.clone());
+        return match c.gates.rollover.take() {
             Some(next) => super::handoff::rollover(p, c, next, ctx),
             None => super::gates::start_checks(p, c, ctx),
         };
     }
-    let text = format!(
+    // With delegation off they wait on the operator's Fix code or Accept & amend map (fac-946).
+    if c.delegated {
+        send_back(p, c, FINDINGS, &fix_text(findings));
+    } else {
+        super::plat_mismatch::hold(p, c, head, findings);
+    }
+}
+
+/// The fix request of a built head's hard findings.
+pub(super) fn fix_text(findings: &[String]) -> String {
+    format!(
         "{FINDINGS} below ({})\n\n{}\n\nFix the code, commit, then answer `built` again.",
         findings.len(),
         numbered(findings)
-    );
+    )
+}
+
+/// A request about its built head goes back to the builder: a plain one before a rollover, else a fix round.
+pub(super) fn send_back(p: &mut Poster<'_>, mut c: Card, headline: &str, text: &str) {
     // A rollover's fix stays in the session that built its deliverable: a fix round would start a fresh one.
-    if rollover.is_some() {
+    if c.gates.rollover.take().is_some() {
         let id = c.id.clone();
         p.put_card(c);
-        crate::messages::requests::ask_agent(p, &id, Role::Builder, FINDINGS, &text);
+        crate::messages::requests::ask_agent(p, &id, Role::Builder, headline, text);
     } else {
-        super::fixes::send_back(p, c, &text);
+        super::fixes::send_back(p, c, text);
     }
 }

@@ -89,13 +89,18 @@ A plat card's builder and researchers get `MORK_PLAT_DRAFT`, the draft plan's pa
 A walled job copies the draft to a snapshot in the card's sealed folder under Mork's home, which no seat wall shows, and checks it there; a missing draft, a problem in it, or a count of deliverables other than the card's current one withdraws the recap and asks the builder to fix the draft and recap again, and only a failure of the check itself raises a red error ask that `/resume` runs again.
 Each built head of a plat card passes `plat verify` in a walled job before its deliverable rolls over to the next or its checks start, fix, join and moved heads included, and the builder's turns wait while it runs.
 The job copies the stamped plan into the card's sealed folder with each finished deliverable's `end_commit` pinned to its verified head, the current one's to the built head, and no `start_commit`, and verifies that copy in the clone, plat's approvals read-only.
-Its hard findings, or a stamped plan that is missing or holds fewer deliverables than the card's, go back to the builder to fix (a fix round before the checks, a plain request before a rollover), its soft ones are ignored, and only a failure of the run itself raises a red error ask that `/resume` runs again.
+Its hard findings, or a stamped plan that is missing or holds fewer deliverables than the card's, go back to the builder to fix on a delegated or self-sustained card (a fix round before the checks, a plain request before a rollover), its soft ones are ignored, and only a failure of the run itself raises a red error ask that `/resume` runs again.
+With delegation off, the card holds the hard findings on a yellow `plat-mismatch` ask in its room, in Build, and its builder gets no fix request meanwhile: the operator answers it with Fix code or Accept & amend map (`plat.mismatch`), on the ask or on the map's dock.
+Fix code sends the findings to the builder as that fix request.
+Accept & amend map runs `plat amend <card> <n> --approve` on the current deliverable in a walled job in the clone, the builder's turns waiting while it runs: it rewrites the stamped plan to the built code and approves it again, the operator's click being its new approval, and writes only the plans folder's holder (the clone, or the store) and plat's approvals.
+Once amended, a plat store's head is verified again at once, and an in-repo map's builder is asked to commit `.plat/plans/<card>.json` exactly as amended and answer `built` again; a refused amend, or one that couldn't run, raises the ask again under plat's words.
+The ask closes when the card's head moves or its submission is withdrawn, and turning delegation on sends its findings to the builder; `ack` doesn't answer it.
 On an in-repo map, the merge train's candidate runs `plat apply` after merging the base, its plan's end commits pinned the same way and plat reading a copy of the card's approvals, and commits the map's update and the plan file's removal as one more commit of the candidate; a candidate made on a commit that already applied the plan applies nothing again.
 A refused apply returns the card to its builder with plat's blocking lines, any other failure of plat raises the candidate's red error ask, and the review gate leaves `.plat/map.json` out of the file contents a passed round must have approved, so another plat card landing first sends no waiting card back for a new round; rounds that run still show it.
 With `plat_store` set, `plat apply` runs once the card has landed, in its clone before the clone goes, against the store, one apply at a time, with no commit; a refused or failed apply raises no ask on the landed card, only a note in its room: a refusal leaves the map as it was and the plan in the store's `plans/` for the operator to apply by hand, and any other end may have stopped partway, so the note asks him to check both first.
 A live plat card's map (`plat.map`) is served by its map host, a walled `plat serve --embed --port <port>` with the web bridge's `127.0.0.1` and `localhost` origins as its parents, started when a window opens the map and stopped once no window holds it; a reload or restart of Mork ends every host, and an open window opens its map again.
 Its port is chosen as a preview's or a mock's is, skipping the running map hosts' ports, and one more port is tried when plat exits 98 for a taken port.
-It serves a copy in the card's sealed folder: the offered draft while the plan waits on its `approve-brief` ask, else the stamped plan with each finished deliverable's verified head as its `end_commit` and the current one's head only once that passed `plat verify`, else no plan and the map alone.
+It serves a copy in the card's sealed folder: the offered draft while the plan waits on its `approve-brief` ask, else the stamped plan with each finished deliverable's verified head as its `end_commit` and the current one's head only once that passed `plat verify` or while its mismatches are held, else no plan and the map alone.
 The host reads the clone, that copy, plat's approvals and any store, writes nothing, connects only to its own port and runs behind the same git-config guard; a plat without `plat serve --embed` refuses it, and the map shows plat's words.
 
 ### backup
@@ -577,14 +582,26 @@ Only the operator may send it.
 Pass the card and the boolean `open`.
 Opening writes the map's served copy afresh, starts the card's map host when none runs (see `plat_store`), holds it for the connection, and answers `{"plat.map": {"card", "port", "plan"}}` once plat prints its port, `plan` true when the copy holds a plan.
 Closing answers `{"plat.map": {"card", "open": false}}`; the host stops once no connection holds the map, and a closed connection drops its holds.
-The window frames `http://127.0.0.1:<port>/?plan=<card>&parent=<its origin>` (no `plan` when there is none) in place of the rail and the chat until Map is pressed again, opens it again when the card's plan offer, stage or head changes, then has the viewer refetch, and accepts the viewer's messages only from that frame and its origin.
-The dock offers Request changes and Flesh out while the card is live, and Approve D<n> only while the current deliverable's plan waits on its `approve-brief` ask.
-Request changes posts the dock's comments as the operator's message in the card's room, after `From the plat map, D<n>:`; Flesh out posts ``Flesh out the plat map's box `<id>`: plan its code items and rules.``; Approve sends `approve` with the ask that was open when the map last loaded, so an offer replaced since is refused.
+The window frames `http://127.0.0.1:<port>/?plan=<card>&parent=<its origin>` (no `plan` when there is none) in place of the rail and the chat until Map is pressed again, opens it again when the card's plan offer, mismatch ask, stage or head changes, then has the viewer refetch, and accepts the viewer's messages only from that frame and its origin.
+The dock offers Request changes and Flesh out while the card is live, Approve D<n> only while the current deliverable's plan waits on its `approve-brief` ask, and Fix code and Accept & amend map on its tab only while its `plat-mismatch` ask is open.
+Request changes posts the dock's comments as the operator's message in the card's room, after `From the plat map, D<n>:`; Flesh out posts ``Flesh out the plat map's box `<id>`: plan its code items and rules.``; Approve sends `approve` with the ask that was open when the map last loaded, so an offer replaced since is refused; Fix code and Accept & amend map send `plat.mismatch` with the mismatch ask open then.
 The dock shows what was sent, or Mork's refusal in red.
 Refused for a card that isn't a live plat card, while the web bridge isn't listening, with no free port, or with plat's own words when plat ends before it serves.
 
 ```sh
 mork ctl --json '{"plat.map":{"card":"ex-550","open":true}}'
+```
+
+### plat.mismatch
+
+Answers a plat card's open `plat-mismatch` ask, which holds a built head's hard `plat verify` findings while the card's delegation is off (see `plat_store`): the ask's Fix code and Accept & amend map buttons send it, in the room and on the map's dock.
+Only the operator may send it.
+Pass the card, the ask's id and `choice`: `fix` sends the findings to the card's builder to fix, and `amend` has plat amend the current deliverable's plan to the built code and approve it again.
+Answers `{"plat.mismatch": {"card", "choice"}}`.
+Refused for a paused card, and for an ask that isn't the card's open mismatch ask on its current head.
+
+```sh
+mork ctl plat.mismatch ex-550 ex-550/plat-mismatch/1 amend
 ```
 
 ### quality
@@ -1134,7 +1151,7 @@ The rounds before approve nothing more and count for no all-declined pass, and t
 The strip shows `brief` again.
 Answers `{"brief": {"card"}}`.
 Refused for a card not in the state, not full, ended, without an approved plan or already back at brief, with its mock open, and once its final landing has started, as for `mock`.
-The operator's, the card's own builder's or the card's project's orchestrator's (buzz); a waiting `triage` ask is withdrawn with the submission.
+The operator's, the card's own builder's or the card's project's orchestrator's (buzz); a waiting `triage` or `plat-mismatch` ask is withdrawn with the submission.
 
 Example: `mork ctl brief ex-120 'The fix belongs in the parser, not the view.'`, or unquoted: every word after the card is the words.
 
@@ -1845,7 +1862,7 @@ Our card's branch review card starts at its card's level.
 
 A delegated plan never approves itself: once offered, its `approve-brief` ask opens and, on a non-visual card, the engine gives it to the card's project's orchestrator automatically without a desktop notice, so the orchestrator or the operator approves it with `approve`.
 When the card's project's orchestrator writes to the specification holder in its room while that plan ask is given (and is not answering the holder's unanswered mechanical request), the waiting recap is withdrawn, the ask closes and the message is marked as on the operator's delegation.
-Turning delegation on from off gives the card's open ungiven `answer` asks and waiting non-visual `approve-brief` ask (journaling `give`) without approving the plan, gives its open red `triage` ask, and closes any other open ungiven `triage` ask, sending its findings straight to the card's builder as Builder decides.
+Turning delegation on from off gives the card's open ungiven `answer` asks and waiting non-visual `approve-brief` ask (journaling `give`) without approving the plan, gives its open red `triage` ask, and closes any other open ungiven `triage` ask, sending its findings straight to the card's builder as Builder decides, and an open `plat-mismatch` ask, sending its findings to the builder as a fix request.
 Switching from `delegated` to `self-sustained` re-emits `given` stream lines for the card's open already-given `answer`, non-visual `approve-brief` and red `triage` asks so the orchestrator wakes under the new level for asks it left to the operator.
 Asks already given stay given until they close, even after delegation is turned off; an already-given `triage` ask stays with the orchestrator.
 

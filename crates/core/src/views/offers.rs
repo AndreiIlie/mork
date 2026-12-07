@@ -4,6 +4,7 @@
 use mork_types::about::{Switch, SwitchPosition};
 use mork_types::ask::{Ask, AskKind};
 use mork_types::card::{Card, Mode};
+use mork_types::command::MismatchChoice;
 use mork_types::state::{Agent, Sender};
 use mork_types::view::Offer;
 use mork_types::{AgentKey, CardId, Command};
@@ -174,10 +175,18 @@ pub fn answers_with<'s>(a: &Ask, agent: impl Fn(&AgentKey) -> Option<&'s Agent>)
             candidates.extend(shown.map(|_| ("once", Command::DoorOnce { ask: ask.into() })));
             candidates.push(("no", Command::DoorNo { ask: ask.into() }));
         }
+        AskKind::PlatMismatch => {
+            let choices = [("Fix code", MismatchChoice::Fix), ("Accept & amend map", MismatchChoice::Amend)];
+            for (label, choice) in choices {
+                let cmd = |c| Command::PlatMismatch { card: c, ask: a.id.clone(), choice };
+                candidates.extend(card().map(|c| (label, cmd(c))));
+            }
+        }
         AskKind::Answer | AskKind::Token | AskKind::NewPr | AskKind::ApprovePr | AskKind::Triage => {}
     }
-    // An alarm holding a merge is answered by its retry or drop, never acked (fac-157); triage takes `triage` alone.
-    if !(a.kind == AskKind::Alarm && a.action.is_some()) && a.kind != AskKind::Triage {
+    // An alarm holding a merge is answered by its retry or drop, never acked (fac-157); triage takes `triage` alone,
+    // and a plat mismatch its two choices: an ack would leave its findings held for nobody.
+    if !(a.kind == AskKind::Alarm && a.action.is_some()) && !matches!(a.kind, AskKind::Triage | AskKind::PlatMismatch) {
         candidates.push(("ack", Command::Ack { ask: ask.into() }));
     }
     candidates.into_iter().map(|(l, cmd)| offer(l, cmd)).collect()

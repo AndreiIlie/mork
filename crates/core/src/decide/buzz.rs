@@ -35,6 +35,9 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     if matches!(cmd, Command::PlatMap { .. }) && *from != Sender::Operator {
         return Some(ErrorBody::new(ErrorCode::Buzz, "A plat card’s map is the operator’s window’s alone."));
     }
+    if matches!(cmd, Command::PlatMismatch { .. }) && *from != Sender::Operator {
+        return Some(ErrorBody::new(ErrorCode::Buzz, "Answering a plat card’s mismatch ask is the operator’s alone."));
+    }
     if let Some(e) = door_buzz(state, from, cmd) {
         return Some(e);
     }

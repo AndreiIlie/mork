@@ -146,7 +146,8 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
       <CardControls card={card} status={status} live={live} titleRef={titleRef} onDetail={() => setDetail(true)}
         map={card.plat ? { open: mapOpen, toggle: () => setMapOpen(!mapOpen) } : undefined} />
       {card.plat && mapOpen ? <PlatMap card={card} live={live} current={(buildView.plan?.current ?? 0) + 1}
-        approveAsk={cardHands.find((h) => h.kind === "approve-brief")?.ask ?? null} /> : <div className="flex min-h-0 flex-1 overflow-hidden">
+        approveAsk={cardHands.find((h) => h.kind === "approve-brief")?.ask ?? null}
+        mismatchAsk={cardHands.find((h) => h.kind === "plat-mismatch")?.ask ?? null} /> : <div className="flex min-h-0 flex-1 overflow-hidden">
         <CardTree card={card} nodes={nodes} plan={buildView.plan} seats={seats} review={review?.card} steps={steps} status={status}
           selected={stage ? `stage ${stage.key}` : `seat ${openSeat}`} nowMs={nowMs} pick={pick} seatName={seatName} markOf={markOf} />
         <div className={stage ? "hidden" : "flex min-w-0 flex-1 flex-col overflow-hidden"}>

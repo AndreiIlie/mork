@@ -62,6 +62,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
     card.gates.built_pending = false;
     let rollover = card.gates.rollover.take();
     crate::reviews::triage::withdraw(p, &mut card);
+    super::plat_mismatch::withdraw(p, &mut card);
     let id = card.id.clone();
     if !card.gates.clean {
         p.put_card(card);
@@ -213,6 +214,7 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     if t.rewrites_pushed {
         (card.gates.built_pending, card.gates.rollover) = (false, None);
         crate::reviews::triage::withdraw(p, &mut card);
+        super::plat_mismatch::withdraw(p, &mut card);
         p.put_card(card);
         let text = format!(
             "Head {} rewrites commits already pushed, so it isn't taken. Add commits on top of the pushed ones instead.",
@@ -233,6 +235,7 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     if moved {
         // The round under way reviews what it no longer lands (fac-95); any open triage is stale.
         crate::reviews::triage::withdraw(p, &mut card);
+        super::plat_mismatch::withdraw(p, &mut card);
         crate::reviews::end::moved(p, &card, &t.head);
         card.gates = mork_types::card::Gates {
             built_pending: card.gates.built_pending,

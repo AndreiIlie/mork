@@ -11,13 +11,23 @@ export interface PlatDecision {
   node?: unknown;
 }
 
-/** What the dock may show: Request changes and Flesh out while the card is live, Approve D<n> while the current deliverable's plan waits on its approve ask. */
-export function allowList(live: boolean, approveAsk: string | null, current: number): string[] {
-  return [...(live ? ["request_changes", "flesh_out"] : []), ...(approveAsk === null ? [] : [`approve:${current}`])];
+/** The card's open asks the dock can answer: its plan's `approve-brief` and its `plat-mismatch`, each null when none waits. */
+export interface MapAsks {
+  approve: string | null;
+  mismatch: string | null;
 }
 
-/** The operator's command a decision sends with the dock's line once it went, checked against what the dock was allowed and the ask it showed; or why it is refused. */
-export function decisionCommand(card: string, d: PlatDecision, allowed: string[], ask: string | null):
+/** What the dock may show: Request changes and Flesh out while the card is live, Approve D<n> while the current deliverable's plan waits on its approve ask, Fix code and Accept & amend map while its mismatches wait on theirs. */
+export function allowList(live: boolean, asks: MapAsks, current: number): string[] {
+  return [
+    ...(live ? ["request_changes", "flesh_out"] : []),
+    ...(asks.approve === null ? [] : [`approve:${current}`]),
+    ...(asks.mismatch === null ? [] : [`fix_code:${current}`, `accept_amend:${current}`]),
+  ];
+}
+
+/** The operator's command a decision sends with the dock's line once it went, checked against what the dock was allowed and the asks it showed; or why it is refused. */
+export function decisionCommand(card: string, d: PlatDecision, allowed: string[], asks: MapAsks):
   { command: Command; sent: string } | { refused: string } {
   if (d.decision === "request_changes" && allowed.includes("request_changes")) {
     if (typeof d.comments !== "string" || !d.comments.trim()) return { refused: "There are no comments to send." };
@@ -30,8 +40,16 @@ export function decisionCommand(card: string, d: PlatDecision, allowed: string[]
     return { command: { say: { place: card, text } }, sent: `Asked in ${card}'s room for box ${d.node} to be fleshed out.` };
   }
   const n = typeof d.deliverable === "number" ? d.deliverable : null;
-  if (d.decision === "approve" && n !== null && allowed.includes(`approve:${n}`) && ask !== null) {
-    return { command: { approve: { card, ask } }, sent: `Approved D${n}'s plan.` };
+  if (d.decision === "approve" && n !== null && allowed.includes(`approve:${n}`) && asks.approve !== null) {
+    return { command: { approve: { card, ask: asks.approve } }, sent: `Approved D${n}'s plan.` };
+  }
+  if (d.decision === "fix_code" && n !== null && allowed.includes(`fix_code:${n}`) && asks.mismatch !== null) {
+    const command: Command = { "plat.mismatch": { card, ask: asks.mismatch, choice: "fix" } };
+    return { command, sent: `Sent D${n}'s mismatches to ${card}'s builder to fix.` };
+  }
+  if (d.decision === "accept_amend" && n !== null && allowed.includes(`accept_amend:${n}`) && asks.mismatch !== null) {
+    const command: Command = { "plat.mismatch": { card, ask: asks.mismatch, choice: "amend" } };
+    return { command, sent: `Amending D${n}'s plat plan to the built code.` };
   }
   return { refused: `${typeof d.decision === "string" ? d.decision : "That decision"} isn't offered on this map now.` };
 }
@@ -48,10 +66,12 @@ function words(e: unknown): string {
 }
 
 /** A plat card's map: plat's own viewer and dock in a frame, served by the card's walled plat serve while it is open. */
-export function PlatMap({ card, approveAsk, current, live }: {
+export function PlatMap({ card, approveAsk, mismatchAsk, current, live }: {
   card: CardHeader;
   /** The card's open `approve-brief` ask, if any. */
   approveAsk: string | null;
+  /** The card's open `plat-mismatch` ask, if any. */
+  mismatchAsk: string | null;
   /** The current deliverable's number, from 1. */
   current: number;
   /** Whether the window's link to Mork is up. */
@@ -63,14 +83,15 @@ export function PlatMap({ card, approveAsk, current, live }: {
   const shownServed = useRef(served);
   shownServed.current = served;
   const head = card.facts.flatMap((f) => (f.fact === "head" ? [f.head] : []))[0] ?? null;
-  const allowed = allowList(!ENDED.includes(card.stage), approveAsk, current);
-  const latest = useRef({ allowed, approveAsk });
-  latest.current = { allowed, approveAsk };
-  // What the dock was last allowed, and the plan offer open then: an Approve approves only that offer.
-  const ready = useRef<{ allowed: string[]; approveAsk: string | null }>({ allowed: [], approveAsk: null });
+  const asks: MapAsks = { approve: approveAsk, mismatch: mismatchAsk };
+  const allowed = allowList(!ENDED.includes(card.stage), asks, current);
+  const latest = useRef({ allowed, asks });
+  latest.current = { allowed, asks };
+  // What the dock was last allowed, and the asks open then: a click answers only the ask the map showed.
+  const ready = useRef<{ allowed: string[]; asks: MapAsks }>({ allowed: [], asks: { approve: null, mismatch: null } });
   const origin = served && `http://127.0.0.1:${served.port}`;
 
-  // Opened, and opened again to refetch whenever the plan offer, the stage or the head moves, or the link comes back.
+  // Opened, and opened again to refetch whenever an ask it answers, the stage or the head moves, or the link comes back.
   useEffect(() => {
     if (!live) return;
     let gone = false;
@@ -90,7 +111,7 @@ export function PlatMap({ card, approveAsk, current, live }: {
     return () => {
       gone = true;
     };
-  }, [card.id, live, approveAsk, card.stage, head]);
+  }, [card.id, live, approveAsk, mismatchAsk, card.stage, head]);
 
   useEffect(() => () => {
     sendCommand({ "plat.map": { card: card.id, open: false } }).catch(() => undefined);
@@ -107,7 +128,7 @@ export function PlatMap({ card, approveAsk, current, live }: {
         ready.current = latest.current;
         post({ type: "plat.allow", decisions: ready.current.allowed });
       } else if (data?.type === "plat.decision" && typeof data.decision === "object" && data.decision !== null) {
-        const made = decisionCommand(card.id, data.decision, ready.current.allowed, ready.current.approveAsk);
+        const made = decisionCommand(card.id, data.decision, ready.current.allowed, ready.current.asks);
         if ("refused" in made) post({ type: "plat.status", ok: false, lines: [made.refused] });
         else sendCommand(made.command).then(
           () => post({ type: "plat.status", ok: true, lines: [made.sent] }),

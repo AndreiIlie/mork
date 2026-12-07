@@ -1,5 +1,5 @@
 // A plat card's jobs (fac-945), each walled in its clone: its draft's check and stamp, plat verify of each built head,
-// plat apply onto an external plat store once the card landed, and its map's plat serve (fac-946).
+// plat apply onto a plat store once the card landed, and its map's plat serve and its plan's plat amend (fac-946).
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -43,6 +43,15 @@ export XDG_STATE_HOME="$3"
 guard "$4"
 if [ ! -f "$pinned" ]; then : > "$io/no-plan"; exit 0; fi
 plat verify --json --draft "$pinned" > "$io/verify.json""#;
+
+// What the amend writes in its `io/`: plat's own lines, its refusal's among them.
+const AMENDED: &str = "amend.out";
+
+// plat amend of the stamped plan in its plans folder to the built working tree, approved again where the stamp wrote.
+const AMEND: &str = r#"card="$1" n="$2" io="$3"
+export XDG_STATE_HOME="$4"
+guard "$5"
+plat amend "$card" "$n" --approve > "$io/amend.out""#;
 
 // What the apply writes in its `io/`: plat's own words, or the marker of a plan the engine couldn't pin.
 const APPLIED: &str = "apply.out";
@@ -118,6 +127,9 @@ impl Engine {
                 approve_plan(&self.opts.home, purpose, project, clone, *deliverable)
             }
             Purpose::PlatVerify { .. } => verify_plan(&self.opts.home, purpose, project, clone),
+            Purpose::PlatAmend { deliverable, .. } => {
+                amend_plan(&self.opts.home, purpose, project, clone, *deliverable)
+            }
             Purpose::PlatApply { .. } => {
                 let branch = c.branch.clone().unwrap_or_else(|| card.as_str().to_owned());
                 apply_plan(&self.opts.home, purpose, project, clone, &branch)
@@ -192,6 +204,28 @@ pub(super) fn approve_plan(
     let pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(dir);
     let pl = if kept == clone { pl } else { pl.ro(clone.clone()) };
     Ok(pl.rw(kept).rw(state).in_clone(clone))
+}
+
+// plat's state and the plans folder's holder, the store or the clone, writable, as for the stamp: plat amend rewrites
+// the plan and its approval. With a store, the clone it reads the built code from is read-only.
+pub(super) fn amend_plan(
+    home: &Home,
+    purpose: &Purpose,
+    (name, project): (&str, &Project),
+    clone: String,
+    deliverable: usize,
+) -> Result<Plan, String> {
+    let card = purpose.card().ok_or("a plat job has a card")?.as_str();
+    let state = folder(&home.plat(card).join("state"))?;
+    let n = deliverable.to_string();
+    let (script, store) = (guarded(AMEND), project.plat_store.clone().unwrap_or_default());
+    let argv = ["sh", "-c", &script, "sh", card, &n, "{io}", &state, &store].map(str::to_owned).to_vec();
+    let pl = plan(purpose, JobKind::Check, argv, &clone, name);
+    let pl = match &project.plat_store {
+        Some(store) => pl.ro(clone.clone()).rw(store.clone()),
+        None => pl.rw(clone.clone()),
+    };
+    Ok(pl.rw(state).in_clone(clone))
 }
 
 // The clone, the pinned plan, plat's approvals and the store read-only: plat verify writes only its report.
@@ -319,6 +353,20 @@ pub(super) fn verified(shown: &str, n: usize, io: &Path, (code, words): (i32, &s
     finished(json!({"findings": texts}))
 }
 
+/// plat amend's end: amended and approved again (exit 0, nothing to amend included), or refused with plat's lines
+/// (exit 1). Any other exit is the run's own failure.
+pub(super) fn amended(io: &Path, (code, words): (i32, &str)) -> JobEnd {
+    if !matches!(code, 0 | 1) {
+        return failed(words.to_owned());
+    }
+    let said = crate::files::read_to_string_beneath(io, Path::new(AMENDED)).unwrap_or_default();
+    let lines: Vec<&str> = said.lines().filter(|l| !l.trim().is_empty()).collect();
+    if code == 1 && lines.is_empty() {
+        return failed(words.to_owned());
+    }
+    finished(json!({"amended": code == 0, "lines": lines}))
+}
+
 /// plat apply's end: applied, or refused with its blocking lines, one for a stamped plan that couldn't be pinned. Any
 /// other exit, or a refusal plat didn't print, is the run's own failure.
 pub(super) fn applied(shown: &str, n: usize, io: &Path, (code, words): (i32, &str)) -> JobEnd {
@@ -443,6 +491,52 @@ mod tests {
                     && pl.argv[2].contains("export XDG_STATE_HOME=\"$3\"\nguard \"$4\"")
             );
         }
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
+
+    #[test]
+    fn the_amend_writes_the_plans_holder_and_plats_state_alone() {
+        let home = home();
+        let clone = home.clones().join("ex-1").display().to_string();
+        let state = home.plat("ex-1").join("state").display().to_string();
+        let amend = Purpose::PlatAmend { card: CardId::new("ex-1"), deliverable: 2 };
+        for store in [None, Some("/maps/ex")] {
+            let pl = amend_plan(&home, &amend, ("ex", &project(store)), clone.clone(), 2).unwrap();
+            let kept = store.map_or_else(|| clone.clone(), str::to_owned);
+            assert_eq!(pl.read_write, [kept, state.clone()], "{store:?}");
+            let read: Vec<String> = store.map(|_| clone.clone()).into_iter().collect();
+            assert_eq!(pl.read_only, read, "{store:?}");
+            assert_eq!(pl.clone.as_deref(), Some(clone.as_str()));
+            assert_eq!(pl.argv[3..], ["sh", "ex-1", "2", "{io}", &state, store.unwrap_or("")], "{store:?}");
+            let script = &pl.argv[2];
+            assert!(
+                script.starts_with(&guarded("")) && script.contains("export XDG_STATE_HOME=\"$4\"\nguard \"$5\"\n")
+            );
+            let run = "plat amend \"$card\" \"$n\" --approve > \"$io/amend.out\"";
+            assert!(script.ends_with(run), "the guard runs first, then plat amend alone: {script}");
+        }
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
+
+    #[test]
+    fn an_amend_is_amended_refused_or_failed() {
+        let home = home();
+        let io = home.root().join("io");
+        std::fs::create_dir_all(&io).unwrap();
+        let result = |end: JobEnd| match end {
+            JobEnd::Finished { reply: Ok(v), .. } => v,
+            other => panic!("not a finished amend: {other:?}"),
+        };
+        std::fs::write(io.join(AMENDED), "plan \"ex-1\" D1: nothing to amend\nplan \"ex-1\" D1: re-approved\n")
+            .unwrap();
+        let v = result(amended(&io, (0, "")));
+        assert_eq!((v["amended"].as_bool(), v["lines"].as_array().map(Vec::len)), (Some(true), Some(2)));
+        std::fs::write(io.join(AMENDED), "plan \"ex-1\" D1: not amended: fix the code first\n").unwrap();
+        let v = result(amended(&io, (1, "")));
+        assert_eq!(v, json!({"amended": false, "lines": ["plan \"ex-1\" D1: not amended: fix the code first"]}));
+        assert!(matches!(amended(&io, (2, "boom")), JobEnd::Failed { words } if words == "boom"));
+        std::fs::write(io.join(AMENDED), "").unwrap();
+        assert!(matches!(amended(&io, (1, "plat: no plan")), JobEnd::Failed { .. }), "plat's own error, no refusal");
         std::fs::remove_dir_all(home.root()).unwrap();
     }
 

@@ -293,6 +293,7 @@ fn a_later_deliverable_pins_the_finished_ones_end_and_is_verified_before_its_che
 fn hard_findings_before_the_checks_are_a_fix_round() {
     let mut s = Sim::new();
     building(&mut s, &["Engine"]);
+    delegated(&mut s);
     s.built(CARD, "h1", "base1");
     let id = verifies(&mut s)[0].0.clone();
     s.end_job(&id, json!({"findings": [FINDING]}));
@@ -310,6 +311,7 @@ fn hard_findings_before_the_checks_are_a_fix_round() {
 fn hard_findings_before_a_rollover_ask_the_builder_in_its_session() {
     let mut s = Sim::new();
     building(&mut s, &["Engine", "Window"]);
+    delegated(&mut s);
     finished_deliverable(&mut s);
     let id = verifies(&mut s)[0].0.clone();
     s.end_job(&id, json!({"findings": [FINDING]}));
@@ -321,6 +323,193 @@ fn hard_findings_before_a_rollover_ask_the_builder_in_its_session() {
     assert!(asked.text.contains(FINDING), "{}", asked.text);
     assert!(s.state.agents[BUILDER].fix_or_join.is_none(), "no fix round, so no fresh session");
     assert!(s.owed(BUILDER));
+}
+
+// Delegation on: hard findings go straight to the builder, as before fac-946.
+fn delegated(s: &mut Sim) {
+    s.operator(json!({"delegate": {"card": CARD}})).unwrap();
+}
+
+fn mismatch_asks(s: &Sim) -> Vec<mork_types::ask::Ask> {
+    s.state.asks.values().filter(|a| a.open && a.kind == AskKind::PlatMismatch).cloned().collect()
+}
+
+fn amends(s: &mut Sim) -> Vec<JobId> {
+    s.open_jobs(|p| matches!(p, Purpose::PlatAmend { card, deliverable: 1 } if card.as_str() == CARD))
+}
+
+fn choose(s: &mut Sim, ask: &mork_types::AskId, choice: &str) {
+    s.operator(json!({"plat.mismatch": {"card": CARD, "ask": ask, "choice": choice}})).unwrap();
+}
+
+// The card's head `h1` built and verified with one hard finding, delegation off: the open mismatch ask.
+fn mismatched(s: &mut Sim, rollover: bool) -> mork_types::AskId {
+    building(s, if rollover { &["Engine", "Window"] } else { &["Engine"] });
+    if rollover {
+        finished_deliverable(s);
+    } else {
+        s.built(CARD, "h1", "base1");
+    }
+    let before = s.engine_to(CARD, "builder").len();
+    let id = verifies(s)[0].0.clone();
+    s.end_job(&id, json!({"findings": [FINDING]}));
+    let asks = mismatch_asks(s);
+    assert_eq!(asks.len(), 1);
+    assert_eq!(s.engine_to(CARD, "builder").len(), before, "the builder gets no fix request while the ask waits");
+    asks[0].id.clone()
+}
+
+#[test]
+fn with_delegation_off_hard_findings_wait_on_the_operators_ask() {
+    let mut s = Sim::new();
+    let ask = mismatched(&mut s, false);
+    let c = s.card(CARD);
+    assert_eq!((c.stage, c.revisions, c.gates.plat_verified.clone()), (Stage::Build, 0, None));
+    assert_eq!(check_jobs(&mut s), 0);
+    let held = c.gates.plat_mismatch.clone().unwrap();
+    assert_eq!((held.head, held.ask.clone(), held.findings), (sha("h1"), ask.clone(), vec![FINDING.to_owned()]));
+    assert_eq!(mork_core::lifecycle::plat::shown_ends(&c), [sha("h1")], "the map shows the head its mismatches are on");
+    let a = &mismatch_asks(&s)[0];
+    assert_eq!(a.color, Color::Yellow);
+    assert!(a.text.starts_with("plat verify found 1 hard mismatch between D1's build ("), "{}", a.text);
+    assert!(a.text.contains(&format!("1. {FINDING}")), "{}", a.text);
+    let offers = mork_core::views::offers::answers_with(a, |_| None);
+    let labels: Vec<&str> = offers.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Fix code", "Accept & amend map"], "no ack: it would leave the findings held");
+
+    choose(&mut s, &ask, "fix");
+    assert!(mismatch_asks(&s).is_empty());
+    let c = s.card(CARD);
+    assert_eq!((c.stage, c.revisions, c.gates.plat_mismatch.clone()), (Stage::Build, 1, None));
+    let asked = s.engine_to(CARD, "builder").pop().unwrap();
+    assert_eq!(asked.headline, "Fix plat verify's hard findings below (1)");
+    assert!(asked.text.contains(&format!("1. {FINDING}")), "{}", asked.text);
+    assert!(s.owed(BUILDER));
+    let again = json!({"plat.mismatch": {"card": CARD, "ask": ask, "choice": "fix"}});
+    assert!(s.operator(again).is_err(), "an answered ask is answered once");
+}
+
+#[test]
+fn fix_code_before_a_rollover_asks_the_builder_in_its_session() {
+    let mut s = Sim::new();
+    let ask = mismatched(&mut s, true);
+    assert!(s.card(CARD).gates.rollover.is_some(), "the rollover waits with the ask");
+    choose(&mut s, &ask, "fix");
+    let c = s.card(CARD);
+    assert_eq!((c.plan.unwrap().current, c.revisions), (0, 0));
+    assert!(c.gates.rollover.is_none());
+    let asked = s.engine_to(CARD, "builder").pop().unwrap();
+    assert_eq!(asked.headline, "Fix plat verify's hard findings");
+    assert!(s.state.agents[BUILDER].fix_or_join.is_none(), "no fix round, so no fresh session");
+}
+
+#[test]
+fn accept_and_amend_on_a_plat_store_verifies_the_same_head_again() {
+    let mut s = Sim::new();
+    store(&mut s);
+    let ask = mismatched(&mut s, false);
+    choose(&mut s, &ask, "amend");
+    assert!(mismatch_asks(&s).is_empty());
+    s.operator(json!({"say": {"place": CARD, "text": "How is it going?"}})).unwrap();
+    assert!(!s.owed(BUILDER), "the builder waits while the amend writes the plan");
+    let amend = amends(&mut s);
+    assert_eq!(amend.len(), 1, "jobs {:?}", s.pending_jobs());
+    s.end_job(&amend[0], json!({"amended": true, "lines": ["plan \"web-1\" D1: re-approved"]}));
+    let c = s.card(CARD);
+    assert_eq!((c.gates.plat_mismatch.clone(), c.revisions), (None, 0));
+    let verify = verifies(&mut s);
+    assert_eq!(verify.len(), 1, "jobs {:?}", s.pending_jobs());
+    assert_eq!(verify[0].1, [sha("h1")]);
+    s.end_job(&verify[0].0, json!({"findings": []}));
+    assert_eq!(check_jobs(&mut s), 1);
+}
+
+#[test]
+fn accept_and_amend_on_an_in_repo_map_asks_the_builder_to_commit_the_plan() {
+    for rollover in [false, true] {
+        let mut s = Sim::new();
+        let ask = mismatched(&mut s, rollover);
+        choose(&mut s, &ask, "amend");
+        let id = amends(&mut s)[0].clone();
+        s.end_job(&id, json!({"amended": true, "lines": []}));
+        let c = s.card(CARD);
+        assert_eq!((c.gates.plat_mismatch.clone(), c.revisions), (None, u32::from(!rollover)), "{rollover}");
+        assert!(verifies(&mut s).is_empty(), "the amended plan is verified once it is committed: {rollover}");
+        let asked = s.engine_to(CARD, "builder").pop().unwrap();
+        assert!(asked.headline.starts_with("Commit the amended plat plan"), "{rollover}: {}", asked.headline);
+        assert!(asked.text.contains("`.plat/plans/web-1.json`"), "{}", asked.text);
+        assert!(s.owed(BUILDER), "{rollover}");
+    }
+}
+
+#[test]
+fn a_refused_or_failed_amend_raises_the_ask_again_under_its_words() {
+    for refused in [true, false] {
+        let mut s = Sim::new();
+        let ask = mismatched(&mut s, false);
+        choose(&mut s, &ask, "amend");
+        let id = amends(&mut s)[0].clone();
+        let words = "plan \"web-1\" D1: not amended: fix the code first";
+        if refused {
+            s.end_job(&id, json!({"amended": false, "lines": [words]}));
+        } else {
+            fail(&mut s, &id, words);
+        }
+        let asks = mismatch_asks(&s);
+        assert_eq!(asks.len(), 1, "{refused}");
+        assert_ne!(asks[0].id, ask, "a new ask, so an open map reloads: {refused}");
+        assert!(asks[0].text.starts_with(&format!("plat didn't amend D1's plan:\n\n{words}\n\n")), "{}", asks[0].text);
+        assert!(asks[0].text.contains(FINDING), "{}", asks[0].text);
+        assert!(red_errors(&s).is_empty(), "{refused}");
+        assert_eq!(s.card(CARD).gates.plat_mismatch.map(|m| m.ask), Some(asks[0].id.clone()));
+        choose(&mut s, &asks[0].id, "fix");
+        assert_eq!(s.card(CARD).revisions, 1, "{refused}");
+    }
+}
+
+#[test]
+fn a_mismatch_ask_goes_with_its_head_its_submission_or_delegation_off() {
+    let mut s = Sim::new();
+    mismatched(&mut s, false);
+    s.operator(json!({"say": {"place": CARD, "text": "Fix the route yourself."}})).unwrap();
+    s.built(CARD, "h2", "base1");
+    assert!(mismatch_asks(&s).is_empty(), "a new head is verified for itself");
+    assert_eq!(s.card(CARD).gates.plat_mismatch, None);
+    assert_eq!(verifies(&mut s)[0].1, [sha("h2")]);
+
+    let mut s = Sim::new();
+    let ask = mismatched(&mut s, false);
+    s.operator(json!({"brief": {"card": CARD}})).unwrap();
+    assert!(mismatch_asks(&s).is_empty());
+    assert_eq!(s.card(CARD).gates.plat_mismatch, None);
+    let late = json!({"plat.mismatch": {"card": CARD, "ask": ask, "choice": "amend"}});
+    assert!(s.operator(late).is_err());
+
+    let mut s = Sim::new();
+    mismatched(&mut s, false);
+    delegated(&mut s);
+    assert!(mismatch_asks(&s).is_empty());
+    let c = s.card(CARD);
+    assert_eq!((c.gates.plat_mismatch.clone(), c.revisions), (None, 1));
+    let fix = s.engine_to(CARD, "builder").into_iter().rev().find(|m| m.headline.starts_with("Fix plat verify"));
+    assert!(fix.is_some_and(|m| m.text.contains(FINDING)), "the findings go to the builder, as with delegation on");
+}
+
+#[test]
+fn only_the_operator_answers_a_mismatch_ask() {
+    let mut s = Sim::new();
+    let ask = mismatched(&mut s, false);
+    let amend = json!({"plat.mismatch": {"card": CARD, "ask": ask, "choice": "amend"}});
+    for from in [Sender::Agent(BUILDER.into()), Sender::Orchestrator("web".into())] {
+        let refused = s.cmd(from.clone(), amend.clone()).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Buzz, "{from:?}");
+    }
+    assert_eq!(mismatch_asks(&s).len(), 1);
+    assert!(amends(&mut s).is_empty());
+    let other = json!({"plat.mismatch": {"card": CARD, "ask": "web-1/plat-mismatch/9", "choice": "amend"}});
+    assert!(s.operator(other).is_err(), "only the ask that is open is answered");
+    s.operator(amend).unwrap();
+    assert_eq!(amends(&mut s).len(), 1);
 }
 
 #[test]

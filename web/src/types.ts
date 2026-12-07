@@ -100,7 +100,8 @@ export type AskKind =
   | "new-pr"
   | "door"
   | "mock"
-  | "triage";
+  | "triage"
+  | "plat-mismatch";
 
 export type Author =
   | { is: "operator" }
@@ -283,6 +284,11 @@ export type Command =
   | { "plat.map": {
       card: CardId;
       open: boolean;
+    } }
+  | { "plat.mismatch": {
+      card: CardId;
+      ask: AskId;
+      choice: MismatchChoice;
     } }
   | { "config.change": {
       change: ConfigChange;
@@ -1011,6 +1017,10 @@ export type MessagesView = {
   earlier: number;
   pinned?: Array<MessageView>;
 };
+
+export type MismatchChoice =
+  | "fix"
+  | "amend";
 
 export type Mode =
   | "full"

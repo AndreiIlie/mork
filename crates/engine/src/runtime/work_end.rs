@@ -97,6 +97,7 @@ impl Engine {
                 return super::plat::checked(&self.opts.home, card.as_str(), *deliverable, io, (code, words));
             }
             Purpose::PlatVerify { card, ends } => return self.plat_verified(card, ends.len(), io, (code, words)),
+            Purpose::PlatAmend { .. } => return super::plat::amended(io, (code, words)),
             Purpose::PlatApply { card, ends, .. } => return self.plat_applied(card, ends.len(), io, (code, words)),
             _ if !ok_exit => return failed(words.to_owned()),
             Purpose::Clone { card, at, .. } => self.cloned(card, at.as_str(), io),

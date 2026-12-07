@@ -42,6 +42,9 @@ pub enum Purpose {
     /// plat verify of a plat card's stamped plan with each deliverable's end commit pinned, in order, the last the head
     /// it verifies (fac-945).
     PlatVerify { card: CardId, ends: Vec<Sha> },
+    /// plat amend of a plat card's stamped plan to its built code, approved again, for its deliverable numbered from 1:
+    /// the operator's Accept & amend map (fac-946).
+    PlatAmend { card: CardId, deliverable: usize },
     /// plat apply of a landed plat card's stamped plan onto its project's plat store, ends pinned as for plat verify,
     /// in the card's clone before it goes; `keep` takes its head into the mirror first, as its landing would (fac-945).
     PlatApply { card: CardId, ends: Vec<Sha>, keep: bool },
@@ -98,6 +101,7 @@ impl Purpose {
             | Self::PlatCheck { card, .. }
             | Self::PlatApprove { card, .. }
             | Self::PlatVerify { card, .. }
+            | Self::PlatAmend { card, .. }
             | Self::PlatApply { card, .. }
             | Self::JoinTest { card, .. }
             | Self::Incorporate { card, .. }
