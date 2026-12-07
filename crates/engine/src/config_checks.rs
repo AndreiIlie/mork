@@ -29,6 +29,13 @@ pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> 
             message: "`codex_resets_url` must be empty or an `http://` or `https://` URL with no whitespace".into(),
         });
     }
+    let update_url = &config.mork.update_check_url;
+    if !update_url.is_empty() && !crate::update_check::request_url(update_url) {
+        return Err(ConfigError::Value {
+            line: key_line(text, &["mork"], "update_check_url"),
+            message: "`update_check_url` must be empty or a valid `http://` or `https://` request URL".into(),
+        });
+    }
     Ok(())
 }
 

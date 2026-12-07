@@ -101,6 +101,8 @@ pub struct MorkConfig {
     /// The announced Codex resets feed the engine polls (fac-843); empty turns the polling off.
     #[serde(default = "d_codex_resets_url")]
     pub codex_resets_url: String,
+    #[serde(default = "d_update_check_url")]
+    pub update_check_url: String,
 }
 
 /// Default, minimum, and maximum non-zero `[mork] context_cap` values in tokens (fac-681).
@@ -460,6 +462,9 @@ fn d_poll() -> u64 {
 }
 fn d_codex_resets_url() -> String {
     "https://codex-resets.com/api/v1/status".into()
+}
+fn d_update_check_url() -> String {
+    "https://mork.sh/api/version".into()
 }
 
 fn d_words() -> Vec<String> {

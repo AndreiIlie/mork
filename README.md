@@ -142,6 +142,12 @@ mork ctl search <query>
 mork status
 ```
 
+### Update checks
+
+At startup and every 24 hours while running, Mork sends a GET to `https://mork.sh/api/version`. The `User-Agent` gives only Mork's release version (`mork/<version>`, or `mork/0.0.0-source` for source builds). Mork sends no install ID and stores no check timestamp. Tagged builds show a link in Main when a newer release is available.
+
+To disable the request, set `update_check_url = ""` under `[mork]` in `mork.toml` or start Mork with `MORK_NO_UPDATE_CHECK=1`.
+
 ## Development Checks
 
 ```bash

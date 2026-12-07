@@ -37,4 +37,5 @@ pub mod settings;
 pub mod sockets;
 pub mod store;
 mod tickets;
+mod update_check;
 pub mod web;

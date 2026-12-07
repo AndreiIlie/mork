@@ -32,6 +32,7 @@ jobs:
       - name: Build Linux binary and dashboard
         env:
           MORK_BUILD_COMMIT: ${{ github.sha }}
+          MORK_RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           cargo xtask web
           cargo build --locked --release -p mork-app

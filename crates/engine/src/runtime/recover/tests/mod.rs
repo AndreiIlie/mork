@@ -94,6 +94,7 @@ impl Fixture {
             config_path: self.home.root().join("mork.toml"),
             bin: self.home.root().join("mork"),
             commit: "test".into(),
+            release_tag: None,
             dirty: false,
             began: clock::instant(),
             reloaded: None,
@@ -136,6 +137,7 @@ impl Fixture {
             suites: Default::default(),
             tunnels: Default::default(),
             codex_resets: Default::default(),
+            update_check: Default::default(),
         }
     }
 

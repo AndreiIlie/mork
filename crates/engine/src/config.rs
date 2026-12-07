@@ -424,6 +424,25 @@ mod tests {
     }
 
     #[test]
+    fn update_check_url_defaults_to_the_endpoint_and_accepts_empty_or_a_request_url() -> Result<(), ConfigError> {
+        let config = |setting: &str| parse(&format!("[mork]\n{setting}\n[git]\nauthor = \"A <a@b>\""));
+        assert_eq!(config("")?.mork.update_check_url, "https://mork.sh/api/version");
+        for value in ["", "http://127.0.0.1:8080/version", "https://example.com/version?channel=stable"] {
+            assert_eq!(config(&format!("update_check_url = {value:?}"))?.mork.update_check_url, value);
+        }
+        for bad in
+            ["ftp://example.com/version", "https:///version", "https://example.com/a b", "https://bücher.example/"]
+        {
+            let Err(ConfigError::Value { line, message }) = config(&format!("update_check_url = {bad:?}")) else {
+                panic!("expected update_check_url={bad} to fail");
+            };
+            assert_eq!(line, 2);
+            assert!(message.contains("update_check_url"), "{message}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn optional_mork_project_and_internals_hide_defaults() -> Result<(), ConfigError> {
         let no_project = "[mork]\n[git]\nauthor = \"A <a@b>\"\n";
         let cfg = parse(no_project)?;

@@ -180,6 +180,18 @@ A null or missing `scheduled_reset`, another `status`, or a missing or passed `s
 A failed read, a status other than 200 or a malformed answer is logged and leaves the announced reset as it was.
 The announced reset expires at its deadline, and a start with the feed turned off clears it.
 
+### update_check_url
+
+In `mork.toml`, `[mork] update_check_url` defaults to `https://mork.sh/api/version` and accepts an `http://` or `https://` request URL.
+An empty string or `MORK_NO_UPDATE_CHECK=1` in the engine's environment disables the request.
+The engine sends a GET at startup and 24 hours after each attempt while it keeps running.
+The schedule stays in memory, so a restart or reload starts a new one.
+The `User-Agent` is `mork/<version>` with the release tag's leading `v` removed, or `mork/0.0.0-source` for source builds.
+The request sends no install ID.
+For tagged builds, a newer `latest` version and its `url` from the JSON response appear in Main once per release while the engine runs.
+Source builds send the request and show no update notice.
+A failed check is recorded in the app log.
+
 ### caches and cache_files
 
 In `[mork]`, `caches` lists directories and `cache_files` lists individual files to share read-write across seat walls.

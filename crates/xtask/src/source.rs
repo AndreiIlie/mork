@@ -37,6 +37,7 @@ impl Kind {
                 "crates/engine/src/azure.rs",
                 "crates/engine/src/github/client.rs",
                 "crates/engine/src/codex_resets.rs",
+                "crates/engine/src/update_check.rs",
             ],
             Self::Clock => &["crates/engine/src/clock.rs"],
             Self::Unsafe => &["crates/sys/src/"],
