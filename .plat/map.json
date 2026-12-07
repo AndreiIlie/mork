@@ -67,7 +67,7 @@
     },
     "core": {
       "title": "Core",
-      "summary": "The pure decisions: decide(&State, Event, ctx) -> Decision. The crate root, its shared text checks and its in-memory state-machine tests.",
+      "summary": "The pure decisions: decide(&State, Event, ctx) -> Decision; owns the crate root, its shared text checks and its in-memory state-machine tests.",
       "owns": [
         "crates/core/Cargo.toml",
         "crates/core/src/lib.rs",
@@ -585,7 +585,7 @@
     },
     "engine": {
       "title": "Engine",
-      "summary": "The shell around core: stores its changes, carries out its intents and feeds events back. The crate root, its small shared helpers (home layout, whole-file writes, clock, randomness, machine load) and its tests.",
+      "summary": "The shell around core: stores its changes, carries out its intents and feeds events back; owns the crate root, its small shared helpers (home layout, whole-file writes, clock, randomness, machine load) and its tests.",
       "owns": [
         "crates/engine/Cargo.toml",
         "crates/engine/build.rs",
