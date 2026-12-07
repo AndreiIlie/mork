@@ -196,6 +196,7 @@ export type CardHeader = {
   about: CardAbout;
   parent?: CardId;
   plat?: boolean;
+  plat_stamp_pending?: boolean;
 };
 
 export type CardId = string;

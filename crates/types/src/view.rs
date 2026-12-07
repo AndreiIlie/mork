@@ -382,6 +382,9 @@ pub struct CardHeader {
     /// A plat card (fac-945), whose header offers its map (fac-946).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plat: bool,
+    /// While an approval stamp is pending, the map still serves the offered draft.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plat_stamp_pending: bool,
 }
 
 /// One agent's row (5.7.4).

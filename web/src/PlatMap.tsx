@@ -110,7 +110,7 @@ export function PlatMap({ card, approveAsk, mismatchAsk, current, live }: {
   const ready = useRef<Shown>(NOTHING);
   const origin = served && `http://127.0.0.1:${served.port}`;
 
-  // Opened, and opened again to refetch whenever an ask it answers, the stage or the head moves, or the link comes back.
+  // The pending stamp keeps the draft on screen. Refetch when the stamp replaces it with the approved plan.
   useEffect(() => {
     if (!live) return;
     let gone = false;
@@ -132,7 +132,7 @@ export function PlatMap({ card, approveAsk, mismatchAsk, current, live }: {
     return () => {
       gone = true;
     };
-  }, [card.id, live, approveAsk, mismatchAsk, card.stage, head, current]);
+  }, [card.id, live, approveAsk, mismatchAsk, card.stage, card.plat_stamp_pending, head, current]);
 
   useEffect(() => () => {
     sendCommand({ "plat.map": { card: card.id, open: false } }).catch(() => undefined);

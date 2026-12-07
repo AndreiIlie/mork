@@ -582,7 +582,7 @@ Only the operator may send it.
 Pass the card and the boolean `open`.
 Opening writes the map's served copy afresh, starts the card's map host when none runs (see `plat_store`), holds it for the connection, and answers `{"plat.map": {"card", "port", "plan", "sha256"}}` once plat prints its port, `plan` true when the copy holds a plan and `sha256` that plan's, null with none.
 Closing answers `{"plat.map": {"card", "open": false}}`; the host stops once no connection holds the map, and a closed connection drops its holds.
-The window frames `http://127.0.0.1:<port>/?plan=<card>&parent=<its origin>` (no `plan` when there is none) in place of the rail and the chat until Map is pressed again, opens it again when the card's plan offer, mismatch ask, stage or head changes, then has the viewer refetch, and accepts the viewer's messages only from that frame and its origin.
+The window frames `http://127.0.0.1:<port>/?plan=<card>&parent=<its origin>` (no `plan` when there is none) in place of the rail and the chat until Map is pressed again, opens it again when the card's plan offer, mismatch ask, stage or head changes or its approval stamp finishes, then has the viewer refetch, and accepts the viewer's messages only from that frame and its origin.
 A viewer that reports another plan than the copy's `sha256` is told to refetch before its dock is allowed anything, and one that still shows another is allowed nothing that answers an ask.
 The dock offers Request changes and Flesh out while the card is live, Approve D<n> only while the current deliverable's plan waits on its `approve-brief` ask, and Fix code and Accept & amend map on its tab only while its `plat-mismatch` ask is open.
 Request changes posts the dock's comments as the operator's message in the card's room, after `From the plat map, D<n>:`; Flesh out posts ``Flesh out the plat map's box `<id>`: plan its code items and rules.``; Approve sends `approve` with the ask that was open when the map last loaded, so an offer replaced since is refused; Fix code and Accept & amend map send `plat.mismatch` with the mismatch ask open then.
@@ -599,7 +599,8 @@ Answers a plat card's open `plat-mismatch` ask, which holds a built head's hard 
 Only the operator may send it.
 Pass the card, the ask's id and `choice`: `fix` sends the findings to the card's builder to fix, and `amend` has plat amend the current deliverable's plan to the built code and approve it again.
 Answers `{"plat.mismatch": {"card", "choice"}}`.
-Refused for a paused card, for an ask that isn't the card's open mismatch ask on its current head, and for `amend` while the builder's writable turn runs or its head is being captured.
+Refused for a paused card or for an ask that isn't the card's open mismatch ask on its current head.
+`amend` also requires a clean checkout after the builder's writable turn ends and its head is captured.
 The ask is the operator's alone: `give` refuses it.
 Stopping the card closes it, and `resume` verifies the head again, raising its mismatches on a new ask.
 

@@ -76,11 +76,18 @@ pub(super) fn answer(state: &State, card: &CardId, ask: &AskId, choice: Mismatch
     let Some(held) = waiting(&p, &c).filter(|m| m.ask == *ask) else {
         return Decision::refused(format!("{id} has no open plat mismatch ask `{ask}`"));
     };
-    if choice == MismatchChoice::Amend && crate::agents::checkout::written(state, &id) {
-        return Decision::refused(format!(
-            "{id}'s builder is writing its checkout, which plat amend reads: choose again once its turn has ended and \
-             its head is captured"
-        ));
+    if choice == MismatchChoice::Amend {
+        if crate::agents::checkout::written(state, &id) {
+            return Decision::refused(format!(
+                "{id}'s builder is writing its checkout, which plat amend reads: choose again once its turn has ended and \
+                 its head is captured"
+            ));
+        }
+        if !c.gates.clean {
+            return Decision::refused(format!(
+                "{id}'s checkout has uncommitted changes. The builder must leave it clean before plat can amend the built head."
+            ));
+        }
     }
     asks::close_one(&mut p, held.ask.as_str());
     let chose = match choice {

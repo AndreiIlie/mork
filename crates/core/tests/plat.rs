@@ -9,6 +9,7 @@ mod common;
 use common::{Sim, reply, sha};
 use mork_core::decide::buzz::buzz;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
+use mork_core::views::{outside::Outside, place::place, screen::screen};
 use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::Stage;
@@ -139,11 +140,17 @@ fn a_failed_check_raises_a_red_ask_that_resume_runs_again() {
 fn the_approve_stamps_the_draft_before_the_build_turn() {
     let mut s = Sim::new();
     approved(&mut s);
+    let header = |s: &Sim| place(&s.state, CARD, Some(0), &Outside::default(), s.ctx()).card.unwrap();
+    let pending = header(&s);
+    assert!(pending.plat_stamp_pending, "the map still shows the offered draft");
     assert!(!s.owed(BUILDER), "the build turn waits for the owed stamp");
     let ids = stamps(&mut s);
     assert_eq!(ids.len(), 1, "jobs {:?}", s.pending_jobs());
     assert!(!s.owed(BUILDER), "the build turn waits for the running stamp");
     s.end_job(&ids[0], json!({}));
+    let ready = header(&s);
+    assert!(!ready.plat_stamp_pending, "the open map must refetch the stamped plan");
+    assert_eq!((ready.stage, ready.facts), (pending.stage, pending.facts));
     assert!(s.owed(BUILDER));
     let stamped = s.journal.iter().any(|(_, kind, _, data)| kind == "plat.approved" && data["deliverable"] == 1);
     assert!(stamped);
@@ -373,9 +380,10 @@ fn with_delegation_off_hard_findings_wait_on_the_operators_ask() {
     assert_eq!(a.color, Color::Yellow);
     assert!(a.text.starts_with("plat verify found 1 hard mismatch between D1's build ("), "{}", a.text);
     assert!(a.text.contains(&format!("1. {FINDING}")), "{}", a.text);
-    let offers = mork_core::views::offers::answers_with(a, |_| None);
-    let labels: Vec<&str> = offers.iter().map(|o| o.label.as_str()).collect();
-    assert_eq!(labels, ["Fix code", "Accept & amend map"], "no ack: it would leave the findings held");
+    let screen = screen(&s.state, &Outside::default(), s.ctx());
+    let hand = screen.hands.iter().find(|h| h.ask == ask).unwrap();
+    let labels: Vec<&str> = hand.offers.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Fix code", "Accept & amend map"]);
 
     choose(&mut s, &ask, "fix");
     assert!(mismatch_asks(&s).is_empty());
@@ -512,17 +520,32 @@ fn a_stopped_cards_mismatch_ask_closes_and_resume_verifies_its_head_again() {
 }
 
 #[test]
-fn accept_and_amend_waits_for_a_writable_builder_turn_to_end() {
+fn accept_and_amend_requires_a_captured_clean_checkout() {
     let mut s = Sim::new();
     let ask = mismatched(&mut s, false);
     s.operator(json!({"say": {"place": CARD, "text": "Fix the route yourself."}})).unwrap();
     let turn = s.turn_started(BUILDER);
     assert!(s.state.jobs[&turn].checkout_writer);
     let amend = json!({"plat.mismatch": {"card": CARD, "ask": ask, "choice": "amend"}});
-    let refused = s.operator(amend).unwrap_err();
+    let refused = s.operator(amend.clone()).unwrap_err();
     assert!(refused.message.contains("is writing its checkout"), "{refused:?}");
     assert_eq!(mismatch_asks(&s).len(), 1, "the ask stays open");
     assert!(amends(&mut s).is_empty());
+
+    let session = SessionSeen { started: true, ..SessionSeen::default() };
+    let end = JobEnd::Finished { reply: Ok(reply("working", "Still working")), session };
+    s.apply(Event::JobEnded { id: turn, end });
+    s.answer_job(
+        "bundle",
+        |p| matches!(p, Purpose::Bundle { card, .. } if card.as_str() == CARD),
+        json!({"branch": CARD, "head": sha("h1"), "clean": false, "dirty": ["src/route.rs"], "bundle": true}),
+    );
+    assert!(!s.card(CARD).gates.clean);
+    let refused = s.operator(amend).unwrap_err();
+    assert!(refused.message.contains("uncommitted changes"), "{refused:?}");
+    assert_eq!(mismatch_asks(&s)[0].id, ask);
+    assert!(amends(&mut s).is_empty());
+    choose(&mut s, &ask, "fix");
 }
 
 #[test]

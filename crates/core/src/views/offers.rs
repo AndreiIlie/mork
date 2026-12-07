@@ -135,6 +135,9 @@ fn for_ask(state: &State, ask: &str, ctx: Ctx<'_>) -> Vec<Offer> {
 /// What an open ask's hand offers: its answers, then delegation and advice until given (fac-239).
 pub fn on_hand(state: &State, ask: &str, ctx: Ctx<'_>) -> Vec<Offer> {
     let mut out = for_ask(state, ask, ctx);
+    if state.asks.get(ask).is_some_and(|a| a.kind == AskKind::PlatMismatch) {
+        return out;
+    }
     for (label, command) in [
         ("Orchestrator answers", Command::Give { ask: ask.into() }),
         ("Opinion from orchestrator", Command::Opinion { ask: ask.into() }),
