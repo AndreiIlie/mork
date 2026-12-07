@@ -9,6 +9,7 @@ use mork_types::Sha;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::door_ssh::quoted;
 use super::work::{NO_HOOKS, WorkError, git_no_hooks, io_err};
 
 /// What a candidate's apply needs: the plan's id, each deliverable's end commit in order, and the card's sealed plat
@@ -36,8 +37,8 @@ pub fn guarded(body: &str) -> String {
     let mut exports = String::new();
     let mut count = 0;
     for (key, value) in settings {
-        let value = value.replace('\'', "'\\''");
-        exports.push_str(&format!("export GIT_CONFIG_KEY_{count}='{key}' GIT_CONFIG_VALUE_{count}='{value}'\n"));
+        let (key, value) = (quoted(key), quoted(value));
+        exports.push_str(&format!("export GIT_CONFIG_KEY_{count}={key} GIT_CONFIG_VALUE_{count}={value}\n"));
         count += 1;
     }
     format!("{exports}export GIT_CONFIG_COUNT={count}\n{GUARD}{body}")
