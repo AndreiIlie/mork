@@ -142,17 +142,32 @@ fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations()
 }
 
 #[test]
-fn unread_authenticated_claude_opens_neutral_while_fable_and_unauth_stay_closed() {
+fn unread_authenticated_claude_opens_neutral_for_opus_and_fable() {
     let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
     s.state.stances.clear();
+    s.scores = claude_scores(&[
+        ("builder.backend", "claude", FABLE, "high", 1200.0, 1.0),
+        ("builder.backend", "claude", OPUS, "high", 1200.0, 10.0),
+    ]);
+    claude_week(&mut s, "team", "fable", 100, true);
+
     let q_opus = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, OPUS, &Default::default(), None);
     assert_eq!((q_opus.open, q_opus.spare, q_opus.factor, q_opus.auth_blocked), (true, 0, 1.0, false));
-
-    // Fable still requires a fable reading or Burn.
     let q_fable = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, FABLE, &Default::default(), None);
-    assert!(!q_fable.open);
+    assert_eq!((q_fable.open, q_fable.spare, q_fable.factor, q_fable.auth_blocked), (true, 0, 1.0, false));
+    let a = rated_builder(&s, "backend=3.0");
+    let chosen = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
+    assert_eq!((chosen.choice.account.as_deref(), chosen.choice.model.as_str()), (Some("max"), FABLE));
+
+    claude_week(&mut s, "max", "fable", 100, true);
+    let q_fable = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, FABLE, &Default::default(), None);
+    assert!(!q_fable.open && q_fable.reached);
+    assert!(pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, OPUS, &Default::default(), None).open);
+    assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.model, OPUS);
+
     s.operator(json!({"stance": {"pool": "claude max", "stance": "burn"}})).unwrap();
-    assert!(pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, FABLE, &Default::default(), None).open);
+    assert!(!pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, FABLE, &Default::default(), None).open);
 
     // Missing, Expired, and Duplicate Claude accounts stay closed even under Burn.
     for auth in [ClaudeAuth::Missing, ClaudeAuth::Expired, ClaudeAuth::Duplicate] {

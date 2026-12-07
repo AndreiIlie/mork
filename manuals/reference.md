@@ -633,7 +633,8 @@ A `by_pool` line's elapsed share and projected use run at the reading's time, fr
 `pools` lists every pool Usage shows, then the configured Claude pools in `mork.toml` order and each catalog pool for other CLIs that gave no reading, flagged `unread`.
 A Claude pool's `auth` is its sign-in: `ready`, `missing` (no usable login in its folder), `expired` (a turn's sign-in was refused, until its credentials change) or `duplicate` (the account an earlier pool in `mork.toml` holds).
 A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool whose `auth` is not `ready`.
-A signed-in Claude pool with a price and no weekly reading opens at pace 1 with no spare for auto passes; its Fable week still needs a reading or `burn`.
+A signed-in Claude pool with a price treats an unread week or a missing Fable row as pace 1 with no spare for auto passes.
+A recorded Fable row supplies the Fable week's quota gate and pace.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
 A pool takes the highest pace across its weekly windows and its own five-hour window, bounded between 0.2 and 4.
 Each window's pace is its burn rate divided by the rate its quota left after reservations allows until its deadline, never below its floor.
@@ -795,9 +796,10 @@ Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
-To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's weekly spare (percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, and on a signed-in Claude pool with no weekly reading; 100 under `burn` and 0 under `save`).
+To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's weekly spare (percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
-A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool; a signed-in Claude pool with no weekly reading stays open with no spare, except for a Fable model, whose Fable week still needs a reading.
+A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
+An unread week or a missing Fable row on a signed-in Claude pool leaves that window open.
 A missing five-hour share permits a run unless the limit is reached.
 Using the highest spare among those open pools, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
 The first eligible auto Deep sweep in project order starts before Pulse or Dream.
