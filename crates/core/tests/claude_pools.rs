@@ -144,8 +144,8 @@ fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations()
 #[test]
 fn unread_authenticated_claude_opens_neutral_for_opus_and_fable() {
     let mut s = two_claude_sim();
-    s.state.stances.clear();
     s.through_brief(CARD, "web");
+    s.state.stances.clear();
     s.scores = claude_scores(&[
         ("builder.backend", "claude", FABLE, "high", 1200.0, 1.0),
         ("builder.backend", "claude", OPUS, "high", 1200.0, 10.0),
