@@ -24,6 +24,7 @@ fn agents_of(p: &Poster<'_>, id: &CardId) -> Vec<AgentKey> {
 pub fn stop_in(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let id = c.id.clone();
     c.paused = true;
+    super::plat_mismatch::stopped(p, &mut c);
     p.put_card(c);
     for k in &agents_of(p, &id) {
         if let Some(mut a) = p.agent(k) {

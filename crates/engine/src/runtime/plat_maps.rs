@@ -33,8 +33,8 @@ struct Host {
     port: u16,
     worker: Worker,
     said: Said,
-    // Whether the served copy holds a plan, as the last open wrote it.
-    plan: bool,
+    // The sha256 of the served copy's plan, as the last open wrote it; none when it holds no plan.
+    plan: Option<String>,
     // plat printed its port: the opens waiting on it are answered.
     serving: bool,
     // Started again after its first port was taken: no other port is tried.
@@ -84,6 +84,8 @@ impl Engine {
         let clone = self.clone_dir(card.as_str()).display().to_string();
         let asks = self.state.asks.values();
         let offer = asks.filter(|a| a.open && a.card.as_ref() == Some(card)).any(|a| a.kind == AskKind::ApproveBrief);
+        // An approved plan stays the offered snapshot until its stamp writes the stamped plan.
+        let offer = offer || mork_core::lifecycle::plat::stamp_pending(&self.state, card);
         let ends = mork_core::lifecycle::plat::shown_ends(&c);
         let plan = super::plat::write_served(&self.opts.home, (&project, &clone), card.as_str(), offer, &ends)?;
         if !self.plat_maps.hosts.contains_key(card) {
@@ -108,7 +110,7 @@ impl Engine {
         let spec = self.plat_map_spec(plan, port)?;
         let (worker, said) = worker::start_read(self.opts.home.root(), &spec, "plat-map").map_err(|e| e.to_string())?;
         let (holds, waiting) = (BTreeSet::new(), Vec::new());
-        Ok(Host { port, worker, said, plan: false, serving: false, retried: taken.is_some(), holds, waiting })
+        Ok(Host { port, worker, said, plan: None, serving: false, retried: taken.is_some(), holds, waiting })
     }
 
     // A port as a preview's or a mock's is chosen, skipping the running maps' ports and the one plat found taken.
@@ -120,8 +122,8 @@ impl Engine {
         port_range(&self.ctx.config.mork.port_range)?.find(|p| !used.contains(p) && !super::ports::busy(*p))
     }
 
-    // The host's wall: its plan's places with no `io/`, so nothing is writable but the wall's own temporary folders,
-    // and TCP to its own port alone.
+    // The host's wall: its plan's places with no `io/` and the shared home read-only, so nothing is writable but the
+    // wall's own temporary folders, and TCP to its own port alone.
     fn plat_map_spec(&self, plan: Plan, port: u16) -> Result<JobSpec, String> {
         let now = clock::now_ms();
         let job = random::job_id(now, &plan.owner).map_err(|e| e.to_string())?;
@@ -134,6 +136,7 @@ impl Engine {
         }
         let mut places = self.ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?;
         places.read_write.retain(|p| Path::new(p) != io);
+        places.read_only.push(places.agent_home.clone());
         let cwd = match plan.clone.zip(plan.project.as_deref()) {
             Some((clone, project)) => self.ctx.show_clone(&mut places, &clone, project, &plan.cwd)?,
             None => plan.cwd.clone(),
@@ -215,7 +218,7 @@ impl Engine {
     }
 }
 
-// The open's answer: where the map is served, and whether it shows a plan.
+// The open's answer: where the map is served, whether it shows a plan, and that plan's sha256 as plat reports it.
 fn opened(card: &CardId, host: &Host) -> Value {
-    json!({"plat.map": {"card": card, "port": host.port, "plan": host.plan}})
+    json!({"plat.map": {"card": card, "port": host.port, "plan": host.plan.is_some(), "sha256": host.plan}})
 }

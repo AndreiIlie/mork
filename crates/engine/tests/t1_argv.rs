@@ -310,3 +310,22 @@ fn fac_875_a_folder_the_clones_wall_folder_leads_to_on_the_host_overlaps_it() {
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(found, [Some(s("checks")), Some(s("shown/link")), None]);
 }
+
+#[test]
+fn fac_946_a_home_also_listed_read_only_is_bound_read_only() {
+    use mork_types::job::Mount;
+    let home = "/mork/agent-home".to_owned();
+    let mut places = mork_engine::jobs::wall::WallPlaces {
+        agent_home: home.clone(),
+        run_dir: "/mork/run".to_owned(),
+        ..Default::default()
+    };
+    let of = |p: &mork_engine::jobs::wall::WallPlaces| {
+        let mounts = mork_engine::jobs::wall::mounts(p);
+        let at_home = |m: &&Mount| matches!(m, Mount::Ro { path } | Mount::Rw { path } if *path == home);
+        mounts.iter().filter(at_home).cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(of(&places), [Mount::Rw { path: home.clone() }]);
+    places.read_only.push(home.clone());
+    assert_eq!(of(&places), [Mount::Ro { path: home.clone() }], "a wall that writes nothing, as a plat map host's");
+}

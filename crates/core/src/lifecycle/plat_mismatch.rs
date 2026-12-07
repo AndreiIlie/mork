@@ -49,6 +49,14 @@ pub(crate) fn withdraw(p: &mut Poster<'_>, c: &mut Card) {
     }
 }
 
+/// The card stops while its ask waits: the ask closes, and `resume` verifies the head again, which raises it anew.
+pub(super) fn stopped(p: &mut Poster<'_>, c: &mut Card) {
+    if waiting(p, c).is_some() {
+        withdraw(p, c);
+        c.gates.checks_waiting = c.head.clone();
+    }
+}
+
 // The held mismatch whose ask still waits on the card's head.
 fn waiting(p: &Poster<'_>, c: &Card) -> Option<PlatMismatch> {
     let held = c.gates.plat_mismatch.clone().filter(|m| c.head.as_ref() == Some(&m.head))?;
@@ -68,6 +76,12 @@ pub(super) fn answer(state: &State, card: &CardId, ask: &AskId, choice: Mismatch
     let Some(held) = waiting(&p, &c).filter(|m| m.ask == *ask) else {
         return Decision::refused(format!("{id} has no open plat mismatch ask `{ask}`"));
     };
+    if choice == MismatchChoice::Amend && crate::agents::checkout::written(state, &id) {
+        return Decision::refused(format!(
+            "{id}'s builder is writing its checkout, which plat amend reads: choose again once its turn has ended and \
+             its head is captured"
+        ));
+    }
     asks::close_one(&mut p, held.ask.as_str());
     let chose = match choice {
         MismatchChoice::Fix => {

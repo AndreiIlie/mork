@@ -247,8 +247,10 @@ pub fn system() -> std::io::Result<Vec<Mount>> {
 }
 
 fn binds(p: &WallPlaces) -> Vec<Mount> {
-    let mut binds = vec![Mount::Rw { path: p.agent_home.clone() }, Mount::Ro { path: p.run_dir.clone() }];
-    binds.extend(p.read_only.iter().map(|r| p.bind(r, false)));
+    // A home also listed read-only is a wall's that writes nothing, as a plat map host's (fac-946).
+    let home_writable = !p.read_only.contains(&p.agent_home);
+    let mut binds = vec![p.bind(&p.agent_home, home_writable), Mount::Ro { path: p.run_dir.clone() }];
+    binds.extend(p.read_only.iter().filter(|r| **r != p.agent_home).map(|r| p.bind(r, false)));
     binds.extend(p.peer_clones.iter().map(|r| Mount::RoTry { path: r.clone() }));
     binds.extend(p.read_write.iter().map(|r| p.bind(r, true)));
     binds.extend(p.skills.iter().map(|s| Mount::Ro { path: s.clone() }));

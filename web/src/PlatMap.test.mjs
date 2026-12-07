@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importWebModule } from "../test-import.mjs";
 
-const { allowList, decisionCommand } = await importWebModule(new URL("./PlatMap.tsx", import.meta.url));
+const { allowList, decisionCommand, readyStep } = await importWebModule(new URL("./PlatMap.tsx", import.meta.url));
 
 const none = { approve: null, mismatch: null };
 
@@ -57,4 +57,13 @@ test("the mismatch ask offers Fix code and Accept & amend map, each answering th
   assert.ok("refused" in decisionCommand("fac-1", { decision: "fix_code", plan: "fac-1", deliverable: null }, allowed, asks), "no tab");
   assert.ok("refused" in decisionCommand("fac-1", { decision: "accept_amend", plan: "fac-1", deliverable: 1 }, allowed, asks));
   assert.ok("refused" in decisionCommand("fac-1", { decision: "accept_amend", plan: "fac-1", deliverable: 2 }, allowList(true, none, 2), none));
+});
+
+test("readyStep allows an ask's decisions only on the served copy they were read with", () => {
+  const asks = { ...none, approve: "fac-1/approve-brief/4" };
+  const wanted = { allowed: allowList(true, asks, 1), asks };
+  assert.equal(readyStep("new", "new", wanted, false), wanted);
+  assert.equal(readyStep(null, null, wanted, false), wanted, "no plan served, and none shown");
+  assert.equal(readyStep("old", "new", wanted, false), "reload", "the frame loaded before the copy was rewritten");
+  assert.deepEqual(readyStep("old", "new", wanted, true), { allowed: ["request_changes", "flesh_out"], asks: none });
 });

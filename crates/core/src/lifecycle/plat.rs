@@ -127,10 +127,19 @@ pub(super) fn build_words(c: &Card, config: &Config) -> String {
 /// Whether the card's builder waits on the stamp of its approved plan (owed, running, or failed until `/resume`), or on
 /// plat verify of its head (owed or running), which a turn could race into the rollover's fresh session.
 pub(crate) fn holds(state: &State, card: &CardId) -> bool {
-    let held = |w: &Purpose| stamping(w, card) || verifying(w, card) || super::plat_mismatch::amending(w, card);
+    let held = |w: &Purpose| verifying(w, card) || super::plat_mismatch::amending(w, card);
+    stamp_pending(state, card)
+        || state.owed_work.values().any(held)
+        || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(held))
+}
+
+/// Whether the stamp of the card's approved plan is owed, running, or failed until `/resume`: its stamped plan isn't
+/// written yet.
+pub fn stamp_pending(state: &State, card: &CardId) -> bool {
+    let held = |w: &Purpose| stamping(w, card);
     state.owed_work.values().any(held)
         || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(held))
-        || state.cards.get(card).is_some_and(|c| c.failed_job.as_ref().is_some_and(|w| stamping(w, card)))
+        || state.cards.get(card).is_some_and(|c| c.failed_job.as_ref().is_some_and(held))
 }
 
 fn verifying(w: &Purpose, card: &CardId) -> bool {

@@ -35,6 +35,13 @@ pub(crate) fn capture_pending(state: &State, card: &CardId) -> bool {
         })
 }
 
+/// Whether a writable turn of the card's runs or its head's capture is pending: no other job writes or reads the
+/// checkout as its head meanwhile.
+pub(crate) fn written(state: &State, card: &CardId) -> bool {
+    let of = |j: &Job| crate::memory::seat_card(state, &j.owner).is_some_and(|c| c.id == *card);
+    capture_pending(state, card) || state.jobs.values().any(|j| j.settled.is_none() && j.checkout_writer && of(j))
+}
+
 // The card's own builder in its room, past the approval of its plan.
 fn building(c: &Card, a: &Agent) -> bool {
     c.mode == Mode::Full

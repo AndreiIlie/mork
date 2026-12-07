@@ -496,6 +496,45 @@ fn a_mismatch_ask_goes_with_its_head_its_submission_or_delegation_off() {
 }
 
 #[test]
+fn a_stopped_cards_mismatch_ask_closes_and_resume_verifies_its_head_again() {
+    let mut s = Sim::new();
+    let ask = mismatched(&mut s, false);
+    s.operator(json!({"stop": {"card": CARD}})).unwrap();
+    assert!(mismatch_asks(&s).is_empty(), "the ask closes when the card stops");
+    assert_eq!(s.card(CARD).gates.plat_mismatch, None);
+    s.operator(json!({"resume": {"card": CARD}})).unwrap();
+    let again = verifies(&mut s);
+    assert_eq!(again[0].1, [sha("h1")], "the same head is verified again");
+    s.end_job(&again[0].0, json!({"findings": [FINDING]}));
+    let asks = mismatch_asks(&s);
+    assert_eq!(asks.len(), 1);
+    assert_ne!(asks[0].id, ask, "its mismatches wait on a new ask");
+}
+
+#[test]
+fn accept_and_amend_waits_for_a_writable_builder_turn_to_end() {
+    let mut s = Sim::new();
+    let ask = mismatched(&mut s, false);
+    s.operator(json!({"say": {"place": CARD, "text": "Fix the route yourself."}})).unwrap();
+    let turn = s.turn_started(BUILDER);
+    assert!(s.state.jobs[&turn].checkout_writer);
+    let amend = json!({"plat.mismatch": {"card": CARD, "ask": ask, "choice": "amend"}});
+    let refused = s.operator(amend).unwrap_err();
+    assert!(refused.message.contains("is writing its checkout"), "{refused:?}");
+    assert_eq!(mismatch_asks(&s).len(), 1, "the ask stays open");
+    assert!(amends(&mut s).is_empty());
+}
+
+#[test]
+fn a_mismatch_ask_is_never_given_to_the_orchestrator() {
+    let mut s = Sim::new();
+    let ask = mismatched(&mut s, false);
+    let refused = s.operator(json!({"give": {"ask": ask}})).unwrap_err();
+    assert!(refused.message.contains("never given"), "{refused:?}");
+    assert!(!mismatch_asks(&s)[0].given);
+}
+
+#[test]
 fn only_the_operator_answers_a_mismatch_ask() {
     let mut s = Sim::new();
     let ask = mismatched(&mut s, false);

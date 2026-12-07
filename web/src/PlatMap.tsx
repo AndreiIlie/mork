@@ -57,6 +57,23 @@ export function decisionCommand(card: string, d: PlatDecision, allowed: string[]
 interface Served {
   port: number;
   plan: boolean;
+  /** The served plan's sha256, as plat's `plat.ready` reports the plan it shows; null with no plan. */
+  sha256: string | null;
+}
+
+/** What the dock may do for the plan it shows. */
+export interface Shown {
+  allowed: string[];
+  asks: MapAsks;
+}
+
+const NOTHING: Shown = { allowed: [], asks: { approve: null, mismatch: null } };
+
+/** What a frame showing plan `sha256` is allowed once ready: `wanted` when it shows the served copy the asks were read with, else a reload, and after one reload nothing an ask answers. */
+export function readyStep(sha256: unknown, served: string | null, wanted: Shown, reloaded: boolean): Shown | "reload" {
+  if ((sha256 ?? null) === served) return wanted;
+  if (!reloaded) return "reload";
+  return { allowed: wanted.allowed.filter((d) => !d.includes(":")), asks: NOTHING.asks };
 }
 
 const ENDED = ["done", "closed"];
@@ -85,24 +102,28 @@ export function PlatMap({ card, approveAsk, mismatchAsk, current, live }: {
   const head = card.facts.flatMap((f) => (f.fact === "head" ? [f.head] : []))[0] ?? null;
   const asks: MapAsks = { approve: approveAsk, mismatch: mismatchAsk };
   const allowed = allowList(!ENDED.includes(card.stage), asks, current);
-  const latest = useRef({ allowed, asks });
+  const latest = useRef<Shown>({ allowed, asks });
   latest.current = { allowed, asks };
+  // The copy the last open wrote and what the dock may do for it, and whether a frame showing another was told to reload.
+  const wanted = useRef<{ sha256: string | null; shown: Shown; reloaded: boolean }>({ sha256: null, shown: NOTHING, reloaded: false });
   // What the dock was last allowed, and the asks open then: a click answers only the ask the map showed.
-  const ready = useRef<{ allowed: string[]; asks: MapAsks }>({ allowed: [], asks: { approve: null, mismatch: null } });
+  const ready = useRef<Shown>(NOTHING);
   const origin = served && `http://127.0.0.1:${served.port}`;
 
   // Opened, and opened again to refetch whenever an ask it answers, the stage or the head moves, or the link comes back.
   useEffect(() => {
     if (!live) return;
     let gone = false;
+    const shown = latest.current;
     requestCommand({ "plat.map": { card: card.id, open: true } }).then((answer) => {
       if (gone) return;
       const next = (answer as { "plat.map": Served })["plat.map"];
       const was = shownServed.current;
+      wanted.current = { sha256: next.sha256, shown, reloaded: false };
       setError(null);
       if (was?.port === next.port && was.plan === next.plan) {
         frame.current?.contentWindow?.postMessage({ type: "plat.reload" }, `http://127.0.0.1:${next.port}`);
-      } else setServed({ port: next.port, plan: next.plan });
+      } else setServed(next);
     }, (e: unknown) => {
       if (gone) return;
       setError(words(e));
@@ -111,7 +132,7 @@ export function PlatMap({ card, approveAsk, mismatchAsk, current, live }: {
     return () => {
       gone = true;
     };
-  }, [card.id, live, approveAsk, mismatchAsk, card.stage, head]);
+  }, [card.id, live, approveAsk, mismatchAsk, card.stage, head, current]);
 
   useEffect(() => () => {
     sendCommand({ "plat.map": { card: card.id, open: false } }).catch(() => undefined);
@@ -125,8 +146,15 @@ export function PlatMap({ card, approveAsk, mismatchAsk, current, live }: {
       if (event.source !== frame.current?.contentWindow || event.origin !== origin) return;
       const data = event.data as { type?: unknown; decision?: PlatDecision } | null;
       if (data?.type === "plat.ready") {
-        ready.current = latest.current;
-        post({ type: "plat.allow", decisions: ready.current.allowed });
+        // A frame that loaded before the copy was rewritten shows an older plan: it reloads before anything is allowed.
+        const step = readyStep((data as { sha256?: unknown }).sha256, wanted.current.sha256, wanted.current.shown, wanted.current.reloaded);
+        if (step === "reload") {
+          wanted.current.reloaded = true;
+          post({ type: "plat.reload" });
+          return;
+        }
+        ready.current = step;
+        post({ type: "plat.allow", decisions: step.allowed });
       } else if (data?.type === "plat.decision" && typeof data.decision === "object" && data.decision !== null) {
         const made = decisionCommand(card.id, data.decision, ready.current.allowed, ready.current.asks);
         if ("refused" in made) post({ type: "plat.status", ok: false, lines: [made.refused] });

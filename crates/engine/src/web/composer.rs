@@ -117,7 +117,11 @@ mod tests {
         let mut fields = Map::new();
         let mut args = Vec::new();
         for field in spec.fields.iter().filter(|f| with_optional || !f.optional) {
-            let value = if (spec.name, field.name) == ("say", "kind") { json!("request") } else { field_value(field) };
+            let value = match (spec.name, field.name) {
+                ("say", "kind") => json!("request"),
+                ("plat.mismatch", "choice") => json!("fix"),
+                _ => field_value(field),
+            };
             args.push(format!("--{}", field.name));
             if field.ty != FieldType::Bool {
                 args.push(value.as_str().map_or_else(|| value.to_string(), str::to_owned));

@@ -78,6 +78,11 @@ pub(super) fn give(state: &State, id: &AskId, mork: Option<&ProjectId>, now: i64
     if a.given {
         return Decision::refused(format!("`{id}` is already given to its orchestrator"));
     }
+    if a.kind == AskKind::PlatMismatch {
+        return Decision::refused(format!(
+            "`{id}` waits for the operator's own Fix code or Accept & amend map: it is never given"
+        ));
+    }
     if !givable(a) {
         return Decision::refused(format!(
             "`{id}` waits for the operator's own `approve`, at a mock step: it is never given"
@@ -170,10 +175,10 @@ fn review_text(section: ReviewSection, target: &str) -> String {
     }
 }
 
-/// Whether an ask may be given to an orchestrator: all but a mock step's,
-/// The operator's alone (fac-258).
+/// Whether an ask may be given to an orchestrator: all but a mock step's (fac-258) and a plat mismatch's (fac-946),
+/// the operator's alone.
 pub(super) fn givable(a: &Ask) -> bool {
-    a.kind != AskKind::Mock
+    !matches!(a.kind, AskKind::Mock | AskKind::PlatMismatch)
 }
 
 // A visual card's plan is approved by the operator alone, whatever its delegation (fac-636).

@@ -305,7 +305,7 @@ pub(super) fn write_served(
     card: &str,
     offer: bool,
     ends: &[Sha],
-) -> Result<bool, String> {
+) -> Result<Option<String>, String> {
     folder(&home.plat(card).join("view"))?;
     let text = if offer {
         crate::files::read_to_string_beneath(&offered(home, card), Path::new(&format!("{card}.json"))).ok()
@@ -320,7 +320,8 @@ pub(super) fn write_served(
         Some(text) => crate::files::write_whole(&to, text.as_bytes()),
         None => std::fs::remove_file(&to).or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }),
     };
-    written.map(|()| text.is_some()).map_err(|e| format!("{}: {e}", to.display()))
+    let sha = text.as_deref().map(|t| crate::files::sha256_hex(t.as_bytes()));
+    written.map(|()| sha).map_err(|e| format!("{}: {e}", to.display()))
 }
 
 // A plan pinned to `ends` at `to`, its start commits cleared, or no copy there when it can't be read or pinned.
@@ -614,24 +615,27 @@ mod tests {
         let draft = json!({"title": "t", "deliverables": [{"changes": [], "start_commit": "s1"}, {"changes": []}]});
         std::fs::create_dir_all(offered(&home, "ex-1")).unwrap();
         std::fs::write(snapshot(&home, "ex-1"), draft.to_string()).unwrap();
-        let stamped = json!({"title": "t", "deliverables": [{"changes": [], "start_commit": "s1"}, {"changes": []}]});
+        let stamped =
+            json!({"title": "stamped", "deliverables": [{"changes": [], "start_commit": "s1"}, {"changes": []}]});
         std::fs::create_dir_all(clone.join(".plat/plans")).unwrap();
         std::fs::write(clone.join(".plat/plans/ex-1.json"), stamped.to_string()).unwrap();
         let (project, at) = (project(None), clone.display().to_string());
         let shown = || std::fs::read_to_string(served(&home, "ex-1")).unwrap();
 
-        assert!(write_served(&home, (&project, &at), "ex-1", true, std::slice::from_ref(&d1)).unwrap());
-        assert_eq!(shown(), draft.to_string(), "the offered snapshot, as it was checked");
-        assert!(write_served(&home, (&project, &at), "ex-1", false, &[d1.clone(), d2.clone()]).unwrap());
+        let sha = write_served(&home, (&project, &at), "ex-1", true, std::slice::from_ref(&d1)).unwrap();
+        assert_eq!(shown(), draft.to_string(), "the offered snapshot, as it was checked, never the stamped plan");
+        assert_eq!(sha, Some(crate::files::sha256_hex(shown().as_bytes())), "the copy's sha256, as plat reports it");
+        assert!(write_served(&home, (&project, &at), "ex-1", false, &[d1.clone(), d2.clone()]).unwrap().is_some());
         let pinned: Value = serde_json::from_str(&shown()).unwrap();
+        assert_eq!(pinned["title"], "stamped");
         let ends = json!([{"changes": [], "end_commit": d1}, {"changes": [], "end_commit": d2}]);
         assert_eq!(pinned["deliverables"], ends, "the stamped plan, pinned to the verified heads");
-        assert!(write_served(&home, (&project, &at), "ex-1", false, std::slice::from_ref(&d1)).unwrap());
+        assert!(write_served(&home, (&project, &at), "ex-1", false, std::slice::from_ref(&d1)).unwrap().is_some());
         let pinned: Value = serde_json::from_str(&shown()).unwrap();
         assert_eq!(pinned["deliverables"], json!([{"changes": [], "end_commit": d1}, {"changes": []}]));
 
         std::fs::remove_file(clone.join(".plat/plans/ex-1.json")).unwrap();
-        assert!(!write_served(&home, (&project, &at), "ex-1", false, &[d1]).unwrap());
+        assert!(write_served(&home, (&project, &at), "ex-1", false, &[d1]).unwrap().is_none());
         assert!(!served(&home, "ex-1").exists(), "no plan, and no older copy");
         std::fs::remove_dir_all(home.root()).unwrap();
     }
