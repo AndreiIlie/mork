@@ -144,6 +144,7 @@ fn app(home: &Home, args: &[String], reloaded: Option<String>) -> i32 {
         config_path,
         bin: bin(),
         commit: commit(),
+        release_tag: option_env!("MORK_RELEASE_VERSION"),
         dirty: dirty(),
         began,
         reloaded,

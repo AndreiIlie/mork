@@ -240,9 +240,8 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
     let state = store.load().map_err(|e| e.to_string())?;
     t.step("store.load");
     let (ctx, fallback) = context(&opts, config, choosing, skills);
-    let routing = super::routing::Cache::open(&store)?;
     let engine = Engine {
-        routing,
+        routing: super::routing::Cache::open(&store)?,
         scores: crate::choice::shipped()?,
         loaded_config,
         reserved_ports,
@@ -272,6 +271,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         suites: Default::default(),
         tunnels: Default::default(),
         codex_resets: Default::default(),
+        update_check: Default::default(),
     };
     t.step("context");
     Ok((engine, rx, reload_note, fallback))

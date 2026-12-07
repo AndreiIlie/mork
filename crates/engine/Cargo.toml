@@ -21,6 +21,7 @@ image.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true
 ureq.workspace = true
+semver = "1"
 percent-encoding.workspace = true
 httparse.workspace = true
 shlex.workspace = true

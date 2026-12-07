@@ -23,6 +23,10 @@ max_test_runs = 4
 web_port = 41900
 web_assets = "/path/to/mork/web/dist"
 
+# At startup and every 24 hours, a GET sends only Mork's version in User-Agent. Set this
+# to "" or start Mork with MORK_NO_UPDATE_CHECK=1 to disable it.
+# update_check_url = "https://mork.sh/api/version"
+
 [git]
 author = "Your Name <you@example.com>"
 

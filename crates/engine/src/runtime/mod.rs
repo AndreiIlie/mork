@@ -46,6 +46,7 @@ mod suite_watch;
 mod tunnels;
 mod turn_images;
 mod unloaded;
+mod update_check;
 mod updates;
 pub(crate) mod upkeep;
 mod usage;
@@ -85,6 +86,7 @@ pub struct Options {
     /// The running binary.
     pub bin: PathBuf,
     pub commit: String,
+    pub release_tag: Option<&'static str>,
     pub dirty: bool,
     /// When the process began to start, for the start's timing lines.
     pub began: Instant,
@@ -235,6 +237,7 @@ pub struct Engine {
     pub suites: BTreeMap<JobId, suite_watch::SuiteRead>,
     /// The announced Codex resets feed's poll (fac-843).
     pub codex_resets: codex_resets::Poller,
+    update_check: update_check::Poller,
 }
 
 pub enum Input {
@@ -456,6 +459,7 @@ impl Engine {
         self.wakes_tick();
         self.read_limits();
         self.poll_codex_resets();
+        self.poll_update_check();
         self.previews_tick();
         self.mocks_tick();
         self.restore_turns();
