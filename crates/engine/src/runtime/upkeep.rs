@@ -167,10 +167,11 @@ impl ArtifactUsers {
             let card = CardId::new(path.file_name()?.to_str()?);
             (places::ended(state, card.as_str()) && !self.job_cards.contains(&card)).then_some(card)
         };
-        // A plat card's sealed folder goes with its work folder (fac-945).
-        for root in [home.work(), home.plats()] {
+        // A plat card's sealed folder goes with its work folder (fac-945), kept while plat apply after its landing is owed.
+        let owed: BTreeSet<CardId> = state.owed_work.values().filter_map(|w| w.card().cloned()).collect();
+        for (root, keep) in [(home.work(), &BTreeSet::new()), (home.plats(), &owed)] {
             for path in files::child_dirs(&root).into_iter().flatten() {
-                if eligible(&path).is_some() {
+                if eligible(&path).is_some_and(|card| !keep.contains(&card)) {
                     let _ = std::fs::remove_dir_all(path);
                 }
             }

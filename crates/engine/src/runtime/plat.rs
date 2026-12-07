@@ -1,5 +1,5 @@
-// A plat card's jobs (fac-945): the check of its builder's draft before its recap is offered, the stamp of the draft as
-// offered at its plan's approve, and plat verify of each built head. Each runs walled in the card's clone.
+// A plat card's jobs (fac-945), each walled in its clone: its draft's check and stamp, plat verify of each built head,
+// and plat apply onto an external plat store once the card landed.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,16 @@ export XDG_STATE_HOME="$3"
 if [ ! -f "$pinned" ]; then : > "$io/no-plan"; exit 0; fi
 plat verify --json --draft "$pinned" > "$io/verify.json""#;
 
+// What the apply writes in its `io/`: plat's own words, or the marker of a plan the engine couldn't pin.
+const APPLIED: &str = "apply.out";
+
+// The pinned copy replaces the store's plan, then plat apply folds it into the store's map, one apply at a time.
+const APPLY: &str = r#"pinned="$1" store="$2" card="$3" main="$4" io="$5"
+export XDG_STATE_HOME="$6"
+if [ ! -f "$pinned" ]; then : > "$io/no-plan"; exit 0; fi
+rm -f "$store/plans/$card.json" && cp "$pinned" "$store/plans/$card.json" &&
+flock "$store" plat apply "$card" --main "$main" > "$io/apply.out""#;
+
 fn offered(home: &Home, card: &str) -> PathBuf {
     home.plat(card).join("offered")
 }
@@ -50,6 +60,10 @@ fn snapshot(home: &Home, card: &str) -> PathBuf {
 
 fn pinned(home: &Home, card: &str) -> PathBuf {
     home.plat(card).join("verify").join(format!("{card}.json"))
+}
+
+fn apply_pinned(home: &Home, card: &str) -> PathBuf {
+    home.plat(card).join("apply").join(format!("{card}.json"))
 }
 
 // The stamped plan as its folder and its name beneath it, and as the builder's wall shows it: the store's, or the clone's.
@@ -83,7 +97,20 @@ impl Engine {
                 approve_plan(&self.opts.home, purpose, project, clone, *deliverable)
             }
             Purpose::PlatVerify { .. } => verify_plan(&self.opts.home, purpose, project, clone),
+            Purpose::PlatApply { .. } => {
+                let branch = c.branch.clone().unwrap_or_else(|| card.as_str().to_owned());
+                apply_plan(&self.opts.home, purpose, project, clone, &branch)
+            }
             _ => Err("not a plat job".into()),
+        }
+    }
+
+    /// plat apply's end after landing, its stamped plan named in the store.
+    pub(super) fn plat_applied(&self, card: &CardId, n: usize, io: &Path, exit: (i32, &str)) -> JobEnd {
+        let project = self.card(card).and_then(|c| self.project(&c.project));
+        match project {
+            Ok(project) => applied(&stamped(&project, "", card.as_str()).2, n, io, exit),
+            Err(why) => failed(why),
         }
     }
 
@@ -161,32 +188,36 @@ pub(super) fn verify_plan(
     })
 }
 
+// The card's clone at the landed head read-only, its pinned plan too; the store and plat's approvals writable, for plat
+// apply folds the plan into the store's map, removes its plan file and forgets its approvals.
+pub(super) fn apply_plan(
+    home: &Home,
+    purpose: &Purpose,
+    (name, project): (&str, &Project),
+    clone: String,
+    branch: &str,
+) -> Result<Plan, String> {
+    let Purpose::PlatApply { card, ends, .. } = purpose else { return Err("not plat apply".into()) };
+    let store = project.plat_store.clone().ok_or("the project has no plat store")?;
+    let card = card.as_str();
+    let dir = folder(&home.plat(card).join("apply"))?;
+    let state = folder(&home.plat(card).join("state"))?;
+    let (root, rel, _) = stamped(project, &clone, card);
+    write_pinned(&apply_pinned(home, card), (&root, &rel), ends)?;
+    let pinned = apply_pinned(home, card).display().to_string();
+    let argv = ["sh", "-c", APPLY, "sh", &pinned, &store, card, branch, "{io}", &state].map(str::to_owned).to_vec();
+    let pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(clone.clone()).ro(dir).rw(state).rw(store);
+    Ok(pl.in_clone(clone))
+}
+
 // The stamped plan pinned for the verify, or no pinned copy when it can't be read or pinned.
 fn write_pinned(to: &Path, (root, rel): (&Path, &Path), ends: &[Sha]) -> Result<(), String> {
     let text = crate::files::read_to_string_beneath(root, rel).ok();
-    let written = match text.as_deref().and_then(|t| pin(t, ends)) {
+    let written = match text.as_deref().and_then(|t| crate::jobs::plat_apply::pin(t, ends)) {
         Some(text) => std::fs::write(to, text),
         None => std::fs::remove_file(to).or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }),
     };
     written.map_err(|e| format!("{}: {e}", to.display()))
-}
-
-// Deliverable i's end_commit pinned to `ends[i]` and every start_commit dropped, as it isn't in plat's fingerprint and
-// would narrow a range; None for a plan that isn't one or has fewer deliverables than `ends`.
-fn pin(text: &str, ends: &[Sha]) -> Option<String> {
-    let mut plan: Value = serde_json::from_str(text).ok()?;
-    let deliverables = plan.get_mut("deliverables")?.as_array_mut()?;
-    if deliverables.len() < ends.len() {
-        return None;
-    }
-    for (i, d) in deliverables.iter_mut().enumerate() {
-        let d = d.as_object_mut()?;
-        d.remove("start_commit");
-        if let Some(end) = ends.get(i) {
-            d.insert("end_commit".into(), json!(end));
-        }
-    }
-    serde_json::to_string_pretty(&plan).ok()
 }
 
 /// plat verify's end: the text of each hard finding, or one for a stamped plan that couldn't be pinned. No report, or
@@ -207,6 +238,24 @@ pub(super) fn verified(shown: &str, n: usize, io: &Path, (code, words): (i32, &s
     let hard = found.iter().filter(|f| f["class"].as_str() == Some("hard"));
     let texts: Vec<&str> = hard.filter_map(|f| f["text"].as_str()).collect();
     finished(json!({"findings": texts}))
+}
+
+/// plat apply's end: applied, or refused with its blocking lines, one for a stamped plan that couldn't be pinned. Any
+/// other exit, or a refusal plat didn't print, is the run's own failure.
+pub(super) fn applied(shown: &str, n: usize, io: &Path, (code, words): (i32, &str)) -> JobEnd {
+    if crate::files::regular_file_beneath(io, Path::new(NO_PLAN)).is_ok() {
+        let finding =
+            format!("the stamped plan {shown} is missing, isn't a plan, or holds fewer than {n} deliverables");
+        return finished(json!({"applied": false, "findings": [finding]}));
+    }
+    if code == 0 {
+        return finished(json!({"applied": true}));
+    }
+    let said = crate::files::read_to_string_beneath(io, Path::new(APPLIED)).unwrap_or_default();
+    match crate::jobs::plat_apply::refusal(&said).filter(|_| code == 1) {
+        Some(lines) => finished(json!({"applied": false, "findings": lines})),
+        None => failed(words.to_owned()),
+    }
 }
 
 /// The check's end: the draft's own problems, a missing draft one of them, and one for a count of deliverables other
@@ -319,28 +368,9 @@ mod tests {
     }
 
     #[test]
-    fn the_pin_sets_each_end_commit_and_drops_every_start_commit() {
-        let (d1, d2) = (Sha::new("1".repeat(40)), Sha::new("2".repeat(40)));
-        let stamped = json!({"title": "t", "deliverables": [
-            {"changes": [], "base_commit": "b1", "start_commit": "s1"},
-            {"changes": [], "base_commit": "b2", "start_commit": "s2", "end_commit": "e2"}
-        ]});
-        let pinned: Value =
-            serde_json::from_str(&pin(&stamped.to_string(), &[d1.clone(), d2.clone()]).unwrap()).unwrap();
-        assert_eq!(
-            pinned["deliverables"],
-            json!([
-                {"changes": [], "base_commit": "b1", "end_commit": d1},
-                {"changes": [], "base_commit": "b2", "end_commit": d2}
-            ])
-        );
-        assert_eq!(
-            pin(&stamped.to_string(), &[d1.clone(), d2.clone(), d1.clone()]),
-            None,
-            "a plan short of the card's"
-        );
-        assert_eq!(pin("not json", std::slice::from_ref(&d1)), None);
-
+    fn a_stamped_plan_is_pinned_only_when_it_can_be() {
+        let d1 = Sha::new("1".repeat(40));
+        let stamped = json!({"title": "t", "deliverables": [{"changes": [], "start_commit": "s1"}]});
         let home = home();
         let clone = home.root().join("clone");
         let to = home.root().join("ex-1.json");
@@ -352,6 +382,50 @@ mod tests {
         std::fs::remove_file(clone.join(rel)).unwrap();
         write_pinned(&to, (&clone, rel), &[d1]).unwrap();
         assert!(!to.exists(), "a plan that can't be pinned leaves no older copy to verify");
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
+
+    #[test]
+    fn the_apply_writes_the_store_and_plats_state_and_reads_the_clone() {
+        let home = home();
+        let card = CardId::new("ex-1");
+        let clone = home.clones().join("ex-1").display().to_string();
+        let state = home.plat("ex-1").join("state").display().to_string();
+        let apply = Purpose::PlatApply { card: card.clone(), ends: vec![Sha::new("a".repeat(40))], keep: false };
+        assert!(apply_plan(&home, &apply, ("ex", &project(None)), clone.clone(), "ex-1").is_err());
+        let pl = apply_plan(&home, &apply, ("ex", &project(Some("/maps/ex"))), clone.clone(), "ex-1").unwrap();
+        assert_eq!(pl.read_write, [state.clone(), "/maps/ex".to_owned()]);
+        let pinned = home.plat("ex-1").join("apply");
+        assert_eq!(pl.read_only, [clone.clone(), pinned.display().to_string()]);
+        assert_eq!(pl.clone.as_deref(), Some(clone.as_str()));
+        let pinned = pinned.join("ex-1.json").display().to_string();
+        assert_eq!(pl.argv[3..], ["sh", &pinned, "/maps/ex", "ex-1", "ex-1", "{io}", &state]);
+        assert!(
+            pl.argv[2].contains("export XDG_STATE_HOME=\"$6\"") && pl.argv[2].contains("flock \"$store\" plat apply")
+        );
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
+
+    #[test]
+    fn an_apply_is_applied_refused_or_failed() {
+        let home = home();
+        let io = home.root().join("io");
+        std::fs::create_dir_all(&io).unwrap();
+        let shown = "/maps/ex/plans/ex-1.json";
+        assert!(
+            matches!(applied(shown, 1, &io, (0, "")), JobEnd::Finished { reply: Ok(v), .. } if v["applied"] == true)
+        );
+        let out = "plan \"ex-1\" D1: hard: a box it changes has changed since its approval\n\
+                   plan \"ex-1\": not applied: fix the code or accept and amend the map\n";
+        std::fs::write(io.join(APPLIED), out).unwrap();
+        assert_eq!(findings(applied(shown, 1, &io, (1, ""))).len(), 2);
+        assert!(matches!(applied(shown, 1, &io, (2, "boom")), JobEnd::Failed { words } if words == "boom"));
+        std::fs::write(io.join(APPLIED), "").unwrap();
+        assert!(matches!(applied(shown, 1, &io, (1, "plat: no plan")), JobEnd::Failed { .. }));
+        std::fs::write(io.join(NO_PLAN), "").unwrap();
+        let short =
+            "the stamped plan /maps/ex/plans/ex-1.json is missing, isn't a plan, or holds fewer than 2 deliverables";
+        assert_eq!(findings(applied(shown, 2, &io, (0, ""))), [short]);
         std::fs::remove_dir_all(home.root()).unwrap();
     }
 

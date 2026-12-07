@@ -35,6 +35,7 @@ fn what(purpose: &Purpose) -> String {
         Purpose::PlatVerify { card, ends } => {
             format!("the plat verify of {card} on {}", ends.last().map_or("", |h| h.short()))
         }
+        Purpose::PlatApply { card, .. } => format!("the plat apply of {card}'s plan after it landed"),
         Purpose::Suite { card, .. }
         | Purpose::JoinTest { card, .. }
         | Purpose::Incorporate { card, .. }
@@ -112,6 +113,11 @@ fn settlement(end: &JobEnd) -> Settlement {
 
 fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &JobEnd, ctx: Ctx<'_>) -> Settlement {
     let card = purpose.card().and_then(|c| p.card(c));
+    // plat apply runs after its card landed: its every end is told and lets the clone go, nothing run again (fac-945).
+    if matches!(purpose, Purpose::PlatApply { .. }) {
+        crate::lifecycle::plat::applied(p, card, purpose, end, ctx);
+        return settlement(end);
+    }
     // Non-bundle work settling after a card ended must never revive it, retry, or raise asks (fac-664).
     if let Some(c) = card.as_ref().filter(|c| !c.stage.is_live() && !matches!(purpose, Purpose::Bundle { .. })) {
         if crate::queue::order::is_train(Some(purpose)) {
@@ -202,6 +208,8 @@ fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_ty
             Ok(findings) => crate::lifecycle::plat::verified(p, card, purpose, &findings, ctx),
             Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
         },
+        // Settled in `routed`, whatever its end.
+        Purpose::PlatApply { .. } => {}
         // An older build's suite, join or run of the queue in the card's clone: the train runs them now.
         Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {}
         Purpose::Candidate { .. } => match serde_json::from_value::<Made>(v.clone()) {

@@ -77,6 +77,8 @@ pub enum Order {
         branch: String,
         base: String,
         exclude: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plat: Option<super::plat_apply::PlatPart>,
     },
     /// The merge train's run in a candidate's clone (fac-10, fac-68): the install, the checks, the
     /// suite.
@@ -175,18 +177,7 @@ pub fn run(order_path: &Path) -> Result<(), WorkError> {
             }
             bundle(&here, &io, &base_tip, diff, local_base.as_deref(), !base_only)
         }
-        Order::Candidate { head, on, pushed, branch, base, exclude } => {
-            let pushed = pushed.as_ref();
-            let o = super::runner::CandidateOrder {
-                head: &head,
-                on: &on,
-                pushed,
-                branch: &branch,
-                base: &base,
-                exclude: &exclude,
-            };
-            super::runner::candidate(&here, &io, &o)
-        }
+        Order::Candidate { .. } => super::runner::candidate(&here, &io, &order),
         Order::Final { .. } => super::runner::final_run(&here, &io, &order),
     }
 }

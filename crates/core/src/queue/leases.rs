@@ -380,6 +380,7 @@ pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
         | Purpose::PlatCheck { .. }
         | Purpose::PlatApprove { .. }
         | Purpose::PlatVerify { .. }
+        | Purpose::PlatApply { .. }
         | Purpose::Build { .. } => return p.intent(Intent::StartJob { purpose }),
     };
     let Some(mut c) = p.card(&card) else { return };

@@ -25,17 +25,6 @@ pub struct CargoInputs {
     pub copies: Vec<String>,
 }
 
-/// What a candidate is made of: the card's head, the commit it pushed last when it has one, the
-/// commit it is made on, its branch and the base's name, and the copy files kept out of git.
-pub struct CandidateOrder<'a> {
-    pub head: &'a BundleIn,
-    pub on: &'a BundleIn,
-    pub pushed: Option<&'a BundleIn>,
-    pub branch: &'a str,
-    pub base: &'a str,
-    pub exclude: &'a [String],
-}
-
 // The queue's git runs no hook and no fsmonitor: its merges are no agent's, and its reads of the
 // checkout are the engine's own, not what a planted command says.
 fn git(dir: &Path, args: &[&str]) -> Result<String, WorkError> {
@@ -70,43 +59,54 @@ fn merge_in(dir: &Path, what: &str, message: &str) -> Result<Vec<String>, WorkEr
     Ok(list.lines().map(str::to_owned).collect())
 }
 
-/// The candidate, in an empty folder: the branch at the commit pushed last, or at the head; the head merged in,
-/// then the commit made. A conflict is named, its merge aborted; the commit is bundled out for the mirror.
-pub fn candidate(dir: &Path, io: &Path, o: &CandidateOrder<'_>) -> Result<(), WorkError> {
+/// The candidate, in an empty folder: the branch at the commit pushed last or the head, the head merged in, an in-repo
+/// plat map's plan applied, the commit made and bundled out; a conflict (its merge aborted) or a refused apply named.
+pub fn candidate(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
+    let Order::Candidate { head: h, on, pushed, branch, base, exclude, plat } = order else {
+        return Err(WorkError::Order("not a candidate".into()));
+    };
     git(dir, &["init", "-q"])?;
-    if !o.exclude.is_empty() {
-        let lines: String = o.exclude.iter().map(|f| format!("/{}\n", f.trim_start_matches('/'))).collect();
+    if !exclude.is_empty() {
+        let lines: String = exclude.iter().map(|f| format!("/{}\n", f.trim_start_matches('/'))).collect();
         std::fs::write(dir.join(".git/info/exclude"), lines).map_err(io_err("info/exclude"))?;
     }
-    for b in [Some(o.head), Some(o.on), o.pushed].into_iter().flatten() {
+    for b in [Some(h), Some(on), pushed.as_ref()].into_iter().flatten() {
         fetch_in(dir, b)?;
     }
     // On the commit pushed last unless the head holds it: a push is never forced (4.10.1).
     let ancestor = |a: &str, b: &str| git(dir, &["merge-base", "--is-ancestor", a, b]).is_ok();
-    let pushed = o.pushed.filter(|b| !ancestor(&b.into, &o.head.into));
-    git(dir, &["checkout", "-q", "-b", o.branch, &pushed.unwrap_or(o.head).into])?;
+    let last = pushed.as_ref().filter(|b| !ancestor(&b.into, &h.into));
+    git(dir, &["checkout", "-q", "-b", branch, &last.unwrap_or(h).into])?;
     let mut conflicts = Vec::new();
-    if pushed.is_some() {
-        conflicts = merge_in(dir, &o.head.into, &format!("Merge the head of {} into it", o.branch))?;
+    if last.is_some() {
+        conflicts = merge_in(dir, &h.into, &format!("Merge the head of {branch} into it"))?;
     }
     let into_pushed = !conflicts.is_empty();
     if conflicts.is_empty() {
-        conflicts = merge_in(dir, &o.on.into, &format!("Merge {} into {}", o.base, o.branch))?;
+        conflicts = merge_in(dir, &on.into, &format!("Merge {base} into {branch}"))?;
     }
     if !conflicts.is_empty() {
         let made = json!({"conflicts": conflicts, "into_pushed": into_pushed, "commit": null, "tree": null});
         return write(io, "made.json", &made);
     }
+    let refused = plat.as_ref().map(|p| super::plat_apply::apply(dir, io, p, branch)).transpose()?.unwrap_or_default();
+    if !refused.is_empty() {
+        return write(
+            io,
+            "made.json",
+            &json!({"conflicts": [], "commit": null, "tree": null, "plat_refused": refused}),
+        );
+    }
     let made = head(dir);
     let tree = git(dir, &["rev-parse", "HEAD^{tree}"]).ok();
-    let mut not = vec![format!("^{}", o.head.into), format!("^{}", o.on.into)];
-    not.extend(o.pushed.map(|b| format!("^{}", b.into)));
+    let mut not = vec![format!("^{}", h.into), format!("^{}", on.into)];
+    not.extend(pushed.as_ref().map(|b| format!("^{}", b.into)));
     let mut count = vec!["rev-list", "--count", "HEAD"];
     count.extend(not.iter().map(String::as_str));
     let new = git(dir, &count).is_ok_and(|n| n.trim() != "0");
     if new {
         let out = io.join("out.bundle").display().to_string();
-        let mut args = vec!["bundle", "create", "-q", out.as_str(), o.branch];
+        let mut args = vec!["bundle", "create", "-q", out.as_str(), branch.as_str()];
         args.extend(not.iter().map(String::as_str));
         git(dir, &args)?;
     }

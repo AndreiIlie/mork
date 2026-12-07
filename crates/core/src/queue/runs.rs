@@ -87,8 +87,9 @@ fn job(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: Purpose, ctx: Ctx
 // again; verified, its round, unless none is owed, and its suite start at once, neither waiting for the other.
 fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: TestChanges, ctx: Ctx<'_>) {
     k.checked = true;
+    let gated = crate::lifecycle::plat::gated(&c, &k.contents, ctx.config).into_owned();
     if k.queue {
-        if !gate::reviewed(&c) || gate::settles(p, &c, &k.contents) || gate::declined(p, &c, on, &k.contents) {
+        if !gate::reviewed(&c) || gate::settles(p, &c, &gated) || gate::declined(p, &c, on, &gated) {
             return suite(p, c, k, ctx);
         }
         k.queue = false;
@@ -102,7 +103,7 @@ fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: T
     let Some(commit) = k.commit.clone() else { return };
     // A PR entry's new head that keeps its failed round asks no round; its suite still runs (fac-350).
     let kept = gate::keeps(p, &c, k.review_changes.as_ref());
-    let passed = gate::settles(p, &c, &k.contents) || gate::declined(p, &c, on, &k.contents);
+    let passed = gate::settles(p, &c, &gated) || gate::declined(p, &c, on, &gated);
     let owed = !kept && gate::reviewed(&c) && !passed;
     if let Some(rid) = gate::blocked(p, &c).filter(|_| owed) {
         return held(p, c, k, on, &rid);
@@ -374,8 +375,9 @@ fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
             crate::reviews::triage::leave_for_triage(p, c, held, &reason, ctx);
         }
         None if k.failure.is_none() => {
-            let declined = gate::declined(p, &c, &k.on, &k.contents);
-            if k.queue || !gate::reviewed(&c) || gate::approves(p, &c, &k.contents) || declined {
+            let gated = crate::lifecycle::plat::gated(&c, &k.contents, ctx.config);
+            let declined = gate::declined(p, &c, &k.on, &gated);
+            if k.queue || !gate::reviewed(&c) || gate::approves(p, &c, &gated) || declined {
                 return super::train::verified(p, c, k, ctx);
             }
             c.landing = Some(Landing::Review(k));

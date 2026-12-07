@@ -12,7 +12,7 @@ use crate::decide::{Ctx, Intent};
 use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 
-fn evidence(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::routing::LandingEvidence> {
+fn evidence(p: &Poster<'_>, c: &Card, k: &Candidate, ctx: Ctx<'_>) -> Option<mork_types::routing::LandingEvidence> {
     let candidate = k.commit.clone()?;
     let submitted = c.head.clone()?;
     let round = crate::reviews::gate::card_for(p, c).and_then(|rc| {
@@ -21,7 +21,8 @@ fn evidence(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::routi
             review.declined().filter(|r| r.base == k.on && r.submitted.as_ref() == Some(&submitted)).map(|r| r.n);
         let accepted = review.current().filter(|r| {
             let passed = r.verdict == Some(mork_types::review::Verdict::Passed) || declined == Some(r.n);
-            passed && (r.commit == candidate || r.contents() == k.contents)
+            let gated = |x: &mork_types::review::Contents| crate::lifecycle::plat::gated(c, x, ctx.config).into_owned();
+            passed && (r.commit == candidate || gated(&r.contents()) == gated(&k.contents))
         });
         accepted.max_by_key(|r| r.commit == candidate).map(|r| r.n)
     });
@@ -35,7 +36,7 @@ fn base(card: &Card, ctx: Ctx<'_>) -> String {
 /// Verified (fac-375): at the merge queue's front the local base moves to its candidate, or on a PR repository the
 /// candidate is pushed, the head recorded before, and its PR opened, the turns of the card held until it lands.
 pub fn publish(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
-    c.routing_landing = evidence(p, &c, &k);
+    c.routing_landing = evidence(p, &c, &k, ctx);
     let (Some(commit), Some(tree)) = (k.commit, k.tree) else { return };
     let id = c.id.clone();
     let hosted = ctx.config.projects.get(&c.project).is_some_and(|x| x.forge.hosted());
@@ -287,7 +288,7 @@ pub fn landed_at(
     c.stage = Stage::Done;
     c.landing = None;
     crate::reviews::triage::withdraw(p, &mut c);
-    let (id, project, run) = (c.id.clone(), c.project.clone(), c.run);
+    let (id, project) = (c.id.clone(), c.project.clone());
     p.put_card(c.clone());
     // A branch's card that landed it ends with it, its agents released, before its clone goes (fac-111).
     if crate::reviews::gate::entry(&c) {
@@ -303,13 +304,7 @@ pub fn landed_at(
             crate::lifecycle::carried::status_write(p, &c, of, &pc.statuses.merged, true);
         }
     }
-    if keep {
-        p.intent(Intent::StartJob {
-            purpose: Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None, writer: None },
-        });
-    } else {
-        p.act(ActionWhat::RemoveClone { card: id.clone(), run, keep_proofs: false });
-    }
+    crate::lifecycle::plat::landed(p, &c, keep, ctx);
     crate::agents::closing::card_ended(p, &id, false, ctx.config);
     let evidence = c.routing_landing.as_ref();
     let mut row =
@@ -340,6 +335,17 @@ fn after_landing(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, keep: bool, ctx
     }
     crate::lifecycle::overlaps::clear(p, id);
     super::train::maintain(p, project, ctx);
+}
+
+/// A landed card's clone goes: its head taken into the mirror first when `keep`, as a PR merged outside Mork's is.
+pub(crate) fn clone_goes(p: &mut Poster<'_>, id: &CardId, run: u32, keep: bool) {
+    if keep {
+        p.intent(Intent::StartJob {
+            purpose: Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None, writer: None },
+        });
+    } else {
+        p.act(ActionWhat::RemoveClone { card: id.clone(), run, keep_proofs: false });
+    }
 }
 
 fn has_waiting_pr(p: &Poster<'_>, landed: &CardId, project: &str) -> bool {

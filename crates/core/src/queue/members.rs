@@ -120,7 +120,8 @@ pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>)
         | Purpose::Final { .. }
         | Purpose::Candidate { .. }
         | Purpose::TrainRun { .. }
-        | Purpose::WallTests { .. } => {}
+        | Purpose::WallTests { .. }
+        | Purpose::PlatApply { .. } => {}
         Purpose::PlatApprove { .. } if !crate::lifecycle::plat::restamps(&c) => {}
         Purpose::Clone { .. }
         | Purpose::Install { .. }

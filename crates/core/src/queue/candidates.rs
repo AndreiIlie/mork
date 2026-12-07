@@ -200,6 +200,9 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
         super::entries::conflicted(p, c, k, purpose, &m, ctx);
         return maintain(p, project.as_str(), ctx);
     }
+    if !m.plat_refused.is_empty() {
+        return crate::lifecycle::plat::refused(p, c, purpose, &m.plat_refused, ctx);
+    }
     if !m.conflicts.is_empty() {
         release(p, &c.id, k.clone);
         let base = ctx.config.projects.get(&project).map_or("the base", |x| x.base.as_str());

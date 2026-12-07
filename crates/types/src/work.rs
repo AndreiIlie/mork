@@ -42,6 +42,9 @@ pub enum Purpose {
     /// plat verify of a plat card's stamped plan with each deliverable's end commit pinned, in order, the last the head
     /// it verifies (fac-945).
     PlatVerify { card: CardId, ends: Vec<Sha> },
+    /// plat apply of a landed plat card's stamped plan onto its project's plat store, ends pinned as for plat verify,
+    /// in the card's clone before it goes; `keep` takes its head into the mirror first, as its landing would (fac-945).
+    PlatApply { card: CardId, ends: Vec<Sha>, keep: bool },
     /// An older build's join of the base's tip into a head, tested in a scratch clone (4.11.2.3):
     /// none is started now, the merge queue incorporating the base in the card's clone (fac-10).
     JoinTest { card: CardId, head: Sha, tip: Sha },
@@ -95,6 +98,7 @@ impl Purpose {
             | Self::PlatCheck { card, .. }
             | Self::PlatApprove { card, .. }
             | Self::PlatVerify { card, .. }
+            | Self::PlatApply { card, .. }
             | Self::JoinTest { card, .. }
             | Self::Incorporate { card, .. }
             | Self::Final { card, .. }
@@ -227,6 +231,9 @@ pub struct Made {
     /// A PR's changes since its last reviewed source head, read in the mirror.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_changes: Option<crate::review::Contents>,
+    /// plat apply's blocking lines when it refused the card's plan on the candidate (fac-945).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plat_refused: Vec<String>,
 }
 
 /// A queued card's clone as the final run read it, before or after (fac-10).

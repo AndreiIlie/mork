@@ -1,5 +1,5 @@
-// fac-945: a plat card's recap reaches the approve ask once its draft checks clean, its approve stamps the draft before
-// the build turn, and each built head passes plat verify before its rollover or checks; a card of no plat map is as before.
+// fac-945: a plat card's draft is checked before its approve ask and stamped at approve, each built head is verified,
+// and its plan is applied in its candidate (an in-repo map) or after it lands (a plat store); others are as before.
 
 // why: test code: a failed unwrap is the test failing.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -8,12 +8,13 @@ mod common;
 
 use common::{Sim, reply, sha};
 use mork_core::decide::{Event, JobEnd};
+use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::Stage;
 use mork_types::state::Sender;
-use mork_types::work::Purpose;
+use mork_types::work::{CheckRun, Checkout, FinalRun, Made, PrSeen, PrState, Purpose};
 use mork_types::{JobId, Sha};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
 const BUILDER: &str = "web-1/builder";
@@ -336,4 +337,230 @@ fn a_failed_verify_raises_a_red_ask_that_resume_runs_again() {
     assert_eq!(again.len(), 1, "jobs {:?}", s.pending_jobs());
     s.end_job(&again[0].0, json!({"findings": []}));
     assert_eq!(check_jobs(&mut s), 1);
+}
+
+// The card's head verified by plat, its checks passed and its candidate made on the base it holds, of `contents` or its
+// head's own.
+fn verified_candidate(s: &mut Sim, plat: bool, contents: Option<mork_types::review::Contents>) {
+    if plat {
+        building(s, &["Engine"]);
+    } else {
+        s.through_brief(CARD, "web");
+    }
+    s.built(CARD, "h1", "base1");
+    if plat {
+        let id = verifies(s)[0].0.clone();
+        s.end_job(&id, json!({"findings": []}));
+    }
+    s.checks(CARD, 0, &[]);
+    let c = s.card(CARD);
+    let made = made(c.head, contents.unwrap_or(c.contents), Vec::new());
+    s.answer_job("candidate", |p| matches!(p, Purpose::Candidate { .. }), json!(made));
+}
+
+fn made(commit: Option<Sha>, contents: mork_types::review::Contents, plat_refused: Vec<String>) -> Made {
+    let tree = commit.as_ref().map(|h| format!("tree-{h}"));
+    Made {
+        cargo: false,
+        diff_size: None,
+        conflicts: Vec::new(),
+        into_pushed: false,
+        tree,
+        commit,
+        contents,
+        review_changes: None,
+        plat_refused,
+    }
+}
+
+// The card verified on its candidate and landed on the local base.
+fn landed(s: &mut Sim, plat: bool) {
+    verified_candidate(s, plat, None);
+    s.round_asked(CARD);
+    s.round_ends(CARD, &[], &[]);
+    s.suite(CARD, 0);
+    let mv = s.action_of(|w| matches!(w, ActionWhat::MoveBase { card, .. } if card.as_str() == CARD)).id;
+    s.returned(&mv, Ok(json!({"after": sha("h1")})));
+    assert_eq!(s.stage(CARD), Stage::Done);
+}
+
+fn clone_removed(s: &Sim) -> bool {
+    s.has_action(|w| matches!(w, ActionWhat::RemoveClone { card, .. } if card.as_str() == CARD))
+}
+
+fn applies(s: &mut Sim) -> Vec<(JobId, Purpose)> {
+    let ids = s.open_jobs(|p| matches!(p, Purpose::PlatApply { card, .. } if card.as_str() == CARD));
+    ids.into_iter().map(|id| (id.clone(), s.purpose(&id))).collect()
+}
+
+fn store(s: &mut Sim) {
+    s.config.projects.get_mut("web").unwrap().plat_store = Some("/maps/web".into());
+}
+
+fn applied_rows(s: &Sim) -> Vec<Value> {
+    let rows = s.journal.iter().filter(|(_, k, id, _)| k == "plat.applied" && id.as_deref() == Some(CARD));
+    rows.map(|(_, _, _, data)| data.clone()).collect()
+}
+
+#[test]
+fn a_plat_store_cards_plan_is_applied_after_it_lands_and_its_clone_goes_after() {
+    let mut s = Sim::new();
+    store(&mut s);
+    landed(&mut s, true);
+    assert!(!clone_removed(&s), "the clone stays for plat apply");
+    let apply = applies(&mut s);
+    assert_eq!(apply.len(), 1, "jobs {:?}", s.pending_jobs());
+    assert_eq!(apply[0].1, Purpose::PlatApply { card: CARD.into(), ends: vec![sha("h1")], keep: false });
+    s.end_job(&apply[0].0, json!({"applied": true}));
+    assert_eq!(applied_rows(&s), [json!({"applied": true})]);
+    assert!(clone_removed(&s));
+    assert!(s.engine_to(CARD, "operator").iter().all(|m| !m.text.contains("plat apply")));
+}
+
+#[test]
+fn a_refused_or_failed_apply_after_landing_tells_the_operator_and_the_clone_still_goes() {
+    for refused in [true, false] {
+        let mut s = Sim::new();
+        store(&mut s);
+        landed(&mut s, true);
+        let id = applies(&mut s)[0].0.clone();
+        if refused {
+            s.end_job(&id, json!({"applied": false, "findings": [FINDING]}));
+        } else {
+            fail(&mut s, &id, "plat: cannot read map.json");
+        }
+        assert_eq!(applied_rows(&s), [json!({"applied": false})]);
+        assert!(clone_removed(&s), "refused: {refused}");
+        let told = s.engine_to(CARD, "operator").pop().unwrap().text;
+        let why = if refused { FINDING } else { "plat apply couldn't run: plat: cannot read map.json" };
+        assert!(told.contains(why) && told.contains("/maps/web/plans/web-1.json"), "{told}");
+        assert!(red_errors(&s).is_empty(), "a landed card raises no ask: {:?}", red_errors(&s));
+    }
+}
+
+#[test]
+fn an_in_repo_or_plain_cards_clone_goes_as_it_lands() {
+    for plat in [true, false] {
+        let mut s = Sim::new();
+        landed(&mut s, plat);
+        assert!(clone_removed(&s), "plat: {plat}");
+        assert!(applies(&mut s).is_empty());
+    }
+}
+
+#[test]
+fn a_pr_merged_outside_applies_its_plan_before_its_clone_is_bundled_and_kept() {
+    let mut s = Sim::new();
+    store(&mut s);
+    let github = json!({"kind": "github", "owner": "example", "repo": "repo", "token": "/token"});
+    s.config.projects.get_mut("web").unwrap().forge = serde_json::from_value(github).unwrap();
+    verified_candidate(&mut s, true, None);
+    s.round_asked(CARD);
+    s.round_ends(CARD, &[], &[]);
+    s.suite(CARD, 0);
+    s.pr_read(CARD, true);
+    let c = s.card(CARD);
+    let seen = PrSeen {
+        pr: c.pr.unwrap(),
+        state: PrState::Merged,
+        approved: false,
+        head: c.pushed.unwrap(),
+        dest: Some("master".into()),
+        merge_commit: Some(sha("merged")),
+        merge_parents: vec![sha("base1"), sha("h1")],
+    };
+    s.apply(Event::PrRead { card: c.id, seen, before_merge: false });
+    assert_eq!(s.stage(CARD), Stage::Done);
+    let bundles = |s: &mut Sim| s.open_jobs(|p| matches!(p, Purpose::Bundle { card, .. } if card.as_str() == CARD));
+    assert!(bundles(&mut s).is_empty(), "the clone is kept only once plat apply ran");
+    let apply = applies(&mut s);
+    assert_eq!(apply[0].1, Purpose::PlatApply { card: CARD.into(), ends: vec![sha("h1")], keep: true });
+    s.end_job(&apply[0].0, json!({"applied": true}));
+    assert_eq!(bundles(&mut s).len(), 1);
+    assert!(!clone_removed(&s));
+}
+
+#[test]
+fn a_refused_apply_on_its_candidate_returns_the_card_to_its_builder() {
+    let mut s = Sim::new();
+    building(&mut s, &["Engine"]);
+    s.built(CARD, "h1", "base1");
+    let id = verifies(&mut s)[0].0.clone();
+    s.end_job(&id, json!({"findings": []}));
+    s.checks(CARD, 0, &[]);
+    let refused = made(None, Default::default(), vec![FINDING.to_owned()]);
+    s.answer_job("candidate", |p| matches!(p, Purpose::Candidate { .. }), json!(refused));
+    s.settle_actions();
+    let c = s.card(CARD);
+    assert_eq!((c.stage, c.landing), (Stage::Build, None));
+    s.imported(CARD);
+    let asked = s.engine_to(CARD, "builder").pop().unwrap();
+    assert_eq!(asked.headline, "Returned from verification");
+    assert!(
+        asked.text.contains(&format!("1. {FINDING}")) && asked.text.contains("plat apply refused"),
+        "{}",
+        asked.text
+    );
+    assert!(s.owed(BUILDER));
+}
+
+fn train_checks(s: &mut Sim, commit: &Sha, tree: &str) {
+    let check = s.open_jobs(|p| matches!(p, Purpose::TrainRun { card, checks: true, .. } if card.as_str() == CARD));
+    let at = Checkout { head: Some(commit.clone()), tree: Some(tree.into()), tracked_clean: true, clean: true };
+    let report = json!({"status": 0, "findings": [], "base": sha("base2"), "head": commit});
+    let checks = CheckRun {
+        head: commit.clone(),
+        exit: Some(0),
+        report: Some(report),
+        failure_output: None,
+        folder_commit: "c1".into(),
+        folder_dirty: false,
+        located: Vec::new(),
+        folder_moved: false,
+    };
+    let run = FinalRun {
+        head: commit.clone(),
+        before: at.clone(),
+        after: at,
+        checks: Some(checks),
+        ran: true,
+        exit: Some(0),
+        output: String::new(),
+        phase: None,
+        failing: None,
+        logs: Default::default(),
+    };
+    s.end_job(&check[0], json!(run));
+}
+
+// Whether the card, verified with a map among its changes, goes back for a round when another card's landing moves the
+// base under it and only its map changes; and whether its remade candidate goes on to its suite.
+fn sent_back_for_a_map(plat: bool) -> (bool, bool) {
+    let mut s = Sim::new();
+    let mut with_map = common::contents("h1", &["src/a.rs"]);
+    with_map.insert(".plat/map.json".into(), "100644 map-1".into());
+    verified_candidate(&mut s, plat, Some(with_map.clone()));
+    s.round_asked(CARD);
+    s.round_ends(CARD, &[], &[]);
+    s.suite(CARD, 0);
+    let mv = s.action_of(|w| matches!(w, ActionWhat::MoveBase { card, .. } if card.as_str() == CARD)).id;
+    s.returned(&mv, Ok(json!({"base_moved": true, "base_tip": sha("base2")})));
+    with_map.insert(".plat/map.json".into(), "100644 map-2".into());
+    let merged = sha("merged");
+    let again = made(Some(merged.clone()), with_map, Vec::new());
+    s.answer_job(
+        "remade candidate",
+        |p| matches!(p, Purpose::Candidate { on, .. } if *on == sha("base2")),
+        json!(again),
+    );
+    train_checks(&mut s, &merged, &format!("tree-{merged}"));
+    let back = s.journal.iter().any(|(_, k, id, _)| k == "merge.reverify" && id.as_deref() == Some(CARD));
+    let suite = |p: &Purpose| matches!(p, Purpose::TrainRun { card, checks: false, commit, .. } if card.as_str() == CARD && *commit == merged);
+    (back, !s.open_jobs(suite).is_empty())
+}
+
+#[test]
+fn an_in_repo_plat_cards_map_alone_sends_it_back_for_no_round() {
+    assert_eq!(sent_back_for_a_map(true), (false, true), "the map is Mork's fold of the approved plan");
+    assert!(sent_back_for_a_map(false).0, "on any other card the file is the card's own");
 }

@@ -89,6 +89,9 @@ A walled job copies the draft to a snapshot in the card's sealed folder under Mo
 Each built head of a plat card passes `plat verify` in a walled job before its deliverable rolls over to the next or its checks start, fix, join and moved heads included, and the builder's turns wait while it runs.
 The job copies the stamped plan into the card's sealed folder with each finished deliverable's `end_commit` pinned to its verified head, the current one's to the built head, and no `start_commit`, and verifies that copy in the clone, plat's approvals read-only.
 Its hard findings, or a stamped plan that is missing or holds fewer deliverables than the card's, go back to the builder to fix (a fix round before the checks, a plain request before a rollover), its soft ones are ignored, and only a failure of the run itself raises a red error ask that `/resume` runs again.
+On an in-repo map, the merge train's candidate runs `plat apply` after merging the base, its plan's end commits pinned the same way and plat reading a copy of the card's approvals, and commits the map's update and the plan file's removal as one more commit of the candidate; a candidate made on a commit that already applied the plan applies nothing again.
+A refused apply returns the card to its builder with plat's blocking lines, any other failure of plat raises the candidate's red error ask, and the review gate leaves `.plat/map.json` out of the file contents a passed round must have approved, so another plat card landing first sends no waiting card back for a new round; rounds that run still show it.
+With `plat_store` set, `plat apply` runs once the card has landed, in its clone before the clone goes, against the store, one apply at a time, with no commit; a refused or failed apply raises no ask on the landed card, only a note in its room, and leaves the plan in the store's `plans/` for the operator to apply by hand.
 
 ### backup
 

@@ -158,6 +158,10 @@ records `plat.approved` with its `deliverable`
 ([lifecycle/plat.rs: `checked`, `stamped`](../crates/core/src/lifecycle/plat.rs)).
 Each built head of a plat card owes `plat-verify` before its rollover's `deliverable.completed`, or after
 `build.submitted` before its `check` ([lifecycle/plat.rs: `verify_first`, `verified`](../crates/core/src/lifecycle/plat.rs)).
+On an external plat store, `card.landed` owes `plat-apply` in place of the clone's removal, and its end, however it
+ended, records `plat.applied` with `applied` before the clone goes
+([lifecycle/plat.rs: `landed`, `applied`](../crates/core/src/lifecycle/plat.rs)); an in-repo map's apply is a
+commit of the card's candidate and records nothing of its own.
 
 The strip reads `brief.planned` as the first specification plan's start, not the
 deliverable task lists' `plan` rows. It stays under plan through corrections and the

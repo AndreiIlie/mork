@@ -1,15 +1,18 @@
-//! A plat card (fac-945): its builder's draft of each deliverable's plat plan is checked before its approve ask and
-//! stamped at approve, and each built head passes plat verify before its deliverable rolls over or its checks start.
+//! A plat card (fac-945): each draft is checked before its approve ask and stamped at approve, each built head passes
+//! plat verify, and its plan is applied in its candidate (an in-repo map) or once it landed (a plat store).
+
+use std::borrow::Cow;
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, PendingRollover, Stage};
 use mork_types::config::Config;
 use mork_types::reply::Role;
+use mork_types::review::Contents;
 use mork_types::work::Purpose;
 use mork_types::{CardId, JobId, Sha};
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::decide::{Ctx, Intent};
+use crate::decide::{Ctx, Intent, JobEnd};
 use crate::messages::asks;
 use crate::post::Poster;
 use crate::state::State;
@@ -141,12 +144,106 @@ pub(super) fn verify_first(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>) -> bo
     let Some(head) = c.head.clone().filter(|h| c.plat && c.gates.plat_verified.as_ref() != Some(h)) else {
         return false;
     };
-    let finished = c.plan.as_ref().and_then(|p| p.deliverables.get(..p.current)).unwrap_or_default();
-    let mut ends: Vec<Sha> = finished.iter().filter_map(|d| d.approved.as_ref()?.verified.clone()).collect();
-    ends.push(head.clone());
+    let ends = ends(c, &head);
     c.gates.plat_verifying = Some(head);
     crate::queue::leases::start_job(p, Purpose::PlatVerify { card: c.id.clone(), ends }, ctx);
     true
+}
+
+/// Each of a plat card's deliverables' end commits for plat, in order: the finished ones' verified heads, then `head`.
+pub fn ends(c: &Card, head: &Sha) -> Vec<Sha> {
+    let finished = c.plan.as_ref().and_then(|p| p.deliverables.get(..p.current)).unwrap_or_default();
+    let mut ends: Vec<Sha> = finished.iter().filter_map(|d| d.approved.as_ref()?.verified.clone()).collect();
+    ends.push(head.clone());
+    ends
+}
+
+/// Whether a card's plat map is in its repository: its candidates apply its plan and carry the map's update.
+pub fn in_repo(c: &Card, config: &Config) -> bool {
+    c.plat && config.projects.get(&c.project).is_some_and(|p| p.plat_store.is_none())
+}
+
+/// The map an in-repo plat card's candidate updates.
+pub const MAP: &str = ".plat/map.json";
+
+/// `contents` as the review gate compares it: an in-repo plat card's map left out, Mork's fold of its approved plan,
+/// which changes whenever another plat card lands first.
+pub(crate) fn gated<'a>(c: &Card, contents: &'a Contents, config: &Config) -> Cow<'a, Contents> {
+    if !in_repo(c, config) || !contents.contains_key(MAP) {
+        return Cow::Borrowed(contents);
+    }
+    let mut out = contents.clone();
+    out.remove(MAP);
+    Cow::Owned(out)
+}
+
+fn numbered(lines: &[String]) -> String {
+    lines.iter().enumerate().map(|(i, l)| format!("{}. {l}", i + 1)).collect::<Vec<_>>().join("\n")
+}
+
+/// plat apply refused the card's plan on its candidate: the card returns to its builder with plat's blocking lines.
+pub(crate) fn refused(p: &mut Poster<'_>, c: Card, purpose: &Purpose, lines: &[String], ctx: Ctx<'_>) {
+    let (head, on) =
+        if let Purpose::Candidate { head, on, .. } = purpose { (head.short(), on.short()) } else { ("?", "?") };
+    let text = format!(
+        "plat apply refused {}'s plan on its candidate (its head {head} merged onto {on}), below ({}):\n\n{}\n\nFix \
+         the code; a finding the code can't answer, such as the map's drift under the plan's boxes, needs the plan \
+         agreed again through `brief`.",
+        c.id,
+        lines.len(),
+        numbered(lines)
+    );
+    crate::queue::members::leave(p, c, "plat apply refused its plan on its candidate", &text, ctx);
+}
+
+/// A landed card's clone goes; on an external plat store, only once plat apply has run in it, folding its plan into the
+/// store's map.
+pub(crate) fn landed(p: &mut Poster<'_>, c: &Card, keep: bool, ctx: Ctx<'_>) {
+    let store = ctx.config.projects.get(&c.project).is_some_and(|x| x.plat_store.is_some());
+    match c.head.as_ref().filter(|_| c.plat && store) {
+        Some(head) => {
+            let purpose = Purpose::PlatApply { card: c.id.clone(), ends: ends(c, head), keep };
+            crate::queue::leases::start_job(p, purpose, ctx);
+        }
+        None => crate::queue::landing::clone_goes(p, &c.id, c.run, keep),
+    }
+}
+
+/// plat apply after landing ended, however it did: applied, it is journaled; else the operator is told and the plan left
+/// in the store, as a landed card raises no ask and runs nothing again. Either way its clone goes.
+pub(crate) fn applied(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, end: &JobEnd, ctx: Ctx<'_>) {
+    let Purpose::PlatApply { card: id, keep, .. } = purpose else { return };
+    let failure = match end {
+        JobEnd::Finished { reply: Ok(v), .. } if v["applied"].as_bool() == Some(true) => None,
+        JobEnd::Finished { reply: Ok(v), .. } => Some(refusal(v)),
+        JobEnd::Failed { words } | JobEnd::Finished { reply: Err(words), .. } => {
+            Some(format!("plat apply couldn't run: {}", words.trim()))
+        }
+        JobEnd::Cut { .. } => Some("plat apply was interrupted".to_owned()),
+        JobEnd::Stopped => Some("plat apply was stopped".to_owned()),
+    };
+    p.journal("plat.applied", Some(id.as_str()), json!({"applied": failure.is_none()}));
+    if let Some(why) = failure {
+        let project = card.as_ref().and_then(|c| ctx.config.projects.get(&c.project));
+        let store = project.and_then(|x| x.plat_store.as_deref()).unwrap_or("the plat store");
+        let text = format!(
+            "{id} landed, but {why}\n\nIts plan stays at `{store}/plans/{id}.json` and the map is unchanged. Apply it \
+             by hand once the map is put right, approving it again first: its approvals went with the card."
+        );
+        crate::reviews::cards::to_operator(p, id, &text);
+    }
+    if let Some(c) = card {
+        crate::queue::landing::clone_goes(p, id, c.run, *keep);
+    }
+}
+
+fn refusal(v: &Value) -> String {
+    match serde_json::from_value::<Vec<String>>(v["findings"].clone()) {
+        Ok(lines) => {
+            format!("plat apply refused its plan on the plat store ({}):\n\n{}", lines.len(), numbered(&lines))
+        }
+        Err(e) => format!("plat apply's result isn't valid: {e}"),
+    }
 }
 
 /// A finished deliverable rolls over once its head passes plat verify; on a card of no plat map, at once.
@@ -176,11 +273,10 @@ pub(crate) fn verified(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, findi
             None => super::gates::start_checks(p, c, ctx),
         };
     }
-    let list: Vec<String> = findings.iter().enumerate().map(|(i, f)| format!("{}. {f}", i + 1)).collect();
     let text = format!(
         "{FINDINGS} below ({})\n\n{}\n\nFix the code, commit, then answer `built` again.",
         findings.len(),
-        list.join("\n")
+        numbered(findings)
     );
     // A rollover's fix stays in the session that built its deliverable: a fix round would start a fresh one.
     if rollover.is_some() {

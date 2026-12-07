@@ -244,10 +244,14 @@ pub fn ask(
     let Some(mut rc) = found.or_else(|| new_card(p, subject, base, commit, ctx)) else { return };
     let mut review = rc.review.take().map(|r| *r).unwrap_or_default();
     let wanted = wanted(subject, &review, commit, base, contents, test_changes);
-    let reviews =
-        |r: &Round| r.head == wanted.head && wanted.contents().iter().all(|(f, c)| r.contents().get(f) == Some(c));
+    let gated = |x: &Contents| crate::lifecycle::plat::gated(subject, x, ctx.config).into_owned();
+    let reviews = |r: &Round| {
+        r.head == wanted.head && gated(&wanted.contents()).iter().all(|(f, c)| r.contents().get(f) == Some(c))
+    };
     let clone = match review.pending().cloned() {
-        _ if !new_pr_head(subject, &review) && review.settled(contents) || kept(subject, &review, changes(subject)) => {
+        _ if !new_pr_head(subject, &review) && review.settled(&gated(contents))
+            || kept(subject, &review, changes(subject)) =>
+        {
             review.next = None;
             None
         }
