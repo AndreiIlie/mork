@@ -193,6 +193,7 @@ pub fn argv(
     mcp_off: &[String],
     images: &[String],
     style: Option<&str>,
+    context_cap: Option<u64>,
 ) -> Vec<String> {
     let mut a: Vec<String> = vec!["codex".into()];
     if seat.web {
@@ -208,7 +209,7 @@ pub fn argv(
         "-c".into(),
         format!("model_reasoning_effort={}", seat.effort.as_str()),
     ]);
-    a.extend(settings());
+    a.extend(settings(context_cap));
     if !seat.web {
         a.extend(["-c".into(), "web_search=\"disabled\"".into()]);
     }
@@ -224,10 +225,10 @@ pub fn argv(
 
 /// `codex app-server` for a walled turn (fac-389): `exec`'s settings, its user config blanked by the wall. Its
 /// thread, prompt, images and schema are spoken on its stdin, and the messages delivered steer its turn.
-pub fn app_server_argv(seat: &Seat, mcp_off: &[String], style: Option<&str>) -> Vec<String> {
+pub fn app_server_argv(seat: &Seat, mcp_off: &[String], style: Option<&str>, context_cap: Option<u64>) -> Vec<String> {
     let mut a: Vec<String> = vec!["codex".into(), "-c".into(), format!("model={}", toml_string(&seat.model))];
     a.extend(["-c".into(), format!("model_reasoning_effort={}", seat.effort.as_str())]);
-    a.extend(settings());
+    a.extend(settings(context_cap));
     let search = if seat.web { "live" } else { "disabled" };
     a.extend(["-c".into(), format!("web_search=\"{search}\"")]);
     a.extend(mcp_settings(mcp_off));
@@ -238,8 +239,8 @@ pub fn app_server_argv(seat: &Seat, mcp_off: &[String], style: Option<&str>) -> 
 
 // Full access inside the wall, nothing waiting on a person (fac-127), and unused built-in instructions and
 // features turned off so turns keep a lean prompt without tool noise (fac-692).
-fn settings() -> Vec<String> {
-    [
+fn settings(context_cap: Option<u64>) -> Vec<String> {
+    let mut args: Vec<String> = [
         "sandbox_mode=danger-full-access",
         "approval_policy=never",
         "allow_login_shell=false",
@@ -255,7 +256,20 @@ fn settings() -> Vec<String> {
     ]
     .into_iter()
     .flat_map(|c| ["-c".to_owned(), c.to_owned()])
-    .collect()
+    .collect();
+    if let Some(cap) = context_cap {
+        // Codex clamps the compaction threshold to 90% of the raw window.
+        let raw_window = (cap * 10).div_ceil(9);
+        args.extend([
+            "-c".into(),
+            format!("model_context_window={raw_window}"),
+            "-c".into(),
+            format!("model_auto_compact_token_limit={cap}"),
+            "-c".into(),
+            "model_auto_compact_token_limit_scope=\"total\"".into(),
+        ]);
+    }
+    args
 }
 
 fn mcp_settings(mcp_off: &[String]) -> Vec<String> {

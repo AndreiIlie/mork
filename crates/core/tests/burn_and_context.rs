@@ -311,14 +311,23 @@ fn seat_row_falls_back_to_stored_context_after_reload_and_prefers_live_stream() 
     let agy_capped = place::place(&s.state, "web-1", None, &Outside::default(), s.ctx());
     assert_eq!(agy_capped.agents.iter().find(|r| r.agent == key).unwrap().context, Some((120_000, 300_000)));
 
-    // Codex's stored context keeps its reported window, which no cap shortens.
     let a = s.state.agents.get_mut(&key).unwrap();
     a.choice.as_mut().unwrap().cli = Cli::Codex;
     a.choice.as_mut().unwrap().model = "gpt-6.2-sol".into();
-    a.window = Some(("gpt-6.2-sol".into(), 272_000));
-    s.config.mork.context_cap = 200_000;
-    let codex = place::place(&s.state, "web-1", None, &Outside::default(), s.ctx());
-    assert_eq!(codex.agents.iter().find(|r| r.agent == key).unwrap().context, Some((120_000, 272_000)));
+    let codex_context = |s: &Sim| {
+        let view = place::place(&s.state, "web-1", None, &Outside::default(), s.ctx());
+        view.agents.iter().find(|r| r.agent == key).unwrap().context
+    };
+    a.window = Some(("gpt-6.2-sol".into(), 422_222));
+    s.config.mork.context_cap = 400_000;
+    assert_eq!(codex_context(&s), Some((120_000, 400_000)));
+
+    s.config.mork.context_cap = 0;
+    assert_eq!(codex_context(&s), Some((120_000, 422_222)));
+
+    s.config.mork.context_cap = 400_000;
+    s.state.agents.get_mut(&key).unwrap().window = None;
+    assert_eq!(codex_context(&s), Some((120_000, 400_000)));
 }
 
 // fac-696: the daily series buckets spend and landings by local day at the screen's offset, oldest day first.

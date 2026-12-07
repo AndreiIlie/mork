@@ -179,13 +179,40 @@ fn fac_692_codex_argv_disables_unused_instructions_and_features() {
         "features.multi_agent_v2=false",
     ];
     let cases = [
-        codex::argv(&seat, None, "/tmp/io", &[], &[], None),
-        codex::argv(&seat, Some("thread-1"), "/tmp/io", &[], &[], None),
-        codex::app_server_argv(&seat, &[], None),
+        codex::argv(&seat, None, "/tmp/io", &[], &[], None, None),
+        codex::argv(&seat, Some("thread-1"), "/tmp/io", &[], &[], None, None),
+        codex::app_server_argv(&seat, &[], None, None),
     ];
     for argv in cases {
         for setting in expected {
             assert!(argv.windows(2).any(|w| w[0] == "-c" && w[1] == setting), "missing -c {setting} in {argv:?}");
+        }
+    }
+}
+
+#[test]
+fn codex_launches_override_the_window_and_full_context_compaction_limit_when_capped() {
+    let mut cfg = config("");
+    let seat = cfg.seat("foreman", Cli::Codex, SOL.into(), "Sol".into(), Effort::High);
+    let settings = [
+        ("model_context_window", "444445"),
+        ("model_auto_compact_token_limit", "400000"),
+        ("model_auto_compact_token_limit_scope", "\"total\""),
+    ];
+    for cap in [400_000, 0] {
+        cfg.mork.context_cap = cap;
+        let active = cfg.mork.context_cap();
+        for argv in [
+            codex::argv(&seat, None, "/tmp/io", &[], &[], None, active),
+            codex::argv(&seat, Some("thread-1"), "/tmp/io", &[], &[], None, active),
+            codex::app_server_argv(&seat, &[], None, active),
+        ] {
+            for (key, value) in settings {
+                let prefix = format!("{key}=");
+                let actual =
+                    argv.windows(2).filter(|args| args[0] == "-c").find_map(|args| args[1].strip_prefix(&prefix));
+                assert_eq!(actual, (cap > 0).then_some(value), "{key} at cap {cap}: {argv:?}");
+            }
         }
     }
 }

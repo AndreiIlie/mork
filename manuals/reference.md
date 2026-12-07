@@ -176,10 +176,13 @@ An `Origin` header, when present, must be `http://` on `localhost`, `127.0.0.1` 
 
 ### context_cap
 
-In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude and agy seats, defaulting to `200000`.
-Valid values are `0` (disables the cap, omitting `--autocompact` on Claude and `AGY_CLI_AUTO_COMPACT_OVERRIDE` on agy) or `100000` through `1000000` inclusive.
-When active, the cap is passed to Claude via `--autocompact` and to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and is used as the effective context window denominator (`min(model_window, context_cap)` on Claude, `context_cap` on agy) in seat indicators, `/usage` contexts and prompt `Context size` lines.
-Codex is passed no cap: its denominator is the window its app-server reports (`modelContextWindow`).
+In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude, Codex and agy seats, defaulting to `200000`.
+Valid values are `0` (omits the compaction overrides) or `100000` through `1000000` inclusive.
+When active, the cap is passed to Claude via `--autocompact` and to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`.
+For both Codex launch paths, it sets `model_auto_compact_token_limit` on the full active context (`model_auto_compact_token_limit_scope` set to `total`).
+The raw `model_context_window` is the cap multiplied by `10/9` and rounded up because Codex limits the compaction threshold to 90% of the raw window.
+Codex still enforces each model's maximum window.
+Seat indicators, `/usage` contexts, prompt `Context size` lines and fresh-session rollover use the smaller of the reported window and the cap, or whichever is available when only one is known.
 
 ### fresh_context_percent
 
@@ -662,7 +665,8 @@ While the announced reset from `codex_resets_url` is active, `feed_reset` gives 
 The weekly pace calculation gives each applicable week, Claude’s Fable week included, its own deadline: the earliest of that window's reported reset, the manual prediction and the announced reset.
 A Claude `account` holds its `id`, the pool's name in `[pools]`, and plan (`team` or `max`, empty when unknown).
 It is null for Codex and agy.
-`contexts` lists every seat in the state that has a reported context size (Claude, agy, and Codex through its app-server), taking its live stream context first and falling back to its stored context and effective window after a reload: the smaller of its reported window and `context_cap` on Claude, `context_cap` on agy, the reported one on Codex and, with the cap off, on every CLI.
+`contexts` lists every seat in the state that has a reported context size (Claude, agy, and Codex through its app-server), taking its live stream context first and falling back to its stored context and effective window after a reload.
+The same `context_cap` rule applies to live and stored windows.
 `recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live pool window, a week or a five-hour window, named in its `window` (`week` or `5h`, a week winning a tie), counting the cards with cost on the pool in that window against its use (matching agy cost lines by model bucket, skipping windows with no Mork cards, and reporting `0` when a window is reached or full); optional fields are omitted when unknown.
 
 `cache_by_model` lists each recorded CLI and launch model pair in that order.

@@ -163,15 +163,14 @@ fn a_job_planned_fresh_starts_fresh_when_the_clock_reads_warm_at_recording() {
 }
 
 #[test]
-fn a_codex_builder_past_the_percentage_of_its_uncapped_window_starts_fresh_at_a_fix() {
+fn a_codex_builder_starts_fresh_at_a_fix_past_the_percentage_of_its_effective_window() {
     let mut s = agy_fix();
-    s.config.mork.context_cap = 200_000;
+    s.config.mork.context_cap = 400_000;
     let a = s.state.agents.get_mut(BUILDER).unwrap();
     let choice = a.choice.as_mut().unwrap();
     (choice.cli, choice.model) = (Cli::Codex, "gpt-6.2-sol".into());
-    a.window = Some(("gpt-6.2-sol".into(), 272_000));
-    // 70% of Codex's own 272,000 tokens, not of the 200,000 cap it is never passed.
-    for (used, resume) in [(190_400, true), (190_401, false)] {
+    a.window = Some(("gpt-6.2-sol".into(), 422_222));
+    for (used, resume) in [(280_000, true), (280_001, false)] {
         s.state.agents.get_mut(BUILDER).unwrap().context = Some(used);
         let plan = turns::plan(&s.state, &AgentKey::new(BUILDER), s.ctx(), false).unwrap();
         assert_eq!(plan.resume, resume, "{used} tokens");
@@ -256,7 +255,7 @@ fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
 }
 
 #[test]
-fn context_line_uses_effective_cap_for_agy_and_claude_and_the_reported_window_for_codex() {
+fn context_line_uses_the_effective_window_for_each_cli() {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     let key = AgentKey::new(BUILDER);
@@ -295,16 +294,17 @@ fn context_line_uses_effective_cap_for_agy_and_claude_and_the_reported_window_fo
     let agy_capped = turns::plan(&s.state, &key, s.ctx(), false).unwrap().prompt;
     assert!(agy_capped.contains("150000 of 300000 tokens (50%), at your last turn's end."), "{agy_capped}");
 
-    // Codex is passed no cap: its reported window stands, below or above the cap.
     let a = s.state.agents.get_mut(BUILDER).unwrap();
     a.choice.as_mut().unwrap().cli = Cli::Codex;
     a.choice.as_mut().unwrap().model = "gpt-6.2-sol".into();
     a.window = Some(("gpt-6.2-sol".into(), 272_000));
     let codex = turns::plan(&s.state, &key, s.ctx(), false).unwrap().prompt;
     assert!(codex.contains("150000 of 272000 tokens (55%), at your last turn's end."), "{codex}");
-    s.config.mork.context_cap = 200_000;
+
+    s.config.mork.context_cap = 400_000;
+    s.state.agents.get_mut(BUILDER).unwrap().window = Some(("gpt-6.2-sol".into(), 422_222));
     let codex_capped = turns::plan(&s.state, &key, s.ctx(), false).unwrap().prompt;
-    assert!(codex_capped.contains("150000 of 272000 tokens (55%), at your last turn's end."), "{codex_capped}");
+    assert!(codex_capped.contains("150000 of 400000 tokens (37%), at your last turn's end."), "{codex_capped}");
 }
 
 #[test]

@@ -90,7 +90,7 @@ pub struct MorkConfig {
     /// serves the `web/dist` beside the running binary, else no pages (fac-864).
     #[serde(default)]
     pub web_assets: Option<String>,
-    /// Shared auto-compaction context cap in tokens for Claude and agy seats (fac-681); 0 disables the cap.
+    /// Shared auto-compaction context cap in tokens for all CLIs. Zero disables the cap.
     #[serde(default = "d_context_cap")]
     pub context_cap: u64,
     #[serde(default = "default_fresh_context_percent")]
@@ -116,11 +116,9 @@ impl MorkConfig {
         (self.context_cap > 0).then_some(self.context_cap)
     }
 
-    /// Displayed context window denominator: the cap on agy, `min(reported, cap)` on Claude (fac-681), and the
-    /// reported window on Codex, which Mork passes no cap (fac-874).
-    pub fn effective_window(&self, cli: Cli, reported: Option<u64>) -> Option<u64> {
-        let cap = self.context_cap().filter(|_| cli != Cli::Codex);
-        match (reported, cap) {
+    /// Effective context denominator: the smaller of the reported window and the cap when both are available.
+    pub fn effective_window(&self, reported: Option<u64>) -> Option<u64> {
+        match (reported, self.context_cap()) {
             (Some(w), Some(cap)) => Some(w.min(cap)),
             (None, Some(cap)) => Some(cap),
             (reported, None) => reported,

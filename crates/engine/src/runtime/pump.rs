@@ -295,12 +295,13 @@ impl Engine {
         let agents = home.join(".codex");
         let users = [agents.as_path(), self.ctx.app_codex_home.as_path()];
         let mcp = cli::codex::project_mcp_servers(Path::new(cwd), &users);
+        let cap = self.ctx.config.mork.context_cap();
         if self.ctx.wall_of(seat) == WallMode::None {
-            return (cli::codex::argv(seat, thread, job_io, &mcp, shown, style.as_deref()), None);
+            return (cli::codex::argv(seat, thread, job_io, &mcp, shown, style.as_deref(), cap), None);
         }
         let (thread, images, model) = (thread.map(str::to_owned), shown.to_vec(), Some(seat.model.clone()));
         let live = mork_types::job::Live::Codex { thread, images, model, effort: Some(seat.effort) };
-        (cli::codex::app_server_argv(seat, &mcp, style.as_deref()), Some(live))
+        (cli::codex::app_server_argv(seat, &mcp, style.as_deref(), cap), Some(live))
     }
 
     // A planner's or foreman's output style, read at each launch (fac-596); one that can't be read is logged and left out.
