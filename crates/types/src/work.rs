@@ -39,6 +39,9 @@ pub enum Purpose {
     PlatCheck { card: CardId, deliverable: usize },
     /// The plat approval stamp of a plat card's offered snapshot at its plan's approve (fac-945).
     PlatApprove { card: CardId, deliverable: usize },
+    /// plat verify of a plat card's stamped plan with each deliverable's end commit pinned, in order, the last the head
+    /// it verifies (fac-945).
+    PlatVerify { card: CardId, ends: Vec<Sha> },
     /// An older build's join of the base's tip into a head, tested in a scratch clone (4.11.2.3):
     /// none is started now, the merge queue incorporating the base in the card's clone (fac-10).
     JoinTest { card: CardId, head: Sha, tip: Sha },
@@ -91,6 +94,7 @@ impl Purpose {
             | Self::Check { card, .. }
             | Self::PlatCheck { card, .. }
             | Self::PlatApprove { card, .. }
+            | Self::PlatVerify { card, .. }
             | Self::JoinTest { card, .. }
             | Self::Incorporate { card, .. }
             | Self::Final { card, .. }

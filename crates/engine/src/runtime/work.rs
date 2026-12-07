@@ -66,6 +66,7 @@ impl Engine {
             | Purpose::Suite { .. }
             | Purpose::PlatCheck { .. }
             | Purpose::PlatApprove { .. }
+            | Purpose::PlatVerify { .. }
             | Purpose::Build { .. } => return None,
         };
         let (folder_commit, dirty) = self.checks_folder(card);
@@ -184,7 +185,9 @@ impl Engine {
                 Ok(plan(purpose, JobKind::Install, argv, &dir, &c.project).rw(dir.clone()).in_clone(dir))
             }
             Purpose::Check { card, fork, .. } => self.plan_check(card, fork.as_str()),
-            Purpose::PlatCheck { .. } | Purpose::PlatApprove { .. } => self.plan_plat(purpose),
+            Purpose::PlatCheck { .. } | Purpose::PlatApprove { .. } | Purpose::PlatVerify { .. } => {
+                self.plan_plat(purpose)
+            }
             Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {
                 Err("an older build's run: the merge train runs none now (fac-68)".into())
             }
@@ -233,6 +236,7 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::Check { card, .. } => (card.as_str().to_owned(), "check"),
         Purpose::PlatCheck { card, .. } => (card.as_str().to_owned(), "plat-check"),
         Purpose::PlatApprove { card, .. } => (card.as_str().to_owned(), "plat-approve"),
+        Purpose::PlatVerify { card, .. } => (card.as_str().to_owned(), "plat-verify"),
         Purpose::JoinTest { card, .. } => (card.as_str().to_owned(), "join"),
         Purpose::Incorporate { card, .. } => (card.as_str().to_owned(), "incorporate"),
         Purpose::Final { card, .. } => (card.as_str().to_owned(), "final"),

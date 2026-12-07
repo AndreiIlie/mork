@@ -354,6 +354,12 @@ pub struct Gates {
     /// A non-final deliverable's `built`, waiting for its checkout capture to roll the seat into the next one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollover: Option<PendingRollover>,
+    /// A plat card's plat verify runs on this head, before its rollover or its checks (fac-945).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plat_verifying: Option<crate::ids::Sha>,
+    /// This head of a plat card passed plat verify (fac-945).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plat_verified: Option<crate::ids::Sha>,
     /// The checks wait for a test slot (4.9.7).
     pub slot_wait: Option<crate::work::Purpose>,
     /// The clone's tree was clean at its last bundle.

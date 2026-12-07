@@ -156,6 +156,8 @@ A plat card's recap raises no `approve-brief` ask until the check of its draft, 
 `plat-check`, names no problem in it. Its approve owes the `plat-approve` stamp with `brief.approved`; the stamp
 records `plat.approved` with its `deliverable`
 ([lifecycle/plat.rs: `checked`, `stamped`](../crates/core/src/lifecycle/plat.rs)).
+Each built head of a plat card owes `plat-verify` before its rollover's `deliverable.completed`, or after
+`build.submitted` before its `check` ([lifecycle/plat.rs: `verify_first`, `verified`](../crates/core/src/lifecycle/plat.rs)).
 
 The strip reads `brief.planned` as the first specification plan's start, not the
 deliverable task lists' `plan` rows. It stays under plan through corrections and the

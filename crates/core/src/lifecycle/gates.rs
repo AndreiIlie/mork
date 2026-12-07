@@ -93,7 +93,7 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         return refused_internals(p, card, hit);
     }
     if let Some(next) = rollover {
-        return super::handoff::rollover(p, card, next, ctx);
+        return super::plat::rollover(p, card, next, ctx);
     }
     if card.mode == Mode::Full
         && let Some(tip) = take.map(|t| &t.base_tip)
@@ -304,10 +304,15 @@ pub fn checks_stand(p: &Poster<'_>, card: &Card, ctx: Ctx<'_>) -> bool {
     card.head.as_ref() == Some(head) && now.is_none_or(|now| now == then)
 }
 
-/// Runs the head's checks, then its verification; with no checks, its verification at once (fac-652).
+/// Runs the head's checks, then its verification; with no checks, its verification at once (fac-652). A plat card's
+/// head passes plat verify first.
 pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     let Some(head) = card.head.clone() else { return };
     card.gates.checks_waiting = None;
+    if super::plat::verify_first(p, &mut card, ctx) {
+        card.stage = Stage::Checks;
+        return p.put_card(card);
+    }
     if !has_checks(&card, ctx) {
         return passed(p, card, ctx);
     }

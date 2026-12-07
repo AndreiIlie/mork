@@ -128,6 +128,7 @@ pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>)
         | Purpose::Check { .. }
         | Purpose::PlatCheck { .. }
         | Purpose::PlatApprove { .. }
+        | Purpose::PlatVerify { .. }
         | Purpose::Build { .. } => super::leases::start_job(p, purpose.clone(), ctx),
     }
 }

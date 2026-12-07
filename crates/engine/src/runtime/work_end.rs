@@ -96,6 +96,7 @@ impl Engine {
             Purpose::PlatCheck { card, deliverable } => {
                 return super::plat::checked(&self.opts.home, card.as_str(), *deliverable, io, (code, words));
             }
+            Purpose::PlatVerify { card, ends } => return self.plat_verified(card, ends.len(), io, (code, words)),
             _ if !ok_exit => return failed(words.to_owned()),
             Purpose::Clone { card, at, .. } => self.cloned(card, at.as_str(), io),
             // The operator may resolve a finding while the install runs (fac-298).

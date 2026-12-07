@@ -32,6 +32,9 @@ fn what(purpose: &Purpose) -> String {
         Purpose::PlatApprove { card, deliverable } => {
             format!("the plat approval stamp of {card}'s deliverable {deliverable}")
         }
+        Purpose::PlatVerify { card, ends } => {
+            format!("the plat verify of {card} on {}", ends.last().map_or("", |h| h.short()))
+        }
         Purpose::Suite { card, .. }
         | Purpose::JoinTest { card, .. }
         | Purpose::Incorporate { card, .. }
@@ -195,6 +198,10 @@ fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_ty
             Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
         },
         Purpose::PlatApprove { .. } => crate::lifecycle::plat::stamped(p, &card.id, purpose),
+        Purpose::PlatVerify { .. } => match serde_json::from_value::<Vec<String>>(v["findings"].clone()) {
+            Ok(findings) => crate::lifecycle::plat::verified(p, card, purpose, &findings, ctx),
+            Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
+        },
         // An older build's suite, join or run of the queue in the card's clone: the train runs them now.
         Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {}
         Purpose::Candidate { .. } => match serde_json::from_value::<Made>(v.clone()) {

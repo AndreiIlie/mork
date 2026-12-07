@@ -379,10 +379,8 @@ pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
         | Purpose::Candidate { .. }
         | Purpose::PlatCheck { .. }
         | Purpose::PlatApprove { .. }
-        | Purpose::Build { .. } => {
-            p.intent(Intent::StartJob { purpose });
-            return;
-        }
+        | Purpose::PlatVerify { .. }
+        | Purpose::Build { .. } => return p.intent(Intent::StartJob { purpose }),
     };
     let Some(mut c) = p.card(&card) else { return };
     if let Purpose::TrainRun { cargo_target, .. } = &mut purpose
