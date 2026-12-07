@@ -604,7 +604,7 @@ Claude readings appear in `by_pool`, the full `limits` fields and the window's U
 Readings for a pool removed from `[pools]` stay stored and show again if it returns.
 
 `by_pool` gives each pool's pace, one line each, above the full fields in `/usage` and first in the answer (its keys print sorted): Claude's week, Fable and any 5-hour pool for each account, Codex's week, and agy's five-hour and weekly `agy gemini` (Gemini Models) and `agy 3p` (Claude and GPT models) pools.
-While agy's token file exists, the engine reads both groups every 60 seconds with `agy --output-format json -p="/usage"` in a wall.
+While agy's token file exists, the engine reads both groups every 60 seconds with `agy usage --json` in a wall.
 The read starts no conversation and spends no quota.
 Each Claude pool shows under its label, in `mork.toml` order.
 Usage measures the rate from the start of the provider window to the reading, then projects use at that rate until the effective reset and rounds to a whole percent.

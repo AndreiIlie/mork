@@ -1,5 +1,4 @@
-//! Usage limits: Claude's `rate_limit_event` windows, Codex's limits answer (F-X5) and agy's `/usage`, one parser
-//! each (1.12.3).
+//! Parses usage limits from Claude's `rate_limit_event`, Codex's limits answer (F-X5), and `agy usage --json`.
 
 use serde_json::Value;
 
@@ -168,8 +167,8 @@ pub fn codex_read(text: &str) -> Result<Vec<Window>, String> {
     Ok(windows)
 }
 
-/// agy's `/usage` answer (fac-657, fac-661): `Gemini Models` (`account`) and `Claude and GPT models` (`3p`), each with
-/// `5h` and `week`, unknown when absent; a window is reached with nothing left.
+/// Reads `agy usage --json` at `/command/data/groups`: `Gemini Models` (`account`) and `Claude and GPT models` (`3p`).
+/// Each gets `5h` and `week` windows, unknown when absent and reached when nothing remains.
 pub fn agy_read(text: &str) -> Result<Vec<Window>, String> {
     let start = text.find('{').ok_or("no answer to agy's limits read")?;
     let answer = serde_json::Deserializer::from_str(&text[start..])

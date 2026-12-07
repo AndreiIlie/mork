@@ -272,7 +272,7 @@ pub(super) fn answer(state: &State, now: i64, claude: Claude<'_>, pools: &[PoolV
             let source = match l.cli {
                 Cli::Claude => "claude's stream (rate_limit_event)",
                 Cli::Codex => "codex's limits read (app-server)",
-                Cli::Agy => "agy's limits read (/usage)",
+                Cli::Agy => "agy's limits read (agy usage --json)",
             };
             LimitView {
                 cli: l.cli,
