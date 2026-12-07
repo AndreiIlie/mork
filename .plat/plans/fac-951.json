@@ -1,0 +1,13 @@
+{
+  "title": "Allow no-map-change deliverables on plat cards",
+  "deliverables": [
+    {
+      "title": "Tell plat builders an empty changes list is allowed",
+      "changes": [],
+      "base_commit": "ce40895882f197804f67254b541d8e71e1500b67",
+      "base_map_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "start_commit": null,
+      "end_commit": null
+    }
+  ]
+}

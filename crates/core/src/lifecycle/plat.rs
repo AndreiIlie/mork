@@ -111,7 +111,11 @@ pub(super) fn brief_words(c: &Card, config: &Config) -> String {
     format!(
         " This is a plat card: write this deliverable's plat plan at `$MORK_PLAT_DRAFT` (a later deliverable copies the \
          stamped plan from {} and appends its own), one plat deliverable for each of the card's deliverables, and check \
-         it with `plat check --draft \"$MORK_PLAT_DRAFT\"`; your recap reaches approval only once plat's check accepts it.",
+         it with `plat check --draft \"$MORK_PLAT_DRAFT\"`; your recap reaches approval only once plat's check accepts it. \
+         A deliverable's `changes` lists only the boxes whose map entry changes: a box added or removed, or its owned \
+         paths, code items (imports, routes, tables, symbols), rules or flows. Editing a file needs no box in the plan, \
+         and a deliverable that changes no box carries `\"changes\": []`; `plat verify` still checks every built head \
+         against the plan, so an unplanned map change is still caught.",
         stamped_plan(c, config)
     )
 }

@@ -79,6 +79,7 @@ fn a_plat_recap_is_offered_once_its_draft_checks_clean() {
     assert!(s.card(CARD).plat);
     let brief = s.engine_to(CARD, "builder").pop().unwrap();
     assert!(brief.text.contains("plat check --draft \"$MORK_PLAT_DRAFT\""), "{}", brief.text);
+    assert!(brief.text.contains("a deliverable that changes no box carries `\"changes\": []`"), "{}", brief.text);
     recap(&mut s);
     assert_eq!(approve_asks(&s), 0, "a plat recap waits for its draft's check");
     assert!(!s.card(CARD).recap);
