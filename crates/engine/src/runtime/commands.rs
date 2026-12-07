@@ -70,6 +70,7 @@ impl Engine {
                 self.waiting_wakes_closed(conn);
                 self.conn_closed(conn);
                 self.door_closed(conn);
+                self.plat_maps_closed(conn);
             }
         }
     }
@@ -152,6 +153,7 @@ impl Engine {
             cmd @ Command::HistoryJournal { .. } => return self.history_journal(conn, id, &from, cmd),
             Command::Status { jobs, all, card } => Ok(self.status(jobs, all, card.as_deref(), conn.origin)),
             Command::Tunnel { name, open } => self.tunnel_request(&name, open),
+            Command::PlatMap { card, open } => return self.plat_map(conn, id, &card, open),
             Command::Config {} => self.config_answer(),
             Command::ConfigChange { change } => self.config_change(&change),
             Command::Quality { project } => return self.quality(conn, id, project),

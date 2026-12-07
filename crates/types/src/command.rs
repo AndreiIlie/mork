@@ -81,6 +81,9 @@ pub enum Command {
     Config {},
     #[serde(rename = "tunnel")]
     Tunnel { name: String, open: bool },
+    /// The operator's window opens or closes a live plat card's map (fac-946): its plat serve runs while one holds it.
+    #[serde(rename = "plat.map")]
+    PlatMap { card: CardId, open: bool },
     #[serde(rename = "config.change")]
     ConfigChange { change: crate::config::view::ConfigChange },
     #[serde(rename = "quality")]

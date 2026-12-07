@@ -379,6 +379,9 @@ pub struct CardHeader {
     /// Parent card id when this card is a folded internal review card (fac-680).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<CardId>,
+    /// A plat card (fac-945), whose header offers its map (fac-946).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plat: bool,
 }
 
 /// One agent's row (5.7.4).

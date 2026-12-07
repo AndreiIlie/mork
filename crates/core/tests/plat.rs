@@ -7,13 +7,15 @@
 mod common;
 
 use common::{Sim, reply, sha};
+use mork_core::decide::buzz::buzz;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::Stage;
+use mork_types::protocol::ErrorCode;
 use mork_types::state::Sender;
 use mork_types::work::{CheckRun, Checkout, FinalRun, Made, PrSeen, PrState, Purpose};
-use mork_types::{JobId, Sha};
+use mork_types::{CardId, Command, JobId, Sha};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
@@ -187,6 +189,16 @@ fn a_card_of_no_plat_map_is_unchanged() {
     s.built(CARD, "h1", "base1");
     assert!(verifies(&mut s).is_empty());
     assert_eq!(s.open_jobs(|p| matches!(p, Purpose::Check { .. })).len(), 1);
+}
+
+#[test]
+fn only_the_operators_window_opens_a_plat_map() {
+    let s = Sim::new();
+    let map = Command::PlatMap { card: CardId::new(CARD), open: true };
+    assert!(buzz(&s.state, &Sender::Operator, &map, s.ctx()).is_none());
+    for from in [Sender::Agent(BUILDER.into()), Sender::Orchestrator("web".into()), Sender::Engine, Sender::Pa] {
+        assert_eq!(buzz(&s.state, &from, &map, s.ctx()).map(|e| e.code), Some(ErrorCode::Buzz), "{from:?}");
+    }
 }
 
 // The plat card at build, its outline cut into `names`, its first deliverable's draft checked, approved and stamped.

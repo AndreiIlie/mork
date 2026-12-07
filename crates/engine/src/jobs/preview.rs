@@ -1,9 +1,10 @@
-//! A card's preview worker (fac-196), or its mock host (fac-258): one long-lived walled process,
-//! the engine's own and no turn's, its output appended to its clone's log. Its guard ends it with the app.
+//! A card's preview worker (fac-196), mock host (fac-258) or map host (fac-946): one long-lived walled process, no
+//! turn's, its output logged in its clone or read by the engine. Its guard ends it with the app.
 
-use std::io;
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Child, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use mork_types::job::{JobSpec, WallMode};
@@ -44,6 +45,78 @@ pub fn start(home_root: &Path, spec: &JobSpec, kind: &str, log: &str, command: &
     // Never 0: a signal to group 0 would reach the app's own group.
     let group = i32::try_from(child.id()).unwrap_or(i32::MAX);
     Ok(Worker { child, group })
+}
+
+/// What a worker [`start_read`] started prints: its first line on stdout, and the end of its stderr once that closes.
+pub struct Said {
+    first: Receiver<String>,
+    last: Receiver<String>,
+}
+
+impl Said {
+    /// Its first stdout line, once it printed one.
+    pub fn first(&self) -> Option<String> {
+        self.first.try_recv().ok()
+    }
+
+    /// The end of its stderr, waiting up to `wait` for it to close.
+    pub fn last(&self, wait: Duration) -> String {
+        self.last.recv_timeout(wait).unwrap_or_default()
+    }
+}
+
+// How much of a worker's stderr is kept: the end of it says why it stopped.
+const KEPT: usize = 4096;
+
+/// Starts `spec`'s argv, a `kind` of worker, in its wall under a guard leading its own group, as [`start`] does, its
+/// output read instead of logged: both streams drained to their end, so it never stalls on a full pipe.
+pub fn start_read(home_root: &Path, spec: &JobSpec, kind: &str) -> io::Result<(Worker, Said)> {
+    let walled = spec.wall != WallMode::None;
+    let argv = if walled { wall::argv_short(spec) } else { spec.argv.clone() };
+    proclog::record(home_root, kind, &argv, &spec.cwd, walled);
+    let mut cmd = launch::guard(&argv);
+    launch::without_git_env(&mut cmd);
+    if !walled {
+        cmd.env_clear().envs(&spec.env).current_dir(&spec.cwd);
+    }
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let said = Said { first: first_line(child.stdout.take()), last: last_words(child.stderr.take()) };
+    // Never 0: a signal to group 0 would reach the app's own group.
+    let group = i32::try_from(child.id()).unwrap_or(i32::MAX);
+    Ok((Worker { child, group }, said))
+}
+
+fn first_line(out: Option<impl Read + Send + 'static>) -> Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    if let Some(out) = out {
+        std::thread::spawn(move || {
+            let mut out = BufReader::new(out);
+            let mut line = String::new();
+            if out.read_line(&mut line).is_ok_and(|n| n > 0) {
+                let _ = tx.send(line);
+            }
+            let _ = io::copy(&mut out, &mut io::sink());
+        });
+    }
+    rx
+}
+
+fn last_words(err: Option<impl Read + Send + 'static>) -> Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    if let Some(mut err) = err {
+        std::thread::spawn(move || {
+            let (mut kept, mut buf) = (Vec::new(), [0u8; KEPT]);
+            while let Ok(n) = err.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                kept.extend_from_slice(buf.get(..n).unwrap_or_default());
+                kept.drain(..kept.len().saturating_sub(KEPT));
+            }
+            let _ = tx.send(String::from_utf8_lossy(&kept).trim().to_owned());
+        });
+    }
+    rx
 }
 
 impl Worker {

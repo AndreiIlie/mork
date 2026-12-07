@@ -93,6 +93,10 @@ Its hard findings, or a stamped plan that is missing or holds fewer deliverables
 On an in-repo map, the merge train's candidate runs `plat apply` after merging the base, its plan's end commits pinned the same way and plat reading a copy of the card's approvals, and commits the map's update and the plan file's removal as one more commit of the candidate; a candidate made on a commit that already applied the plan applies nothing again.
 A refused apply returns the card to its builder with plat's blocking lines, any other failure of plat raises the candidate's red error ask, and the review gate leaves `.plat/map.json` out of the file contents a passed round must have approved, so another plat card landing first sends no waiting card back for a new round; rounds that run still show it.
 With `plat_store` set, `plat apply` runs once the card has landed, in its clone before the clone goes, against the store, one apply at a time, with no commit; a refused or failed apply raises no ask on the landed card, only a note in its room: a refusal leaves the map as it was and the plan in the store's `plans/` for the operator to apply by hand, and any other end may have stopped partway, so the note asks him to check both first.
+A live plat card's map (`plat.map`) is served by its map host, a walled `plat serve --embed --port <port>` with the web bridge's `127.0.0.1` and `localhost` origins as its parents, started when a window opens the map and stopped once no window holds it; a reload or restart of Mork ends every host, and an open window opens its map again.
+Its port is chosen as a preview's or a mock's is, skipping the running map hosts' ports, and one more port is tried when plat exits 98 for a taken port.
+It serves a copy in the card's sealed folder: the offered draft while the plan waits on its `approve-brief` ask, else the stamped plan with each finished deliverable's verified head as its `end_commit` and the current one's head only once that passed `plat verify`, else no plan and the map alone.
+The host reads the clone, that copy, plat's approvals and any store, writes nothing, connects only to its own port and runs behind the same git-config guard; a plat without `plat serve --embed` refuses it, and the map shows plat's words.
 
 ### backup
 
@@ -564,6 +568,23 @@ The operator’s screen watch reports the connection state and any SSH error.
 
 ```sh
 mork ctl --json '{"tunnel":{"name":"staging","open":true}}'
+```
+
+### plat.map
+
+Opens or closes a live plat card's map for the connection that sends it: the Card Room's Map button sends it, shown on a plat card's header before Visual.
+Only the operator may send it.
+Pass the card and the boolean `open`.
+Opening writes the map's served copy afresh, starts the card's map host when none runs (see `plat_store`), holds it for the connection, and answers `{"plat.map": {"card", "port", "plan"}}` once plat prints its port, `plan` true when the copy holds a plan.
+Closing answers `{"plat.map": {"card", "open": false}}`; the host stops once no connection holds the map, and a closed connection drops its holds.
+The window frames `http://127.0.0.1:<port>/?plan=<card>&parent=<its origin>` (no `plan` when there is none) in place of the rail and the chat until Map is pressed again, opens it again when the card's plan offer, stage or head changes, then has the viewer refetch, and accepts the viewer's messages only from that frame and its origin.
+The dock offers Request changes and Flesh out while the card is live, and Approve D<n> only while the current deliverable's plan waits on its `approve-brief` ask.
+Request changes posts the dock's comments as the operator's message in the card's room, after `From the plat map, D<n>:`; Flesh out posts ``Flesh out the plat map's box `<id>`: plan its code items and rules.``; Approve sends `approve` with the ask that was open when the map last loaded, so an offer replaced since is refused.
+The dock shows what was sent, or Mork's refusal in red.
+Refused for a card that isn't a live plat card, while the web bridge isn't listening, with no free port, or with plat's own words when plat ends before it serves.
+
+```sh
+mork ctl --json '{"plat.map":{"card":"ex-550","open":true}}'
 ```
 
 ### quality

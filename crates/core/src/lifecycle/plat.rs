@@ -151,10 +151,22 @@ pub(super) fn verify_first(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>) -> bo
 
 /// Each of a plat card's deliverables' end commits for plat, in order: the finished ones' verified heads, then `head`.
 pub fn ends(c: &Card, head: &Sha) -> Vec<Sha> {
-    let finished = c.plan.as_ref().and_then(|p| p.deliverables.get(..p.current)).unwrap_or_default();
-    let mut ends: Vec<Sha> = finished.iter().filter_map(|d| d.approved.as_ref()?.verified.clone()).collect();
+    let mut ends = finished_ends(c);
     ends.push(head.clone());
     ends
+}
+
+/// The end commits a plat card's map pins its stamped plan to: the finished deliverables' verified heads, then its head
+/// only once that passed plat verify.
+pub fn shown_ends(c: &Card) -> Vec<Sha> {
+    let mut ends = finished_ends(c);
+    ends.extend(c.head.clone().filter(|h| c.gates.plat_verified.as_ref() == Some(h)));
+    ends
+}
+
+fn finished_ends(c: &Card) -> Vec<Sha> {
+    let finished = c.plan.as_ref().and_then(|p| p.deliverables.get(..p.current)).unwrap_or_default();
+    finished.iter().filter_map(|d| d.approved.as_ref()?.verified.clone()).collect()
 }
 
 /// Whether a card's plat map is in its repository, its project's config given: its candidates apply its plan and carry

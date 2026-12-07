@@ -4,7 +4,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, atomic::Ordering};
 use std::time::Instant;
 
@@ -207,6 +207,11 @@ impl Timer {
     }
 }
 
+// The machine's load, sampled on a thread of its own for the engine's loop.
+fn watch_resources(tx: Sender<Input>) {
+    std::thread::spawn(move || crate::resources::watch(|r| tx.send(Input::Resources(r)).is_ok()));
+}
+
 // The engine, its inputs, and what its start says once: the reload's note, the launch's fallback.
 type Opened = (Engine, Receiver<Input>, Option<builds::ReloadNote>, Option<String>);
 
@@ -224,8 +229,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         jobs::wall_ports::start(&opts.home, &config, &opts.bin).map_err(|e| format!("wall service ports: {e}"))?;
     // Core allocates preview and mock ports from this config, including when the OS chose the web port.
     config.mork.web_port = bound_web_port.or(config.mork.web_port);
-    let sampled = tx.clone();
-    std::thread::spawn(move || crate::resources::watch(|r| sampled.send(Input::Resources(r)).is_ok()));
+    watch_resources(tx.clone());
     builds::check_reload_target(&opts)?;
     // Materialize configured skills before open_state migrates the DB or finish_reload moves the pin (fac-721).
     let skills = materialize_skills(&opts.home, &config)?;
@@ -268,6 +272,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         closing_dirs: Default::default(),
         previews: Default::default(),
         mocks: Default::default(),
+        plat_maps: Default::default(),
         suites: Default::default(),
         tunnels: Default::default(),
         codex_resets: Default::default(),

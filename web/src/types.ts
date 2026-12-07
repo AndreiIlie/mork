@@ -194,6 +194,7 @@ export type CardHeader = {
   clone: string | null;
   about: CardAbout;
   parent?: CardId;
+  plat?: boolean;
 };
 
 export type CardId = string;
@@ -277,6 +278,10 @@ export type Command =
   | { config: Record<string, never> }
   | { tunnel: {
       name: string;
+      open: boolean;
+    } }
+  | { "plat.map": {
+      card: CardId;
       open: boolean;
     } }
   | { "config.change": {

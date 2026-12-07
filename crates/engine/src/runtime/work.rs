@@ -296,8 +296,13 @@ fn job_of_plan(ctx: &Context, purpose: &Purpose, plan: Plan, id: &JobId, io: &Pa
 }
 
 pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &str, project: &str) -> Plan {
+    plan_of(owner_of(purpose), kind, argv, cwd, project)
+}
+
+/// A plan for `owner`: a work job's, or an engine process's own of no job (a plat map's host).
+pub(super) fn plan_of(owner: AgentKey, kind: JobKind, argv: Vec<String>, cwd: &str, project: &str) -> Plan {
     Plan {
-        owner: owner_of(purpose),
+        owner,
         kind,
         argv,
         cwd: cwd.to_owned(),

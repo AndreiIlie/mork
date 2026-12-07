@@ -1,5 +1,5 @@
 // A plat card's jobs (fac-945), each walled in its clone: its draft's check and stamp, plat verify of each built head,
-// and plat apply onto an external plat store once the card landed.
+// plat apply onto an external plat store once the card landed, and its map's plat serve (fac-946).
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -8,11 +8,11 @@ use mork_core::decide::JobEnd;
 use mork_types::config::ProjectConfig as Project;
 use mork_types::job::JobKind;
 use mork_types::work::Purpose;
-use mork_types::{CardId, Sha};
+use mork_types::{AgentKey, CardId, Sha};
 use serde_json::{Value, json};
 
 use super::Engine;
-use super::work::{Plan, failed, finished, plan};
+use super::work::{Plan, failed, finished, plan, plan_of};
 use super::work_end::read_report;
 use crate::jobs::plat_apply::guarded;
 use crate::paths::Home;
@@ -56,6 +56,13 @@ if [ ! -f "$pinned" ]; then : > "$io/no-plan"; exit 0; fi
 new=$(mktemp "$store/plans/.$card.XXXXXX") && cp "$pinned" "$new" && mv -f "$new" "$store/plans/$card.json" &&
 flock "$store" plat apply "$card" --main "$main" > "$io/apply.out""#;
 
+// plat serve's embed mode on the engine's port, framed by the window's origins alone: the served copy stands in for the
+// card's plan, and plat reads its approvals, writing nothing.
+const SERVE: &str = r#"port="$1" web="$2" draft="$3"
+export XDG_STATE_HOME="$4"
+guard "$5"
+exec plat serve --embed --port "$port" --parent "http://127.0.0.1:$web" --parent "http://localhost:$web" --draft "$draft""#;
+
 fn offered(home: &Home, card: &str) -> PathBuf {
     home.plat(card).join("offered")
 }
@@ -74,6 +81,10 @@ fn pinned(home: &Home, card: &str) -> PathBuf {
 
 fn apply_pinned(home: &Home, card: &str) -> PathBuf {
     home.plat(card).join("apply").join(format!("{card}.json"))
+}
+
+fn served(home: &Home, card: &str) -> PathBuf {
+    home.plat(card).join("view").join(format!("{card}.json"))
 }
 
 // The stamped plan as its folder and its name beneath it, and as the builder's wall shows it: the store's, or the clone's.
@@ -227,6 +238,55 @@ pub(super) fn apply_plan(
     let argv = ["sh", "-c", &script, "sh", &pinned, &store, card, branch, "{io}", &state].map(str::to_owned).to_vec();
     let pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(clone.clone()).ro(dir).rw(state).rw(store);
     Ok(pl.in_clone(clone))
+}
+
+/// A card's map host (fac-946): plat serve on `port` in the clone, framed by the window on `web`; the clone, the served
+/// copy's folder, plat's approvals and any store read-only, nothing writable.
+pub(super) fn map_plan(
+    home: &Home,
+    card: &str,
+    (name, project): (&str, &Project),
+    clone: String,
+    (port, web): (u16, u16),
+) -> Result<Plan, String> {
+    let view = folder(&home.plat(card).join("view"))?;
+    let state = folder(&home.plat(card).join("state"))?;
+    let draft = served(home, card).display().to_string();
+    let (script, store) = (guarded(SERVE), project.plat_store.clone().unwrap_or_default());
+    let (port, web) = (port.to_string(), web.to_string());
+    let argv = ["sh", "-c", &script, "sh", &port, &web, &draft, &state, &store].map(str::to_owned).to_vec();
+    let owner = AgentKey::new(format!("{card}/plat-map"));
+    let pl = plan_of(owner, JobKind::Check, argv, &clone, name).ro(clone.clone()).ro(view).ro(state).in_clone(clone);
+    Ok(match &project.plat_store {
+        Some(store) => pl.ro(store.clone()),
+        None => pl,
+    })
+}
+
+/// Writes the plan a card's map serves, whole: the offered snapshot while its plan waits on its approve ask, else its
+/// stamped plan pinned to `ends`, else none. Says whether there is one.
+pub(super) fn write_served(
+    home: &Home,
+    (project, clone): (&Project, &str),
+    card: &str,
+    offer: bool,
+    ends: &[Sha],
+) -> Result<bool, String> {
+    folder(&home.plat(card).join("view"))?;
+    let text = if offer {
+        crate::files::read_to_string_beneath(&offered(home, card), Path::new(&format!("{card}.json"))).ok()
+    } else {
+        let (root, rel, _) = stamped(project, clone, card);
+        let text = crate::files::read_to_string_beneath(&root, &rel).ok();
+        text.as_deref().and_then(|t| crate::jobs::plat_apply::pin(t, ends))
+    };
+    let to = served(home, card);
+    // plat reads it on every request, so it is replaced in one rename.
+    let written = match &text {
+        Some(text) => crate::files::write_whole(&to, text.as_bytes()),
+        None => std::fs::remove_file(&to).or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+    };
+    written.map(|()| text.is_some()).map_err(|e| format!("{}: {e}", to.display()))
 }
 
 // A plan pinned to `ends` at `to`, its start commits cleared, or no copy there when it can't be read or pinned.
@@ -422,6 +482,63 @@ mod tests {
         std::fs::remove_file(clone.join(rel)).unwrap();
         write_pinned(&to, (&clone, rel), &[d1]).unwrap();
         assert!(!to.exists(), "a plan that can't be pinned leaves no older copy to verify");
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
+
+    #[test]
+    fn the_map_host_reads_its_copy_and_writes_nothing() {
+        let home = home();
+        let clone = home.clones().join("ex-1").display().to_string();
+        let view = home.plat("ex-1").join("view");
+        let state = home.plat("ex-1").join("state").display().to_string();
+        let draft = view.join("ex-1.json").display().to_string();
+        for store in [None, Some("/maps/ex")] {
+            let pl = map_plan(&home, "ex-1", ("ex", &project(store)), clone.clone(), (26001, 21000)).unwrap();
+            assert!(pl.read_write.is_empty(), "{store:?}");
+            let mut read = vec![clone.clone(), view.display().to_string(), state.clone()];
+            read.extend(store.map(str::to_owned));
+            assert_eq!(pl.read_only, read, "{store:?}");
+            assert_eq!(pl.clone.as_deref(), Some(clone.as_str()));
+            assert_eq!(pl.owner.as_str(), "ex-1/plat-map");
+            assert_eq!(pl.argv[3..], ["sh", "26001", "21000", &draft, &state, store.unwrap_or("")], "{store:?}");
+            let script = &pl.argv[2];
+            assert!(
+                script.starts_with(&guarded("")) && script.contains("export XDG_STATE_HOME=\"$4\"\nguard \"$5\"\n")
+            );
+            let serve = "exec plat serve --embed --port \"$port\" --parent \"http://127.0.0.1:$web\" --parent \
+                         \"http://localhost:$web\" --draft \"$draft\"";
+            assert!(script.ends_with(serve), "the guard runs first, then plat serve alone: {script}");
+        }
+        std::fs::remove_dir_all(home.root()).unwrap();
+    }
+
+    #[test]
+    fn the_map_serves_the_offered_draft_else_the_pinned_stamp_else_none() {
+        let home = home();
+        let clone = home.root().join("clone");
+        let (d1, d2) = (Sha::new("1".repeat(40)), Sha::new("2".repeat(40)));
+        let draft = json!({"title": "t", "deliverables": [{"changes": [], "start_commit": "s1"}, {"changes": []}]});
+        std::fs::create_dir_all(offered(&home, "ex-1")).unwrap();
+        std::fs::write(snapshot(&home, "ex-1"), draft.to_string()).unwrap();
+        let stamped = json!({"title": "t", "deliverables": [{"changes": [], "start_commit": "s1"}, {"changes": []}]});
+        std::fs::create_dir_all(clone.join(".plat/plans")).unwrap();
+        std::fs::write(clone.join(".plat/plans/ex-1.json"), stamped.to_string()).unwrap();
+        let (project, at) = (project(None), clone.display().to_string());
+        let shown = || std::fs::read_to_string(served(&home, "ex-1")).unwrap();
+
+        assert!(write_served(&home, (&project, &at), "ex-1", true, std::slice::from_ref(&d1)).unwrap());
+        assert_eq!(shown(), draft.to_string(), "the offered snapshot, as it was checked");
+        assert!(write_served(&home, (&project, &at), "ex-1", false, &[d1.clone(), d2.clone()]).unwrap());
+        let pinned: Value = serde_json::from_str(&shown()).unwrap();
+        let ends = json!([{"changes": [], "end_commit": d1}, {"changes": [], "end_commit": d2}]);
+        assert_eq!(pinned["deliverables"], ends, "the stamped plan, pinned to the verified heads");
+        assert!(write_served(&home, (&project, &at), "ex-1", false, std::slice::from_ref(&d1)).unwrap());
+        let pinned: Value = serde_json::from_str(&shown()).unwrap();
+        assert_eq!(pinned["deliverables"], json!([{"changes": [], "end_commit": d1}, {"changes": []}]));
+
+        std::fs::remove_file(clone.join(".plat/plans/ex-1.json")).unwrap();
+        assert!(!write_served(&home, (&project, &at), "ex-1", false, &[d1]).unwrap());
+        assert!(!served(&home, "ex-1").exists(), "no plan, and no older copy");
         std::fs::remove_dir_all(home.root()).unwrap();
     }
 
