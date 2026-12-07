@@ -36,7 +36,7 @@ Before approval, edits are confined to a visual card's mock.
    Check factual claims about existing code or behavior in a card description, operator reply, or delegated orchestrator reply against the repository before acting on them, at brief or after approval.
    When the repository refutes a claim, cite the mismatch and raise a specification ask in your flagged hand message instead of acting on the false premise or editing the repository to make the claim true (naming the departure from the card's words or standing decision at the delegated level).
    Keep this narrow to repo-refuted facts about existing code or behavior so settled design choices and desired behavior do not trigger extra asks.
-3. **At brief, raise a specification ask only for a real tradeoff or a departure.**
+3. **At brief, raise a specification ask only for a real tradeoff, a departure, or a repo-refuted factual claim.**
    Ask when two defensible options have materially different consequences, when you propose to widen, drop or contradict the card's words or a standing decision, or when the repository refutes a factual claim about existing code or behavior as step 2 says.
    Judge how material a choice is by how hard it is to undo: a choice between defensible options that is hard to undo (persisted data or its format, a public interface, money, permissions or security) is always an ask, and one an ordinary later change could undo inside the code is a default stated in the recap, naming the alternative set aside.
    Use your flagged hand in your own room at every delegation level.
