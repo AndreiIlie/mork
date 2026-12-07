@@ -9,7 +9,7 @@ use mork_types::Sha;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::work::{WorkError, git_no_hooks, io_err};
+use super::work::{NO_HOOKS, WorkError, git_no_hooks, io_err};
 
 /// What a candidate's apply needs: the plan's id, each deliverable's end commit in order, and the card's sealed plat
 /// state, copied for plat to read so the sealed approvals outlive every candidate's apply.
@@ -20,11 +20,7 @@ pub struct PlatPart {
     pub state: String,
 }
 
-/// Run before plat in every plat job: plat's git runs no hook and no fsmonitor, as the engine's own doesn't, and
-/// `guard <store>` exits 3 unless the work tree is where it runs and the local `plat.store` is `<store>`, or unset.
-pub const GUARD: &str = r#"export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null \
-GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false
-guard() {
+const GUARD: &str = r#"guard() {
   [ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] ||
     { echo "the clone's git config moves its work tree off $(pwd -P), so plat isn't run" >&2; exit 3; }
   if [ -n "$1" ]; then s=$(git config --local --get plat.store) && [ "$s" = "$1" ]
@@ -33,9 +29,18 @@ guard() {
 }
 "#;
 
-/// `body`, run after [`GUARD`], so a builder's edit of its clone's git config can't run code in plat's job or move plat.
+/// Builds a plat job script whose Git subprocesses inherit the engine's hook and fsmonitor settings.
+/// The body calls `guard <store>` to verify the work tree and local store before invoking plat.
 pub fn guarded(body: &str) -> String {
-    format!("{GUARD}{body}")
+    let settings = NO_HOOKS.as_chunks::<2>().0.iter().filter_map(|[_, setting]| setting.split_once('='));
+    let mut exports = String::new();
+    let mut count = 0;
+    for (key, value) in settings {
+        let value = value.replace('\'', "'\\''");
+        exports.push_str(&format!("export GIT_CONFIG_KEY_{count}='{key}' GIT_CONFIG_VALUE_{count}='{value}'\n"));
+        count += 1;
+    }
+    format!("{exports}export GIT_CONFIG_COUNT={count}\n{GUARD}{body}")
 }
 
 // plat's own words go to its stdout file; a copy it can forget approvals in stands in for the sealed state.

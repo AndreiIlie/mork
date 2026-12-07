@@ -313,7 +313,6 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
 
     use super::*;
-    use crate::jobs::plat_apply::GUARD;
     use mork_types::CardId;
 
     fn home() -> Home {
@@ -348,7 +347,7 @@ mod tests {
             let check = Purpose::PlatCheck { card: card.clone(), deliverable: 2 };
             let pl = check_plan(&home, &check, ("ex", &project), clone.clone()).unwrap();
             assert_eq!(pl.read_write, std::slice::from_ref(&offered), "{store:?}");
-            assert!(pl.argv[2].starts_with(GUARD) && pl.argv[2].contains("guard \"$4\""), "{store:?}");
+            assert!(pl.argv[2].starts_with(&guarded("")) && pl.argv[2].contains("guard \"$4\""), "{store:?}");
             assert_eq!(pl.argv.last().map(String::as_str), Some(store.unwrap_or("")));
             let mut read = vec![clone.clone(), drafts.clone()];
             read.extend(store.map(str::to_owned));
@@ -367,7 +366,7 @@ mod tests {
             let snap = format!("{stamped}/ex-1.json");
             assert_eq!(pl.argv[3..], ["sh", &snap, &plans, "ex-1", "2", &state, store.unwrap_or("")], "{store:?}");
             assert!(pl.argv[2].contains("export XDG_STATE_HOME=\"$5\"\nguard \"$6\""));
-            assert!(pl.argv[2].starts_with(GUARD));
+            assert!(pl.argv[2].starts_with(&guarded("")));
 
             let verify = Purpose::PlatVerify { card: card.clone(), ends: vec![Sha::new("a".repeat(40))] };
             let pl = verify_plan(&home, &verify, ("ex", &project), clone.clone()).unwrap();
@@ -379,7 +378,10 @@ mod tests {
             assert_eq!(pl.clone.as_deref(), Some(clone.as_str()));
             let pinned = pinned.join("ex-1.json").display().to_string();
             assert_eq!(pl.argv[3..], ["sh", &pinned, "{io}", &state, store.unwrap_or("")], "{store:?}");
-            assert!(pl.argv[2].starts_with(GUARD) && pl.argv[2].contains("export XDG_STATE_HOME=\"$3\"\nguard \"$4\""));
+            assert!(
+                pl.argv[2].starts_with(&guarded(""))
+                    && pl.argv[2].contains("export XDG_STATE_HOME=\"$3\"\nguard \"$4\"")
+            );
         }
         std::fs::remove_dir_all(home.root()).unwrap();
     }
@@ -438,7 +440,10 @@ mod tests {
         assert_eq!(pl.clone.as_deref(), Some(clone.as_str()));
         let pinned = pinned.join("ex-1.json").display().to_string();
         assert_eq!(pl.argv[3..], ["sh", &pinned, "/maps/ex", "ex-1", "ex-1", "{io}", &state]);
-        assert!(pl.argv[2].starts_with(GUARD) && pl.argv[2].contains("export XDG_STATE_HOME=\"$6\"\nguard \"$store\""));
+        assert!(
+            pl.argv[2].starts_with(&guarded(""))
+                && pl.argv[2].contains("export XDG_STATE_HOME=\"$6\"\nguard \"$store\"")
+        );
         assert!(pl.argv[2].contains("flock \"$store\" plat apply"));
         std::fs::remove_dir_all(home.root()).unwrap();
     }
