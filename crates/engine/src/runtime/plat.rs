@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::Engine;
 use super::work::{Plan, failed, finished, plan};
 use super::work_end::read_report;
+use crate::jobs::plat_apply::guarded;
 use crate::paths::Home;
 
 // What the check writes in its `io/`: a marker for a draft that is no regular file, else plat's report.
@@ -22,12 +23,14 @@ const REPORT: &str = "check.json";
 
 // The draft is copied to the sealed snapshot only when it is a regular file, and checked there.
 const CHECK: &str = r#"draft="$1" snap="$2" io="$3"
+guard "$4"
 if [ -L "$draft" ] || [ ! -f "$draft" ]; then : > "$io/no-draft"; exit 0; fi
 cp "$draft" "$snap" && plat check --json --draft "$snap" > "$io/check.json""#;
 
 // The snapshot replaces any file or link at its place in the plans folder; plat's words go to the job's error log.
 const APPROVE: &str = r#"snap="$1" plans="$2" card="$3" n="$4"
 export XDG_STATE_HOME="$5"
+guard "$6"
 mkdir -p "$plans" && rm -f "$plans/$card.json" && cp "$snap" "$plans/$card.json" && plat approve "$card" "$n" 1>&2"#;
 
 // What the verify writes in its `io/`: a marker for a stamped plan the engine couldn't pin, else plat's report.
@@ -37,6 +40,7 @@ const VERIFIED: &str = "verify.json";
 // plat verify of the pinned copy, reading plat's approvals where the stamp wrote them.
 const VERIFY: &str = r#"pinned="$1" io="$2"
 export XDG_STATE_HOME="$3"
+guard "$4"
 if [ ! -f "$pinned" ]; then : > "$io/no-plan"; exit 0; fi
 plat verify --json --draft "$pinned" > "$io/verify.json""#;
 
@@ -47,6 +51,7 @@ const APPLIED: &str = "apply.out";
 // into the store's map, one apply at a time.
 const APPLY: &str = r#"pinned="$1" store="$2" card="$3" main="$4" io="$5"
 export XDG_STATE_HOME="$6"
+guard "$store"
 if [ ! -f "$pinned" ]; then : > "$io/no-plan"; exit 0; fi
 new=$(mktemp "$store/plans/.$card.XXXXXX") && cp "$pinned" "$new" && mv -f "$new" "$store/plans/$card.json" &&
 flock "$store" plat apply "$card" --main "$main" > "$io/apply.out""#;
@@ -140,7 +145,9 @@ pub(super) fn check_plan(
     let draft = home.plat_draft(card);
     let drafts = draft.parent().ok_or("the draft is in a folder")?.display().to_string();
     let snap = snapshot(home, card).display().to_string();
-    let argv = ["sh", "-c", CHECK, "sh", &draft.display().to_string(), &snap, "{io}"].map(str::to_owned).to_vec();
+    let (script, store) = (guarded(CHECK), project.plat_store.clone().unwrap_or_default());
+    let argv =
+        ["sh", "-c", &script, "sh", &draft.display().to_string(), &snap, "{io}", &store].map(str::to_owned).to_vec();
     let mut pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(clone.clone()).ro(drafts);
     pl = pl.rw(folder(&offered(home, card))?).in_clone(clone);
     Ok(match &project.plat_store {
@@ -169,7 +176,8 @@ pub(super) fn approve_plan(
     write_pinned(&stamp_copy(home, card), (&offered(home, card), Path::new(&named)), &[])?;
     let snap = stamp_copy(home, card).display().to_string();
     let n = deliverable.to_string();
-    let argv = ["sh", "-c", APPROVE, "sh", &snap, &plans, card, &n, &state].map(str::to_owned).to_vec();
+    let (script, store) = (guarded(APPROVE), project.plat_store.clone().unwrap_or_default());
+    let argv = ["sh", "-c", &script, "sh", &snap, &plans, card, &n, &state, &store].map(str::to_owned).to_vec();
     let pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(dir);
     let pl = if kept == clone { pl } else { pl.ro(clone.clone()) };
     Ok(pl.rw(kept).rw(state).in_clone(clone))
@@ -189,7 +197,8 @@ pub(super) fn verify_plan(
     let (root, rel, _) = stamped(project, &clone, card);
     write_pinned(&pinned(home, card), (&root, &rel), ends)?;
     let pinned = pinned(home, card).display().to_string();
-    let argv = ["sh", "-c", VERIFY, "sh", &pinned, "{io}", &state].map(str::to_owned).to_vec();
+    let (script, store) = (guarded(VERIFY), project.plat_store.clone().unwrap_or_default());
+    let argv = ["sh", "-c", &script, "sh", &pinned, "{io}", &state, &store].map(str::to_owned).to_vec();
     let pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(clone.clone()).ro(dir).ro(state).in_clone(clone);
     Ok(match &project.plat_store {
         Some(store) => pl.ro(store.clone()),
@@ -214,7 +223,8 @@ pub(super) fn apply_plan(
     let (root, rel, _) = stamped(project, &clone, card);
     write_pinned(&apply_pinned(home, card), (&root, &rel), ends)?;
     let pinned = apply_pinned(home, card).display().to_string();
-    let argv = ["sh", "-c", APPLY, "sh", &pinned, &store, card, branch, "{io}", &state].map(str::to_owned).to_vec();
+    let script = guarded(APPLY);
+    let argv = ["sh", "-c", &script, "sh", &pinned, &store, card, branch, "{io}", &state].map(str::to_owned).to_vec();
     let pl = plan(purpose, JobKind::Check, argv, &clone, name).ro(clone.clone()).ro(dir).rw(state).rw(store);
     Ok(pl.in_clone(clone))
 }
@@ -303,6 +313,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
 
     use super::*;
+    use crate::jobs::plat_apply::GUARD;
     use mork_types::CardId;
 
     fn home() -> Home {
@@ -337,6 +348,8 @@ mod tests {
             let check = Purpose::PlatCheck { card: card.clone(), deliverable: 2 };
             let pl = check_plan(&home, &check, ("ex", &project), clone.clone()).unwrap();
             assert_eq!(pl.read_write, std::slice::from_ref(&offered), "{store:?}");
+            assert!(pl.argv[2].starts_with(GUARD) && pl.argv[2].contains("guard \"$4\""), "{store:?}");
+            assert_eq!(pl.argv.last().map(String::as_str), Some(store.unwrap_or("")));
             let mut read = vec![clone.clone(), drafts.clone()];
             read.extend(store.map(str::to_owned));
             assert_eq!(pl.read_only, read, "{store:?}");
@@ -352,8 +365,9 @@ mod tests {
             assert_eq!(pl.read_only, read, "{store:?}");
             let plans = store.map_or_else(|| ".plat/plans".to_owned(), |s| format!("{s}/plans"));
             let snap = format!("{stamped}/ex-1.json");
-            assert_eq!(pl.argv[3..], ["sh", &snap, &plans, "ex-1", "2", &state], "{store:?}");
-            assert!(pl.argv[2].contains("export XDG_STATE_HOME=\"$5\""));
+            assert_eq!(pl.argv[3..], ["sh", &snap, &plans, "ex-1", "2", &state, store.unwrap_or("")], "{store:?}");
+            assert!(pl.argv[2].contains("export XDG_STATE_HOME=\"$5\"\nguard \"$6\""));
+            assert!(pl.argv[2].starts_with(GUARD));
 
             let verify = Purpose::PlatVerify { card: card.clone(), ends: vec![Sha::new("a".repeat(40))] };
             let pl = verify_plan(&home, &verify, ("ex", &project), clone.clone()).unwrap();
@@ -364,8 +378,8 @@ mod tests {
             assert_eq!(pl.read_only, read, "{store:?}");
             assert_eq!(pl.clone.as_deref(), Some(clone.as_str()));
             let pinned = pinned.join("ex-1.json").display().to_string();
-            assert_eq!(pl.argv[3..], ["sh", &pinned, "{io}", &state], "{store:?}");
-            assert!(pl.argv[2].contains("export XDG_STATE_HOME=\"$3\""));
+            assert_eq!(pl.argv[3..], ["sh", &pinned, "{io}", &state, store.unwrap_or("")], "{store:?}");
+            assert!(pl.argv[2].starts_with(GUARD) && pl.argv[2].contains("export XDG_STATE_HOME=\"$3\"\nguard \"$4\""));
         }
         std::fs::remove_dir_all(home.root()).unwrap();
     }
@@ -424,9 +438,8 @@ mod tests {
         assert_eq!(pl.clone.as_deref(), Some(clone.as_str()));
         let pinned = pinned.join("ex-1.json").display().to_string();
         assert_eq!(pl.argv[3..], ["sh", &pinned, "/maps/ex", "ex-1", "ex-1", "{io}", &state]);
-        assert!(
-            pl.argv[2].contains("export XDG_STATE_HOME=\"$6\"") && pl.argv[2].contains("flock \"$store\" plat apply")
-        );
+        assert!(pl.argv[2].starts_with(GUARD) && pl.argv[2].contains("export XDG_STATE_HOME=\"$6\"\nguard \"$store\""));
+        assert!(pl.argv[2].contains("flock \"$store\" plat apply"));
         std::fs::remove_dir_all(home.root()).unwrap();
     }
 

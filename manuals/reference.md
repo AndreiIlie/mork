@@ -83,6 +83,7 @@ Projects that omit `git_author` and seats without a project use the required `[g
 
 Set `plat_store = "/path/to/my-app-plat"` in `[projects.<name>]` to keep that project's plat map, layout and plans in an absolute folder outside its repository; a relative path fails to load, and Settings doesn't show it.
 Its cards' clones get it as `plat.store` in their local git config, and every seat wall of the project shows it read-only at that path.
+Every plat job runs plat's git with hooks and fsmonitor off, and fails before running plat, as any other failure of that job does, when the clone's git config sets a `plat.store` other than the one Mork set (none on an in-repo map) or moves its work tree.
 A full card is a plat card when its project sets `plat_store` or the commit its clone starts from holds `.plat/map.json`, decided once when its clone is made.
 A plat card's builder and researchers get `MORK_PLAT_DRAFT`, the draft plan's path in the card's shared work folder: the builder writes each deliverable's plat plan there at brief, a later deliverable's starting from the stamped plan, and its recap reaches the approve ask only once `plat check` accepts that draft.
 A walled job copies the draft to a snapshot in the card's sealed folder under Mork's home, which no seat wall shows, and checks it there; a missing draft, a problem in it, or a count of deliverables other than the card's current one withdraws the recap and asks the builder to fix the draft and recap again, and only a failure of the check itself raises a red error ask that `/resume` runs again.

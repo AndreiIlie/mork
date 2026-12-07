@@ -20,9 +20,27 @@ pub struct PlatPart {
     pub state: String,
 }
 
+/// Run before plat in every plat job: plat's git runs no hook and no fsmonitor, as the engine's own doesn't, and
+/// `guard <store>` exits 3 unless the work tree is where it runs and the local `plat.store` is `<store>`, or unset.
+pub const GUARD: &str = r#"export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null \
+GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false
+guard() {
+  [ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] ||
+    { echo "the clone's git config moves its work tree off $(pwd -P), so plat isn't run" >&2; exit 3; }
+  if [ -n "$1" ]; then s=$(git config --local --get plat.store) && [ "$s" = "$1" ]
+  else git config --local --get plat.store > /dev/null; [ $? = 1 ]; fi ||
+    { echo "the clone's git config sets a plat.store other than the one Mork set, so plat isn't run" >&2; exit 3; }
+}
+"#;
+
+/// `body`, run after [`GUARD`], so a builder's edit of its clone's git config can't run code in plat's job or move plat.
+pub fn guarded(body: &str) -> String {
+    format!("{GUARD}{body}")
+}
+
 // plat's own words go to its stdout file; a copy it can forget approvals in stands in for the sealed state.
 const APPLY: &str = r#"state="$1" io="$2" card="$3" main="$4"
-rm -rf "$io/state" && cp -R "$state" "$io/state" &&
+guard "" && rm -rf "$io/state" && cp -R "$state" "$io/state" &&
 XDG_STATE_HOME="$io/state" plat apply "$card" --main "$main" > "$io/apply.out""#;
 
 /// Deliverable i's end_commit pinned to `ends[i]` and every start_commit dropped, as it isn't in plat's fingerprint and
@@ -66,7 +84,7 @@ pub fn apply(dir: &Path, io: &Path, part: &PlatPart, branch: &str) -> Result<Vec
     };
     mork_sys::write_beneath(dir, &rel, pinned.as_bytes()).map_err(io_err(rel.display().to_string()))?;
     let out = Command::new("sh")
-        .args(["-c", APPLY, "sh", &part.state, &io.display().to_string(), &part.card, branch])
+        .args(["-c", &guarded(APPLY), "sh", &part.state, &io.display().to_string(), &part.card, branch])
         .current_dir(dir)
         .stdin(Stdio::null())
         .output()
@@ -128,6 +146,32 @@ mod tests {
         );
         assert_eq!(refusal(""), None);
         assert_eq!(refusal("applied plan \"c\": 1 boxes added, 0 modified, 0 removed\n"), None);
+    }
+
+    #[test]
+    fn the_guard_runs_no_planted_fsmonitor_and_refuses_a_moved_store_or_work_tree() {
+        let dir = std::env::temp_dir().join(format!("plat-guard-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let run = |sh: &str, args: &[&str]| {
+            let out = Command::new("sh").args(["-c", sh, "sh"]).args(args).current_dir(&dir).output().unwrap();
+            out.status.code()
+        };
+        let git = |args: &str| assert_eq!(run(&format!("git {args}"), &[]), Some(0), "git {args}");
+        let guard = |store: &str| run(&guarded("guard \"$1\""), &[store]);
+        git("init -q");
+        assert_eq!((guard(""), guard("/maps/ex")), (Some(0), Some(3)), "an in-repo clone");
+        let ran = dir.join("ran");
+        git(&format!("config core.fsmonitor \"sh -c 'touch {}; exit 1' --\"", ran.display()));
+        git("ls-files --others");
+        assert!(ran.exists(), "the planted fsmonitor runs for a plain git");
+        std::fs::remove_file(&ran).unwrap();
+        assert_eq!(run(&guarded("git ls-files --others"), &[]), Some(0));
+        assert!(!ran.exists(), "no planted fsmonitor runs for plat's git");
+        git("config plat.store /maps/ex");
+        assert_eq!((guard("/maps/ex"), guard(""), guard("/maps/other")), (Some(0), Some(3), Some(3)));
+        git(&format!("config core.worktree {}", dir.join("sub").display()));
+        assert_eq!(guard("/maps/ex"), Some(3), "a moved work tree");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
