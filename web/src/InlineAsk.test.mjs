@@ -52,3 +52,35 @@ test("keepLines preserves fenced code inside blockquotes and nested lists", () =
     ["1. Outer", "   1. Inner", "", "      ```sh", "      cmd \\", "        --flag", "      ```"].join("\n"),
   );
 });
+
+test("keepLines leaves indented code verbatim at top level, in a list and in a quote", () => {
+  const top = ["Run:", "", "    npm test \\", "    - a", "    b", "", "After", "Next"].join("\n");
+  assert.equal(keepLines(top), ["Run:", "", "    npm test \\", "    - a", "    b", "", "After  ", "Next"].join("\n"));
+
+  const listed = ["- Item", "", "      npm test \\", "      --flag", "", "  After", "  Next"].join("\n");
+  assert.equal(keepLines(listed), ["- Item", "", "      npm test \\", "      --flag", "", "  After  ", "  Next"].join("\n"));
+
+  const quoted = ["> Run:", ">", ">     npm test \\", ">     --flag", ">", "> After", "> Next"].join("\n");
+  assert.equal(
+    keepLines(quoted),
+    ["> Run:  ", ">", ">     npm test \\", ">     --flag", ">  ", "> After  ", "> Next"].join("\n"),
+  );
+});
+
+test("keepLines keeps indented backticks inside a fence from closing it", () => {
+  const input = ["```sh", "cat <<EOF", "    ```", "    - a", "    b", "EOF", "```", "After", "Next"].join("\n");
+  assert.equal(keepLines(input), ["```sh", "cat <<EOF", "    ```", "    - a", "    b", "EOF", "```", "After  ", "Next"].join("\n"));
+});
+
+test("keepLines preserves indented code created by a list separator", () => {
+  const item = "- Here is a Markdown example:";
+  const code = ["      ```sh", "      npm test \\", "        --watch", "      - a", "      b", "      ```"];
+  const after = "Can we use it?";
+  assert.equal(keepLines([item, ...code, after].join("\n")), [item, "", ...code, after].join("\n"));
+});
+
+test("keepLines leaves lines starting with > inside a fence as written", () => {
+  const code = ["```text", "> ```", "> quoted \\", ">   deeper", "plain", "```"];
+  const input = [...code, "After", "Next"].join("\n");
+  assert.equal(keepLines(input), [...code, "After  ", "Next"].join("\n"));
+});

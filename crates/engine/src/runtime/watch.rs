@@ -310,6 +310,7 @@ impl Engine {
             limit_reached: stream.limit_rejected.is_some(),
             limit_reset: stream.limit_rejected.flatten(),
             rejected_pool: stream.rejected_pool.clone(),
+            credit_rejected: stream.credit_rejected,
             auth_expired: stream.auth_expired,
             policy_refused: stream.policy_refused,
             cost_micros: stream.cost_usd.map(cli::micros),

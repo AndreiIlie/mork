@@ -7,6 +7,7 @@ pub mod children;
 pub mod choice;
 pub mod closing;
 pub mod costs;
+pub(crate) mod credits;
 pub mod ends;
 pub(crate) mod foremen;
 pub mod fresh;

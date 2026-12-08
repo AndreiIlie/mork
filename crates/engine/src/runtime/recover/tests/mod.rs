@@ -344,6 +344,53 @@ fn live_codex_reasoning_and_tools_acknowledge_steers() {
 }
 
 #[test]
+fn recovered_claude_credit_rejection_is_persisted_before_retry() {
+    use mork_core::state::CreditClosure;
+    use mork_types::usage::ClaudeAccountStatus;
+
+    const MODEL: &str = "claude-fable-5-2";
+    const RESET: i64 = 4_102_444_800;
+    let fixture = Fixture::new();
+    let mut engine = fixture.open();
+    let mut job = engine.state.jobs[JOB].clone();
+    job.spec.argv = ["claude", "--model", MODEL, "--effort", "high"].map(str::to_owned).into();
+    job.account = Some("team".into());
+    job.auth_stamp = Some("stamp".into());
+    let other = CreditClosure { stamp: Some("other-stamp".into()), reset_ms: None };
+    let changes = [
+        Change::PutJob(Box::new(job)),
+        Change::PutCreditClosure { account: "max".into(), model: MODEL.into(), closure: other.clone() },
+        Change::PutCreditClosure { account: "team".into(), model: "claude-opus-5-5".into(), closure: other.clone() },
+    ];
+    engine.store.commit(&changes, &[], 2).unwrap();
+    drop(engine);
+    fixture.output(json!({"type": "rate_limit_event", "rate_limit_info": {
+        "status": "rejected", "errorCode": "credits_required", "resetsAt": RESET
+    }}));
+    fixture
+        .output(json!({"type": "result", "is_error": true, "api_error_code": "credits_required", "result": "credits"}));
+    files::write_json(
+        &fixture.dir.exit_path(),
+        &ExitRecord { code: Some(1), signal: None, ended_ms: 3, stopped: false, left: vec![], error: None },
+    )
+    .unwrap();
+
+    let mut engine = fixture.open();
+    engine.views_cache.claude_accounts.statuses.insert("team".into(), ClaudeAccountStatus::ready_with("stamp"));
+    engine.recover_jobs();
+    assert!(matches!(engine.state.agents[AGENT].owed, Some(Owed::Retry { .. })));
+    assert!(matches!(engine.state.jobs[JOB].settled, Some(Settlement::Failed { .. })));
+    assert!(engine.state.limits.is_empty());
+    drop(engine);
+
+    let reopened = fixture.open();
+    let closures = &reopened.state.credit_closures;
+    assert_eq!(closures["team"][MODEL], CreditClosure { stamp: Some("stamp".into()), reset_ms: Some(RESET * 1000) });
+    assert_eq!(closures["team"]["claude-opus-5-5"], other);
+    assert_eq!(closures["max"][MODEL], other);
+}
+
+#[test]
 fn completed_turn_applies_its_reply_and_input_receipts_once() {
     let fixture = Fixture::new();
     let mut before = fixture.open();

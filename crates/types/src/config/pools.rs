@@ -17,6 +17,9 @@ pub struct PoolConfig {
     /// Display label in Usage and the model picker; defaults to `claude <name>` for Claude pools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Full Claude model IDs this subscription cannot run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude_models: Option<Vec<String>>,
     /// Monthly subscription price in whole dollars; omitted leaves the pool unpriced for engine choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly: Option<u32>,
@@ -32,6 +35,11 @@ pub struct PoolConfig {
 }
 
 impl PoolConfig {
+    /// Whether this pool permits the model in its configuration.
+    pub fn allows_model(&self, model: &str) -> bool {
+        self.exclude_models.as_ref().is_none_or(|ids| ids.iter().all(|id| id != model))
+    }
+
     /// Convenience constructor for a configured Claude subscription pool with optional monthly price.
     pub fn claude(label: Option<String>, monthly: Option<u32>) -> Self {
         Self { cli: Some(Cli::Claude), label, monthly, ..Self::default() }

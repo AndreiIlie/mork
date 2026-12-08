@@ -195,6 +195,8 @@ pub struct Quote {
     pub reached: bool,
     /// A Claude pool is missing, duplicate, unconfigured, or expired on its current credentials (fac-856).
     pub auth_blocked: bool,
+    /// The Claude model is excluded on this account or closed by a credit rejection.
+    pub pair_blocked: bool,
     /// Its bounded pace weighed by its stance, or fixed at 0.2 for burn.
     pub factor: f64,
     pub stance: Option<Stance>,
@@ -213,6 +215,8 @@ pub fn quote(
     let key = pool(cli, model, account);
     let prediction = resets::predicted(state, &key, ctx.now);
     let auth_blocked = sign_in_blocked(state, ctx, cli, account);
+    let pair_blocked =
+        cli == Cli::Claude && account.is_some_and(|name| super::credits::blocked(state, ctx, name, model));
     let normal = five_hour_normal(ctx.config, cli, bucket(cli, model), account);
     let Gate { mut spare, shut, gap, reached, weeks, .. } =
         gate(&state.limits, ctx.now, account, cli, model, auth_blocked, prediction, retry, normal);
@@ -233,7 +237,7 @@ pub fn quote(
         Some(Stance::Save) => pace * 2.0,
         _ => pace,
     };
-    Quote { spare, open, reached, auth_blocked, factor, stance }
+    Quote { spare, open: open && !pair_blocked, reached, auth_blocked, pair_blocked, factor, stance }
 }
 
 // The tightest window governs: burn rate over the rate its quota left after reservations allows. A week's is 1

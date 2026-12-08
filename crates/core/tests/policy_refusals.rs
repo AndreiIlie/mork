@@ -11,7 +11,7 @@ use mork_types::ask::AskKind;
 use mork_types::config::{Cli, Effort};
 use mork_types::cost::Selection;
 use mork_types::state::{AgentStatus, Choice, Owed, Sender};
-use mork_types::usage::Stance;
+use mork_types::usage::{Limit, Stance};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
@@ -50,11 +50,18 @@ fn engine(cli: Cli, model: &str, effort: Effort) -> Choice {
 }
 
 // `key`'s turn on Codex SOL, refused by its provider's cyber policy.
-fn refused(s: &mut Sim, key: &str) {
+fn refused(s: &mut Sim, key: &str, words: &str) {
     let id = s.turn_started(key);
     let selection = Some(Selection { cli: Cli::Codex, model: SOL.into(), effort: Effort::Xhigh });
     let session = SessionSeen { started: true, policy_refused: true, selection, ..Default::default() };
-    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err(CYBER.into()), session } });
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err(words.into()), session } });
+}
+
+fn retry(s: &mut Sim) {
+    let say =
+        json!({"say": {"place": format!("{R1}/dm"), "to": "researcher-1", "text": "Try again", "kind": "request"}});
+    s.cmd(Sender::Agent(BUILDER.into()), say).unwrap();
+    assert_eq!(s.state.agents[R1].owed, Some(Owed::Wake));
 }
 
 fn error_asks(s: &Sim) -> usize {
@@ -71,13 +78,24 @@ fn choice_whys(s: &Sim) -> Vec<Value> {
 }
 
 #[test]
-fn an_engine_chosen_child_refused_on_codex_reports_to_its_parent_and_moves_off_codex() {
+fn an_engine_chosen_child_refused_on_codex_reports_despite_another_models_limit() {
     let mut s = sim(&[opus()]);
     spawn(&mut s);
     // The builder owes nothing of its own, so only the report wakes it.
     s.state.agents.get_mut(BUILDER).unwrap().owed = None;
     assert!(!s.owed(BUILDER));
-    refused(&mut s, R1);
+    let limit = Limit {
+        cli: Cli::Codex,
+        account: None,
+        bucket: "gpt-6.2-astra".into(),
+        window: "5h".into(),
+        percent: Some(100),
+        resets_at: Some(s.now / 1000 + 3600),
+        reached: true,
+        seen_ms: s.now,
+    };
+    s.state.limits.insert(limit.key(), limit);
+    refused(&mut s, R1, CYBER);
 
     assert_eq!(error_asks(&s), 0);
     let a = &s.state.agents[R1];
@@ -94,10 +112,7 @@ fn an_engine_chosen_child_refused_on_codex_reports_to_its_parent_and_moves_off_c
     assert!(s.owed(BUILDER));
 
     // The parent's message retries it; a later re-choice, its Claude pool closed, still leaves Codex out.
-    let say =
-        json!({"say": {"place": format!("{R1}/dm"), "to": "researcher-1", "text": "Try again", "kind": "request"}});
-    s.cmd(Sender::Agent(BUILDER.into()), say).unwrap();
-    assert_eq!(s.state.agents[R1].owed, Some(Owed::Wake));
+    retry(&mut s);
     s.scores = common::scores_with(&[opus(), row("agy", "gemini-4-neon", "high", 980.0)]);
     s.state.stances.get_mut("claude live").unwrap().stance = Stance::Skip;
     s.apply(Event::Tick);
@@ -112,7 +127,7 @@ fn an_operator_picked_child_keeps_its_pair_and_its_report_says_so() {
     let pick = json!({"pick": {"agent": R1, "cli": "codex", "model": SOL, "effort": "xhigh"}});
     s.operator(pick).unwrap();
     s.journal.clear();
-    refused(&mut s, R1);
+    refused(&mut s, R1, CYBER);
 
     let a = &s.state.agents[R1];
     assert_eq!(
@@ -127,25 +142,50 @@ fn an_operator_picked_child_keeps_its_pair_and_its_report_says_so() {
         report(&s)
     );
     assert_eq!(error_asks(&s), 0);
+    retry(&mut s);
+    s.apply(Event::Tick);
+    assert!(s.owed(R1));
 }
 
 #[test]
-fn a_child_with_no_other_cli_open_keeps_its_pair() {
-    let mut s = sim(&[]);
+fn a_refused_child_waits_for_another_cli_before_running_its_requested_retry() {
+    let mut s = sim(&[opus()]);
+    s.state.stances.get_mut("claude live").unwrap().stance = Stance::Skip;
     spawn(&mut s);
-    refused(&mut s, R1);
+    refused(&mut s, R1, "");
 
     let a = &s.state.agents[R1];
     assert_eq!((a.pending.clone(), a.choice.as_ref().map(|c| c.cli)), (None, Some(Cli::Codex)));
-    assert!(report(&s).contains("Its pair stays: no other CLI is open."), "{}", report(&s));
+    assert_eq!(
+        report(&s),
+        "researcher-1 was refused by Codex's content policy. No other CLI is open. Message it to retry it."
+    );
     assert_eq!(error_asks(&s), 0);
+    retry(&mut s);
+    s.apply(Event::Tick);
+    assert!(!s.owed(R1));
+    assert_eq!(s.state.agents[R1].owed, Some(Owed::Wake));
+    assert_eq!(s.state.agents[R1].pending, None);
+
+    s.state.agents.get_mut(BUILDER).unwrap().owed = None;
+    spawn(&mut s);
+    s.turn("web-1/researcher-2", common::reply("reported", "Done"));
+    assert!(s.owed(BUILDER), "a retry waiting for an alternate CLI cannot hold a sibling's report");
+
+    s.state.stances.get_mut("claude live").unwrap().stance = Stance::Burn;
+    s.apply(Event::Tick);
+    assert_eq!(s.state.agents[R1].pending, Some(engine(Cli::Claude, "claude-opus-5-5", Effort::High)));
+    assert_eq!(choice_whys(&s).last(), Some(&json!("policy refused")));
+    assert!(s.owed(R1));
+    s.turn_started(R1);
+    assert_eq!(s.state.agents[R1].choice, Some(engine(Cli::Claude, "claude-opus-5-5", Effort::High)));
 }
 
 #[test]
 fn a_refused_builder_still_raises_the_red_error_ask() {
     let mut s = sim(&[opus()]);
     s.state.agents.get_mut(BUILDER).unwrap().owed = Some(Owed::Wake);
-    refused(&mut s, BUILDER);
+    refused(&mut s, BUILDER, CYBER);
 
     assert_eq!(error_asks(&s), 1);
     assert!(s.state.agents[BUILDER].refused_clis.is_empty());

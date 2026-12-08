@@ -39,7 +39,7 @@ pub(super) fn drop_baselines(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
 }
 
 /// The version whose upgrade deletes plat's work, asks and stream lines, moving on the cards waiting on them (fac-960).
-pub(super) const PLAT_GONE: u32 = 72;
+pub(super) const PLAT_GONE: u32 = 73;
 
 const PLAT_WORK: &str = "('plat-check', 'plat-approve', 'plat-verify', 'plat-amend', 'plat-apply')";
 
@@ -271,7 +271,7 @@ mod tests {
     #[test]
     // why: a failed database operation fails this test.
     #[allow(clippy::unwrap_used)]
-    fn a_version_70_state_opens_at_71_without_its_baseline_seats_or_steps() {
+    fn a_version_70_state_opens_at_latest_without_its_baseline_seats_or_steps() {
         let dir = std::env::temp_dir().join(format!("mork-state-v70-{}", crate::random::uuid().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let db = dir.join("state.db");
@@ -305,7 +305,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    // A plat row as a version 71 state kept it, of a purpose this build no longer decodes.
+    // A plat row as a version 72 state kept it, of a purpose this build no longer decodes.
     fn plat_job(id: &str, status: &str, purpose: &serde_json::Value) -> [String; 3] {
         let owner = purpose["card"].as_str().unwrap().to_owned() + "/" + purpose["purpose"].as_str().unwrap();
         let spec = serde_json::json!({"format": 1, "id": id, "kind": "check", "owner": owner, "argv": [], "cwd": "/",
@@ -330,11 +330,11 @@ mod tests {
     #[test]
     // why: a failed database operation fails this test.
     #[allow(clippy::unwrap_used)]
-    fn a_version_71_state_opens_at_72_without_plat_and_its_waiting_cards_move_on() {
+    fn a_version_72_state_opens_at_73_without_plat_and_its_waiting_cards_move_on() {
         use mork_types::orchestrator::{OrchestratorEvent, OrchestratorWhat};
         use mork_types::work::Purpose;
         use serde_json::json;
-        let dir = std::env::temp_dir().join(format!("mork-state-v71-{}", crate::random::uuid().unwrap()));
+        let dir = std::env::temp_dir().join(format!("mork-state-v72-{}", crate::random::uuid().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let db = dir.join("state.db");
         let mut store = Store::open(&db, "test").unwrap();
@@ -419,7 +419,7 @@ mod tests {
             let sql = "INSERT INTO pa_events (seq, project, data) VALUES (?1, 'web', ?2)";
             store.conn.execute(sql, rusqlite::params![line["seq"].as_i64(), line.to_string()]).unwrap();
         }
-        store.conn.pragma_update(None, "user_version", 71).unwrap();
+        store.conn.pragma_update(None, "user_version", 72).unwrap();
         drop(store);
         let store = Store::open(&db, "test").unwrap();
         assert_eq!(store.version, crate::store::schema::NEWEST);

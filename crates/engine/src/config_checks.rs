@@ -1,8 +1,8 @@
 // Value checks for config keys added in fac-721, kept beside config.rs to stay under file caps.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use mork_types::config::{BUILT_IN_POOLS, Cli, Config, PoolConfig};
+use mork_types::config::{BUILT_IN_POOLS, Cli, Config, PoolConfig, offered};
 
 use crate::config::{ConfigError, key_line, table_line};
 
@@ -107,6 +107,7 @@ fn check_built_in_pool(text: &str, name: &str, pool: &PoolConfig) -> Result<(), 
     for (field, present) in [
         ("cli", pool.cli.is_some()),
         ("label", pool.label.is_some()),
+        ("exclude_models", pool.exclude_models.is_some()),
         ("fable_points_per_dollar", pool.fable_points_per_dollar.is_some()),
     ] {
         if present {
@@ -153,9 +154,28 @@ fn check_claude_pool<'a>(
         });
     }
     check_claude_label(text, config, name, pool, labels)?;
+    check_excluded_models(text, name, pool.exclude_models.as_deref().unwrap_or_default())?;
     check_rate(text, name, "points_per_dollar", pool.points_per_dollar)?;
     check_rate(text, name, "fable_points_per_dollar", pool.fable_points_per_dollar)?;
     check_rate(text, name, "five_hour_points_per_dollar", pool.five_hour_points_per_dollar)
+}
+
+fn check_excluded_models(text: &str, name: &str, models: &[String]) -> Result<(), ConfigError> {
+    let mut seen = BTreeSet::new();
+    for model in models {
+        let problem = if !offered(Cli::Claude, model) {
+            "unknown Claude model ID"
+        } else if !seen.insert(model) {
+            "repeated Claude model ID"
+        } else {
+            continue;
+        };
+        return Err(ConfigError::Value {
+            line: key_line(text, &["pools", name], "exclude_models"),
+            message: format!("pool `{name}` exclude_models: {problem} `{model}`"),
+        });
+    }
+    Ok(())
 }
 
 fn check_claude_label<'a>(

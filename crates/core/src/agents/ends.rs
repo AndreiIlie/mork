@@ -31,9 +31,10 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
         return crate::decide::jobs::job_ended(state, job, end, ctx);
     }
     let Some(agent) = state.agents.get(&job.owner).filter(|_| !job.detached) else {
-        return settle_detached(state, job, end, ctx.now);
+        return settle_detached(state, job, end, ctx);
     };
     let mut p = Poster::for_ctx(state, ctx);
+    p.other.extend(super::credits::rejected(state, job, end, ctx));
     p.ending = Some(job.id.clone());
     let mut a = agent.clone();
     let mut woken = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
@@ -59,7 +60,6 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     let how = match end {
         JobEnd::Stopped => crate::messages::interrupts::stopped(&mut a, &job),
         JobEnd::Cut { .. } => cut(&mut p, &mut a, &job),
-        // Every failed turn: the reset rule first (1.4.10.2, M2.3).
         JobEnd::Failed { words } => failed_or_waits(&mut p, &mut a, &job, words, &SessionSeen::default(), ctx),
         JobEnd::Finished { reply: Err(words), session } => failed_or_waits(&mut p, &mut a, &job, words, session, ctx),
         JobEnd::Finished { reply: Ok(reply), .. } => match apply_reply(&mut p, &mut a, &job, reply, ctx) {
@@ -94,9 +94,10 @@ fn after_turn(p: &mut Poster<'_>, a: &mut Agent, job: &Job) {
 }
 
 // A detached brief turn's cut still clears its live seat's held sections (fac-629).
-fn settle_detached(state: &State, job: &Job, end: &JobEnd, now: i64) -> Decision {
+fn settle_detached(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Decision {
     let how = if job.stop_requested { Settlement::Stopped } else { Settlement::Cut };
-    let mut changes = vec![settle(job, how, now)];
+    let mut changes = vec![settle(job, how, ctx.now)];
+    changes.extend(super::credits::rejected(state, job, end, ctx));
     if let JobEnd::Cut { session } = end
         && let Some(mut a) = state.agents.get(&job.owner).filter(|a| session.compacted || !a.held.is_empty()).cloned()
     {
@@ -200,26 +201,31 @@ fn failed_or_waits(
     session: &SessionSeen,
     ctx: Ctx<'_>,
 ) -> Settlement {
+    if session.credit_rejected.is_some() {
+        a.owed = Some(retry_of(p.state, a, job, false));
+        a.status = AgentStatus::Idle;
+        a.not_before = None;
+        return Settlement::Failed { words: words.to_owned() };
+    }
     if session.auth_expired
         && let Some(account) = job.account.as_deref()
     {
         wait_for_auth(p, a, job, account, ctx);
         return Settlement::Failed { words: words.to_owned() };
     }
-    match super::usage::limit_reset(p.state, a, session, ctx) {
-        Some(until) => {
-            wait_for_limit(p, a, job, until, session, ctx);
-            Settlement::Failed { words: words.to_owned() }
-        }
-        None => match refusing_cli(a, session) {
-            Some(cli) => {
-                in_error(a, words);
-                super::children::refused(p, a, cli, words, ctx);
-                Settlement::Failed { words: words.to_owned() }
-            }
-            None => failed(p, a, words),
-        },
+    // A stored limit alone cannot explain a turn that reported a policy refusal.
+    if !session.limit_reached
+        && let Some(cli) = refusing_cli(a, session)
+    {
+        in_error(a, words);
+        super::children::refused(p, a, cli, words, ctx);
+        return Settlement::Failed { words: words.to_owned() };
     }
+    if let Some(until) = super::usage::limit_reset(p.state, a, session, ctx) {
+        wait_for_limit(p, a, job, until, session, ctx);
+        return Settlement::Failed { words: words.to_owned() };
+    }
+    failed(p, a, words)
 }
 
 // A child's policy refusal goes to its parent, never to an error ask (fac-827): the CLI its turn launched on.

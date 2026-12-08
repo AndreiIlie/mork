@@ -377,7 +377,10 @@ A topic reviewer's first valid `review-fail` with empty `findings` gets one conf
 The reviewer adds the findings or repeats the empty failure to confirm it.
 A cut turn runs once more, checking first what it already did.
 A failed turn raises an error ask; a message or `resume` runs it again.
-A researcher's or reviewer's turn its provider refuses for a content policy raises none: it reports to its parent, and that seat's engine choices leave the refusing CLI out from then on.
+A researcher's or reviewer's turn its provider refuses for a content policy raises no error ask.
+The parent hears the refusal and the child's next pair or why one could not be chosen.
+A message to the child requests a retry.
+If its engine pair was refused, the retry waits until the engine can choose a CLI that has never refused that seat.
 When a seat's pool reaches a usage limit, or closes before the seat's session starts, the engine chooses its model and effort again at the same rating and asks nobody.
 With no open candidate it waits until one opens; a closing turn, the operator's pick and a pair launched before the engine chose wait for the reset.
 

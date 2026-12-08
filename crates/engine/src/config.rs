@@ -274,6 +274,24 @@ mod tests {
     }
 
     #[test]
+    fn credit_gated_model_exclusions_validate_the_field() -> Result<(), ConfigError> {
+        let config = |pool: &str| parse(&format!("[mork]\n[git]\nauthor = 'A <a@b>'\n{pool}"));
+        let team = |models: &str| format!("[pools.team]\ncli = 'claude'\nexclude_models = {models}");
+        let valid = config(&team("['claude-fable-5-2']"))?;
+        assert!(valid.claude_pool("team").is_some_and(|p| !p.allows_model("claude-fable-5-2")));
+        assert!(config(&team("[]"))?.claude_pool("team").is_some_and(|p| p.allows_model("claude-fable-5-2")));
+        for (pool, line, problem) in [
+            ("[pools.codex]\nexclude_models = []".to_owned(), 5, "built-in pool"),
+            (team("['Fable']"), 6, "unknown Claude model ID"),
+            (team("['claude-fable-5-2', 'claude-fable-5-2']"), 6, "repeated Claude model ID"),
+        ] {
+            assert!(matches!(config(&pool), Err(ConfigError::Value { line: l, message })
+                if l == line && message.contains("exclude_models") && message.contains(problem)));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn port_range_defaults_only_when_omitted() -> Result<(), ConfigError> {
         let config = |fields: &str| parse(&format!("[mork]\n{fields}\n[git]\nauthor = 'A <a@b>'"));
         assert_eq!(config("")?.mork.port_range, "26000-26999");
