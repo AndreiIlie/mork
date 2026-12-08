@@ -166,7 +166,7 @@ impl Engine {
         let seat = self.seat_of(&a.key)?;
         cli::agy::walled(&seat, self.ctx.wall_of(&seat))?;
         let now = clock::now_ms();
-        let id = random::job_id(now, &a.key).map_err(|e| e.to_string())?;
+        let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
         let io = TurnIo::new(&self.opts.home, a.io.as_deref(), &id);
         let (io_s, job_io) = (io.seat.display().to_string(), io.job.display().to_string());
         let schema = mork_core::agents::reply::schema_of(a, seat.cli, self.ctx.config.mork.project.is_some());

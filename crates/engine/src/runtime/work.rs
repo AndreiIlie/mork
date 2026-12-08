@@ -170,7 +170,9 @@ impl Engine {
 
     // Without an ID the work stays owed, so recovery can start it once entropy is available.
     fn work_id(&self, now: i64, owner: &AgentKey) -> Option<JobId> {
-        random::job_id(now, owner).inspect_err(|e| self.log(&format!("{owner}: no job id: {e}"))).ok()
+        random::job_id(now, owner, &self.opts.home.jobs())
+            .inspect_err(|e| self.log(&format!("{owner}: no job id: {e}")))
+            .ok()
     }
 
     pub(super) fn plan_work(&self, purpose: &Purpose) -> Result<Plan, String> {
