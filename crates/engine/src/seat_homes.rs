@@ -10,6 +10,8 @@ use serde_json::Value;
 use crate::jobs::wall::WallPlaces;
 use crate::{login_files, paths::Home};
 
+const STYLE_PLUGIN: &str = ".gemini/config/plugins/operator-style";
+
 pub(crate) fn mkdir(root: &Path, rel: &Path) -> io::Result<()> {
     let mut path = PathBuf::new();
     for part in rel.components() {
@@ -90,10 +92,14 @@ pub(crate) fn prepare(
     dir: &Path,
     (cli, account): (Cli, Option<&str>),
     author: &str,
+    style: Option<&str>,
     places: &mut WallPlaces,
 ) -> io::Result<()> {
     login_places(home, dir, cli, account, places)?;
     mork_sys::write_beneath(dir, Path::new(".gitconfig"), git_identity(author).as_bytes())?;
+    if cli == Cli::Agy {
+        style_plugin(dir, style)?;
+    }
     if cli == Cli::Claude {
         let rel = Path::new(login_files::CLAUDE_CONFIG);
         let source = match account {
@@ -105,6 +111,19 @@ pub(crate) fn prepare(
         mork_sys::write_beneath(dir, rel, &serde_json::to_vec(&local)?)?;
     }
     Ok(())
+}
+
+// agy enables a plugin folder by its manifest alone, so removing both files leaves no plugin.
+fn style_plugin(dir: &Path, style: Option<&str>) -> io::Result<()> {
+    let plugin = Path::new(STYLE_PLUGIN);
+    let (manifest, rule) = (plugin.join("plugin.json"), plugin.join("rules/AGENTS.md"));
+    let Some(text) = style else {
+        mork_sys::remove_beneath(dir, &rule)?;
+        return mork_sys::remove_beneath(dir, &manifest);
+    };
+    mkdir(dir, &plugin.join("rules"))?;
+    mork_sys::write_beneath(dir, &manifest, br#"{"name":"operator-style"}"#)?;
+    mork_sys::write_beneath(dir, &rule, text.as_bytes())
 }
 
 fn account_json(dir: &Path, rel: &Path) -> io::Result<Value> {
@@ -144,6 +163,30 @@ mod tests {
     fn git_author_preserves_gitconfig_punctuation() {
         let identity = git_identity(r#"A "B" \ C <tag#work@example.org>"#);
         assert_eq!(identity, "[user]\n\tname = \"A \\\"B\\\" \\\\ C\"\n\temail = \"tag#work@example.org\"\n");
+    }
+
+    #[test]
+    fn agy_home_holds_the_style_plugin_only_while_a_style_applies() -> io::Result<()> {
+        let root = std::env::temp_dir().join(crate::random::uuid().unwrap());
+        let (home, plugin) = (Home::new(root.join("mork")), Path::new(STYLE_PLUGIN));
+        let files = |dir: &Path| (dir.join(plugin).join("plugin.json"), dir.join(plugin).join("rules/AGENTS.md"));
+        let agy = root.join("agy");
+        let (manifest, rule) = files(&agy);
+        let mut places = WallPlaces::default();
+        prepare(&home, &agy, (Cli::Agy, None), "A <a@example.org>", None, &mut places)?;
+        assert!(!manifest.exists() && !rule.exists());
+        prepare(&home, &agy, (Cli::Agy, None), "A <a@example.org>", Some("Be brief."), &mut places)?;
+        assert_eq!(std::fs::read_to_string(&manifest)?, r#"{"name":"operator-style"}"#);
+        assert_eq!(std::fs::read_to_string(&rule)?, "Be brief.");
+        prepare(&home, &agy, (Cli::Agy, None), "A <a@example.org>", None, &mut places)?;
+        assert!(!manifest.exists() && !rule.exists());
+        std::fs::remove_dir(agy.join(plugin).join("rules"))?;
+        std::os::unix::fs::symlink(&root, agy.join(plugin).join("rules"))?;
+        assert!(prepare(&home, &agy, (Cli::Agy, None), "A <a@example.org>", Some("Be brief."), &mut places).is_err());
+        let codex = root.join("codex");
+        prepare(&home, &codex, (Cli::Codex, None), "A <a@example.org>", Some("Be brief."), &mut places)?;
+        assert!(!codex.join(".gemini").exists());
+        std::fs::remove_dir_all(root)
     }
 
     #[test]

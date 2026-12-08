@@ -278,6 +278,27 @@ pub fn write_beneath(dir: &std::path::Path, rel: &std::path::Path, bytes: &[u8])
     openat2(&dir_of(dir)?, rel, flags, 0o600, BENEATH)?.write_all(bytes)
 }
 
+/// Unlinks the file `rel` beneath `dir` through no symlink; a missing file or parent folder is done.
+pub fn remove_beneath(dir: &std::path::Path, rel: &std::path::Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let missing = |e: io::Error| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) };
+    let name = rel.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
+    let base = dir_of(dir)?;
+    let parent = match rel.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(p) => match open_dir_beneath(&base, p) {
+            Ok(parent) => parent,
+            Err(e) => return missing(e),
+        },
+        None => base,
+    };
+    let cname = std::ffi::CString::new(name.as_bytes()).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    // SAFETY: unlinkat reads `cname`, a NUL-terminated string we own, beside a live descriptor.
+    if unsafe { libc::unlinkat(parent.as_raw_fd(), cname.as_ptr(), 0) } != 0 {
+        return missing(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn dir_of(dir: &std::path::Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()

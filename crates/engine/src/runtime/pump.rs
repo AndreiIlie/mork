@@ -194,7 +194,7 @@ impl Engine {
             Cli::Agy => (cli::agy::argv(&seat, plan.session.as_deref().filter(|_| plan.resume), &job_io), None, None),
         };
         // Its wall first, which moves a walled turn's folder and `MORK_CLONE` with its clone.
-        let mut places = self.turn_places(&io, &mut place, &seat)?;
+        let mut places = self.turn_places(&io, &mut place, &seat, a)?;
         let mut env = self.ctx.env(&id, &a.key, Some(&seat), &place.toolchains, &io.seat);
         crate::seat_homes::env(&self.opts.home, &io.home, claude_account(&seat), &mut env);
         env.extend(std::mem::take(&mut place.env));
@@ -249,6 +249,7 @@ impl Engine {
         io: &TurnIo,
         place: &mut TurnPlace,
         seat: &Seat,
+        agent: &mork_types::state::Agent,
     ) -> Result<crate::jobs::wall::WallPlaces, String> {
         let (ro, rw, credentials) = (take(&mut place.read_only), take(&mut place.read_write), seat.credentials.clone());
         let walled = self.ctx.wall_of(seat) != WallMode::None;
@@ -259,7 +260,10 @@ impl Engine {
         };
         folder::make_seat_io(&io.seat).map_err(|e| e.to_string())?;
         let author = self.ctx.config.git_author(place.project.as_deref());
-        crate::seat_homes::prepare(&self.opts.home, &io.home, (seat.cli, claude_account(seat)), author, &mut places)
+        // Claude and Codex take the style in their argv; agy reads it from a plugin rule in its home.
+        let style = (seat.cli == Cli::Agy).then(|| self.style(agent)).flatten();
+        let cli = (seat.cli, claude_account(seat));
+        crate::seat_homes::prepare(&self.opts.home, &io.home, cli, author, style.as_deref(), &mut places)
             .map_err(|e| format!("seat home: {e}"))?;
         if walled {
             crate::seat_homes::caches(&self.opts.home.caches(), &io.home, &self.ctx.config.mork, &mut places)
