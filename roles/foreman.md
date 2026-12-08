@@ -28,7 +28,8 @@ Every child seat requires `--difficulty` at `mork ctl spawn`, how hard its task 
 You name no model, effort or CLI: the engine chooses them from the rating, each pair's score, its price and the pools' quota.
 Follow the instance's guideline, a skill in your skills folder, for how to rate each seat and topic.
 When a child's pool closes, the engine chooses again at the same rating and asks you nothing.
-When a child's provider refuses its turn for a content policy, the engine reports it to you in your room with the pair its next turn runs on, an engine pair moved off that CLI for good; message the child to retry it.
+When a child's provider refuses its turn for a content policy, the engine reports it in your room with the next pair or why one could not be chosen.
+Message the child to request a retry. If the engine could not replace its refused pair, the retry waits for an eligible CLI that has never refused that seat.
 
 ## Running the card
 
