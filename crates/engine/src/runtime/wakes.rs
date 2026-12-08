@@ -200,7 +200,7 @@ impl Engine {
         self.wakes.no_login_said = false;
         let now = clock::now_ms();
         let owner = mork_types::AgentKey::new(waker::OWNER);
-        let id = match random::job_id(now, &owner) {
+        let id = match random::job_id(now, &owner, &self.opts.home.jobs()) {
             Ok(id) => id,
             Err(e) => return self.log(&format!("the orchestrators' waker couldn't start: {e}")),
         };
