@@ -110,7 +110,7 @@ fn plat_work(tx: &Transaction<'_>) -> super::Result<Vec<PlatWork>> {
     Ok(out)
 }
 
-// The cards whose builder's writable turn hasn't settled: its end captures the head, which a bundle now reads mid-turn.
+// The cards whose builder's writable turn hasn't settled: a bundle now would read its clone mid-turn.
 fn writing(tx: &Transaction<'_>) -> super::Result<BTreeSet<String>> {
     let sql = "SELECT json_extract(data, '$.owner') FROM jobs
                WHERE status <> 'settled' AND json_extract(data, '$.checkout_writer') = 1";
@@ -123,12 +123,11 @@ fn writing(tx: &Transaction<'_>) -> super::Result<BTreeSet<String>> {
 }
 
 // How a caught card moves on: a landed one's bundle removes its clone; a live one's head is taken as a `built`, by a
-// bundle owed at once, at its builder's running writable turn's end, or by a stopped card's `resume`.
+// bundle owed at once or by a stopped card's `resume`.
 #[derive(Clone, Copy, PartialEq)]
 enum Move {
     Landed,
     Owed,
-    TurnEnd,
     Resume,
 }
 
@@ -170,13 +169,11 @@ fn waiting(c: &Value, work: &[&PlatWork], writing: bool) -> Option<Move> {
     if !held(c, head) && !verifying(c, head, work) {
         return None;
     }
-    Some(if c.get("paused").and_then(Value::as_bool) == Some(true) {
-        Move::Resume
-    } else if writing {
-        Move::TurnEnd
-    } else {
-        Move::Owed
-    })
+    if c.get("paused").and_then(Value::as_bool) == Some(true) {
+        return Some(Move::Resume);
+    }
+    // A builder writing its clone submits its head by its own `built`, as on a held card's join; any other end waits.
+    (!writing).then_some(Move::Owed)
 }
 
 // Its head's mismatch held (its ask, or its amend owed, running or stopped), or the rollover a stop kept on closing
@@ -212,7 +209,6 @@ fn moved(tx: &Transaction<'_>, id: &str, how: Move) -> super::Result<usize> {
                 "UPDATE entities SET data = json_set(data, '$.failed_job', json(?2)) WHERE kind = 'card' AND id = ?1";
             tx.execute(sql, [id, &serde_json::to_string(&w)?])?;
         }
-        Move::TurnEnd => {}
     }
     Ok(1)
 }
@@ -526,9 +522,9 @@ mod tests {
         assert_eq!(owed, ["web-1", "web-2", "web-5", "web-7"].map(|c| bundle(c).key()));
         let live = ["web-1", "web-2", "web-3", "web-6", "web-7", "web-8", "web-9"];
         let pending: Vec<bool> = live.map(|c| state.cards[c].gates.built_pending).into();
-        assert_eq!(pending, [true, true, false, true, true, true, true]);
+        assert_eq!(pending, [true, true, false, true, true, true, false]);
         assert!(state.cards["web-2"].gates.rollover.is_some() && state.cards["web-6"].gates.rollover.is_some());
-        // A stopped card's bundle waits for its `resume`; a writing builder's turn end takes its head.
+        // A stopped card's bundle waits for its `resume`; a writing builder's own reply submits its head or not.
         let failed: Vec<Option<Purpose>> =
             ["web-4", "web-6", "web-7", "web-8", "web-9"].map(|c| state.cards[c].failed_job.clone()).into();
         assert_eq!(failed, [None, Some(bundle("web-6")), None, Some(bundle("web-8")), None]);
