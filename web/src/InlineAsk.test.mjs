@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { importWebModule } from "../test-import.mjs";
 
-const { keepLines } = await importWebModule(new URL("./InlineAsk.tsx", import.meta.url));
+const { InlineAsk, keepLines } = await importWebModule(new URL("./InlineAsk.tsx", import.meta.url));
 
 test("keepLines preserves fenced code lines verbatim while breaking prose lines", () => {
   const input = [
@@ -83,4 +85,22 @@ test("keepLines leaves lines starting with > inside a fence as written", () => {
   const code = ["```text", "> ```", "> quoted \\", ">   deeper", "plain", "```"];
   const input = [...code, "After", "Next"].join("\n");
   assert.equal(keepLines(input), [...code, "After  ", "Next"].join("\n"));
+});
+
+test("a plan approval folds the long plan under Full plan when it has a sketch and keeps it open without one", () => {
+  const approve = (brief) =>
+    renderToStaticMarkup(
+      createElement(InlineAsk, {
+        live: true,
+        hand: { ask: "ex-1/approve-brief/1", kind: "approve-brief", words: "", offers: [], brief },
+      }),
+    );
+
+  const folded = approve({ detail: "The long plan.", changes: ["A row folds."] });
+  assert.match(folded, /Full plan/);
+  assert.doesNotMatch(folded, /The long plan\./);
+
+  const open = approve({ detail: "The long plan." });
+  assert.match(open, /The long plan\./);
+  assert.doesNotMatch(open, /Full plan/);
 });

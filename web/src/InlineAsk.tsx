@@ -111,12 +111,33 @@ export function DoorCommandBlock({ door, className = "" }: { door: DoorCommand; 
 
 const bullets = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n");
 
-// The plan's approve: its typed sketch's changes and the card's decisions; its code shape folds.
+// One row of the plan's approve that stays closed until clicked, so the sketch above it is what he reads first.
+function Fold({ label, count, text }: { label: string; count?: number; text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section data-unfold-row>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex cursor-pointer items-center gap-2 text-label-13 text-gray-900 hover:text-gray-1000"
+      >
+        <ChevronIcon open={open} className="text-gray-700" />
+        <span>{label}</span>
+        {count !== undefined && <span className="font-mono text-label-12 tabular-nums text-gray-700">{count}</span>}
+      </button>
+      {open && <Markdown text={text} className="mt-1 pl-5 text-gray-900" />}
+    </section>
+  );
+}
+
+// The plan's approve: its typed sketch's changes and the card's decisions; its code shape and long plan fold.
 // A recap without the typed sketch shows its words as plain prose, the decisions still under them.
 function ApproveBody({ words, brief, decisions }: { words: string; brief?: BriefView; decisions: string[] }) {
-  const [open, setOpen] = useState(false);
   const changes = brief?.changes ?? [];
   const code = brief?.code_shape ?? [];
+  // With no sketch above it the plan's text is all the ask shows, so it stays open.
+  const sketched = changes.length > 0 || code.length > 0;
   const head = "mb-1 text-label-13 font-medium text-gray-1000";
   return (
     <div className="flex flex-col gap-3 text-copy-14 text-gray-1000">
@@ -138,22 +159,9 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
           </ol>
         </section>
       )}
-      {code.length > 0 && (
-        <section data-unfold-row>
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-            className="flex cursor-pointer items-center gap-2 text-label-13 text-gray-900 hover:text-gray-1000"
-          >
-            <ChevronIcon open={open} className="text-gray-700" />
-            <span>Code shape</span>
-            <span className="font-mono text-label-12 tabular-nums text-gray-700">{code.length}</span>
-          </button>
-          {open && <Markdown text={bullets(code)} className="mt-1 pl-5 text-gray-900" />}
-        </section>
-      )}
-      {brief?.detail && <Markdown text={brief.detail} className="text-gray-1000" />}
+      {code.length > 0 && <Fold label="Code shape" count={code.length} text={bullets(code)} />}
+      {brief?.detail && sketched && <Fold label="Full plan" text={brief.detail} />}
+      {brief?.detail && !sketched && <Markdown text={brief.detail} className="text-gray-1000" />}
       {brief?.mock !== undefined && <Markdown text={`mock: ${brief.mock}`} className="text-gray-1000" />}
     </div>
   );

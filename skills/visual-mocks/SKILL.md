@@ -32,6 +32,7 @@ The builder holds the visual brief in three steps.
 1. **Settle the technical questions first**
 
    Agree the outline and the plan's technical questions before touching the mock.
+   With delegation off, the technical questions are the walk's pieces below the screens, and each screen's piece is then raised with its screenshot from the mock's draft.
 
 2. **Reproduce today's pages and read the card against them**
 

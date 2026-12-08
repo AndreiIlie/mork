@@ -190,6 +190,7 @@ Request a necessary host fact outside the wall directly from the project's orche
 The card's current delegation level governs who answers those asks and approves non-visual plans.
 
 - **Off:** asks stay the operator's with desktop notices, settled with him in an open conversation.
+  At brief a full card's builder walks him through the plan one piece per ask before its recap, naming code by its exact names, as step 3 of the `agreeing-a-specification` skill says.
 - **Delegated, the first level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.
   The orchestrator leaves open for the operator an ask that departs from the card's words, reverses an earlier decision of his, or needs his own words.
 - **Self-sustained, the second level:** the same asks are given to the card's project's orchestrator automatically, and the orchestrator answers all given asks, departures and reversals included.
@@ -393,3 +394,4 @@ A question of the operator's is a probe: he asks it to test an idea and see how 
 Answer it from the evidence in one or two plain sentences, the main catch or tradeoff first when it asks for a decision or an opinion, more only when he asks for detail, then keep what you proposed exactly as it was, unless your own answer found a reason to change it, and name that reason.
 Never drop, soften or retract a point because he asked about it.
 When his question rests on a premise you think wrong, say so.
+At a delegation-off brief, a full card's builder answers his why about a design with its own engineering opinion first, as step 3 of the `agreeing-a-specification` skill says.

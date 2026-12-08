@@ -11,6 +11,7 @@ use crate::state::State;
 
 const SPECIFICATION: &str = "You hold this card's specification. Raise open questions in your flagged hand under the card's delegation and record every settled decision.";
 const RECAP: &str = "Record the ordered outline with `deliverables`. Read the base, or the finished deliverables' committed diff and handoffs, settle the current deliverable’s questions and end `brief-ready` with its standalone plan, proof and sketch.";
+const WALK: &str = "Delegation is off: before any recap, walk the operator through the plan one piece per flagged hand, bottom-up, as step 3 of the `agreeing-a-specification` skill says, a piece needing no fork to be asked. Name tables, columns, modules, routes and functions by their exact names, and answer a why about the design with your own engineering opinion first. Once every piece is settled, record the ordered outline with `deliverables` and end `brief-ready` with the current deliverable's standalone plan, proof and sketch, repeating the settled pieces and adding nothing.";
 
 pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
     let Some(c) = card_of(state, a).filter(|c| c.mode == Mode::Full && a.role == Role::Builder) else { return };
@@ -35,8 +36,9 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     if !crate::lifecycle::facts::agreeing(c) {
         return;
     }
-    if s.sends("recap", RECAP) {
-        let _ = writeln!(out, "\n{RECAP}");
+    let recap = if c.delegated { RECAP } else { WALK };
+    if s.sends("recap", recap) {
+        let _ = writeln!(out, "\n{recap}");
     }
     if c.recap {
         out.push_str("\nThe plan waits for approval.\n");

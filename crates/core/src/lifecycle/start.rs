@@ -384,7 +384,8 @@ pub(super) fn first(card: &Card) -> String {
     format!(
         "You hold {id}'s specification at brief and after approval. Agree it as the \
          `agreeing-a-specification` skill says. Scout first: read the card and what it names, and give researcher \
-         seats the other questions the plan depends on. {writes} {BRIEF_ASKS} Raise these asks in your flagged hand \
+         seats the other questions the plan depends on. {writes} {BRIEF_ASKS} With delegation off, the skill's walk \
+         comes first: each piece of the plan is its own ask, fork or not, before any recap. Raise these asks in your flagged hand \
          (on a delegated or self-sustained card the engine gives it to the project's orchestrator automatically; \
          never send a specification question as a message to the orchestrator). Direct request messages to the \
          orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \

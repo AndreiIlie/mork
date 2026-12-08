@@ -611,3 +611,15 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
     let last = s.messages(CARD).pop().unwrap();
     assert_eq!(last.delegated.as_ref(), Some(&answer_id));
 }
+
+#[test]
+fn only_a_delegation_off_brief_prompt_carries_the_walk() {
+    let (walk, recap) = ("Delegation is off: before any recap, walk the operator", "settle the current deliverable’s questions");
+    for (extra, walks) in [(json!({}), true), (json!({"delegated": true}), false)] {
+        let mut s = Sim::new();
+        start_brief(&mut s, CARD, extra);
+        let (_, _, prompt) = s.turn_planned(&format!("{CARD}/builder"), &["x"]);
+        assert_eq!(prompt.contains(walk), walks, "{prompt}");
+        assert_eq!(prompt.contains(recap), !walks, "{prompt}");
+    }
+}
