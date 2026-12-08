@@ -121,10 +121,16 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Opt
         return Decision::refused("replace an approved outline by sending the card back to brief");
     }
     let was = c.plan.take().unwrap_or_default();
-    let same_names = was.deliverables == deliverables;
+    let outline = format!(
+        "{}{}",
+        items.iter().map(|row| format!("- {row}")).collect::<Vec<_>>().join("\n"),
+        sketch.filter(|s| !s.trim().is_empty()).map_or(String::new(), |s| format!("\n\n{s}"))
+    );
+    let recut = was.deliverables != deliverables || (full && c.brief.as_ref() != Some(&outline));
     let current =
         if full { 0 } else { was.deliverable().and_then(|d| names.iter().position(|n| *n == d.name)).unwrap_or(0) };
-    let plan = Plan { deliverables, current, handoff: None };
+    // An identical cut leaves a waiting outline recap offered, so its rating and handoff stay with it (fac-964).
+    let plan = Plan { deliverables, current, handoff: was.handoff.clone().filter(|_| !recut) };
     // A new current deliverable's task is the one worked on from now, or none: the journal says which.
     let now = plan.deliverable();
     let moved = (now.map(|d| &d.name) != was.deliverable().map(|d| &d.name)).then(|| {
@@ -134,17 +140,11 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Opt
     c.plan = Some(plan);
 
     let mut p = Poster::for_ctx(state, ctx);
-    let outline = format!(
-        "{}{}",
-        items.iter().map(|row| format!("- {row}")).collect::<Vec<_>>().join("\n"),
-        sketch.filter(|s| !s.trim().is_empty()).map_or(String::new(), |s| format!("\n\n{s}"))
-    );
     let words = format!("deliverables: {}\n{outline}", names.len());
-    let revised = full && c.brief.as_ref() != Some(&outline);
     if full {
         c.brief = Some(outline);
     }
-    if !same_names || revised {
+    if recut {
         super::brief::redraft(&mut p, &mut c);
     }
     let seq = p.post(c.id.as_str(), from.clone(), None, MessageKind::Update, "", &words);

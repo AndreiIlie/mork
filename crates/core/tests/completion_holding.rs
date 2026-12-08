@@ -68,19 +68,27 @@ fn reports_from(sim: &Sim, place: &str, sender: &str) -> Vec<Message> {
 }
 
 fn builder_scouts(sim: &mut Sim, builder_reply: Value) -> (mork_types::JobId, mork_types::JobId) {
+    briefing(sim);
+    sim.outline("web-12");
+    scouts(sim, builder_reply)
+}
+
+fn briefing(sim: &mut Sim) {
     use mork_types::work::Purpose;
 
     let card = "web-12";
-    let builder = "web-12/builder";
     sim.board(card, "web");
     sim.operator(json!({"start": {"card": card, "difficulty": "3.5"}})).unwrap();
     sim.settle_actions();
     let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
     sim.end_job(&clone, json!({}));
     sim.settle_actions();
+}
+
+fn scouts(sim: &mut Sim, builder_reply: Value) -> (mork_types::JobId, mork_types::JobId) {
+    let card = "web-12";
     let tasks = [spawn_researcher("Part A", card), spawn_researcher("Part B", card)];
-    sim.outline(card);
-    sim.turn_sending(builder, &tasks, builder_reply);
+    sim.turn_sending("web-12/builder", &tasks, builder_reply);
     let first = sim.turn_started("web-12/researcher-1");
     let second = sim.turn_started("web-12/researcher-2");
     (first, second)
@@ -111,6 +119,28 @@ fn the_outlines_approval_discards_held_scout_reports() {
     assert_eq!(sim.stage("web-12"), mork_types::card::Stage::Brief);
     assert!(sim.state.agents[builder].held_reports.is_none());
     assert!(sim.owed(builder), "the fresh session is owed its request to plan the first deliverable");
+}
+
+#[test]
+fn a_plans_approval_discards_held_scout_reports() {
+    let mut sim = Sim::new();
+    let (card, builder) = ("web-12", "web-12/builder");
+    briefing(&mut sim);
+    sim.outline_approved(card);
+    sim.draw(card, "The plan.");
+    let mut recap = reply("brief-ready", "Plan ready");
+    recap["hand"]["message"] = json!("The plan.");
+    let (first, _) = scouts(&mut sim, recap);
+    finish_turn(&mut sim, first, reply("reported", "Part A checked"));
+    assert!(sim.state.agents[builder].held_reports.is_some());
+    sim.operator(json!({"approve": {"card": card}})).unwrap();
+
+    assert_eq!(sim.stage(card), mork_types::card::Stage::Build);
+    let scouting = sim.state.agents.keys().any(|k| k.as_str().contains("/researcher-"));
+    assert!(!scouting, "a plan's approve releases the researchers its session scouted with");
+    let builder = &sim.state.agents[builder];
+    assert!(builder.held_reports.is_none());
+    assert!(builder.build_wake);
 }
 
 #[test]

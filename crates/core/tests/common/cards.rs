@@ -76,11 +76,6 @@ impl Sim {
             .unwrap();
     }
 
-    /// What the fixture's one node makes of a plan's recap message: the board's text, the plan every reader gets.
-    pub fn drawn(text: &str) -> String {
-        format!("### Service\n\n#### Plan\n\n{}", text.trim())
-    }
-
     /// The card's builder ends `built` on head `head`, forked from `fork`.
     pub fn built(&mut self, card: &str, head: &str, fork: &str) {
         self.turn(&format!("{card}/builder"), reply("built", "Built"));

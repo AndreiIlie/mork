@@ -192,6 +192,28 @@ fn the_spec_session_recaps_the_outline_with_its_first_deliverables_rating_and_ha
 }
 
 #[test]
+fn a_cut_while_the_outline_waits_keeps_its_rating_and_handoff_only_with_its_recap() {
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine"]);
+    s.turn(BUILDER, outline());
+    cut(&mut s, &["Engine"]);
+    let c = s.card(CARD);
+    assert!(c.draft.is_some() && c.recap && c.plan.unwrap().handoff.is_some(), "the same cut withdraws nothing");
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert!(s.card(CARD).approval.is_some());
+
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine"]);
+    s.turn(BUILDER, outline());
+    cut(&mut s, &["Engine", "Window"]);
+    let c = s.card(CARD);
+    assert!(c.draft.is_none() && !c.recap && c.plan.unwrap().handoff.is_none(), "another cut drops both");
+    assert!(!s.state.asks.values().any(|a| a.open && a.kind == AskKind::ApproveBrief));
+}
+
+#[test]
 fn the_outlines_approve_starts_the_fresh_session_that_plans_and_builds_the_first_deliverable() {
     let mut s = Sim::new();
     start(&mut s);
