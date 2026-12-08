@@ -1262,7 +1262,8 @@ Price is the row's API dollars per task, times its pool's weekly quota points pe
 The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring its windows' pace) and doubled by `save`.
 The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*` or `gemini-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
 A CLI whose provider refused one of a child's turns for a content policy is left out of that seat's engine choices from then on.
-The engine tries to choose again at the same rating. If no eligible CLI is open, a requested retry waits and the engine chooses once one opens.
+The engine tries to choose again at the same rating.
+If no eligible CLI is open, a requested retry waits and the engine chooses once one opens.
 An operator's pick stays.
 Each choice journals `seat.choice` on the seat's card (see `history.journal` and docs/journal.md).
 A seat with no open candidate is refused at the command; an engine-started one waits, asking nobody, and the engine chooses once a candidate opens.
