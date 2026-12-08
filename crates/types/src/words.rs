@@ -120,6 +120,7 @@ fn positional_option(command: &str, field: &Field) -> bool {
         | ("start", "fixes")
         | ("spawn", "topic")
         | ("deliverables", "sketch")
+        | ("board.write", _)
         | ("close", "fault") => false,
         ("notes.add", "file") => true,
         _ => matches!(field.ty, FieldType::Str | FieldType::U64),
@@ -202,6 +203,28 @@ mod tests {
             command(spec, &args.map(str::to_owned))?,
             json!({"deliverables": {"card": "ex-1", "names": "Read | Load the data\nShow | Render the data",
                 "sketch": "Use the existing view"}})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn board_commands_take_a_node_by_position_and_a_written_nodes_fields_by_flag() -> Result<(), String> {
+        let read = |name: &str, args: &[&str]| {
+            let spec = crate::catalog::find(name, false).ok_or("missing command")?;
+            command(spec, &args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            read("board.write", &["ex-1", "DB or storage", "Board", "data", "--text", "One row", "--links", "A\nB"])?,
+            json!({"board.write": {"card": "ex-1", "layer": "DB or storage", "node": "Board data", "text": "One row",
+                "links": "A\nB"}})
+        );
+        assert_eq!(
+            read("board.delete", &["ex-1", "Service", "Board data"])?,
+            json!({"board.delete": {"card": "ex-1", "layer": "Service", "node": "Board data"}})
+        );
+        assert_eq!(
+            read("board.delete", &["ex-1", "Service"])?,
+            json!({"board.delete": {"card": "ex-1", "layer": "Service"}})
         );
         Ok(())
     }

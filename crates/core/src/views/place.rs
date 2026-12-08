@@ -42,6 +42,7 @@ pub fn place(state: &State, place: &str, tail: Option<u64>, outside: &Outside, c
         .collect();
     let seats = crate::messages::receipts::recipients(state, place);
     let (messages, earlier, pinned) = conversation(state, place, tail, &seats, outside.pasted.as_deref());
+    let room = card.filter(|_| matches!(kind, PlaceKind::Card { .. }));
     PlaceView {
         unread: state
             .messages_in(place)
@@ -62,7 +63,8 @@ pub fn place(state: &State, place: &str, tail: Option<u64>, outside: &Outside, c
         pinned,
         offers: super::offers::actions(state, place, ctx),
         input_to: input_to(state, place, &kind),
-        plan: card.and_then(|c| c.plan.as_ref()).map(super::pipeline::plan_view),
+        plan: card.and_then(|c| c.plan.as_ref().map(|p| super::pipeline::plan_view(c, p))),
+        whiteboard: room.map(|c| c.whiteboard.clone()).unwrap_or_default(),
         notes: card.map(|c| notes(state, c)).unwrap_or_default(),
         sessions: card.map(|c| sessions(state, c, outside, ctx)).unwrap_or_default(),
         outputs: card.and_then(|c| outside.outputs.get(&c.id).cloned()).unwrap_or_default(),
@@ -72,12 +74,8 @@ pub fn place(state: &State, place: &str, tail: Option<u64>, outside: &Outside, c
             _ => Vec::new(),
         },
         review: card.and_then(|c| super::findings::folded_review(state, c)).map(|rc| folded(state, rc, outside, ctx)),
-        triage: matches!(kind, PlaceKind::Card { .. })
-            .then(|| card.and_then(|c| super::findings::triage_for_card(state, c)))
-            .flatten(),
-        overview: matches!(kind, PlaceKind::Card { .. })
-            .then(|| card.map(|c| super::overview::overview(state, c, outside, ctx.config)))
-            .flatten(),
+        triage: room.and_then(|c| super::findings::triage_for_card(state, c)),
+        overview: room.map(|c| super::overview::overview(state, c, outside, ctx.config)),
         kind,
     }
 }

@@ -384,10 +384,16 @@ pub(super) fn plan_progress(card: &Card) -> Option<(usize, usize)> {
     Some((done, total))
 }
 
-pub(super) fn plan_view(plan: &mork_types::plan::Plan) -> mork_types::view::PlanView {
-    let deliverables =
-        task_counts(plan).map(|(d, done)| mork_types::view::DeliverableView { deliverable: d.clone(), done }).collect();
-    mork_types::view::PlanView { current: plan.current, deliverables }
+// Each deliverable carries the board its row shows, so the window never applies the one-deliverable rule itself.
+pub(super) fn plan_view(card: &Card, plan: &mork_types::plan::Plan) -> mork_types::view::PlanView {
+    let one = |(i, (d, done)): (usize, (&mork_types::plan::Deliverable, usize))| {
+        let whiteboard = crate::lifecycle::whiteboard::board_of(card, i).clone();
+        mork_types::view::DeliverableView {
+            deliverable: mork_types::plan::Deliverable { whiteboard, ..d.clone() },
+            done,
+        }
+    };
+    mork_types::view::PlanView { current: plan.current, deliverables: task_counts(plan).enumerate().map(one).collect() }
 }
 
 fn task_counts(plan: &mork_types::plan::Plan) -> impl Iterator<Item = (&mork_types::plan::Deliverable, usize)> {

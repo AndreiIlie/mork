@@ -24,6 +24,7 @@ pub mod stops;
 pub(crate) mod submission;
 pub(crate) mod trigger;
 pub mod visual;
+pub(crate) mod whiteboard;
 
 use mork_types::card::Card;
 use mork_types::state::Sender;
@@ -67,6 +68,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         preview::command(state, from, card, None, true, ctx)
     } else if let Command::Visual { card, off } = cmd {
         visual::toggle(state, card, !off.unwrap_or(false), ctx)
+    } else if matches!(cmd, Command::BoardWrite { .. } | Command::BoardDelete { .. }) {
+        whiteboard::command(state, from, cmd)
     } else {
         plan::command(state, from, cmd, ctx)
     }

@@ -302,6 +302,27 @@ pub enum Command {
     Plan { card: CardId, deliverable: Pick, tasks: TextList },
     #[serde(rename = "plan.task")]
     PlanTask { card: CardId, deliverable: Pick, task: Pick },
+    /// Writes one node of the card's whiteboard whole (fac-964), on the board of the row the card is in.
+    #[serde(rename = "board.write")]
+    BoardWrite {
+        card: CardId,
+        layer: String,
+        node: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        links: Option<TextList>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+    },
+    /// Removes a layer's node from that whiteboard, or the layer with its nodes when no node is named.
+    #[serde(rename = "board.delete")]
+    BoardDelete {
+        card: CardId,
+        layer: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<String>,
+    },
     #[serde(rename = "card.show")]
     CardShow {
         card: CardId,

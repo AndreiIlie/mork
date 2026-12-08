@@ -62,7 +62,7 @@ pub(super) fn stages(card: &Card, plan: &Plan, phase: Option<Phase>, points: &[P
             Some(Rolled { name, at: p.at, pick: pick.as_ref() })
         })
         .collect();
-    let counts = super::pipeline::plan_view(plan).deliverables;
+    let counts = super::pipeline::plan_view(card, plan).deliverables;
     let mut start = phase.map(|ph| ph.start_ms);
     let mut out = Vec::with_capacity(plan.deliverables.len());
     for (i, d) in counts.iter().enumerate() {

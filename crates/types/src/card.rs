@@ -167,6 +167,10 @@ pub struct Card {
     /// Its deliverables and each one's tasks (fac-36, fac-128). None on a card an older build ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<Plan>,
+    /// The card's whiteboard (fac-964): the layers it touches, drawn by its own seat and kept through a return to
+    /// brief. A card of one deliverable or none has this one alone.
+    #[serde(default, skip_serializing_if = "crate::whiteboard::Whiteboard::is_empty")]
+    pub whiteboard: crate::whiteboard::Whiteboard,
     /// Withdrawn outline and standalone plans while the foreman prepares their replacement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_plan: Option<String>,

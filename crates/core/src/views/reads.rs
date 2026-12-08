@@ -98,6 +98,7 @@ pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
         "brief": brief(run),
         "outline": run.and_then(|c| c.brief.as_ref()),
         "previous_plan": run.and_then(|c| c.previous_plan.as_ref()),
+        "board": run.map_or(&[][..], |c| &c.whiteboard.layers),
         "deliverables": deliverables(run),
         "seats": seats,
         "delegated": run.is_some_and(|c| c.delegated),
@@ -143,8 +144,9 @@ fn numbered(notes: &[String]) -> Vec<Value> {
 // Its deliverables in order (fac-128), each with the number the plan's commands take it by, its
 // tasks, its current task's number (none before it has tasks), and whether it is worked on now.
 fn deliverables(run: Option<&Card>) -> Value {
-    let Some(plan) = run.and_then(|c| c.plan.as_ref()) else { return json!([]) };
+    let Some((c, plan)) = run.and_then(|c| Some((c, c.plan.as_ref()?))) else { return json!([]) };
     let one = |(i, d): (usize, &mork_types::card::Deliverable)| {
+        let board = &crate::lifecycle::whiteboard::board_of(c, i).layers;
         let task = (!d.tasks.is_empty()).then_some(d.current + 1);
         let approved = d.approved.as_ref().map(|a| {
             let mut metadata = json!({"approval": a.approval, "verified": a.verified});
@@ -153,7 +155,7 @@ fn deliverables(run: Option<&Card>) -> Value {
             }
             metadata
         });
-        json!({"n": i + 1, "name": d.name, "intent": d.intent, "approved": approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff})
+        json!({"n": i + 1, "name": d.name, "intent": d.intent, "approved": approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff, "board": board})
     };
     plan.deliverables.iter().enumerate().map(one).collect()
 }

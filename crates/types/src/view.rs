@@ -329,6 +329,9 @@ pub struct PlaceView {
     /// The card's plan, in its room and its DMs (fac-36).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<PlanView>,
+    /// The card's own whiteboard, in its room (fac-964); each deliverable's row reads its board from `plan`.
+    #[serde(default, skip_serializing_if = "crate::whiteboard::Whiteboard::is_empty")]
+    pub whiteboard: crate::whiteboard::Whiteboard,
     /// The card's dated notes, newest first, in its room and its DMs: the operator's decisions among
     /// them, the card being its agents' memory (fac-94).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

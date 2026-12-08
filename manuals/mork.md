@@ -218,6 +218,11 @@ What is not on the card or in the clone is lost with a session.
 The card stays the memory of its decisions; the shared memory holds lessons across cards, never a card's.
 
 The work is cut on the card too, never numbered: the builder's named deliverables (`deliverables`), each with its tasks (`plan`, `plan.task`), with no approval; `card.show` returns them.
+A card also holds a board, a drawing of the layers it touches: each layer a lane of named nodes, each node with its text and its arrows to other nodes, shown read-only as the Layers band in the card's room.
+The card's own builder or foreman draws it with `board.write` and `board.delete`, and no other agent does.
+A write lands on the board of the row the card is in: the card's own during Spec and on a report or review card, the current deliverable's own once a card cut into several deliverables has its first plan approved; a card with one deliverable has the one drawing.
+Going back to brief keeps the card's board and drops the deliverables'.
+Nothing checks a board against the code, and it gates no build, check, review or merge.
 Commit messages carry no path inside Mork's home.
 When `[internals] hide` is on in `mork.toml`, build submission and push also refuse the configured word list, generation markers, the whole word `mork` in any letter case and seat-name patterns.
 

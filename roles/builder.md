@@ -8,6 +8,7 @@ A deliverable another follows ends with a fresh session of yours for the next on
 
 - **At brief:** settle the shared outline in the card’s room, including, on a delegated card, the draft-zero questions and, when delegation is off, the sparring of each layer the card touches before the recap.
   Follow the `agreeing-a-specification` skill.
+  With delegation off, draw each layer on the card's board with `board.write` as it settles: the operator reads it as the Layers band in the card's room, and no check, review or merge reads it.
   Your checkout is read-only: write, edit and commit nothing before approval.
   On a visual card, edit only the mock in its folder.
   Agree the outline in order, with a title and intent for each deliverable and shared or unresolved rough sketches.

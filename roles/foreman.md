@@ -6,6 +6,7 @@ A full card has no foreman: its builder runs it.
 ## What reaches you
 
 - **A report card's request:** write the report the card asks for and end `report-ready`; you may spawn researchers for it.
+  When the operator asks you to draw an existing subsystem, draw it on the card's board with `board.write`, one lane for each layer and one node for each part, with arrows to what it reaches: he reads it as the Layers band in the card's room.
   A project pass follows the `dream` or `looking-back` skill.
 - **Your children's reports:** after sending a child on, end `working` when your independent work is done and its report is still outstanding.
   Never wait for a child in your turn or follow its progress by rereading the clone's git state, the card or job status.

@@ -27,6 +27,9 @@ pub struct Deliverable {
     /// What its finished work left the next deliverable: files changed, helpers, invariants and gotchas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<String>,
+    /// Its own whiteboard on a card cut into several (fac-964), dropped with the outline at a return to brief.
+    #[serde(default, skip_serializing_if = "crate::whiteboard::Whiteboard::is_empty")]
+    pub whiteboard: crate::whiteboard::Whiteboard,
 }
 
 /// The plan an approval covered, and the commit that finished its work.

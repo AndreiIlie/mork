@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ownHands } from "./alerts";
 import { CardControls } from "./CardControls";
 import { CardDetail } from "./CardDetail";
+import { LayersBoard } from "./LayersBoard";
 import { CardTree, lastKey, sessionPick, stageNodes, type StageNode } from "./CardTree";
 import { StageDetail } from "./StageDetail";
 import { SeatChat } from "./SeatChat";
@@ -84,6 +85,7 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
   const [pickedSeat, setPickedSeat] = useState<string | null>(null);
   const [pickedStage, setPickedStage] = useState<string | null>(null);
   const [detail, setDetail] = useState(false);
+  const [layers, setLayers] = useState(true);
   const titleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (handAsk !== null) {
@@ -139,33 +141,44 @@ function CardRoomLoaded({ screen, views, buildView, card, handAsk, nowMs, live }
   const hands = cardHands.filter((h) => h.message_place === openPlace);
   const answering = hands.some((h) => h.kind === "answer" || h.kind === "blocked" && h.role !== null);
 
+  // A deliverable's row and the seats under it show its own board; every other row shows the card's.
+  const seatRow = nodes.find((n) => n.stage?.seats?.includes(openSeat)) ?? (openSeat === roomSeat ? parts.find((n) => n.at === "current") : undefined);
+  const row = stage || seatRow;
+  const drawn = row?.kind === "deliverable" && row.n !== undefined ? buildView.plan?.deliverables[row.n - 1]?.whiteboard : buildView.whiteboard;
+  const board = drawn?.layers ?? [];
+
   return (
     <main className="flex min-w-0 flex-1 flex-col">
-      <CardControls card={card} status={status} live={live} titleRef={titleRef} onDetail={() => setDetail(true)} />
+      <CardControls card={card} status={status} live={live} titleRef={titleRef} onDetail={() => setDetail(true)}
+        layers={board.length === 0 ? undefined : layers} onLayers={() => setLayers(!layers)} />
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <CardTree card={card} nodes={nodes} plan={buildView.plan} seats={seats} review={review?.card} steps={steps} status={status}
           selected={stage ? `stage ${stage.key}` : `seat ${openSeat}`} nowMs={nowMs} pick={pick} seatName={seatName} markOf={markOf} />
-        <div className={stage ? "hidden" : "flex min-w-0 flex-1 flex-col overflow-hidden"}>
-          <SeatChat
-            seat={seats.find((s) => s.agent === openSeat)}
-            place={openPlace}
-            name={seatName(openSeat)}
-            room={(openSeat === roomSeat && openPlace === card.id && builderRoom(nodes, parts)) || seatRoomLabel(openSeat, openPlace, card, review?.card)}
-            view={views[openPlace]}
-            answering={answering}
-            asks={{ hands, triage: buildView.triage, jump: linked?.seq }}
-            tzOffsetMin={screen.tz_offset_min}
-            nowMs={nowMs}
-            live={live}
-            ended={ended}
-          />
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* One band for both panes: a second one's arrowhead marker, inside the hidden pane, would blank every arrowhead. */}
+          {layers && board.length > 0 && <LayersBoard key={row?.key ?? "card"} board={board} />}
+          <div className={stage ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>
+            <SeatChat
+              seat={seats.find((s) => s.agent === openSeat)}
+              place={openPlace}
+              name={seatName(openSeat)}
+              room={(openSeat === roomSeat && openPlace === card.id && builderRoom(nodes, parts)) || seatRoomLabel(openSeat, openPlace, card, review?.card)}
+              view={views[openPlace]}
+              answering={answering}
+              asks={{ hands, triage: buildView.triage, jump: linked?.seq }}
+              tzOffsetMin={screen.tz_offset_min}
+              nowMs={nowMs}
+              live={live}
+              ended={ended}
+            />
+          </div>
+          {stage && <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <StageDetail node={stage} status={status} decisions={buildView.decisions ?? []} triageRound={buildView.triage?.round}
+              plan={holdsPlan(stage, nodes, parts) ? buildView.plan : undefined} parts={parts}
+              pick={sessionPick(stage, nodes, seats.find((s) => s.agent === `${card.id}/builder`))}
+              steps={stage.at === "current" ? steps : []} tzOffsetMin={screen.tz_offset_min} nowMs={nowMs} />
+          </div>}
         </div>
-        {stage && <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <StageDetail node={stage} status={status} decisions={buildView.decisions ?? []} triageRound={buildView.triage?.round}
-            plan={holdsPlan(stage, nodes, parts) ? buildView.plan : undefined} parts={parts}
-            pick={sessionPick(stage, nodes, seats.find((s) => s.agent === `${card.id}/builder`))}
-            steps={stage.at === "current" ? steps : []} tzOffsetMin={screen.tz_offset_min} nowMs={nowMs} />
-        </div>}
       </div>
       {detail && <CardDetail card={card} onClose={() => {
         setDetail(false);

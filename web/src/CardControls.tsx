@@ -11,7 +11,10 @@ import { TextLink } from "./ui/TextLink";
 
 const LEVELS = ["Off", "Delegated", "Self-sustained"] as const;
 
-export function CardControls({ card, status, live, titleRef, onDetail }: {
+export function CardControls({ card, status, live, titleRef, onDetail, layers, onLayers }: {
+  /** Whether the Layers band shows, or undefined while the selected row has no board. */
+  layers?: boolean;
+  onLayers: () => void;
   card: CardHeader;
   status: Color;
   live: boolean;
@@ -77,6 +80,7 @@ export function CardControls({ card, status, live, titleRef, onDetail }: {
               }}
             />
             <Button tier="secondary" disabled={disabled || !brief || !flipVisual} pressed={visual?.position === 1} onClick={() => send("Visual", flipVisual)}>Visual</Button>
+            <Button tier="secondary" disabled={layers === undefined} pressed={layers === true} onClick={onLayers}>Layers</Button>
             {preview?.on && <a href={preview.url} target="_blank" rel="noreferrer" className="font-mono text-label-12 text-gray-900 underline">{preview.url.replace(/^http:\/\//, "").replace(/\/$/, "")}</a>}
             <Button tier="secondary" pressed={preview?.on === true} disabled={disabled || !preview?.enabled} onClick={() => send("Preview", { preview: { card: card.id, action: preview?.on ? "stop" : "start" } })}>Preview</Button>
             <Button tier="secondary" pressed={card.paused} disabled={disabled || !pause} onClick={() => send(card.paused ? "Resume" : "Pause", pause)}>{card.paused ? "Resume" : "Pause"}</Button>

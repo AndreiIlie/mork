@@ -310,7 +310,7 @@ With `--full`, each agent row of a card's room and DMs carries its `turn`: read 
 `turn.retry` carries the latest error while Codex retries the turn.
 A view keeps only its agents' latest steps: `cut` says some went, and a text's own `cut` that it was cut.
 The card header's `about.seat_costs` gives each seat's current-run `agent`, `cost_cents`, `unknown` flag and four `tokens` sums, including seats already gone.
-Each agent row also carries an optional `cache` (`running`, or `idle` with `cold_at_ms`), and a card's room view carries `summaries` (its card's and each carried card's) and `findings` (its review card's raised findings with their states, without proofs).
+Each agent row also carries an optional `cache` (`running`, or `idle` with `cold_at_ms`), and a card's room view carries `summaries` (its card's and each carried card's), `findings` (its review card's raised findings with their states, without proofs) and `whiteboard` (the card's own board, left out while nothing is drawn; each deliverable of `plan` carries the `whiteboard` its row shows).
 Reply schemas from 7 use `hand.message` for the hand's text and `hand.ask` to flag it as a question; schema 8 added `review`, and schema 9 makes it the linked review card foreman's difficulty rating, a number such as `3.5`, or `null` outside a full build submission.
 Schema 10 makes `review` a full card's builder's and adds its `next_difficulty` and `handoff`, set on a `built` that finishes a deliverable another follows and `null` otherwise.
 Schema 11 keeps a seat's schema the same for its whole session: it offers every outcome of its role, the engine refusing one its turn couldn't end with at launch (a closing turn's outcome is ignored), and adds `feedback` and, when `[mork] project` is configured, `mork_feedback`, a closing turn's answers read from the seat's usual reply and `null` on every other turn.
@@ -1560,16 +1560,46 @@ Refused for a card that isn't live, one with no plan, a deliverable it doesn't h
 
 Example: `mork ctl plan.task ex-550 2 3`
 
+### board.write
+
+Writes one node of a card's board, the drawing of its layers the card's room shows as the Layers band.
+
+`layer` and `node` are names, trimmed and compared exactly: quote one with spaces, and words after the layer's name join into the node's.
+It creates the node, or replaces that one node whole where its layer already holds it: its `--text` (Markdown, of any length), its `--links` and its `--url` are exactly what this call gives, and one left out is empty.
+A replaced node keeps its place; a new node goes last in its layer and a new layer last on the board, so nothing else moves.
+`--links` names the nodes its arrows point to, in a string with one name per line or a JSON array of strings; a link to a node that isn't there yet is kept and drawn once that node exists.
+A node with `--url` opens that address in a new tab when clicked, instead of its details.
+The sender names no board: a write lands on the card's own board on a report or review card, on a full card with one deliverable, and on a full card cut into several until its first plan is approved (and again after a return to brief), and from then on on the current deliverable's own.
+It posts nothing, wakes nobody and journals nothing.
+Among agents, only the card's own builder or foreman writes its board.
+Answers `{"board.write": {"card", "board", "layer", "node"}}`, `board` the word `card` or the deliverable's number.
+Refused for a card that isn't live, an agent other than the card's own seat, an empty layer or node name, a node name another layer of that board already holds, or a URL that doesn't start with `http://` or `https://`.
+
+Example: `mork ctl board.write ex-550 Service 'Totals query' --text 'Sums the saved invoices of one month.' --links $'Invoices table\nRates client'`
+
+### board.delete
+
+Removes one node of a card's board, or with no node a whole layer and its nodes.
+
+It takes the board `board.write` would write, and names its layer and node the same way; the node is its third word or `--node`.
+Arrows other nodes point at a removed node are kept, and drawn again once a node of that name exists.
+It posts nothing, wakes nobody and journals nothing.
+Among agents, only the card's own builder or foreman deletes from its board.
+Answers `{"board.delete": {"card", "board", "layer"}}`, with `node` when one was named.
+Refused for a card that isn't live, an agent other than the card's own seat, or a layer or node that isn't there.
+
+Example: `mork ctl board.delete ex-550 Service 'Totals query'`, or `mork ctl board.delete ex-550 Service`
+
 ### card.show
 
-A card whole: its board file's text, notes and acceptance, its run, its open asks, its brief, its deliverables and its live seats.
+A card whole: its board file's text, notes and acceptance, its run, its open asks, its brief, its board, its deliverables and its live seats.
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
-Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
+Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "board", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current", "board"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
 With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.
 Each deliverable's `approved` carries approval metadata.
 An approval ask's `text` keeps its label and any mock link, with the plan sketch in `brief.message`.
-`carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
+`carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, its `board`, the layers its row shows (its own on a card cut into several, the card's on a card with one), and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `board` is the card's own board as `board.write` drew it, its layers in order, each a `name` and its `nodes`, each node a `name` with its `text`, `links` and `url` when it has them, an empty list when nothing is drawn; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
 A read.
 
 Example: `mork ctl card.show ex-120`, or `mork ctl card.show ex-120 --full`

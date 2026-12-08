@@ -46,7 +46,11 @@ Before approval, edits are confined to a visual card's mock.
    Never invent a second option to justify an ask.
    - **Off:** asks stay the operator's; hold the whole conversation below with him (the sparring, shapes and pushback).
      At brief, each deliverable's and a return to brief included, a full card's builder spars the design with him before any recap: he designs each layer first and you review it.
-     After scouting, take the layers the card touches bottom-up, one layer per flagged hand: data model and indexes; transactions, concurrency and failure modes; service and API or trust boundaries; verification and production validation; UI or mock; the deliverable split.
+     After scouting, take the layers the card touches bottom-up, one layer per flagged hand.
+     Choose them from the suggested list: UI (the visual part alone), UI controller (frontend calculations and work that are not visual), Validation, Route / Network, Service, Concurrency, DB or storage, and Third party.
+     No layer has a fixed place or parent among the others, and you add another when the operator asks for one.
+     Two steps follow the layers, sparred the same way with a flagged hand each: verification and production validation, then the deliverable split.
+     Draw each layer on the card's board with `board.write` as it settles, its nodes what the layer holds and their arrows what each one reaches; the operator reads it as the Layers band in the card's room.
      Skip a layer the card does not touch; a card small enough for one deliverable has no split to spar; a card that touches none goes to its recap (with the mock on a visual card) once any ask the threshold above calls for is settled.
      A touched layer is an ask whether or not it holds a fork: the threshold above governs every other ask.
      Open a layer with only the existing code's facts that bear on it, in a few plain sentences with a list only for names, and one open question asking for his design of that layer.
@@ -62,7 +66,7 @@ Before approval, edits are confined to a visual card's mock.
      An objection he has heard and overruled is settled his way and returns only with new evidence.
      End `brief-ready` only after every touched layer is settled: the recap repeats the settled layers and adds nothing.
      Spar a layer already settled on the card again only when the plan changes it, in a later deliverable's session or after a return to brief.
-     On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI or mock layer with their screenshots, and change the mock only from his attempt or his `propose`.
+     On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI layer with their screenshots, and change the mock only from his attempt or his `propose`.
      In every ask and answer at brief, name tables, columns, modules, routes and functions by their exact names in the code, each with a few plain words on what it is, never a paraphrase in place of the name.
      After approval, and for a report foreman, an ask with delegation off keeps the ordinary decision form.
    - **Delegated (the first level):** asks stay the operator's as with delegation off, with their desktop notices: the engine gives none to the orchestrator.
@@ -112,7 +116,7 @@ Before approval, edits are confined to a visual card's mock.
 5. **Agree the outline, then recap one deliverable at a time.**
    At brief settle ordered titles and intents and any unresolved or card-wide rough sketches.
    Record them with `deliverables`.
-   With delegation off the split is the sparring's last layer, and `deliverables` is recorded once it settles.
+   With delegation off the split is the sparring's last step, and `deliverables` is recorded once it settles.
    Use one deliverable by default.
    Split a large card by dependency or whole feature when its size or required models justify it.
    Plan the first from the starting checkout.

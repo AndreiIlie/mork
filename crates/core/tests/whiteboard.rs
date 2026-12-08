@@ -1,0 +1,235 @@
+// fac-964: a card's whiteboards. `board.write` and `board.delete` change the board of the row the card is in, among
+// agents only for the card's own seat, and post nothing; `card.show` and the room's view read them back.
+
+// why: a refused setup command or a missing job fails the fixture.
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use common::{Sim, reply};
+use mork_core::decide::Event;
+use mork_core::state::Change;
+use mork_core::views::outside::Outside;
+use mork_types::Command;
+use mork_types::card::Stage;
+use mork_types::protocol::ErrorBody;
+use mork_types::state::Sender;
+use mork_types::whiteboard::{Layer, Node, Whiteboard};
+use mork_types::work::Purpose;
+use serde_json::{Value, json};
+
+const CARD: &str = "web-1";
+const BUILDER: &str = "web-1/builder";
+
+// The card at brief, in Spec, its builder seated.
+fn start(s: &mut Sim) {
+    s.board(CARD, "web");
+    s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
+    s.settle_actions();
+    let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { .. }))[0].clone();
+    s.end_job(&clone, json!({}));
+    s.settle_actions();
+    assert_eq!(s.stage(CARD), Stage::Brief);
+}
+
+fn as_builder(s: &mut Sim, cmd: Value) -> Result<Value, ErrorBody> {
+    s.cmd(Sender::Agent(BUILDER.into()), cmd)
+}
+
+// The builder writes a bare node, and the answer says which board took it.
+fn write(s: &mut Sim, layer: &str, node: &str) -> Value {
+    let answer = as_builder(s, json!({"board.write": {"card": CARD, "layer": layer, "node": node}})).unwrap();
+    answer["board.write"]["board"].clone()
+}
+
+fn cut(s: &mut Sim, names: &[&str]) {
+    let names: Vec<_> = names.iter().map(|name| format!("{name} | Implement {name}")).collect();
+    as_builder(s, json!({"deliverables": {"card": CARD, "names": names}})).unwrap();
+}
+
+fn approve_plan(s: &mut Sim) {
+    let mut recap = reply("brief-ready", "Plan");
+    recap["hand"]["message"] = json!("Build the approved deliverable.");
+    s.turn(BUILDER, recap);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert_eq!(s.stage(CARD), Stage::Build);
+}
+
+fn node(name: &str) -> Node {
+    Node { name: name.into(), ..Node::default() }
+}
+
+fn board(layers: &[(&str, &[&str])]) -> Whiteboard {
+    let layer = |(name, nodes): &(&str, &[&str])| Layer {
+        name: (*name).to_owned(),
+        nodes: nodes.iter().map(|n| node(n)).collect(),
+    };
+    Whiteboard { layers: layers.iter().map(layer).collect() }
+}
+
+fn show(s: &mut Sim) -> Value {
+    s.operator(json!({"card.show": {"card": CARD}})).unwrap()["card.show"].clone()
+}
+
+#[test]
+fn a_write_puts_a_new_layer_and_node_last_and_replaces_a_node_whole_in_place() {
+    let mut s = Sim::new();
+    start(&mut s);
+    let band = json!({"card": CARD, "layer": " UI ", "node": " Band ", "text": "A band above the chat.",
+        "links": "Data\n Button ", "url": "https://example.com/mock"});
+    let answer = as_builder(&mut s, json!({"board.write": band})).unwrap();
+    assert_eq!(answer, json!({"board.write": {"card": CARD, "board": "card", "layer": "UI", "node": "Band"}}));
+    let written = Node {
+        name: "Band".into(),
+        text: "A band above the chat.".into(),
+        links: vec!["Data".into(), "Button".into()],
+        url: Some("https://example.com/mock".into()),
+    };
+    assert_eq!(s.card(CARD).whiteboard.layers, [Layer { name: "UI".into(), nodes: vec![written] }]);
+
+    write(&mut s, "Service", "Data");
+    write(&mut s, "UI", "Button");
+    for links in [json!("[\"Data\", \"Later\"]"), json!(["Data", "Later"])] {
+        s.operator(json!({"board.write": {"card": CARD, "layer": "UI", "node": "Band", "links": links}})).unwrap();
+        let rewritten = Node { links: vec!["Data".into(), "Later".into()], ..node("Band") };
+        let ui = Layer { name: "UI".into(), nodes: vec![rewritten, node("Button")] };
+        assert_eq!(s.card(CARD).whiteboard.layers, [ui, Layer { name: "Service".into(), nodes: vec![node("Data")] }]);
+    }
+}
+
+#[test]
+fn a_delete_removes_one_node_or_a_layer_with_its_nodes() {
+    let mut s = Sim::new();
+    start(&mut s);
+    for (layer, name) in [("UI", "Band"), ("UI", "Button"), ("Service", "Data")] {
+        write(&mut s, layer, name);
+    }
+    let gone = as_builder(&mut s, json!({"board.delete": {"card": CARD, "layer": "UI", "node": "Band"}})).unwrap();
+    assert_eq!(gone, json!({"board.delete": {"card": CARD, "board": "card", "layer": "UI", "node": "Band"}}));
+    assert_eq!(s.card(CARD).whiteboard, board(&[("UI", &["Button"]), ("Service", &["Data"])]));
+    let gone = s.cmd(Sender::Orchestrator("web".into()), json!({"board.delete": {"card": CARD, "layer": "UI"}}));
+    assert_eq!(gone.unwrap(), json!({"board.delete": {"card": CARD, "board": "card", "layer": "UI"}}));
+    assert_eq!(s.card(CARD).whiteboard, board(&[("Service", &["Data"])]));
+}
+
+#[test]
+fn a_write_or_a_delete_is_refused_with_its_reason_and_changes_nothing() {
+    let mut s = Sim::new();
+    start(&mut s);
+    write(&mut s, "UI", "Band");
+    let drawn = s.card(CARD).whiteboard;
+    let write_of = |layer: &str, node: &str| json!({"board.write": {"card": CARD, "layer": layer, "node": node}});
+    let mut linked = write_of("UI", "Mock");
+    linked["board.write"]["url"] = json!("javascript:alert(1)");
+    let node_gone = json!({"board.delete": {"card": CARD, "layer": "UI", "node": "Other"}});
+    let own = Sender::Agent(BUILDER.into());
+    let child = Sender::Agent("web-1/researcher-1".into());
+    let cases = [
+        (Sender::Agent("web-2/builder".into()), write_of("UI", "Other"), "the card's own `builder`"),
+        (child.clone(), write_of("UI", "Other"), "the card's own `builder`"),
+        (child, json!({"board.delete": {"card": CARD, "layer": "UI"}}), "the card's own `builder`"),
+        (own.clone(), write_of("Service", "Band"), "the layer \"UI\" already holds a node \"Band\""),
+        (own.clone(), linked, "starts with http:// or https://"),
+        (own.clone(), write_of("  ", "Other"), "neither empty"),
+        (own.clone(), write_of("UI", " "), "neither empty"),
+        (own.clone(), json!({"board.delete": {"card": CARD, "layer": "Service"}}), "no layer \"Service\""),
+        (own.clone(), node_gone.clone(), "no node \"Other\""),
+        (own, json!({"board.write": {"card": "web-9", "layer": "UI", "node": "Other"}}), "no card `web-9`"),
+    ];
+    for (from, cmd, why) in cases {
+        let refused = s.cmd(from, cmd.clone()).unwrap_err();
+        assert!(refused.message.contains(why), "{cmd}: {}", refused.message);
+        assert_eq!(s.card(CARD).whiteboard, drawn, "{cmd}");
+    }
+
+    s.operator(json!({"close": {"card": CARD, "why": "Not wanted"}})).unwrap();
+    for cmd in [write_of("UI", "Other"), node_gone] {
+        let refused = s.operator(cmd).unwrap_err();
+        assert!(refused.message.contains("is closed: its board no longer changes"), "{}", refused.message);
+    }
+    assert_eq!(s.card(CARD).whiteboard, drawn);
+}
+
+#[test]
+fn a_cut_cards_write_lands_on_the_card_in_spec_and_on_the_current_deliverable_from_the_first_approve() {
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine", "Window"]);
+    assert_eq!(write(&mut s, "Service", "Spec"), "card");
+    approve_plan(&mut s);
+    assert_eq!(write(&mut s, "Service", "First"), 1);
+    let mut built = reply("built", "Engine done");
+    (built["review"], built["next_difficulty"]) = (Value::Null, json!("reasoning=3.8"));
+    built["handoff"] = json!("src/engine.rs parses the input.");
+    s.turn(BUILDER, built);
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    assert_eq!((s.stage(CARD), s.card(CARD).plan.unwrap().current), (Stage::Brief, 1));
+    assert_eq!(write(&mut s, "Service", "Second"), 2);
+
+    let boards =
+        [board(&[("Service", &["Spec"])]), board(&[("Service", &["First"])]), board(&[("Service", &["Second"])])];
+    let c = s.card(CARD);
+    let plan = c.plan.unwrap();
+    assert_eq!([&c.whiteboard, &plan.deliverables[0].whiteboard, &plan.deliverables[1].whiteboard], boards.each_ref());
+
+    let shown = show(&mut s);
+    let layers = |b: &Whiteboard| json!(b.layers);
+    assert_eq!(shown["board"], layers(&boards[0]));
+    assert_eq!(shown["deliverables"][0]["board"], layers(&boards[1]));
+    assert_eq!(shown["deliverables"][1]["board"], layers(&boards[2]));
+    let room = mork_core::views::place::place(&s.state, CARD, Some(0), &Outside::default(), s.ctx());
+    let rows = room.plan.unwrap().deliverables;
+    assert_eq!([&room.whiteboard, &rows[0].deliverable.whiteboard, &rows[1].deliverable.whiteboard], boards.each_ref());
+
+    s.operator(json!({"brief": {"card": CARD}})).unwrap();
+    let back = s.card(CARD);
+    assert_eq!((back.stage, back.plan, &back.whiteboard), (Stage::Brief, None, &boards[0]));
+    assert_eq!(write(&mut s, "Service", "Again"), "card");
+}
+
+#[test]
+fn a_card_of_one_deliverable_and_a_report_card_keep_the_cards_board_alone() {
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine"]);
+    assert_eq!(write(&mut s, "Service", "Spec"), "card");
+    approve_plan(&mut s);
+    assert_eq!(write(&mut s, "Service", "Build"), "card");
+    let drawn = board(&[("Service", &["Spec", "Build"])]);
+    let c = s.card(CARD);
+    assert_eq!((&c.whiteboard, c.plan.unwrap().deliverables[0].whiteboard.is_empty()), (&drawn, true));
+    let shown = show(&mut s);
+    assert_eq!((&shown["board"], &shown["deliverables"][0]["board"]), (&json!(drawn.layers), &json!(drawn.layers)));
+    let room = mork_core::views::place::place(&s.state, CARD, Some(0), &Outside::default(), s.ctx());
+    assert_eq!((&room.whiteboard, &room.plan.unwrap().deliverables[0].deliverable.whiteboard), (&drawn, &drawn));
+
+    s.board("web-2", "web");
+    s.operator(json!({"start": {"card": "web-2", "mode": "report", "difficulty": "2.0"}})).unwrap();
+    s.settle_actions();
+    s.operator(json!({"deliverables": {"card": "web-2", "names": ["Read", "Show"]}})).unwrap();
+    let subsystem = json!({"board.write": {"card": "web-2", "layer": "Service", "node": "Reader"}});
+    let answer = s.cmd(Sender::Agent("web-2/foreman".into()), subsystem.clone()).unwrap();
+    assert_eq!(answer["board.write"]["board"], "card");
+    assert_eq!(s.card("web-2").whiteboard, board(&[("Service", &["Reader"])]));
+    let refused = s.cmd(Sender::Agent(BUILDER.into()), subsystem).unwrap_err();
+    assert!(refused.message.contains("the card's own `foreman`"), "{}", refused.message);
+}
+
+#[test]
+fn a_write_and_a_delete_post_nothing_wake_nobody_and_journal_nothing() {
+    let mut s = Sim::new();
+    start(&mut s);
+    let said = s.messages(CARD).len();
+    let owed = s.state.agents[BUILDER].owed.clone();
+    for cmd in [
+        json!({"board.write": {"card": CARD, "layer": "UI", "node": "Band"}}),
+        json!({"board.delete": {"card": CARD, "layer": "UI", "node": "Band"}}),
+    ] {
+        let cmd = Command::parse(&cmd, false).unwrap();
+        let d = s.apply(Event::Command { from: Sender::Operator, cmd });
+        assert!(matches!(d.changes.as_slice(), [Change::PutCard(_)]), "{:?}", d.changes);
+        assert!(d.intents.is_empty() && d.journal.is_empty(), "{:?} {:?}", d.intents, d.journal);
+    }
+    assert_eq!(s.messages(CARD).len(), said);
+    assert_eq!(s.state.agents[BUILDER].owed, owed);
+}
