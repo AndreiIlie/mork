@@ -91,6 +91,47 @@ fn a_plat_recap_is_offered_once_its_draft_checks_clean() {
 }
 
 #[test]
+fn a_pending_visual_plat_recap_shows_the_mock_after_a_port_collision() {
+    let old = "http://web-1.localhost:41001/";
+    let new = "http://web-1.localhost:41002/";
+    for (last_port, expected) in [(41002, Some(new)), (41001, None)] {
+        let mut s = Sim::new();
+        s.config.mork.vite = Some("vite".into());
+        s.config.mork.port_range = format!("41000-{last_port}");
+        started(&mut s, true);
+        s.operator(json!({"visual": {"card": CARD}})).unwrap();
+        let mut r = reply("brief-ready", "The plan");
+        r["hand"]["message"] = json!("The plan.");
+        if expected.is_some() {
+            r["hand"]["message"] = json!(format!("The plan's mock is at {old}"));
+            r["hand"]["changes"] = json!([format!("See {old}")]);
+            r["hand"]["code_shape"] = json!([format!("Render {old}")]);
+        }
+        s.recap(CARD, r);
+        let check = checks(&mut s)[0].clone();
+        assert_eq!(approve_asks(&s), 0);
+        let history = s.state.messages.clone();
+
+        s.apply(Event::MockPortCollision { card: CARD.into(), port: 41001 });
+        assert_eq!(approve_asks(&s), 0);
+        s.end_job(&check, json!({"problems": []}));
+        assert_eq!(approve_asks(&s), 1);
+        let screen = screen(&s.state, &Outside::default(), s.ctx());
+        let brief = screen.hands.iter().find_map(|h| h.brief.as_ref()).unwrap();
+        assert_eq!(brief.mock.as_deref(), expected);
+        let detail = brief.detail.as_deref().unwrap();
+        if let Some(new) = expected {
+            assert_eq!(brief.changes, [format!("See {new}")]);
+            assert_eq!(brief.code_shape, [format!("Render {new}")]);
+            assert_eq!(detail, format!("The plan's mock is at {new}"));
+        } else {
+            assert!(detail.contains("No port in the configured range is available."), "{detail}");
+        }
+        assert!(s.state.messages.starts_with(&history));
+    }
+}
+
+#[test]
 fn a_draft_with_problems_withdraws_the_recap_and_asks_for_a_fix() {
     let mut s = Sim::new();
     started(&mut s, true);

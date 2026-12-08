@@ -328,28 +328,37 @@ pub fn assign(p: &mut Poster<'_>, a: &mut Agent, why: Why, without: Option<&str>
     Ok(())
 }
 
-/// Whether a rated seat waits on the engine: no usable pair, or its engine choice's pool closed under it. An unlaunched
-/// choice must still be eligible; one its session launched moves only for a reached window or expired auth.
+/// Whether a rated seat must wait for the engine to choose a usable pair.
 pub fn held(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
+    hold_reason(state, a, ctx).is_some()
+}
+
+pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why> {
     if a.difficulty.is_none() || super::closing::ending_turn(a) {
-        return false;
+        return None;
     }
     let at = super::models::standing(state, a);
-    let Some(c) = super::models::next(ctx.config, a, at) else { return true };
+    let Some(c) = super::models::next(ctx.config, a, at) else {
+        return Some(if a.pending.is_some() || a.choice.is_some() { Why::PoolClosed } else { Why::Start });
+    };
     if c.by != ENGINE {
-        return false;
+        return None;
+    }
+    if a.refused_clis.contains(&c.cli) {
+        return Some(Why::PolicyRefused);
     }
     let retry = super::resets::retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model);
+    // An unlaunched pair must still be eligible. A launched pair can keep running through ordinary quota pressure.
     if a.pending.as_ref() == Some(c) || !a.session_started {
         let d = a.difficulty.as_ref().and_then(|d| d.deciding(&a.seat, ctx.scores));
         let mut rows = d.iter().flat_map(|d| ctx.scores.rows(&a.seat, d.topic));
         let key = rows.find(|(k, _)| (k.cli, k.model.as_str(), k.effort) == (c.cli, c.model.as_str(), c.effort));
         let runs =
             |k: &Key| eligible(state, ctx, &a.seat, at, k, c.account.as_deref(), &Reservations::default(), retry);
-        return !key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }));
+        return (!key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }))).then_some(Why::PoolClosed);
     }
     let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
-    q.reached || q.auth_blocked
+    (q.reached || q.auth_blocked).then_some(Why::PoolClosed)
 }
 
 /// Each held seat owed a turn is chosen again at its rating, a limit's wait included; with none open it keeps waiting,
@@ -359,7 +368,8 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
         p.all_agents().filter(|a| may_wait(a, ctx.now) && held(p.state, a, ctx)).map(|a| a.key.clone()).collect();
     for key in waiting {
         // An earlier choice in this tick may have given it a pair: a foreman's DM takes its room's.
-        let Some(mut a) = p.agent(&key).filter(|a| held(p.state, a, ctx)) else { continue };
+        let Some(mut a) = p.agent(&key) else { continue };
+        let Some(why) = hold_reason(p.state, &a, ctx) else { continue };
         if let Some(room) = key.as_str().strip_suffix("/dm") {
             if follow_room(p, &mut a, &AgentKey::new(room), None, ctx) {
                 super::seats::end_wait(&mut a);
@@ -367,7 +377,6 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             }
             continue;
         }
-        let why = if a.pending.is_some() || a.choice.is_some() { Why::PoolClosed } else { Why::Start };
         if assign(p, &mut a, why, None, ctx).is_ok() {
             super::seats::end_wait(&mut a);
             super::foremen::put_picked(p, a);
@@ -440,13 +449,12 @@ pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, repor
     assign(p, a, Why::PoolClosed, Some(&hit), ctx).is_ok()
 }
 
-/// A child's turn its provider refused for a content policy (fac-827): its CLI is left out of the seat's engine
-/// choices for good, and an engine pair is chosen again at once. `Err` says why the pair stays.
+/// Excludes the refusing CLI from the seat's engine choices and tries to choose again. `Err` explains the wait or pick.
 pub(crate) fn after_refusal(p: &mut Poster<'_>, a: &mut Agent, cli: Cli, ctx: Ctx<'_>) -> Result<(), &'static str> {
     a.refused_clis.insert(cli);
     let at = super::models::standing(p.state, a);
     if super::models::next(ctx.config, a, at).is_some_and(|c| c.by != ENGINE) {
-        return Err("it is the operator's pick");
+        return Err("Its pair stays: it is the operator's pick.");
     }
-    assign(p, a, Why::PolicyRefused, None, ctx).map_err(|_| "no other CLI is open")
+    assign(p, a, Why::PolicyRefused, None, ctx).map_err(|_| "No other CLI is open.")
 }
