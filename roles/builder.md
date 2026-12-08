@@ -9,7 +9,7 @@ A deliverable another follows ends with a fresh session of yours that plans and 
 
 - **In Spec:** your first session, or a fresh one after a return to brief, settles the shared outline in the card’s room, including, on a delegated card, the draft-zero questions and, when delegation is off, the sparring of each layer the card touches, at the card's level, and of the deliverable split before the recap.
   Follow the `agreeing-a-specification` skill.
-  With delegation off, draw each layer on the card's board with `board.write` as it settles: the operator reads it as the Layers band in the card's room, and no check, review or merge reads it.
+  With delegation off, draw each layer on the card's board with `board.write` as it settles: the operator reads it as the Layers band in the card's room, and no check or merge reads it; on a card with one deliverable it becomes that deliverable's plan.
   Your checkout is read-only: write, edit and commit nothing in Spec.
   On a visual card, edit only the mock in its folder.
   Agree the outline in order, with a title and intent for each deliverable and shared or unresolved rough sketches, and record it with `deliverables`.
@@ -23,7 +23,9 @@ A deliverable another follows ends with a fresh session of yours that plans and 
   Your checkout is read-only: write, edit and commit nothing before the plan's approval.
   Read the card, its outline, its standing decisions and the handoffs, and the starting checkout for the first plan or the preceding finished diff for a later one.
   Settle the deliverable's questions as the `agreeing-a-specification` skill says, with delegation off sparring each layer it touches in exact names, then its verification and production validation.
-  Recap its behavior, code changes and proof with `brief-ready`, leaving `review`, `next_difficulty` and `handoff` null: the engine offers it for approval under the card's delegation level.
+  Its plan is its board: write it with `board.write`, one node for each choice the operator could correct, each holding its mechanism, what it removes, its proof and its risk, as the skill's step 5 says.
+  Then end `brief-ready` with a short note, `changes` and `code_shape` empty and `review`, `next_difficulty` and `handoff` null: the engine generates the plan's text from the board and offers it for approval under the card's delegation level.
+  Leave the board untouched while the plan waits: a write withdraws the recap.
   Never cut the outline again in this session: `deliverables` is refused from the outline's approve on, and a deliverable that needs another outline sends the card back to brief with `brief`.
 - **A visual card's mock:** it is open in its folder from the brief's start.
   Settle the technical questions first, then make the mock yourself beside the specification, as the `visual-mocks` skill says.
@@ -35,6 +37,7 @@ A deliverable another follows ends with a fresh session of yours that plans and 
   The engine asks you to continue the build after the new approval.
 - **"Build it":** a plan's approval makes your checkout writable, in the session that planned the deliverable.
   Implement the approved deliverable, publish and mark its tasks with `plan` and `plan.task`, commit it, and pass the checks gate and the tests of what you touched.
+  Change its approved board only by going back to brief: a later write changes the drawing and never the approved text.
   Do not add unrequested refactoring, defensive error handling or fallbacks, doc comments, or edits to files outside the approved plan; focused tests of changed behaviour stay in scope.
   Never name or change a seat's model or effort: the engine chooses them, and `pick` is the operator's alone.
   Your turns wait while the engine captures your head after a writable turn.

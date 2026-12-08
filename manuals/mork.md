@@ -138,7 +138,7 @@ One deliverable is usual.
 Split large cards and those needing different models by dependency or whole feature.
 Its `brief-ready` recaps that outline, rates the first deliverable (`next_difficulty`) and says what its session must know (`handoff`).
 The outline's approval releases the Spec's researchers and starts a fresh session of the builder at that rating, the card still at brief.
-Each deliverable's session reads the base or the finished deliverables' diff and handoffs, settles its questions and recaps its standalone plan, its checkout read-only.
+Each deliverable's session reads the base or the finished deliverables' diff and handoffs, settles its questions, draws its plan on its board and recaps it, its checkout read-only.
 On a visual card the builder makes the shared mock itself, once the technical questions are settled: the card-wide rough screens in Spec, then each deliverable's screens in its session; the operator approves a deliverable's mock changes with its plan.
 A plan's approval releases its session's researchers and makes the builder's checkout writable, and the session that planned the deliverable builds it.
 One writer holds the checkout through head capture.
@@ -168,11 +168,11 @@ A join is also asked when the base moves on the card's files or a merge conflict
 A full run may carry other board cards of its project, named after its own in its `start`: one specification, plan, room, clone, branch, review and merge covers them all, and decisions stay on the run's card.
 Its seats read each carried card after the run's, its edits are announced in the run's rooms, its standing decisions are part of the review's specification, and its board follows the run's: started with it, merged when it lands.
 
-**The code's shape,** on a full card, is part of its specification, carried in its recap: the standalone plan its builder builds and the reviewers read the change against.
-The recap's hand carries the shape's sketch in its own fields: `changes`, then `code_shape` for the modules.
-Its items are plain sentences, one for each choice the operator could correct: a screen, a table, a module, who reads or writes what, what is removed.
-The plan's approve ask shows the sketch for the operator to read and correct.
-The long plan in the hand's `message` is for the agents and never departs from it.
+**The code's shape,** on a full card, is part of its specification, carried by each deliverable's plan: the standalone plan its builder builds and the reviewers read the change against.
+A deliverable's plan is its board: one node for each choice the operator could correct (a screen, a table, a module, who reads or writes what, what is removed), its text holding the mechanism whole.
+At the plan's recap the engine generates the plan's text from that board, and the approve keeps that text as the record the build, later sessions and the reviewers read.
+The plan's approve ask points at the board in the Layers band for the operator to read and correct, and folds that text.
+The outline's recap alone carries a sketch in its hand's own fields, `changes`, then `code_shape` for the modules: plain sentences its approve ask shows.
 It stops no build.
 The builder changes any module the agreed behaviour needs.
 A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, a fix round's included, under the rule on additions outside the agreed behaviour.
@@ -228,6 +228,7 @@ The card's own builder or foreman draws it with `board.write` and `board.delete`
 A write lands on the board of the row the card is in: the card's own during Spec and on a report or review card, the current deliverable's own once a card cut into several deliverables has its outline approved; a card with one deliverable has the one drawing.
 Going back to brief keeps the card's board and drops the deliverables'.
 Nothing checks a board against the code, and it gates no build, check, review or merge.
+A deliverable's plan is its board: a write while that plan waits for approval withdraws its recap, and after the approve the builder changes the board only by going back to brief.
 Commit messages carry no path inside Mork's home.
 When `[internals] hide` is on in `mork.toml`, build submission and push also refuse the configured word list, generation markers, the whole word `mork` in any letter case and seat-name patterns.
 

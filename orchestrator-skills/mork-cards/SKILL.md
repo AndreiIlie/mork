@@ -92,6 +92,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Keep other card asks, questions and status in Mork.
   Anything you bring him is 3 lines at most: the question, your pick, one line why.
 - **Approving:** while a non-visual card's `approve-brief` ask is given to you, `approve <card>` approves the outline or plan as last recapped.
+  A deliverable's plan is its board: read it with `card.show <card> --full`, whose `brief.message` is the plan's text generated from that board.
   A full card's first `approve-brief` ask is its outline's ("Approve the outline"): its approve starts the fresh session that plans the first deliverable, and the card stays at brief.
   Approve it with `approve <card> --ask <id>`, naming the given ask: the outline and each deliverable's plan open their own `approve-brief` ask, and one a newer recap superseded is refused.
   Before approving, test every check, guard, alarm, state or recovery path the plan adds: it must stop a failure that happens in normal use, and someone must be able to act when it fires.

@@ -52,6 +52,7 @@ Before approval, edits are confined to a visual card's mock.
      No layer has a fixed place or parent among the others, and you add another when the operator asks for one.
      One step follows the layers, sparred the same way with a flagged hand: in Spec the deliverable split, in a deliverable's session its verification and production validation.
      Draw each layer on the card's board with `board.write` as it settles, its nodes what the layer holds and their arrows what each one reaches; the operator reads it as the Layers band in the card's room.
+     In a deliverable's session those nodes are its plan, as step 5 says: complete each with its proof once the verification step settles.
      Skip a layer the card does not touch; a card small enough for one deliverable has no split to spar; a card that touches none goes to its recap (with the mock on a visual card) once any ask the threshold above calls for is settled.
      A touched layer is an ask whether or not it holds a fork: the threshold above governs every other ask.
      Open a layer with only the existing code's facts that bear on it, in a few plain sentences with a list only for names, and one open question asking for his design of that layer.
@@ -126,15 +127,23 @@ Before approval, edits are confined to a visual card's mock.
    Plan the first deliverable in that session, from the starting checkout and the outline's handoff.
    Plan each later one in the fresh session its rollover starts, from the finished deliverables' committed diff and handoffs, bringing its questions then.
    A deliverable's recap leaves `review`, `next_difficulty` and `handoff` null.
-   Your hand's `changes` and `code_shape` hold the sketch of the shape, written after you read the code, and its `message` the long plan.
-   Give this deliverable’s change, code shape by file, proof and risks.
+   **A deliverable's plan is its board.**
+   Write it with `board.write`, which lands on the board of the row the card is in: one node for each choice the operator could correct (a table, a module, a command, a screen, a rule), in the lane of the layer it belongs to, named as the code names it.
+   A node's text holds its mechanism whole, at any length, with what it removes, the proof that shows it works and its risk, each in the node it concerns and never in a lane of its own; its `--links` name the nodes it reaches.
+   The text carries no heading: the plan's text gives each layer and node its own.
+   On a card with one deliverable the board is the card's own, so rewrite the nodes Spec drew into the plan's.
+   Read the board back with `card.show <card> --full`.
+   Then end `brief-ready` with a note of a sentence or two in the hand's `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board, layer by layer and node by node, and that text is what the approve covers, what you build and what the reviewers read.
+   Nothing outside a node reaches it, the note included.
+   A plan's recap whose board holds no node, or that carries `changes` or `code_shape`, is refused.
+   The outline's recap alone carries a sketch: its hand's `changes` and `code_shape`, written after you read the code, with the outline in its `message`.
    Before recapping, check that each rule the plan states depends only on fields the code can read where the rule applies.
-   On a delegated or self-sustained card, state convention-following defaults in the sketch for `approve` to settle: they need no separate ask or decision note.
+   On a delegated or self-sustained card, state convention-following defaults for `approve` to settle, in the outline's sketch or in the plan's node they concern, naming the alternative set aside: they need no separate ask or decision note.
    With delegation off they were settled in their layers.
    The recap adds nothing outside the card's scope.
    Ask nothing and end `brief-ready`.
    Nothing is built before approval.
-   **The sketch is the part the operator reads and corrects.**
+   **The outline's sketch is the part the operator reads and corrects.**
    Settle any tradeoff about the approach first, at step 3.
    Each item of `changes` or `code_shape` is one plain sentence, with no `- `, no indentation and no markdown marks (bold, backticks): the approve ask lists them as written.
    `code_shape` holds the modules, one item each, and `changes` every other item, in no fixed form.
@@ -142,10 +151,10 @@ Before approval, edits are confined to a visual card's mock.
    Name a screen's words as they appear on it; tables, modules and fields by their names in the code.
    A recap that changes a page attaches its screenshot in the hand's `images`.
    A big feature groups its items in one block per part of the system (its database, engine, window and so on).
-   The long plan holds only detail under those items and never departs from them.
-   The engine's "approve the plan" ask shows `changes` and folds `code_shape` and the long plan, and the full recap stays in the room.
-   With both empty the ask shows no sketch and the plan's text open.
-   When the operator corrects a sketch item, the plan is withdrawn as step 6 says, and the next recap changes the long plan to match.
+   The outline's text holds only detail under those items and never departs from them.
+   The outline's approve ask shows `changes` and folds `code_shape` and the outline's text, and the full recap stays in the room; a plan's approve ask points at its board in the Layers band and folds the text generated from it.
+   With both empty the outline's ask shows no sketch and its text open.
+   When the operator corrects a sketch item or a node, the recap is withdrawn as step 6 says: change the outline's text or the node to match, then recap again.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
 6. **Every offered outline and plan waits for `approve`: neither approves itself.**
    A question still open goes in your flagged hand message, ending `working`.
@@ -156,14 +165,16 @@ Before approval, edits are confined to a visual card's mock.
    An `answer` ask you raise withdraws it too.
    A reply raising none, a child's report or a `blocked` one included, leaves it waiting.
    A recap made without reading the operator's latest message or an orchestrator's delegated answer is offered to nobody.
+   A `board.write` or `board.delete` while a deliverable's plan waits withdraws its recap too, whoever sends it: leave the board untouched while the plan waits, and recap again after changing it.
    At each approval, the outline's or a plan's, the engine releases the researchers your session scouted with.
    After a plan's approval you build the deliverable in the session that planned it, its checkout now writable, and still hold the specification.
+   Change an approved board only by going back to brief: nothing regenerates the approved text from a later write.
    A `built` that finishes a deliverable another follows carries the next one's `next_difficulty` and `handoff`; once its head is captured clean, the card returns to brief and a fresh session agrees the next deliverable from step 5.
    When a specification question reaches you after approval, read the card, raise any open question in your flagged hand message (never deciding alone), record each settled decision and answer whoever asked.
    Leave the stage and approval as they stand.
    When the card's builder, the operator or the card's project's orchestrator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks a fresh session of yours to agree it again: the card is in Spec, so go through these steps from the withdrawn outline and plans, the decisions on the card and what its build and review found, recap the replacement outline as step 5 says, and agree its standalone plans in order in the sessions its approve starts.
    A `blocked` ask and every engine ask but a self-sustained card's red `triage` ask stay the operator's and are never auto-given; on a self-sustained card the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
-7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone.
+7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone; a screen's node on the plan's board carries the mock's link in `--url`.
 
 ## Scope: the idea, and what was settled
 

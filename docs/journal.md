@@ -120,7 +120,8 @@ holds that recap as `brief` with its `by` and `via`, sets the card's approval an
 the fresh session that plans the first deliverable, the card still at brief
 ([lifecycle/handoff.rs: `outlined`](../crates/core/src/lifecycle/handoff.rs)).
 A return to brief clears that approval, so the replacement outline records its own row.
-A plan's `brief.approved` row's `by`, like the outline's, names the operator or the card's project's orchestrator
+A plan's `brief.approved` row's `brief` is the text generated from its deliverable's board at its recap.
+Its `by`, like the outline's, names the operator or the card's project's orchestrator
 whose `approve` is accepted only while its open plan ask is given to it. No outline or
 plan approves itself: `brief::offer` always raises `approve-brief`, and on a
 self-sustained non-visual card `delegate::give_opened` gives it automatically so the
