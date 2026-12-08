@@ -1,4 +1,5 @@
 import { Button } from "./ui/Button";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { useState } from "react";
 import { Markdown } from "./Markdown";
 import { TriagePanel } from "./Triage";
@@ -158,65 +159,38 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
   );
 }
 
-interface Fence {
-  ch: string;
-  len: number;
-  quoteDepth: number;
+interface MdNode {
+  type: string;
+  children?: MdNode[];
+  position?: { start: { line: number }; end: { line: number } };
 }
 
-function countQuotes(line: string): number {
-  const m = /^(?:[ \t]*>)+/.exec(line);
-  return m === null ? 0 : (m[0].match(/>/g) ?? []).length;
+// The renderer's own parser decides what is code, so a quote, a list or indented backticks can never make this disagree with it.
+function codeLines(text: string): Set<number> {
+  const found = new Set<number>();
+  const walk = (node: MdNode) => {
+    if (node.type === "code" && node.position !== undefined) {
+      for (let n = node.position.start.line; n <= node.position.end.line; n++) found.add(n - 1);
+    }
+    node.children?.forEach(walk);
+  };
+  walk(fromMarkdown(text));
+  return found;
 }
 
-function fenceOpen(line: string): Fence | null {
-  const body = line.replace(/^(?:[ \t]*(?:>|(?:\d+\.|[-*+])[ \t]+))*[ \t]*/, "");
-  const m = /^(`{3,}|~{3,})(.*)$/.exec(body);
-  if (m === null) return null;
-  if (m[1][0] === "`" && m[2].includes("`")) return null;
-  return { ch: m[1][0], len: m[1].length, quoteDepth: countQuotes(line) };
-}
-
-function fenceClose(line: string, open: Fence): boolean {
-  const body = line.replace(/^(?:[ \t]*>)*[ \t]*/, "");
-  const m = /^(`{3,}|~{3,})[ \t]*$/.exec(body);
-  return m !== null && m[1][0] === open.ch && m[1].length >= open.len;
-}
-
-// An ask's lines stay apart: a list ends at a plain line, plain lines break where the seat broke them, and fenced code stays verbatim.
+// An ask's lines stay apart: a list ends at a plain line, plain lines break where the seat broke them, and code stays verbatim.
 export function keepLines(text: string): string {
   const isItem = (l: string) => /^\s*(\d+\.|[-*])\s+/.test(l);
   const lines = text.split("\n");
-  let open: Fence | null = null;
-  let prevWasClose = false;
+  const code = codeLines(text);
   return lines
     .map((l, i) => {
-      if (open !== null && countQuotes(l) < open.quoteDepth) {
-        open = null;
-        prevWasClose = false;
-      }
-      if (open !== null) {
-        if (fenceClose(l, open)) {
-          open = null;
-          prevWasClose = true;
-        }
-        return `\n${l}`;
-      }
-      const nextOpen = fenceOpen(l);
-      let out: string;
-      if (i === 0) {
-        out = l;
-      } else {
-        const prev = lines[i - 1];
-        if (prevWasClose || prev.trim() === "" || l.trim() === "") out = `\n${l}`;
-        else if (isItem(prev) && !isItem(l)) out = `\n\n${l}`;
-        else if (nextOpen !== null) out = `\n${l}`;
-        else if (!isItem(prev) && !isItem(l)) out = `  \n${l}`;
-        else out = `\n${l}`;
-      }
-      prevWasClose = false;
-      if (nextOpen !== null) open = nextOpen;
-      return out;
+      if (i === 0) return l;
+      const prev = lines[i - 1];
+      if (code.has(i - 1) || prev.trim() === "" || l.trim() === "") return `\n${l}`;
+      if (isItem(prev) && !isItem(l)) return `\n\n${l}`;
+      if (code.has(i) || isItem(prev) || isItem(l)) return `\n${l}`;
+      return `  \n${l}`;
     })
     .join("");
 }
