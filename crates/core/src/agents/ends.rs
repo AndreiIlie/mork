@@ -34,7 +34,7 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
         return settle_detached(state, job, end, ctx);
     };
     let mut p = Poster::for_ctx(state, ctx);
-    p.other.extend(super::credits::rejected(job, end, ctx));
+    p.other.extend(super::credits::rejected(state, job, end, ctx));
     p.ending = Some(job.id.clone());
     let mut a = agent.clone();
     let mut woken = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
@@ -98,7 +98,7 @@ fn after_turn(p: &mut Poster<'_>, a: &mut Agent, job: &Job) {
 fn settle_detached(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Decision {
     let how = if job.stop_requested { Settlement::Stopped } else { Settlement::Cut };
     let mut changes = vec![settle(job, how, ctx.now)];
-    changes.extend(super::credits::rejected(job, end, ctx));
+    changes.extend(super::credits::rejected(state, job, end, ctx));
     if let JobEnd::Cut { session } = end
         && let Some(mut a) = state.agents.get(&job.owner).filter(|a| session.compacted || !a.held.is_empty()).cloned()
     {

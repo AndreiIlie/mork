@@ -383,6 +383,23 @@ fn credit_rejection_with_no_reset_follows_launch_credentials_and_model() {
 }
 
 #[test]
+fn another_in_flight_credit_rejection_does_not_lose_the_known_reset() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.through_brief("web-2", "web");
+    let second = "web-2/builder";
+    fable_seat(&mut s, BUILDER, "operator");
+    fable_seat(&mut s, second, "operator");
+    let argv = ["claude", "--model", FABLE, "--effort", "high"];
+    let (a, _) = s.turn_started_with_argv(BUILDER, &argv);
+    let (b, _) = s.turn_started_with_argv(second, &argv);
+    let reset = s.now / 1000 + 60;
+    credit_failure(&mut s, a, Some(reset));
+    credit_failure(&mut s, b, None);
+    assert_eq!(s.state.credit_closures["max"][FABLE].reset_ms, Some(reset * 1000));
+}
+
+#[test]
 fn in_flight_credit_rejection_cannot_close_a_refreshed_login() {
     let mut s = two_claude_sim();
     s.through_brief(CARD, "web");
