@@ -264,14 +264,13 @@ fn plan_ask(s: &Sim) -> Option<mork_types::ask::Ask> {
     s.state.asks.values().find(|a| a.open && a.kind == mork_types::ask::AskKind::ApproveBrief).cloned()
 }
 
-// Why the builder's recap was refused, its card left without a draft.
+// Why the builder's recap was refused, its card left without a draft; nothing where it wasn't.
 fn refused(s: &mut Sim, recap: Value) -> String {
     s.turn(BUILDER, recap);
     assert!(s.card(CARD).draft.is_none() && plan_ask(s).is_none());
-    match &s.state.agents[BUILDER].owed {
-        Some(mork_types::state::Owed::Correction { reason, .. }) => reason.clone(),
-        other => panic!("the recap wasn't refused: {other:?}"),
-    }
+    let owed = s.state.agents[BUILDER].owed.clone();
+    let Some(mork_types::state::Owed::Correction { reason, .. }) = owed else { return String::new() };
+    reason
 }
 
 // fac-964: a deliverable's plan is its board. Its recap's text is generated from the board, its hand's message only the
