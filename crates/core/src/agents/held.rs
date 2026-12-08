@@ -83,6 +83,7 @@ fn at_work(p: &Poster<'_>, a: &Agent) -> bool {
     } else {
         a.retiring.is_none()
             && super::turns::ready_for_turn(p.state, a, p.ctx)
+            && !super::credits::blocks_next_turn(p, a)
             && !super::models::waiting_on_pool(p.state, a, p.ctx)
             && (a.refused_clis.is_empty()
                 || super::choice::hold_reason(p.state, a, p.ctx) != Some(super::choice::Why::PolicyRefused))

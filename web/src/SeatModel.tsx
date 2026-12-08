@@ -79,13 +79,25 @@ interface Draft {
   effort: string | null;
 }
 
-// The pool a Claude pick lands on: the one chosen, else the seat's current pool, else the sole configured one.
-function draftAccount(d: Draft, next: Setting | undefined, accounts: AccountChoice[]): string | null {
-  return d.account ?? next?.account?.name ?? (accounts.length === 1 ? accounts[0].name : null);
+export function eligibleAccounts(model: ModelChoice | null, accounts: AccountChoice[]): AccountChoice[] {
+  return model?.cli === "claude" ? accounts.filter((a) => !a.exclude_models.includes(model.model)) : [];
+}
+
+export function visibleModels(seat: Pick<AgentRow, "choices"> | undefined, accounts: AccountChoice[]): ModelChoice[] {
+  return (seat?.choices ?? []).filter((c) => c.cli !== "claude" || eligibleAccounts(c, accounts).length > 0);
+}
+
+// An incompatible current account requires an explicit switch, even when only one other account allows the model.
+export function draftAccount(d: Draft, next: Setting | undefined, accounts: AccountChoice[]): string | null {
+  const eligible = eligibleAccounts(d.model, accounts);
+  const current = next?.account?.name;
+  const requested = d.account ?? accounts.find((a) => a.name === current)?.name;
+  if (requested !== undefined) return eligible.find((a) => a.name === requested)?.name ?? null;
+  return eligible.length === 1 ? eligible[0].name : null;
 }
 
 function missingOf(d: Draft, next: Setting | undefined, accounts: AccountChoice[]): "account" | "effort" | null {
-  if (d.model.cli === "claude" && accounts.length > 0 && draftAccount(d, next, accounts) === null) return "account";
+  if (d.model.cli === "claude" && draftAccount(d, next, accounts) === null) return "account";
   const fits = next !== undefined && modelTakesEffort(d.model.cli, d.model.model, next.effort);
   return d.effort === null && !fits ? "effort" : null;
 }
@@ -95,7 +107,7 @@ export function useSeatModel(seat: AgentRow | undefined, live: boolean) {
   const agent = seat?.agent ?? null;
   const [prevAgent, setPrevAgent] = useState<string | null>(agent);
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [savedDraft, setDraft] = useState<Draft | null>(null);
   const { sending, refusal, setRefusal, sendPick } = usePickSender(agent, live, () => setDraft(null));
 
   if (prevAgent !== agent) {
@@ -117,8 +129,9 @@ export function useSeatModel(seat: AgentRow | undefined, live: boolean) {
     setRefusal(null);
   };
   const next = seat?.pending ?? seat?.setting;
-  const choices = seat?.choices ?? [];
   const accounts = seat?.accounts ?? [];
+  const choices = visibleModels(seat, accounts);
+  const draft = choices.some((c) => c.cli === savedDraft?.model.cli && c.model === savedDraft.model.model) ? savedDraft : null;
   const missing = draft === null ? null : missingOf(draft, next, accounts);
 
   // A complete pick is sent at once; one still missing its account or effort waits as the draft.
@@ -236,6 +249,7 @@ export function SeatModelPanel({ m }: { m: SeatModelState }) {
     (x, y) => Number(x !== runs?.model.cli) - Number(y !== runs?.model.cli),
   );
   const lit = draft?.model ?? next?.model ?? null;
+  const eligible = eligibleAccounts(lit, accounts);
   const litAccount = draft === null ? (next?.account?.name ?? null) : draftAccount(draft, next, accounts);
   const efforts = (seat.efforts ?? []).filter((e) => lit !== null && modelTakesEffort(lit.cli, lit.model, e));
   const litEffort = draft === null ? next?.effort : (draft.effort ?? (missing === "effort" ? undefined : next?.effort));
@@ -254,11 +268,11 @@ export function SeatModelPanel({ m }: { m: SeatModelState }) {
               disabled={disabled}
               onPick={m.pickModel}
             />
-            {cli === "claude" && lit?.cli === "claude" && accounts.length > 0 && (
+            {cli === "claude" && eligible.length > 0 && (
               <AccountRow
-                accounts={accounts}
+                accounts={eligible}
                 lit={litAccount}
-                fresh={runs?.model.cli === "claude" && accounts.length > 1}
+                fresh={runs?.model.cli === "claude" && eligible.some((a) => a.name !== runs.account?.name)}
                 disabled={disabled}
                 onPick={m.pickAccount}
               />

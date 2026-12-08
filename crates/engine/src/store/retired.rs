@@ -157,7 +157,7 @@ mod tests {
     #[test]
     // why: a failed database operation fails this test.
     #[allow(clippy::unwrap_used)]
-    fn a_version_70_state_opens_at_71_without_its_baseline_seats_or_steps() {
+    fn a_version_70_state_opens_at_latest_without_its_baseline_seats_or_steps() {
         let dir = std::env::temp_dir().join(format!("mork-state-v70-{}", crate::random::uuid().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let db = dir.join("state.db");
@@ -179,7 +179,7 @@ mod tests {
         store.conn.pragma_update(None, "user_version", 70).unwrap();
         drop(store);
         let store = Store::open(&db, "test").unwrap();
-        assert_eq!(store.version, super::BASELINE_GONE);
+        assert_eq!(store.version, crate::store::schema::NEWEST);
         let state = store.load().unwrap();
         let live: Vec<&str> = state.agents.keys().map(|k| k.as_str()).collect();
         assert_eq!(live, ["web-2/builder"]);

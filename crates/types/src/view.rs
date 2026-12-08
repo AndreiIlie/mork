@@ -457,6 +457,7 @@ pub struct ModelChoice {
 pub struct AccountChoice {
     pub name: String,
     pub label: String,
+    pub exclude_models: Vec<String>,
 }
 
 /// A session's model and effort (fac-96), and its Claude pool when it runs on one.

@@ -252,6 +252,11 @@ fn waits(
     session: &SessionSeen,
     ctx: Ctx<'_>,
 ) -> Option<Settlement> {
+    if session.credit_rejected.is_some() {
+        a.status = AgentStatus::Idle;
+        a.not_before = None;
+        return Some(Settlement::Failed { words: words.to_owned() });
+    }
     // A refused sign-in waits for new credentials as a reached limit waits for its reset.
     if session.auth_expired {
         let account = job.account.as_deref()?;

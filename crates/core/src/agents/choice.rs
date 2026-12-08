@@ -358,7 +358,7 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
         return (!key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }))).then_some(Why::PoolClosed);
     }
     let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
-    (q.reached || q.auth_blocked).then_some(Why::PoolClosed)
+    (q.reached || q.auth_blocked || q.pair_blocked).then_some(Why::PoolClosed)
 }
 
 /// Each held seat owed a turn is chosen again at its rating, a limit's wait included; with none open it keeps waiting,
@@ -399,8 +399,11 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
         if !room_moves(p.state, &room, &pair, reported == Some(hit.as_str()), ctx) {
             return false;
         }
+        let quote =
+            pools::quote(p.state, ctx, pair.account.as_deref(), pair.cli, &pair.model, &Reservations::default(), None);
+        let without = (reported == Some(hit.as_str()) || !quote.pair_blocked).then_some(hit.as_str());
         // A working room keeps its turn's pair and runs the new one, queued, from its next turn.
-        if assign(p, &mut room, Why::PoolClosed, Some(&hit), ctx).is_err() {
+        if assign(p, &mut room, Why::PoolClosed, without, ctx).is_err() {
             return false;
         }
         if matches!(room.status, AgentStatus::Waiting { .. }) {
@@ -415,8 +418,7 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
     true
 }
 
-// The room's own rule: a launched pair moves only for a reached window or expired auth, which the DM's turn reporting
-// it shows too; an unlaunched one for any closed pool.
+// The DM follows the room's routing holds and can report a reached limit or expired login on their shared pair.
 fn room_moves(state: &State, room: &Agent, pair: &Choice, reported: bool, ctx: Ctx<'_>) -> bool {
     let rated = pair.by == ENGINE && room.difficulty.is_some();
     room.retiring.is_none() && (held(state, room, ctx) || rated && reported)
