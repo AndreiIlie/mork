@@ -39,9 +39,9 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   An orchestrator's message answers only an ask given to it, and that answer carries his authority, specification decisions included: the engine marks it in your news as `orchestrator:<project>, on the operator's delegation, answering <ask>`.
   Anything else it says settles no specification, carrying only his words.
 - **A full card's builder** (`ex-550/builder`) settles its specification in its card's room, builds it and owns its submission.
-  At brief it scouts, records decisions, cuts the deliverables and recaps each standalone plan in turn, its checkout read-only.
-  After approval it builds that deliverable, its checkout writable, in a fresh session for the first deliverable and in the session that planned it for a later one, and keeps its seat for fixes until the card ends.
-  A deliverable another follows ends with a handoff and a fresh session of its own for the next.
+  In Spec, its first session, it scouts, records decisions, cuts the deliverables and recaps the card's rough outline, planning no deliverable, its checkout read-only.
+  After the outline's approval a fresh session of it plans the first deliverable, its checkout read-only, and builds it once that plan is approved, its checkout writable; it keeps its seat for fixes until the card ends.
+  A deliverable another follows ends with a handoff and a fresh session of its own that plans and builds the next.
   It merges the base for joins, runs the checks gate and submits the head.
 - **A foreman** (`ex-550/foreman`) runs a report card, a project look-back pass or a review card from the start.
 - **A review card's reviewers** (`reviewer-1`) each review one topic of a round its foreman gives them, with the specification and the code.
@@ -61,7 +61,8 @@ No agent or orchestrator names a model, an effort or a CLI.
 A seat delegates only with `mork ctl spawn`, never through its CLI's own subagent tool: Mork blocks Claude's `Agent` tool and turns Codex's off, and an agy seat never calls its `invoke_subagent` or `manage_subagents`.
 Whoever starts or submits a seat rates how hard its task is (`--difficulty`, from 1.0 to 5.9), per topic for a builder, researcher or reviewer (a full card's start may give its builder one number, its `reasoning` topic's) and as one number for any other seat, and the engine chooses the model and effort from that rating, each pair's score, its price and the pools' quota.
 Whoever starts a card rates its builder or foreman, and a review card's foreman rates its reviewers and researchers; look-back passes and automatic PR reviews run at fixed difficulties.
-A full card's builder rates its researchers, the next deliverable on a `built` that finishes one another follows (`next_difficulty`, per builder topic: `ui`, `backend`, `data`, `text`, `reasoning`), and its linked review card's foreman on the `built` that submits the card (`review`).
+A full card's start rates its Spec session.
+Its builder rates its researchers, the first deliverable on the `brief-ready` that recaps the outline and each later one on a `built` that finishes one another follows (`next_difficulty`, per builder topic: `ui`, `backend`, `data`, `text`, `reasoning`), and its linked review card's foreman on the `built` that submits the card (`review`).
 A linked review card's foreman rates the builder's fix on each `review-fail` that returns its round (`fix_difficulty`, per builder topic): that rating holds for the builder's fix and join requests until its next submission or a triage that declines every finding, and any other fix or join on the last deliverable rates the builder at the highest of its deliverables' ratings.
 Every parent rates following the instance's guideline, a skill in the operator's configured skills folder.
 The operator alone may override the engine with any model and effort (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
@@ -132,12 +133,14 @@ This applies to every seat.
 ## A card's life
 
 A card starts in a mode: **full** (the engine seats the builder at start.
-It agrees an ordered outline of titles and intents plus shared or unresolved rough sketches.
+Its first session is the card's Spec: it agrees an ordered outline of titles and intents plus shared or unresolved rough sketches, and plans no deliverable.
 One deliverable is usual.
 Split large cards and those needing different models by dependency or whole feature.
-For each deliverable it reads the base or the finished deliverables' diff and handoffs, settles questions and recaps the standalone plan, its checkout read-only.
-On a visual card the builder makes the shared mock itself, once the technical questions are settled, and changes it for each deliverable; the operator approves that stage with its plan.
-Approval releases the brief researchers and makes the builder's checkout writable, and it builds the deliverable: the first in a fresh session, a later one in the session that planned it.
+Its `brief-ready` recaps that outline, rates the first deliverable (`next_difficulty`) and says what its session must know (`handoff`).
+The outline's approval releases the Spec's researchers and starts a fresh session of the builder at that rating, the card still at brief.
+Each deliverable's session reads the base or the finished deliverables' diff and handoffs, settles its questions and recaps its standalone plan, its checkout read-only.
+On a visual card the builder makes the shared mock itself, once the technical questions are settled: the card-wide rough screens in Spec, then each deliverable's screens in its session; the operator approves a deliverable's mock changes with its plan.
+A plan's approval releases its session's researchers and makes the builder's checkout writable, and the session that planned the deliverable builds it.
 One writer holds the checkout through head capture.
 A `built` that finishes a deliverable another follows rates the next one (`next_difficulty`) and says what it must know (`handoff`): once its head is captured clean, the card returns to brief and the builder plans the next deliverable in a fresh session at that rating.
 The last deliverable's `built` submits the finished build, rating its linked review card foreman's difficulty (`review`).
@@ -174,23 +177,25 @@ It stops no build.
 The builder changes any module the agreed behaviour needs.
 A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, a fix round's included, under the rule on additions outside the agreed behaviour.
 
-**Back to brief:** the card's builder, the operator or the card's project's orchestrator sends `brief <card> [words]` on a full card with an approved plan, from build until its final landing starts, no mock open.
-It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, keeping its commits while its builder agrees its replacement outline in a fresh session.
+**Back to brief:** the card's builder, the operator or the card's project's orchestrator sends `brief <card> [words]` on a full card with an approved outline, from that approve until its final landing starts, no mock open.
+It withdraws the card's whole submission, as a mock reopen does, and returns the card to brief in the same run, keeping its commits while its builder agrees its replacement outline in a fresh session: the card is in Spec again until that outline's approve.
 
-**Visual mode,** on a full card, makes the mock part of the specification: agreed at brief beside the plan, and approved with it.
-That approve is the operator's alone at every delegation level: never on delegation, never given, never an orchestrator's.
+**Visual mode,** on a full card, makes the mock part of the specification: agreed at brief beside each deliverable's plan, and approved with it.
+The outline's approve leaves the mock open.
+A visual card's approve, the outline's or a plan's, is the operator's alone at every delegation level: never on delegation, never given, never an orchestrator's.
 The operator's `mock` reopens the approved mock at any stage until the card's final landing starts.
 It withdraws the card's whole submission and returns it to build.
 The `visual-mocks` skill's "Visual mode" has how the mock is made, agreed and reopened.
 
-At brief the builder settles the shared outline, following the `agreeing-a-specification` skill.
-The builder settles each later deliverable’s questions in a fresh session, after reading the finished deliverables' diff and handoffs.
+In Spec the builder settles the shared outline, following the `agreeing-a-specification` skill.
+It settles each deliverable’s questions in that deliverable's fresh session, after reading the base or the finished deliverables' diff and handoffs.
 That skill says when a detail is an ask and when it is a default stated in the recap for `approve`.
 Request a necessary host fact outside the wall directly from the project's orchestrator.
-The card's current delegation level governs who answers those asks and approves non-visual plans.
+The card's current delegation level governs who answers those asks and approves non-visual outlines and plans.
 
 - **Off:** asks stay the operator's with desktop notices, settled with him in an open conversation.
-  At brief a full card's builder spars the design with him before its recap: one ask per layer the card touches, holding the existing code's facts and an open question for his design, which the builder then reviews, naming code by its exact names, as step 3 of the `agreeing-a-specification` skill says.
+  At brief a full card's builder spars the design with him before each recap: in Spec one ask per layer the card touches, at the card's level, then the deliverable split; in a deliverable's session one ask per layer it touches, naming code by its exact names.
+  Each ask holds the existing code's facts and an open question for his design, which the builder then reviews, as step 3 of the `agreeing-a-specification` skill says.
 - **Delegated, the first level:** asks stay the operator's with desktop notices as with delegation off, and none is given automatically.
   At brief the builder proposes the design, naming code by its exact names, and a failed review round's findings go straight to the builder.
 - **Self-sustained, the second level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.
@@ -220,7 +225,7 @@ The card stays the memory of its decisions; the shared memory holds lessons acro
 The work is cut on the card too, never numbered: the builder's named deliverables (`deliverables`), each with its tasks (`plan`, `plan.task`), with no approval; `card.show` returns them.
 A card also holds a board, a drawing of the layers it touches: each layer a lane of named nodes, each node with its text and its arrows to other nodes, shown read-only as the Layers band in the card's room.
 The card's own builder or foreman draws it with `board.write` and `board.delete`, and no other agent does.
-A write lands on the board of the row the card is in: the card's own during Spec and on a report or review card, the current deliverable's own once a card cut into several deliverables has its first plan approved; a card with one deliverable has the one drawing.
+A write lands on the board of the row the card is in: the card's own during Spec and on a report or review card, the current deliverable's own once a card cut into several deliverables has its outline approved; a card with one deliverable has the one drawing.
 Going back to brief keeps the card's board and drops the deliverables'.
 Nothing checks a board against the code, and it gates no build, check, review or merge.
 Commit messages carry no path inside Mork's home.
@@ -295,7 +300,7 @@ Raise anything beyond the approved brief and any public content a seat chooses (
 At brief the builder puts in-scope wording that follows established practice in the recap for `approve` instead.
 Silence is no consent.
 The engine's messages and its automatic actions are outside this rule.
-A visual card's recap at brief is its plan and its mock together, its approve ask carrying the mock's link.
+A visual card's recap at brief, the outline's or a deliverable's plan, comes with its mock, its approve ask carrying the mock's link.
 
 A seat never sends the orchestrator a specification question as a direct message (`say` or a reply's `messages`).
 Every specification question goes in its flagged hand message.
@@ -374,7 +379,7 @@ A builder on a card of several deliverables also starts fresh at its first fix o
 Setting the percentage to zero leaves the other triggers active.
 A returning reviewer's new session is also given the first task its foreman gave it.
 The new session receives the current card, approved plan, standing decisions and pending request.
-A deliverable's rollover also starts one, at the rating its `built` gave, with the finished deliverables' handoffs, and so does the first deliverable's approve, at the builder's rating.
+A deliverable's rollover also starts one, at the rating its `built` gave, with the outline's and the finished deliverables' handoffs, and so does the outline's approve, at the rating its recap gave; a plan's approve starts none.
 Sending a card back to brief starts its builder one too, after any running turn.
 
 ## When things go wrong

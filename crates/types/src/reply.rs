@@ -258,10 +258,12 @@ pub struct Reply {
     pub risks: Vec<Risk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<crate::choice::Rating>,
-    /// A non-final deliverable's `built`: the next deliverable's builder difficulty, per topic.
+    /// A non-final deliverable's `built`, or the `brief-ready` that recaps the outline: the next deliverable's
+    /// builder difficulty, per topic.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_difficulty: Option<String>,
-    /// A non-final deliverable's `built`: what the next deliverable's fresh session must know.
+    /// A non-final deliverable's `built`, or the `brief-ready` that recaps the outline: what the next deliverable's
+    /// fresh session must know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<String>,
     /// A review card's foreman's `review-fail` of a round a full card fixes: that builder's fix difficulty, per topic.

@@ -38,8 +38,8 @@ Because `core` has no I/O, the full state-machine suite in `crates/core/tests/` 
 Card
   └──► Builder (card room: specification, raised hands, build, submission)
         ├── Researcher (bounded scout, read-only clone)
-        ├── Brief: plan the deliverable, checkout read-only
-        ├── Build: fresh session for the first deliverable, checkout writable
+        ├── Spec: agree the outline, checkout read-only
+        ├── Deliverable: fresh session plans it read-only, then builds it writable
         └── Next deliverable: fresh session from the handoff
                               │
                    Secret scan and checks
@@ -55,7 +55,7 @@ Card
 ```
 
 Key properties:
-- **Full-card seat:** One builder owns the specification, the build and the submission. It plans each deliverable with its checkout read-only, then builds and fixes it once the plan is approved: the first deliverable in a fresh session, a later one in the session that planned it. A deliverable another follows ends with a handoff, and the builder plans the next in a fresh session. Writable turns hold the checkout through head capture.
+- **Full-card seat:** One builder owns the specification, the build and the submission. Its first session, the card's Spec, agrees the outline and plans no deliverable. After the outline's approval a fresh session plans the first deliverable with its checkout read-only, then builds and fixes it once the plan is approved. A deliverable another follows ends with a handoff, and the builder plans and builds the next in a fresh session. Writable turns hold the checkout through head capture.
 - **Card as memory:** Agreed specification decisions are recorded directly on the card (`card.change --decision`). When any CLI compacts context, the prompt builder automatically prepends the verbatim specification and standing decisions on the next turn.
 - **Modular providers (`crates/engine/src/{board,forge,tickets}.rs`):** Read and write traits (`BoardRead`/`BoardWrite`, `ForgeRead`/`ForgeWrite`, `TicketsRead`) isolate markdown boards, local/hosted forges, and external issue trackers from `core`.
 - **Raised Hands:** Agents stay silent during normal execution and surface a structured ask (`answer`, `approve-brief`, `triage`, `blocked`) only when human judgment is needed.

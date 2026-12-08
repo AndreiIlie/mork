@@ -279,7 +279,7 @@ mod tests {
             brief: Some("The outline".into()),
             draft: (!approved_current).then(|| format!("{}\n\nThe draft", sketch.words())),
             previous_plan: Some("The previous plan".into()),
-            plan: Some(Plan { deliverables: vec![first, current], current: 1 }),
+            plan: Some(Plan { deliverables: vec![first, current], current: 1, handoff: None }),
             sketch: Some(sketch.clone()),
             ..Card::default()
         };

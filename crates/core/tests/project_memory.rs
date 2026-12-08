@@ -151,7 +151,8 @@ fn assert_held_history(s: &Sim) {
 }
 
 fn assert_builder_opening_index(s: &mut Sim) {
-    // The first deliverable's approve already renewed the builder's session (fac-916).
+    // The build runs in the session that planned it (fac-964): a fresh one reads the index at its opening.
+    s.operator(json!({"fresh": {"agent": BUILDER}})).unwrap();
     let opening = turns::plan(&s.state, &BUILDER.into(), s.ctx(), false).unwrap();
     assert!(!opening.resume);
     assert!(opening.prompt.contains(

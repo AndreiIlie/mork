@@ -117,14 +117,14 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Opt
     if let Err(e) = names_checked(&names).and_then(|()| read(state, &c)).and_then(|seat| owns(from, &seat)) {
         return Decision::refused(e);
     }
-    if full && (c.stage != mork_types::card::Stage::Brief || deliverables_approved(&c)) {
+    if full && (c.stage != mork_types::card::Stage::Brief || super::facts::outline_approved(&c)) {
         return Decision::refused("replace an approved outline by sending the card back to brief");
     }
     let was = c.plan.take().unwrap_or_default();
     let same_names = was.deliverables == deliverables;
     let current =
         if full { 0 } else { was.deliverable().and_then(|d| names.iter().position(|n| *n == d.name)).unwrap_or(0) };
-    let plan = Plan { deliverables, current };
+    let plan = Plan { deliverables, current, handoff: None };
     // A new current deliverable's task is the one worked on from now, or none: the journal says which.
     let now = plan.deliverable();
     let moved = (now.map(|d| &d.name) != was.deliverable().map(|d| &d.name)).then(|| {
@@ -160,10 +160,6 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Opt
     let mut d = Decision::ok(json!({"deliverables": {"card": c.id.as_str(), "deliverables": names.len(), "seq": seq}}));
     p.finish(&mut d);
     d
-}
-
-fn deliverables_approved(c: &Card) -> bool {
-    c.plan.iter().flat_map(|p| &p.deliverables).any(|d| d.approved.is_some())
 }
 
 fn deliverable_items(input: &TextList, full: bool) -> Result<Vec<String>, &'static str> {

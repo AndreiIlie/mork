@@ -115,8 +115,13 @@ returns with `built` and is taken afresh
 
 The card stores only its latest approval, replaced when the brief is agreed
 again ([lifecycle/brief.rs: `approved`](../crates/core/src/lifecycle/brief.rs)).
-Its `brief.approved` row's `by` names the operator or the card's project's orchestrator
-whose `approve` is accepted only while its open plan ask is given to it. No
+A full card's outline, recapped in Spec, is approved before any plan: `outline.approved`
+holds that recap as `brief` with its `by` and `via`, sets the card's approval and starts
+the fresh session that plans the first deliverable, the card still at brief
+([lifecycle/handoff.rs: `outlined`](../crates/core/src/lifecycle/handoff.rs)).
+A return to brief clears that approval, so the replacement outline records its own row.
+A plan's `brief.approved` row's `by`, like the outline's, names the operator or the card's project's orchestrator
+whose `approve` is accepted only while its open plan ask is given to it. No outline or
 plan approves itself: `brief::offer` always raises `approve-brief`, and on a
 self-sustained non-visual card `delegate::give_opened` gives it automatically so the
 orchestrator or the operator approves it with `approve`. Setting a card to
@@ -146,7 +151,8 @@ Older builds opened it at a baseline step, `mock.opened` with `baseline: true`; 
 builder's `built` that ended the step emitted `mock.baseline-ended`, and withheld recaps
 carried `brief.withheld` with `baseline: true`; those rows stay as they were.
 The plan's approval ends the mock in the same transaction, `mock.ended` with step
-`approved` after `brief.approved`, and asks for the build. Visual mode turned off at
+`approved` after `brief.approved`, and asks for the build; the outline's approval
+leaves it open and emits no mock row. Visual mode turned off at
 brief emits `mock.ended` with step `skipped`
 ([lifecycle/visual.rs: `turned_off`](../crates/core/src/lifecycle/visual.rs)).
 Older builds' rows stay as they were: their plan's approval opened the mock, with
@@ -155,9 +161,9 @@ Older builds' rows stay as they were: their plan's approval opened the mock, wit
 Older builds' plat cards' rows stay as they were: `work.owed` with purpose `plat-check`, `plat-approve`,
 `plat-verify`, `plat-amend` or `plat-apply`, `plat.approved`, `plat.amended`, `plat.applied` and `plat-mismatch` asks.
 
-The strip reads `brief.planned` as the first specification plan's start, not the
+The strip reads `brief.planned` as a recap's plan time starting, not the
 deliverable task lists' `plan` rows. It stays under plan through corrections and the
-older builds' one challenge, until `brief.approved`. Older waiting plans start at their
+older builds' one challenge, until `outline.approved` or `brief.approved`. Older waiting plans start at their
 `approve-brief` ask's opening, so withdrawing the offer keeps the strip under plan.
 `mock.opened` and `mock.ended` delimit mock, but a `mock.opened` with
 `brief: true`, or an older one with `baseline: true`, whose mock is made at brief,
@@ -174,7 +180,8 @@ deliverable, its captured head, the commit its work started from, and the finish
 ([lifecycle/handoff.rs: `rollover`](../crates/core/src/lifecycle/handoff.rs)).
 The last deliverable records it too, at its first submission, a later fix keeping that first head and pick
 ([lifecycle/gates.rs: `finish_deliverable`](../crates/core/src/lifecycle/gates.rs)).
-The Card Room reads these rows and `child.spawned` for its deliverable rows: the `card.stage` brief journaled with
+The Card Room reads these rows and `child.spawned` for its deliverable rows: an `outline.approved` ends Spec and
+starts the Build its first deliverable is planned in, the `card.stage` brief journaled with
 a `deliverable.completed` stays in Build, a `card.rebriefed` starts a new Spec, and each Spec's and deliverable's
 seats are those spawned in its window ([views/deliverables.rs](../crates/core/src/views/deliverables.rs)); older
 rows without the pick show none.

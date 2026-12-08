@@ -25,9 +25,10 @@ pub(crate) fn board_of(c: &Card, i: usize) -> &Whiteboard {
     }
 }
 
-// Where a write lands: the current deliverable's own board from the first approve on, with its index, else the card's.
+// Where a write lands: the current deliverable's own board from the outline's approve on, with its index, else the
+// card's.
 fn target(c: &mut Card) -> (Option<usize>, &mut Whiteboard) {
-    let own = c.mode == Mode::Full && cut(c) && c.approval.is_some();
+    let own = c.mode == Mode::Full && cut(c) && super::facts::outline_approved(c);
     let current = c.plan.as_mut().filter(|_| own).and_then(|p| Some((p.current, p.deliverables.get_mut(p.current)?)));
     match current {
         Some((i, d)) => (Some(i), &mut d.whiteboard),

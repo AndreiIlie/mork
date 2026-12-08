@@ -39,7 +39,7 @@ The engine picks the model and effort from that.
 
 ## Builder
 
-Rated by whoever starts a full card (per-topic, or bare which maps to `reasoning`), by the ending builder on `next_difficulty` for multi-deliverable rollovers, and by the review card's foreman on `fix_difficulty` on a `review-fail` of our card.
+Rated by whoever starts a full card for its Spec session (per-topic, or bare which maps to `reasoning`), by the Spec session for the first deliverable on the `next_difficulty` of the `brief-ready` that recaps the outline, by the ending builder on `next_difficulty` for each later deliverable's rollover, and by the review card's foreman on `fix_difficulty` on a `review-fail` of our card.
 Report and look-back foremen use the `Reasoning` column as a bare rating.
 
 | Step | Reasoning | Backend | UI | Data | Text |

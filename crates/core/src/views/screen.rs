@@ -217,7 +217,11 @@ fn brief(state: &State, a: &mork_types::ask::Ask, ctx: Ctx<'_>) -> Option<mork_t
     let sketch = c.sketch.clone().unwrap_or_default();
     let detail = c.draft.as_deref().map(|plan| plan.strip_prefix(&sketch.words()).unwrap_or(plan).trim().to_owned());
     Some(mork_types::view::BriefView {
-        deliverable: c.plan.as_ref().and_then(|p| p.deliverable()).map(|d| d.name.clone()),
+        deliverable: if crate::lifecycle::facts::outline_approved(c) {
+            c.plan.as_ref().and_then(|p| p.deliverable()).map(|d| d.name.clone())
+        } else {
+            Some("Outline".to_owned())
+        },
         detail,
         changes: sketch.changes,
         code_shape: sketch.code_shape,

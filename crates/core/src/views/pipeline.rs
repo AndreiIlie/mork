@@ -208,11 +208,9 @@ fn full_step(state: &State, card: &Card) -> Step {
     }
 }
 
-/// A brief planning a later deliverable after its rollover, not a card sent back to brief: Build's, not Spec's.
+/// A brief planning a deliverable, its outline approved: Build's, not Spec's, which a card back at brief re-enters.
 pub(super) fn rollover_brief(card: &Card) -> bool {
-    card.stage == Stage::Brief
-        && card.plan.as_ref().is_some_and(|p| p.current > 0)
-        && !crate::lifecycle::rebrief::back_at(card)
+    card.stage == Stage::Brief && crate::lifecycle::facts::outline_approved(card)
 }
 
 fn mock_active(card: &Card) -> bool {
@@ -445,6 +443,7 @@ fn step_sequence(mode: Mode, points: &[Point]) -> Vec<Step> {
             Mark::Verified if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Land),
             Mark::Reverify { .. } if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Verify),
             Mark::Rebriefed if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Spec),
+            Mark::Planned if matches!(mode, Mode::Full | Mode::Light) => Some(Step::Build),
             Mark::Verified
             | Mark::Reverify { .. }
             | Mark::Rebriefed

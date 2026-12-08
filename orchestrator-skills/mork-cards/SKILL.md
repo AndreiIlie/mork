@@ -91,8 +91,9 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 - Aside from the given asks you leave open for him, bring the operator only what he cannot see in Mork himself, such as a deploy he must run, an outside deadline or a decision on your own work.
   Keep other card asks, questions and status in Mork.
   Anything you bring him is 3 lines at most: the question, your pick, one line why.
-- **Approving:** while a non-visual card's `approve-brief` ask is given to you, `approve <card>` approves the plan as last recapped.
-  Approve it with `approve <card> --ask <id>`, naming the given ask: each deliverable's plan opens its own `approve-brief` ask, and one a newer recap superseded is refused.
+- **Approving:** while a non-visual card's `approve-brief` ask is given to you, `approve <card>` approves the outline or plan as last recapped.
+  A full card's first `approve-brief` ask is its outline's ("Approve the outline"): its approve starts the fresh session that plans the first deliverable, and the card stays at brief.
+  Approve it with `approve <card> --ask <id>`, naming the given ask: the outline and each deliverable's plan open their own `approve-brief` ask, and one a newer recap superseded is refused.
   Before approving, test every check, guard, alarm, state or recovery path the plan adds: it must stop a failure that happens in normal use, and someone must be able to act when it fires.
   A race, a rare chain of unusual events, or a check that can only report what already happened (a merge already done) fails it: instead of approving, message the holder to drop it, or leave the ask for the operator.
   Give a given ask whose option adds such a mechanism the same test.
@@ -100,7 +101,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   A visual card's plan, a mock, a merge, a PR approval and a door call stay the operator's alone.
 - **Triage:** `triage <card> --fix <n,…> --decline <n,…> --builder <n,…>` is yours only while that card's open `triage` ask is given to you.
   On a self-sustained card, a red `triage` ask (a review stalemate, or a loop not converging from its 6th failed round in a row) is given to you automatically; on a delegated card it stays the operator's.
-- **Back to brief:** `brief <card> [words]` sends one of your project's full cards with an approved plan back to brief, wherever the operator may; it withdraws a waiting triage ask with the submission.
+- **Back to brief:** `brief <card> [words]` sends one of your project's full cards with an approved outline back to brief, wherever the operator may; it withdraws a waiting triage ask with the submission.
 
 ## Other orchestrators
 

@@ -16,7 +16,7 @@ pub enum Mark {
     Resumed,
     /// A full card's specification plan was first recapped (fac-413).
     Planning,
-    /// The plan was approved.
+    /// An approve at brief: the outline's, which starts the Build its deliverables stand in, or a plan's (fac-964).
     Planned,
     /// A mock opened at build: the operator's reopen, or an older build's after the plan's approve.
     Mocking,
@@ -204,7 +204,7 @@ pub fn points(rows: &[(i64, &str, &serde_json::Value)]) -> (Vec<Point>, u64) {
             }
             "ask" => ask_marks(&mut out, &mut open, &mut triage, at, data),
             "brief.planned" => Some(Mark::Planning),
-            "brief.approved" | "brief.clear" => Some(Mark::Planned),
+            "brief.approved" | "brief.clear" | "outline.approved" => Some(Mark::Planned),
             // A brief's mock, or an older journal's baseline step, is the brief's: the strip's mock lights only at
             // build (fac-636, fac-916).
             "mock.opened"

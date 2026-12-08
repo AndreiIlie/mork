@@ -109,9 +109,6 @@ fn start_in(
     }
     c.visual = visual;
     c.first_seq = p.state.next_seq;
-    if mode == Mode::Full {
-        c.peak_difficulty.clone_from(&agent.difficulty);
-    }
     p.put_card(c.clone());
     choice::assign(p, &mut agent, Why::Start, None, ctx)?;
     start_seats(p, &c, agent);
@@ -380,26 +377,28 @@ pub(crate) const BRIEF_ASKS: &str = "Put in-scope defaults that follow establish
 pub(super) fn first(card: &Card) -> String {
     let id = &card.id;
     let writes = if card.visual {
-        "Edit no tracked repository files before approval. The mock in `.git/mork-mock/` is yours to make, as the visual brief says."
+        "Edit no tracked repository files in Spec. The mock in `.git/mork-mock/` is yours to make, as the visual brief says."
     } else {
-        "Write, edit and commit nothing before approval."
+        "Write, edit and commit nothing in Spec."
     };
     format!(
-        "You hold {id}'s specification at brief and after approval. Agree it as the \
-         `agreeing-a-specification` skill says. Scout first: read the card and what it names, and give researcher \
-         seats the other questions the plan depends on. {writes} {BRIEF_ASKS} With delegation off, the skill's \
-         sparring comes first: each layer the card touches is its own ask, with the existing code's facts and no design \
-         of yours, before any recap. Raise these asks in your flagged hand \
+        "You hold {id}'s specification, and this session is its Spec: agree the card's rough outline as the \
+         `agreeing-a-specification` skill says and plan no deliverable. Scout first: read the card and what it names, \
+         and give researcher seats the other questions the outline depends on. {writes} {BRIEF_ASKS} With delegation \
+         off, the skill's sparring comes first: each layer the card touches is its own ask at the card's level, with the \
+         existing code's facts and no design of yours, before any recap. Raise these asks in your flagged hand \
          (on a self-sustained card the engine gives it to the project's orchestrator automatically; \
          never send a specification question as a message to the orchestrator). Direct request messages to the \
          orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \
-         decision nor in a recap. Once the current deliverable’s questions are settled, recap it asking nothing, with the sketch of its \
-         shape in the hand's `changes` and `code_shape`, one plain sentence each, the long plan in its \
-         `message`, and end `brief-ready`. First agree the shared outline and record its ordered titles and intents with `deliverables`. \
-         Each later deliverable starts in a fresh session after the previous one's `built`, which reads its committed diff and handoff. An offered plan raises an `approve-brief` \
+         decision nor in a recap. Cut the card into ordered deliverables, one by default, and record their titles and \
+         intents with `deliverables`. Once the outline's questions are settled, recap it asking nothing, with its \
+         sketch in the hand's `changes` and `code_shape`, one plain sentence each, the outline in its `message`, the \
+         first deliverable's difficulty per builder topic in `next_difficulty` and what its session must know in \
+         `handoff`, and end `brief-ready`. The offered outline raises an `approve-brief` \
          ask (given to the project's orchestrator automatically on a self-sustained non-visual card) and waits for \
          `approve` from the operator, or from the project's orchestrator while that ask is given to it; a visual card's \
-         waits for the operator's own. At approval your brief researchers are released, your checkout becomes writable \
-         and the first deliverable's build request starts a fresh session of yours."
+         waits for the operator's own. At that approval your brief researchers are released and a fresh session of \
+         yours, rated as you rated it, plans and builds the first deliverable, its checkout writable once its own plan \
+         is approved; each later deliverable starts in a fresh session after the previous one's `built`."
     )
 }

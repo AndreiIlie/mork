@@ -203,6 +203,8 @@ fn apply_phase_mark(out: &mut Vec<RawStage>, points: &[Point], i: usize) {
         }
         Mark::Verified => push_if_diff(out, RawKind::Land, pt.at),
         Mark::Rebriefed => push_if_diff(out, RawKind::Spec, pt.at),
+        // The first approve after a Spec is its outline's: the deliverables' rows start there (fac-964).
+        Mark::Planned if out.last().is_some_and(|s| s.kind == RawKind::Spec) => push_phase(out, RawKind::Build, pt.at),
         Mark::End => {
             if let Some(last) = out.last_mut() {
                 last.end_ms = Some(pt.at);

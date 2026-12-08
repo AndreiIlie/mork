@@ -39,9 +39,21 @@ impl Sim {
             .unwrap();
     }
 
-    /// The card's builder recaps its current deliverable, outlining one first where the card has none.
-    pub fn recap(&mut self, card: &str, recap: Value) -> Decision {
+    /// The card leaves Spec: its builder cuts one deliverable where the card has none and recaps the outline, and the
+    /// operator approves it, so a fresh session plans the first deliverable.
+    pub fn outline_approved(&mut self, card: &str) {
         self.outline(card);
+        self.turn(&format!("{card}/builder"), super::outline_recap());
+        self.operator(json!({"approve": {"card": card}})).unwrap();
+        self.settle_actions();
+        assert!(self.card(card).approval.is_some(), "the outline's approve didn't take");
+    }
+
+    /// The card's builder recaps its current deliverable's plan, the card's outline approved first where it is in Spec.
+    pub fn recap(&mut self, card: &str, recap: Value) -> Decision {
+        if self.card(card).approval.is_none() {
+            self.outline_approved(card);
+        }
         self.turn(&format!("{card}/builder"), recap)
     }
 

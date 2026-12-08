@@ -8,6 +8,12 @@ pub fn agreeing(card: &Card) -> bool {
     matches!(card.stage, Stage::Starting | Stage::Brief) && card.mode == Mode::Full
 }
 
+/// Whether a full card's outline is approved (fac-964): a deliverable is planned or built from then on, and before it,
+/// or back at brief, the card is in Spec.
+pub fn outline_approved(card: &Card) -> bool {
+    card.approval.is_some()
+}
+
 /// Whether a card's agents may write its clone: not a report card's (section 4).
 pub fn clone_writable(card: &Card) -> bool {
     card.mode != Mode::Report

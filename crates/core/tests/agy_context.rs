@@ -56,7 +56,7 @@ fn recap_reply() -> Value {
 
 fn approved_agy_card() -> Sim {
     let mut s = start_agy_card();
-    s.outline(CARD);
+    s.outline_approved(CARD);
     run_agy_turn(&mut s, BUILDER, recap_reply(), agy_session("conv-1"));
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
@@ -310,14 +310,14 @@ fn context_line_uses_the_effective_window_for_each_cli() {
 #[test]
 fn builder_cut_resends_sections_through_retry_and_second_cut() {
     let mut s = approved_agy_card();
-    // The build's fresh session reads the approved plan in its card, holding no brief draft; its writable end is
-    // captured before the next turn (fac-916).
+    // The session that planned the deliverable builds it, holding the plan it wrote; its writable end is captured
+    // before the next turn (fac-964).
     let mut ask_reply = reply("working", "Question");
     ask_reply["hand"]["message"] = json!("Clarify one detail?");
     ask_reply["hand"]["ask"] = json!(true);
     run_agy_turn(&mut s, BUILDER, ask_reply, agy_session("conv-1"));
     s.take(CARD, "h0", "base1", &["src/a.rs"]);
-    assert!(!s.state.agents[BUILDER].held.contains_key("plan"));
+    assert!(s.state.agents[BUILDER].held.contains_key("plan"));
 
     // The resumed turn omits held sections and plan; cutting it clears held while keeping session facts.
     s.operator(json!({"say": {"place": CARD, "text": "Proceed with the build."}})).unwrap();

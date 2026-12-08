@@ -110,6 +110,20 @@ fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
     assert_eq!(brief.detail.as_deref(), Some("The long plan."));
 }
 
+// fac-964: in Spec the approve hand is the outline's, named so in place of a deliverable.
+#[test]
+fn the_outlines_approve_hand_is_named_outline() {
+    let mut s = start_at_brief();
+    s.outline(CARD);
+    s.turn(BUILDER, common::outline_recap());
+    let ask = open_ask(&s, AskKind::ApproveBrief);
+    assert_eq!(ask.text, "Approve the outline");
+    let sc = screen(&s.state, &Outside::default(), s.ctx());
+    let brief = sc.hands.iter().find(|h| h.ask == ask.id).and_then(|h| h.brief.clone()).expect("its sections");
+    assert_eq!(brief.deliverable.as_deref(), Some("Outline"));
+    assert_eq!(brief.detail.as_deref(), Some("The outline: one deliverable."));
+}
+
 #[test]
 fn an_answers_choice_is_kept_and_one_the_ask_lacks_is_refused() {
     let mut s = start_at_brief();

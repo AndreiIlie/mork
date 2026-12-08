@@ -1,5 +1,5 @@
-// fac-863, fac-916: a full card's one seat, its builder, plans each deliverable read-only, then builds it writable
-// in a fresh session for the first deliverable and in the session that planned it for each later one.
+// fac-863, fac-964: a full card's one seat, its builder, recaps the outline in Spec, then a fresh session per
+// deliverable plans it read-only and builds it writable.
 
 // why: a refused setup command, a missing job or an unexpected owed turn fails the fixture.
 #![allow(clippy::unwrap_used, clippy::panic)]
@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 const CARD: &str = "web-1";
 const BUILDER: &str = "web-1/builder";
 const HANDOFF: &str = "src/engine.rs parses the input; keep its errors typed.";
+const OUTLINE: &str = "The parser comes first; nothing is written yet.";
 
 fn start(s: &mut Sim) {
     s.board(CARD, "web");
@@ -72,11 +73,27 @@ fn draft() -> Value {
     r
 }
 
+// The outline's recap in Spec: the first deliverable's rating, below the start's, and what its session must know.
+fn outline() -> Value {
+    let mut r = reply("brief-ready", "Outline");
+    r["hand"]["message"] = json!("The parser, then what shows it.");
+    (r["next_difficulty"], r["handoff"]) = (json!("reasoning=3.4"), json!(OUTLINE));
+    r
+}
+
+// The card leaves Spec: cut into `names`, its outline recapped and approved, its first deliverable planned next.
+fn outlined(s: &mut Sim, names: &[&str]) {
+    cut(s, names);
+    s.turn(BUILDER, outline());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert!(s.stage(CARD) == Stage::Brief && s.card(CARD).approval.is_some());
+}
+
 // The card at build, its outline cut into `names` and the first deliverable's plan approved.
 fn building(names: &[&str]) -> Sim {
     let mut s = Sim::new();
     start(&mut s);
-    cut(&mut s, names);
+    outlined(&mut s, names);
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.stage(CARD), Stage::Build);
@@ -126,28 +143,123 @@ fn a_full_card_starts_its_builder_with_a_bare_rating_as_its_reasoning() {
     assert!(s.owed(BUILDER));
 }
 
+// The Spec session's recap refused, its reason.
+fn recap_refused(s: &mut Sim, r: Value) -> String {
+    s.turn(BUILDER, r);
+    assert!(s.card(CARD).draft.is_none());
+    match &s.state.agents[BUILDER].owed {
+        Some(Owed::Correction { reason, .. }) => reason.clone(),
+        other => panic!("the recap wasn't refused: {other:?}"),
+    }
+}
+
+fn journaled(s: &Sim, kind: &str) -> usize {
+    s.journal.iter().filter(|(_, k, c, _)| k == kind && c.as_deref() == Some(CARD)).count()
+}
+
 #[test]
-fn the_builder_plans_read_only_and_builds_its_first_deliverable_writable_in_a_fresh_session() {
+fn the_spec_session_recaps_the_outline_with_its_first_deliverables_rating_and_handoff() {
     let mut s = Sim::new();
     start(&mut s);
     assert!(offers(&s, Outcome::BriefReady) && !offers(&s, Outcome::Built));
-    let planning = s.turn_started(BUILDER);
-    assert!(!s.state.jobs[&planning].checkout_writer);
-    finish(&mut s, planning, draft());
+    assert!(s.card(CARD).peak_difficulty.is_none(), "the Spec session's rating is no deliverable's");
+    let spec = s.turn_started(BUILDER);
+    assert!(!s.state.jobs[&spec].checkout_writer);
+    finish(&mut s, spec, outline());
     assert!(s.card(CARD).draft.is_none(), "a recap needs its outline first");
     cut(&mut s, &["Engine"]);
-    s.turn(BUILDER, draft());
-    assert!(s.card(CARD).draft.is_some() && s.card(CARD).recap);
+    s.turn(BUILDER, outline());
+    let c = s.card(CARD);
+    assert!(c.draft.is_some() && c.recap && c.approval.is_none());
+    let kept = c.plan.unwrap().handoff.unwrap();
+    assert_eq!((kept.next_difficulty, kept.handoff.as_str()), (builder_rating("reasoning=3.4"), OUTLINE));
+    assert!(offered(&s).text.starts_with("Approve the outline"), "{}", offered(&s).text);
     assert!(s.open_jobs(|p| matches!(p, Purpose::Bundle { .. })).is_empty(), "a read-only turn captures nothing");
-    s.operator(json!({"approve": {"card": CARD}})).unwrap();
-    assert!(offers(&s, Outcome::Built) && !offers(&s, Outcome::BriefReady));
+
+    let mut rated = outline();
+    rated["review"] = json!(3.5);
+    let (mut unrated, mut bare) = (outline(), outline());
+    (unrated["next_difficulty"], bare["handoff"]) = (Value::Null, json!(" "));
+    for r in [draft(), rated, unrated, bare] {
+        let mut s = Sim::new();
+        start(&mut s);
+        cut(&mut s, &["Engine"]);
+        let reason = recap_refused(&mut s, r);
+        assert!(reason.contains("recaps the outline") && reason.contains("`next_difficulty`"), "{reason}");
+        assert!(reason.contains("`handoff`") && reason.contains("`review` null"), "{reason}");
+    }
+}
+
+#[test]
+fn the_outlines_approve_starts_the_fresh_session_that_plans_and_builds_the_first_deliverable() {
+    let mut s = Sim::new();
+    start(&mut s);
+    let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
+    let researcher = spawned["spawn"]["agent"].as_str().unwrap().to_owned();
+    outlined(&mut s, &["Engine"]);
+    let c = s.card(CARD);
+    assert!(c.draft.is_none() && !c.recap && c.mock.is_none());
+    assert!(c.brief.unwrap().ends_with("The parser, then what shows it."), "the recap joins the card's outline");
+    assert!(c.plan.unwrap().handoff.is_some(), "the handoff stays for every later session");
+    assert_eq!(c.peak_difficulty, Some(builder_rating("reasoning=3.4")), "the first deliverable's, not the start's");
+    assert_eq!((journaled(&s, "outline.approved"), journaled(&s, "brief.approved")), (1, 0));
+    assert!(!s.state.agents.contains_key(researcher.as_str()), "the Spec session's researcher is released");
     let a = &s.state.agents[BUILDER];
     assert!(a.session.is_none() && a.fresh.as_ref().is_some_and(|f| f.replaces.is_some()));
-    let build = s.turn_started(BUILDER);
+    assert_eq!(rated(&s), builder_rating("reasoning=3.4"));
+    let asked = s.engine_to(CARD, "builder").pop().unwrap();
+    assert_eq!(asked.headline, "Plan the next deliverable");
+    assert!(asked.text.contains("This session is fresh for Engine") && asked.text.contains(OUTLINE), "{}", asked.text);
+    assert!(offers(&s, Outcome::BriefReady) && !offers(&s, Outcome::Built));
+    let again = json!({"deliverables": {"card": CARD, "names": ["Engine | Parse", "Window | Show"]}});
+    assert!(as_builder(&mut s, again).unwrap_err().message.contains("sending the card back to brief"));
+
+    let (planning, prompt) = agy_turn(&mut s);
+    let job = &s.state.jobs[&planning];
+    assert!(job.opening && !job.checkout_writer, "the first plan starts a fresh, read-only session");
+    assert!(prompt.contains("## The outline's handoff") && prompt.contains(OUTLINE));
+    ended(&mut s, planning, Ok(draft()), None);
+    assert!(s.card(CARD).recap && offered(&s).text.starts_with("Approve Engine"), "{}", offered(&s).text);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert_eq!((s.stage(CARD), journaled(&s, "brief.approved")), (Stage::Build, 1));
+    assert!(offers(&s, Outcome::Built) && !offers(&s, Outcome::BriefReady));
+    let (build, prompt) = agy_turn(&mut s);
     let job = &s.state.jobs[&build];
-    assert!(job.checkout_writer && job.opening, "the first deliverable builds in a fresh session, writable");
-    assert!(job.stdin.contains("Your checkout is writable now. This session is fresh for it"));
-    assert!(job.stdin.contains("Build the approved deliverable."), "its card holds the approved plan");
+    assert!(job.checkout_writer && !job.opening, "the session that planned the deliverable builds it, writable");
+    assert!(prompt.contains("Your checkout is writable now. Implement Engine as approved"));
+    assert!(!prompt.contains("This session is fresh for it"));
+}
+
+// fac-964: a card goes back to brief from its outline's approve on, and back there it is in Spec again.
+#[test]
+fn back_at_brief_the_card_is_in_spec_until_a_replacement_outlines_approve() {
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine", "Window"]);
+    let early = s.operator(json!({"brief": {"card": CARD}})).unwrap_err();
+    assert!(early.message.contains("has no approved outline yet"), "{}", early.message);
+    s.turn(BUILDER, outline());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.turn(BUILDER, draft());
+    s.operator(json!({"brief": {"card": CARD}})).unwrap();
+    let c = s.card(CARD);
+    assert!(c.stage == Stage::Brief && c.approval.is_none() && c.plan.is_none() && c.draft.is_none());
+    let again = s.operator(json!({"brief": {"card": CARD}})).unwrap_err();
+    assert!(again.message.contains("already back at brief"), "{}", again.message);
+    let asked = s.engine_to(CARD, "builder").pop().unwrap();
+    assert!(asked.headline == "Agree the new plan" && asked.text.contains("planning no deliverable"), "{}", asked.text);
+    cut(&mut s, &["Window"]);
+    assert!(recap_refused(&mut s, draft()).contains("recaps the outline"));
+    s.turn(BUILDER, outline());
+    assert!(offered(&s).text.starts_with("Approve the outline"));
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert_eq!((s.stage(CARD), journaled(&s, "outline.approved")), (Stage::Brief, 2));
+    let planning = s.turn_started(BUILDER);
+    assert!(s.state.jobs[&planning].opening && !s.state.jobs[&planning].checkout_writer);
+    finish(&mut s, planning, draft());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert_eq!(s.stage(CARD), Stage::Build);
+    assert_eq!(s.engine_to(CARD, "builder").pop().unwrap().headline, "Continue the build");
 }
 
 // A turn's end in the builder's resumable session: an agy conversation, tracked, so it holds what it was sent.
@@ -169,11 +281,11 @@ fn agy_turn(s: &mut Sim) -> (mork_types::JobId, String) {
     s.turn_started_with_argv(BUILDER, &["agy"])
 }
 
-// A brief turn resuming the session its recap was offered in, the brief's outcomes held as its reply's reminder;
-// with the session's schema.
+// A deliverable's brief turn resuming the session its recap was offered in, the brief's outcomes held as its reply's
+// reminder; with the session's schema.
 fn resumed_brief_turn(s: &mut Sim) -> (mork_types::JobId, String) {
     start(s);
-    cut(s, &["Engine"]);
+    outlined(s, &["Engine"]);
     let planning = agy_turn(s).0;
     let schema = s.state.jobs[&planning].io_files["schema.json"].clone();
     let mut recap = draft();
@@ -198,10 +310,8 @@ fn the_builders_schema_holds_for_its_session_and_its_outcomes_are_read_at_launch
     let refused = s.journal.iter().rev().find(|(_, kind, ..)| kind == "reply.refused").unwrap();
     let reason = refused.3["reason"].as_str().unwrap();
     assert!(reason.contains("(working, brief-ready, blocked)"), "refused by its launch-time outcomes: {reason}");
-    // The approve renewed the session once that turn ended (fac-916): its correction is the build session's wake.
-    assert!(matches!(s.state.agents[BUILDER].owed, Some(Owed::Wake)));
     let (building, prompt) = agy_turn(&mut s);
-    assert!(s.state.jobs[&building].opening, "the first deliverable builds in a fresh session");
+    assert!(!s.state.jobs[&building].opening, "the deliverable builds in the session that planned it");
     assert!(prompt.contains("Your outcomes: working, built, blocked."), "the build says what it may end with now");
     assert_eq!(s.state.jobs[&building].outcomes, [Outcome::Working, Outcome::Built, Outcome::Blocked]);
     assert_eq!(s.state.jobs[&building].io_files["schema.json"], schema, "the build keeps the brief's schema");
@@ -404,12 +514,13 @@ fn engine_finding() -> Value {
     json!({"file": "src/engine.rs", "line": 1, "summary": "Bad value", "proof": "Mismatch"})
 }
 
-// The highest rating per topic of `last_built`'s three deliverables: the start's reasoning, the middle one's backend.
+// The highest rating per topic of `last_built`'s three deliverables: the first one's reasoning, the middle one's
+// backend, and never the Spec session's 3.5.
 fn peak() -> Difficulty {
-    builder_rating("backend=3.3,reasoning=3.5,ui=1.5")
+    builder_rating("backend=3.3,reasoning=3.4,ui=1.5")
 }
 
-// A three-deliverable card started at reasoning 3.5, each later deliverable rated lower in some topic, all built.
+// A three-deliverable card, its first rated reasoning 3.4, each later one rated lower in some topic, all built.
 fn last_built() -> Sim {
     let mut s = building(&["Engine", "Window", "Docs"]);
     s.turn(BUILDER, rollover(Value::Null, json!("backend=3.3,reasoning=2.0"), json!(HANDOFF)));
@@ -510,12 +621,24 @@ fn tasks(s: &mut Sim, deliverable: &str, at: &str) {
 
 #[test]
 fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
-    let mut s = building(&["Engine", "Window"]);
+    let (passed, current) = (OverviewStageAt::Passed, OverviewStageAt::Current);
+    let mut s = Sim::new();
+    start(&mut s);
+    outlined(&mut s, &["Engine", "Window"]);
+    // The outline's approve ends Spec: the first deliverable's plan is the Build's first step (fac-964).
+    let (stages, pipeline) = rail(&s);
+    assert_eq!(
+        rows(&stages),
+        [("Spec", passed, "2 deliverables"), ("Engine", current, "plan"), ("Window", OverviewStageAt::ToCome, "")]
+    );
+    let step = pipeline.iter().find(|m| m.at == StageAt::Current).unwrap();
+    assert_eq!((step.label.as_str(), step.sub.as_deref()), ("Build", Some("Plan")));
+    s.turn(BUILDER, draft());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
     tasks(&mut s, "Engine", "2");
     let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
     let child = spawned["spawn"]["agent"].as_str().unwrap().to_owned();
     let (stages, _) = rail(&s);
-    let (passed, current) = (OverviewStageAt::Passed, OverviewStageAt::Current);
     assert_eq!(
         rows(&stages),
         [("Spec", passed, "2 deliverables"), ("Engine", current, "1/2"), ("Window", OverviewStageAt::ToCome, "")]
@@ -552,8 +675,8 @@ fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
 fn back_to_brief_while_planning_a_later_deliverable_starts_a_new_spec() {
     let mut s = Sim::new();
     start(&mut s);
-    cut(&mut s, &["Engine", "Window"]);
     let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
+    outlined(&mut s, &["Engine", "Window"]);
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
@@ -564,7 +687,7 @@ fn back_to_brief_while_planning_a_later_deliverable_starts_a_new_spec() {
     let (passed, current) = (OverviewStageAt::Passed, OverviewStageAt::Current);
     // The plan is withdrawn with the submission, so the Build it ran in stands whole.
     assert_eq!(labels, [("Spec", passed), ("Build", passed), ("Spec", current)]);
-    // The brief's researcher, ended at the approve, stays under the Spec it was spawned in.
+    // The Spec's researcher, ended at the outline's approve, stays under the Spec it was spawned in.
     assert_eq!(
         stages[0].seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
         [spawned["spawn"]["agent"].as_str().unwrap()]
@@ -695,7 +818,7 @@ fn approve_by(ask: &Ask) -> Value {
     json!({"approve": {"card": CARD, "ask": ask.id}})
 }
 
-// A self-sustained card at brief cut into Engine and Window, visual with its shared mock open or not.
+// A self-sustained card in Spec cut into Engine and Window, visual with its shared mock open or not.
 fn self_sustained_at_brief(visual: bool) -> Sim {
     let mut s = Sim::new();
     start(&mut s);
@@ -704,6 +827,24 @@ fn self_sustained_at_brief(visual: bool) -> Sim {
     c.mock = visual.then(|| Mock { step: MockStep::Open, port: Some(4401), ..Mock::default() });
     cut(&mut s, &["Engine", "Window"]);
     s
+}
+
+// The outline offered and approved, by the orchestrator it is given to or, on a visual card, the operator alone
+// (fac-964): its approve click. The mock stays as it was.
+fn outline_approved(s: &mut Sim, visual: bool) -> Value {
+    s.turn(BUILDER, outline());
+    let ask = offered(s);
+    assert!(ask.text.starts_with("Approve the outline"), "{}", ask.text);
+    assert_eq!(ask.given, !visual, "a visual outline is the operator's alone");
+    let click = approve_by(&ask);
+    assert_eq!(s.cmd(Sender::Orchestrator("web".into()), click.clone()).is_ok(), !visual);
+    if visual {
+        s.operator(click.clone()).unwrap();
+    }
+    let c = s.card(CARD);
+    assert!(c.stage == Stage::Brief && c.approval.is_some());
+    assert_eq!(c.mock.map(|m| m.step), visual.then_some(MockStep::Open));
+    click
 }
 
 // Engine's plan offered, revised at the operator's words, and approved: both offers' approve clicks.
@@ -739,11 +880,12 @@ fn window_planned(s: &mut Sim, visual: bool) {
 fn a_delayed_click_cannot_approve_a_replacement_or_the_next_mock_stage() {
     for visual in [false, true] {
         let mut s = self_sustained_at_brief(visual);
-        let clicks = engine_approved(&mut s, visual);
+        let outline = outline_approved(&mut s, visual);
+        let [old, engine] = engine_approved(&mut s, visual);
         window_planned(&mut s, visual);
         let next = offered(&s);
         assert!(next.text.contains("Window"), "{}", next.text);
-        for click in clicks {
+        for click in [outline, old, engine] {
             let refused = s.operator(click).unwrap_err();
             assert!(refused.message.contains("withdrawn"), "{}", refused.message);
         }
@@ -787,9 +929,18 @@ fn visual_mode_enabled_during_build_opens_the_mock_at_the_next_plan() {
         let opened = s.card(CARD).mock.unwrap();
         assert_eq!((s.stage(CARD), opened.step), (Stage::Brief, MockStep::Open));
         let port = opened.port.unwrap();
+        let link = format!("mock: http://{CARD}.localhost:{port}/");
+        // Sent back to brief, the card is in Spec: the replacement outline's approve leaves the mock open (fac-964).
+        if early || after {
+            s.turn(BUILDER, outline());
+            let offer = offered(&s);
+            assert!(offer.text.starts_with("Approve the outline") && offer.text.contains(&link), "{}", offer.text);
+            assert!(!offer.given);
+            s.operator(json!({"approve": {"card": CARD}})).unwrap();
+            assert_eq!((s.stage(CARD), s.card(CARD).mock.unwrap().step), (Stage::Brief, MockStep::Open));
+        }
         s.turn(BUILDER, draft());
         let offer = offered(&s);
-        let link = format!("mock: http://{CARD}.localhost:{port}/");
         assert!(offer.text.contains("Window") && offer.text.contains(&link) && !offer.given, "{}", offer.text);
         s.operator(json!({"approve": {"card": CARD}})).unwrap();
         let mock = s.card(CARD).mock.unwrap();
@@ -856,7 +1007,7 @@ fn archived_numbered_builder_turns_stay_out_of_card_room() {
 #[test]
 fn reopen_continuation_keeps_commit_and_checks_instructions_on_intermediate_deliverable() {
     let mut s = visual_at_the_next_plan(true, false);
-    cut(&mut s, &["Engine", "Window"]);
+    outlined(&mut s, &["Engine", "Window"]);
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.operator(json!({"mock": {"card": CARD}})).unwrap();

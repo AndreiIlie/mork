@@ -55,6 +55,12 @@ fn approve_plan(s: &mut Sim) {
     assert_eq!(s.stage(CARD), Stage::Build);
 }
 
+// The outline's approve: the card stays at brief, its first deliverable planned in a row of its own.
+fn approve_outline(s: &mut Sim) {
+    s.outline_approved(CARD);
+    assert_eq!(s.stage(CARD), Stage::Brief);
+}
+
 fn node(name: &str) -> Node {
     Node { name: name.into(), ..Node::default() }
 }
@@ -151,11 +157,13 @@ fn a_write_or_a_delete_is_refused_with_its_reason_and_changes_nothing() {
 }
 
 #[test]
-fn a_cut_cards_write_lands_on_the_card_in_spec_and_on_the_current_deliverable_from_the_first_approve() {
+fn a_cut_cards_write_lands_on_the_card_in_spec_and_on_the_current_deliverable_from_the_outlines_approve() {
     let mut s = Sim::new();
     start(&mut s);
     cut(&mut s, &["Engine", "Window"]);
     assert_eq!(write(&mut s, "Service", "Spec"), "card");
+    approve_outline(&mut s);
+    assert_eq!(write(&mut s, "Service", "First"), 1);
     approve_plan(&mut s);
     assert_eq!(write(&mut s, "Service", "First"), 1);
     let mut built = reply("built", "Engine done");
@@ -192,6 +200,8 @@ fn a_card_of_one_deliverable_and_a_report_card_keep_the_cards_board_alone() {
     let mut s = Sim::new();
     start(&mut s);
     cut(&mut s, &["Engine"]);
+    assert_eq!(write(&mut s, "Service", "Spec"), "card");
+    approve_outline(&mut s);
     assert_eq!(write(&mut s, "Service", "Spec"), "card");
     approve_plan(&mut s);
     assert_eq!(write(&mut s, "Service", "Build"), "card");

@@ -632,8 +632,10 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
 #[test]
 fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_at_self_sustained() {
     let spar = "Delegation is off: before any recap, spar the design with the operator";
-    let recap = "settle the current deliverable’s questions";
+    let (outline, plan) =
+        ("settle the card's rough outline and plan no deliverable", "settle the current deliverable’s questions");
     let names = "by their exact names in every ask and answer";
+    let builder = format!("{CARD}/builder");
     for (extra, carries) in [
         (json!({}), [true, false, false]),
         (json!({"delegated": true}), [false, true, true]),
@@ -641,8 +643,19 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
     ] {
         let mut s = Sim::new();
         start_brief(&mut s, CARD, extra.clone());
-        let (_, _, prompt) = s.turn_planned(&format!("{CARD}/builder"), &["x"]);
-        assert_eq!([spar, recap, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
+        // In Spec the brief asks for the outline, its walk ending with the split and naming no current deliverable.
+        let (_, _, prompt) = s.turn_planned(&builder, &["x"]);
+        assert_eq!([spar, outline, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
+        assert_eq!(prompt.contains("then, sparred the same way, the deliverable split"), carries[0], "{prompt}");
+        assert!(!prompt.contains(plan) && !prompt.contains("Current deliverable"), "{prompt}");
+        // Once the outline is approved a fresh session plans the deliverable, its walk ending with its verification.
+        s.outline_approved(CARD);
+        let (_, _, prompt) = s.turn_planned(&builder, &["x"]);
+        assert_eq!([spar, plan, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
+        let verified = "then, sparred the same way, its verification and production validation";
+        assert_eq!(prompt.contains(verified), carries[0], "{prompt}");
+        assert!(prompt.contains("## The outline's handoff\n\nRead src first."), "{prompt}");
+        assert!(prompt.contains("Current deliverable: Implementation.") && !prompt.contains(outline), "{prompt}");
     }
 }
 

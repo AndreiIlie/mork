@@ -59,8 +59,9 @@ fn toggle_rule(on: bool) -> (&'static str, String) {
     }
     (
         "on",
-        "At brief, the shared mock opens for you to update for the current deliverable. During an approved build, \
-         the mock opens when planning begins again, and the operator approves the next plan with it."
+        "At brief, the shared mock opens for you: in Spec for today's pages and the rough screens the outline needs, \
+         in a deliverable's planning for the screens it changes. During an approved build, the mock opens when \
+         planning begins again, and the operator approves the next plan with it."
             .to_owned(),
     )
 }

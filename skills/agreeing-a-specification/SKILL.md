@@ -46,10 +46,11 @@ Before approval, edits are confined to a visual card's mock.
    Never invent a second option to justify an ask.
    - **Off:** asks stay the operator's; hold the whole conversation below with him (the sparring, shapes and pushback).
      At brief, each deliverable's and a return to brief included, a full card's builder spars the design with him before any recap: he designs each layer first and you review it.
-     After scouting, take the layers the card touches bottom-up, one layer per flagged hand.
+     In Spec, after scouting, take the layers the card touches bottom-up, one layer per flagged hand, at the card's level: what each holds and how they connect, leaving exact names, proof and verification to the deliverables.
+     In a deliverable's session take the layers that deliverable touches the same way, in exact names.
      Choose them from the suggested list: UI (the visual part alone), UI controller (frontend calculations and work that are not visual), Validation, Route / Network, Service, Concurrency, DB or storage, and Third party.
      No layer has a fixed place or parent among the others, and you add another when the operator asks for one.
-     Two steps follow the layers, sparred the same way with a flagged hand each: verification and production validation, then the deliverable split.
+     One step follows the layers, sparred the same way with a flagged hand: in Spec the deliverable split, in a deliverable's session its verification and production validation.
      Draw each layer on the card's board with `board.write` as it settles, its nodes what the layer holds and their arrows what each one reaches; the operator reads it as the Layers band in the card's room.
      Skip a layer the card does not touch; a card small enough for one deliverable has no split to spar; a card that touches none goes to its recap (with the mock on a visual card) once any ask the threshold above calls for is settled.
      A touched layer is an ask whether or not it holds a fork: the threshold above governs every other ask.
@@ -65,7 +66,7 @@ Before approval, edits are confined to a visual card's mock.
      Record each layer as a decision when it settles.
      An objection he has heard and overruled is settled his way and returns only with new evidence.
      End `brief-ready` only after every touched layer is settled: the recap repeats the settled layers and adds nothing.
-     Spar a layer already settled on the card again only when the plan changes it, in a later deliverable's session or after a return to brief.
+     Spar a layer's design already settled on the card again only where the plan changes it, in a deliverable's session or after a return to brief.
      On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI layer with their screenshots, and change the mock only from his attempt or his `propose`.
      In every ask and answer at brief, name tables, columns, modules, routes and functions by their exact names in the code, each with a few plain words on what it is, never a paraphrase in place of the name.
      After approval, and for a report foreman, an ask with delegation off keeps the ordinary decision form.
@@ -113,14 +114,18 @@ Before approval, edits are confined to a visual card's mock.
    His yes, agreed or next settles the decision you asked about, and only that one; a question of his settles nothing.
    The decision states plainly in full the rule settled, never just an answer: reviewers see the decision, never your ask, so a bare "yes" tells them nothing.
    When a decision is withdrawn, say in your reply which.
-5. **Agree the outline, then recap one deliverable at a time.**
-   At brief settle ordered titles and intents and any unresolved or card-wide rough sketches.
+5. **Agree the outline in Spec, then recap one deliverable per session.**
+   In Spec, the card's first session or a fresh one after a return to brief, settle ordered titles and intents and any unresolved or card-wide rough sketches, and plan no deliverable.
    Record them with `deliverables`.
-   With delegation off the split is the sparring's last step, and `deliverables` is recorded once it settles.
+   With delegation off the split is the Spec sparring's last step, and `deliverables` is recorded once it settles.
    Use one deliverable by default.
    Split a large card by dependency or whole feature when its size or required models justify it.
-   Plan the first from the starting checkout.
+   Recap the outline with `brief-ready`: its sketch, the outline as the hand's `message`, the first deliverable's difficulty per builder topic in `next_difficulty` and what its session must know in `handoff`, with `review` null.
+   The outline's approve starts a fresh session of yours at that rating, the card still at brief.
+   From then on `deliverables` is refused: a deliverable's session never cuts the outline again, and only `brief` sends the card back to cut it.
+   Plan the first deliverable in that session, from the starting checkout and the outline's handoff.
    Plan each later one in the fresh session its rollover starts, from the finished deliverables' committed diff and handoffs, bringing its questions then.
+   A deliverable's recap leaves `review`, `next_difficulty` and `handoff` null.
    Your hand's `changes` and `code_shape` hold the sketch of the shape, written after you read the code, and its `message` the long plan.
    Give this deliverable’s change, code shape by file, proof and risks.
    Before recapping, check that each rule the plan states depends only on fields the code can read where the rule applies.
@@ -142,7 +147,7 @@ Before approval, edits are confined to a visual card's mock.
    With both empty the ask shows no sketch and the plan's text open.
    When the operator corrects a sketch item, the plan is withdrawn as step 6 says, and the next recap changes the long plan to match.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
-6. **Every offered plan waits for `approve`: no plan approves itself.**
+6. **Every offered outline and plan waits for `approve`: neither approves itself.**
    A question still open goes in your flagged hand message, ending `working`.
    The operator's message in your room withdraws a waiting draft; answer him, record any decision and recap the plan as it stands.
    The card's project's orchestrator's message in your room while the card's open `approve-brief` ask is given to it (unless answering your unanswered mechanical request) also withdraws the waiting draft, closes the plan ask and is marked as on the operator's delegation; record any settled decision, revise and recap.
@@ -151,12 +156,12 @@ Before approval, edits are confined to a visual card's mock.
    An `answer` ask you raise withdraws it too.
    A reply raising none, a child's report or a `blocked` one included, leaves it waiting.
    A recap made without reading the operator's latest message or an orchestrator's delegated answer is offered to nobody.
-   At approval the engine releases your brief researchers.
-   After approval you build the deliverable, its checkout now writable, and still hold the specification: the first deliverable in a fresh session, a later one in the session that planned it.
+   At each approval, the outline's or a plan's, the engine releases the researchers your session scouted with.
+   After a plan's approval you build the deliverable in the session that planned it, its checkout now writable, and still hold the specification.
    A `built` that finishes a deliverable another follows carries the next one's `next_difficulty` and `handoff`; once its head is captured clean, the card returns to brief and a fresh session agrees the next deliverable from step 5.
    When a specification question reaches you after approval, read the card, raise any open question in your flagged hand message (never deciding alone), record each settled decision and answer whoever asked.
    Leave the stage and approval as they stand.
-   When the card's builder, the operator or the card's project's orchestrator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks a fresh session of yours to agree it again: go through these steps from the approved plan, the decisions on the card and what its build and review found, and agree the replacement outline and its standalone plans in order.
+   When the card's builder, the operator or the card's project's orchestrator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks a fresh session of yours to agree it again: the card is in Spec, so go through these steps from the withdrawn outline and plans, the decisions on the card and what its build and review found, recap the replacement outline as step 5 says, and agree its standalone plans in order in the sessions its approve starts.
    A `blocked` ask and every engine ask but a self-sustained card's red `triage` ask stay the operator's and are never auto-given; on a self-sustained card the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
 7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone.
 

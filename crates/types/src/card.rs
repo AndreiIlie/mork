@@ -360,7 +360,7 @@ pub struct Gates {
     pub clean: bool,
 }
 
-/// What a non-final deliverable's `built` hands the next deliverable's fresh session.
+/// What a non-final deliverable's `built`, or the outline's recap, hands the next deliverable's fresh session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingRollover {
     pub next_difficulty: crate::choice::Difficulty,

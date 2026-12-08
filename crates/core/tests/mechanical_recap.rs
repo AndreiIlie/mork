@@ -132,7 +132,7 @@ fn unread_mechanical_answer_does_not_reject_recap_while_delegated_answer_does() 
     let job = s.turn_started(&format!("{CARD}/builder"));
     s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Checked: version 2.1."}}))
         .unwrap();
-    s.end_job(&job, recap_reply());
+    s.end_job(&job, common::outline_recap());
     assert!(s.card(CARD).draft.is_some(), "unread mechanical answer must not reject a recap");
     assert!(s.card(CARD).recap);
 

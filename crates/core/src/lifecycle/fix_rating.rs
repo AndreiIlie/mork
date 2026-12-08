@@ -53,6 +53,12 @@ pub(crate) fn raise_peak(card: &mut Card, rating: &Difficulty) {
     }
 }
 
+/// The outline's approve starts the peak at its first deliverable's rating; one a replaced outline left is raised.
+pub(crate) fn start_peak(card: &mut Card, rating: &Difficulty) {
+    let peak = card.peak_difficulty.as_ref().map_or_else(|| rating.clone(), |peak| highest(peak, rating));
+    card.peak_difficulty = Some(peak);
+}
+
 fn highest(a: &Difficulty, b: &Difficulty) -> Difficulty {
     match (a, b) {
         (Difficulty::Topics(x), Difficulty::Topics(y)) => {

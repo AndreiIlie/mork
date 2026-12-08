@@ -165,9 +165,17 @@ fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     let brief_prompt = &s.state.jobs[&brief_turn].stdin;
     assert!(brief_prompt.contains("## The mock"));
     assert_eq!(brief_prompt.matches(rule).count(), 1);
-    assert!(brief_prompt.contains("Edit no tracked repository files before approval"));
-    assert!(!brief_prompt.contains("Write, edit and commit nothing before approval"));
-    finish_turn(&mut s, &brief_turn, recap_reply());
+    assert!(brief_prompt.contains("Edit no tracked repository files in Spec"));
+    assert!(!brief_prompt.contains("Write, edit and commit nothing in Spec"));
+    finish_turn(&mut s, &brief_turn, common::outline_recap());
+    // A visual card's outline is the operator's alone to approve too, and its approve leaves the mock open (fac-964).
+    let ask = open_ask(&mut s, AskKind::ApproveBrief);
+    assert!(ask.text.starts_with("Approve the outline") && ask.text.contains("mock:") && !ask.given, "{}", ask.text);
+    let refused = s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}}));
+    assert!(matches!(refused, Err(e) if e.code == ErrorCode::Buzz));
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert_eq!((s.stage(CARD), s.card(CARD).mock.map(|m| m.step)), (Stage::Brief, Some(MockStep::Open)));
+    s.turn(&builder, recap_reply());
     assert_visual_plan_stays_operators(&mut s, &builder);
 }
 
@@ -290,10 +298,10 @@ fn visual_toggles_and_prior_inheritance_work_on_cards() {
     assert!(s.card(CARD).visual);
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Open);
     assert!(s.engine_to(CARD, "builder").iter().any(|m| m.headline == "The mock is open"));
-    finish_turn(&mut s, &in_flight, recap_reply());
+    finish_turn(&mut s, &in_flight, common::outline_recap());
     assert!(!s.card(CARD).recap, "recap from a turn begun before the mock opened must be withheld");
     assert!(s.engine_to(CARD, "builder").iter().any(|m| m.headline == "recap not offered: the mock first"));
-    s.turn(&builder, recap_reply());
+    s.turn(&builder, common::outline_recap());
     assert!(s.card(CARD).recap, "a turn that read the opened mock recaps");
 
     s.operator(json!({"close": {"card": CARD, "why": "restart"}})).unwrap();
@@ -315,5 +323,5 @@ fn visual_toggles_and_prior_inheritance_work_on_cards() {
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Skipped);
     let last = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
     assert_eq!(last.headline, "Agree the specification");
-    assert!(last.text.contains("specification at brief and after approval"));
+    assert!(last.text.contains("this session is its Spec"));
 }

@@ -169,7 +169,7 @@ At 70% of 200,000 tokens, 140,000 keeps the current session and 140,001 starts a
 Zero disables the percentage trigger.
 Reported compaction independently triggers a fresh session at the next boundary, even after intervening turns, as does a prompt cache already cold there (Claude 60 minutes, Codex 30, agy 20 after the session's last turn; a session with no recorded last turn counts as cold).
 On a card of several deliverables, the builder's session also starts fresh at its first fix or join; a warm session past one keeps its later ones.
-A `built` that finishes a deliverable another follows starts one whatever the percentage, as `start` says, and so does `brief`.
+A `built` that finishes a deliverable another follows starts one whatever the percentage, as `start` says, and so do the outline's approve and `brief`.
 Claude, agy and Codex's app-server support the percentage check when both usage and window are known; `codex exec` reports no usage.
 Claude, agy and walled Codex report compaction.
 
@@ -312,7 +312,7 @@ A view keeps only its agents' latest steps: `cut` says some went, and a text's o
 The card header's `about.seat_costs` gives each seat's current-run `agent`, `cost_cents`, `unknown` flag and four `tokens` sums, including seats already gone.
 Each agent row also carries an optional `cache` (`running`, or `idle` with `cold_at_ms`), and a card's room view carries `summaries` (its card's and each carried card's), `findings` (its review card's raised findings with their states, without proofs) and `whiteboard` (the card's own board, left out while nothing is drawn; each deliverable of `plan` carries the `whiteboard` its row shows).
 Reply schemas from 7 use `hand.message` for the hand's text and `hand.ask` to flag it as a question; schema 8 added `review`, and schema 9 makes it the linked review card foreman's difficulty rating, a number such as `3.5`, or `null` outside a full build submission.
-Schema 10 makes `review` a full card's builder's and adds its `next_difficulty` and `handoff`, set on a `built` that finishes a deliverable another follows and `null` otherwise.
+Schema 10 makes `review` a full card's builder's and adds its `next_difficulty` and `handoff`, set on a `built` that finishes a deliverable another follows and on the `brief-ready` that recaps the outline, and `null` otherwise.
 Schema 11 keeps a seat's schema the same for its whole session: it offers every outcome of its role, the engine refusing one its turn couldn't end with at launch (a closing turn's outcome is ignored), and adds `feedback` and, when `[mork] project` is configured, `mork_feedback`, a closing turn's answers read from the seat's usual reply and `null` on every other turn.
 Schema 12 adds a review card's foreman's `fix_difficulty`, its rating of the builder's fix per builder topic (`backend=3.5`, never one bare number), set on a `review-fail` that returns its round to a full card's builder and `null` otherwise; missing, malformed or misplaced, it is refused for one correction.
 A message carrying an open ask names its ID in `open_ask`.
@@ -873,8 +873,8 @@ From the operator, it answers the agent's open `answer`, `blocked` and `error` a
 From the operator, in its own room, a recap waiting from the agent holding the specification is withdrawn.
 From the card's own project's orchestrator, in the specification holder's own room while that card's open `approve-brief` ask is given to it (never on a visual card) and it is not answering the holder's unanswered mechanical request, its message withdraws the waiting recap, closes that plan ask and is marked as answering it on the operator's delegation; any other orchestrator message (an ungiven plan ask, a visual card's, another project's orchestrator, or an answer to an unanswered mechanical request) leaves a standing recap as it was.
 A message answers no engine question: words in a room, a plain yes included, never approve.
-No plan approves itself: every waiting plan and mock needs `approve`.
-The operator may approve either; the card's project's orchestrator may approve only a non-visual plan whose open `approve-brief` ask is given to it.
+No outline or plan approves itself: every waiting outline, plan and mock needs `approve`.
+The operator may approve each; the card's project's orchestrator may approve only a non-visual outline or plan whose open `approve-brief` ask is given to it.
 `kind` is the message's, `request`, `response` or `update`, as a reply's message carries it: an agent's `say` must give it, and is buzzed without it; the operator's needs none.
 It is kept with the message, whose news line says its verb.
 `--text-file <path>` reads the message from a file, or from stdin for `-`, with trailing newlines trimmed.
@@ -917,7 +917,7 @@ Opens a DM between the operator and a card's own seat: a full card's builder, or
 The DM is a place of its own, `<card>/<role>/dm`, with an agent and a session of its own; nothing is posted and no one woken.
 An open DM appears under its seat in the card room.
 A newly opened DM (opened by `dm` or by `say`) copies its seat's rating and its pending or current pair, or receives the seat's first pair and rating when opened earlier unless the operator picked the DM directly.
-A builder's rollover to its next deliverable gives its DM the builder's new rating and pair.
+A builder's rollover to its next deliverable, like the outline's approve, gives its DM the builder's new rating and pair.
 A full card's builder's DM reads the clone read-only at every stage.
 Answers `{"dm": {"place"}}`, the same for a DM already open.
 Refused for other roles (a card's children have theirs from `spawn`), an unknown card, or a role the card has no agent in.
@@ -1004,14 +1004,16 @@ Its first run's clone is on a new branch, the base's tip beside it as `origin/<b
 A full card's start seats its builder in the card room (`<card>/builder`).
 It agrees the specification and records the decisions under the card's delegation.
 On a visual card its first turn, “Agree the specification”, opens the mock for it, served at its link.
-The builder records the outline at brief and recaps the plan for the current deliverable, its checkout read-only.
-Approval releases its brief researchers and gives it the build, its checkout writable: the first deliverable's in a fresh session at the builder's rating and pair, a later one's in the session that planned it.
+Its first session is the card's Spec: the builder records the outline and recaps it with `brief-ready`, planning no deliverable, its checkout read-only.
+That recap carries `next_difficulty`, the first deliverable's builder ratings per topic, and `handoff`, what its session must know, with `review` null (one without them is refused for one correction).
+The outline's approve releases the Spec's researchers and starts a fresh session of the builder at that rating, its pair chosen again, with "Plan the next deliverable", carrying that handoff; the card stays at brief, its checkout read-only, and a visual card's mock stays open.
+That session recaps the first deliverable's standalone plan, and the plan's approve releases its researchers and gives it the build in the same session, its checkout writable.
 A `built` that finishes a deliverable another follows carries `next_difficulty`, the next one's builder ratings per topic, rating each topic it has (`reasoning=3.5,ui=4.0`, never one bare number), and `handoff`, what its work leaves the next: files changed, helpers, invariants and gotchas; it leaves `review` null and merges no base.
 The builder's turns wait while its checkout is captured.
 Once it is captured clean, the deliverable keeps that head and its handoff, the card returns to brief, a visual card's shared mock opens again, and the builder starts a fresh session at that rating with "Plan the next deliverable", carrying the deliverable's commit range and handoff.
 The engine chooses the builder's pair again at that rating, unless the seat keeps the operator's pair.
 The last deliverable's `built`, as each later fix's or join's, merges `origin/<base>` in that turn and submits the finished head, rating its linked review card foreman's difficulty in `review`, one bare number such as `3.5` (missing is refused for one correction); the engine chooses that foreman's pair, and with no open candidate it waits, asking nobody.
-A visual card's mock, made at brief by its builder, ends with the approve.
+A visual card's mock, made at brief by its builder, ends with a plan's approve.
 A report starts at its foreman's report request.
 With `--visual`, a full card starts in visual mode, as `visual` sets it, its mock opening once the clone is made; a later full run keeps the mode its last run had, and a report run has none.
 Answers `{"start": {"card"}}`.
@@ -1037,28 +1039,30 @@ The operator's unnamed words in the card room reach it at every stage.
 
 ### approve
 
-Approves the offered plan.
-Its recap becomes the approved specification, and the card moves from brief to build.
-The card's builder receives the approved plan and recorded decisions, its checkout now writable: in a fresh session for the outline's first deliverable, a replacement outline's after going back to brief included, and in its existing session for a later one.
+Approves the offered outline or plan.
+In Spec, a full card's first session and again after `brief`, the offer is the outline's: its recap joins the card's outline, the Spec's researchers are released, and a fresh session of the builder, rated as that recap's `next_difficulty` says, is asked to plan the first deliverable, with the recap's `handoff`.
+The card stays at brief, its checkout read-only, and a visual card's mock stays open.
+From then on the offer is the current deliverable's plan: its recap becomes the approved specification, and the card moves from brief to build.
+The card's builder receives the approved plan and recorded decisions in the session that planned it, its checkout now writable.
 Approval settles in-scope defaults stated in the recap that follow established practice.
 A proposed departure from the card or a standing decision requires a separate ask before the recap.
-On a visual card it also ends the mock, approved with the plan.
+On a visual card a plan's approve also ends the mock, approved with the plan.
 An approval button carries its displayed ask ID in `--ask`; a superseded offer is refused.
 A typed `approve <card>` approves the current offer.
 The builder publishes its tasks and builds the deliverable.
 A changed cut withdraws an outstanding recap.
 
-No plan approves itself: once offered, its `approve-brief` ask opens and, on a self-sustained non-visual card, the engine gives it to the card's project's orchestrator automatically without a desktop notice.
-Setting the card to self-sustained with `delegate` while a plan waits gives that open ask without approving the plan.
-A visual card's plan, its mock included, is excepted at every level: it waits for the operator's own approve, its `approve-brief` ask showing the sketch, then the mock's link, never given, and an `approve` of it from anyone else is refused.
-Every plan waits for this command: only the operator, or the card's own project's orchestrator while its open `approve-brief` ask is given to it, may send it for a plan.
+No outline or plan approves itself: once offered, its `approve-brief` ask opens (the outline's reads "Approve the outline") and, on a self-sustained non-visual card, the engine gives it to the card's project's orchestrator automatically without a desktop notice.
+Setting the card to self-sustained with `delegate` while one waits gives that open ask without approving it.
+A visual card's outline or plan, its mock included, is excepted at every level: it waits for the operator's own approve, its `approve-brief` ask showing the sketch, then the mock's link, never given, and an `approve` of it from anyone else is refused.
+Every outline and plan waits for this command: only the operator, or the card's own project's orchestrator while its open `approve-brief` ask is given to it, may send it for one.
 The operator may also give the plan ask of a card with delegation off or at the first level with `give`, and may still approve any given plan himself.
-Approvals stay recorded under their sender, and the approved specification is announced whole in the card's rooms and DMs, naming the operator or `orchestrator:<project>` on his delegation.
+Approvals stay recorded under their sender, and an approved plan is announced whole in the card's rooms and DMs, naming the operator or `orchestrator:<project>` on his delegation; an approved outline is told to the builder's fresh session alone.
 Words in the room never approve, a plain yes included.
 On a reopened mock (`mock`), `approve` is the operator's alone, his approval of the mock the builder offered: its mock asks close, then the builder is asked to continue the build, naming the decisions recorded since the reopen; only a `built` from a turn that read that request submits.
-Approval of a plan agreed after `brief` asks the builder to continue the build from the new plan, naming the decisions recorded since, bound the same way.
+After `brief`, the replacement outline's approve starts the fresh session that plans its first deliverable, and that plan's approve asks the builder to continue the build from the new plan, naming the decisions recorded since, bound the same way.
 A mock's ask is never given to an orchestrator.
-Refused to a sender outside these rules (buzz), when no plan is offered for approval at brief, or on an open mock at build while its offer is down.
+Refused to a sender outside these rules (buzz), when no outline or plan is offered for approval at brief, for an outline whose recap carried no `next_difficulty` and `handoff`, or on an open mock at build while its offer is down.
 
 Example: `mork ctl approve ex-120`
 
@@ -1089,7 +1093,7 @@ Example: `mork ctl mock ex-120`
 
 ### brief
 
-Sends a full card with an approved plan back to brief in the same run, the optional words carried to its builder: its plan is agreed again, then the build continues from the new plan.
+Sends a full card with an approved outline back to brief in the same run, the optional words carried to its builder: the card is in Spec again, its outline and plans are agreed again, then the build continues from the new plan.
 
 The card's whole submission is withdrawn, as `mock` withdraws it: a `built` waiting on its bundle or take, its checks, its review round, its verification, its place in the merge queue and a PR's wait all count for nothing, and a fix request held for its import is dropped.
 The review round is superseded; a failed round's findings not yet sent go with it, and earlier rounds' findings stay open.
@@ -1101,16 +1105,17 @@ Old-plan retries and corrections for the builder are dropped, including any owed
 Pending requests and unread news stay available.
 `built` is refused until the new plan is approved.
 The builder's open asks stay open, answered or withdrawn as at any time.
-The builder's session is replaced: it agrees the replacement plan in a fresh session, started at its next turn, once any running turn ends.
-The builder agrees a replacement plan in the card room, its checkout read-only; on a visual card the shared mock opens again.
+The builder's session is replaced: it agrees the replacement outline in a fresh session, started at its next turn, once any running turn ends.
+That session recaps the replacement outline in the card room as a Spec session does, with its first deliverable's `next_difficulty` and `handoff`, its checkout read-only; on a visual card the shared mock opens again.
 Only a recap from a turn that read that request counts.
 The recap is offered under the card's delegation level.
-Its approval asks the builder to continue the build from the new plan and the decisions recorded since, and only a `built` from a turn that read that request submits.
+Its approval starts the fresh session that plans the first deliverable, as `approve` says.
+That plan's approval asks the builder to continue the build from the new plan and the decisions recorded since, and only a `built` from a turn that read that request submits.
 The card's review card reads the whole change again against the new plan, and each returning reviewer receives the replacement specification when it next works on the review.
 The rounds before approve nothing more and count for no all-declined pass, and their findings and dispositions stay.
 The strip shows `brief` again.
 Answers `{"brief": {"card"}}`.
-Refused for a card not in the state, not full, ended, without an approved plan or already back at brief, with its mock open, and once its final landing has started, as for `mock`.
+Refused for a card not in the state, not full, ended, without an approved outline (in Spec, or already back at brief), with its mock open, and once its final landing has started, as for `mock`.
 The operator's, the card's own builder's or the card's project's orchestrator's (buzz); a waiting `triage` ask is withdrawn with the submission.
 
 Example: `mork ctl brief ex-120 'The fix belongs in the parser, not the view.'`, or unquoted: every word after the card is the words.
@@ -1203,8 +1208,8 @@ A config edit that excludes an existing operator pick holds the seat until a val
 A pick on a temporary credit closure waits for the pair to reopen or for a different pick.
 
 **The engine's choice.**
-Every other pair is the engine's: whoever starts or spawns a seat rates its difficulty (`start`, `spawn`, the `built` reply's `review` and `next_difficulty`, the `review-fail` reply's `fix_difficulty`, `review`, `review.merge`, `review.branch`, `rereview`), and look-back passes and automatic PR reviews run at their kind's fixed difficulty.
-A full card's builder is rated per topic over `ui`, `backend`, `data`, `text` and `reasoning`, as `start` says, and its `built` that finishes a deliverable rates the next one, as `next_difficulty`; a report or look-back foreman reads the table's `builder.reasoning` rows.
+Every other pair is the engine's: whoever starts or spawns a seat rates its difficulty (`start`, `spawn`, the outline recap's `next_difficulty`, the `built` reply's `review` and `next_difficulty`, the `review-fail` reply's `fix_difficulty`, `review`, `review.merge`, `review.branch`, `rereview`), and look-back passes and automatic PR reviews run at their kind's fixed difficulty.
+A full card's builder is rated per topic over `ui`, `backend`, `data`, `text` and `reasoning`, as `start` says: the start rates its Spec session, its outline's recap rates the first deliverable and its `built` that finishes a deliverable rates the next one, as `next_difficulty`; a report or look-back foreman reads the table's `builder.reasoning` rows.
 Each fix or join request on its last deliverable rates it again: at its last failed round's `fix_difficulty` until its next submission or a triage that declines every finding, else at the highest rating per topic its deliverables had.
 A seat rated per topic is decided by its highest topic, each topic first held to its cap when the score table has one, ties going to the earlier topic in the seat's list.
 The candidates are the shipped score table's rows for that seat and topic whose model the model catalog offers on its CLI, whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a `monthly` price in `[pools.<name>]`.
@@ -1521,8 +1526,8 @@ On a full card its builder gives each as a quoted `Title | Intent`, and includes
 One deliverable is the default.
 Split larger work by dependency or whole feature when size or the models needed justify it.
 The names may be supplied as individual arguments, one per line or in a JSON array, with at most 30 distinct titles of up to 200 characters.
-Changing the outline withdraws a pending plan.
-Send a card with an approved deliverable back to brief to replace its outline.
+Changing the outline withdraws a pending recap.
+On a full card it is the Spec session's: from the outline's approve on it is refused, and `brief` sends the card back to replace its outline.
 Other modes take plain names and retain the task lists and progress for matching names.
 Comma-joined entries in a single string are refused.
 Commas may appear inside a full card’s title or intent.
@@ -1569,7 +1574,7 @@ It creates the node, or replaces that one node whole where its layer already hol
 A replaced node keeps its place; a new node goes last in its layer and a new layer last on the board, so nothing else moves.
 `--links` names the nodes its arrows point to, in a string with one name per line or a JSON array of strings; a link to a node that isn't there yet is kept and drawn once that node exists.
 A node with `--url` opens that address in a new tab when clicked, instead of its details.
-The sender names no board: a write lands on the card's own board on a report or review card, on a full card with one deliverable, and on a full card cut into several until its first plan is approved (and again after a return to brief), and from then on on the current deliverable's own.
+The sender names no board: a write lands on the card's own board on a report or review card, on a full card with one deliverable, and on a full card cut into several until its outline is approved (and again after a return to brief), and from then on on the current deliverable's own.
 It posts nothing, wakes nobody and journals nothing.
 Among agents, only the card's own builder or foreman writes its board.
 Answers `{"board.write": {"card", "board", "layer", "node"}}`, `board` the word `card` or the deliverable's number.
@@ -1822,7 +1827,7 @@ Gives an open ask to its project's orchestrator to answer for the operator, on a
 
 The stream of the ask's card's project gets a `given` line for it, as the ask's `ask-opened` line has it: at once while that orchestrator is hooked, else with its next hook's catch-up.
 The ask shows "sent to orchestrator" until it closes; the operator may still answer it himself, and the click answers and approves nothing.
-While an open plan ask (`approve-brief`) is given, that project's orchestrator may approve it with `approve`; the operator may still approve it himself.
+While an open outline or plan ask (`approve-brief`) is given, that project's orchestrator may approve it with `approve`; the operator may still approve it himself.
 Answers `{"give": {"ask"}}`.
 Refused for an ask that isn't open, already given, a visual card's plan ask, a mock step's (which wait for the operator's own `approve`), or an ask that belongs to no project when `[mork] project` is unset.
 The operator's alone (buzz).
@@ -1864,7 +1869,7 @@ There the seat names in the ask's text when an answer would depart from the card
 No level lets the orchestrator answer such an ask.
 Our card's branch review card starts at its card's level.
 
-No plan approves itself: once offered, its `approve-brief` ask opens and, on a self-sustained non-visual card, the engine gives it to the card's project's orchestrator automatically without a desktop notice, so the orchestrator or the operator approves it with `approve`.
+No outline or plan approves itself: once offered, its `approve-brief` ask opens and, on a self-sustained non-visual card, the engine gives it to the card's project's orchestrator automatically without a desktop notice, so the orchestrator or the operator approves it with `approve`.
 When the card's project's orchestrator writes to the specification holder in its room while that plan ask is given (and is not answering the holder's unanswered mechanical request), the waiting recap is withdrawn, the ask closes and the message is marked as on the operator's delegation.
 Turning delegation on from off, to either level, closes an open ungiven `triage` ask that is not red, sending its findings straight to the card's builder as Builder decides.
 Reaching `self-sustained` gives the card's open ungiven `answer` asks and waiting non-visual `approve-brief` ask (journaling `give`) without approving the plan, and gives its open ungiven red `triage` ask.
@@ -1903,6 +1908,7 @@ Turning visual mode off during a reopened mock ends it and resumes the build.
 
 The mock opens once the clone is made, and the builder's first request, “Agree the specification”, gives its folder, the clone's `.git/mork-mock/` (untracked), and its link.
 The builder settles the technical questions first, then reproduces each page the card changes as it stands today in the mock folder, keeping any mock already there, an earlier run's included, and filling only what it lacks.
+In Spec it drafts only the card-wide rough screens the outline needs; each deliverable's session drafts the screens that deliverable changes.
 
 The builder edits the mock folder at brief, writing only it and `.git/mork/handoff/`.
 The tracked checkout is read-only before approval.
@@ -1911,14 +1917,14 @@ An open tradeoff about the direction, hierarchy or concrete changes, or a propos
 The operator answers that design ask at every level: on a self-sustained card, where the engine gives it, the holder says in it that it needs his own answer.
 The holder records answered decisions and renders the mock from its link before each recap.
 It leaves the mock untouched while a recap waits for approve, editing it only once the operator's comment withdrew the recap.
-The visual recap includes the plan and mock.
-The operator approves them together.
-That approve is the operator's alone (`approve`): it ends the mock and asks the builder for the build.
+A visual recap comes with the mock: the outline's with its rough screens, a deliverable's plan with the screens it changes.
+The operator approves a plan and its mock changes together.
+Each approve is the operator's alone (`approve`): the outline's leaves the mock open for the first deliverable's session, and a plan's ends the mock and asks the builder for the build.
 The shared mock opens again for the next deliverable’s plan once a rollover returns the card to brief.
 Turning visual mode on at brief withdraws any outstanding approval offer and opens the mock, asking the builder with “The mock is open”.
 An approved mock opens on its existing port.
 The builder updates the shared mock and recaps from a turn that received the request.
-Turned off at brief, the mock is skipped, and a self-sustained card's waiting plan is re-offered without the mock link so its ask is given automatically to the orchestrator.
+Turned off at brief, the mock is skipped, and a self-sustained card's waiting outline or plan is re-offered without the mock link so its ask is given automatically to the orchestrator.
 The `visual-mocks` skill has how the mock runs.
 
 The operator's `mock` reopens an approved mock in the same run until the final landing starts, withdrawing the submission and holding the build until its new approve.

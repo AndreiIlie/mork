@@ -10,6 +10,9 @@ pub struct Plan {
     pub deliverables: Vec<Deliverable>,
     /// The current deliverable, as its index in `deliverables`.
     pub current: usize,
+    /// What the outline's recap hands the first deliverable's fresh session, kept from that recap on (fac-964).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<crate::card::PendingRollover>,
 }
 
 /// One deliverable of a card, named by its foreman (fac-128), its tasks the plan its foreman posted
@@ -51,6 +54,7 @@ impl Plan {
         Self {
             deliverables: vec![Deliverable { name: WHOLE_CARD.to_owned(), tasks, current, ..Default::default() }],
             current: 0,
+            handoff: None,
         }
     }
 
@@ -76,14 +80,22 @@ impl Plan {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum SavedPlan {
-    Deliverables { deliverables: Vec<Deliverable>, current: usize },
-    Flat { tasks: Vec<String>, current: usize },
+    Deliverables {
+        deliverables: Vec<Deliverable>,
+        current: usize,
+        #[serde(default)]
+        handoff: Option<crate::card::PendingRollover>,
+    },
+    Flat {
+        tasks: Vec<String>,
+        current: usize,
+    },
 }
 
 impl From<SavedPlan> for Plan {
     fn from(saved: SavedPlan) -> Self {
         match saved {
-            SavedPlan::Deliverables { deliverables, current } => Self { deliverables, current },
+            SavedPlan::Deliverables { deliverables, current, handoff } => Self { deliverables, current, handoff },
             SavedPlan::Flat { tasks, current } => Self::whole_card(tasks, current),
         }
     }

@@ -1,7 +1,9 @@
 //! A deliverable another follows ends with its builder's `built`: once captured clean, its head and handoff are kept,
 //! the card goes back to brief for the next one, and the builder starts a fresh session at the rating its `built` gave.
+//! The outline's approve hands the first deliverable to a fresh session the same way (fac-964).
 
-use mork_types::card::{Card, PendingRollover, Stage};
+use mork_types::ask::AskKind;
+use mork_types::card::{Approval, Card, PendingRollover, Stage};
 use mork_types::choice::Difficulty;
 use mork_types::reply::Role;
 use mork_types::{CardId, Sha};
@@ -35,7 +37,6 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     super::visual::planning(p, card, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
     record_completed(p, &id, &name, &head, from.as_ref());
-    roll(p, &id, next.next_difficulty, ctx);
     let text = format!(
         "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
          outline, its standing decisions and the finished deliverables' handoffs, and the committed diff (`git log -p \
@@ -43,7 +44,41 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
          {name}'s handoff:\n\n{}",
         next.handoff
     );
-    ask_agent(p, &id, Role::Builder, HEADLINE, &text);
+    plan_next(p, &id, next.next_difficulty, &text, ctx);
+}
+
+/// The outline's approve: the Spec session's recap joins the card's outline, and a fresh session at the rating that
+/// recap gave plans the first deliverable, the card still at brief with its mock as it stands.
+pub(super) fn outlined(p: &mut Poster<'_>, mut card: Card, approval: Approval, ctx: Ctx<'_>) {
+    let id = card.id.clone();
+    let Some(next) = card.plan.as_ref().and_then(|plan| plan.handoff.clone()) else { return };
+    let Some(draft) = card.draft.take() else { return };
+    let name = card.plan.as_ref().and_then(|plan| plan.deliverable()).map_or_else(String::new, |d| d.name.clone());
+    let by = super::brief::approval_label(&approval.by);
+    let record = json!({"brief": draft, "by": approval.by.label(), "via": approval.via});
+    card.brief = Some(card.brief.take().map_or_else(|| draft.clone(), |rows| format!("{rows}\n\n{draft}")));
+    card.approval = Some(approval);
+    (card.sketch, card.recap) = (None, false);
+    card.recaps.clear();
+    super::fix_rating::start_peak(&mut card, &next.next_difficulty);
+    super::brief::hand_over(p, &card, ctx);
+    // The card goes first: a request to a builder whose draft still waits is held back.
+    p.put_card(card);
+    crate::messages::asks::close(p, id.as_str(), &[AskKind::ApproveBrief]);
+    p.journal("outline.approved", Some(id.as_str()), record);
+    let text = format!(
+        "{by} approved {id}'s outline. This session is fresh for {name}: read the card, its outline and its standing \
+         decisions, and the checkout as it stands. Settle {name}'s questions and recap its standalone plan with \
+         `brief-ready`.\n\nThe outline's handoff:\n\n{}",
+        next.handoff
+    );
+    plan_next(p, &id, next.next_difficulty, &text, ctx);
+}
+
+// A fresh session of the builder, rated for the deliverable it now plans, asked for that plan.
+fn plan_next(p: &mut Poster<'_>, id: &CardId, rating: Difficulty, text: &str, ctx: Ctx<'_>) {
+    roll(p, id, rating, ctx);
+    ask_agent(p, id, Role::Builder, HEADLINE, text);
 }
 
 /// Journals a finished deliverable with its builder session's pick so later re-ratings never overwrite it.

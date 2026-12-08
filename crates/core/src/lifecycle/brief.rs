@@ -1,5 +1,5 @@
-//! A full card's builder recaps each deliverable's plan at brief; approval makes its checkout writable and settles
-//! its mock.
+//! A full card's builder recaps its outline in Spec, then each deliverable's plan, at brief; a plan's approval makes
+//! its checkout writable and settles its mock.
 
 use mork_types::CardId;
 use mork_types::ask::{AskKind, Color};
@@ -14,7 +14,7 @@ use crate::messages::places::{self, Who};
 use crate::post::Poster;
 use crate::state::State;
 
-/// `approve <card>` accepts an offered plan, or an offered mock.
+/// `approve <card>` accepts an offered outline or plan, or an offered mock.
 pub(super) fn approve(
     state: &State,
     from: &Sender,
@@ -41,7 +41,15 @@ pub(super) fn approve(
     let mut p = Poster::for_ctx(state, ctx);
     let cid = c.id.clone();
     let approval = Approval { by: from.clone(), via: ApprovedVia::Approve, at_ms: ctx.now };
-    approved(&mut p, c, approval, ctx);
+    if super::facts::outline_approved(&c) {
+        approved(&mut p, c, approval, ctx);
+    } else if c.plan.as_ref().is_some_and(|plan| plan.handoff.is_some()) {
+        super::handoff::outlined(&mut p, c, approval, ctx);
+    } else {
+        return Decision::refused(format!(
+            "{id}'s recap carries no rating and handoff for its first deliverable: its builder recaps the outline"
+        ));
+    }
     let mut d = Decision::ok(json!({"approve": {"card": cid.as_str()}}));
     p.finish(&mut d);
     d
@@ -102,23 +110,16 @@ fn end_mock(c: &mut Card) -> bool {
     true
 }
 
-fn hand_over(p: &mut Poster<'_>, c: &Card, ctx: Ctx<'_>) {
+// An approve, the outline's or a plan's, releases the researchers its session scouted with and their held reports.
+pub(super) fn hand_over(p: &mut Poster<'_>, c: &Card, ctx: Ctx<'_>) {
     if c.mode == Mode::Full {
         let key = crate::messages::requests::agent_of(&c.id, Role::Builder).key;
         crate::agents::children::release_researchers(p, &key, ctx.config);
         if let Some(mut a) = p.agent(&key) {
             a.held_reports = None;
-            // The first deliverable builds in a fresh session, apart from its brief's conversation (fac-916).
-            if first_deliverable(c) {
-                crate::agents::fresh::renew(p, &mut a, ctx.now);
-            }
             p.put_agent(a);
         }
     }
-}
-
-fn first_deliverable(c: &Card) -> bool {
-    c.plan.as_ref().is_some_and(|plan| plan.current == 0)
 }
 
 // Asks the builder to build the approved plan, its checkout now writable, without another recap.
@@ -132,13 +133,8 @@ fn build(p: &mut Poster<'_>, c: Card) {
 // What the request to build the current deliverable asks, ending with the `built` that finishes it.
 fn build_words(c: &Card) -> String {
     let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the approved deliverable", |d| d.name.as_str());
-    let fresh = if first_deliverable(c) {
-        "This session is fresh for it: its approved plan and the standing decisions are in your card. "
-    } else {
-        ""
-    };
     format!(
-        "Your checkout is writable now. {fresh}Implement {name} as approved, publish and mark its tasks with \
+        "Your checkout is writable now. Implement {name} as approved, publish and mark its tasks with \
          `plan` and `plan.task`, commit it, run the checks gate and the tests of what you touched, then {}.",
         finish_words(c)
     )
@@ -177,7 +173,7 @@ pub(super) fn holds_spec(who: &Who, card: &Card) -> bool {
     card.stage == Stage::Brief && who.role == Role::Builder && who.place.as_str() == card.id.as_str()
 }
 
-/// A recap belongs to the current deliverable in the recorded outline.
+/// A recap, the outline's or a deliverable's plan's, needs the recorded outline.
 pub(super) fn outlined(c: &Card) -> Result<(), String> {
     c.plan
         .as_ref()
@@ -199,7 +195,13 @@ pub fn hand_raised(p: &mut Poster<'_>, who: &Who) {
 }
 
 /// Keeps a clear plan and offers it for approval once its builder has read corrections.
-pub(super) fn recapped(p: &mut Poster<'_>, mut card: Card, (who, job): (&Who, &Job), r: &Reply, ctx: Ctx<'_>) {
+pub(super) fn recapped(
+    p: &mut Poster<'_>,
+    mut card: Card,
+    (who, job): (&Who, &Job),
+    (r, next): (&Reply, Option<mork_types::card::PendingRollover>),
+    ctx: Ctx<'_>,
+) {
     if outdated(p, who, &card) {
         let id = card.id.clone();
         if redraft(p, &mut card) {
@@ -219,6 +221,12 @@ pub(super) fn recapped(p: &mut Poster<'_>, mut card: Card, (who, job): (&Who, &J
     card.recaps.extend(p.posted_hand(&Sender::Agent(who.key.clone())));
     card.risks = r.risks.clone();
     card.recap = false;
+    // In Spec the recap is the outline's: its rating and handoff wait with it for the approve (fac-964).
+    if !super::facts::outline_approved(&card)
+        && let Some(plan) = card.plan.as_mut()
+    {
+        plan.handoff = next;
+    }
     let id = card.id.clone();
     // Its session wrote the recap, so it holds it as the plan (fac-623).
     if let Some(mut a) = p.agent(&who.key) {
@@ -251,6 +259,7 @@ pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<
 // approves with it (fac-636).
 pub(super) fn approve_words(c: &Card, config: &mork_types::config::Config) -> String {
     let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| &d.name);
+    let name = if super::facts::outline_approved(c) { name } else { "the outline" };
     let link = super::mock::link(c, config).filter(|_| super::mock::briefing(c));
     let mock = link.map(|l| format!("\n\nmock: {l}")).unwrap_or_default();
     let sketch = c.sketch.as_ref().map(|s| format!("\n\n{}", s.words())).unwrap_or_default();

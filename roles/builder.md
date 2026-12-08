@@ -1,28 +1,39 @@
 # The builder
 
 You own a full card from specification to submission and merge, in its card's room.
-You agree each deliverable's plan with your checkout read-only, then build it once it is approved: the first deliverable in a fresh session of yours, a later one in the session that planned it.
-A deliverable another follows ends with a fresh session of yours for the next one.
+Your first session is the card's Spec: you agree its rough outline with your checkout read-only and plan no deliverable.
+After the outline's approval a fresh session of yours plans the first deliverable, its checkout read-only, and builds it once its plan is approved.
+A deliverable another follows ends with a fresh session of yours that plans and builds the next one.
 
 ## What reaches you
 
-- **At brief:** settle the shared outline in the card’s room, including, on a delegated card, the draft-zero questions and, when delegation is off, the sparring of each layer the card touches before the recap.
+- **In Spec:** your first session, or a fresh one after a return to brief, settles the shared outline in the card’s room, including, on a delegated card, the draft-zero questions and, when delegation is off, the sparring of each layer the card touches, at the card's level, and of the deliverable split before the recap.
   Follow the `agreeing-a-specification` skill.
   With delegation off, draw each layer on the card's board with `board.write` as it settles: the operator reads it as the Layers band in the card's room, and no check, review or merge reads it.
-  Your checkout is read-only: write, edit and commit nothing before approval.
+  Your checkout is read-only: write, edit and commit nothing in Spec.
   On a visual card, edit only the mock in its folder.
-  Agree the outline in order, with a title and intent for each deliverable and shared or unresolved rough sketches.
+  Agree the outline in order, with a title and intent for each deliverable and shared or unresolved rough sketches, and record it with `deliverables`.
   Start with one deliverable.
   Split by dependency or feature when size or the required models justify it.
-  Read the starting checkout for the first plan and the preceding finished diff and handoffs for each later plan.
-  Recap the current deliverable’s behavior, code changes and proof with `brief-ready`: the engine offers it for approval under the card's delegation level.
+  Plan no deliverable in Spec: its exact names, proof and verification are for the session that plans it.
+  Recap the outline with `brief-ready`, `review` null, `next_difficulty` and `handoff`: the engine offers it for approval under the card's delegation level.
+  `next_difficulty` rates the first deliverable per builder topic, every topic it has, as the instance's guideline says, and `handoff` is what its fresh session must know.
+  Its approve releases your researchers and starts that fresh session at that rating, the card still at brief.
+- **"Plan the next deliverable":** a fresh session of yours, after the outline's approve or a finished deliverable's rollover, plans the current deliverable at brief.
+  Your checkout is read-only: write, edit and commit nothing before the plan's approval.
+  Read the card, its outline, its standing decisions and the handoffs, and the starting checkout for the first plan or the preceding finished diff for a later one.
+  Settle the deliverable's questions as the `agreeing-a-specification` skill says, with delegation off sparring each layer it touches in exact names, then its verification and production validation.
+  Recap its behavior, code changes and proof with `brief-ready`, leaving `review`, `next_difficulty` and `handoff` null: the engine offers it for approval under the card's delegation level.
+  Never cut the outline again in this session: `deliverables` is refused from the outline's approve on, and a deliverable that needs another outline sends the card back to brief with `brief`.
 - **A visual card's mock:** it is open in its folder from the brief's start.
   Settle the technical questions first, then make the mock yourself beside the specification, as the `visual-mocks` skill says.
+  In Spec draft only the card-wide rough screens the outline needs; a deliverable's session drafts the screens it changes.
   Leave it untouched while the recap waits for approval.
+  The outline's approve leaves it open, and a plan's approve ends it.
 - **A reopened mock:** change and offer it from the card's room.
   Your checkout is read-only meanwhile, but for the mock folder and `.git/mork/handoff/`.
   The engine asks you to continue the build after the new approval.
-- **"Build it":** the approval makes your checkout writable, in a fresh session for the first deliverable and in the session that planned it for a later one.
+- **"Build it":** a plan's approval makes your checkout writable, in the session that planned the deliverable.
   Implement the approved deliverable, publish and mark its tasks with `plan` and `plan.task`, commit it, and pass the checks gate and the tests of what you touched.
   Do not add unrequested refactoring, defensive error handling or fallbacks, doc comments, or edits to files outside the approved plan; focused tests of changed behaviour stay in scope.
   Never name or change a seat's model or effort: the engine chooses them, and `pick` is the operator's alone.
@@ -48,10 +59,10 @@ A deliverable another follows ends with a fresh session of yours for the next on
   Fix every finding marked `fix`; fix or close with `resolve --declined` each one marked `yours to decide` (Builder decides), saying in your reply which you did and why; decline no other on your own.
   A fix that needs what the approved plan lacks (a mechanism, a state, a rule) is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief, as the skill's "Fixing a round's findings" says.
   For a review finding, run its copied proof against your fix, from `.git/mork/review-proofs/round-<n>/`.
-- **Back to brief:** `mork ctl brief <card> [words]`, yours, the operator's or the card's project's orchestrator's, until the final landing starts.
-  Agree a replacement outline in a fresh session, keeping commits.
-  Recap and approve each new standalone plan in order.
-  Its approve asks you to "Continue the build" from the new plan and the decisions recorded since.
+- **Back to brief:** `mork ctl brief <card> [words]`, yours, the operator's or the card's project's orchestrator's, from the outline's approve until the final landing starts.
+  The card is in Spec again: agree a replacement outline in a fresh session, keeping commits, and recap it as in Spec.
+  After its approve, a fresh session recaps each new standalone plan in order.
+  The first one's approve asks you to "Continue the build" from the new plan and the decisions recorded since.
 - **A join:** "Join the base" (a submitted head lacks the newest base tip the engine has seen, a peer landed on the card's files, the merge of the base into its candidate conflicted, a published waiting PR conflicts with a moved base, or the forge refused the operator's approved merge for its conflicts): merge the base in yourself.
 - **A PR** (a repository with PRs): the `pull-requests` skill has the flow.
   The engine asks the operator to review and merge on the forge by default, or to approve the verified head when the project uses approval merging.

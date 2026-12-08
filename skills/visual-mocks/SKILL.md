@@ -18,7 +18,8 @@ A project may say more on what a render loads in a preview skill of its own amon
 ## Visual mode
 
 Build one shared mock and keep it for the whole card.
-At each deliverable, change the screens it touches and have the operator approve those changes with its plan.
+In Spec, draft only the card-wide rough screens the outline needs: the outline's approve, the operator's alone, leaves the mock open.
+At each deliverable, its session changes the screens it touches and has the operator approve those changes with its plan.
 Once the clone is made, the card's builder receives “Agree the specification” with the mock open in the clone's `.git/mork-mock/`, untracked and never committed, and its link.
 The builder makes the mock itself.
 Its host reads the clone and writes only `.git/mork-mock-host/`, its log in `host.log` there.
@@ -59,7 +60,7 @@ Leave the served mock untouched while a recap waits for approve; edit it only on
 The link keeps showing what he was shown.
 After the first draft, apply each agreed refinement in place in the turn it is recorded.
 Put any new or alternative draft at a sub-path linked from it.
-A recap includes the plan and mock.
+A deliverable's recap includes the plan and mock.
 That approve is the operator's alone at every delegation level, never given; it ends the mock and asks the builder for the build.
 Once a deliverable another follows is captured clean, the next deliverable’s planning opens the shared mock again.
 

@@ -40,8 +40,8 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     d
 }
 
-/// Why the card can't go back to brief now, or `Ok`: a live full card with an approved plan, past brief, no mock open,
-/// until its final landing starts.
+/// Why the card can't go back to brief now, or `Ok`: a live full card with an approved outline, no mock open, until
+/// its final landing starts.
 pub fn briefable(state: &State, c: &Card) -> Result<(), String> {
     let id = &c.id;
     if c.mode != Mode::Full {
@@ -50,11 +50,11 @@ pub fn briefable(state: &State, c: &Card) -> Result<(), String> {
     if !c.stage.is_live() {
         return Err(format!("{id} has ended: it is {}", c.stage.as_str()));
     }
-    if back_at(c) {
+    if back_at(c) && !super::facts::outline_approved(c) {
         return Err(format!("{id} is already back at brief"));
     }
-    if c.approval.is_none() {
-        return Err(format!("{id} has no approved plan yet: it is at {}", c.stage.as_str()));
+    if !super::facts::outline_approved(c) {
+        return Err(format!("{id} has no approved outline yet: it is at {}", c.stage.as_str()));
     }
     if super::mock::open(c) {
         return Err(format!("{id}'s mock is open: its approve comes first"));
@@ -138,7 +138,7 @@ fn ask(p: &mut Poster<'_>, c: &Card, from: &Sender, words: Option<&str>) -> u64 
     };
     let said = words.map(|w| format!("\n\nThe words it was sent back with:\n\n{w}")).unwrap_or_default();
     let text = format!(
-        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay, and you agree the new plan in a fresh session. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. On visual cards, update the shared mock for each deliverable.{said}"
+        "{id} is back at brief: {who} sent it back after its outline's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay, and you agree the replacement outline in a fresh session. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline with `deliverables` and recap it with its first deliverable's `next_difficulty` and `handoff`, planning no deliverable: after that outline's approve a fresh session plans the first one. On visual cards, each deliverable's session updates the shared mock.{said}"
     );
     crate::messages::requests::ask_agent(p, id, Role::Builder, "Agree the new plan", &text)
 }

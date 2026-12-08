@@ -162,7 +162,7 @@ pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent:
             if super::brief::holds_spec(who, &card) && !super::rebrief::read_request(&card, job) => {}
         (_, Outcome::BriefReady) if super::brief::recaps(who, r, &card) => {
             if !super::visual::recap_withheld(p, &card, who, job) {
-                super::brief::recapped(p, card.clone(), (who, job), r, ctx);
+                super::brief::recapped(p, card.clone(), (who, job), (r, sent.rollover.clone()), ctx);
             }
         }
         (Role::Foreman, Outcome::ReportReady) if card.stage == Stage::Report => {

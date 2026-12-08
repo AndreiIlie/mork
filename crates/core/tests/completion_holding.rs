@@ -99,20 +99,18 @@ fn builder_scout_reports_wake_once_after_the_others_stop() {
 }
 
 #[test]
-fn planning_approval_discards_held_scout_reports() {
+fn the_outlines_approval_discards_held_scout_reports() {
     let mut sim = Sim::new();
-    let mut recap = reply("brief-ready", "Plan ready");
-    recap["hand"]["message"] = json!("The plan.");
-    let (first, _) = builder_scouts(&mut sim, recap);
+    let (first, _) = builder_scouts(&mut sim, common::outline_recap());
     finish_turn(&mut sim, first, reply("reported", "Part A checked"));
     let builder = "web-12/builder";
     assert!(sim.state.agents[builder].held_reports.is_some());
     sim.operator(json!({"approve": {"card": "web-12"}})).unwrap();
 
-    assert_eq!(sim.stage("web-12"), mork_types::card::Stage::Build);
-    let builder = &sim.state.agents[builder];
-    assert!(builder.held_reports.is_none());
-    assert!(builder.build_wake);
+    // The outline's approve keeps the card at brief: a fresh session plans its first deliverable (fac-964).
+    assert_eq!(sim.stage("web-12"), mork_types::card::Stage::Brief);
+    assert!(sim.state.agents[builder].held_reports.is_none());
+    assert!(sim.owed(builder), "the fresh session is owed its request to plan the first deliverable");
 }
 
 #[test]

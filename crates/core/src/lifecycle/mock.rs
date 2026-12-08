@@ -285,17 +285,25 @@ pub(crate) fn standing(c: &Card, s: &mut Sections<'_>, out: &mut String) {
 // The brief-time mock's rule for its specification holder, in its standing section.
 fn at_brief_rule(c: &Card) -> String {
     let deliverable = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the current deliverable", |d| &d.name);
+    // In Spec no deliverable is planned: the mock holds today's pages and what the outline itself needs (fac-964).
+    let screens = if super::facts::outline_approved(c) {
+        format!("update the screens {deliverable} changes")
+    } else {
+        "draft only the card-wide rough screens the outline needs, leaving each deliverable's screens to the session \
+         that plans it"
+            .to_owned()
+    };
     format!(
         "Settle the technical questions first, then make the shared mock yourself: reproduce each page the card \
          changes that it lacks as the page stands today, keeping what the folder already holds, an earlier \
-         deliverable's or run's mock included, render and inspect each page the card changes, and then update the \
-         screens {deliverable} changes. Only raise a design ask for a real tradeoff or proposed departure in \
+         deliverable's or run's mock included, render and inspect each page the card changes, and then {screens}. \
+         Only raise a design ask for a real tradeoff or proposed departure in \
          direction, hierarchy or concrete changes, with that page's screenshot. Settle it before changing the page. \
          On a self-sustained card, say it needs the operator's own answer. \
          Follow the `visual-mocks` skill and the project's written rules for its look. Confine mock \
          edits to `{FOLDER}/` and leave tracked files untouched before approval. Record answered decisions \
          and render the mock from its link in the wall's headless Chromium before each recap. The operator approves \
-         the deliverable's plan and mock changes together. Leave the mock untouched while the plan waits for \
+         a deliverable's plan and mock changes together. Leave the mock untouched while the plan waits for \
          approval. During the approved build, edit the mock only if the operator reopens it."
     )
 }
