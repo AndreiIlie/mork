@@ -287,7 +287,7 @@ pub fn prepare(
         }
     };
     let owner = mork_types::AgentKey::new("mork/build");
-    let id = crate::random::job_id(now, &owner).map_err(io("build job id"))?;
+    let id = crate::random::job_id(now, &owner, &home.jobs()).map_err(io("build job id"))?;
     let src = home.builds().join("src").join(&full);
     let target = home.builds().join("target");
     let build_home = home.build_home();
