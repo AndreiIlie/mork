@@ -32,7 +32,7 @@ The builder holds the visual brief in three steps.
 1. **Settle the technical questions first**
 
    Agree the outline and the plan's technical questions before touching the mock.
-   With delegation off, the technical questions are the walk's pieces below the screens, and each screen's piece is then raised with its screenshot from the mock's draft.
+   With delegation off, the technical questions are the sparring's layers below the screens.
 
 2. **Reproduce today's pages and read the card against them**
 
@@ -44,9 +44,9 @@ The builder holds the visual brief in three steps.
    Use an ASCII layout sketch in the conversation when it helps.
    Record decisions on the card as they settle.
    When a design ask is needed, wait for its answer before drafting the change in `.git/mork-mock/`.
-   With delegation off, the operator answers the design ask in your room.
-   On a delegated card, mark the ask as needing his own answer so the orchestrator brings it to him.
-   On a self-sustained card, the orchestrator answers it.
+   With delegation off or on a delegated card, the operator answers the design ask in your room.
+   On a self-sustained card, mark the ask as needing his own answer so the orchestrator brings it to him.
+   With delegation off, the design is the sparring's UI or mock layer: open it with those pages' screenshots, and change the mock only from his attempt at it, the design the card specifies included, or his `propose`.
 
 3. **Make the first draft**
 

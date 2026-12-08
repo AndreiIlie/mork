@@ -134,7 +134,7 @@ pub fn moved(p: &mut Poster<'_>, a: Action, words: &str, tip: &Sha, ctx: Ctx<'_>
     if e.stage == Stage::Done {
         e.run += 1;
         e.first_seq = p.state.next_seq;
-        e.delegated |= crate::messages::auto::on(p.state, &e.project);
+        (e.delegated, e.self_sustained) = crate::messages::auto::inherited(p.state, &e.project, Some(&e));
     }
     if let Some(r) = e.review.as_deref_mut() {
         r.finished = None;

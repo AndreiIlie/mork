@@ -83,7 +83,7 @@ fn orchestrator_answer_to_mechanical_request_keeps_offered_recap_and_avoids_stal
 #[test]
 fn orchestrator_answer_to_mechanical_request_keeps_delegated_waiting_recap_and_plan_ask() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     ask_orchestrator(&mut s, CARD);
 
     s.cmd(
@@ -121,7 +121,7 @@ fn orchestrator_answer_to_mechanical_request_keeps_delegated_waiting_recap_and_p
 #[test]
 fn unread_mechanical_answer_does_not_reject_recap_while_delegated_answer_does() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     ask_orchestrator(&mut s, CARD);
     s.cmd(
         Sender::Agent(format!("{CARD}/builder").into()),
@@ -137,7 +137,7 @@ fn unread_mechanical_answer_does_not_reject_recap_while_delegated_answer_does() 
     assert!(s.card(CARD).recap);
 
     let mut delegated = Sim::new();
-    start_brief(&mut delegated, CARD, json!({"delegated": true}));
+    start_brief(&mut delegated, CARD, json!({"self-sustained": true}));
     let mut q = reply("working", "Question");
     q["hand"]["message"] = json!("Keep the existing route?");
     q["hand"]["ask"] = json!(true);
@@ -182,7 +182,7 @@ fn ask_question_and_orchestrator(s: &mut Sim, card: &str, options: serde_json::V
 fn mechanical_response_keeps_open_given_answer_ask_and_followup_closes_it() {
     for kind in [Some("response"), None] {
         let mut s = Sim::new();
-        start_brief(&mut s, CARD, json!({"delegated": true}));
+        start_brief(&mut s, CARD, json!({"self-sustained": true}));
         let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
 
         let mut say = json!({"place": CARD, "text": "No saved file; here are the counts."});
@@ -208,7 +208,7 @@ fn mechanical_response_keeps_open_given_answer_ask_and_followup_closes_it() {
 #[test]
 fn choice_closes_given_answer_ask_without_clearing_unanswered_mechanical_request() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(["Keep it", "Remove it"]));
 
     s.cmd(
@@ -239,7 +239,7 @@ fn choice_closes_given_answer_ask_without_clearing_unanswered_mechanical_request
 #[test]
 fn mechanical_response_can_also_close_a_given_blocked_ask() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     let mut blocked = reply("blocked", "Need the audit file");
     blocked["hand"]["message"] = json!("Where is the audit file?");
     blocked["hand"]["ask"] = json!(true);
@@ -273,7 +273,7 @@ fn mechanical_response_can_also_close_a_given_blocked_ask() {
 #[test]
 fn live_delivered_mechanical_response_keeps_open_given_answer_ask() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
 
     s.cmd(
@@ -298,7 +298,7 @@ fn live_delivered_mechanical_response_keeps_open_given_answer_ask() {
 #[test]
 fn operator_message_closes_answer_ask_despite_unanswered_mechanical_request() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
 
     s.operator(json!({"say": {"place": CARD, "text": "Keep the existing route."}})).unwrap();
@@ -308,7 +308,7 @@ fn operator_message_closes_answer_ask_despite_unanswered_mechanical_request() {
 #[test]
 fn orchestrator_request_still_closes_given_answer_ask_while_mechanical_request_open() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
 
     s.cmd(
@@ -325,7 +325,8 @@ fn orchestrator_request_still_closes_given_answer_ask_while_mechanical_request_o
 fn mechanical_response_keeps_report_foreman_given_answer_ask_open() {
     let mut s = Sim::new();
     s.board(CARD, "web");
-    s.operator(json!({"start": {"card": CARD, "mode": "report", "delegated": true, "difficulty": "2.5"}})).unwrap();
+    s.operator(json!({"start": {"card": CARD, "mode": "report", "self-sustained": true, "difficulty": "2.5"}}))
+        .unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));

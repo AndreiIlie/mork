@@ -52,7 +52,7 @@ function ProjectPage({ section, config, auto, live }: { section: ConfigSection; 
         <ConfigState config={config} live={live} />
         <RefusalLine refusal={editor.refusal || null} className="mb-4" />
         <Group title="Cards">
-          <Setting title="Auto delegation" words="Each card that starts in this project starts delegated. Changes at once, without Save.">
+          <Setting title="Auto delegation" words="Each card that starts in this project starts self-sustained. Changes at once, without Save.">
             <AutoDelegation project={project} auto={auto} live={live} offers={autoOffers} compact />
           </Setting>
           <RefusalLine refusal={autoOffers.refusals[project] ?? null} />

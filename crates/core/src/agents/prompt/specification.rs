@@ -11,7 +11,20 @@ use crate::state::State;
 
 const SPECIFICATION: &str = "You hold this card's specification. Raise open questions in your flagged hand under the card's delegation and record every settled decision.";
 const RECAP: &str = "Record the ordered outline with `deliverables`. Read the base, or the finished deliverables' committed diff and handoffs, settle the current deliverable’s questions and end `brief-ready` with its standalone plan, proof and sketch.";
-const WALK: &str = "Delegation is off: before any recap, walk the operator through the plan one piece per flagged hand, bottom-up, as step 3 of the `agreeing-a-specification` skill says, a piece needing no fork to be asked. Name tables, columns, modules, routes and functions by their exact names, and answer a why about the design with your own engineering opinion first. Once every piece is settled, record the ordered outline with `deliverables` and end `brief-ready` with the current deliverable's standalone plan, proof and sketch, repeating the settled pieces and adding nothing.";
+const SPAR: &str = "Delegation is off: before any recap, spar the design with the operator as step 3 of the `agreeing-a-specification` skill says. Take the layers the card touches bottom-up, one per flagged hand: data model and indexes; transactions, concurrency and failure modes; service and API or trust boundaries; verification and production validation; UI or mock; the deliverable split. Open a layer with only the existing code's facts that bear on it and one open question asking for his design of that layer, with no design, recommendation or leaning of yours and with `options` empty, `pick` 0 and `reason` empty: a layer ask keeps this open form whatever the output style says of questions. What the card's words already give for a layer is his attempt at it: open that layer with the facts and your review. Review his attempt for real faults (races, locking, query paths, partial failures, a simpler design, canonical terms), each stated as the concrete case that breaks it, with no flattery and no objection you do not hold. When he answers `propose`, draft that layer yourself and put the draft to him for correction. Record each layer as a decision when it settles. On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI or mock layer with their screenshots and change the mock only from his attempt or his `propose`. Name tables, columns, modules, routes and functions by their exact names, and answer a why about the design with your own engineering opinion first. Once every touched layer is settled, record the ordered outline with `deliverables` and end `brief-ready` with the current deliverable's standalone plan, proof and sketch, repeating the settled layers and adding nothing.";
+const NAMES: &str = "Name tables, columns, modules, routes and functions by their exact names in every ask and answer, and answer a why about the design with your own engineering opinion first.";
+
+/// Whether `a` spars a card's design with the operator: a full card's builder in the card's own room, its card
+/// agreeing its plan with delegation off.
+pub(super) fn sparring(state: &State, a: &Agent) -> bool {
+    card_of(state, a).is_some_and(|c| {
+        c.mode == Mode::Full
+            && a.role == Role::Builder
+            && a.place.as_str() == c.id.as_str()
+            && crate::lifecycle::facts::agreeing(c)
+            && !c.delegated
+    })
+}
 
 pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
     let Some(c) = card_of(state, a).filter(|c| c.mode == Mode::Full && a.role == Role::Builder) else { return };
@@ -36,8 +49,14 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     if !crate::lifecycle::facts::agreeing(c) {
         return;
     }
-    let recap = if c.delegated { RECAP } else { WALK };
-    if s.sends("recap", recap) {
+    let recap = if sparring(state, a) {
+        SPAR.to_owned()
+    } else if c.gives_asks() {
+        RECAP.to_owned()
+    } else {
+        format!("{RECAP} {NAMES}")
+    };
+    if s.sends("recap", &recap) {
         let _ = writeln!(out, "\n{recap}");
     }
     if c.recap {

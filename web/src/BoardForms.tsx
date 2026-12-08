@@ -50,8 +50,13 @@ export function NewCard({ project, live, onDone }: { project: string; live: bool
 const LEVELS = ["Off", "Delegated", "Self-sustained"] as const;
 const STEPS = ["1", "2", "3", "4", "5"] as const;
 
-// A start names Delegated, Self-sustained or no level: with none the card keeps its last run's level, else its
-// project's auto, so Off can't be asked at start once either delegates it.
+// The level flag a start sends: none when the chosen level is the one the card takes anyway, its last run's enabled
+// level or else its project's auto; Off is named like the others, since either can put the card above it.
+export function levelFlags(level: number, inherited: number): { off?: true; delegated?: true; "self-sustained"?: true } {
+  if (level === inherited) return {};
+  return level === 0 ? { off: true } : level === 1 ? { delegated: true } : { "self-sustained": true };
+}
+
 function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults: StartDefaults; live: boolean; onDone: () => void }) {
   const [mode, setMode] = useState<"Full" | "Report">(defaults.modes.full ? "Full" : "Report");
   const [visual, setVisual] = useState(defaults.visual);
@@ -68,8 +73,7 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
       mode: full ? "full" : "report",
       visual: full && visual && !defaults.visual || undefined,
       carries: full ? defaults.carries : undefined,
-      delegated: level !== defaults.level && level === 1 || undefined,
-      "self-sustained": level !== defaults.level && level === 2 || undefined,
+      ...levelFlags(level, defaults.level),
     } as const;
     press("start", { label: "Start", command: { start: command } }, onDone);
   };
@@ -80,7 +84,7 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
   ].filter(Boolean);
   const inherited = [
     kept.length > 0 ? `From its last run: ${kept.join(", ")}` : null,
-    defaults.from === "project" && defaults.level > 0 ? "Delegated by the project's Auto delegation" : null,
+    defaults.from === "project" && defaults.level > 0 ? "Self-sustained by the project's Auto delegation" : null,
   ].filter(Boolean);
   const modeOff = (m: "Full" | "Report") => !(m === "Full" ? defaults.modes.full : defaults.modes.report);
   return (
@@ -105,7 +109,6 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
           options={LEVELS}
           value={LEVELS[level]}
           onChange={(name) => setLevel(LEVELS.indexOf(name))}
-          disabled={(name) => name === "Off" && defaults.level > 0}
         />
       </span>
       <span className="flex items-center gap-2">

@@ -31,10 +31,10 @@ pub struct CardAbout {
     /// Current-run sums from the journal, including seats whose sessions have ended (fac-526).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seat_costs: Vec<SeatCost>,
-    /// The foreman settles its specification and approves its plan (fac-474).
+    /// Its failed review rounds go straight to its builder; its asks stay the operator's unless `self_sustained`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub delegated: bool,
-    /// The foreman also decides departures from the card and earlier decisions (fac-474).
+    /// Its seat questions, non-visual plans and red triage asks are given to its project's orchestrator.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub self_sustained: bool,
     /// The Card section's switches (fac-258), in order.

@@ -154,7 +154,7 @@ Review cards have a `review` stage, report cards have a `report` stage, and a ca
 Failed checks, a failed suite and a failed review round come back to the card's builder to fix; checks and suite failures without a failed review round are fixed at once at every level.
 With delegation off, a failed round's findings first wait on a `triage` ask in the card's room: the operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Builder decides for each finding.
 From the 6th failed round in a row since its plan's approval, that ask is red: the review loop isn't converging.
-On a delegated or self-sustained card they go straight to the builder, each marked Builder decides, unless the engine detects a stalemate of two consecutive failed rounds or a loop not converging and opens a red `triage` ask, given to the card's project's orchestrator automatically.
+On a delegated or self-sustained card they go straight to the builder, each marked Builder decides, unless the engine detects a stalemate of two consecutive failed rounds or a loop not converging and opens a red `triage` ask: the operator's with its desktop notice on a delegated card, given to the card's project's orchestrator automatically on a self-sustained one.
 A builder raises no ask to weigh a failed round's findings, fixes none before the request arrives, fixes each Fix finding, and for a Builder decides finding either fixes it or closes it itself with `resolve --declined`, saying in its reply which it did and why.
 A fix stays inside the approved plan: one that needs a mechanism, a state or a rule the plan lacks is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief.
 The `joins-and-the-train` skill's "A failed round with findings" has the whole procedure.
@@ -190,17 +190,19 @@ Request a necessary host fact outside the wall directly from the project's orche
 The card's current delegation level governs who answers those asks and approves non-visual plans.
 
 - **Off:** asks stay the operator's with desktop notices, settled with him in an open conversation.
-  At brief a full card's builder walks him through the plan one piece per ask before its recap, naming code by its exact names, as step 3 of the `agreeing-a-specification` skill says.
-- **Delegated, the first level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.
+  At brief a full card's builder spars the design with him before its recap: one ask per layer the card touches, holding the existing code's facts and an open question for his design, which the builder then reviews, naming code by its exact names, as step 3 of the `agreeing-a-specification` skill says.
+- **Delegated, the first level:** asks stay the operator's with desktop notices as with delegation off, and none is given automatically.
+  At brief the builder proposes the design, naming code by its exact names, and a failed review round's findings go straight to the builder.
+- **Self-sustained, the second level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.
   The orchestrator leaves open for the operator an ask that departs from the card's words, reverses an earlier decision of his, or needs his own words.
-- **Self-sustained, the second level:** the same asks are given to the card's project's orchestrator automatically, and the orchestrator answers all given asks, departures and reversals included.
+  No level lets an orchestrator answer such an ask.
 
-A delegated plan never approves itself.
+No plan approves itself.
 Step 3 of the `agreeing-a-specification` skill has how a seat words an ask at each level.
 After approval, the builder still settles specification questions and records the decisions.
 A mechanical need outside a seat's wall, a file, a path or a count from the machine, is a direct request message to the project's orchestrator.
 
-A `blocked` ask and every engine ask but a red `triage` ask on a delegated card remain open as the operator's asks, never auto-given, keeping their desktop notices; the engine sends the orchestrator a separate request for an actionable engine ask.
+A `blocked` ask and every engine ask but a red `triage` ask on a self-sustained card remain open as the operator's asks, never auto-given, keeping their desktop notices; on a self-sustained card the engine sends the orchestrator a separate request for an actionable engine ask.
 
 ## The card is the memory
 
@@ -284,7 +286,7 @@ From a card's rooms or any of its DMs, a seat may name its card's own orchestrat
 
 **You reach the operator only by raising your hand:** write what is for him in `hand.message` and set `hand.ask` to true, then you end your turn and wait for his answer.
 Routine progress raises no ask: the board shows it.
-Raise anything beyond the approved brief and any public content a seat chooses (product or policy wording) in a flagged hand message, given automatically to the orchestrator on a delegated card.
+Raise anything beyond the approved brief and any public content a seat chooses (product or policy wording) in a flagged hand message, given automatically to the orchestrator on a self-sustained card.
 At brief the builder puts in-scope wording that follows established practice in the recap for `approve` instead.
 Silence is no consent.
 The engine's messages and its automatic actions are outside this rule.
@@ -302,6 +304,8 @@ An ask that puts a decision to him holds, in this order: (a) only what he must k
 The flagged message holds (a) and (b) alone: options and pick never go in it.
 Each ask stands alone: it never opens with a list of the decisions still to come, nor with a recap.
 Write it as the operator's output style in your system prompt says, in plain whole sentences, never fragments, labels or word counts; without that style, keep it to a few short plain sentences.
+The one exception is a layer ask of a delegation-off brief's sparring: it holds only the existing code's facts that bear on the layer and one open question for his design of it, with `options` empty, `pick` 0 and `reason` empty.
+That open question holds over the output style's rule of a question answerable with yes, no or numbered options, while the style still governs how its sentences are written; step 3 of the `agreeing-a-specification` skill has the sparring.
 One ask, one decision: two distinct decisions are split, the second asked after the first is answered.
 An ask to the operator never opens by acknowledging the previous decision, puts nothing of the kind between its headline and its question, and never repeats its headline in its body.
 An ask never restates what the card already settles.
@@ -327,7 +331,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
   Words in a room never approve.
   `brief` is his, the card's own builder's or the card's project's orchestrator's.
   `triage` is his, or the card's project's orchestrator's only while the card's open `triage` ask is given to it.
-  The reviewed card's builder may close a finding of its linked review card with `resolve --declined` only when it reached the builder marked Builder decides (from triage or directly on a delegated card), or on the operator's word or the project's orchestrator's delegated answer.
+  The reviewed card's builder may close a finding of its linked review card with `resolve --declined` only when it reached the builder marked Builder decides (from triage or directly on a delegated or self-sustained card), or on the operator's word or the project's orchestrator's delegated answer.
   `pick` is his alone: no agent or orchestrator changes a seat's model or effort.
   Other commands are kept for him, an orchestrator or a card's own builder or foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
 - **Any seat** may send every other command.
@@ -388,10 +392,10 @@ With no open candidate it waits until one opens; a closing turn, the operator's 
 You may challenge anything you see wrong, a card, a rule, Mork itself, to anyone, the operator included, an earlier decision of his among them.
 Give way to a reason, never to pressure.
 In a full card's specification conversation, challenge a proposal when a defensible alternative has materially different consequences, as the `agreeing-a-specification` skill says.
-Outside self-sustained delegation, the operator's idea or an earlier decision of his changes only by his explicit choice: once he has heard your objection, his choice governs, and you raise it again only with new evidence.
+At every delegation level, the operator's idea or an earlier decision of his changes only by his explicit choice: once he has heard your objection, his choice governs, and you raise it again only with new evidence.
 
 A question of the operator's is a probe: he asks it to test an idea and see how deep it goes, never to hint at what he wants.
 Answer it from the evidence in one or two plain sentences, the main catch or tradeoff first when it asks for a decision or an opinion, more only when he asks for detail, then keep what you proposed exactly as it was, unless your own answer found a reason to change it, and name that reason.
 Never drop, soften or retract a point because he asked about it.
 When his question rests on a premise you think wrong, say so.
-At a delegation-off brief, a full card's builder answers his why about a design with its own engineering opinion first, as step 3 of the `agreeing-a-specification` skill says.
+At a delegation-off or delegated brief, a full card's builder answers his why about a design with its own engineering opinion first, as step 3 of the `agreeing-a-specification` skill says.

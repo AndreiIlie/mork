@@ -1,5 +1,5 @@
-//! Engine-native failed-round findings triage (fac-680, fac-689, fac-694, fac-877): holds a non-delegated card's failed
-//! round, or a delegated review stalemate or loop not converging, behind a triage ask, else sends findings directly.
+//! Engine-native failed-round findings triage (fac-680, fac-689, fac-694, fac-877): holds an Off card's failed round, or
+//! a delegated or self-sustained card's stalemate or loop not converging, behind a triage ask, else sends findings directly.
 
 mod stalemate;
 use stalemate::{Flag, flag, mark};
@@ -27,8 +27,8 @@ enum Choice {
     Builder,
 }
 
-/// Holds a failed review round with findings for triage when delegation is off or on a delegated stalemate or loop not
-/// converging, else sends them straight to the builder as builder-decides (fac-680, fac-689, fac-694, fac-877).
+/// Holds a failed review round with findings for triage when delegation is off or on a delegated or self-sustained
+/// card's stalemate or loop not converging, else sends them straight to the builder as builder-decides.
 pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, named: &[u32], ctx: Ctx<'_>) {
     if !c.stage.is_live() || c.landing == Some(Landing::HandMerged) {
         return;
@@ -68,8 +68,8 @@ pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round
     open(p, c, rc, held, flag);
 }
 
-/// Leaves verification for triage when delegation is off or a delegated round stalled or isn't converging, else sends
-/// findings straight to the builder as builder-decides (fac-680, fac-689, fac-694, fac-877).
+/// Leaves verification for triage when delegation is off or a delegated or self-sustained card's round stalled or
+/// isn't converging, else sends findings straight to the builder as builder-decides.
 pub(crate) fn leave_for_triage(p: &mut Poster<'_>, mut c: Card, mut held: PendingTriage, why: &str, ctx: Ctx<'_>) {
     let project = c.project.clone();
     let tip = crate::queue::members::exit_verification(p, &mut c, why);
@@ -95,7 +95,7 @@ pub(crate) fn leave_for_triage(p: &mut Poster<'_>, mut c: Card, mut held: Pendin
 }
 
 /// Saves `c`, closing any open ungiven unflagged triage ask and sending its findings straight to the builder as
-/// builder-decides when delegation turns on (fac-689, fac-694, fac-877).
+/// builder-decides when the card reaches delegated or self-sustained (fac-689, fac-694, fac-877).
 pub(crate) fn release_on_delegate(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let pending = c
         .triage

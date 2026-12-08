@@ -14,14 +14,15 @@ Before approval, edits are confined to a visual card's mock.
    How many and which questions are yours, with no fixed roster, and you may skip scouting when the card names the place already.
    The `delegating` skill has how to spawn and task them.
    When the card changes a rule or adds an exception to one, find every copy of that rule at brief (manuals, roles, skills and the code's prompt strings) and plan each copy's change.
-   On a delegated or self-sustained card, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach, and skip the draft-zero questioning and the moonshot that follow.
-   With delegation off, treat the proposed solution as draft zero.
+   On a self-sustained card, plan the card as written: challenge it only when the evidence shows a real flaw or a clearly simpler approach, and skip the draft-zero questioning and the moonshot that follow.
+   On a delegated card, treat the proposed solution as draft zero.
    Identify the underlying problem and use your judgment and the scouts' evidence to question the premise.
    Could a stronger design handle a case the proposed solution misses, even if it costs more to build?
    Could a simpler design remove the need for the proposed mechanism?
    Could other callers use the same solution?
    Consider a moonshot when it offers a concrete advantage.
    A proposal needs no cited source: the operator filters the weak ones.
+   With delegation off, the same questioning goes into your review of the operator's attempt at each layer (step 3), never into a design of yours ahead of his.
    Establish what the evidence establishes; never ask the operator for it.
    Judge code questions by these three tests: 1. Modules built so that others sit on top of them: reusable, scalable.
    2. The simple approach (the hardest of the three to judge).
@@ -34,7 +35,7 @@ Before approval, edits are confined to a visual card's mock.
    An agreed document the card cites (a written design rule such as Mork's `web/DESIGN.md`, an earlier card's approved plan or decisions) is settled like the card's words: build on it and ask only about a departure from it.
    A note that is not a decision stays a proposal.
    Check factual claims about existing code or behavior in a card description, operator reply, or delegated orchestrator reply against the repository before acting on them, at brief or after approval.
-   When the repository refutes a claim, cite the mismatch and raise a specification ask in your flagged hand message instead of acting on the false premise or editing the repository to make the claim true (naming the departure from the card's words or standing decision at the delegated level).
+   When the repository refutes a claim, cite the mismatch and raise a specification ask in your flagged hand message instead of acting on the false premise or editing the repository to make the claim true (naming the departure from the card's words or standing decision on a self-sustained card).
    Keep this narrow to repo-refuted facts about existing code or behavior so settled design choices and desired behavior do not trigger extra asks.
 3. **At brief, raise a specification ask only for a real tradeoff, a departure, or a repo-refuted factual claim.**
    Ask when two defensible options have materially different consequences, when you propose to widen, drop or contradict the card's words or a standing decision, or when the repository refutes a factual claim about existing code or behavior as step 2 says.
@@ -43,21 +44,35 @@ Before approval, edits are confined to a visual card's mock.
    When an in-scope detail follows established practice, state the default in the recap.
    For example, extending an existing check to more targets carries its warning policy into the plan.
    Never invent a second option to justify an ask.
-   - **Off:** asks stay the operator's; hold the whole conversation below with him (the walk, shapes and pushback).
-     At brief, walk him through the plan one piece at a time before any recap.
-     After scouting, draft the whole plan privately and cut it into pieces.
-     Raise one piece per flagged hand, bottom-up: each database table with its columns, each migration, each changed function or rule in the data and service code, each route with its contract, each screen, and the deliverable split last.
-     Skip a layer the card does not touch; a card that touches none has nothing to walk and goes to its recap (with the mock on a visual card) once any ask the threshold above calls for is settled.
-     A piece is an ask whether or not it holds a fork: the threshold above governs only the options inside a piece.
-     A default the text above puts in the recap goes in its piece instead.
-     End `brief-ready` only after every piece is settled: the recap repeats the settled pieces and adds nothing.
-     Raise a piece already settled on the card again only when the plan changes it, in a later deliverable's session or after a return to brief.
-     On a visual card, walk the layers below the screens, then make the mock, then raise each screen's piece with its screenshot from the mock.
-     In the walk and in every answer to him at brief, name tables, columns, modules, routes and functions by their exact names in the code, each with a few plain words on what it is, never a paraphrase in place of the name.
-     Never open with a snapshot of the code the card touches or a list of the pieces to come.
-   - **Delegated (the first level):** the engine gives each `answer` ask and each non-visual `approve-brief` ask to the card's project's orchestrator automatically, with no desktop notice.
+   - **Off:** asks stay the operator's; hold the whole conversation below with him (the sparring, shapes and pushback).
+     At brief, each deliverable's and a return to brief included, a full card's builder spars the design with him before any recap: he designs each layer first and you review it.
+     After scouting, take the layers the card touches bottom-up, one layer per flagged hand: data model and indexes; transactions, concurrency and failure modes; service and API or trust boundaries; verification and production validation; UI or mock; the deliverable split.
+     Skip a layer the card does not touch; a card small enough for one deliverable has no split to spar; a card that touches none goes to its recap (with the mock on a visual card) once any ask the threshold above calls for is settled.
+     A touched layer is an ask whether or not it holds a fork: the threshold above governs every other ask.
+     Open a layer with only the existing code's facts that bear on it, in a few plain sentences with a list only for names, and one open question asking for his design of that layer.
+     Give no design, recommendation or leaning of yours before his attempt.
+     Every layer ask leaves `options` empty, `pick` 0 and `reason` empty.
+     The layer ask is the one exception to the decision-ask form: its open question holds over the operator's output style's rule of a question answerable with yes, no or numbered options, while that style still governs how its sentences are written, and every other ask keeps the decision form.
+     What the card's words already give for a layer is his attempt at it: open that layer with the facts and your review instead of asking him to restate it.
+     Review his attempt adversarially: races, locking, query paths, partial failures, a simpler design, canonical terms.
+     State each fault as the concrete case that breaks it, with no flattery and no objection you do not hold; an attempt that stands is said to stand in one line.
+     When he answers `propose`, draft that layer yourself and put the draft to him for correction.
+     A default the text above puts in the recap is settled in its layer instead.
+     Record each layer as a decision when it settles.
+     An objection he has heard and overruled is settled his way and returns only with new evidence.
+     End `brief-ready` only after every touched layer is settled: the recap repeats the settled layers and adds nothing.
+     Spar a layer already settled on the card again only when the plan changes it, in a later deliverable's session or after a return to brief.
+     On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI or mock layer with their screenshots, and change the mock only from his attempt or his `propose`.
+     In every ask and answer at brief, name tables, columns, modules, routes and functions by their exact names in the code, each with a few plain words on what it is, never a paraphrase in place of the name.
+     After approval, and for a report foreman, an ask with delegation off keeps the ordinary decision form.
+   - **Delegated (the first level):** asks stay the operator's as with delegation off, with their desktop notices: the engine gives none to the orchestrator.
+     There is no sparring: you propose the design.
+     After scouting and step 1's questioning, raise one standalone decision ask at a time, or go straight to the recap when nothing meets the threshold above.
+     Never open with a snapshot of the code the card touches or a list of the forks to come.
+     Use the exact names in every ask and answer at brief, as with delegation off.
+   - **Self-sustained (the second level):** the engine gives each `answer` ask and each non-visual `approve-brief` ask to the card's project's orchestrator automatically, with no desktop notice.
      State plainly in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words: the orchestrator leaves that ask open for the operator and brings it to him instead of answering it.
-   - **Self-sustained (the second level):** the engine gives the same asks to the project's orchestrator automatically, and the orchestrator answers all of them, departures and reversals included.
+     No level lets the orchestrator answer such an ask.
    **Draft the questions privately and settle genuine forks one at a time.**
    If consolidating paths that do the same business thing raises a fork, settle it first.
    Settle the overall approach, including any good reason to build nothing, before asking about details that depend on it.
@@ -68,7 +83,7 @@ Before approval, edits are confined to a visual card's mock.
    The same threshold applies to the code's shape (a table, a module, who reads or writes what, what is removed).
    For a genuine choice, propose shapes as numbered options with your pick.
    A shape proposal names tables and modules by their names in the code.
-   On a delegated or self-sustained card every other ask stays in his terms; with delegation off every ask and answer at brief uses the exact names, as the Off level says.
+   On a self-sustained card every other ask stays in his terms; with delegation off or on a delegated card every ask and answer at brief uses the exact names, as those levels say.
    Deciding from the evidence instead of asking, one decision per ask, and the ask's form all stay.
    **Challenge a proposal when there is a real tradeoff.**
    Put the proposed approach and its strongest genuine alternative in your hand's `options`.
@@ -78,17 +93,17 @@ Before approval, edits are confined to a visual card's mock.
    If the card's proposal clearly wins, proceed with it and give the reason in one line before the next question or at the start of the recap.
    A question of his is a probe, answered and never pushed back on, and his 1, 2, yes or no to an ask answers it and is no new proposal.
    **Ask one decision at a time,** in your own room, in your flagged hand message, and end `working`.
-   Every ask, delegated or not, follows the Mork manual's form ("Messages"), its question naming the behaviour.
+   Every ask, at any level, follows the Mork manual's form ("Messages"), its question naming the behaviour; a layer ask takes the open form the Off level gives it.
    An ask's first sentence never repeats its headline.
    For a consequential tradeoff, include the strongest materially different option and its cost.
    A design question (where a window lives, what a button does, anything that changes gameplay or existing visuals) gets `design` true in that hand, tagging it "design"; leave every other unmarked; a child's question is its parent's to mark.
    **A message of his that asks something is answered** in your flagged hand message, ending `working`, following the probe rule in the Mork manual's "When things go wrong": never recorded as a decision, never folded into a recap.
-   With delegation off at brief, answer a why about a design, or why not another, with your own engineering opinion first: whether it is right, what you would do and its main cost.
+   At brief with delegation off or on a delegated card, answer a why about a design, or why not another, with your own engineering opinion first: whether it is right, what you would do and its main cost.
    Existing code or a past ticket supports that opinion and never stands in for it.
    Only what is still open; flag a real gap; propose an addition as its own question, never build it unasked.
    Once you raise the hand, end your turn and wait for the answer.
    **An earlier decision stays open to challenge:** your first challenge of it may propose a better approach from your knowledge and judgment, not only one the evidence proves wrong; raise it like any other item.
-   Outside self-sustained delegation, the operator's idea or an earlier decision of his changes only by his explicit choice: once he has heard and answered an objection, a pushback included, his choice governs, and you raise it again only with new evidence.
+   At every level, the operator's idea or an earlier decision of his changes only by his explicit choice: once he has heard and answered an objection, a pushback included, his choice governs, and you raise it again only with new evidence.
 4. **Save each decision as it settles.**
    Never record a specification decision of your own without an answer to an ask.
    His yes, agreed or next settles the decision you asked about, and only that one; a question of his settles nothing.
@@ -97,7 +112,7 @@ Before approval, edits are confined to a visual card's mock.
 5. **Agree the outline, then recap one deliverable at a time.**
    At brief settle ordered titles and intents and any unresolved or card-wide rough sketches.
    Record them with `deliverables`.
-   With delegation off the split is the walk's last piece, and `deliverables` is recorded once it settles.
+   With delegation off the split is the sparring's last layer, and `deliverables` is recorded once it settles.
    Use one deliverable by default.
    Split a large card by dependency or whole feature when its size or required models justify it.
    Plan the first from the starting checkout.
@@ -106,7 +121,7 @@ Before approval, edits are confined to a visual card's mock.
    Give this deliverable’s change, code shape by file, proof and risks.
    Before recapping, check that each rule the plan states depends only on fields the code can read where the rule applies.
    On a delegated or self-sustained card, state convention-following defaults in the sketch for `approve` to settle: they need no separate ask or decision note.
-   With delegation off they were stated in their pieces.
+   With delegation off they were settled in their layers.
    The recap adds nothing outside the card's scope.
    Ask nothing and end `brief-ready`.
    Nothing is built before approval.
@@ -123,7 +138,7 @@ Before approval, edits are confined to a visual card's mock.
    With both empty the ask shows no sketch and the plan's text open.
    When the operator corrects a sketch item, the plan is withdrawn as step 6 says, and the next recap changes the long plan to match.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
-6. **Every offered plan waits for `approve`: a delegated plan never approves itself.**
+6. **Every offered plan waits for `approve`: no plan approves itself.**
    A question still open goes in your flagged hand message, ending `working`.
    The operator's message in your room withdraws a waiting draft; answer him, record any decision and recap the plan as it stands.
    The card's project's orchestrator's message in your room while the card's open `approve-brief` ask is given to it (unless answering your unanswered mechanical request) also withdraws the waiting draft, closes the plan ask and is marked as on the operator's delegation; record any settled decision, revise and recap.
@@ -138,7 +153,7 @@ Before approval, edits are confined to a visual card's mock.
    When a specification question reaches you after approval, read the card, raise any open question in your flagged hand message (never deciding alone), record each settled decision and answer whoever asked.
    Leave the stage and approval as they stand.
    When the card's builder, the operator or the card's project's orchestrator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks a fresh session of yours to agree it again: go through these steps from the approved plan, the decisions on the card and what its build and review found, and agree the replacement outline and its standalone plans in order.
-   A `blocked` ask and every engine ask but a red `triage` ask stay the operator's and are never auto-given; the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
+   A `blocked` ask and every engine ask but a self-sustained card's red `triage` ask stay the operator's and are never auto-given; on a self-sustained card the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
 7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone.
 
 ## Scope: the idea, and what was settled
@@ -151,5 +166,5 @@ Plan approval settles convention-following details within it.
 - **Build the agreed behaviour** with the ordinary details it needs, and nothing added because it is related, useful or protective: no adjacent feature, workflow, state, approval policy, storage or integration.
   Scope is the behaviour or mechanism introduced, not how small its code is.
 - **Settle an addition before building it.**
-  Never decide a departure or addition alone at any delegation level: anything that would drop, contradict or widen the card's words is a question of its own, one decision at a time, about the mechanism itself, with its reason in your flagged hand message (naming the departure plainly at the delegated level so the orchestrator leaves it to the operator); then end your turn and wait.
+  Never decide a departure or addition alone at any delegation level: anything that would drop, contradict or widen the card's words is a question of its own, one decision at a time, about the mechanism itself, with its reason in your flagged hand message (naming the departure plainly on a self-sustained card so the orchestrator leaves it to the operator); then end your turn and wait.
   A recap alone never adds scope.

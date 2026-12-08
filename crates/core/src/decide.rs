@@ -299,7 +299,7 @@ impl Decision {
     }
 }
 
-/// Records each project's stream, auto-gives delegated cards' seat and plan asks, and requests help for engine asks.
+/// Records each project's stream, auto-gives self-sustained cards' seat and plan asks, and requests help for engine asks.
 pub fn decide(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
     let mut d = route(state, event, ctx);
     crate::messages::streams::record(state, &mut d, ctx);

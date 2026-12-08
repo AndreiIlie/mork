@@ -695,12 +695,12 @@ fn approve_by(ask: &Ask) -> Value {
     json!({"approve": {"card": CARD, "ask": ask.id}})
 }
 
-// A delegated card at brief cut into Engine and Window, visual with its shared mock open or not.
-fn delegated_at_brief(visual: bool) -> Sim {
+// A self-sustained card at brief cut into Engine and Window, visual with its shared mock open or not.
+fn self_sustained_at_brief(visual: bool) -> Sim {
     let mut s = Sim::new();
     start(&mut s);
     let c = s.state.cards.get_mut(CARD).unwrap();
-    (c.visual, c.delegated) = (visual, true);
+    (c.visual, c.delegated, c.self_sustained) = (visual, true, true);
     c.mock = visual.then(|| Mock { step: MockStep::Open, port: Some(4401), ..Mock::default() });
     cut(&mut s, &["Engine", "Window"]);
     s
@@ -738,7 +738,7 @@ fn window_planned(s: &mut Sim, visual: bool) {
 #[test]
 fn a_delayed_click_cannot_approve_a_replacement_or_the_next_mock_stage() {
     for visual in [false, true] {
-        let mut s = delegated_at_brief(visual);
+        let mut s = self_sustained_at_brief(visual);
         let clicks = engine_approved(&mut s, visual);
         window_planned(&mut s, visual);
         let next = offered(&s);

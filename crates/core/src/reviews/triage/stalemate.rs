@@ -1,13 +1,15 @@
 use super::*;
 use crate::lifecycle::fixes::ordinal;
 
-// What holds a round red: a delegated stalemate (its prior round and repeated findings) or a loop not converging.
+// What holds a round red: a delegated or self-sustained card's stalemate (its prior round and repeated findings) or a
+// loop not converging. Its ask is given on a self-sustained card alone.
 pub(super) enum Flag {
     Stalemate(u32, BTreeSet<u32>),
     NotConverging(u32),
 }
 
-// A stalemate flags a delegated card's round alone; a loop not converging flags any card's (fac-694, fac-877).
+// A stalemate flags a delegated or self-sustained card's round alone: an Off card's every failed round is held already.
+// A loop not converging flags any card's (fac-694, fac-877).
 pub(super) fn flag(rc: &Card, held: &PendingTriage, delegated: bool) -> Option<Flag> {
     let stalled = delegated.then(|| stalemate_prev(rc, held)).flatten();
     let stalled = stalled.map(|(prev, repeated)| Flag::Stalemate(prev, repeated));

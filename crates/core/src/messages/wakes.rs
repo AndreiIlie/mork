@@ -10,8 +10,8 @@ use mork_types::state::ORCHESTRATOR;
 
 use crate::state::State;
 
-/// The line for `what`, in engine text alone, or none: an ask given to the orchestrators (with its card's delegation
-/// level when on), an `opinion`, a review, a request (fac-474) and any other message from an orchestrator (fac-668).
+/// The line for `what`, in engine text alone, or none: an ask given to the orchestrators (with its card's level when
+/// self-sustained), an `opinion`, a review, a request (fac-474) and any other message from an orchestrator (fac-668).
 pub fn line(state: &State, what: &OrchestratorWhat) -> Option<String> {
     Some(match what {
         OrchestratorWhat::Given(a) => given_line(state, a),
@@ -29,7 +29,7 @@ pub fn line(state: &State, what: &OrchestratorWhat) -> Option<String> {
 }
 
 fn given_line(state: &State, a: &mork_types::orchestrator::OrchestratorAsk) -> String {
-    match a.card.as_ref().and_then(|id| state.cards.get(id)).filter(|c| c.delegated) {
+    match a.card.as_ref().and_then(|id| state.cards.get(id)).filter(|c| c.gives_asks()) {
         Some(c) => format!("ask given to you ({}): {}", c.delegation(), a.ask),
         None => format!("ask given to you: {}", a.ask),
     }

@@ -118,6 +118,11 @@ fn reminder(state: &State, a: &Agent) -> String {
         out.push(' ');
         out.push_str(crate::maintenance::manuals::ASK_REMINDER);
     }
+    // The layer ask's open form goes last: the output style in the system prompt asks every question the other way.
+    if specification::sparring(state, a) {
+        out.push(' ');
+        out.push_str(crate::maintenance::manuals::SPARRING_REMINDER);
+    }
     let _ =
         writeln!(out, " Your outcomes: {}. `schema` is {}.", outcomes.join(", "), mork_types::reply::SCHEMA_VERSION);
     out
@@ -159,9 +164,9 @@ pub(crate) fn delegation_rule(c: &Card) -> &'static str {
     if !c.delegated {
         "Settle specification questions with the operator in your flagged hand message."
     } else if c.self_sustained {
-        "Raise open specification questions in your flagged hand as with delegation off. The engine gives each ask to the project's orchestrator automatically. The orchestrator answers all given asks, departures included; record each settled rule citing the ask and naming any departure."
-    } else {
         "Raise open specification questions in your flagged hand as with delegation off. The engine gives each ask to the project's orchestrator automatically. Name in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words so the orchestrator leaves it to the operator. Record each settled rule citing the ask."
+    } else {
+        "Settle specification questions with the operator in your flagged hand message. A failed review round's findings go straight to the card's builder, each marked Builder decides, and wait for the operator's triage only on a stalemate or a loop not converging."
     }
 }
 

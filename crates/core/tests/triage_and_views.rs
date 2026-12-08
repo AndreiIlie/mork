@@ -863,10 +863,11 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
     assert_eq!(s.card(&rc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
 }
 
-fn start_visual_approved(sv: &mut Sim, delegated: bool) {
+fn start_visual_approved(sv: &mut Sim, self_sustained: bool) {
     sv.config.mork.vite = Some("vite".into());
     sv.board(CARD, "web");
-    sv.operator(json!({"start": {"card": CARD, "visual": true, "delegated": delegated, "difficulty": "3.5"}})).unwrap();
+    let start = json!({"card": CARD, "visual": true, "self-sustained": self_sustained, "difficulty": "3.5"});
+    sv.operator(json!({"start": start})).unwrap();
     sv.settle_actions();
     let clone = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     sv.end_job(&clone, json!({}));
@@ -962,7 +963,7 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     sv.round_ends(CARD, &[], &[f("src/a.rs", 3, "[reviewer-1] Sent round-1 bug", "p1")]);
     sv.proofs_copied();
     sv.suite(CARD, 0);
-    assert!(sv.card(CARD).triage.is_none(), "delegated round 1 dispatches directly");
+    assert!(sv.card(CARD).triage.is_none(), "self-sustained round 1 dispatches directly");
     let overview = place(&sv.state, CARD, Some(100), &timeline_outside(&sv), sv.ctx()).overview.unwrap();
     assert!(overview_labels(&overview).ends_with(&["Verify · Round 1", "Fix"]));
     assert_eq!(overview.stages.last().unwrap().at, mork_types::view::OverviewStageAt::Current);

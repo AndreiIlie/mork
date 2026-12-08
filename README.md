@@ -27,7 +27,7 @@ A seat is one agent session in one role on a card: a builder, a reviewer or a re
 
 A builder's session is anchored on its own assumptions, so review is a separate card. A review card gets one fresh clone of the change with the specification and the code, and none of the builder's chat, shared across one reviewer per topic; by rule reviewers leave tracked files untouched and save any executable proof they write in the clone (the review clone is never merged). Every finding carries a file, a line, a failure path and a proof, which may be the source alone, and any new test must fail with its fix disabled (`skills/reviewing-a-topic/SKILL.md`). After a base merge, the previous round is projected onto the new base (`crates/engine/src/jobs/work.rs`, prompted in `crates/core/src/reviews/rounds.rs`) so a returning reviewer whose last read was that round sees only the card's own diff since; one that skipped rounds gets the base's move as a separate diff and rereads the listed files against the current base.
 
-A failed round's findings are marked Fix, Decline or Builder decides. With delegation off, the operator marks them. On a delegated card they go straight to the builder as Builder decides, unless a stalemate or non-converging loop stops it and asks the orchestrator (`crates/core/src/messages/delegate.rs`, or the operator when delegation is off).
+A failed round's findings are marked Fix, Decline or Builder decides. With delegation off, the operator marks them. On a delegated or self-sustained card they go straight to the builder as Builder decides, unless a stalemate or non-converging loop stops it and asks the operator, or on a self-sustained card the orchestrator (`crates/core/src/messages/delegate.rs`).
 
 ### Sandboxing and the door
 
@@ -39,9 +39,9 @@ Each seat has its own home, so a builder cannot leave CLI hooks or home-folder i
 
 Seats raise a hand only when a decision needs a person: a specification choice, plan approval, mock approval or triage of a failed round. Each card has a delegation level:
 
-- **off**: every ask goes to the operator.
-- **delegated**: seat questions and non-visual plan approvals go to the project's orchestrator, a session the operator runs outside Mork. It answers what the operator's words already cover and leaves him the rest.
-- **self-sustained**: the orchestrator answers all of them.
+- **off**: every ask goes to the operator, and at brief he designs each layer of the change himself while the builder reviews it.
+- **delegated**: asks still go to the operator, but the builder proposes the design and a failed review round goes straight back to the builder.
+- **self-sustained**: seat questions and non-visual plan approvals go to the project's orchestrator, a session the operator runs outside Mork. It answers what the operator's words already cover and leaves him the rest.
 
 Visual plans and mocks are always approved by the operator. Settled decisions go on the card, so a restarted session and the reviewers see them. [fac-806](docs/walkthrough-fac-806.md) landed in 96 minutes without a specification question reaching the operator.
 

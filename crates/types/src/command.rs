@@ -158,6 +158,9 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         visual: Option<bool>,
         difficulty: String,
+        /// At most one of `off`, `delegated` and `self-sustained`: the level named overrides the last run's and auto.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        off: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delegated: Option<bool>,
         #[serde(rename = "self-sustained", default, skip_serializing_if = "Option::is_none")]
@@ -402,7 +405,7 @@ pub enum Command {
         off: Option<bool>,
     },
     /// The operator turns a project's auto on, or with `off` ends it (fac-381): cards that start in the project
-    /// from then on start with their own `delegate` toggle on.
+    /// from then on start self-sustained.
     #[serde(rename = "auto")]
     Auto {
         project: crate::ProjectId,

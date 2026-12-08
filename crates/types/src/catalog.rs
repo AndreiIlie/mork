@@ -142,6 +142,7 @@ pub const CATALOG: &[CommandSpec] = &[
             opt("mode", Str),
             opt("visual", Bool),
             req("difficulty", Str),
+            opt("off", Bool),
             opt("delegated", Bool),
             opt("self-sustained", Bool),
             opt("carries", StrList),

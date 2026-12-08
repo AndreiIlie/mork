@@ -75,7 +75,7 @@ pub struct OrchestratorAsk {
     pub answers: Vec<crate::view::Offer>,
 }
 
-/// A project's auto switch (fac-381): while on, each card that starts in the project starts delegated.
+/// A project's auto switch (fac-381): while on, each card that starts in the project starts self-sustained.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Auto {
     pub project: crate::ProjectId,

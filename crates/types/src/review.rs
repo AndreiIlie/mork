@@ -406,7 +406,7 @@ pub struct TriageItem {
 }
 
 /// A failed review round of our card held for triage when delegation is off or on a stalemate or a loop not converging,
-/// or for direct foreman dispatch when delegated (fac-680, fac-689, fac-694, fac-877).
+/// or for direct foreman dispatch when delegated or self-sustained (fac-680, fac-689, fac-694, fac-877).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingTriage {
     pub ask: crate::AskId,
@@ -430,7 +430,7 @@ pub struct PendingTriage {
 }
 
 impl PendingTriage {
-    /// Whether a flag holds it: a stalemate or a loop not converging, red and given on a delegated card (fac-877).
+    /// Whether a flag holds it: a stalemate or a loop not converging, red, and given on a self-sustained card (fac-877).
     pub fn flagged(&self) -> bool {
         self.label().is_some()
     }

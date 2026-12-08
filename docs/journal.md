@@ -81,10 +81,10 @@ After `route`, [`decide`](../crates/core/src/decide.rs) calls
 [`delegate::request_opened`](../crates/core/src/messages/delegate.rs). The first
 appends orchestrator-stream records without journal rows. The second automatically
 gives each newly opened `answer` ask, non-visual `approve-brief` ask and flagged
-(stalemate or not-converging) `triage` ask on a delegated card: it drops `Intent::Notify`, sets `notice: false` and `given: true`,
+(stalemate or not-converging) `triage` ask on a self-sustained card: it drops `Intent::Notify`, sets `notice: false` and `given: true`,
 appends a `given` stream record and journals `give`. The third appends a request
 message and its stream record for each actionable engine ask newly opened on a
-delegated card, and journals each as a `message` row after the route's rows,
+self-sustained card, and journals each as a `message` row after the route's rows,
 without marking it given or journaling `give`; a command closes it as before.
 The `delegate` row keeps `card`, `delegated` and `self_sustained`.
 
@@ -116,13 +116,13 @@ returns with `built` and is taken afresh
 The card stores only its latest approval, replaced when the brief is agreed
 again ([lifecycle/brief.rs: `approved`](../crates/core/src/lifecycle/brief.rs)).
 Its `brief.approved` row's `by` names the operator or the card's project's orchestrator
-whose `approve` is accepted only while its open plan ask is given to it. A
-delegated non-visual plan no longer approves itself: `brief::offer` always raises
-`approve-brief`, and `delegate::give_opened` gives it automatically so the
-orchestrator or the operator approves it with `approve`. Turning `delegate` on while a
-plan or seat ask waits gives those open ungiven asks (journaling `give`) without
-approving the plan; switching from delegated to self-sustained re-emits `given`
-stream lines for open already-given seat and non-visual plan asks. A visual card's
+whose `approve` is accepted only while its open plan ask is given to it. No
+plan approves itself: `brief::offer` always raises `approve-brief`, and on a
+self-sustained non-visual card `delegate::give_opened` gives it automatically so the
+orchestrator or the operator approves it with `approve`. Setting a card to
+self-sustained while a plan or seat ask waits gives those open ungiven asks
+(journaling `give`) without approving the plan; an ask already given gets no second
+`given` stream line. A visual card's
 plan is approved by the operator alone, so its row's `by` is always his
 ([lifecycle/brief.rs: `offer`](../crates/core/src/lifecycle/brief.rs),
 [messages/streams.rs: `give`](../crates/core/src/messages/streams.rs),
@@ -225,5 +225,5 @@ A measured turn with no calls records zero. Older or unread streams have no tool
 An accepted `built`, a submission or a rollover, records `build.requested` with the builder's job. Taking its clean head through the build gates records `build.submitted` with that head.
 The linked review's `review.asked` records the submitted head alongside its integration commit and the first round's measured `lines` and `files`.
 A reviewer's `child.spawned` records the topic. The `named` list on an accepted `review.verdict` identifies each kept finding by number, origin round and raiser.
-A delegated stalemate records `review.stalemate` on the subject with the review card, round and repeated finding numbers.
+A stalemate on a delegated or self-sustained card records `review.stalemate` on the subject with the review card, round and repeated finding numbers.
 A round held as the 6th or later failed one in a row under the current plan, and no stalemate, records `review.not_converging` on the subject with the review card, round and `failed`, the count of failed rounds in a row.

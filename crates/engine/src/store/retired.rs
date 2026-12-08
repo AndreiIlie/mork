@@ -213,6 +213,20 @@ fn moved(tx: &Transaction<'_>, id: &str, how: Move) -> super::Result<usize> {
     Ok(1)
 }
 
+/// The version whose upgrade moves every card saved at the old Delegated level to Self-sustained (fac-962).
+pub(super) const LEVELS_SHIFTED: u32 = 74;
+
+// INVARIANT: before 74 `delegated` alone gave a card's asks to its orchestrator; from 74 that takes `self_sustained`
+// too. Live or ended, such a card keeps giving them; Off cards and those already self-sustained keep their rows.
+pub(super) fn shift_levels(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
+    tx.execute(
+        "UPDATE entities SET data = json_set(data, '$.self_sustained', json('true'))
+             WHERE kind = 'card' AND json_extract(data, '$.delegated') = 1
+                 AND json_extract(data, '$.self_sustained') IS NOT 1",
+        [],
+    )
+}
+
 const PURPOSES: [&str; 2] = ["research", "research-install"];
 
 // Its purposes are no variant this build decodes: their records would stop the state loading.
@@ -543,6 +557,47 @@ mod tests {
         let cardless: i64 =
             store.conn.query_row("SELECT count(*) FROM events WHERE card IS NULL", [], |r| r.get(0)).unwrap();
         assert_eq!(cardless, 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn a_version_73_state_opens_at_74_with_its_delegated_cards_self_sustained() {
+        let dir = std::env::temp_dir().join(format!("mork-state-v73-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let db = dir.join("state.db");
+        let mut store = Store::open(&db, "test").unwrap();
+        // A live and an ended card at the old Delegated level, an Off card and one already Self-sustained.
+        let saved = [
+            ("web-1", Stage::Build, (true, false)),
+            ("web-2", Stage::Done, (true, false)),
+            ("web-3", Stage::Build, (false, false)),
+            ("web-4", Stage::Build, (true, true)),
+        ];
+        let put = |(id, stage, level): (&str, Stage, (bool, bool))| {
+            let mut c = Card::new(id.into(), "web", "A card", Mode::Full, 1, 10);
+            (c.stage, (c.delegated, c.self_sustained)) = (stage, level);
+            Change::PutCard(Box::new(c))
+        };
+        store.commit(&saved.map(put), &[], 1).unwrap();
+        let rows = |store: &Store| {
+            let sql = "SELECT data FROM entities WHERE kind = 'card' AND id IN ('web-3', 'web-4') ORDER BY id";
+            let mut stmt = store.conn.prepare(sql).unwrap();
+            stmt.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap()
+        };
+        let untouched = rows(&store);
+        store.conn.pragma_update(None, "user_version", 73).unwrap();
+        drop(store);
+        let store = Store::open(&db, "test").unwrap();
+        assert_eq!(store.version, crate::store::schema::NEWEST);
+        let state = store.load().unwrap();
+        let level = |id: &str| state.cards[id].delegation();
+        assert_eq!(["web-1", "web-3", "web-4"].map(level), ["self-sustained", "off", "self-sustained"]);
+        assert_eq!(rows(&store), untouched);
+        // The ended card's record, as a view of it or its next run's start reads it.
+        let (_, records) = store.cards_records(&[mork_types::CardId::new("web-2")].into()).unwrap().remove(0);
+        assert_eq!(records.card.unwrap().delegation(), "self-sustained");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

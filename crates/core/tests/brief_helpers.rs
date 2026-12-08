@@ -128,12 +128,12 @@ fn visual_toggle_at_brief_keeps_switch_on_waiting_recap() {
 #[test]
 fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     let mut s = Sim::new();
-    start_brief(&mut s, json!({"visual": true, "delegated": true}));
+    start_brief(&mut s, json!({"visual": true, "self-sustained": true}));
     s.recap(CARD, recap_reply());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Approved);
 
-    // Send back to brief with visual off so a delegated recap is auto-given while mock stays Approved.
+    // Send back to brief with visual off so a self-sustained recap is auto-given while mock stays Approved.
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
     s.operator(json!({"brief": {"card": CARD, "words": "Revisit the plan"}})).unwrap();
     s.recap(CARD, recap_reply());

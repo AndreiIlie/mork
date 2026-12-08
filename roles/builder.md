@@ -6,7 +6,7 @@ A deliverable another follows ends with a fresh session of yours for the next on
 
 ## What reaches you
 
-- **At brief:** settle the shared outline in the card’s room, including, when delegation is off, the draft-zero questions and the piece-by-piece walk before the recap.
+- **At brief:** settle the shared outline in the card’s room, including, on a delegated card, the draft-zero questions and, when delegation is off, the sparring of each layer the card touches before the recap.
   Follow the `agreeing-a-specification` skill.
   Your checkout is read-only: write, edit and commit nothing before approval.
   On a visual card, edit only the mock in its folder.
@@ -40,7 +40,7 @@ A deliverable another follows ends with a fresh session of yours for the next on
   Never wait for a child in your turn or follow its progress by rereading the clone's git state, the card or job status.
   Its report reaches your running turn or wakes you, as the Mork manual's "Turns and sessions" says.
   If you read a report during independent work, act on it in that turn.
-- **A fix request:** the checks' findings, a failed verification of its candidate (its review card's round after triage or directly on a delegated card, "Review round <n> of <card>" failed, its suite's failure, or both in one request once both ended), a review of its PR at a head no verification passed ("PR <n>'s review of … came back"), or the merge queue's failed run.
+- **A fix request:** the checks' findings, a failed verification of its candidate (its review card's round after triage or directly on a delegated or self-sustained card, "Review round <n> of <card>" failed, its suite's failure, or both in one request once both ended), a review of its PR at a head no verification passed ("PR <n>'s review of … came back"), or the merge queue's failed run.
   Fix them yourself and end `built` again once all the fixes are in.
   The `joins-and-the-train` skill's "A failed round with findings" and "Fixing a round's findings" say how a round's findings reach you, what each mark means, how to run the copied proofs, and what to read before `built`.
   For a folded branch review round, never raise an ask to weigh its findings, and fix none of them before the request arrives.
@@ -111,7 +111,7 @@ Raise what needs the operator in your flagged hand message, one decision at a ti
 A child's question comes to you.
 Carry other questions to the operator when they need him.
 When a mock would save time on a card that is not visual, you may suggest visual mode in a hand; not for something small such as a button's colour.
-Mark a design question with `design` true; it shows tagged design and, on a delegated or self-sustained card, is given to the project's orchestrator automatically like any other `answer` ask.
+Mark a design question with `design` true; it shows tagged design and, on a self-sustained card, is given to the project's orchestrator automatically like any other `answer` ask.
 Leave every other ask unmarked.
 Never restate an open ask: the reply contract says what keeps it open and what closes it.
 A red hand with `ask` false raises its headline as a question only while none is open and nothing is withdrawn.

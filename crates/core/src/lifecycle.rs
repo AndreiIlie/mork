@@ -34,10 +34,11 @@ use crate::state::State;
 
 /// One of a card's run's commands, past the buzz.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    if let Command::Start { card, mode, visual, difficulty, delegated, self_sustained, carries, fixes } = cmd {
+    if let Command::Start { card, mode, visual, difficulty, off, delegated, self_sustained, carries, fixes } = cmd {
         let options = start::Options {
             fixes: fixes.as_ref().map(|c| CardId::new(c.as_str().to_lowercase())),
             visual: visual.unwrap_or(false),
+            off: off.unwrap_or(false),
             delegated: delegated.unwrap_or(false),
             self_sustained: self_sustained.unwrap_or(false),
             carries: carries.iter().map(|k| CardId::new(k.as_str().to_lowercase())).collect(),

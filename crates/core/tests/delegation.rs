@@ -1,5 +1,5 @@
-// fac-669: delegated and self-sustained cards auto-give seat and non-visual plan asks to the project's orchestrator
-// instead of deciding or self-approving alone.
+// fac-669, fac-962: a self-sustained card auto-gives its seat and non-visual plan asks to the project's orchestrator;
+// a delegated card keeps them the operator's and only loops its failed review rounds by itself.
 
 mod common;
 
@@ -19,7 +19,7 @@ const CARD: &str = "web-1";
 
 #[test]
 fn a_seat_cannot_select_delegation_at_start() {
-    for flag in ["delegated", "self-sustained"] {
+    for flag in ["off", "delegated", "self-sustained"] {
         let mut s = Sim::new();
         s.board(CARD, "web");
         let mut command = json!({"start": {"card": CARD, "difficulty": "3.5"}});
@@ -75,14 +75,12 @@ fn open_ask(s: &Sim, kind: AskKind) -> &Ask {
 }
 
 #[test]
-fn answer_asks_are_auto_given_without_notice_when_delegated_and_notified_when_off() {
-    for (extra, expected_level) in [
-        (json!({}), None),
-        (json!({"delegated": true}), Some("delegated")),
-        (json!({"self-sustained": true}), Some("self-sustained")),
-    ] {
+fn answer_asks_are_auto_given_without_notice_when_self_sustained_and_notified_below_it() {
+    for (extra, given) in
+        [(json!({}), false), (json!({"delegated": true}), false), (json!({"self-sustained": true}), true)]
+    {
         let mut s = Sim::new();
-        start_brief(&mut s, CARD, extra);
+        start_brief(&mut s, CARD, extra.clone());
         let mut r = reply("working", "Question");
         r["hand"]["message"] = json!("Should we keep the existing route?");
         r["hand"]["ask"] = json!(true);
@@ -90,50 +88,59 @@ fn answer_asks_are_auto_given_without_notice_when_delegated_and_notified_when_of
         let ask = open_ask(&s, AskKind::Answer);
         let givens = given_events(&d);
         let light = mork_core::views::status::card_light(&s.state, &s.card(CARD));
-        if let Some(level) = expected_level {
+        if given {
             assert_eq!(light, Some(Color::Grey));
-            assert!(ask.given, "{level}: answer ask must be auto-given");
-            assert!(!ask.notice, "{level}: auto-given ask must not claim a desktop notice");
-            assert!(!notifies(&d, ask.id.as_str()), "{level}: auto-given ask must drop Notify intent");
+            assert!(ask.given, "{extra}: answer ask must be auto-given");
+            assert!(!ask.notice, "{extra}: auto-given ask must not claim a desktop notice");
+            assert!(!notifies(&d, ask.id.as_str()), "{extra}: auto-given ask must drop Notify intent");
             assert_eq!(givens.len(), 1);
             assert_eq!(
                 wakes::line(&s.state, &givens[0].what).as_deref(),
-                Some(format!("ask given to you ({level}): {}", ask.id).as_str())
+                Some(format!("ask given to you (self-sustained): {}", ask.id).as_str())
             );
         } else {
             assert_eq!(light, Some(Color::Yellow));
-            assert!(!ask.given, "off: answer ask must not be given");
-            assert!(ask.notice, "off: answer ask must keep desktop notice");
-            assert!(notifies(&d, ask.id.as_str()), "off: answer ask must emit Notify intent");
+            assert!(!ask.given, "{extra}: answer ask must not be given");
+            assert!(ask.notice, "{extra}: answer ask must keep desktop notice");
+            assert!(notifies(&d, ask.id.as_str()), "{extra}: answer ask must emit Notify intent");
             assert!(givens.is_empty());
         }
     }
 }
 
 #[test]
-fn delegated_non_visual_plan_waits_for_approve_and_visual_plan_stays_operators() {
-    for flag in ["delegated", "self-sustained"] {
-        let mut s = Sim::new();
-        start_brief(&mut s, CARD, json!({flag: true}));
-        let d = offer_plan(&mut s, CARD);
-        assert_eq!(s.stage(CARD), Stage::Brief, "{flag}: delegated plan must not self-approve");
-        let ask = open_ask(&s, AskKind::ApproveBrief);
-        assert!(ask.given);
-        assert!(!ask.notice);
-        assert!(!notifies(&d, ask.id.as_str()));
-        assert_eq!(given_events(&d).len(), 1);
-        s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
-        assert_eq!(s.stage(CARD), Stage::Build);
-        let approved = s
-            .messages(CARD)
-            .into_iter()
-            .any(|m| m.text.contains("orchestrator:web, on the operator's delegation, approved"));
-        assert!(approved, "{flag}: approval must be announced as orchestrator's on the operator's delegation");
-    }
+fn only_a_self_sustained_non_visual_plan_is_given_and_a_visual_plan_stays_operators() {
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
+    let d = offer_plan(&mut s, CARD);
+    assert_eq!(s.stage(CARD), Stage::Brief, "a self-sustained plan must not self-approve");
+    let ask = open_ask(&s, AskKind::ApproveBrief);
+    assert!(ask.given);
+    assert!(!ask.notice);
+    assert!(!notifies(&d, ask.id.as_str()));
+    assert_eq!(given_events(&d).len(), 1);
+    s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
+    assert_eq!(s.stage(CARD), Stage::Build);
+    let approved = s
+        .messages(CARD)
+        .into_iter()
+        .any(|m| m.text.contains("orchestrator:web, on the operator's delegation, approved"));
+    assert!(approved, "approval must be announced as orchestrator's on the operator's delegation");
+
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({"delegated": true}));
+    let d = offer_plan(&mut s, CARD);
+    let ask = open_ask(&s, AskKind::ApproveBrief);
+    assert!(!ask.given && ask.notice, "a delegated card's plan ask stays the operator's");
+    assert!(notifies(&d, ask.id.as_str()) && given_events(&d).is_empty());
+    let err = s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Buzz);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert_eq!(s.stage(CARD), Stage::Build);
 
     let mut s = Sim::new();
     s.config.mork.vite = Some("vite".into());
-    start_brief(&mut s, CARD, json!({"delegated": true, "visual": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true, "visual": true}));
     let d = offer_plan(&mut s, CARD);
     assert_eq!(s.stage(CARD), Stage::Brief);
     let ask = open_ask(&s, AskKind::ApproveBrief);
@@ -146,7 +153,7 @@ fn delegated_non_visual_plan_waits_for_approve_and_visual_plan_stays_operators()
 #[test]
 fn own_project_orchestrator_words_withdraw_a_given_plan_and_leave_ungiven_waiting() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     offer_plan(&mut s, CARD);
     let ask_id = open_ask(&s, AskKind::ApproveBrief).id.clone();
 
@@ -174,49 +181,54 @@ fn own_project_orchestrator_words_withdraw_a_given_plan_and_leave_ungiven_waitin
     assert!(msg.delegated.is_none());
 }
 
+// why: test helper: a refused level change is a test failure.
+#[allow(clippy::unwrap_used)]
+fn set_level(s: &mut Sim, level: Value) -> Decision {
+    let mut delegate = json!({"card": CARD});
+    if let (Some(dst), Some(src)) = (delegate.as_object_mut(), level.as_object()) {
+        dst.extend(src.clone());
+    }
+    let cmd = serde_json::from_value(json!({"delegate": delegate})).unwrap();
+    s.apply(Event::Command { from: Sender::Operator, cmd })
+}
+
 #[test]
-fn delegate_toggle_gives_waiting_asks_and_rewakes_on_self_sustained() {
+fn only_reaching_self_sustained_gives_waiting_asks_and_gives_each_once() {
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({}));
     offer_plan(&mut s, CARD);
     let plan_ask = open_ask(&s, AskKind::ApproveBrief).id.clone();
     assert!(!s.state.asks[&plan_ask].given);
 
-    let on = s.apply(Event::Command {
-        from: Sender::Operator,
-        cmd: serde_json::from_value(json!({"delegate": {"card": CARD}})).unwrap(),
-    });
-    assert_eq!(s.stage(CARD), Stage::Brief, "delegate on must not approve a waiting plan");
+    let delegated = set_level(&mut s, json!({}));
+    assert_eq!(s.card(CARD).delegation(), "delegated");
+    assert!(!s.state.asks[&plan_ask].given, "off to delegated gives nothing");
+    assert!(given_events(&delegated).is_empty());
+
+    let reached = set_level(&mut s, json!({"self-sustained": true}));
+    assert_eq!(s.stage(CARD), Stage::Brief, "reaching self-sustained must not approve a waiting plan");
     assert!(s.state.asks[&plan_ask].given);
-    let givens = given_events(&on);
+    let givens = given_events(&reached);
     assert_eq!(givens.len(), 1);
-    assert_eq!(
-        wakes::line(&s.state, &givens[0].what).as_deref(),
-        Some(format!("ask given to you (delegated): {plan_ask}").as_str())
-    );
+    let line = |s: &Sim| wakes::line(&s.state, &givens[0].what);
+    assert_eq!(line(&s).as_deref(), Some(format!("ask given to you (self-sustained): {plan_ask}").as_str()));
 
-    let ss = s.apply(Event::Command {
-        from: Sender::Operator,
-        cmd: serde_json::from_value(json!({"delegate": {"card": CARD, "self-sustained": true}})).unwrap(),
-    });
-    let re = given_events(&ss);
-    assert_eq!(re.len(), 1, "delegated -> self-sustained re-emits Given for open given asks");
-    assert_eq!(
-        wakes::line(&s.state, &re[0].what).as_deref(),
-        Some(format!("ask given to you (self-sustained): {plan_ask}").as_str())
-    );
-
-    s.operator(json!({"delegate": {"card": CARD, "off": true}})).unwrap();
-    assert!(s.state.asks[&plan_ask].given, "delegate off leaves already-given asks with the orchestrator");
-    assert_eq!(wakes::line(&s.state, &re[0].what).as_deref(), Some(format!("ask given to you: {plan_ask}").as_str()));
+    // An ask already given stays given below self-sustained, its line without a level, and is not given again.
+    for lower in [json!({}), json!({"off": true})] {
+        assert!(given_events(&set_level(&mut s, lower)).is_empty());
+        assert!(s.state.asks[&plan_ask].given, "a lower level leaves already-given asks with the orchestrator");
+        assert_eq!(line(&s).as_deref(), Some(format!("ask given to you: {plan_ask}").as_str()));
+        let again = set_level(&mut s, json!({"self-sustained": true}));
+        assert!(given_events(&again).is_empty(), "no second given line follows");
+    }
 }
 
 #[test]
-fn visual_off_on_delegated_waiting_plan_gives_plan_without_mock_link() {
-    for delegated in [false, true] {
+fn visual_off_on_self_sustained_waiting_plan_gives_plan_without_mock_link() {
+    for given in [false, true] {
         let mut s = Sim::new();
         s.config.mork.vite = Some("vite".into());
-        start_brief(&mut s, CARD, json!({"delegated": delegated, "visual": true}));
+        start_brief(&mut s, CARD, json!({"self-sustained": given, "visual": true}));
         offer_plan(&mut s, CARD);
         let old = open_ask(&s, AskKind::ApproveBrief);
         let stale = old.id.clone();
@@ -229,10 +241,10 @@ fn visual_off_on_delegated_waiting_plan_gives_plan_without_mock_link() {
         });
         assert_eq!(s.stage(CARD), Stage::Brief);
         let next = open_ask(&s, AskKind::ApproveBrief);
-        assert_eq!(next.given, delegated);
+        assert_eq!(next.given, given);
         assert!(!next.text.contains("mock:"), "re-offered plan ask must drop the mock link: {}", next.text);
-        assert_eq!(notifies(&d, next.id.as_str()), !delegated);
-        assert_eq!(given_events(&d).len(), usize::from(delegated));
+        assert_eq!(notifies(&d, next.id.as_str()), !given);
+        assert_eq!(given_events(&d).len(), usize::from(given));
         let current = next.id.clone();
         assert_ne!(stale, current);
         assert!(s.operator(json!({"approve": {"card": CARD, "ask": stale}})).is_err());
@@ -243,7 +255,7 @@ fn visual_off_on_delegated_waiting_plan_gives_plan_without_mock_link() {
 #[test]
 fn blocked_and_engine_asks_are_not_auto_given() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     let mut blocked = reply("blocked", "Need credentials");
     blocked["hand"]["message"] = json!("Please add the staging key");
     blocked["hand"]["ask"] = json!(true);
@@ -253,14 +265,19 @@ fn blocked_and_engine_asks_are_not_auto_given() {
     assert!(notifies(&d, ask.id.as_str()));
     assert!(given_events(&d).is_empty());
 
-    let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
-    let id = s.turn_started(&format!("{CARD}/builder"));
-    let d = s.apply(Event::JobEnded { id, end: JobEnd::Failed { words: "boom".into() } });
-    let err = open_ask(&s, AskKind::Error);
-    assert!(!err.given, "engine asks must never be auto-given");
-    assert!(notifies(&d, err.id.as_str()));
-    assert!(given_events(&d).is_empty());
+    // Its actionable engine ask stays the operator's at every level; only a self-sustained card asks for help with it.
+    for (extra, helped) in [(json!({"delegated": true}), false), (json!({"self-sustained": true}), true)] {
+        let mut s = Sim::new();
+        start_brief(&mut s, CARD, extra.clone());
+        let id = s.turn_started(&format!("{CARD}/builder"));
+        let d = s.apply(Event::JobEnded { id, end: JobEnd::Failed { words: "boom".into() } });
+        let err = open_ask(&s, AskKind::Error);
+        assert!(!err.given, "{extra}: engine asks must never be auto-given");
+        assert!(notifies(&d, err.id.as_str()));
+        assert!(given_events(&d).is_empty());
+        let asked = s.engine_to(CARD, "orchestrator").iter().any(|m| m.headline == "Handle an engine ask");
+        assert_eq!(asked, helped, "{extra}");
+    }
 }
 
 // why: test helper: setup commands must succeed.
@@ -268,7 +285,7 @@ fn blocked_and_engine_asks_are_not_auto_given() {
 fn to_round_failed(s: &mut Sim, extra: serde_json::Value, findings: &[serde_json::Value]) {
     start_brief(s, CARD, extra);
     offer_plan(s, CARD);
-    if s.card(CARD).delegated {
+    if s.card(CARD).gives_asks() {
         s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     } else {
         s.operator(json!({"approve": {"card": CARD}})).unwrap();
@@ -419,7 +436,7 @@ fn paused_all_resolved_triage_restarts_gates_on_resume_and_direct_non_verificati
     assert_eq!(s.stage(CARD), Stage::Checks, "resume must restart checks after paused all-resolved release");
 
     let mut d = Sim::new();
-    start_brief(&mut d, CARD, json!({"delegated": true}));
+    start_brief(&mut d, CARD, json!({"self-sustained": true}));
     offer_plan(&mut d, CARD);
     d.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     d.settle_actions();
@@ -442,10 +459,10 @@ fn paused_all_resolved_triage_restarts_gates_on_resume_and_direct_non_verificati
 
 // why: these transitions establish the previously approved mock for the next plan.
 #[allow(clippy::unwrap_used)]
-fn planning_with_visual_off(delegated: bool, rebrief: bool) -> Sim {
+fn planning_with_visual_off(self_sustained: bool, rebrief: bool) -> Sim {
     let mut s = Sim::new();
     s.config.mork.vite = Some("vite".into());
-    start_brief(&mut s, CARD, json!({"delegated": delegated, "visual": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": self_sustained, "visual": true}));
     let builder = Sender::Agent(format!("{CARD}/builder").into());
     s.cmd(
         builder.clone(),
@@ -489,13 +506,13 @@ fn revised_visual_offer(s: &mut Sim, link: &str) -> Value {
 
 #[test]
 fn visual_on_over_approved_mock_at_brief_replaces_the_offer_with_a_new_recap() {
-    for (delegated, rebrief) in [(true, false), (false, false), (true, true), (false, true)] {
-        let mut s = planning_with_visual_off(delegated, rebrief);
+    for (self_sustained, rebrief) in [(true, false), (false, false), (true, true), (false, true)] {
+        let mut s = planning_with_visual_off(self_sustained, rebrief);
         let port = s.card(CARD).mock.unwrap().port.unwrap();
         let link = format!("http://{CARD}.localhost:{port}/");
         offer_plan(&mut s, CARD);
         let old = open_ask(&s, AskKind::ApproveBrief);
-        assert_eq!(old.given, delegated);
+        assert_eq!(old.given, self_sustained);
         let stale = json!({"approve": {"card": CARD, "ask": old.id}});
 
         s.operator(json!({"visual": {"card": CARD}})).unwrap();
@@ -535,7 +552,7 @@ fn turning_visual_on_with_a_shared_mock_withdraws_in_flight_planning() {
 #[test]
 fn orchestrator_plan_correction_marks_approve_brief_over_other_given_asks() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     let mut question = reply("working", "Question");
     question["hand"]["message"] = json!("Keep the existing route?");
     question["hand"]["ask"] = json!(true);
@@ -577,7 +594,7 @@ fn orchestrator_plan_correction_marks_approve_brief_over_other_given_asks() {
 #[test]
 fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
     let mut s = Sim::new();
-    start_brief(&mut s, CARD, json!({"delegated": true}));
+    start_brief(&mut s, CARD, json!({"self-sustained": true}));
     let mut question = reply("working", "Question");
     question["hand"]["message"] = json!("Keep the existing route?");
     question["hand"]["ask"] = json!(true);
@@ -613,14 +630,117 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
 }
 
 #[test]
-fn only_a_delegation_off_brief_prompt_carries_the_walk() {
-    let (walk, recap) =
-        ("Delegation is off: before any recap, walk the operator", "settle the current deliverable’s questions");
-    for (extra, walks) in [(json!({}), true), (json!({"delegated": true}), false)] {
+fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_at_self_sustained() {
+    let spar = "Delegation is off: before any recap, spar the design with the operator";
+    let recap = "settle the current deliverable’s questions";
+    let names = "by their exact names in every ask and answer";
+    for (extra, carries) in [
+        (json!({}), [true, false, false]),
+        (json!({"delegated": true}), [false, true, true]),
+        (json!({"self-sustained": true}), [false, true, false]),
+    ] {
         let mut s = Sim::new();
-        start_brief(&mut s, CARD, extra);
+        start_brief(&mut s, CARD, extra.clone());
         let (_, _, prompt) = s.turn_planned(&format!("{CARD}/builder"), &["x"]);
-        assert_eq!(prompt.contains(walk), walks, "{prompt}");
-        assert_eq!(prompt.contains(recap), !walks, "{prompt}");
+        assert_eq!([spar, recap, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
+    }
+}
+
+// A writable turn's capture settled with no new head, which the builder's next turn waits for.
+fn captured(s: &mut Sim) {
+    for id in s.open_jobs(|p| matches!(p, Purpose::Bundle { .. })) {
+        s.end_job(&id, json!({"branch": CARD, "head": null, "clean": true, "dirty": [], "bundle": false}));
+    }
+    s.settle_actions();
+}
+
+// The prompt of the builder's resumed turn: its due turn asks a question, and the operator's answer brings the next.
+// why: test helper: a refused answer is a test failure.
+#[allow(clippy::unwrap_used)]
+fn resumed_prompt(s: &mut Sim) -> String {
+    let builder = format!("{CARD}/builder");
+    let mut question = reply("working", "Question");
+    question["hand"]["message"] = json!("Which table holds it?");
+    question["hand"]["ask"] = json!(true);
+    s.turn(&builder, question);
+    captured(s);
+    s.operator(json!({"say": {"place": CARD, "text": "The cards table."}})).unwrap();
+    s.turn_planned(&builder, &["x"]).2
+}
+
+#[test]
+fn only_a_sparring_builders_resumed_reminder_ends_with_the_layer_ask_exception() {
+    use mork_core::maintenance::manuals::{ASK_REMINDER, SPARRING_REMINDER};
+    for (extra, spars) in
+        [(json!({}), true), (json!({"delegated": true}), false), (json!({"self-sustained": true}), false)]
+    {
+        let mut s = Sim::new();
+        start_brief(&mut s, CARD, extra.clone());
+        let prompt = resumed_prompt(&mut s);
+        let (_, after) =
+            prompt.rsplit_once(ASK_REMINDER).unwrap_or_else(|| panic!("{extra}: no ask reminder: {prompt}"));
+        let exception = format!(" {SPARRING_REMINDER} Your outcomes: ");
+        assert_eq!(after.starts_with(&exception), spars, "{extra}: {after}");
+        assert_eq!(prompt.contains(SPARRING_REMINDER), spars, "{extra}: {prompt}");
+        assert!(!after.trim_end().contains('\n'), "{extra}: the reminder ends the prompt: {after}");
+    }
+
+    // Once its plan is approved an Off card's builder no longer spars: its resumed reminder drops the exception.
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({}));
+    offer_plan(&mut s, CARD);
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.settle_actions();
+    assert_eq!(s.stage(CARD), Stage::Build);
+    let prompt = resumed_prompt(&mut s);
+    assert!(prompt.contains(ASK_REMINDER) && !prompt.contains(SPARRING_REMINDER), "{prompt}");
+}
+
+// Ends the card's run with no work, so its next start reads it as the prior run.
+// why: test helper: a refused close is a test failure.
+#[allow(clippy::unwrap_used)]
+fn close_run(s: &mut Sim) {
+    s.operator(json!({"close": {"card": CARD, "why": "Start again"}})).unwrap();
+    captured(s);
+}
+
+#[test]
+fn project_auto_starts_self_sustained_and_a_named_level_overrides_it_and_the_prior_run() {
+    for (named, level) in [
+        (json!({}), "self-sustained"),
+        (json!({"off": true}), "off"),
+        (json!({"delegated": true}), "delegated"),
+        (json!({"self-sustained": true}), "self-sustained"),
+    ] {
+        let mut auto = Sim::new();
+        auto.operator(json!({"auto": {"project": "web"}})).unwrap();
+        start_brief(&mut auto, CARD, named.clone());
+        assert_eq!(auto.card(CARD).delegation(), level, "{named}: over project auto");
+
+        let mut again = Sim::new();
+        start_brief(&mut again, CARD, json!({"self-sustained": true}));
+        close_run(&mut again);
+        start_brief(&mut again, CARD, named.clone());
+        assert_eq!((again.card(CARD).run, again.card(CARD).delegation()), (2, level), "{named}: over the prior run");
+    }
+
+    let mut off = Sim::new();
+    start_brief(&mut off, CARD, json!({}));
+    assert_eq!(off.card(CARD).delegation(), "off", "with no auto, prior run or named level a card starts off");
+}
+
+#[test]
+fn a_start_naming_two_levels_is_refused() {
+    for pair in [["off", "delegated"], ["off", "self-sustained"], ["delegated", "self-sustained"]] {
+        let mut s = Sim::new();
+        s.board(CARD, "web");
+        let mut start = json!({"card": CARD, "difficulty": "3.5"});
+        for flag in pair {
+            start[flag] = json!(true);
+        }
+        let err = s.operator(json!({"start": start})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Refused, "{pair:?}");
+        assert_eq!(err.message, "choose one of --off, --delegated or --self-sustained");
+        assert!(!s.state.cards.contains_key(CARD), "{pair:?}: a refused start makes no card");
     }
 }

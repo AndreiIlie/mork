@@ -99,7 +99,9 @@ fn start_in(
             crate::lifecycle::branches::rebuild(p, &mut c, ctx);
         }
     }
-    if options.delegated || options.self_sustained {
+    if options.off {
+        (c.delegated, c.self_sustained) = (false, false);
+    } else if options.delegated || options.self_sustained {
         c.delegated = true;
         c.self_sustained = options.self_sustained;
     } else {
@@ -185,6 +187,7 @@ fn continued(c: &mut Card, prior: &Card) {
 /// A named delegation level overrides the prior run and project auto.
 pub struct Options {
     pub visual: bool,
+    pub off: bool,
     pub delegated: bool,
     pub self_sustained: bool,
     pub carries: Vec<CardId>,
@@ -200,8 +203,8 @@ pub fn start(
     difficulty: &str,
     ctx: Ctx<'_>,
 ) -> Decision {
-    if options.delegated && options.self_sustained {
-        return Decision::refused("choose either --delegated or --self-sustained");
+    if [options.off, options.delegated, options.self_sustained].into_iter().filter(|named| *named).count() > 1 {
+        return Decision::refused("choose one of --off, --delegated or --self-sustained");
     }
     let m = match mode(asked) {
         Ok(m) => m,
@@ -384,16 +387,17 @@ pub(super) fn first(card: &Card) -> String {
     format!(
         "You hold {id}'s specification at brief and after approval. Agree it as the \
          `agreeing-a-specification` skill says. Scout first: read the card and what it names, and give researcher \
-         seats the other questions the plan depends on. {writes} {BRIEF_ASKS} With delegation off, the skill's walk \
-         comes first: each piece of the plan is its own ask, fork or not, before any recap. Raise these asks in your flagged hand \
-         (on a delegated or self-sustained card the engine gives it to the project's orchestrator automatically; \
+         seats the other questions the plan depends on. {writes} {BRIEF_ASKS} With delegation off, the skill's \
+         sparring comes first: each layer the card touches is its own ask, with the existing code's facts and no design \
+         of yours, before any recap. Raise these asks in your flagged hand \
+         (on a self-sustained card the engine gives it to the project's orchestrator automatically; \
          never send a specification question as a message to the orchestrator). Direct request messages to the \
          orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \
          decision nor in a recap. Once the current deliverable’s questions are settled, recap it asking nothing, with the sketch of its \
          shape in the hand's `changes` and `code_shape`, one plain sentence each, the long plan in its \
          `message`, and end `brief-ready`. First agree the shared outline and record its ordered titles and intents with `deliverables`. \
          Each later deliverable starts in a fresh session after the previous one's `built`, which reads its committed diff and handoff. An offered plan raises an `approve-brief` \
-         ask (given to the project's orchestrator automatically on a delegated non-visual card) and waits for \
+         ask (given to the project's orchestrator automatically on a self-sustained non-visual card) and waits for \
          `approve` from the operator, or from the project's orchestrator while that ask is given to it; a visual card's \
          waits for the operator's own. At approval your brief researchers are released, your checkout becomes writable \
          and the first deliverable's build request starts a fresh session of yours."

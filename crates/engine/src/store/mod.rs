@@ -141,6 +141,9 @@ impl Store {
             if version != 0 && version < retired::PLAT_GONE {
                 retired::drop_plat(&tx)?;
             }
+            if version != 0 && version < retired::LEVELS_SHIFTED {
+                retired::shift_levels(&tx)?;
+            }
             set_meta_in(&tx, "migrated_by", build)?;
             tx.pragma_update(None, "user_version", schema::NEWEST)?;
             version = schema::NEWEST;

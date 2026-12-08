@@ -40,7 +40,7 @@ Ask the engine for the card's outward steps (`mork ctl …`).
 Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form, worded as the operator's output style in your system prompt says, then end your turn and wait for his answer, never for progress.
 A child's question comes to you.
 Carry other questions to the operator when they need him.
-Mark a design question with `design` true; it shows tagged design and, on a delegated or self-sustained card, is given to the project's orchestrator automatically like any other `answer` ask.
+Mark a design question with `design` true; it shows tagged design and, on a self-sustained card, is given to the project's orchestrator automatically like any other `answer` ask.
 Leave every other ask unmarked.
 Never restate an open ask: the reply contract says what keeps it open and what closes it.
 A red hand with `ask` false raises its headline as a question only while none is open and nothing is withdrawn.

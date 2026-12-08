@@ -176,10 +176,10 @@ pub struct Card {
     /// A review card's review: what it reviews, its rounds, and what they approved (fac-95).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Box<crate::review::Review>>,
-    /// Seat questions and non-visual plans are automatically given to the project's orchestrator (fac-474, fac-669).
+    /// Failed review rounds go straight to the builder; asks stay the operator's unless `self_sustained` (fac-962).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub delegated: bool,
-    /// The project's orchestrator answers departures and reversals too, instead of leaving them to the operator (fac-474, fac-669).
+    /// Seat questions, non-visual plans and red triage asks are given to the project's orchestrator (fac-669, fac-962).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub self_sustained: bool,
     /// The operator turned its preview on (fac-222): it runs, an app's start bringing it back, until he
@@ -216,8 +216,8 @@ pub struct Card {
     /// reason other than the nudged seat's own turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<u64>,
-    /// A failed review round waiting for triage before waking the foreman, when delegation is off or on a delegated
-    /// stalemate or loop not converging (fac-680, fac-689, fac-694, fac-877).
+    /// A failed review round waiting for triage before waking the foreman, when delegation is off or on an enabled
+    /// level's stalemate or loop not converging (fac-680, fac-689, fac-694, fac-877).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triage: Option<crate::review::PendingTriage>,
 }
@@ -457,6 +457,11 @@ impl Card {
             (true, false) => "delegated",
             (true, true) => "self-sustained",
         }
+    }
+
+    /// Whether its seat questions, non-visual plans and red triage asks are given to its project's orchestrator.
+    pub fn gives_asks(&self) -> bool {
+        self.delegated && self.self_sustained
     }
 
     /// A run of a card, `starting`, with nothing made yet.

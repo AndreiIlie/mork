@@ -24,7 +24,7 @@ With `orchestrator_session`, a short haiku run sends queued lines to that named 
 With `orchestrator_waits = true`, run `mork ctl --as orchestrator:<project> wakes` as a background command that never blocks your chat: it waits, prints a batch of lines and exits.
 Start it when your session starts, and again at the start of every turn it wakes.
 A second `wakes` for the same project replaces the first.
-The lines: `ask given to you: <ask>` (on a delegated card, `ask given to you (delegated): <ask>` or `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
+The lines: `ask given to you: <ask>` (on a self-sustained card, `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
 A wake line never carries a request's or a message's text: read it with `history <place> 999999 <n>` or `card.show <card>`.
 Keep the `seq` of the last message you handled in each place.
 When a batch wakes you for a place (`history main` for another orchestrator's), read its history after that `seq` in `seq` order, keep only messages addressed to you (`to` is `orchestrator:<project>`, `orchestrators` from another sender, or `orchestrator` for your project) that match a wake (a `request`, or another orchestrator's message), handle them in `seq` order, and advance the place's `seq` only past what you handled: a batch can interleave lines from several senders, and a line can come again after a reload cuts a run, so each message is handled once.
@@ -41,7 +41,7 @@ Evidence:
 EOF
 )
 mork ctl --as orchestrator:<project> card.create <project> "<title>" "$desc"
-mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <rating> [--mode full|report] [--visual] [--fixes <card>] [--delegated|--self-sustained]
+mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <rating> [--mode full|report] [--visual] [--fixes <card>] [--off|--delegated|--self-sustained]
 ```
 
 - Use a single-quoted heredoc (`<<'EOF'`) for every text, so backticks in it never run in the shell.
@@ -77,7 +77,8 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 
 - A given ask is the operator's delegation of that one question.
   Answer it from his rules and the card's words, adding no scope or condition.
-  On a delegated card, leave open and bring to him any ask that departs from the card's words, reverses an earlier decision of his, or needs his own judgement; on a self-sustained card, answer every given ask.
+  On a self-sustained card, where the engine gives you its asks, leave open and bring to him any ask that departs from the card's words, reverses an earlier decision of his, or needs his own judgement.
+  Never answer such an ask yourself: no delegation level lets you.
 - Reply in the seat's own room: `say <card> --kind response "<answer>"` to the card's builder or foreman, adding `--to <child>` for a child seat.
   `--choice <n>` picks option `n` of the ask you answer.
   Close an ask that needs no reply with `ack <ask>`.
@@ -87,7 +88,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   A specification question never comes that way: a seat raises it as an ask.
 - Forward a card's error or failure straight to its builder or foreman as a request (`say <card> --kind request`) with what you already know, without debugging it yourself.
 - A held door call (`<place>/held/<n>`) is cleared only by the operator (`action.drop`, `action.done`): tell him its id at once.
-- Aside from the delegated asks you leave open for him, bring the operator only what he cannot see in Mork himself, such as a deploy he must run, an outside deadline or a decision on your own work.
+- Aside from the given asks you leave open for him, bring the operator only what he cannot see in Mork himself, such as a deploy he must run, an outside deadline or a decision on your own work.
   Keep other card asks, questions and status in Mork.
   Anything you bring him is 3 lines at most: the question, your pick, one line why.
 - **Approving:** while a non-visual card's `approve-brief` ask is given to you, `approve <card>` approves the plan as last recapped.
@@ -98,7 +99,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   A message to the holder in its room withdraws that recap and closes the plan ask for redrafting, unless you are answering the holder's unanswered mechanical request.
   A visual card's plan, a mock, a merge, a PR approval and a door call stay the operator's alone.
 - **Triage:** `triage <card> --fix <n,…> --decline <n,…> --builder <n,…>` is yours only while that card's open `triage` ask is given to you.
-  On a delegated or self-sustained card, a red `triage` ask (a review stalemate, or a loop not converging from its 6th failed round in a row) is given to you automatically.
+  On a self-sustained card, a red `triage` ask (a review stalemate, or a loop not converging from its 6th failed round in a row) is given to you automatically; on a delegated card it stays the operator's.
 - **Back to brief:** `brief <card> [words]` sends one of your project's full cards with an approved plan back to brief, wherever the operator may; it withdraws a waiting triage ask with the submission.
 
 ## Other orchestrators

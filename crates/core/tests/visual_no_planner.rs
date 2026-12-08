@@ -144,7 +144,7 @@ fn assert_visual_plan_stays_operators(s: &mut Sim, builder: &str) {
 fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     let mut s = Sim::new();
     let builder = format!("{CARD}/builder");
-    start_brief(&mut s, json!({"visual": true, "delegated": true}));
+    start_brief(&mut s, json!({"visual": true, "self-sustained": true}));
 
     assert!(!s.state.agents.contains_key(format!("{CARD}/planner").as_str()));
     let card = s.card(CARD);

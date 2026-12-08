@@ -90,7 +90,7 @@ pub(super) fn begin(
     let window = window(state, project, read, trigger, ctx.now);
     let title = format!("{} on {project}", read.spec().button);
     let mut c = Card::new(id.clone(), project.as_str(), &title, Mode::Report, 1, ctx.now);
-    c.delegated = crate::messages::auto::on(state, project);
+    (c.delegated, c.self_sustained) = crate::messages::auto::inherited(state, project, None);
     c.port = super::start::port(p, ctx);
     c.description = description(&window, ctx.now, false);
     c.lookback = Some(window);

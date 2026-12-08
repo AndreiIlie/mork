@@ -133,7 +133,7 @@ fn orchestrator_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
         )
     } else if let (Command::Delegate { card, .. }, false) = (cmd, *from == Sender::Operator) {
         format!(
-            "Setting {card}'s delegation level is the operator's: his control in {card}'s room sets whether its asks and non-visual plans are given to its project's orchestrator. An orchestrator names a level only as it starts a card (`start --delegated` or `start --self-sustained`)."
+            "Setting {card}'s delegation level is the operator's: his control in {card}'s room sets whether its failed review rounds go straight to its builder and whether its asks and non-visual plans are given to its project's orchestrator. An orchestrator names a level only as it starts a card (`start --off`, `start --delegated` or `start --self-sustained`)."
         )
     } else if let (Command::Auto { project, .. }, false) = (cmd, *from == Sender::Operator) {
         format!("Turning {project}'s auto on or off is the operator's: his toggle does it, nobody else does.")
@@ -278,11 +278,11 @@ fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
         format!(
             "Starting {card} in visual mode is the operator's, or an orchestrator's: start it without `--visual` and suggest it by raising a hand."
         )
-    } else if let (Command::Start { card, delegated, self_sustained, .. }, Sender::Agent(_)) = (cmd, from)
-        && (delegated.unwrap_or(false) || self_sustained.unwrap_or(false))
+    } else if let (Command::Start { card, off, delegated, self_sustained, .. }, Sender::Agent(_)) = (cmd, from)
+        && [off, delegated, self_sustained].into_iter().any(|named| named.unwrap_or(false))
     {
         format!(
-            "Starting {card} at a named delegation level is the operator's, or an orchestrator's: start it without `--delegated` or `--self-sustained` and suggest a level by raising a hand."
+            "Starting {card} at a named delegation level is the operator's, or an orchestrator's: start it without `--off`, `--delegated` or `--self-sustained` and suggest a level by raising a hand."
         )
     } else {
         return None;
@@ -458,7 +458,7 @@ fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
         )
     } else {
         format!(
-            "The /approve command is the operator's, or its project's orchestrator's while {card}'s open approve-brief ask is given to it (given automatically on a delegated non-visual card; a delegated plan never approves itself). The operator may still approve a given plan himself. Use /approve or its button; words in the room never approve."
+            "The /approve command is the operator's, or its project's orchestrator's while {card}'s open approve-brief ask is given to it (given automatically on a self-sustained non-visual card; no plan approves itself). The operator may still approve a given plan himself. Use /approve or its button; words in the room never approve."
         )
     };
     Some(ErrorBody::new(ErrorCode::Buzz, words))

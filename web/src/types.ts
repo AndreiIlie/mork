@@ -341,6 +341,7 @@ export type Command =
       mode?: Mode;
       visual?: boolean;
       difficulty: string;
+      off?: boolean;
       delegated?: boolean;
       "self-sustained"?: boolean;
       carries?: Array<CardId>;

@@ -95,7 +95,7 @@ pub struct Hand {
     pub headline: String,
     pub message: String,
     pub ask: bool,
-    /// Marks the ask as a design question (fac-233): shown tagged; auto-given like any `answer` ask when delegated.
+    /// Marks the ask as a design question (fac-233): shown tagged; auto-given like any `answer` ask when self-sustained.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub design: bool,
     /// Withdraws the seat's open ask unanswered (fac-271); `ask` false alone leaves it open.

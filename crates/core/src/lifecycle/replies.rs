@@ -262,4 +262,4 @@ pub(crate) fn can_submit(card: &Card) -> bool {
 }
 
 // Why a `built` at the brief started nothing: a card's recap starts its build, not a `built`.
-const NOT_STARTED: &str = "The specification isn't agreed yet: `built` starts nothing until its plan is approved. A delegated plan never approves itself: it waits for `approve` from the operator, or its project's orchestrator while its open approve-brief ask is given to it; a visual card's waits for the operator's own.";
+const NOT_STARTED: &str = "The specification isn't agreed yet: `built` starts nothing until its plan is approved. No plan approves itself: it waits for `approve` from the operator, or its project's orchestrator while its open approve-brief ask is given to it; a visual card's waits for the operator's own.";
