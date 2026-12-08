@@ -4,7 +4,6 @@
 use mork_types::about::{Switch, SwitchPosition};
 use mork_types::ask::{Ask, AskKind};
 use mork_types::card::{Card, Mode};
-use mork_types::command::MismatchChoice;
 use mork_types::state::{Agent, Sender};
 use mork_types::view::Offer;
 use mork_types::{AgentKey, CardId, Command};
@@ -135,9 +134,6 @@ fn for_ask(state: &State, ask: &str, ctx: Ctx<'_>) -> Vec<Offer> {
 /// What an open ask's hand offers: its answers, then delegation and advice until given (fac-239).
 pub fn on_hand(state: &State, ask: &str, ctx: Ctx<'_>) -> Vec<Offer> {
     let mut out = for_ask(state, ask, ctx);
-    if state.asks.get(ask).is_some_and(|a| a.kind == AskKind::PlatMismatch) {
-        return out;
-    }
     for (label, command) in [
         ("Orchestrator answers", Command::Give { ask: ask.into() }),
         ("Opinion from orchestrator", Command::Opinion { ask: ask.into() }),
@@ -178,18 +174,10 @@ pub fn answers_with<'s>(a: &Ask, agent: impl Fn(&AgentKey) -> Option<&'s Agent>)
             candidates.extend(shown.map(|_| ("once", Command::DoorOnce { ask: ask.into() })));
             candidates.push(("no", Command::DoorNo { ask: ask.into() }));
         }
-        AskKind::PlatMismatch => {
-            let choices = [("Fix code", MismatchChoice::Fix), ("Accept & amend map", MismatchChoice::Amend)];
-            for (label, choice) in choices {
-                let cmd = |c| Command::PlatMismatch { card: c, ask: a.id.clone(), choice };
-                candidates.extend(card().map(|c| (label, cmd(c))));
-            }
-        }
         AskKind::Answer | AskKind::Token | AskKind::NewPr | AskKind::ApprovePr | AskKind::Triage => {}
     }
-    // An alarm holding a merge is answered by its retry or drop, never acked (fac-157); triage takes `triage` alone,
-    // and a plat mismatch its two choices: an ack would leave its findings held for nobody.
-    if !(a.kind == AskKind::Alarm && a.action.is_some()) && !matches!(a.kind, AskKind::Triage | AskKind::PlatMismatch) {
+    // An alarm holding a merge is answered by its retry or drop, never acked (fac-157); triage takes `triage` alone.
+    if !(a.kind == AskKind::Alarm && a.action.is_some()) && a.kind != AskKind::Triage {
         candidates.push(("ack", Command::Ack { ask: ask.into() }));
     }
     candidates.into_iter().map(|(l, cmd)| offer(l, cmd)).collect()

@@ -386,8 +386,7 @@ impl<'a> Poster<'a> {
                 | AskKind::NewPr
                 | AskKind::Door
                 | AskKind::Mock
-                | AskKind::Triage
-                | AskKind::PlatMismatch => false,
+                | AskKind::Triage => false,
             })
             .cloned()
             .collect();

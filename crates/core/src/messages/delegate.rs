@@ -43,7 +43,6 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, self_sustained: boo
     let rewake = c.delegated && !c.self_sustained && on && self_sustained;
     if on {
         crate::reviews::triage::release_on_delegate(&mut p, next.clone(), ctx);
-        crate::lifecycle::plat_mismatch::release_on_delegate(&mut p, &id);
     } else {
         p.put_card(next.clone());
     }

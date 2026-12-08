@@ -420,8 +420,6 @@ pub struct ProjectConfig {
     pub slots: u64,
     /// A folder of datasets, bound read-only at `/data` in its cards' walls when it exists (fac-173).
     pub data: Option<String>,
-    /// The absolute folder holding its plat map outside its repository (fac-945): its clones' `plat.store`.
-    pub plat_store: Option<String>,
     /// The Claude Code session a haiku wakes for this project (fac-265).
     #[serde(default)]
     pub orchestrator_session: Option<String>,

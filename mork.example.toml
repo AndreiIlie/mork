@@ -59,5 +59,3 @@ test = "cargo test"
 # checks = { command = "cargo clippy -- -D warnings", folder = "/path/to/my-app" }
 # install = "npm ci"
 # preview = "PORT=$MORK_PORT npm run dev"
-# A plat map kept outside the repository, as an absolute folder:
-# plat_store = "/path/to/my-app-plat"

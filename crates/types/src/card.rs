@@ -190,10 +190,6 @@ pub struct Card {
     /// The operator's switch or an orchestrator's start; kept across restarts and later runs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub visual: bool,
-    /// A full card of a plat-mapped project (fac-945): its project sets `plat_store`, or the commit its clone started
-    /// from holds `.plat/map.json`. Set once for the run, when its clone is made.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub plat: bool,
     /// A visual card's mock (fac-413, fac-636, fac-916): made at brief, or reopened at build; this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mock: Option<Mock>,
@@ -354,27 +350,10 @@ pub struct Gates {
     /// A non-final deliverable's `built`, waiting for its checkout capture to roll the seat into the next one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollover: Option<PendingRollover>,
-    /// A plat card's plat verify runs on this head, before its rollover or its checks (fac-945).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plat_verifying: Option<crate::ids::Sha>,
-    /// This head of a plat card passed plat verify (fac-945).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plat_verified: Option<crate::ids::Sha>,
-    /// This head's hard plat verify findings wait on the operator's ask, or on the amend he chose (fac-946).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plat_mismatch: Option<PlatMismatch>,
     /// The checks wait for a test slot (4.9.7).
     pub slot_wait: Option<crate::work::Purpose>,
     /// The clone's tree was clean at its last bundle.
     pub clean: bool,
-}
-
-/// A plat card's hard plat verify findings on `head`, held for the operator on `ask` (fac-946).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlatMismatch {
-    pub head: crate::ids::Sha,
-    pub ask: crate::AskId,
-    pub findings: Vec<String>,
 }
 
 /// What a non-final deliverable's `built` hands the next deliverable's fresh session.

@@ -39,9 +39,6 @@ pub enum AskKind {
     /// A failed review round waits for the operator's triage when delegation is off; on a delegated card a stalemate
     /// or a loop not converging waits for the orchestrator's, given (fac-680, fac-689, fac-694, fac-877).
     Triage,
-    /// A plat card's hard plat verify findings wait for the operator's Fix code or Accept & amend map, with delegation
-    /// off (fac-946): his alone.
-    PlatMismatch,
 }
 
 /// Something waiting on the operator.

@@ -12,7 +12,7 @@ use crate::decide::{Ctx, Intent};
 use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 
-fn evidence(p: &Poster<'_>, c: &Card, k: &Candidate, ctx: Ctx<'_>) -> Option<mork_types::routing::LandingEvidence> {
+fn evidence(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::routing::LandingEvidence> {
     let candidate = k.commit.clone()?;
     let submitted = c.head.clone()?;
     let round = crate::reviews::gate::card_for(p, c).and_then(|rc| {
@@ -21,8 +21,7 @@ fn evidence(p: &Poster<'_>, c: &Card, k: &Candidate, ctx: Ctx<'_>) -> Option<mor
             review.declined().filter(|r| r.base == k.on && r.submitted.as_ref() == Some(&submitted)).map(|r| r.n);
         let accepted = review.current().filter(|r| {
             let passed = r.verdict == Some(mork_types::review::Verdict::Passed) || declined == Some(r.n);
-            let gated = |x: &mork_types::review::Contents| crate::lifecycle::plat::gated(c, x, ctx.config).into_owned();
-            passed && (r.commit == candidate || gated(&r.contents()) == gated(&k.contents))
+            passed && (r.commit == candidate || r.contents() == k.contents)
         });
         accepted.max_by_key(|r| r.commit == candidate).map(|r| r.n)
     });
@@ -36,7 +35,7 @@ fn base(card: &Card, ctx: Ctx<'_>) -> String {
 /// Verified (fac-375): at the merge queue's front the local base moves to its candidate, or on a PR repository the
 /// candidate is pushed, the head recorded before, and its PR opened, the turns of the card held until it lands.
 pub fn publish(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
-    c.routing_landing = evidence(p, &c, &k, ctx);
+    c.routing_landing = evidence(p, &c, &k);
     let (Some(commit), Some(tree)) = (k.commit, k.tree) else { return };
     let id = c.id.clone();
     let hosted = ctx.config.projects.get(&c.project).is_some_and(|x| x.forge.hosted());
@@ -304,7 +303,7 @@ pub fn landed_at(
             crate::lifecycle::carried::status_write(p, &c, of, &pc.statuses.merged, true);
         }
     }
-    crate::lifecycle::plat::landed(p, &c, keep, ctx);
+    clone_goes(p, &id, c.run, keep);
     crate::agents::closing::card_ended(p, &id, false, ctx.config);
     let evidence = c.routing_landing.as_ref();
     let mut row =

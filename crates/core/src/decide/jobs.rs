@@ -28,15 +28,6 @@ fn what(purpose: &Purpose) -> String {
         Purpose::Install { card, .. } => format!("the install in {card}'s clone"),
         Purpose::Bundle { card, .. } => format!("the bundle of {card}'s clone"),
         Purpose::Check { card, head, .. } => format!("the checks of {card} on {}", head.short()),
-        Purpose::PlatCheck { card, .. } => format!("the plat check of {card}'s draft"),
-        Purpose::PlatApprove { card, deliverable } => {
-            format!("the plat approval stamp of {card}'s deliverable {deliverable}")
-        }
-        Purpose::PlatVerify { card, ends } => {
-            format!("the plat verify of {card} on {}", ends.last().map_or("", |h| h.short()))
-        }
-        Purpose::PlatAmend { card, deliverable } => format!("the plat amend of {card}'s deliverable {deliverable}"),
-        Purpose::PlatApply { card, .. } => format!("the plat apply of {card}'s plan after it landed"),
         Purpose::Suite { card, .. }
         | Purpose::JoinTest { card, .. }
         | Purpose::Incorporate { card, .. }
@@ -114,24 +105,12 @@ fn settlement(end: &JobEnd) -> Settlement {
 
 fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &JobEnd, ctx: Ctx<'_>) -> Settlement {
     let card = purpose.card().and_then(|c| p.card(c));
-    // plat apply runs after its card landed: its every end is told and lets the clone go, nothing run again (fac-945).
-    if matches!(purpose, Purpose::PlatApply { .. }) {
-        crate::lifecycle::plat::applied(p, card, purpose, end, ctx);
-        return settlement(end);
-    }
     // Non-bundle work settling after a card ended must never revive it, retry, or raise asks (fac-664).
     if let Some(c) = card.as_ref().filter(|c| !c.stage.is_live() && !matches!(purpose, Purpose::Bundle { .. })) {
         if crate::queue::order::is_train(Some(purpose)) {
             let _ = crate::queue::candidates::stale(p, c, purpose);
             crate::queue::train::maintain(p, c.project.as_str(), ctx);
         }
-        return settlement(end);
-    }
-    // An amend that couldn't run raises its card's mismatch ask again under its words, never an error ask (fac-946).
-    if let (Purpose::PlatAmend { .. }, Some(c)) = (purpose, card.as_ref())
-        && let JobEnd::Failed { words } | JobEnd::Finished { reply: Err(words), .. } = end
-    {
-        crate::lifecycle::plat_mismatch::amended(p, c.clone(), purpose, false, std::slice::from_ref(words), ctx);
         return settlement(end);
     }
     match (end, card) {
@@ -207,18 +186,6 @@ fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_ty
             Ok(run) => crate::lifecycle::gates::check_ended(p, card, run, fork, ctx),
             Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
         },
-        Purpose::PlatCheck { .. } => match serde_json::from_value::<Vec<String>>(v["problems"].clone()) {
-            Ok(problems) => crate::lifecycle::plat::checked(p, card, purpose, job, &problems, ctx),
-            Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
-        },
-        Purpose::PlatApprove { .. } => crate::lifecycle::plat::stamped(p, &card.id, purpose),
-        Purpose::PlatVerify { .. } => match serde_json::from_value::<Vec<String>>(v["findings"].clone()) {
-            Ok(findings) => crate::lifecycle::plat::verified(p, card, purpose, &findings, ctx),
-            Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
-        },
-        Purpose::PlatAmend { .. } => crate::lifecycle::plat_mismatch::amend_ended(p, card, purpose, v, ctx),
-        // Settled in `routed`, whatever its end.
-        Purpose::PlatApply { .. } => {}
         // An older build's suite, join or run of the queue in the card's clone: the train runs them now.
         Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {}
         Purpose::Candidate { .. } => match serde_json::from_value::<Made>(v.clone()) {

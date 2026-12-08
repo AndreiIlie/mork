@@ -881,7 +881,6 @@ fn drive_pr_candidate(sim: &mut Sim, rc: &str, commit: &mork_types::Sha, files: 
         conflicts: Vec::new(),
         into_pushed: false,
         review_changes: Some(common::contents(commit.as_str(), changed)),
-        plat_refused: Vec::new(),
     };
     sim.end_job(&id, serde_json::to_value(made).unwrap());
     let check =

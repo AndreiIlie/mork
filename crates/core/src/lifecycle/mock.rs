@@ -124,11 +124,7 @@ fn refresh_draft(c: &mut Card, old: &str, current: Option<&str>) {
     let at_brief = briefing(c);
     let Some(draft) = c.draft.as_mut() else { return };
     let replacement = current.unwrap_or("mock unavailable");
-    if at_brief && c.plat && !c.recap && current.is_none() && !draft.contains(old) {
-        draft.push_str("\n\nMock unavailable. No port in the configured range is available.");
-    } else {
-        *draft = draft.replace(old, replacement);
-    }
+    *draft = draft.replace(old, replacement);
     if at_brief && let Some(sketch) = &mut c.sketch {
         for line in sketch.changes.iter_mut().chain(&mut sketch.code_shape) {
             *line = line.replace(old, replacement);

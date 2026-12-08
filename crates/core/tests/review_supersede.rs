@@ -108,7 +108,6 @@ fn prepare_entry_round(sim: &mut Sim, rc: &str, commit: &Sha, files: &[&str]) {
         conflicts: Vec::new(),
         into_pushed: false,
         review_changes: Some(contents(commit.as_str(), files)),
-        plat_refused: Vec::new(),
     };
     sim.end_job(&id, serde_json::to_value(made).unwrap());
     train_checks(sim, rc, commit, &tree, &[]);
@@ -466,7 +465,6 @@ fn setup_linked_round_two(sim: &mut Sim, card: &str, c2: &Sha) -> (String, JobId
         conflicts: Vec::new(),
         into_pushed: false,
         review_changes: None,
-        plat_refused: Vec::new(),
     };
     sim.end_job(&cand_id, serde_json::to_value(made).unwrap());
     train_checks(sim, card, c2, &tree, &[]);
@@ -607,7 +605,6 @@ fn sync_open_head_skips_while_prepare_runs() {
         conflicts: Vec::new(),
         into_pushed: false,
         review_changes: Some(contents(c2.as_str(), &["src/a.rs"])),
-        plat_refused: Vec::new(),
     };
     sim.end_job(&cand_id, serde_json::to_value(made).unwrap());
     assert!(matches!(sim.card(rc).landing, Some(Landing::Test(_))), "Prepare job must advance to Test");
@@ -759,7 +756,6 @@ fn overlapping_base_move_reverifies_with_the_same_reviewer() {
         commit: Some(merged.clone()),
         contents: contents("merged", &["src/a.rs"]),
         review_changes: None,
-        plat_refused: Vec::new(),
     };
     sim.answer_job(
         "candidate on moved base",

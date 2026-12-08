@@ -9,7 +9,6 @@ use mork_types::{CardId, Sha};
 use super::Engine;
 use super::work::{Plan, fresh_dir, json_of, plan};
 use crate::git::mirror;
-use crate::jobs::plat_apply::PlatPart;
 use crate::jobs::work::{BundleIn, Order, RebasePrevious};
 use crate::paths::Home;
 use crate::random;
@@ -109,7 +108,6 @@ impl Worktree {
             previous: prev.bundle,
             extra: prev.extra,
             rebase_previous: prev.rebase,
-            plat: p.plat_store.clone(),
         };
         pl.files.insert("work.json".into(), json_of(&order)?);
         pl.copies.insert("start.bundle".into(), bundle);
@@ -223,7 +221,6 @@ impl Worktree {
             None => None,
         };
         let branch = c.branch.clone().unwrap_or_else(|| card.as_str().to_owned());
-        let (mut pl, plat) = self.plat_part(pl, card, head, dir.display().to_string())?;
         let order = Order::Candidate {
             head: head_in,
             on: on_in,
@@ -231,24 +228,9 @@ impl Worktree {
             branch,
             base: p.base.clone(),
             exclude: p.copy.clone(),
-            plat,
         };
         pl.files.insert("work.json".into(), json_of(&order)?);
         Ok(pl)
-    }
-
-    // An in-repo plat map's card's plan applied in its candidate: its ends and sealed plat state, made if missing and
-    // read-only, the clone shown at /work/<project>, where plat finds the approvals the approve job made.
-    fn plat_part(&self, pl: Plan, card: &CardId, head: &Sha, dir: String) -> Result<(Plan, Option<PlatPart>), String> {
-        if !mork_core::lifecycle::plat::in_repo(&self.card, Some(&self.project)) {
-            return Ok((pl, None));
-        }
-        let state = self.home.plat(card.as_str()).join("state");
-        std::fs::create_dir_all(&state).map_err(|e| format!("{}: {e}", state.display()))?;
-        let state = state.display().to_string();
-        let ends = mork_core::lifecycle::plat::ends(&self.card, head);
-        let pl = pl.ro(state.clone()).in_clone(dir);
-        Ok((pl, Some(PlatPart { card: card.as_str().to_owned(), ends, state })))
     }
 }
 
@@ -256,58 +238,4 @@ impl Worktree {
 // nor where the card's own branch has the base's name.
 fn local_base(c: &Card, branch: &str, base: &str) -> Option<String> {
     (c.mode != Mode::Review && branch != base).then(|| base.to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    // why: a failed fixture or assertion must fail the test.
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-
-    #[test]
-    fn only_an_in_repo_plat_cards_candidate_applies_its_plan() {
-        let home = Home::new(std::env::temp_dir().join(format!("plat-part-{}", random::uuid().unwrap())));
-        let project = |store: Option<&str>| -> ProjectConfig {
-            serde_json::from_value(serde_json::json!({
-                "repo": "/repo", "test": "cargo test", "plat_store": store,
-                "board": {"kind": "markdown", "path": "/board"}
-            }))
-            .unwrap()
-        };
-        let mut card = Card::new("ex-1".into(), "ex", "ex-1", Mode::Full, 1, 0);
-        card.plat = true;
-        let head = Sha::new("a".repeat(40));
-        let work = |card: &Card, store| Worktree {
-            home: home.clone(),
-            card: card.clone(),
-            project: project(store),
-            argv: vec![],
-        };
-        let dir = home.trains().join("ex-1-3").display().to_string();
-        let purpose = Purpose::Candidate {
-            card: card.id.clone(),
-            head: head.clone(),
-            on: head.clone(),
-            pushed: None,
-            clone: 3,
-            retry: None,
-        };
-        let candidate = |card: &Card, store| {
-            let pl = plan(&purpose, JobKind::Bundle, vec![], &dir, "ex").rw(dir.clone());
-            work(card, store).plat_part(pl, &card.id, &head, dir.clone()).unwrap()
-        };
-        let (pl, part) = candidate(&card, None);
-        let state = home.plat("ex-1").join("state").display().to_string();
-        assert_eq!(part, Some(PlatPart { card: "ex-1".into(), ends: vec![head.clone()], state: state.clone() }));
-        assert!(std::path::Path::new(&state).is_dir(), "the sealed state is made for its read-only mount");
-        assert_eq!((pl.read_only, pl.read_write), (vec![state], vec![dir.clone()]), "its approvals read-only");
-        assert_eq!(pl.clone.as_deref(), Some(dir.as_str()), "the candidate shown at /work/<project>");
-        for (plat, store) in [(true, Some("/maps/ex")), (false, None)] {
-            card.plat = plat;
-            let (pl, part) = candidate(&card, store);
-            assert_eq!((part, pl.read_only.len(), pl.clone), (None, 0, None), "{store:?}");
-        }
-        std::fs::remove_dir_all(home.root()).unwrap();
-    }
 }

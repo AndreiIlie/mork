@@ -247,7 +247,7 @@ pub fn system() -> std::io::Result<Vec<Mount>> {
 }
 
 fn binds(p: &WallPlaces) -> Vec<Mount> {
-    // A home also listed read-only is a wall's that writes nothing, as a plat map host's (fac-946).
+    // A home also listed read-only is a wall's that writes nothing (fac-946).
     let home_writable = !p.read_only.contains(&p.agent_home);
     let mut binds = vec![p.bind(&p.agent_home, home_writable), Mount::Ro { path: p.run_dir.clone() }];
     binds.extend(p.read_only.iter().filter(|r| **r != p.agent_home).map(|r| p.bind(r, false)));

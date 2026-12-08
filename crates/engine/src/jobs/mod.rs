@@ -15,7 +15,6 @@ pub mod identity;
 pub mod launch;
 pub mod local_checks;
 pub mod outputs;
-pub mod plat_apply;
 pub mod preview;
 pub mod proclog;
 pub mod procs;

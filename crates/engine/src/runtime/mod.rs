@@ -24,8 +24,6 @@ mod mock_kept;
 mod mocks;
 mod outside;
 mod pipe;
-mod plat;
-mod plat_maps;
 mod ports;
 mod previews;
 mod pump;
@@ -234,8 +232,6 @@ pub struct Engine {
     pub previews: previews::Previews,
     /// The visual cards' mock hosts (fac-258).
     pub mocks: mocks::Mocks,
-    /// The plat cards' maps open in windows (fac-946).
-    pub plat_maps: plat_maps::PlatMaps,
     /// The live cards' suite runs, read as they run (fac-697).
     pub suites: BTreeMap<JobId, suite_watch::SuiteRead>,
     /// The announced Codex resets feed's poll (fac-843).
@@ -465,7 +461,6 @@ impl Engine {
         self.poll_update_check();
         self.previews_tick();
         self.mocks_tick();
-        self.plat_maps_tick();
         self.restore_turns();
         self.refresh_outside();
         self.publish_steps();
@@ -483,7 +478,6 @@ impl Engine {
         self.hooks_settle();
         self.previews_end();
         self.mocks_end();
-        self.plat_maps_end();
         // Batches written during preview or mock teardown settle before exit (fac-665).
         self.settle_waiting_wakes();
     }

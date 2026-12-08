@@ -41,7 +41,6 @@ A deliverable another follows ends with a fresh session of yours for the next on
   Its report reaches your running turn or wakes you, as the Mork manual's "Turns and sessions" says.
   If you read a report during independent work, act on it in that turn.
 - **A fix request:** the checks' findings, a failed verification of its candidate (its review card's round after triage or directly on a delegated card, "Review round <n> of <card>" failed, its suite's failure, or both in one request once both ended), a review of its PR at a head no verification passed ("PR <n>'s review of … came back"), or the merge queue's failed run.
-  On a plat card, `plat verify`'s hard findings reach you so too, with delegation off only once the operator chose Fix code; after his Accept & amend map on an in-repo map, "Commit the amended plat plan" asks you to commit `.plat/plans/<card>.json` exactly as amended and answer `built` again.
   Fix them yourself and end `built` again once all the fixes are in.
   The `joins-and-the-train` skill's "A failed round with findings" and "Fixing a round's findings" say how a round's findings reach you, what each mark means, how to run the copied proofs, and what to read before `built`.
   For a folded branch review round, never raise an ask to weigh its findings, and fix none of them before the request arrives.

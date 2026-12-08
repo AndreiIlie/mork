@@ -82,7 +82,6 @@ fn made(commit: &Sha, cargo: bool) -> Value {
         conflicts: Vec::new(),
         into_pushed: false,
         review_changes: Some(contents(commit.as_str(), &["src/a.rs"])),
-        plat_refused: Vec::new(),
     })
 }
 

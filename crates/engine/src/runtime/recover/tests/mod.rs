@@ -134,7 +134,6 @@ impl Fixture {
             closing_dirs: Default::default(),
             previews: Default::default(),
             mocks: Default::default(),
-            plat_maps: Default::default(),
             suites: Default::default(),
             tunnels: Default::default(),
             codex_resets: Default::default(),

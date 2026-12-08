@@ -137,9 +137,8 @@ fn ask(p: &mut Poster<'_>, c: &Card, from: &Sender, words: Option<&str>) -> u64 
         Sender::Agent(_) | Sender::Engine | Sender::Pa => "its builder".to_owned(),
     };
     let said = words.map(|w| format!("\n\nThe words it was sent back with:\n\n{w}")).unwrap_or_default();
-    let plat = super::plat::brief_words(c, p.ctx.config);
     let text = format!(
-        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay, and you agree the new plan in a fresh session. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. On visual cards, update the shared mock for each deliverable.{plat}{said}"
+        "{id} is back at brief: {who} sent it back after its plan's approval. Its submission is withdrawn and its build held until a new plan's approve; its commits stay, and you agree the new plan in a fresh session. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to agree the replacement as the `agreeing-a-specification` skill says. Only a recap from a turn that read this request counts. Record the replacement outline and recap its first standalone plan. On visual cards, update the shared mock for each deliverable.{said}"
     );
     crate::messages::requests::ask_agent(p, id, Role::Builder, "Agree the new plan", &text)
 }

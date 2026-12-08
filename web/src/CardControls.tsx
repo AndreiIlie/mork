@@ -11,15 +11,13 @@ import { TextLink } from "./ui/TextLink";
 
 const LEVELS = ["Off", "Delegated", "Self-sustained"] as const;
 
-export function CardControls({ card, status, live, titleRef, onDetail, map }: {
+export function CardControls({ card, status, live, titleRef, onDetail }: {
   card: CardHeader;
   status: Color;
   live: boolean;
   /** The title button, which the card modal returns focus to when it closes. */
   titleRef: RefObject<HTMLButtonElement | null>;
   onDetail: () => void;
-  /** A plat card's map: whether it is open, and the Map button's toggle. */
-  map?: { open: boolean; toggle: () => void };
 }) {
   const { pending, refusals, press } = useHandOffers();
   const [strip, setStrip] = useState<"brief" | "close" | null>(null);
@@ -78,7 +76,6 @@ export function CardControls({ card, status, live, titleRef, onDetail, map }: {
                 if (command) send("Delegation", command);
               }}
             />
-            {map && <Button tier="secondary" pressed={map.open} onClick={map.toggle}>Map</Button>}
             <Button tier="secondary" disabled={disabled || !brief || !flipVisual} pressed={visual?.position === 1} onClick={() => send("Visual", flipVisual)}>Visual</Button>
             {preview?.on && <a href={preview.url} target="_blank" rel="noreferrer" className="font-mono text-label-12 text-gray-900 underline">{preview.url.replace(/^http:\/\//, "").replace(/\/$/, "")}</a>}
             <Button tier="secondary" pressed={preview?.on === true} disabled={disabled || !preview?.enabled} onClick={() => send("Preview", { preview: { card: card.id, action: preview?.on ? "stop" : "start" } })}>Preview</Button>

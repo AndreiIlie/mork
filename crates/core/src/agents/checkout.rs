@@ -21,10 +21,8 @@ fn failed_capture(w: &Purpose, card: &CardId) -> bool {
     matches!(w, Purpose::Bundle { base_in: None, .. }) && bundle(w, card)
 }
 
-// A plat card's approval stamp holds its builder's turns as a capture does (fac-945).
 pub(crate) fn capture_pending(state: &State, card: &CardId) -> bool {
-    crate::lifecycle::plat::holds(state, card)
-        || state.owed_work.values().any(|w| bundle(w, card))
+    state.owed_work.values().any(|w| bundle(w, card))
         || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(|w| bundle(w, card)))
         || state.cards.get(card).is_some_and(|c| c.failed_job.as_ref().is_some_and(|w| failed_capture(w, card)))
         || state.actions.values().any(|a| {
@@ -33,13 +31,6 @@ pub(crate) fn capture_pending(state: &State, card: &CardId) -> bool {
                 && matches!(a.status, ActionStatus::Pending | ActionStatus::Started | ActionStatus::Held)
                 && matches!(&a.what, ActionWhat::Take { card: id, .. } if id == card)
         })
-}
-
-/// Whether a writable turn of the card's runs or its head's capture is pending: no other job writes or reads the
-/// checkout as its head meanwhile.
-pub(crate) fn written(state: &State, card: &CardId) -> bool {
-    let of = |j: &Job| crate::memory::seat_card(state, &j.owner).is_some_and(|c| c.id == *card);
-    capture_pending(state, card) || state.jobs.values().any(|j| j.settled.is_none() && j.checkout_writer && of(j))
 }
 
 // The card's own builder in its room, past the approval of its plan.

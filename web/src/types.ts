@@ -100,8 +100,7 @@ export type AskKind =
   | "new-pr"
   | "door"
   | "mock"
-  | "triage"
-  | "plat-mismatch";
+  | "triage";
 
 export type Author =
   | { is: "operator" }
@@ -195,8 +194,6 @@ export type CardHeader = {
   clone: string | null;
   about: CardAbout;
   parent?: CardId;
-  plat?: boolean;
-  plat_stamp_pending?: boolean;
 };
 
 export type CardId = string;
@@ -281,15 +278,6 @@ export type Command =
   | { tunnel: {
       name: string;
       open: boolean;
-    } }
-  | { "plat.map": {
-      card: CardId;
-      open: boolean;
-    } }
-  | { "plat.mismatch": {
-      card: CardId;
-      ask: AskId;
-      choice: MismatchChoice;
     } }
   | { "config.change": {
       change: ConfigChange;
@@ -1018,10 +1006,6 @@ export type MessagesView = {
   earlier: number;
   pinned?: Array<MessageView>;
 };
-
-export type MismatchChoice =
-  | "fix"
-  | "amend";
 
 export type Mode =
   | "full"

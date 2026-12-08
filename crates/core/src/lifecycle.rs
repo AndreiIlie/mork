@@ -13,8 +13,6 @@ pub mod lookback;
 pub mod mock;
 pub mod overlaps;
 pub mod plan;
-pub mod plat;
-pub(crate) mod plat_mismatch;
 pub mod preview;
 pub mod rebrief;
 pub mod reopen;
@@ -50,8 +48,6 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         lookback::start(state, project, read.as_deref(), ctx)
     } else if let Command::Approve { card, ask } = cmd {
         brief::approve(state, from, card.as_str(), ask.as_ref(), ctx)
-    } else if let Command::PlatMismatch { card, ask, choice } = cmd {
-        plat_mismatch::answer(state, card, ask, *choice, ctx)
     } else if let Command::Mock { card } = cmd {
         reopen::reopen(state, card, ctx)
     } else if let Command::Brief { card, words } = cmd {

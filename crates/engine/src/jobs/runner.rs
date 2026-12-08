@@ -59,10 +59,10 @@ fn merge_in(dir: &Path, what: &str, message: &str) -> Result<Vec<String>, WorkEr
     Ok(list.lines().map(str::to_owned).collect())
 }
 
-/// The candidate, in an empty folder: the branch at the commit pushed last or the head, the head merged in, an in-repo
-/// plat map's plan applied, the commit made and bundled out; a conflict (its merge aborted) or a refused apply named.
+/// The candidate, in an empty folder: the branch at the commit pushed last or the head, the head merged in, then the
+/// commit made and bundled out for the mirror. A conflict is named, its merge aborted.
 pub fn candidate(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
-    let Order::Candidate { head: h, on, pushed, branch, base, exclude, plat } = order else {
+    let Order::Candidate { head: h, on, pushed, branch, base, exclude } = order else {
         return Err(WorkError::Order("not a candidate".into()));
     };
     git(dir, &["init", "-q"])?;
@@ -88,14 +88,6 @@ pub fn candidate(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> 
     if !conflicts.is_empty() {
         let made = json!({"conflicts": conflicts, "into_pushed": into_pushed, "commit": null, "tree": null});
         return write(io, "made.json", &made);
-    }
-    let refused = plat.as_ref().map(|p| super::plat_apply::apply(dir, io, p, branch)).transpose()?.unwrap_or_default();
-    if !refused.is_empty() {
-        return write(
-            io,
-            "made.json",
-            &json!({"conflicts": [], "commit": null, "tree": null, "plat_refused": refused}),
-        );
     }
     let made = head(dir);
     let tree = git(dir, &["rev-parse", "HEAD^{tree}"]).ok();

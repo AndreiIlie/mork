@@ -7,9 +7,6 @@ impl Engine {
         let card = mork_core::messages::places::card_of(&self.state, &a.place);
         let record = card.as_ref().and_then(|id| self.state.cards.get(id));
         let mut place = if closing::ending_turn(a) { self.closing_place(a)? } else { self.running_place(a, record)? };
-        // The project's plat store, read-only in every seat's wall, closing turns' too, where `plat.store` names it
-        // (fac-945).
-        place.read_only.extend(record.and_then(|c| self.ctx.config.projects.get(&c.project)?.plat_store.clone()));
         place.project = record.map(|c| c.project.clone());
         place.clone = record.map(|c| self.clone_dir(c.id.as_str()).display().to_string());
         let key = match card.as_ref() {
@@ -19,10 +16,6 @@ impl Engine {
         };
         let root = self.opts.home.work();
         crate::seat_homes::mkdir(&root, Path::new(key)).map_err(|e| e.to_string())?;
-        // A plat card's draft plan is written in the card's shared folder, `MORK_PLAT_DRAFT` (fac-945).
-        if record.is_some_and(|c| c.plat) {
-            crate::seat_homes::mkdir(&root, &Path::new(key).join("plat")).map_err(|e| e.to_string())?;
-        }
         place.read_write.push(root.join(key).display().to_string());
         Ok(place)
     }
@@ -76,9 +69,6 @@ impl Engine {
         let project = self.ctx.config.projects.get(&card.project);
         // The checks folder's checkout, read-only, for `mork test --checks` (4.9.1, fac-165).
         read_only.extend(project.and_then(|p| p.checks.as_ref()).map(|k| self.checks_mount(&k.folder)));
-        if card.plat && matches!(a.role, mork_types::reply::Role::Builder | mork_types::reply::Role::Researcher) {
-            env.insert("MORK_PLAT_DRAFT".into(), self.opts.home.plat_draft(card.id.as_str()).display().to_string());
-        }
         if let Some(port) = card.port {
             env.insert("MORK_PORT".into(), port.to_string());
         }

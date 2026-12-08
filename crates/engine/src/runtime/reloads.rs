@@ -32,7 +32,6 @@ impl Engine {
         self.previews_end();
         self.wakes_cut_for_reload();
         self.mocks_end();
-        self.plat_maps_end();
         self.wall_runs_end();
         // Batches written during preview or mock teardown settle before exec (fac-665).
         self.settle_waiting_wakes();

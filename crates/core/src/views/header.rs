@@ -28,8 +28,6 @@ pub(super) fn header(state: &State, card: &Card, outside: &Outside, ctx: Ctx<'_>
         clone: outside.clones.get(&card.id).cloned(),
         about: about(state, card, outside, ctx),
         parent: folded_parent(state, card),
-        plat: card.plat,
-        plat_stamp_pending: card.plat && crate::lifecycle::plat::stamp_pending(state, &card.id),
     }
 }
 

@@ -95,7 +95,6 @@ impl Sim {
             commit: c.head,
             contents: c.contents,
             review_changes: None,
-            plat_refused: Vec::new(),
         };
         self.answer_job("candidate", |p| of(p, card) && matches!(p, Purpose::Candidate { .. }), json!(m))
     }

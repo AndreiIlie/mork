@@ -354,5 +354,5 @@ fn fac_946_a_home_also_listed_read_only_is_bound_read_only() {
     };
     assert_eq!(of(&places), [Mount::Rw { path: home.clone() }]);
     places.read_only.push(home.clone());
-    assert_eq!(of(&places), [Mount::Ro { path: home.clone() }], "a wall that writes nothing, as a plat map host's");
+    assert_eq!(of(&places), [Mount::Ro { path: home.clone() }], "a wall that writes nothing");
 }

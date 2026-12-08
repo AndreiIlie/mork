@@ -120,17 +120,11 @@ pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>)
         | Purpose::Final { .. }
         | Purpose::Candidate { .. }
         | Purpose::TrainRun { .. }
-        | Purpose::WallTests { .. }
-        | Purpose::PlatApply { .. } => {}
-        Purpose::PlatApprove { .. } if !crate::lifecycle::plat::restamps(&c) => {}
+        | Purpose::WallTests { .. } => {}
         Purpose::Clone { .. }
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }
         | Purpose::Check { .. }
-        | Purpose::PlatCheck { .. }
-        | Purpose::PlatApprove { .. }
-        | Purpose::PlatVerify { .. }
-        | Purpose::PlatAmend { .. }
         | Purpose::Build { .. } => super::leases::start_job(p, purpose.clone(), ctx),
     }
 }

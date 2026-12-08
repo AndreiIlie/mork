@@ -88,18 +88,6 @@ impl Home {
     pub fn work(&self) -> PathBuf {
         self.root.join("work")
     }
-    /// A plat card's draft plan (fac-945), `MORK_PLAT_DRAFT`: in its shared work folder, named by its plan id.
-    pub fn plat_draft(&self, card: &str) -> PathBuf {
-        self.work().join(card).join("plat").join(format!("{card}.json"))
-    }
-    /// The cards' sealed plat folders (fac-945), in no seat's wall.
-    pub fn plats(&self) -> PathBuf {
-        self.root.join("plat")
-    }
-    /// A plat card's sealed folder: `offered/`, the draft its recap offered, and `state/`, plat's approvals.
-    pub fn plat(&self, card: &str) -> PathBuf {
-        self.plats().join(card)
-    }
     pub fn builds(&self) -> PathBuf {
         self.root.join("builds")
     }

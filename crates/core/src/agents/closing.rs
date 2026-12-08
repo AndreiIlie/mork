@@ -86,10 +86,10 @@ fn live(state: &State, place: &str) -> bool {
     crate::messages::places::card_of(state, place).and_then(|c| state.cards.get(&c)).is_some_and(|c| c.stage.is_live())
 }
 
-/// Whether a closed card's clone is still going: plat apply after its landing or its last bundle, owed or running, the
+/// Whether a closed card's clone is still going: its last bundle, owed or running, the
 /// head it takes, then the clone's removal (4.13.6), each of which ends, so nothing waits on it for good.
 pub fn clone_going(state: &State, card: &str) -> bool {
-    let bundle = |w: &Purpose| matches!(w, Purpose::Bundle { card: c, .. } | Purpose::PlatApply { card: c, .. } if c.as_str() == card);
+    let bundle = |w: &Purpose| matches!(w, Purpose::Bundle { card: c, .. } if c.as_str() == card);
     let running = state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(bundle));
     let acting = state.actions.values().any(|x| {
         matches!(&x.what, ActionWhat::RemoveClone { card: c, .. } | ActionWhat::Take { card: c, .. } if c.as_str() == card)

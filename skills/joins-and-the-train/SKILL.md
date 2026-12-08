@@ -15,7 +15,6 @@ A running PR review keeps its round when the new head has the same diff against 
 Our card's new head takes it out, and passing its checks puts it back.
 
 **Verification, in order:** its destination merged into the branch (`Merge <base> into <branch>`), then the project's checks, unless they passed on that commit; then, on that same commit, its review card's round and the whole suite side by side, neither waiting for the other.
-On a plat card with an in-repo map, `plat apply` folds its plan into `.plat/map.json` as one more commit after that merge, before the checks; a refused apply returns the card to its builder with plat's lines.
 The round starts from the files no passed round approved as it has them.
 A pull request or branch starts from changes since its last reviewed source head, including failed rounds, rebases and reverts, with the whole change as context.
 Reviewers trace fixes and merged base changes into affected callers and dependents.
@@ -29,7 +28,7 @@ Its run is the project's install and its steps, the commit and its tracked files
 On a project without pull requests, our verified card enters its project's merge queue at the back and waits there, its agents needed for nothing.
 One card at a time lands, the front, in the order they entered.
 With the base where its candidate was made, its verified candidate lands as it is, run again for nothing; with the base moved, the new tip is merged into it and its checks and its suite run again, no round: passed, it lands.
-When that merge changes files its rounds approved, an in-repo plat map's `.plat/map.json` aside, it leaves the queue to be verified again, its round and its suite, and enters again at its back.
+When that merge changes files its rounds approved, it leaves the queue to be verified again, its round and its suite, and enters again at its back.
 The card's turns are held from its landing step until it lands, unless the queue waits on the operator.
 With `forge.backup` configured, each local landing also queues a non-forced push of the current base to that remote; its attempt may delay the next landing for up to two minutes, and failure leaves the card done with a held backup action.
 

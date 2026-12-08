@@ -30,7 +30,6 @@ pub fn word(k: AskKind) -> &'static str {
         AskKind::Door => "door",
         AskKind::Mock => "mock",
         AskKind::Triage => "triage",
-        AskKind::PlatMismatch => "plat-mismatch",
     }
 }
 

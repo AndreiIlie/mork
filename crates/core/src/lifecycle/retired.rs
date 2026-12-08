@@ -1,5 +1,5 @@
-//! A submission its reopened mock (fac-591) or its return to brief (fac-638) withdrew: its bundles, takes, checks, plat
-//! verifies, push and PR opening retired by identity: none moves the head, passes or fails a later one, asks or reruns.
+//! A submission its reopened mock (fac-591) or its return to brief (fac-638) withdrew: its bundles, takes, checks,
+//! push and PR opening retired by identity: none moves the head, passes or fails a later submission, asks or reruns.
 
 use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::card::Card;
@@ -86,11 +86,10 @@ fn publishing(p: &mut Poster<'_>, id: &CardId) {
     }
 }
 
-// A bundle reading the card's clone for a head, or a check or plat verify of one (fac-945); with `imports`, a base's
-// import's bundle too.
+// A bundle reading the card's clone for a head, or a check of one; with `imports`, a base's import's bundle too.
 fn submission(w: &Purpose, id: &CardId, imports: bool) -> bool {
     let bundle = matches!(w, Purpose::Bundle { card, base_in, refresh: None, .. } if card == id && (imports || base_in.is_none()));
-    bundle || matches!(w, Purpose::Check { card, .. } | Purpose::PlatVerify { card, .. } if card == id)
+    bundle || matches!(w, Purpose::Check { card, .. } if card == id)
 }
 
 // Still to settle or return: a job not settled, or a take of it under way.

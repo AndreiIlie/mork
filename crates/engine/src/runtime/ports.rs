@@ -26,6 +26,6 @@ fn claims_busy_port(state: &State, change: &Change) -> bool {
     preview.into_iter().chain(mock).any(busy)
 }
 
-pub(super) fn busy(port: u16) -> bool {
+fn busy(port: u16) -> bool {
     TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_err()
 }

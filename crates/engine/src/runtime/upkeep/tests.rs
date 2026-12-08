@@ -218,7 +218,6 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
     }
     for id in ["orphan", "proofs", "held", "worker", "busy", "live", "unknown", "cwd"] {
         dir(home.work().join(id));
-        dir(home.plat(id).join("state"));
         dir(home.clones().join(id).join(".git"));
         fs::write(home.clones().join(id).join("source"), "file").unwrap();
     }
@@ -239,13 +238,11 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
 
     ArtifactUsers::new(home, &state).prune_cards(home, &state, |c| c.as_str() == "worker");
     assert!(!home.work().join("orphan").exists());
-    assert!(!home.plat("orphan").exists());
     assert!(!home.work().join("proofs").exists());
     assert!(!home.clones().join("orphan").exists());
     assert!(proof.is_file());
     for id in ["busy", "live", "unknown", "cwd"] {
         assert!(home.work().join(id).exists(), "work disappeared for {id}");
-        assert!(home.plat(id).exists(), "plat folder disappeared for {id}");
         assert!(home.clones().join(id).exists(), "clone disappeared for {id}");
     }
     assert!(home.clones().join("held").exists());
@@ -254,7 +251,6 @@ fn card_sweep_uses_the_ended_index_and_preserves_jobs_proofs_and_cleanup() {
     state.jobs.values_mut().next().unwrap().settled = Some(Settlement::Applied);
     ArtifactUsers::new(home, &state).prune_cards(home, &state, |_| false);
     assert!(!home.work().join("busy").exists());
-    assert!(!home.plat("busy").exists());
     assert!(!home.clones().join("busy").exists());
     assert!(!home.clones().join("cwd").exists());
 }
