@@ -62,7 +62,7 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
         let _ = writeln!(out, "\n{recap}");
     }
     if c.recap {
-        out.push_str("\nThe plan waits for approval.\n");
+        let _ = writeln!(out, "\nThe {} waits for approval.", if planned { "plan" } else { "outline" });
     }
     if c.draft.is_none() {
         latest_ask(state, a, c.first_seq, out);
