@@ -1,8 +1,9 @@
 use mork_types::config::Cli;
 use mork_types::cost::Selection;
-use mork_types::state::Job;
+use mork_types::state::{Agent, Job};
 
 use crate::decide::{Ctx, JobEnd};
+use crate::post::Poster;
 use crate::state::{Change, CreditClosure, State};
 
 pub(super) fn blocked(state: &State, ctx: Ctx<'_>, account: &str, model: &str) -> bool {
@@ -14,6 +15,17 @@ pub(super) fn blocked(state: &State, ctx: Ctx<'_>, account: &str, model: &str) -
 
 fn stamp<'a>(ctx: Ctx<'a>, account: &str) -> Option<&'a str> {
     ctx.claude_accounts.get(account).and_then(|s| s.stamp.as_deref())
+}
+
+// Held reports can wake the parent in the same decision that closes a child's pair.
+pub(super) fn blocks_next_turn(p: &Poster<'_>, a: &Agent) -> bool {
+    super::models::turn_pair(p.state, a, p.ctx).is_some_and(|c| {
+        c.cli == Cli::Claude
+            && p.other.iter().any(|change| {
+                matches!(change, Change::PutCreditClosure { account, model, .. }
+                if c.account.as_ref() == Some(account) && c.model == *model)
+            })
+    })
 }
 
 pub(super) fn rejected(job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Option<Change> {

@@ -415,6 +415,22 @@ fn credit_rejection_in_dm_can_change_the_rooms_model_without_changing_pool() {
 }
 
 #[test]
+fn a_child_waiting_for_credits_releases_its_siblings_report() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    let spawn = |task| json!({"spawn": {"card": CARD, "role": "researcher", "task": task, "difficulty": "code=3.0"}});
+    s.turn_sending(BUILDER, &[spawn("First"), spawn("Second")], reply("working", "Delegated"));
+    s.take(CARD, "h1", "base1", &[]);
+    let (first, second) = ("web-1/researcher-1", "web-1/researcher-2");
+    fable_seat(&mut s, first, "operator");
+    let (id, _) = s.turn_started_with_argv(first, &["claude", "--model", FABLE, "--effort", "high"]);
+    s.turn(second, reply("reported", "Found"));
+    assert!(s.state.agents[BUILDER].held_reports.is_some() && !s.owed(BUILDER));
+    credit_failure(&mut s, id, None);
+    assert!(!s.owed(first) && s.owed(BUILDER));
+}
+
+#[test]
 fn auth_expiry_notifies_once_fails_over_engine_holds_picked_and_reopens_on_refresh() {
     let mut s = two_claude_sim();
     s.through_brief(CARD, "web");
