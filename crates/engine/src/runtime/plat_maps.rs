@@ -126,7 +126,7 @@ impl Engine {
     // wall's own temporary folders, and TCP to its own port alone.
     fn plat_map_spec(&self, plan: Plan, port: u16) -> Result<JobSpec, String> {
         let now = clock::now_ms();
-        let job = random::job_id(now, &plan.owner).map_err(|e| e.to_string())?;
+        let job = random::job_id(now, &plan.owner, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
         let toolchains = self.ctx.project_toolchains(plan.project.as_deref());
         // It has no `io/`: the clone stands in for one, then leaves the writable folders.
         let io = Path::new(&plan.cwd);
