@@ -31,6 +31,9 @@ pub(crate) fn standing_on(state: &State, card: &Card) -> Option<ReviewKind> {
 /// The catalog pairs the operator can select for this seat's wall.
 pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice> {
     offers(config, a, standing(state, a))
+        .into_iter()
+        .filter(|m| m.cli != Cli::Claude || config.claude_pools().any(|(_, p)| p.allows_model(&m.model)))
+        .collect()
 }
 
 fn offers(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<ModelChoice> {
@@ -90,14 +93,14 @@ pub(super) fn turn_pair<'a>(state: &State, a: &'a Agent, ctx: Ctx<'_>) -> Option
     turn_pair_on(state, ctx.config, a, card)
 }
 
-// A reached window or expired auth holds an override's or a kept seat's existing pair until reset or re-auth.
+// Model availability applies to every launch, including a closing turn that keeps its session's pair.
 pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     let closing = super::closing::ending_turn(a);
     turn_pair(state, a, ctx).is_some_and(|c| {
         let retry = super::resets::retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model);
         let inspect = if closing { retry.is_some() } else { c.by != super::choice::ENGINE };
         let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Default::default(), retry);
-        signs_in(state, a, ctx, c) || inspect && q.reached
+        q.pair_blocked || signs_in(state, a, ctx, c) || inspect && q.reached
     })
 }
 
@@ -113,7 +116,8 @@ pub fn launching(state: &State, config: &Config, a: &Agent) -> Option<Seat> {
 }
 
 fn account_of(config: &Config, name: &str) -> AccountChoice {
-    AccountChoice { name: name.to_owned(), label: config.pool_label(name) }
+    let exclude_models = config.claude_pool(name).and_then(|p| p.exclude_models.clone()).unwrap_or_default();
+    AccountChoice { name: name.to_owned(), label: config.pool_label(name), exclude_models }
 }
 
 fn setting_of(config: &Config, s: Seat) -> Setting {
@@ -272,36 +276,54 @@ const OPERATOR_EFFORTS: &str = "low, medium, high, xhigh or max";
 
 fn resolve_pick_account(
     config: &Config,
-    cli: Cli,
+    model: &ModelChoice,
     current: Option<&Choice>,
     account: Option<&str>,
 ) -> Result<Option<String>, String> {
-    if cli != Cli::Claude {
+    if model.cli != Cli::Claude {
         if account.is_some() {
             return Err("`--account` applies only to Claude models".into());
         }
         return Ok(None);
     }
-    let configured: Vec<&str> = config.claude_pools().map(|(name, _)| name).collect();
-    if configured.is_empty() {
+    if config.claude_pools().next().is_none() {
         return Err("no Claude pools are configured under `[pools]`".into());
     }
+    let eligible: Vec<&str> =
+        config.claude_pools().filter(|(_, p)| p.allows_model(&model.model)).map(|(name, _)| name).collect();
     if let Some(raw) = account.map(str::trim) {
-        return config
-            .resolve_claude_account(raw)
-            .map(|name| Some(name.to_owned()))
-            .ok_or_else(|| format!("no Claude pool `{raw}`: configured Claude pools are {}", configured.join(", ")));
+        let name = config.resolve_claude_account(raw).ok_or_else(|| {
+            let configured: Vec<_> = config.claude_pools().map(|(name, _)| name).collect();
+            format!("no Claude pool `{raw}`: configured Claude pools are {}", configured.join(", "))
+        })?;
+        if !eligible.contains(&name) {
+            return Err(format!("Claude pool `{name}` excludes `{}`", model.model));
+        }
+        return Ok(Some(name.to_owned()));
+    }
+    if eligible.is_empty() {
+        return Err(format!("every configured Claude pool excludes `{}`", model.model));
     }
     if let Some(acc) = current
         .filter(|c| c.cli == Cli::Claude)
         .and_then(|c| c.account.as_deref())
         .filter(|acc| config.claude_pool(acc).is_some())
     {
-        return Ok(Some(acc.to_owned()));
+        return if eligible.contains(&acc) {
+            Ok(Some(acc.to_owned()))
+        } else {
+            Err(format!(
+                "Claude pool `{acc}` excludes `{}`: pass `--account <name>` ({})",
+                model.model,
+                eligible.join(", ")
+            ))
+        };
     }
-    match configured.as_slice() {
+    match eligible.as_slice() {
         [only] => Ok(Some((*only).to_owned())),
-        many => Err(format!("more than one Claude pool is configured: pass `--account <name>` ({})", many.join(", "))),
+        many => {
+            Err(format!("more than one Claude pool allows this model: pass `--account <name>` ({})", many.join(", ")))
+        }
     }
 }
 
@@ -334,7 +356,7 @@ fn selection(
         let valid = list.split_last().map_or_else(String::new, |(l, r)| format!("{} or {l}", r.join(", ")));
         return Err(format!("{} takes no `{}`: name an effort, {valid}", m.label, effort.as_str()));
     }
-    let account = resolve_pick_account(config, m.cli, now, account)?;
+    let account = resolve_pick_account(config, &m, now, account)?;
     Ok((Setting { model: m, effort, account: None }, account))
 }
 

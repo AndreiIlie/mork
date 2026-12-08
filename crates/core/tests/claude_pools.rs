@@ -284,6 +284,136 @@ fn set_claude_seat(s: &mut Sim, agent: &str, account: &str, by: &str) {
     a.owed = Some(Owed::Wake);
 }
 
+fn fable_seat(s: &mut Sim, agent: &str, by: &str) {
+    set_claude_seat(s, agent, "max", by);
+    s.state.agents.get_mut(agent).unwrap().choice.as_mut().unwrap().model = FABLE.into();
+}
+
+fn availability_scores(s: &mut Sim) {
+    s.scores = claude_scores(&[
+        ("builder.reasoning", "claude", FABLE, "high", 1300.0, 1.0),
+        ("builder.reasoning", "claude", OPUS, "high", 1200.0, 1.0),
+    ]);
+}
+
+fn credit_failure(s: &mut Sim, id: mork_types::JobId, reset: Option<i64>) {
+    let session = SessionSeen { credit_rejected: Some(reset), started: true, ..Default::default() };
+    let end = mork_core::agents::recovery::end_of(false, Some((false, None)), None, session, || "credits".into());
+    s.apply(Event::JobEnded { id, end });
+}
+
+#[test]
+fn configured_exclusion_filters_offers_refuses_picks_and_holds_an_existing_override() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    availability_scores(&mut s);
+    fable_seat(&mut s, BUILDER, "operator");
+    s.config.pools.get_mut("max").unwrap().exclude_models = Some(vec![FABLE.into()]);
+    assert!(!s.owed(BUILDER));
+    let choices = |s: &Sim| mork_core::agents::models::choices_for(&s.state, &s.config, &s.state.agents[BUILDER]);
+    assert!(choices(&s).iter().any(|m| m.model == FABLE));
+    let pick = |account: &str| json!({"pick": {"agent": BUILDER, "account": account}});
+    assert!(s.operator(pick("claude max")).unwrap_err().message.contains("excludes"));
+    assert!(
+        s.operator(json!({"pick": {"agent": BUILDER, "model": FABLE, "effort": "high"}}))
+            .unwrap_err()
+            .message
+            .contains("--account")
+    );
+    s.operator(pick("claude team")).unwrap();
+    assert!(s.owed(BUILDER));
+
+    s.config.pools.get_mut("team").unwrap().exclude_models = Some(vec![FABLE.into()]);
+    assert!(!s.owed(BUILDER));
+    assert!(choices(&s).iter().all(|m| m.model != FABLE));
+    fable_seat(&mut s, BUILDER, choice::ENGINE);
+    s.apply(Event::Tick);
+    assert_eq!(s.state.agents[BUILDER].pending.as_ref().unwrap().model, OPUS);
+    assert!(s.owed(BUILDER));
+}
+
+#[test]
+fn credit_rejection_blocks_a_second_seat_and_allows_same_pool_retry() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.through_brief("web-2", "web");
+    availability_scores(&mut s);
+    s.config.pools.get_mut("team").unwrap().monthly = None;
+    fable_seat(&mut s, BUILDER, choice::ENGINE);
+    let second = "web-2/builder";
+    fable_seat(&mut s, second, "operator");
+    assert!(s.owed(second));
+    let reset = s.now / 1000 + 60;
+    let (id, _) = s.turn_started_with_argv(BUILDER, &["claude", "--model", FABLE, "--effort", "high"]);
+    credit_failure(&mut s, id, Some(reset));
+    assert!(!s.owed(second));
+    let quote_open = |s: &Sim, account, model| {
+        pools::quote(&s.state, s.ctx(), Some(account), Cli::Claude, model, &Default::default(), None).open
+    };
+    assert!(!quote_open(&s, "max", FABLE));
+    assert!(quote_open(&s, "max", OPUS));
+    assert!(quote_open(&s, "team", FABLE));
+    s.take(CARD, "h1", "base1", &[]);
+    s.apply(Event::Tick);
+    let retry = s.state.agents[BUILDER].pending.as_ref().unwrap();
+    assert_eq!((retry.account.as_deref(), retry.model.as_str()), (Some("max"), OPUS));
+    assert!(s.owed(BUILDER));
+    s.now = reset * 1000;
+    assert!(s.owed(second));
+}
+
+#[test]
+fn credit_rejection_with_no_reset_follows_launch_credentials_and_model() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    fable_seat(&mut s, BUILDER, "operator");
+    let (id, _) = s.turn_started_with_argv(BUILDER, &["claude", "--model", FABLE, "--effort", "high"]);
+    s.operator(json!({"pick": {"agent": BUILDER, "account": "team", "model": OPUS}})).unwrap();
+    credit_failure(&mut s, id, None);
+    assert_eq!(s.state.credit_closures["max"][FABLE].reset_ms, None);
+    assert_eq!(s.state.credit_closures["max"].len(), 1);
+    assert!(!s.state.credit_closures.contains_key("team"));
+    s.take(CARD, "h1", "base1", &[]);
+    assert!(s.owed(BUILDER));
+    s.operator(json!({"pick": {"agent": BUILDER, "account": "max", "model": FABLE}})).unwrap();
+    s.now += DAY_MS;
+    assert!(!s.owed(BUILDER));
+    s.claude_accounts.insert("max".into(), ClaudeAccountStatus::ready_with("refreshed"));
+    assert!(s.owed(BUILDER));
+}
+
+#[test]
+fn in_flight_credit_rejection_cannot_close_a_refreshed_login() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    fable_seat(&mut s, BUILDER, "operator");
+    let (id, _) = s.turn_started_with_argv(BUILDER, &["claude", "--model", FABLE, "--effort", "high"]);
+    s.claude_accounts.insert("max".into(), ClaudeAccountStatus::ready_with("refreshed"));
+    credit_failure(&mut s, id, None);
+    assert!(s.state.credit_closures.is_empty());
+    s.take(CARD, "h1", "base1", &[]);
+    assert!(s.owed(BUILDER));
+}
+
+#[test]
+fn credit_rejection_in_dm_can_change_the_rooms_model_without_changing_pool() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    availability_scores(&mut s);
+    s.config.pools.get_mut("team").unwrap().monthly = None;
+    fable_seat(&mut s, BUILDER, choice::ENGINE);
+    s.state.agents.get_mut(BUILDER).unwrap().owed = None;
+    s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
+    let dm = "web-1/builder/dm";
+    s.state.agents.get_mut(dm).unwrap().owed = Some(Owed::Wake);
+    let (id, _) = s.turn_started_with_argv(dm, &["claude", "--model", FABLE, "--effort", "high"]);
+    credit_failure(&mut s, id, None);
+    s.apply(Event::Tick);
+    let room_pick = s.state.agents[BUILDER].pending.as_ref().unwrap();
+    assert_eq!((room_pick.account.as_deref(), room_pick.model.as_str()), (Some("max"), OPUS));
+    assert_eq!(s.state.agents[dm].pending.as_ref(), Some(room_pick));
+}
+
 #[test]
 fn auth_expiry_notifies_once_fails_over_engine_holds_picked_and_reopens_on_refresh() {
     let mut s = two_claude_sim();
@@ -475,7 +605,8 @@ fn room_row_lists_claude_pools_in_order_and_names_the_seat_pool() {
         let room = mork_core::views::place::place(&s.state, CARD, Some(0), &Outside::default(), s.ctx());
         room.sessions.into_iter().find(|a| a.agent == BUILDER).unwrap()
     };
-    let pool = |name: &str, label: &str| AccountChoice { name: name.into(), label: label.into() };
+    let pool =
+        |name: &str, label: &str| AccountChoice { name: name.into(), label: label.into(), exclude_models: vec![] };
     let first = row(&s);
     assert_eq!(first.accounts, [pool("max", "claude max"), pool("team", "claude team")]);
     assert_eq!(first.setting.and_then(|x| x.account), Some(pool("max", "claude max")));

@@ -260,12 +260,14 @@ Under either bar, step 3 of the `reviewing-a-topic` skill says what is a finding
 
 In `mork.toml`, each `[pools.<name>]` entry configures one quota pool.
 The built-in pools are `codex`, `"agy gemini"` and `"agy 3p"`, quoted when the name has a space: each takes `monthly`, its subscription price in whole dollars a month, and an optional `points_per_dollar` and `five_hour_points_per_dollar`.
-Any other name is a Claude subscription, set with `cli = "claude"`, taking an optional `label`, `monthly`, `points_per_dollar`, `fable_points_per_dollar` and `five_hour_points_per_dollar`.
+Any other name is a Claude subscription, set with `cli = "claude"`, taking an optional `label`, `monthly`, `exclude_models`, `points_per_dollar`, `fable_points_per_dollar` and `five_hour_points_per_dollar`.
 Its name uses `[A-Za-z0-9._-]`, not `.` or `..`, and its pool ID, as `mork ctl usage` lists it in `pools`, is `claude <name>`.
 Its label, `claude <name>` by default, names it in Settings Usage, the sidebar and the dock's model picker: non-empty, unique, and neither a built-in pool's name nor another Claude pool's name or ID.
 `points_per_dollar` is the pool's weekly quota points per API dollar, and `fable_points_per_dollar` its Fable week's: each a positive number, the shipped estimate when omitted.
 `five_hour_points_per_dollar` is its five-hour window's, a positive number; when omitted, its weekly rate times a shipped multiple: 3.6 for Claude and Codex, 3.2 for `agy gemini` and 2.0 for `agy 3p`.
 Every configured Claude pool runs at once, each with its own login (see `mork login`), price, rates, limits, stance and reservations.
+Use `exclude_models = ["claude-fable-5-2"]` to bar that model on one Claude pool. Use distinct full Claude model IDs. Omit the field or give it an empty list to allow every Claude model.
+A Claude usage-credit rejection closes that model on its launch pool until the reported reset or a credential change, whichever comes first. If Claude supplies no reset, the pair waits for a credential change. Other models on the same pool can still run, and the closure survives a restart.
 The engine's choice weighs a pair's price in that pool's dollars (see `pick`), and a pool with no `monthly` never runs an engine choice; the operator's own `pick` needs none.
 `init` writes none.
 The score table the engine chooses from, its Elo and API dollars per task for each seat, topic and pair, its demand, caps and fixed difficulties, ships in Mork's code and changes only with a release.
@@ -1237,7 +1239,8 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 
 Only the operator may send it, by his own `mork ctl pick` or his window's picker: every agent and orchestrator is refused.
 `agent` is named as `fresh` names it.
-His pick offers every catalog model: Claude Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.2 Astra and GPT-6 Luna, and agy Gemini 4 Neon, Carbon and Hydrogen plus Claude Opus 5.5 and Sonnet 5.5.
+The picker offers the catalog's models that can run on the seat, including each Claude model allowed by at least one configured pool.
+The catalog lists Claude Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.2 Astra and GPT-6 Luna, and agy Gemini 4 Neon, Carbon and Hydrogen plus Claude Opus 5.5 and Sonnet 5.5.
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon and Hydrogen offer `low`, `medium`, `high` and `xhigh`.
 Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.
@@ -1245,7 +1248,8 @@ A pair on a closed pool is accepted, and its turn waits for that pool.
 The wall constraint still applies: `agy` requires a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
 `account` names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool; it is refused with another CLI's model.
-Without it, a Claude pick keeps the seat's Claude pool, else takes the only configured one, and is refused, listing the pools, when there are several.
+Without it, a Claude pick keeps the seat's configured Claude pool if it allows the selected model. If that pool excludes the model, choose an eligible account explicitly. A seat without a configured Claude pool defaults to the sole eligible account and requires an explicit account when several allow the model.
+An excluded pair is refused. A config edit that excludes an existing operator pick holds the seat until a valid pick or configuration change. A pick on a temporary credit closure waits for the pair to reopen or for a different pick.
 
 **The engine's choice.**
 Every other pair is the engine's: whoever starts or spawns a seat rates its difficulty (`start`, `spawn`, the `built` reply's `review` and `next_difficulty`, the `review-fail` reply's `fix_difficulty`, `review`, `review.merge`, `review.branch`, `rereview`), and look-back passes and automatic PR reviews run at their kind's fixed difficulty.
@@ -1253,7 +1257,7 @@ A full card's builder is rated per topic over `ui`, `backend`, `data`, `text` an
 Each fix or join request on its last deliverable rates it again: at its last failed round's `fix_difficulty` until its next submission or a triage that declines every finding, else at the highest rating per topic its deliverables had.
 A seat rated per topic is decided by its highest topic, each topic first held to its cap when the score table has one, ties going to the earlier topic in the seat's list.
 The candidates are the shipped score table's rows for that seat and topic whose model the model catalog offers on its CLI, whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a `monthly` price in `[pools.<name>]`.
-A Claude row is a candidate on each configured Claude pool, and of two tied pools the earlier in `mork.toml` runs.
+A Claude row is a candidate on each configured Claude pool where that model is allowed and has no current credit closure. Of two tied pools the earlier in `mork.toml` runs. An exclusion or credit rejection on an engine-chosen pair makes the engine choose again at the same rating.
 Each scores its Elo less its penalty and less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
 Demand is the Elo a dollar must buy at the rating: the table's value for its step, slid toward the next step's by its decimal.
 Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.

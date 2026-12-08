@@ -27,6 +27,8 @@ pub struct SessionSeen {
     /// That limit's reset, in epoch seconds, when the stream gave one.
     pub limit_reset: Option<i64>,
     pub rejected_pool: Option<String>,
+    /// A Claude model credit rejection, with its reset in epoch seconds when reported.
+    pub credit_rejected: Option<Option<i64>>,
     /// The session's cost total the stream last gave, in millionths of a dollar (Claude 7).
     pub cost_micros: Option<u64>,
     /// The CLI, model and effort the job launched with (fac-526).

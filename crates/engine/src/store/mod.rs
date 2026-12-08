@@ -336,6 +336,10 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             let (account, stamp) = serde_json::from_str(data)?;
             s.auth_expired.insert(account, stamp);
         }
+        "credit-closure" => {
+            let (account, model, closure) = serde_json::from_str(data)?;
+            s.credit_closures.entry(account).or_default().insert(model, closure);
+        }
         "memory-file" | "memory-tally" => memory::load(s, kind, data)?,
         "owed-work" => load_owed_work(s, data)?,
         _ => {}
@@ -413,6 +417,12 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         }
         Change::PutAuthExpired { account, stamp } => write_auth_expired(tx, account, Some(stamp))?,
         Change::ClearAuthExpired { account } => write_auth_expired(tx, account, None)?,
+        Change::PutCreditClosure { account, model, closure } => put_entity(
+            tx,
+            "credit-closure",
+            &format!("{account}/{model}"),
+            &serde_json::to_string(&(account, model, closure))?,
+        )?,
         Change::PutAction(a) => write_action(tx, a)?,
         Change::PutLease(l) => put_entity(tx, "lease", &l.id, &serde_json::to_string(l)?)?,
         Change::RemoveLease { id } => {

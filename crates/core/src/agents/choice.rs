@@ -329,7 +329,7 @@ pub fn assign(p: &mut Poster<'_>, a: &mut Agent, why: Why, without: Option<&str>
 }
 
 /// Whether a rated seat waits on the engine: no usable pair, or its engine choice's pool closed under it. An unlaunched
-/// choice must still be eligible; one its session launched moves only for a reached window or expired auth.
+/// choice must still be eligible; a launched one moves when its quota, login or pair blocks it.
 pub fn held(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     if a.difficulty.is_none() || super::closing::ending_turn(a) {
         return false;
@@ -349,7 +349,7 @@ pub fn held(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
         return !key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }));
     }
     let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
-    q.reached || q.auth_blocked
+    q.reached || q.auth_blocked || q.pair_blocked
 }
 
 /// Each held seat owed a turn is chosen again at its rating, a limit's wait included; with none open it keeps waiting,
@@ -390,8 +390,11 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
         if !room_moves(p.state, &room, &pair, reported == Some(hit.as_str()), ctx) {
             return false;
         }
+        let quote =
+            pools::quote(p.state, ctx, pair.account.as_deref(), pair.cli, &pair.model, &Reservations::default(), None);
+        let without = (reported == Some(hit.as_str()) || !quote.pair_blocked).then_some(hit.as_str());
         // A working room keeps its turn's pair and runs the new one, queued, from its next turn.
-        if assign(p, &mut room, Why::PoolClosed, Some(&hit), ctx).is_err() {
+        if assign(p, &mut room, Why::PoolClosed, without, ctx).is_err() {
             return false;
         }
         if matches!(room.status, AgentStatus::Waiting { .. }) {

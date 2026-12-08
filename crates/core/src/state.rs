@@ -16,6 +16,13 @@ use mork_types::usage::Limit;
 use mork_types::{AgentKey, JobId};
 use serde::{Deserialize, Serialize};
 
+/// A model's credit rejection on one Claude subscription.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreditClosure {
+    pub stamp: Option<String>,
+    pub reset_ms: Option<i64>,
+}
+
 /// Everything `core` decides on.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
@@ -38,6 +45,8 @@ pub struct State {
     pub pool_resets: BTreeMap<(String, mork_types::usage::ResetSource), mork_types::usage::ResetEntry>,
     /// Claude subscription pools whose latest credential stamp failed authentication (fac-856).
     pub auth_expired: BTreeMap<String, String>,
+    /// Credit rejections indexed by Claude pool and model.
+    pub credit_closures: BTreeMap<String, BTreeMap<String, CreditClosure>>,
     /// Outward actions, by id (2.5).
     pub actions: BTreeMap<mork_types::ActionId, Action>,
     /// Test leases, by id (4.9), and the suite passes remembered (4.9.6).
@@ -121,6 +130,11 @@ pub enum Change {
     /// A Claude pool's failed auth stamp cleared after refresh or config removal (fac-856).
     ClearAuthExpired {
         account: String,
+    },
+    PutCreditClosure {
+        account: String,
+        model: String,
+        closure: CreditClosure,
     },
     PutAction(Box<Action>),
     PutLease(Lease),
@@ -222,6 +236,9 @@ impl State {
             | Change::RemoveStance { .. }
             | Change::PutAuthExpired { .. }
             | Change::ClearAuthExpired { .. } => self.apply_pool(c),
+            Change::PutCreditClosure { account, model, closure } => {
+                self.credit_closures.entry(account.clone()).or_default().insert(model.clone(), closure.clone());
+            }
             Change::PutAction(a) => {
                 self.actions.insert(a.id.clone(), (**a).clone());
             }

@@ -30,10 +30,15 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     if job.purpose.is_some() {
         return crate::decide::jobs::job_ended(state, job, end, ctx);
     }
+    let end = if job.stop_requested { &JobEnd::Stopped } else { end };
+    let credit = super::credits::rejected(job, end, ctx);
     let Some(agent) = state.agents.get(&job.owner).filter(|_| !job.detached) else {
-        return settle_detached(state, job, end, ctx.now);
+        let mut d = settle_detached(state, job, end, ctx.now);
+        d.changes.extend(credit);
+        return d;
     };
     let mut p = Poster::for_ctx(state, ctx);
+    p.other.extend(credit);
     p.ending = Some(job.id.clone());
     let mut a = agent.clone();
     let mut woken = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
@@ -42,8 +47,6 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
         let card = crate::messages::places::card_of(state, &a.place);
         p.journal("cost", card.as_ref().map(|c| c.as_str()), c);
     }
-    // A recorded stop wins (1.4.6.2).
-    let end = if job.stop_requested { &JobEnd::Stopped } else { end };
     if touched_model(&a, end) {
         a.last_turn_ms = Some(ctx.now);
     }
@@ -200,6 +203,12 @@ fn failed_or_waits(
     session: &SessionSeen,
     ctx: Ctx<'_>,
 ) -> Settlement {
+    if session.credit_rejected.is_some() {
+        a.owed = Some(retry_of(p.state, a, job, false));
+        a.status = AgentStatus::Idle;
+        a.not_before = None;
+        return Settlement::Failed { words: words.to_owned() };
+    }
     if session.auth_expired
         && let Some(account) = job.account.as_deref()
     {

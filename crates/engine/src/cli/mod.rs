@@ -35,6 +35,8 @@ pub struct StreamState {
     /// known.
     pub limit_rejected: Option<Option<i64>>,
     pub rejected_pool: Option<String>,
+    /// A model credit rejection, with its reset in epoch seconds when reported.
+    pub credit_rejected: Option<Option<i64>>,
     /// Claude refused the turn's login (`authentication_failed`): its pool needs a new one.
     pub auth_expired: bool,
     /// The provider refused the turn for a content policy (fac-827).

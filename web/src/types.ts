@@ -8,6 +8,7 @@ export type Account = {
 export type AccountChoice = {
   name: string;
   label: string;
+  exclude_models: Array<string>;
 };
 
 export type ActionId = string;

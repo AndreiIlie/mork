@@ -73,6 +73,10 @@ pub fn end_of(
     }
     match (result, exit) {
         (Some(reply), _) => JobEnd::Finished { reply, session },
+        (_, exit) if session.credit_rejected.is_some() => {
+            let words = exit.and_then(|(_, error)| error).unwrap_or_else(cli_words);
+            JobEnd::Finished { reply: Err(words), session }
+        }
         // A stream that showed a reached limit, a refused sign-in or a policy refusal ends as a failed turn with its
         // session, so the reset rule (1.4.10.2, M2.3), the pool's sign-in wait or a child's refusal report sees it.
         (None, Some((_, error))) if session.limit_reached || session.auth_expired || session.policy_refused => {

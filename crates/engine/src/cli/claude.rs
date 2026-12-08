@@ -18,6 +18,7 @@ pub fn read_line(st: &mut StreamState, line: &str) {
         Some("system") if ev.get("subtype").and_then(Value::as_str) == Some("compact_boundary") => st.compacted = true,
         Some("assistant") => {
             st.auth_expired |= ev.get("error").and_then(Value::as_str) == Some("authentication_failed");
+            api_credit_rejection(st, &ev);
             answered(st, &ev);
             steps_of(st, &ev);
             context_of(st, &ev);
@@ -28,6 +29,7 @@ pub fn read_line(st: &mut StreamState, line: &str) {
             planner_results(st, &ev);
         }
         Some("result") => {
+            api_credit_rejection(st, &ev);
             turn::finished(st);
             // A later background-task result must not replace a usable reply (fac-315).
             if !matches!(&st.result, Some(Ok(v)) if !v.is_string()) {
@@ -328,9 +330,32 @@ fn correct_context(st: &mut StreamState, ev: &Value) {
     }
 }
 
+fn credit_code(code: Option<&Value>) -> bool {
+    matches!(code.and_then(Value::as_str), Some("credits_required" | "model_requires_usage_credits"))
+}
+
+fn note_credit_rejection(st: &mut StreamState, info: Option<&Value>) {
+    let reset = info.and_then(|v| v.get("resetsAt")).and_then(Value::as_i64);
+    st.credit_rejected = Some(reset.or(st.credit_rejected.flatten()));
+}
+
+fn api_credit_rejection(st: &mut StreamState, ev: &Value) {
+    let info = ev.pointer("/api_error_params/rate_limit_info");
+    if credit_code(ev.get("api_error"))
+        || credit_code(ev.get("api_error_code"))
+        || credit_code(info.and_then(|v| v.get("errorCode")))
+    {
+        note_credit_rejection(st, info);
+    }
+}
+
 fn rate_limits(st: &mut StreamState, ev: &Value) {
     let Some(info) = ev.get("rate_limit_info") else { return };
     let rejected = info.get("status").and_then(Value::as_str) == Some("rejected");
+    if rejected && credit_code(info.get("errorCode")) {
+        note_credit_rejection(st, Some(info));
+        return;
+    }
     let named = info.get("rateLimitType").and_then(Value::as_str);
     let mut found = limits::claude_windows(info);
     if rejected {
@@ -433,6 +458,39 @@ pub fn settings(seat: &Seat) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credit_rejection_keeps_the_incident_reset_separate_from_quota() {
+        let rate = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1798761600,"errorCode":"credits_required","overageDisabledReason":"member_zero_credit_limit"}}"#;
+        let assistant = r#"{"type":"assistant","error":"rate_limit","is_api_error_message":true,"api_error":"model_requires_usage_credits","api_error_params":{"rate_limit_info":{"status":"rejected","errorCode":"credits_required"}}}"#;
+        let result = r#"{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error_code":"credits_required","result":"Fable 5.2 requires usage credits. Switch to another model to continue."}"#;
+        for (line, reset) in [(rate, Some(1798761600)), (assistant, None), (result, None)] {
+            let mut st = StreamState::default();
+            read_line(&mut st, line);
+            assert_eq!(st.credit_rejected, Some(reset));
+            assert_eq!(st.limit_rejected, None);
+            assert!(st.limits.is_empty());
+        }
+        let mut st = StreamState::default();
+        for line in [rate, assistant, result] {
+            read_line(&mut st, line);
+        }
+        assert_eq!(st.credit_rejected, Some(Some(1798761600)));
+        assert!(matches!(st.result, Some(Err(_))));
+    }
+
+    #[test]
+    fn ordinary_claude_limit_is_not_a_credit_rejection() {
+        let mut st = StreamState::default();
+        read_line(
+            &mut st,
+            r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1798761600}}"#,
+        );
+        assert_eq!(st.credit_rejected, None);
+        assert_eq!(st.limit_rejected, Some(Some(1798761600)));
+        assert_eq!(st.limits.len(), 1);
+        assert!(st.limits[0].reached);
+    }
 
     #[test]
     fn only_a_refused_login_marks_the_turn_auth_expired() {
