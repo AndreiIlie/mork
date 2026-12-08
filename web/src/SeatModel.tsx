@@ -83,6 +83,10 @@ export function eligibleAccounts(model: ModelChoice | null, accounts: AccountCho
   return model?.cli === "claude" ? accounts.filter((a) => !a.exclude_models.includes(model.model)) : [];
 }
 
+export function visibleModels(seat: Pick<AgentRow, "choices"> | undefined, accounts: AccountChoice[]): ModelChoice[] {
+  return (seat?.choices ?? []).filter((c) => c.cli !== "claude" || eligibleAccounts(c, accounts).length > 0);
+}
+
 // An incompatible current account requires an explicit switch, even when only one other account allows the model.
 export function draftAccount(d: Draft, next: Setting | undefined, accounts: AccountChoice[]): string | null {
   const eligible = eligibleAccounts(d.model, accounts);
@@ -126,7 +130,7 @@ export function useSeatModel(seat: AgentRow | undefined, live: boolean) {
   };
   const next = seat?.pending ?? seat?.setting;
   const accounts = seat?.accounts ?? [];
-  const choices = (seat?.choices ?? []).filter((c) => c.cli !== "claude" || eligibleAccounts(c, accounts).length > 0);
+  const choices = visibleModels(seat, accounts);
   const draft = choices.some((c) => c.cli === savedDraft?.model.cli && c.model === savedDraft.model.model) ? savedDraft : null;
   const missing = draft === null ? null : missingOf(draft, next, accounts);
 

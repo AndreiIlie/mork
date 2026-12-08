@@ -28,12 +28,9 @@ pub(crate) fn standing_on(state: &State, card: &Card) -> Option<ReviewKind> {
     (card.mode == Mode::Review).then(|| crate::reviews::gate::kind(state, card))
 }
 
-/// The catalog pairs the operator can select for this seat's wall.
+/// The catalog models permitted by this seat's wall.
 pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice> {
     offers(config, a, standing(state, a))
-        .into_iter()
-        .filter(|m| m.cli != Cli::Claude || config.claude_pools().any(|(_, p)| p.allows_model(&m.model)))
-        .collect()
 }
 
 fn offers(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<ModelChoice> {

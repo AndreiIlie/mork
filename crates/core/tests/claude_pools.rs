@@ -303,15 +303,13 @@ fn credit_failure(s: &mut Sim, id: mork_types::JobId, reset: Option<i64>) {
 }
 
 #[test]
-fn configured_exclusion_filters_offers_refuses_picks_and_holds_an_existing_override() {
+fn configured_exclusion_refuses_picks_and_holds_an_existing_override() {
     let mut s = two_claude_sim();
     s.through_brief(CARD, "web");
     availability_scores(&mut s);
     fable_seat(&mut s, BUILDER, "operator");
     s.config.pools.get_mut("max").unwrap().exclude_models = Some(vec![FABLE.into()]);
     assert!(!s.owed(BUILDER));
-    let choices = |s: &Sim| mork_core::agents::models::choices_for(&s.state, &s.config, &s.state.agents[BUILDER]);
-    assert!(choices(&s).iter().any(|m| m.model == FABLE));
     let pick = |account: &str| json!({"pick": {"agent": BUILDER, "account": account}});
     assert!(s.operator(pick("claude max")).unwrap_err().message.contains("excludes"));
     assert!(
@@ -325,7 +323,6 @@ fn configured_exclusion_filters_offers_refuses_picks_and_holds_an_existing_overr
 
     s.config.pools.get_mut("team").unwrap().exclude_models = Some(vec![FABLE.into()]);
     assert!(!s.owed(BUILDER));
-    assert!(choices(&s).iter().all(|m| m.model != FABLE));
     fable_seat(&mut s, BUILDER, choice::ENGINE);
     s.apply(Event::Tick);
     assert_eq!(s.state.agents[BUILDER].pending.as_ref().unwrap().model, OPUS);

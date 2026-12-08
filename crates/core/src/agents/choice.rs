@@ -409,8 +409,7 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
     true
 }
 
-// The room's own rule: a launched pair moves only for a reached window or expired auth, which the DM's turn reporting
-// it shows too; an unlaunched one for any closed pool.
+// The DM follows the room's routing holds and can report a reached limit or expired login on their shared pair.
 fn room_moves(state: &State, room: &Agent, pair: &Choice, reported: bool, ctx: Ctx<'_>) -> bool {
     let rated = pair.by == ENGINE && room.difficulty.is_some();
     room.retiring.is_none() && (held(state, room, ctx) || rated && reported)
