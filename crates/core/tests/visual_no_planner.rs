@@ -177,6 +177,29 @@ fn approve_visual(s: &mut Sim) {
     assert!(s.operator(json!({"approve": {"card": CARD}})).is_ok());
 }
 
+#[test]
+fn a_review_researcher_sees_the_current_approved_mock_before_its_task() {
+    let mut s = Sim::new();
+    s.config.mork.port_range = "41000-41010".into();
+    approve_visual(&mut s);
+    s.built(CARD, "h1", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let review = s.review_card(CARD);
+    let old = "http://web-1.localhost:41001/";
+    let task = format!("Inspect the approved mock at {old}");
+    let spawn = json!({"spawn": {"card": review, "role": "researcher", "task": task, "difficulty": "code=3.0"}});
+    s.turn_sending(&format!("{review}/foreman"), &[spawn], reply("working", "Research requested"));
+
+    s.apply(Event::MockPortCollision { card: CARD.into(), port: 41001 });
+    let port = s.card(CARD).mock.and_then(|m| m.port).unwrap();
+    assert_ne!(port, 41001);
+    let (_, prompt) = s.turn_started_with_argv(&format!("{review}/researcher-1"), &["x"]);
+    assert!(prompt.starts_with(&format!("Current mock for {CARD}. Use http://{CARD}.localhost:{port}/ to render it.")));
+    assert!(prompt.contains(&task));
+}
+
 fn assert_offer_retracted_and_approved(s: &mut Sim, builder: &str, url: &str) {
     let ask = open_ask(s, AskKind::Mock);
     assert_eq!(ask.place.as_str(), CARD);

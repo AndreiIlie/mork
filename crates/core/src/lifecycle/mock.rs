@@ -102,7 +102,9 @@ pub(crate) fn collided(state: &State, id: &CardId, failed: u16, ctx: Ctx<'_>) ->
     m.port = super::start::port(&p, ctx);
     let replacement = m.port;
     let current = link(&c, ctx.config);
-    refresh_approval(&mut p, &mut c, failed, current.as_deref(), ctx.config);
+    let old = super::preview::url(&c.id, failed);
+    refresh_draft(&mut c, &old, current.as_deref());
+    refresh_approval(&mut p, &c, ctx.config);
     p.put_card(c);
     let (headline, text) = match current {
         Some(url) => ("Mock moved", format!("The mock could not bind port {failed}. Its new link is {url}")),
@@ -118,8 +120,23 @@ pub(crate) fn collided(state: &State, id: &CardId, failed: u16, ctx: Ctx<'_>) ->
     d
 }
 
-fn refresh_approval(p: &mut Poster<'_>, c: &mut Card, failed: u16, current: Option<&str>, config: &Config) {
-    let old = super::preview::url(&c.id, failed);
+fn refresh_draft(c: &mut Card, old: &str, current: Option<&str>) {
+    let at_brief = briefing(c);
+    let Some(draft) = c.draft.as_mut() else { return };
+    let replacement = current.unwrap_or("mock unavailable");
+    if at_brief && c.plat && !c.recap && current.is_none() && !draft.contains(old) {
+        draft.push_str("\n\nMock unavailable. No port in the configured range is available.");
+    } else {
+        *draft = draft.replace(old, replacement);
+    }
+    if at_brief && let Some(sketch) = &mut c.sketch {
+        for line in sketch.changes.iter_mut().chain(&mut sketch.code_shape) {
+            *line = line.replace(old, replacement);
+        }
+    }
+}
+
+fn refresh_approval(p: &mut Poster<'_>, c: &Card, config: &Config) {
     let open = asks::open_of_card(p, c.id.as_str());
     for mut ask in open.into_iter().filter(|a| matches!(a.kind, AskKind::ApproveBrief | AskKind::Mock)) {
         ask.text = if ask.kind == AskKind::ApproveBrief {
@@ -127,9 +144,6 @@ fn refresh_approval(p: &mut Poster<'_>, c: &mut Card, failed: u16, current: Opti
         } else {
             approval_text(c, config)
         };
-        if let Some(draft) = c.draft.as_mut() {
-            *draft = draft.replace(&old, current.unwrap_or("mock unavailable"));
-        }
         p.put_ask(ask);
     }
 }
@@ -313,8 +327,9 @@ pub(crate) fn turn_line(state: &State, a: &Agent, config: &Config) -> Option<Str
     let id = crate::messages::places::card_of(state, &a.place)?;
     let card = state.cards.get(&id).filter(|c| c.stage.is_live())?;
     let subject = match a.role {
-        Role::Builder | Role::Researcher => card,
-        Role::Foreman | Role::Reviewer => {
+        Role::Builder => card,
+        Role::Researcher if card.mode != Mode::Review => card,
+        Role::Foreman | Role::Reviewer | Role::Researcher => {
             let id = crate::reviews::gate::reviewed_card_id(state, card)?;
             state.cards.get(id).filter(|c| reviewable(c))?
         }
