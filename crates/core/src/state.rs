@@ -230,14 +230,11 @@ impl State {
             Change::PutAsk(a) => {
                 self.asks.insert(a.id.clone(), a.clone());
             }
-            Change::PutLimit(_)
-            | Change::PoolReset(_)
-            | Change::PutStance(_)
-            | Change::RemoveStance { .. }
-            | Change::PutAuthExpired { .. }
-            | Change::ClearAuthExpired { .. } => self.apply_pool(c),
-            Change::PutCreditClosure { account, model, closure } => {
-                self.credit_closures.entry(account.clone()).or_default().insert(model.clone(), closure.clone());
+            Change::PutLimit(_) | Change::PoolReset(_) | Change::PutStance(_) | Change::RemoveStance { .. } => {
+                self.apply_pool(c);
+            }
+            Change::PutAuthExpired { .. } | Change::ClearAuthExpired { .. } | Change::PutCreditClosure { .. } => {
+                self.apply_pool(c);
             }
             Change::PutAction(a) => {
                 self.actions.insert(a.id.clone(), (**a).clone());
@@ -282,6 +279,8 @@ impl State {
             self.auth_expired.insert(account.clone(), stamp.clone());
         } else if let Change::ClearAuthExpired { account } = c {
             self.auth_expired.remove(account);
+        } else if let Change::PutCreditClosure { account, model, closure } = c {
+            self.credit_closures.entry(account.clone()).or_default().insert(model.clone(), closure.clone());
         }
     }
 

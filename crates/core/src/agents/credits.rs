@@ -17,6 +17,9 @@ fn stamp<'a>(ctx: Ctx<'a>, account: &str) -> Option<&'a str> {
 }
 
 pub(super) fn rejected(job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Option<Change> {
+    if job.stop_requested {
+        return None;
+    }
     let (JobEnd::Finished { session, .. } | JobEnd::Cut { session }) = end else { return None };
     let reset_ms = session.credit_rejected?.map(|seconds| seconds.saturating_mul(1000));
     let account = job.account.as_ref()?;

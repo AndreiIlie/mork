@@ -30,15 +30,11 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     if job.purpose.is_some() {
         return crate::decide::jobs::job_ended(state, job, end, ctx);
     }
-    let end = if job.stop_requested { &JobEnd::Stopped } else { end };
-    let credit = super::credits::rejected(job, end, ctx);
     let Some(agent) = state.agents.get(&job.owner).filter(|_| !job.detached) else {
-        let mut d = settle_detached(state, job, end, ctx.now);
-        d.changes.extend(credit);
-        return d;
+        return settle_detached(state, job, end, ctx);
     };
     let mut p = Poster::for_ctx(state, ctx);
-    p.other.extend(credit);
+    p.other.extend(super::credits::rejected(job, end, ctx));
     p.ending = Some(job.id.clone());
     let mut a = agent.clone();
     let mut woken = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
@@ -47,6 +43,8 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
         let card = crate::messages::places::card_of(state, &a.place);
         p.journal("cost", card.as_ref().map(|c| c.as_str()), c);
     }
+    // A recorded stop wins (1.4.6.2).
+    let end = if job.stop_requested { &JobEnd::Stopped } else { end };
     if touched_model(&a, end) {
         a.last_turn_ms = Some(ctx.now);
     }
@@ -97,9 +95,10 @@ fn after_turn(p: &mut Poster<'_>, a: &mut Agent, job: &Job) {
 }
 
 // A detached brief turn's cut still clears its live seat's held sections (fac-629).
-fn settle_detached(state: &State, job: &Job, end: &JobEnd, now: i64) -> Decision {
+fn settle_detached(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Decision {
     let how = if job.stop_requested { Settlement::Stopped } else { Settlement::Cut };
-    let mut changes = vec![settle(job, how, now)];
+    let mut changes = vec![settle(job, how, ctx.now)];
+    changes.extend(super::credits::rejected(job, end, ctx));
     if let JobEnd::Cut { session } = end
         && let Some(mut a) = state.agents.get(&job.owner).filter(|a| session.compacted || !a.held.is_empty()).cloned()
     {
