@@ -72,7 +72,15 @@ test("keepLines keeps indented backticks inside a fence from closing it", () => 
   assert.equal(keepLines(input), ["```sh", "cat <<EOF", "    ```", "    - a", "    b", "EOF", "```", "After  ", "Next"].join("\n"));
 });
 
+test("keepLines preserves indented code created by a list separator", () => {
+  const item = "- Here is a Markdown example:";
+  const code = ["      ```sh", "      npm test \\", "        --watch", "      - a", "      b", "      ```"];
+  const after = "Can we use it?";
+  assert.equal(keepLines([item, ...code, after].join("\n")), [item, "", ...code, after].join("\n"));
+});
+
 test("keepLines leaves lines starting with > inside a fence as written", () => {
-  const input = ["```text", "> quoted \\", ">   deeper", "plain", "```", "After", "Next"].join("\n");
-  assert.equal(keepLines(input), ["```text", "> quoted \\", ">   deeper", "plain", "```", "After  ", "Next"].join("\n"));
+  const code = ["```text", "> ```", "> quoted \\", ">   deeper", "plain", "```"];
+  const input = [...code, "After", "Next"].join("\n");
+  assert.equal(keepLines(input), [...code, "After  ", "Next"].join("\n"));
 });

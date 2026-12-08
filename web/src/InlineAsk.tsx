@@ -165,7 +165,7 @@ interface MdNode {
   position?: { start: { line: number }; end: { line: number } };
 }
 
-// The renderer's own parser decides what is code, so a quote, a list or indented backticks can never make this disagree with it.
+// Match the renderer's interpretation of fences and indentation, including inside lists and quotes.
 function codeLines(text: string): Set<number> {
   const found = new Set<number>();
   const walk = (node: MdNode) => {
@@ -182,15 +182,24 @@ function codeLines(text: string): Set<number> {
 export function keepLines(text: string): string {
   const isItem = (l: string) => /^\s*(\d+\.|[-*])\s+/.test(l);
   const lines = text.split("\n");
-  const code = codeLines(text);
-  return lines
-    .map((l, i) => {
-      if (i === 0) return l;
-      const prev = lines[i - 1];
-      if (code.has(i - 1) || prev.trim() === "" || l.trim() === "") return `\n${l}`;
-      if (isItem(prev) && !isItem(l)) return `\n\n${l}`;
-      if (code.has(i) || isItem(prev) || isItem(l)) return `\n${l}`;
-      return `  \n${l}`;
+  const separated = lines.flatMap((line, i) => {
+    if (i > 0 && isItem(lines[i - 1]) && line.trim() !== "" && !isItem(line)) {
+      return [null, line];
+    }
+    return [line];
+  });
+  // A list separator can start an indented code block. Check before adding hard breaks.
+  const code = codeLines(separated.join("\n"));
+  return separated
+    .map((line, i) => {
+      if (i === 0) return line;
+      // A literal list marker inside code cannot introduce a separator.
+      if (line === null) return code.has(i - 1) ? "" : "\n";
+      const prev = separated[i - 1];
+      if (code.has(i) || code.has(i - 1) || prev === null || prev.trim() === "" || line.trim() === "") {
+        return `\n${line}`;
+      }
+      return isItem(prev) || isItem(line) ? `\n${line}` : `  \n${line}`;
     })
     .join("");
 }
