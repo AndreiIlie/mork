@@ -1,6 +1,5 @@
-//! What a full card's builder's `built` carries: the review foreman's difficulty when it submits the card, or the
-//! next deliverable's difficulty and handoff when it finishes a deliverable another follows. Its `brief-ready` that
-//! recaps the outline carries the first deliverable's.
+//! What a full card's builder's `built` carries: the review foreman's difficulty when it submits the card, or the next
+//! deliverable's difficulty and handoff when another follows; its outline's `brief-ready` carries the first one's.
 
 use mork_types::CardId;
 use mork_types::card::{Card, Mode, PendingRollover, Stage};

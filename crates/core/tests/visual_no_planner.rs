@@ -169,7 +169,7 @@ fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     assert!(!brief_prompt.contains("Write, edit and commit nothing in Spec"));
     finish_turn(&mut s, &brief_turn, common::outline_recap());
     // A visual card's outline is the operator's alone to approve too, and its approve leaves the mock open (fac-964).
-    let ask = open_ask(&mut s, AskKind::ApproveBrief);
+    let ask = open_ask(&s, AskKind::ApproveBrief);
     assert!(ask.text.starts_with("Approve the outline") && ask.text.contains("mock:") && !ask.given, "{}", ask.text);
     let refused = s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}}));
     assert!(matches!(refused, Err(e) if e.code == ErrorCode::Buzz));

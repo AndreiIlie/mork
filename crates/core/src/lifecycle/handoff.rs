@@ -1,6 +1,5 @@
-//! A deliverable another follows ends with its builder's `built`: once captured clean, its head and handoff are kept,
-//! the card goes back to brief for the next one, and the builder starts a fresh session at the rating its `built` gave.
-//! The outline's approve hands the first deliverable to a fresh session the same way (fac-964).
+//! A deliverable another follows ends with its `built`: its head and handoff kept, the card goes back to brief and a
+//! fresh builder session, rated by that `built`, plans the next. The outline's approve starts the first one's alike.
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Approval, Card, PendingRollover, Stage};
