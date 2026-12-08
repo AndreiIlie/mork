@@ -50,11 +50,35 @@ impl Sim {
     }
 
     /// The card's builder recaps its current deliverable's plan, the card's outline approved first where it is in Spec.
+    /// A plan is its board (fac-964): where that board is empty the recap's message is drawn as its one node.
     pub fn recap(&mut self, card: &str, recap: Value) -> Decision {
         if self.card(card).approval.is_none() {
             self.outline_approved(card);
         }
+        self.draw(card, recap["hand"]["message"].as_str().unwrap_or("The plan."));
         self.turn(&format!("{card}/builder"), recap)
+    }
+
+    /// Draws `text` as the one node of the board the card's current plan is, where that board holds none.
+    pub fn draw(&mut self, card: &str, text: &str) {
+        let c = self.card(card);
+        let own = c.plan.as_ref().filter(|p| p.deliverables.len() > 1).and_then(|p| p.deliverable());
+        let board = own.map_or(&c.whiteboard, |d| &d.whiteboard);
+        // A board a test drew itself stays; the fixture's own node follows the newest recap, as after a return to brief.
+        let fixture = |l: &mork_types::whiteboard::Layer| {
+            l.name == "Service" && matches!(l.nodes.as_slice(), [n] if n.name == "Plan" && n.text != text)
+        };
+        if !board.is_empty() && !matches!(board.layers.as_slice(), [l] if fixture(l)) {
+            return;
+        }
+        let from = Sender::Agent(format!("{card}/builder").into());
+        self.cmd(from, json!({"board.write": {"card": card, "layer": "Service", "node": "Plan", "text": text}}))
+            .unwrap();
+    }
+
+    /// What the fixture's one node makes of a plan's recap message: the board's text, the plan every reader gets.
+    pub fn drawn(text: &str) -> String {
+        format!("### Service\n\n#### Plan\n\n{}", text.trim())
     }
 
     /// The card's builder ends `built` on head `head`, forked from `fork`.

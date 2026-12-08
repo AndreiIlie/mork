@@ -39,7 +39,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     let text = format!(
         "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
          outline, its standing decisions and the finished deliverables' handoffs, and the committed diff (`git log -p \
-         {range}`). Settle {following}'s questions and recap its standalone plan with `brief-ready`.\n\n\
+         {range}`). Settle {following}'s questions, draw its plan on its board with `board.write` and recap it with `brief-ready`.\n\n\
          {name}'s handoff:\n\n{}",
         next.handoff
     );
@@ -67,8 +67,8 @@ pub(super) fn outlined(p: &mut Poster<'_>, mut card: Card, approval: Approval, c
     p.journal("outline.approved", Some(id.as_str()), record);
     let text = format!(
         "{by} approved {id}'s outline. This session is fresh for {name}: read the card, its outline and its standing \
-         decisions, and the checkout as it stands. Settle {name}'s questions and recap its standalone plan with \
-         `brief-ready`.\n\nThe outline's handoff:\n\n{}",
+         decisions, and the checkout as it stands. Settle {name}'s questions, draw its plan on its board with `board.write` and recap \
+         it with `brief-ready`.\n\nThe outline's handoff:\n\n{}",
         next.handoff
     );
     plan_next(p, &id, next.next_difficulty, &text, ctx);

@@ -127,11 +127,23 @@ fn compact(mut show: Value) -> Value {
     if let Some(brief) = o.get_mut("brief").and_then(Value::as_object_mut) {
         brief.remove("message");
     }
+    bare(o.get_mut("board"));
     let deliverables = o.get_mut("deliverables").and_then(Value::as_array_mut).into_iter().flatten();
     for d in deliverables.filter_map(Value::as_object_mut) {
         d.remove("handoff");
+        bare(d.get_mut("board"));
     }
     show
+}
+
+// A board without its nodes' texts: a deliverable's are its plan's (fac-964), which a compact answer leaves out.
+fn bare(board: Option<&mut Value>) {
+    let layers = board.and_then(Value::as_array_mut).into_iter().flatten();
+    for node in layers.filter_map(|l| l.get_mut("nodes")?.as_array_mut()).flatten() {
+        if let Some(n) = node.as_object_mut() {
+            n.remove("text");
+        }
+    }
 }
 
 // Each note with its number, the oldest's #1, which `card.change --withdraw` takes (fac-347).

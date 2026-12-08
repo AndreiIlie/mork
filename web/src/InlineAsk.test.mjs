@@ -103,4 +103,9 @@ test("a plan approval folds the long plan under Full plan when it has a sketch a
   const open = approve({ detail: "The long plan." });
   assert.match(open, /The long plan\./);
   assert.doesNotMatch(open, /Full plan/);
+
+  const drawn = approve({ detail: "The board's text.", board: true });
+  assert.match(drawn, /board in the Layers band/);
+  assert.match(drawn, /Full plan/);
+  assert.doesNotMatch(drawn, /The board&#x27;s text\./);
 });

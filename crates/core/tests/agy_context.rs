@@ -57,6 +57,7 @@ fn recap_reply() -> Value {
 fn approved_agy_card() -> Sim {
     let mut s = start_agy_card();
     s.outline_approved(CARD);
+    s.draw(CARD, PLAN_TEXT);
     run_agy_turn(&mut s, BUILDER, recap_reply(), agy_session("conv-1"));
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();

@@ -175,6 +175,7 @@ fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     assert!(matches!(refused, Err(e) if e.code == ErrorCode::Buzz));
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!((s.stage(CARD), s.card(CARD).mock.map(|m| m.step)), (Stage::Brief, Some(MockStep::Open)));
+    s.draw(CARD, "The plan.");
     s.turn(&builder, recap_reply());
     assert_visual_plan_stays_operators(&mut s, &builder);
 }

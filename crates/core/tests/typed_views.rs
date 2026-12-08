@@ -83,31 +83,32 @@ fn a_pick_naming_no_option_is_dropped() {
 }
 
 #[test]
-fn a_recaps_typed_sketch_heads_its_plan_and_shows_on_its_approve_hand() {
+fn an_outlines_typed_sketch_heads_its_text_and_shows_on_its_approve_hand() {
     let mut s = start_at_brief();
-    let mut recap = reply("brief-ready", "The plan");
-    recap["hand"]["message"] = json!("The long plan.");
+    s.outline(CARD);
+    let mut recap = common::outline_recap();
+    recap["hand"]["message"] = json!("The long outline.");
     recap["hand"]["changes"] = json!(["where: the bills list", "removed: the total above"]);
     recap["hand"]["code_shape"] = json!(["views: drop the upper total"]);
-    s.recap(CARD, recap);
+    s.turn(BUILDER, recap);
     let ask = open_ask(&s, AskKind::ApproveBrief);
     let sketch = "What changes\n- where: the bills list\n- removed: the total above\n\nCode shape\n- views: drop the upper total";
-    assert_eq!(ask.text, format!("Approve Implementation\n\n{sketch}"));
-    assert_eq!(s.card(CARD).draft.as_deref(), Some(format!("{sketch}\n\nThe long plan.").as_str()));
+    assert_eq!(ask.text, format!("Approve the outline\n\n{sketch}"));
+    assert_eq!(s.card(CARD).draft.as_deref(), Some(format!("{sketch}\n\nThe long outline.").as_str()));
     let posted = s
         .messages(CARD)
         .into_iter()
-        .find(|m| m.hand.is_some() && m.text.contains("The long plan."))
+        .find(|m| m.hand.is_some() && m.text.contains("The long outline."))
         .expect("the recap's hand");
     assert_eq!(ask.seq, Some(posted.seq));
-    assert_eq!(posted.text, format!("{sketch}\n\nThe long plan."), "the room shows the sketch with the plan");
+    assert_eq!(posted.text, format!("{sketch}\n\nThe long outline."), "the room shows the sketch with the outline");
     let sc = screen(&s.state, &Outside::default(), s.ctx());
     let brief = sc.hands.iter().find(|h| h.ask == ask.id).and_then(|h| h.brief.clone()).expect("its sections");
     assert_eq!(brief.changes, ["where: the bills list", "removed: the total above"]);
     assert_eq!(brief.code_shape, ["views: drop the upper total"]);
-    assert_eq!(brief.mock, None);
-    assert_eq!(brief.deliverable.as_deref(), Some("Implementation"));
-    assert_eq!(brief.detail.as_deref(), Some("The long plan."));
+    assert_eq!((brief.mock, brief.board), (None, false));
+    assert_eq!(brief.deliverable.as_deref(), Some("Outline"));
+    assert_eq!(brief.detail.as_deref(), Some("The long outline."));
 }
 
 // fac-964: in Spec the approve hand is the outline's, named so in place of a deliverable.

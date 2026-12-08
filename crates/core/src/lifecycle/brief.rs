@@ -183,6 +183,26 @@ pub(super) fn outlined(c: &Card) -> Result<(), String> {
         .ok_or_else(|| "record the deliverable titles and intents before recapping".into())
 }
 
+/// A deliverable's plan is its board (fac-964): its recap needs a drawn board and carries no sketch.
+pub(super) fn drawn(c: &Card, r: &Reply) -> Result<(), String> {
+    if !super::facts::outline_approved(c) {
+        return Ok(());
+    }
+    let Some(plan) = c.plan.as_ref() else { return Ok(()) };
+    let name = plan.deliverable().map_or("the deliverable", |d| d.name.as_str());
+    if r.hand.sketch().is_some() {
+        return Err(format!(
+            "{name}'s plan is its board: leave `changes` and `code_shape` empty and write each in the node it concerns"
+        ));
+    }
+    if super::whiteboard::board_of(c, plan.current).is_empty() {
+        return Err(format!(
+            "{name}'s plan is its board, and it holds no node: draw the plan with `board.write`, then recap"
+        ));
+    }
+    Ok(())
+}
+
 /// An `answer` ask its holder newly raised withdraws its waiting recap, so an approve can't take
 /// the older version (fac-391); a `blocked` one doesn't.
 pub fn hand_raised(p: &mut Poster<'_>, who: &Who) {
@@ -211,11 +231,15 @@ pub(super) fn recapped(
         crate::messages::requests::tell_agent(p, &id, who.role, "recap not offered: answer the operator first", text);
         return;
     }
-    // Its typed sketch heads the plan every reader of words gets (fac-696).
-    card.sketch = r.hand.sketch();
-    let draft = match &card.sketch {
-        Some(s) => format!("{}\n\n{}", s.words(), r.hand.message.trim()),
-        None => r.hand.message.clone(),
+    // A plan's text is its board's (fac-964), its hand's message only the room's note; the outline's typed sketch
+    // heads its text for every reader of words (fac-696).
+    let planned = super::facts::outline_approved(&card);
+    let board = card.plan.as_ref().filter(|_| planned).map(|p| super::whiteboard::board_of(&card, p.current).words());
+    card.sketch = if planned { None } else { r.hand.sketch() };
+    let draft = match (board, &card.sketch) {
+        (Some(words), _) => words,
+        (None, Some(s)) => format!("{}\n\n{}", s.words(), r.hand.message.trim()),
+        (None, None) => r.hand.message.clone(),
     };
     card.draft = Some(draft.clone());
     card.recaps.extend(p.posted_hand(&Sender::Agent(who.key.clone())));

@@ -44,6 +44,7 @@ pub fn check_outcome(
     }
     if super::brief::recaps(who, r, &card) && super::rebrief::read_request(&card, job) {
         super::brief::outlined(&card)?;
+        super::brief::drawn(&card, r)?;
     }
     let Some((at, expected)) = waiting_for(&card) else { return Ok(()) };
     if late(&card, who, r, job)

@@ -248,7 +248,9 @@ function MessageRow({ m, place, reviewForeman, tzOffsetMin, nowMs, live, hand, t
   const engine = m.kind === "engine";
   let body = m.text || m.headline;
   if (hand?.kind === "approve-brief" || hand?.kind === "mock") {
-    body = hand.brief?.detail === undefined ? m.hand?.message || m.hand?.headline || "" : "";
+    // A plan's ask folds its board's text, so the hand's own words, the builder's note, show above it.
+    const noted = hand.brief?.detail === undefined || hand.brief.board === true;
+    body = noted ? m.hand?.message || m.hand?.headline || "" : "";
   } else if (m.hand !== null) {
     const options = hand?.kind === "answer" ? "" : askText(m.hand);
     // The stream shows a hand's headline only in place of an empty message: above it, it reads twice.

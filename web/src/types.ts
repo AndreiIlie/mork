@@ -152,6 +152,7 @@ export type BriefView = {
   changes?: Array<string>;
   code_shape?: Array<string>;
   mock?: string;
+  board?: boolean;
 };
 
 export type BuilderRow = {

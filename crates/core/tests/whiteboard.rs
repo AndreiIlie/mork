@@ -243,3 +243,143 @@ fn a_write_and_a_delete_post_nothing_wake_nobody_and_journal_nothing() {
     assert_eq!(s.messages(CARD).len(), said);
     assert_eq!(s.state.agents[BUILDER].owed, owed);
 }
+
+// A plan drawn as a board of two layers: a node with text and an arrow, and a node that opens a mock.
+fn draw_plan(s: &mut Sim) -> &'static str {
+    let service =
+        json!({"card": CARD, "layer": "Service", "node": "totals", "text": " Sums a month. ", "links": ["Bills page"]});
+    as_builder(s, json!({"board.write": service})).unwrap();
+    let ui = json!({"card": CARD, "layer": "UI", "node": "Bills page", "url": "http://web-1.localhost:1/"});
+    as_builder(s, json!({"board.write": ui})).unwrap();
+    "### Service\n\n#### totals\n\nSums a month.\n\nArrows to: Bills page\n\n### UI\n\n#### Bills page\n\nOpens: http://web-1.localhost:1/"
+}
+
+fn plan_recap() -> Value {
+    let mut recap = reply("brief-ready", "Plan");
+    recap["hand"]["message"] = json!("The plan is drawn.");
+    recap
+}
+
+fn plan_ask(s: &Sim) -> Option<mork_types::ask::Ask> {
+    s.state.asks.values().find(|a| a.open && a.kind == mork_types::ask::AskKind::ApproveBrief).cloned()
+}
+
+// Why the builder's recap was refused, its card left without a draft.
+fn refused(s: &mut Sim, recap: Value) -> String {
+    s.turn(BUILDER, recap);
+    assert!(s.card(CARD).draft.is_none() && plan_ask(s).is_none());
+    match &s.state.agents[BUILDER].owed {
+        Some(mork_types::state::Owed::Correction { reason, .. }) => reason.clone(),
+        other => panic!("the recap wasn't refused: {other:?}"),
+    }
+}
+
+// fac-964: a deliverable's plan is its board. Its recap's text is generated from the board, its hand's message only the
+// room's note, and the approve keeps that text as the record.
+#[test]
+fn a_plans_recap_takes_its_text_from_its_board_and_the_approve_keeps_it() {
+    let mut s = Sim::new();
+    start(&mut s);
+    approve_outline(&mut s);
+    let text = draw_plan(&mut s);
+    s.turn(BUILDER, plan_recap());
+    let c = s.card(CARD);
+    assert_eq!((c.draft.as_deref(), c.sketch.as_ref()), (Some(text), None));
+    let ask = plan_ask(&s).expect("the plan's ask");
+    assert_eq!(ask.text, "Approve Implementation");
+    let posted = s.messages(CARD).into_iter().find(|m| Some(m.seq) == ask.seq).expect("the recap's hand");
+    assert_eq!(posted.text, "The plan is drawn.", "the room shows the note, not the plan");
+    let sc = mork_core::views::screen::screen(&s.state, &Outside::default(), s.ctx());
+    let brief = sc.hands.iter().find(|h| h.ask == ask.id).and_then(|h| h.brief.clone()).expect("its sections");
+    assert!(brief.board && brief.changes.is_empty() && brief.code_shape.is_empty());
+    assert_eq!(brief.detail.as_deref(), Some(text));
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    let c = s.card(CARD);
+    let approved = c.plan.as_ref().and_then(|p| p.deliverables[0].approved.as_ref()).expect("its approval");
+    assert_eq!((c.stage, approved.text.as_str()), (Stage::Build, text));
+    let row = s.journal.iter().find(|(_, k, _, _)| k == "brief.approved").expect("the approval's row");
+    assert_eq!(row.3["brief"], text);
+}
+
+#[test]
+fn a_plans_recap_is_refused_without_a_drawn_board_and_with_a_sketch() {
+    let mut s = Sim::new();
+    start(&mut s);
+    approve_outline(&mut s);
+    assert!(refused(&mut s, plan_recap()).contains("draw the plan with `board.write`"));
+
+    let mut s = Sim::new();
+    start(&mut s);
+    approve_outline(&mut s);
+    draw_plan(&mut s);
+    let mut sketched = plan_recap();
+    sketched["hand"]["changes"] = json!(["where: the bills list"]);
+    assert!(refused(&mut s, sketched).contains("leave `changes` and `code_shape` empty"));
+}
+
+// A write under a waiting plan withdraws its recap, so no approve takes a board other than the one offered; the
+// outline is a text, and a write in Spec leaves its recap waiting.
+#[test]
+fn a_write_withdraws_a_waiting_plan_and_leaves_a_waiting_outline() {
+    let mut s = Sim::new();
+    start(&mut s);
+    s.outline(CARD);
+    s.turn(BUILDER, common::outline_recap());
+    let answer = as_builder(&mut s, json!({"board.write": {"card": CARD, "layer": "UI", "node": "Band"}})).unwrap();
+    assert!(answer["board.write"].get("withdrawn").is_none() && s.card(CARD).draft.is_some());
+    assert!(plan_ask(&s).is_some(), "the outline still waits");
+
+    for delete in [false, true] {
+        let mut s = Sim::new();
+        start(&mut s);
+        approve_outline(&mut s);
+        draw_plan(&mut s);
+        s.turn(BUILDER, plan_recap());
+        assert!(s.card(CARD).draft.is_some() && plan_ask(&s).is_some());
+        let said = s.messages(CARD).len();
+        let node = json!({"card": CARD, "layer": "UI", "node": "Bills page"});
+        let cmd = if delete { json!({"board.delete": node}) } else { json!({"board.write": node}) };
+        let answer = s.operator(cmd).unwrap();
+        let answer = answer.as_object().and_then(|o| o.values().next()).cloned().unwrap();
+        assert_eq!(answer["withdrawn"], true);
+        let c = s.card(CARD);
+        assert!(c.draft.is_none() && !c.recap && plan_ask(&s).is_none(), "the recap is withdrawn");
+        assert_eq!(s.messages(CARD).len(), said, "a write posts nothing");
+        assert!(!s.owed(BUILDER), "a write wakes nobody");
+        assert!(s.operator(json!({"approve": {"card": CARD}})).is_err());
+    }
+}
+
+// A card cut into several plans each deliverable on its own board; a card with one plans on the card's.
+#[test]
+fn a_cut_cards_plan_is_its_current_deliverables_own_board() {
+    let mut s = Sim::new();
+    start(&mut s);
+    write(&mut s, "DB or storage", "the card's drawing");
+    cut(&mut s, &["Engine", "Window"]);
+    approve_outline(&mut s);
+    assert!(refused(&mut s, plan_recap()).contains("it holds no node"), "the card's board is not Engine's plan");
+
+    let mut s = Sim::new();
+    start(&mut s);
+    write(&mut s, "DB or storage", "bills");
+    approve_outline(&mut s);
+    s.turn(BUILDER, plan_recap());
+    assert_eq!(s.card(CARD).draft.as_deref(), Some("### DB or storage\n\n#### bills"));
+}
+
+// A compact `card.show` leaves a board's node texts out, as it leaves plan texts out; the full one keeps them.
+#[test]
+fn a_compact_card_show_leaves_node_texts_out() {
+    let mut s = Sim::new();
+    start(&mut s);
+    draw_plan(&mut s);
+    let compact = s.operator(json!({"card.show": {"card": CARD}})).unwrap()["card.show"].clone();
+    let node = &compact["board"][0]["nodes"][0];
+    assert_eq!(
+        (node["name"].as_str(), node.get("text"), node["links"][0].as_str()),
+        (Some("totals"), None, Some("Bills page"))
+    );
+    let full = s.operator(json!({"card.show": {"card": CARD, "full": true}})).unwrap()["card.show"].clone();
+    assert_eq!(full["board"][0]["nodes"][0]["text"], " Sums a month. ");
+}

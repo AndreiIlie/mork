@@ -69,7 +69,7 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     } else if let Command::Visual { card, off } = cmd {
         visual::toggle(state, card, !off.unwrap_or(false), ctx)
     } else if matches!(cmd, Command::BoardWrite { .. } | Command::BoardDelete { .. }) {
-        whiteboard::command(state, from, cmd)
+        whiteboard::command(state, from, cmd, ctx)
     } else {
         plan::command(state, from, cmd, ctx)
     }

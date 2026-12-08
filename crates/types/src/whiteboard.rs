@@ -35,6 +35,27 @@ impl Whiteboard {
         self.layers.is_empty()
     }
 
+    /// Its plan text: a heading per layer, under it one per node with its text, its arrows and its URL.
+    pub fn words(&self) -> String {
+        let mut blocks = Vec::new();
+        for layer in &self.layers {
+            blocks.push(format!("### {}", layer.name));
+            for node in &layer.nodes {
+                blocks.push(format!("#### {}", node.name));
+                if !node.text.trim().is_empty() {
+                    blocks.push(node.text.trim().to_owned());
+                }
+                if !node.links.is_empty() {
+                    blocks.push(format!("Arrows to: {}", node.links.join(", ")));
+                }
+                if let Some(url) = &node.url {
+                    blocks.push(format!("Opens: {url}"));
+                }
+            }
+        }
+        blocks.join("\n\n")
+    }
+
     /// Writes one node whole: in place where `layer` holds its name, else last in `layer`, a new layer going last.
     /// Names are trimmed and compared exactly; the refusal's words otherwise.
     pub fn write(&mut self, layer: &str, node: Node) -> Result<(), String> {

@@ -540,6 +540,7 @@ fn turning_visual_on_with_a_shared_mock_withdraws_in_flight_planning() {
     let mut s = planning_with_visual_off(false, false);
     let old = s.turn_started(&format!("{CARD}/builder"));
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
+    s.draw(CARD, "The plan.");
     let answer = reply("brief-ready", "Old plan");
     s.apply(Event::JobEnded { id: old, end: JobEnd::Finished { reply: Ok(answer), session: Default::default() } });
     assert!(s.card(CARD).draft.is_none());

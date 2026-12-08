@@ -94,6 +94,7 @@ fn building(names: &[&str]) -> Sim {
     let mut s = Sim::new();
     start(&mut s);
     outlined(&mut s, names);
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.stage(CARD), Stage::Build);
@@ -218,6 +219,7 @@ fn the_outlines_approve_starts_the_fresh_session_that_plans_and_builds_the_first
     let job = &s.state.jobs[&planning];
     assert!(job.opening && !job.checkout_writer, "the first plan starts a fresh, read-only session");
     assert!(prompt.contains("## The outline's handoff") && prompt.contains(OUTLINE));
+    s.draw(CARD, "The plan.");
     ended(&mut s, planning, Ok(draft()), None);
     assert!(s.card(CARD).recap && offered(&s).text.starts_with("Approve Engine"), "{}", offered(&s).text);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
@@ -240,6 +242,7 @@ fn back_at_brief_the_card_is_in_spec_until_a_replacement_outlines_approve() {
     assert!(early.message.contains("has no approved outline yet"), "{}", early.message);
     s.turn(BUILDER, outline());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"brief": {"card": CARD}})).unwrap();
     let c = s.card(CARD);
@@ -256,6 +259,7 @@ fn back_at_brief_the_card_is_in_spec_until_a_replacement_outlines_approve() {
     assert_eq!((s.stage(CARD), journaled(&s, "outline.approved")), (Stage::Brief, 2));
     let planning = s.turn_started(BUILDER);
     assert!(s.state.jobs[&planning].opening && !s.state.jobs[&planning].checkout_writer);
+    s.draw(CARD, "The plan.");
     finish(&mut s, planning, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.stage(CARD), Stage::Build);
@@ -290,6 +294,7 @@ fn resumed_brief_turn(s: &mut Sim) -> (mork_types::JobId, String) {
     let schema = s.state.jobs[&planning].io_files["schema.json"].clone();
     let mut recap = draft();
     recap["messages"] = json!([{"to": "builder", "kind": "update", "text": "Read the parser again."}]);
+    s.draw(CARD, "The plan.");
     ended(s, planning, Ok(recap), None);
     let (reading, prompt) = agy_turn(s);
     assert!(!s.state.jobs[&reading].opening, "the brief turn resumes its session");
@@ -448,6 +453,7 @@ fn the_next_deliverable_is_planned_fresh_and_its_built_submits_the_card() {
     let job = &s.state.jobs[&planning];
     assert!(job.opening && !job.checkout_writer, "the next plan starts a fresh, read-only session");
     assert!(prompt.contains("## Finished deliverables") && prompt.contains(HANDOFF));
+    s.draw(CARD, "The plan.");
     finish(&mut s, planning, draft());
     assert!(s.card(CARD).recap);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
@@ -469,6 +475,7 @@ fn the_last_deliverables_session_starts_fresh_at_its_first_fix_and_keeps_warm_af
     let mut s = building(&["Engine", "Window"]);
     s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.turn(BUILDER, reply("built", "Window done"));
@@ -489,6 +496,7 @@ fn a_session_started_new_before_its_first_fix_keeps_a_warm_session_at_the_next()
     let mut s = building(&["Engine", "Window"]);
     s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.built(CARD, "h2", "base1");
@@ -525,10 +533,12 @@ fn last_built() -> Sim {
     let mut s = building(&["Engine", "Window", "Docs"]);
     s.turn(BUILDER, rollover(Value::Null, json!("backend=3.3,reasoning=2.0"), json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.turn(BUILDER, rollover(Value::Null, json!("backend=2.4,reasoning=2.0,ui=1.5"), json!(HANDOFF)));
     s.take(CARD, "h2", "base1", &["src/engine.rs", "src/window.rs"]);
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.built(CARD, "h3", "base1");
@@ -633,6 +643,7 @@ fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
     );
     let step = pipeline.iter().find(|m| m.at == StageAt::Current).unwrap();
     assert_eq!((step.label.as_str(), step.sub.as_deref()), ("Build", Some("Plan")));
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     tasks(&mut s, "Engine", "2");
@@ -660,6 +671,7 @@ fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
     let step = pipeline.iter().find(|m| m.at == StageAt::Current).unwrap();
     assert_eq!((step.label.as_str(), step.sub.as_deref()), ("Build", Some("Plan")));
     let (planning, _) = s.turn_started_with_argv(BUILDER, &["x"]);
+    s.draw(CARD, "The plan.");
     finish(&mut s, planning, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     tasks(&mut s, "Window", "1");
@@ -677,6 +689,7 @@ fn back_to_brief_while_planning_a_later_deliverable_starts_a_new_spec() {
     start(&mut s);
     let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
     outlined(&mut s, &["Engine", "Window"]);
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
@@ -849,6 +862,7 @@ fn outline_approved(s: &mut Sim, visual: bool) -> Value {
 
 // Engine's plan offered, revised at the operator's words, and approved: both offers' approve clicks.
 fn engine_approved(s: &mut Sim, visual: bool) -> [Value; 2] {
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     let first = offered(s);
     assert_eq!(first.given, !visual, "a visual plan is the operator's alone");
@@ -856,6 +870,7 @@ fn engine_approved(s: &mut Sim, visual: bool) -> [Value; 2] {
     let button = buttons.into_iter().find(|o| o.label == "approve").unwrap();
     let old = serde_json::to_value(button.command).unwrap();
     s.operator(json!({"say": {"place": CARD, "text": "Revise the proof"}})).unwrap();
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     let refused = s.operator(old.clone()).unwrap_err();
     assert!(refused.message.contains("withdrawn"), "{}", refused.message);
@@ -873,6 +888,7 @@ fn window_planned(s: &mut Sim, visual: bool) {
     let planning = s.turn_started(BUILDER);
     let rule = "update the screens Window changes.";
     assert_eq!(s.state.jobs[&planning].stdin.contains(rule), visual);
+    s.draw(CARD, "The plan.");
     finish(s, planning, draft());
 }
 
@@ -939,6 +955,7 @@ fn visual_mode_enabled_during_build_opens_the_mock_at_the_next_plan() {
             s.operator(json!({"approve": {"card": CARD}})).unwrap();
             assert_eq!((s.stage(CARD), s.card(CARD).mock.unwrap().step), (Stage::Brief, MockStep::Open));
         }
+        s.draw(CARD, "The plan.");
         s.turn(BUILDER, draft());
         let offer = offered(&s);
         assert!(offer.text.contains("Window") && offer.text.contains(&link) && !offer.given, "{}", offer.text);
@@ -1008,9 +1025,11 @@ fn archived_numbered_builder_turns_stay_out_of_card_room() {
 fn reopen_continuation_keeps_commit_and_checks_instructions_on_intermediate_deliverable() {
     let mut s = visual_at_the_next_plan(true, false);
     outlined(&mut s, &["Engine", "Window"]);
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.operator(json!({"mock": {"card": CARD}})).unwrap();
+    s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     let request = s.engine_to(CARD, "builder").pop().unwrap().text;
@@ -1090,6 +1109,7 @@ fn closed_mid_work_marks_unfinished_spec_build_and_report_neutrally() {
     at_build.turn(BUILDER, rollover(Value::Null, json!("ui=3.0"), json!(HANDOFF)));
     at_build.take(CARD, "h1", "base1", &["src/engine.rs"]);
     let (planning, _) = at_build.turn_started_with_argv(BUILDER, &["x"]);
+    at_build.draw(CARD, "The plan.");
     finish(&mut at_build, planning, draft());
     at_build.operator(json!({"approve": {"card": CARD}})).unwrap();
     at_build.operator(json!({"close": {"card": CARD, "why": "superseded"}})).unwrap();

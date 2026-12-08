@@ -190,6 +190,9 @@ pub struct BriefView {
     pub code_shape: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mock: Option<String>,
+    /// Its plan is its board (fac-964): the hand points at the Layers band and folds `detail`, the board's text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub board: bool,
 }
 
 /// A command the engine would accept now, and the word its button shows.

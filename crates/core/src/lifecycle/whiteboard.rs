@@ -8,8 +8,9 @@ use mork_types::whiteboard::{Node, Whiteboard};
 use mork_types::{CardId, Command};
 use serde_json::json;
 
-use crate::decide::Decision;
+use crate::decide::{Ctx, Decision};
 use crate::messages::places;
+use crate::post::Poster;
 use crate::state::{Change, State};
 
 // A card cut into several holds a board for each; with one deliverable or none, the card's own is the only one.
@@ -47,7 +48,7 @@ fn links(input: Option<&TextList>) -> Vec<String> {
 }
 
 /// `board.write` and `board.delete`; any other command is refused.
-pub(super) fn command(state: &State, from: &Sender, cmd: &Command) -> Decision {
+pub(super) fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     let (card, layer, node) = if let Command::BoardWrite { card, layer, node, .. } = cmd {
         (card, layer, Some(node.as_str()))
     } else if let Command::BoardDelete { card, layer, node } = cmd {
@@ -75,8 +76,21 @@ pub(super) fn command(state: &State, from: &Sender, cmd: &Command) -> Decision {
     if let Some(node) = node {
         answer["node"] = json!(node.trim());
     }
+    // A deliverable's plan is its board: a write withdraws its waiting recap, so an approve covers the board as it
+    // stands. Any other write changes the card alone.
+    let waits = c.mode == Mode::Full && super::facts::outline_approved(&c) && (c.draft.is_some() || c.recap);
+    if !waits {
+        let mut d = Decision::ok(json!({ cmd.name(): answer }));
+        d.changes.push(Change::PutCard(Box::new(c)));
+        return d;
+    }
+    let mut p = Poster::for_ctx(state, ctx);
+    if super::brief::redraft(&mut p, &mut c) {
+        answer["withdrawn"] = json!(true);
+    }
+    p.put_card(c);
     let mut d = Decision::ok(json!({ cmd.name(): answer }));
-    d.changes.push(Change::PutCard(Box::new(c)));
+    p.finish(&mut d);
     d
 }
 
