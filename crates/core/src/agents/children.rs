@@ -212,21 +212,29 @@ fn after_pr_verdict(card: &Card) -> bool {
         })
 }
 
-/// A child's turn its provider refused for a content policy (fac-827): the parent hears whom, why and the pair the
-/// child's next turn runs on, in its room, and is woken; the child's engine pair moves off the refusing CLI.
+/// Wakes a refused child's parent with the refusal and the child's next choice or why it stayed.
 pub(super) fn refused(p: &mut Poster<'_>, a: &mut Agent, cli: mork_types::config::Cli, words: &str, ctx: Ctx<'_>) {
     let stays = super::choice::after_refusal(p, a, cli, ctx).err();
     let Some(recipient) = a.parent.as_ref().and_then(|k| places::who_of(p.state, k)) else { return };
     let name = a.key.as_str().rsplit('/').next().unwrap_or_default();
-    let first = words.lines().next().unwrap_or("").trim().trim_end_matches('.');
-    let next = match stays {
-        Some(why) => format!("Its pair stays: {why}."),
-        None => super::models::next(ctx.config, a, super::models::standing(p.state, a)).map_or_else(String::new, |c| {
-            format!("Its next turn runs on {} {} {}.", super::models::cli_name(c.cli), c.model, c.effort.as_str())
-        }),
-    };
     let cli = super::models::cli_name(cli);
-    let text = format!("{name} was refused by {cli}'s content policy: {first}. {next} Message it to retry it.");
+    let first = words.lines().next().unwrap_or("").trim();
+    let mut text = format!("{name} was refused by {cli}'s content policy");
+    if !first.is_empty() {
+        text.push_str(": ");
+        text.push_str(first);
+    }
+    if !text.ends_with(['.', '!', '?']) {
+        text.push('.');
+    }
+    let next = match stays {
+        Some(why) => why.to_owned(),
+        None => super::models::next(ctx.config, a, super::models::standing(p.state, a)).map_or_else(
+            || "No other CLI is open.".into(),
+            |c| format!("Its next turn runs on {} {} {}.", super::models::cli_name(c.cli), c.model, c.effort.as_str()),
+        ),
+    };
+    text.push_str(&format!(" {next} Message it to retry it."));
     let from = Sender::Agent(a.key.clone());
     let seq =
         p.post(recipient.place.as_str(), from.clone(), Some(recipient.role.as_str()), MessageKind::Request, "", &text);
