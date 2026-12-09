@@ -318,7 +318,7 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             let l: Limit = serde_json::from_str(data)?;
             s.limits.insert(l.key(), l);
         }
-        "pool-reset" => s.apply(&Change::PoolReset(serde_json::from_str(data)?)),
+        "pool-reset" | "claude-reset-cutoff" => load_reset(s, kind, data)?,
         "stance" => {
             let h: mork_types::usage::Held = serde_json::from_str(data)?;
             s.stances.insert(h.pool.clone(), h);
@@ -380,12 +380,27 @@ fn write_action(tx: &rusqlite::Transaction<'_>, a: &mork_types::action::Action) 
     Ok(())
 }
 
-fn write_reset(tx: &rusqlite::Transaction<'_>, reset: &mork_types::usage::PoolReset) -> Result<()> {
-    let id = serde_json::to_string(&(&reset.pool, reset.source))?;
-    if reset.at_ms.is_some() {
-        put_entity(tx, "pool-reset", &id, &serde_json::to_string(reset)?)?;
+fn load_reset(s: &mut State, kind: &str, data: &str) -> Result<()> {
+    let change = if kind == "pool-reset" {
+        Change::PoolReset(serde_json::from_str(data)?)
     } else {
-        tx.execute("DELETE FROM entities WHERE kind = 'pool-reset' AND id = ?1", params![id])?;
+        let (account, at_ms) = serde_json::from_str(data)?;
+        Change::PutClaudeResetCutoff { account, at_ms }
+    };
+    s.apply(&change);
+    Ok(())
+}
+
+fn write_reset(tx: &rusqlite::Transaction<'_>, change: &Change) -> Result<()> {
+    if let Change::PoolReset(reset) = change {
+        let id = serde_json::to_string(&(&reset.pool, reset.source))?;
+        if reset.at_ms.is_some() {
+            put_entity(tx, "pool-reset", &id, &serde_json::to_string(reset)?)?;
+        } else {
+            tx.execute("DELETE FROM entities WHERE kind = 'pool-reset' AND id = ?1", params![id])?;
+        }
+    } else if let Change::PutClaudeResetCutoff { account, at_ms } = change {
+        put_entity(tx, "claude-reset-cutoff", account, &serde_json::to_string(&(account, at_ms))?)?;
     }
     Ok(())
 }
@@ -416,7 +431,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::PutCard(c) => put_entity(tx, "card", c.id.as_str(), &serde_json::to_string(c)?)?,
         Change::PutAsk(a) => put_entity(tx, "ask", &a.id, &serde_json::to_string(a)?)?,
         Change::PutLimit(l) => put_entity(tx, "limit", &l.key(), &serde_json::to_string(l)?)?,
-        Change::PoolReset(r) => write_reset(tx, r)?,
+        Change::PoolReset(_) | Change::PutClaudeResetCutoff { .. } => write_reset(tx, c)?,
         Change::PutStance(h) => put_entity(tx, "stance", &h.pool, &serde_json::to_string(h)?)?,
         Change::RemoveStance { pool } => {
             tx.execute("DELETE FROM entities WHERE kind = 'stance' AND id = ?1", params![pool])?;
@@ -523,11 +538,19 @@ mod tests {
         let loaded = store.load().unwrap().pool_resets;
         assert_eq!(loaded[&("claude a".into(), Manual)].at_ms, 88);
         assert_eq!(loaded[&("codex".into(), Feed)], ResetEntry { at_ms: 77, note: note.clone(), url: url.clone() });
-        store.commit(&[reset("claude a", None), feed(None)], &[], 2).unwrap();
-        drop(store);
-        let entries = Store::open(&db, "test").unwrap().load().unwrap().pool_resets;
+        let cutoff = Change::PutClaudeResetCutoff { account: "a".into(), at_ms: 88 };
+        store.commit(&[reset("claude a", None), cutoff, feed(None)], &[], 2).unwrap();
+        let state = store.load().unwrap();
         let manual = ResetEntry { at_ms: 99, note: None, url: None };
-        assert_eq!(entries, [(("codex".into(), Manual), manual)].into());
+        assert_eq!(state.pool_resets, [(("codex".into(), Manual), manual)].into());
+        assert_eq!(state.claude_reset_cutoffs, [("a".into(), 88)].into());
+
+        store.commit(&[reset("claude a", Some(120))], &[], 3).unwrap();
+        store.commit(&[reset("claude a", None)], &[], 4).unwrap();
+        drop(store);
+        let reopened = Store::open(&db, "test").unwrap().load().unwrap();
+        assert_eq!(reopened.pool_resets, state.pool_resets);
+        assert_eq!(reopened.claude_reset_cutoffs, state.claude_reset_cutoffs);
         std::fs::remove_file(db).unwrap();
     }
 

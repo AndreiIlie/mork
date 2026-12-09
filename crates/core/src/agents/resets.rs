@@ -68,7 +68,14 @@ pub(super) fn command(state: &State, from: &Sender, pool: &str, timestamp: &str,
     d
 }
 
-// A consumed prediction follows only the owed turn that encountered the limit before that deadline.
+// The scheduler can quote the pool at its deadline before Tick has consumed its pending prediction.
+pub(super) fn claude_cutoff(state: &State, pool: &str, now: i64) -> Option<i64> {
+    let account = pool.strip_prefix("claude ")?;
+    let due = state.pool_resets.get(&(pool.to_owned(), ResetSource::Manual)).filter(|entry| entry.at_ms <= now);
+    state.claude_reset_cutoffs.get(account).copied().max(due.map(|entry| entry.at_ms))
+}
+
+// Only a seat that was already waiting on this pool can advance its own retry time.
 fn retry_at<'a>(state: &State, a: &'a Agent, now: i64) -> Option<(&'a str, i64)> {
     let AgentStatus::Waiting { pool: Some(wait), .. } = &a.status else { return None };
     let pending = state.pool_resets.iter().filter(|((pool, _), _)| *pool == wait.pool).map(|(_, e)| e.at_ms);
@@ -109,6 +116,12 @@ pub(crate) fn expire(p: &mut Poster<'_>) {
                 *retry_ms = (*retry_ms).max(Some(*at));
             }
             p.put_agent(a);
+        }
+        if *source == ResetSource::Manual
+            && let Some(account) = pool.strip_prefix("claude ")
+            && p.state.claude_reset_cutoffs.get(account).is_none_or(|saved| saved < at)
+        {
+            p.other.push(Change::PutClaudeResetCutoff { account: account.to_owned(), at_ms: *at });
         }
         p.other.push(Change::PoolReset(cleared(pool, *source)));
     }

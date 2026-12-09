@@ -289,6 +289,69 @@ fn fable_seat(s: &mut Sim, agent: &str, by: &str) {
     s.state.agents.get_mut(agent).unwrap().choice.as_mut().unwrap().model = FABLE.into();
 }
 
+#[test]
+fn manual_reset_releases_the_owed_fable_turn_after_stop_and_resume() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    fable_seat(&mut s, BUILDER, "operator");
+    let job = s.turn_started(BUILDER);
+    claude_week(&mut s, "max", "seven_day_overage_included", 100, true);
+    let session = SessionSeen {
+        started: true,
+        limit_reached: true,
+        limit_reset: Some((s.now + DAY_MS) / 1000),
+        ..Default::default()
+    };
+    s.apply(Event::JobEnded { id: job, end: JobEnd::Finished { reply: Err("quota".into()), session } });
+    s.take(CARD, "h1", "base1", &[]);
+    assert!(matches!(s.state.agents[BUILDER].status, AgentStatus::Waiting { .. }));
+    s.operator(json!({"stop": {"card": CARD}})).unwrap();
+    s.operator(json!({"resume": {"card": CARD}})).unwrap();
+    let seat = &s.state.agents[BUILDER];
+    assert_eq!(seat.status, AgentStatus::Idle);
+    assert!(seat.owed.is_some());
+    assert!(!s.owed(BUILDER));
+
+    let at = s.now + 60_000;
+    s.operator(common::reset_command("claude max", at)).unwrap();
+    s.now = at - 1;
+    assert!(!s.owed(BUILDER));
+    s.now = at;
+    let retry = s.turn_started(BUILDER);
+    assert_eq!(s.state.jobs[&retry].account.as_deref(), Some("max"));
+}
+
+#[test]
+fn manual_reset_opens_fresh_choices_only_on_its_account_until_a_new_rejection() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    s.scores = claude_scores(&[("builder.reasoning", "claude", FABLE, "high", 1300.0, 1.0)]);
+    for account in ["max", "team"] {
+        claude_week(&mut s, account, "seven_day_overage_included", 100, true);
+    }
+    let seat = rated_builder(&s, "reasoning=3.5");
+    let choose = |s: &Sim| choice::choose(&s.state, s.ctx(), &seat, Why::Start, None);
+    let first = s.now + 60_000;
+    let at = first + 60_000;
+    s.operator(common::reset_command("claude max", first)).unwrap();
+    s.operator(common::reset_command("claude max", at)).unwrap();
+    s.now = first;
+    assert!(choose(&s).is_err());
+    s.now = at;
+    let chosen = choose(&s).unwrap();
+    assert_eq!(chosen.choice.account.as_deref(), Some("max"));
+    assert_eq!(chosen.record["candidates"].as_array().unwrap().len(), 1);
+
+    s.apply(Event::Tick);
+    assert_eq!(s.state.claude_reset_cutoffs["max"], at);
+    assert_eq!(choose(&s).unwrap().choice.account.as_deref(), Some("max"));
+    let cap = &s.state.limits["claude/max/account/seven_day_overage_included"];
+    assert!(cap.reached && cap.seen_ms < at);
+    let rejection = Limit { seen_ms: at, ..cap.clone() };
+    s.apply(Event::LimitsSeen { limits: vec![rejection], at: None, whole: None });
+    assert!(choose(&s).is_err());
+}
+
 fn availability_scores(s: &mut Sim) {
     s.scores = claude_scores(&[
         ("builder.reasoning", "claude", FABLE, "high", 1300.0, 1.0),

@@ -214,6 +214,7 @@ pub fn quote(
     let held = reservations.points(ctx.config, cli, account, model);
     let key = pool(cli, model, account);
     let prediction = resets::predicted(state, &key, ctx.now);
+    let retry = retry.max(resets::claude_cutoff(state, &key, ctx.now));
     let auth_blocked = sign_in_blocked(state, ctx, cli, account);
     let pair_blocked =
         cli == Cli::Claude && account.is_some_and(|name| super::credits::blocked(state, ctx, name, model));

@@ -5,9 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 73 has deleted plat's work and asks (fac-960); version 74 stores a card that gives its asks to its
-/// orchestrator as self-sustained, where 73 stored it as delegated alone (fac-962).
-pub const NEWEST: u32 = 74;
+/// Version 75 stores the last elapsed manual reset deadline for each Claude account.
+pub const NEWEST: u32 = 75;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

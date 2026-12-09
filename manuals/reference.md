@@ -665,7 +665,9 @@ The manual prediction survives restart and expires at its deadline.
 `pool.reset` changes only the manual prediction, never the announced reset `codex_resets_url` sets.
 Clearing or replacing it before expiry cancels the previous retry time.
 At expiry a turn waiting on that pool can retry against the provider.
-A fresh rejection blocks it again.
+On the named Claude account, fresh turns and Idle seats with an owed turn can also run past a quota rejection seen before the deadline.
+This cutoff survives restart.
+A rejection seen at or after the deadline blocks affected turns again.
 The provider reports the actual usage and regular reset dates.
 
 The answer echoes the pool selector in `pool.reset.pool`, identifies the source as `manual` and gives the deadline in epoch milliseconds in `at_ms`, or null after Clear.

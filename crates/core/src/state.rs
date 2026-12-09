@@ -43,6 +43,7 @@ pub struct State {
     /// The stance held on each pool, by [`mork_types::usage::pool_key`] (fac-794): absent is normal.
     pub stances: BTreeMap<String, mork_types::usage::Held>,
     pub pool_resets: BTreeMap<(String, mork_types::usage::ResetSource), mork_types::usage::ResetEntry>,
+    pub claude_reset_cutoffs: BTreeMap<String, i64>,
     /// Claude subscription pools whose latest credential stamp failed authentication (fac-856).
     pub auth_expired: BTreeMap<String, String>,
     /// Credit rejections indexed by Claude pool and model.
@@ -116,6 +117,10 @@ pub enum Change {
     PutAsk(Ask),
     PutLimit(Limit),
     PoolReset(mork_types::usage::PoolReset),
+    PutClaudeResetCutoff {
+        account: String,
+        at_ms: i64,
+    },
     /// A pool's stance, set (fac-794).
     PutStance(mork_types::usage::Held),
     /// A pool's stance, cleared.
@@ -230,9 +235,8 @@ impl State {
             Change::PutAsk(a) => {
                 self.asks.insert(a.id.clone(), a.clone());
             }
-            Change::PutLimit(_) | Change::PoolReset(_) | Change::PutStance(_) | Change::RemoveStance { .. } => {
-                self.apply_pool(c);
-            }
+            Change::PutLimit(_) | Change::PutStance(_) | Change::RemoveStance { .. } => self.apply_pool(c),
+            Change::PoolReset(_) | Change::PutClaudeResetCutoff { .. } => self.apply_pool(c),
             Change::PutAuthExpired { .. } | Change::ClearAuthExpired { .. } | Change::PutCreditClosure { .. } => {
                 self.apply_pool(c);
             }
@@ -271,6 +275,8 @@ impl State {
             self.limits.insert(l.key(), l.clone());
         } else if let Change::PoolReset(r) = c {
             self.apply_reset(r);
+        } else if let Change::PutClaudeResetCutoff { account, at_ms } = c {
+            self.claude_reset_cutoffs.insert(account.clone(), *at_ms);
         } else if let Change::PutStance(h) = c {
             self.stances.insert(h.pool.clone(), h.clone());
         } else if let Change::RemoveStance { pool } = c {
