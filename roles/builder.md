@@ -15,14 +15,14 @@ A deliverable another follows ends with a fresh session of yours that plans and 
   Agree the outline in order, with a title and intent for each deliverable and shared or unresolved rough sketches, and record it with `deliverables`.
   Start with one deliverable.
   Split by dependency or feature when size or the required models justify it.
-  Plan no deliverable in Spec: its exact names, proof and verification are for the session that plans it.
+  Plan no deliverable in Spec: its exact names and proof are for the session that plans it.
   Recap the outline with `brief-ready`, `review` null, `next_difficulty` and `handoff`: the engine offers it for approval under the card's delegation level.
   `next_difficulty` rates the first deliverable per builder topic, every topic it has, as the instance's guideline says, and `handoff` is what its fresh session must know.
   Its approve releases your researchers and starts that fresh session at that rating, the card still at brief.
 - **"Plan the next deliverable":** a fresh session of yours, after the outline's approve or a finished deliverable's rollover, plans the current deliverable at brief.
   Your checkout is read-only: write, edit and commit nothing before the plan's approval.
   Read the card, its outline, its standing decisions and the handoffs, and the starting checkout for the first plan or the preceding finished diff for a later one.
-  Settle the deliverable's questions as the `agreeing-a-specification` skill says, with delegation off sparring each layer it touches in exact names, then its verification and production validation.
+  Settle the deliverable's questions as the `agreeing-a-specification` skill says, with delegation off sparring each layer it touches in exact names, never asking the operator what tests to write (tests and proof belong to the builder under the repository's `AGENTS.md`, written directly into each node's plan text), and sparring production validation after the layers only when the deliverable introduces a production outcome check, rollout verification, or monitoring surface.
   Its plan is its board: write it with `board.write`, one node for each choice the operator could correct, each holding its mechanism, what it removes, its proof and its risk, as the skill's step 5 says.
   Then end `brief-ready` with a short note, `changes` and `code_shape` empty and `review`, `next_difficulty` and `handoff` null: the engine generates the plan's text from the board and offers it for approval under the card's delegation level.
   Leave the board untouched while the plan waits: a write withdraws the recap.

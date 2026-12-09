@@ -648,13 +648,18 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
         let (_, _, prompt) = s.turn_planned(&builder, &["x"]);
         assert_eq!([spar, outline, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
         assert_eq!(prompt.contains("then, sparred the same way, the deliverable split"), carries[0], "{prompt}");
+        assert_eq!(prompt.contains("leaving exact names and proof to the deliverables"), carries[0], "{prompt}");
+        assert!(!prompt.contains("proof and verification"), "{prompt}");
         assert!(!prompt.contains(plan) && !prompt.contains("Current deliverable"), "{prompt}");
-        // Once the outline is approved a fresh session plans the deliverable, its walk ending with its verification.
+        // Once the outline is approved a fresh session plans the deliverable, omitting test-verification sparring.
         s.outline_approved(CARD);
         let (_, _, prompt) = s.turn_planned(&builder, &["x"]);
         assert_eq!([spar, plan, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
-        let verified = "then, sparred the same way, its verification and production validation";
-        assert_eq!(prompt.contains(verified), carries[0], "{prompt}");
+        assert!(!prompt.contains("its verification and production validation"), "{prompt}");
+        let no_tests = "Do not spar test verification or ask the operator what tests to write";
+        let prod_val = "Spar production validation after the layers, the same way with a flagged hand, only when this deliverable introduces a production outcome check, rollout verification, or monitoring surface.";
+        assert_eq!(prompt.contains(no_tests), carries[0], "{prompt}");
+        assert_eq!(prompt.contains(prod_val), carries[0], "{prompt}");
         assert!(prompt.contains("## The outline's handoff\n\nRead src first."), "{prompt}");
         assert!(prompt.contains("Current deliverable: Implementation.") && !prompt.contains(outline), "{prompt}");
     }

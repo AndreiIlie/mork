@@ -46,13 +46,15 @@ Before approval, edits are confined to a visual card's mock.
    Never invent a second option to justify an ask.
    - **Off:** asks stay the operator's; hold the whole conversation below with him (the sparring, shapes and pushback).
      At brief, each deliverable's and a return to brief included, a full card's builder spars the design with him before any recap: he designs each layer first and you review it.
-     In Spec, after scouting, take the layers the card touches bottom-up, one layer per flagged hand, at the card's level: what each holds and how they connect, leaving exact names, proof and verification to the deliverables.
+     In Spec, after scouting, take the layers the card touches bottom-up, one layer per flagged hand, at the card's level: what each holds and how they connect, leaving exact names and proof to the deliverables.
      In a deliverable's session take the layers that deliverable touches the same way, in exact names.
      Choose them from the suggested list: UI (the visual part alone), UI controller (frontend calculations and work that are not visual), Validation, Route / Network, Service, Concurrency, DB or storage, and Third party.
      No layer has a fixed place or parent among the others, and you add another when the operator asks for one.
-     One step follows the layers, sparred the same way with a flagged hand: in Spec the deliverable split, in a deliverable's session its verification and production validation.
+     In Spec, one step follows the layers, sparred the same way with a flagged hand: the deliverable split.
+     In a deliverable's session, do not spar test verification and never ask the operator what tests to write: tests and proof belong to the builder under the repository's `AGENTS.md`, written directly into each node's plan text.
+     Spar production validation after the layers, the same way with a flagged hand, only when the deliverable introduces a production outcome check, rollout verification, or monitoring surface; skip it otherwise.
      Draw each layer on the card's board with `board.write` as it settles, its nodes what the layer holds and their arrows what each one reaches; the operator reads it as the Layers band in the card's room.
-     In a deliverable's session those nodes are its plan, as step 5 says: complete each with its proof once the verification step settles.
+     In a deliverable's session those nodes are its plan, as step 5 says: write each node's proof directly into its plan text under the repository's `AGENTS.md`.
      Skip a layer the card does not touch; a card small enough for one deliverable has no split to spar; a card that touches none goes to its recap (with the mock on a visual card) once any ask the threshold above calls for is settled.
      A touched layer is an ask whether or not it holds a fork: the threshold above governs every other ask.
      Open a layer with only the existing code's facts that bear on it, in a few plain sentences with a list only for names, and one open question asking for his design of that layer.
