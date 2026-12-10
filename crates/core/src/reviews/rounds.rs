@@ -440,7 +440,7 @@ fn colleague(card: &Card, forge: &str, landing: &str, bar: ColleagueReview) -> S
     let dest = card.review.as_ref().and_then(|r| r.dest.as_deref()).unwrap_or("its base");
     let what = match card.pr {
         Some(pr) => format!(
-            "This is PR {pr}, into {dest}: once your round and its suite have both ended, your proven findings are posted as line comments, each the issue and its proof, or a comment saying No findings, and a failed suite's one comment beside them. The review closes after posting; its history, open findings and reviewer seats remain for the next eligible head. {landing}"
+            "This is PR {pr}, into {dest}: once your round and its suite have both ended, your proven findings are posted as line comments, each the issue and its proof, or a comment saying No findings, and a failed suite's one comment beside them. The review closes after posting; its history, open findings and reviewer seats remain for the next eligible head or destination. {landing}"
         ),
         None => format!(
             "This is a colleague's branch {}: your verdict and findings are reported to the operator; it has no PR.",

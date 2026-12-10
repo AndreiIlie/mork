@@ -1278,7 +1278,7 @@ Example: `mork ctl close ex-120 superseded by ex-131`
 Ends a live report card or review card: its clone goes.
 A report card also closes as done on its board, with a closing note (`closed as done: report done`) signed by the sender and its file moved to `completed/`; no board write is made when there is no board file or its status is already the board's done status.
 Completed reviews end automatically, PR reviews once their result comments finish posting; no `/done` or PR merge is waited for.
-An eligible PR's card reopens on its next head, or when its approved merge finds the destination moved, with its review history, open findings and reviewer seats.
+An eligible PR's card reopens on its next head or a new destination, or when its approved merge finds the destination moved, with its review history, open findings and reviewer seats.
 Our card's branch gate ends with our card.
 
 Answers `{"done": {"card"}}`.
@@ -1360,6 +1360,7 @@ Example: `mork ctl review.merge web 42 --difficulty 4.0`
 ### review.branch
 
 Opens a review card for a branch of a project's origin that has no PR: `branch-<project>-<branch>`, the branch's name made an id's.
+Two branches whose names make the same id (`feature/reader` and `feature-reader`) share it, and the card is reused only for the branch it stores.
 
 Its diff is against the project's base, its clone at the branch's tip as the card's fetch reads it.
 It is verified as a PR's review card is.
@@ -1367,10 +1368,10 @@ Its round starts from changes since its last reviewed source head and traces fix
 Its verdict and findings are reported to the operator once its round and its suite both ended; with no PR, nothing is posted.
 Completed reviews close automatically, retaining open findings and reviewer seats for a later request.
 It only reports: nothing lands the branch.
-Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps the operator's pair); an ended card's next run carries its review.
+Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps the operator's pair); an ended card's next run carries its review only when it reviewed the same branch.
 `--difficulty` is required, one bare rating, as `review` takes it.
 Answers `{"review.branch": {"card"}}`.
-Refused for an unknown project, the base branch itself, a card stopped (`resume` it first) or landing, a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
+Refused for an unknown project, the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
 
 Example: `mork ctl review.branch web feature/reader --difficulty 3.0`
 

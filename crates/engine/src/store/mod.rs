@@ -703,4 +703,37 @@ mod tests {
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    // why: a failed database operation fails this test.
+    #[allow(clippy::unwrap_used)]
+    fn a_job_belongs_to_the_card_its_saved_owner_names() {
+        use mork_core::state::Change;
+        use mork_types::card::{Card, Mode};
+        let dir = std::env::temp_dir().join(format!("mork-state-owners-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut store = Store::open(&dir.join("state.db"), "test").unwrap();
+        let live = Card::new("topic".into(), "web", "Live", Mode::Review, 1, 10);
+        let mut ended = Card::new("topic-foreman".into(), "web", "Ended", Mode::Review, 1, 10);
+        ended.stage = mork_types::card::Stage::Done;
+        store.commit(&[Change::PutCard(Box::new(live)), Change::PutCard(Box::new(ended))], &[], 1).unwrap();
+        // Both ids flatten to an owner beginning `topic-foreman-`.
+        let (mine, theirs) = ("20261120-101500-topic-foreman-0a1b", "20261120-101600-topic-foreman-foreman-0c2d");
+        for (id, owner) in [(mine, "topic/foreman"), (theirs, "topic-foreman/foreman")] {
+            let row = "INSERT INTO jobs (id, status, settled_ms, data) VALUES (?1, 'settled', 3, ?2)";
+            store.conn.execute(row, [id, &settled_job(id, owner, "turn").to_string()]).unwrap();
+        }
+        let ids = |jobs: &[mork_types::state::Job]| jobs.iter().map(|j| j.id.to_string()).collect::<Vec<_>>();
+        for (card, job) in [("topic", mine), ("topic-foreman", theirs)] {
+            let records = store.cards_records(&[card.into()].into()).unwrap();
+            assert_eq!(ids(&records[0].1.jobs), [job], "{card}");
+        }
+        let state = store.load().unwrap();
+        assert_eq!(state.jobs.keys().map(|k| k.as_str()).collect::<Vec<_>>(), [mine]);
+        let plan = "EXPLAIN QUERY PLAN SELECT id FROM jobs WHERE json_extract(data, '$.owner') > ?1 || '/' \
+                    AND json_extract(data, '$.owner') < ?1 || '0' ORDER BY id";
+        let detail: String = store.conn.query_row(plan, ["topic"], |r| r.get(3)).unwrap();
+        assert!(detail.contains("jobs_owner"), "{detail}");
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

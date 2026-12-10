@@ -98,8 +98,10 @@ fn open_pr(c: &Call, project: &str, (branch, title, description): (&str, &str, &
     // The PRs the branch's other openings made are theirs, not this one's (fac-382).
     let claimed: Vec<u64> = c.same_done.iter().flatten().copied().collect();
     let unclaimed = |pr: &forge::Pr| !pr.id.is_some_and(|id| claimed.contains(&id));
+    // A PR of the branch into another destination is not the card's: its publication opens one into the base.
+    let into_base = |pr: &forge::Pr| pr.dest.as_deref() == Some(&p.base);
     match repo.branch_prs(branch) {
-        Ok(prs) => match prs.iter().find(|pr| unclaimed(pr)) {
+        Ok(prs) => match prs.iter().find(|pr| unclaimed(pr) && into_base(pr)) {
             None => Found::NotDone,
             Some(pr) if pr.open => judged(pr),
             Some(pr) => unclear(format!("the branch's latest PR is {}: never reopened", pr.state)),

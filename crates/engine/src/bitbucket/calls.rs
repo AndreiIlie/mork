@@ -133,9 +133,18 @@ pub fn retitle(repo: &Repo, open: &Value, (title, description): (&str, &str)) ->
 /// The PRs of a branch in every state, newest first (F-B2): what a crash's check reads.
 pub fn prs_of_branch(repo: &Repo, branch: &str) -> Result<Vec<Value>, ActionFailure> {
     let q = format!(
-        "/pullrequests?q=source.branch.name%3D%22{branch}%22&state=OPEN&state=MERGED&state=DECLINED&state=SUPERSEDED&sort=-created_on"
+        "/pullrequests?q={}&state=OPEN&state=MERGED&state=DECLINED&state=SUPERSEDED&sort=-created_on",
+        branch_query(branch)
     );
-    repo.all(&q).map_err(listed)
+    let named = |p: &Value| p.pointer("/source/branch/name").and_then(Value::as_str) == Some(branch);
+    Ok(repo.all(&q).map_err(listed)?.into_iter().filter(named).collect())
+}
+
+// The query naming one source branch: its quotes and backslashes escaped for the query language, then encoded.
+fn branch_query(branch: &str) -> String {
+    let escaped = branch.replace('\\', "\\\\").replace('"', "\\\"");
+    let q = format!("source.branch.name=\"{escaped}\"");
+    percent_encoding::utf8_percent_encode(&q, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
 
 /// Posts an inline comment, or one on the whole PR with no file (F-B9); where Bitbucket anchored it.
@@ -309,5 +318,18 @@ pub fn identity(repo: &Repo, approver: Option<&str>) -> Result<Option<String>, B
             .filter(|w| parse::is_account(&a.body, w))
             .map(|_| "the token is the operator's own account".to_owned())),
         _ => Err(BitbucketError::Answered(a)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::branch_query;
+
+    #[test]
+    fn a_branch_query_escapes_then_encodes_the_name() {
+        assert_eq!(branch_query("feature/reader"), "source%2Ebranch%2Ename%3D%22feature%2Freader%22");
+        let odd = branch_query("a&b#c d\"e");
+        assert!(!odd.contains(['&', '#', ' ', '"']), "{odd}");
+        assert!(odd.contains("d%5C%22e"), "{odd}");
     }
 }
