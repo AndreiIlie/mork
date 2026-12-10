@@ -65,9 +65,7 @@ impl Secrets {
         for path in config.projects.values().filter_map(|p| p.forge.token_path()) {
             if let Ok(token) = crate::github::read_file(path) {
                 s.add("the GitHub token", &token);
-                let header = crate::github::git_header(&token);
-                s.add("the GitHub token", &header);
-                s.add("the GitHub token", header.trim_start_matches("Basic "));
+                s.add_basic_header("the GitHub token", &crate::github::git_header(&token));
             }
         }
         for tickets in config.projects.values().filter_map(|p| p.tickets.as_ref()) {
@@ -106,10 +104,8 @@ impl Secrets {
     fn add_ticket_token(&mut self, config: &mork_types::config::TicketsConfig) {
         let mork_types::config::TicketsConfig::AzureDevops { token, .. } = config;
         if let Some(pat) = crate::azure::pat(token) {
-            let header = crate::azure::header(&pat);
             self.add("the Azure DevOps token", &pat);
-            self.add("the Azure DevOps token", &header);
-            self.add("the Azure DevOps token", header.trim_start_matches("Basic "));
+            self.add_basic_header("the Azure DevOps token", &crate::azure::header(&pat));
         }
     }
 
@@ -161,6 +157,13 @@ impl Secrets {
                     self.add("the Claude login", &v);
                 }
             }
+        }
+    }
+
+    pub(crate) fn add_basic_header(&mut self, kind: &str, header: &str) {
+        if let Some(encoded) = header.strip_prefix("Basic ") {
+            self.add(kind, header);
+            self.add(kind, encoded);
         }
     }
 

@@ -182,13 +182,21 @@ mod tests {
     fn sql_output_masked_by_cell_keeps_its_rows_and_columns() {
         let mut r = Redactor::default();
         r.add("SENTINEL-key-99");
+        r.add(r"fixture\nprivate\tkey\0end");
         let b = Bounds { max_bytes: 4096, max_items: 100, timeout_ms: 1 };
-        let out = "id\tnote\tpw\n1\tline one\\nline two\ttab\\there\n2\tplain\t\\\\u0053ENTINEL-key-99\n";
+        let out = concat!(
+            "id\tnote\tpw\n1\tline one\\nline two\ttab\\there\n2\tplain\t\\\\u0053ENTINEL-key-99\n",
+            "3\tplain\tfixture\\nprivate\\tkey\\0end\n",
+        );
         let ran = Ran { exit: Some(0), stdout: r.mask_tsv(out, false), ..Ran::default() };
+        let mask = crate::door::redact::MASK;
+        assert!(ran.stdout.ends_with(&format!("3\tplain\t{mask}\n")));
         let v = shape(&sql(), &ran, &b, &r);
         assert_eq!(v["columns"], json!(["id", "note", "pw"]));
-        let mask = crate::door::redact::MASK;
-        assert_eq!(v["rows"], json!([["1", "line one\nline two", "tab\there"], ["2", "plain", mask]]));
+        assert_eq!(
+            v["rows"],
+            json!([["1", "line one\nline two", "tab\there"], ["2", "plain", mask], ["3", "plain", mask]])
+        );
     }
 
     // Second review, finding 1: secrets spelled as JSON escapes must also be masked.

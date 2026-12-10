@@ -15,9 +15,11 @@ pub(super) fn display(raw: &str, description: Option<&str>, masks: &Secrets) -> 
     let words = description
         .map(str::trim)
         .filter(|d| !d.is_empty())
-        .map(|d| masks.mask(d))
+        .map(str::to_owned)
         .or_else(|| label(line.trim()))
         .unwrap_or_else(|| line.trim().to_owned());
+    // Shell parsing can reassemble a secret from separately quoted fragments.
+    let words = masks.mask(&words);
     let (text, cut) = turn::cut_to(&raw, turn::DETAIL_MAX);
     (words.lines().next().unwrap_or_default().to_owned(), Some(CommandView { text, cut }))
 }

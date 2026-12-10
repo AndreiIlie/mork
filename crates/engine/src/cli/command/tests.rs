@@ -83,6 +83,18 @@ fn every_stream_publishes_command_details() {
 
 const SECRET: &str = "SENTINEL-chat-command-secret-41";
 
+#[test]
+fn labels_mask_secrets_reassembled_by_shell_parsing() {
+    let mut masks = Secrets::default();
+    masks.add("a credential", "fixture'credential");
+    for (raw, expected) in [
+        (r"rg 'fixture'\''credential'", "Search ‹secret›"),
+        (r#"/bin/bash -lc 'echo fixture'"'"'credential'"#, "echo ‹secret›"),
+    ] {
+        assert_eq!(display(raw, None, &masks).0, expected);
+    }
+}
+
 fn masked_stream() -> StreamState {
     let mut secrets = Secrets::default();
     secrets.add("a credential", SECRET);

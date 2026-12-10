@@ -32,10 +32,7 @@ pub(crate) fn add_secrets(s: &mut crate::secrets::Secrets) {
 fn add_token(s: &mut crate::secrets::Secrets, kind: &str, t: &token::Token, headers: &[String]) {
     s.add(kind, &t.token);
     for header in headers {
-        if let Some(encoded) = header.strip_prefix("Basic ") {
-            s.add(kind, header);
-            s.add(kind, encoded);
-        }
+        s.add_basic_header(kind, header);
     }
 }
 

@@ -141,9 +141,11 @@ impl Redactor {
     }
 
     fn mask_cell(&self, cell: &str, cut: bool) -> String {
-        let decoded = unescape_tsv(cell);
+        // A registered secret can match the wire spelling instead of the decoded cell.
+        let cell = if cut { self.mask_cut(cell) } else { self.mask(cell) };
+        let decoded = unescape_tsv(&cell);
         let masked = self.mask_text(&decoded, cut);
-        if masked == decoded { cell.to_owned() } else { escape_tsv(&masked) }
+        if masked == decoded { cell } else { escape_tsv(&masked) }
     }
 
     /// Both sets of secrets.
