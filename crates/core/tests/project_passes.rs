@@ -206,7 +206,9 @@ fn pass_with_report_question(trigger: Trigger) -> (Sim, AskId) {
     land(&mut s, PROJECT, 100);
     tick(&mut s);
     cloned(&mut s, CARD);
-    assert_eq!(s.card(CARD).lookback.unwrap().trigger, trigger);
+    let run = s.card(CARD).lookback.unwrap();
+    assert_eq!(run.trigger, trigger);
+    assert_eq!(run.pool.as_deref(), (trigger == Trigger::Auto).then_some("codex"));
 
     let mut question = reply("report-ready", "One decision remains");
     question["hand"]["ask"] = json!(true);
@@ -341,6 +343,13 @@ fn dream_on_burn_waits_for_more_than_one_memory_edit() {
     tick(&mut s);
     assert!(!running(&s));
     s.operator(write("second", PROJECT)).unwrap();
+    limit(&mut s, Cli::Codex, "account", "5h", Some(80), false, None);
+    let capped = pass_row(&s, PROJECT, Read::Dream).auto.unwrap();
+    assert_eq!((capped.score, capped.target), (9, Some(91)));
+    tick(&mut s);
+    assert!(!running(&s));
+
+    s.now += 3 * 3_600_000;
     tick(&mut s);
     assert_eq!(s.card(CARD).lookback.unwrap().read, Read::Dream);
 }
@@ -348,6 +357,7 @@ fn dream_on_burn_waits_for_more_than_one_memory_edit() {
 fn complete_manual_pass(s: &mut Sim, read: &str) {
     let started = s.operator(json!({"lookback": {"project":PROJECT, "read":read}})).unwrap();
     let card = started["lookback"]["card"].as_str().unwrap();
+    assert!(s.card(card).lookback.unwrap().pool.is_none());
     cloned(s, card);
     s.turn(&format!("{card}/foreman"), reply("report-ready", "Ready"));
     s.operator(json!({"done":{"card":card}})).unwrap();
@@ -756,6 +766,104 @@ fn a_stance_reshapes_its_pools_quote() {
     }
     stance(&mut s, "codex", "normal");
     assert_eq!(quote_of(&s).spare, 30);
+}
+
+#[test]
+fn five_hour_headroom_caps_spare_after_live_reservations_in_normal_and_burn() {
+    let mut s = pass_sim();
+    s.config.pools.get_mut("codex").unwrap().five_hour_points_per_dollar = Some(0.5);
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    let quote = |s: &Sim, dollars| {
+        let held = pools::Reservations([(FOREMAN.to_owned(), (Cli::Codex, None, SOL.to_owned(), dollars))].into());
+        pools::quote(&s.state, s.ctx(), None, Cli::Codex, SOL, &held, None)
+    };
+    assert_eq!(quote(&s, 0.0).spare, 30);
+    limit(&mut s, Cli::Codex, "account", "5h", Some(66), false, None);
+    for word in ["normal", "burn"] {
+        stance(&mut s, "codex", word);
+        assert_eq!(quote(&s, 0.0).spare, 25);
+        assert_eq!(quote(&s, 22.0).spare, 12);
+        let reserved = quote(&s, 45.0);
+        assert_eq!((reserved.spare, reserved.open), (0, true));
+    }
+    assert_eq!(quote(&s, 45.0).factor, mork_types::config::bench::BURN_FACTOR);
+
+    limit(&mut s, Cli::Codex, "account", "5h", None, false, None);
+    assert_eq!(quote(&s, 0.0).spare, 100);
+    assert_eq!(quote(&s, 22.0).spare, 87);
+}
+
+fn pinned_pass() -> Sim {
+    let mut s = pass_sim();
+    s.scores = common::scores_with(&[
+        json!({"seat":"builder.reasoning", "cli":"claude", "model":OPUS, "effort":"xhigh", "elo":500, "price":1}),
+        json!({"seat":"researcher.code", "cli":"claude", "model":OPUS, "effort":"xhigh", "elo":500, "price":1}),
+    ]);
+    auto(&mut s);
+    stance(&mut s, "claude live", "burn");
+    limit(&mut s, Cli::Claude, "account", "week", Some(20), false, Some("live"));
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    land(&mut s, PROJECT, 100);
+    tick(&mut s);
+    cloned(&mut s, CARD);
+    s
+}
+
+fn spawn_researcher() -> Value {
+    json!({"spawn": {"card": CARD, "role": "researcher", "task": "Check the pass inputs", "difficulty": "code=2.0"}})
+}
+
+#[test]
+fn auto_lookback_seats_wait_on_their_triggering_pool_through_a_five_hour_closure() {
+    let mut s = pinned_pass();
+    let saved = serde_json::to_value(s.card(CARD)).unwrap();
+    assert_eq!(saved["lookback"]["pool"], "claude live");
+    let restored: mork_types::card::Card = serde_json::from_value(saved).unwrap();
+    assert_eq!(restored.lookback.as_ref().unwrap().pool.as_deref(), Some("claude live"));
+    s.state.cards.insert(restored.id.clone(), restored);
+
+    s.turn_sending(FOREMAN, &[spawn_researcher()], reply("working", "Research requested"));
+    let first = "lookback-web-1/researcher-1";
+    let second = "lookback-web-1/researcher-2";
+    assert_eq!(s.state.agents[FOREMAN].choice.as_ref().unwrap().account.as_deref(), Some("live"));
+    assert_eq!(s.state.agents[first].pending.as_ref().unwrap().account.as_deref(), Some("live"));
+    assert!(s.owed(first));
+
+    stance(&mut s, "claude live", "normal");
+    limit(&mut s, Cli::Claude, "account", "5h", Some(95), false, Some("live"));
+    s.operator(json!({"say": {"place": CARD, "to": "foreman", "kind": "request", "text": "Continue checking"}}))
+        .unwrap();
+    act(&mut s, spawn_researcher());
+    tick(&mut s);
+    let child = &s.state.agents[second];
+    assert!(child.choice.is_none() && child.pending.is_none());
+    assert!(quote_of(&s).open);
+    for key in [FOREMAN, first, second] {
+        assert!(s.state.agents[key].owed.is_some());
+        assert!(!s.owed(key), "{key} can run while its pinned pool is closed");
+    }
+
+    s.now += 3 * 3_600_000;
+    limit(&mut s, Cli::Codex, "account", "week", Some(20), false, None);
+    tick(&mut s);
+    for key in [FOREMAN, first, second] {
+        s.turn_started(key);
+        assert_eq!(s.state.agents[key].choice.as_ref().unwrap().account.as_deref(), Some("live"));
+    }
+}
+
+#[test]
+fn spawning_on_a_closed_pinned_pool_still_requires_a_priced_scored_pair() {
+    let mut s = pinned_pass();
+    limit(&mut s, Cli::Claude, "account", "5h", Some(95), false, Some("live"));
+    let spawn = spawn_researcher();
+    let foreman = Sender::Agent(FOREMAN.into());
+    let scores = std::mem::replace(&mut s.scores, common::scores());
+    assert!(s.cmd(foreman.clone(), spawn.clone()).unwrap_err().message.contains("no model and effort has a score"));
+    s.scores = scores;
+    s.config.pools.get_mut("live").unwrap().monthly = None;
+    assert!(s.cmd(foreman, spawn).unwrap_err().message.contains("no monthly price for claude live"));
+    assert!(!s.state.agents.contains_key("lookback-web-1/researcher-1"));
 }
 
 #[test]

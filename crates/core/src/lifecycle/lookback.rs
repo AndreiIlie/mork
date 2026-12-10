@@ -87,7 +87,10 @@ pub(super) fn begin(
         Start::Scheduled(_) => Trigger::Scheduled,
         Start::Auto(..) => Trigger::Auto,
     };
-    let window = window(state, project, read, trigger, ctx.now);
+    let mut window = window(state, project, read, trigger, ctx.now);
+    if let Start::Auto(quota, _) = &start {
+        window.pool = Some(quota.pool.clone());
+    }
     let title = format!("{} on {project}", read.spec().button);
     let mut c = Card::new(id.clone(), project.as_str(), &title, Mode::Report, 1, ctx.now);
     (c.delegated, c.self_sustained) = crate::messages::auto::inherited(state, project, None);
@@ -141,6 +144,7 @@ fn window(state: &State, project: &ProjectId, read: Read, trigger: Trigger, now:
         ended_since_ms: None,
         through: None,
         trigger,
+        pool: None,
         at_start: Some(counts(state, project)),
         own_edits: 0,
         changed: Default::default(),

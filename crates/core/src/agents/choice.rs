@@ -68,6 +68,12 @@ struct Field<'a> {
     scored: usize,
     unpriced: BTreeSet<String>,
     open: Vec<Candidate<'a>>,
+    wait_for_five_hour: bool,
+}
+
+pub(super) struct Unavailable {
+    pub(super) message: String,
+    pub(super) wait_for_five_hour: bool,
 }
 
 /// The maker of a model, by its id on any CLI.
@@ -85,12 +91,13 @@ pub(crate) fn pool_accounts(config: &Config, cli: Cli) -> Vec<Option<&str>> {
 
 /// The highest-scoring open, priced pair scored for `a` at its rating, leaving out the pool `without`; else why none.
 pub fn choose(state: &State, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, String> {
-    choose_in(&Poster::for_ctx(state, ctx), ctx, a, why, without)
+    choose_in(&Poster::for_ctx(state, ctx), ctx, a, why, without).map_err(|e| e.message)
 }
 
 // As the decision has its cards and seats so far, so seats chosen in one decision see each other.
-fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, String> {
-    let unrated = || format!("`{}` has no difficulty to choose by", a.key);
+fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, Unavailable> {
+    let unrated =
+        || Unavailable { message: format!("`{}` has no difficulty to choose by", a.key), wait_for_five_hour: false };
     let difficulty = a.difficulty.as_ref().ok_or_else(unrated)?;
     let d = difficulty.deciding(a.seat.as_str(), ctx.scores).ok_or_else(unrated)?;
     let demand = ctx.scores.demand(a.seat.as_str(), d.topic, d.capped);
@@ -100,7 +107,10 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
         Some(b) if b.score >= c.score => Some(b),
         _ => Some(c),
     });
-    let Some(best) = best else { return Err(none_open(a, &d, field.scored, &field.unpriced)) };
+    let best = best.ok_or_else(|| Unavailable {
+        message: none_open(a, &d, field.scored, &field.unpriced),
+        wait_for_five_hour: field.wait_for_five_hour,
+    })?;
     let choice = Choice {
         cli: best.key.cli,
         account: best.account.map(str::to_owned),
@@ -117,6 +127,10 @@ fn card_of(p: &Poster<'_>, a: &Agent) -> Option<Card> {
     a.key.as_str().split_once('/').and_then(|(card, _)| p.card(&CardId::new(card)))
 }
 
+fn pinned_pool(card: &Card) -> Option<&str> {
+    card.lookback.as_ref()?.pool.as_deref()
+}
+
 /// Whether a scored pair can run for a seat now.
 pub(crate) enum Eligible {
     /// Its CLI takes no such effort, or the seat's wall bars its CLI.
@@ -124,6 +138,7 @@ pub(crate) enum Eligible {
     /// Its pool, named, has no monthly price.
     Unpriced(String),
     Closed,
+    FiveHourClosed,
     Runs {
         pool: String,
         monthly: u32,
@@ -153,6 +168,9 @@ pub(crate) fn eligible(
     let pool = pools::pool(key.cli, &key.model, account);
     let Some(monthly) = ctx.config.pool_monthly(&pool) else { return Eligible::Unpriced(pool) };
     let quote = pools::quote(state, ctx, account, key.cli, &key.model, reserved, retry);
+    if quote.closed_only_on_five_hour {
+        return Eligible::FiveHourClosed;
+    }
     if quote.open { Eligible::Runs { pool, monthly, quote } } else { Eligible::Closed }
 }
 
@@ -166,6 +184,7 @@ fn reserved(p: &Poster<'_>, view: &[&Agent], ctx: Ctx<'_>) -> Reservations {
 fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64, without: Option<&str>) -> Field<'a> {
     let seat = a.seat.as_str();
     let card = card_of(p, a);
+    let pin = card.as_ref().and_then(pinned_pool);
     let at = card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
@@ -174,12 +193,18 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
     for (key, row) in ctx.scores.rows(seat, d.topic) {
         let penalty = penalties.of(&key.model);
         for (pool_order, account) in pool_accounts(ctx.config, key.cli).into_iter().enumerate() {
+            if pin.is_some_and(|pin| pin != pools::pool(key.cli, &key.model, account)) {
+                continue;
+            }
             let check = eligible(p.state, ctx, seat, at, key, account, &reserved, None);
             if !matches!(check, Eligible::Barred) {
                 field.scored += 1;
             }
             match check {
                 Eligible::Barred | Eligible::Closed => {}
+                Eligible::FiveHourClosed => {
+                    field.wait_for_five_hour |= pin.is_some() && pin != without && !a.refused_clis.contains(&key.cli);
+                }
                 Eligible::Unpriced(pool) => {
                     field.unpriced.insert(pool);
                 }
@@ -321,6 +346,16 @@ fn record(
 
 /// Chooses for `a` and queues the pair for its next turn, journaling `seat.choice` on its card.
 pub fn assign(p: &mut Poster<'_>, a: &mut Agent, why: Why, without: Option<&str>, ctx: Ctx<'_>) -> Result<(), String> {
+    assign_in(p, a, why, without, ctx).map_err(|e| e.message)
+}
+
+pub(super) fn assign_in(
+    p: &mut Poster<'_>,
+    a: &mut Agent,
+    why: Why,
+    without: Option<&str>,
+    ctx: Ctx<'_>,
+) -> Result<(), Unavailable> {
     let Chosen { choice, record } = choose_in(p, ctx, a, why, without)?;
     super::models::apply_pick(a, choice);
     let card = card_of(p, a);
@@ -358,7 +393,9 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
         return (!key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }))).then_some(Why::PoolClosed);
     }
     let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
-    (q.reached || q.auth_blocked || q.pair_blocked).then_some(Why::PoolClosed)
+    let pinned =
+        || a.key.as_str().split_once('/').and_then(|(id, _)| state.cards.get(id)).and_then(pinned_pool).is_some();
+    (q.reached || q.auth_blocked || q.pair_blocked || !q.open && pinned()).then_some(Why::PoolClosed)
 }
 
 /// Each held seat owed a turn is chosen again at its rating, a limit's wait included; with none open it keeps waiting,

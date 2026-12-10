@@ -37,8 +37,10 @@ pub(crate) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -
         Err(e) => return Decision::refused(e),
     }
     let mut p = Poster::for_ctx(state, ctx);
-    if let Err(e) = crate::agents::choice::assign(&mut p, &mut agent, crate::agents::choice::Why::Start, None, ctx) {
-        return Decision::refused(e);
+    if let Err(e) = crate::agents::choice::assign_in(&mut p, &mut agent, crate::agents::choice::Why::Start, None, ctx)
+        && !e.wait_for_five_hour
+    {
+        return Decision::refused(e.message);
     }
     p.put_agent(agent);
     task(&mut p, &who, from, task_text.trim());

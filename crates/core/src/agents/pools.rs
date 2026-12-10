@@ -191,6 +191,7 @@ pub(crate) fn points_per_dollar(config: &Config, cli: Cli, account: Option<&str>
 pub struct Quote {
     pub spare: u32,
     pub open: bool,
+    pub(crate) closed_only_on_five_hour: bool,
     /// A window it reads is reached and unexpired: a running engine choice on it is chosen again (fac-835).
     pub reached: bool,
     /// A Claude pool is missing, duplicate, unconfigured, or expired on its current credentials (fac-856).
@@ -219,7 +220,7 @@ pub fn quote(
     let pair_blocked =
         cli == Cli::Claude && account.is_some_and(|name| super::credits::blocked(state, ctx, name, model));
     let normal = five_hour_normal(ctx.config, cli, bucket(cli, model), account);
-    let Gate { mut spare, shut, gap, reached, weeks, .. } =
+    let Gate { mut spare, shut, gap, short, short_closed, reached, weeks } =
         gate(&state.limits, ctx.now, account, cli, model, auth_blocked, prediction, retry, normal);
     let stance = state.stances.get(&key).filter(|h| h.in_force(ctx.now)).map(|h| h.stance);
     let mut open = !shut && !gap;
@@ -238,7 +239,19 @@ pub fn quote(
         Some(Stance::Save) => pace * 2.0,
         _ => pace,
     };
-    Quote { spare, open: open && !pair_blocked, reached, auth_blocked, pair_blocked, factor, stance }
+    let ceiling = f64::from(bench::SHORT_CEILING);
+    let short_cap = ((ceiling - f64::from(short) - held.five_hour) * 100.0 / ceiling).clamp(0.0, 100.0) as u32;
+    let open = open && !pair_blocked;
+    Quote {
+        spare: spare.min(short_cap),
+        open: open && !short_closed,
+        closed_only_on_five_hour: open && short_closed,
+        reached,
+        auth_blocked,
+        pair_blocked,
+        factor,
+        stance,
+    }
 }
 
 // The tightest window governs: burn rate over the rate its quota left after reservations allows. A week's is 1
@@ -266,6 +279,7 @@ struct Gate {
     shut: bool,
     gap: bool,
     short: u32,
+    short_closed: bool,
     reached: bool,
     weeks: Vec<Week>,
 }
@@ -295,7 +309,15 @@ fn gate(
         if old_rejection(row) { Some(Weekly { spare: 0, left: None }) } else { weekly(row, now, prediction) }
     };
     let fable = cli == Cli::Claude && model.contains("fable");
-    let mut gate = Gate { spare: 100, shut: auth_blocked, gap: false, short: 0, reached: false, weeks: Vec::new() };
+    let mut gate = Gate {
+        spare: 100,
+        shut: auth_blocked,
+        gap: false,
+        short: 0,
+        short_closed: false,
+        reached: false,
+        weeks: Vec::new(),
+    };
     let has_week = rows
         .clone()
         .any(|l| l.bucket == bucket && short_name(&l.window) == "week" && (l.percent.is_some() || l.reached));
@@ -339,8 +361,8 @@ impl Gate {
         } else if name == "5h" && (row.bucket == bucket || specific) {
             if !expired {
                 self.short = self.short.max(row.percent.unwrap_or_default());
-                self.shut |= self.short > bench::SHORT_CEILING;
-                self.closes(row.reached);
+                self.short_closed |= self.short > bench::SHORT_CEILING || row.reached;
+                self.reached |= row.reached;
             }
         } else if specific || row.bucket == bucket && (name == "week" || fable && name == "fable") {
             if !expired && row.reached {

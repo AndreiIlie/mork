@@ -16,6 +16,7 @@ Use the least work that answers the task.
   Follow the instance's guideline, a skill in your skills folder, for how to rate each seat and topic.
   Name no model, effort or CLI: the engine chooses the pair from your rating, each pair's score, its price and the pools' quota, and `spawn` refuses `--model`, `--effort` and `--cli`.
   `spawn` refuses a missing or malformed rating, or one for which no pair is open, saying why.
+  An auto-lookback researcher whose otherwise eligible pair is held by the triggering pool's five-hour window is seated with its task owed and waits for that pool to reopen.
   Whoever spawns a researcher rates it.
   For a reviewer on a review card, add `--topic '<topic>'`, quoted, what it reviews in your own words, the room's label for it (a researcher takes no `--topic`); its `--difficulty` still names the reviewer topics.
   A refused spawn makes no child.
@@ -32,6 +33,7 @@ Use the least work that answers the task.
 - **A seat's model and effort are never yours.**
   Never name or change one: `pick` is the operator's alone, and the engine refuses it from any agent or orchestrator.
   When a child's pool closes or reaches its limit, the engine chooses again at the same rating and asks you nothing.
+  For an auto-lookback researcher it chooses only on the triggering pool and waits when that pool closes.
 - **A good task names the question or review topic.**
   Give the relevant files or behaviour, the runs the Mork manual allows, and any decisions the child needs.
 - **Steer a running child:** your ordinary message to it, a reply's or a `say`'s, reaches its running turn between its tool calls.

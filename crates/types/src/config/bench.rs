@@ -6,7 +6,7 @@ use super::{Cli, Effort, OPUS, SOL};
 pub const FAMILY_PRECISION: f64 = 1.75;
 pub const ARM_PRECISION: f64 = 7.0;
 pub const SHORT_CEILING: u32 = 88;
-/// The spare a pool counts for under the `burn` and `save` stances (fac-794).
+/// Weekly spare under `burn` and `save`, before the five-hour cap.
 pub const BURN_SPARE: u32 = 100;
 pub const SAVE_SPARE: u32 = 0;
 
