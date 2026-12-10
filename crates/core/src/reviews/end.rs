@@ -93,13 +93,24 @@ pub fn supersede(p: &mut Poster<'_>, rc: Card, head: Option<&Sha>) {
     superseded(p, rc, head, &why);
 }
 
+/// Supersedes a PR entry's open round unconditionally: its PR goes into another destination on the same head.
+pub(crate) fn retargeted(p: &mut Poster<'_>, rc: Card, dest: &str) {
+    let why = format!("{}'s PR now goes into {dest}", rc.id);
+    let next = format!("Its next round is asked once its candidate is made on {dest}.");
+    superseded_then(p, rc, None, (&why, &next));
+}
+
 /// Supersedes an adopted PR entry's open round unconditionally before its candidate is dropped (fac-570).
 pub(super) fn adopted(p: &mut Poster<'_>, rc: Card, of: &CardId) {
     let why = format!("{of}'s verification took over this review");
     superseded(p, rc, None, &why);
 }
 
-fn superseded(p: &mut Poster<'_>, mut rc: Card, head: Option<&Sha>, why: &str) {
+fn superseded(p: &mut Poster<'_>, rc: Card, head: Option<&Sha>, why: &str) {
+    superseded_then(p, rc, head, (why, "The new head's round is asked once its candidate is made."));
+}
+
+fn superseded_then(p: &mut Poster<'_>, mut rc: Card, head: Option<&Sha>, (why, next): (&str, &str)) {
     let Some(review) = rc.review.as_deref_mut() else { return };
     review.next = None;
     review.head_change = None;
@@ -115,7 +126,7 @@ fn superseded(p: &mut Poster<'_>, mut rc: Card, head: Option<&Sha>, why: &str) {
         return;
     }
     let text = format!(
-        "Round {n} is superseded: {why}. A verdict on round {n} counts for nothing; stop its reviewers' work. The new head's round is asked once its candidate is made."
+        "Round {n} is superseded: {why}. A verdict on round {n} counts for nothing; stop its reviewers' work. {next}"
     );
     crate::messages::requests::tell_agent(p, &id, Role::Foreman, &format!("Round {n} superseded"), &text);
 }

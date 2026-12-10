@@ -338,6 +338,7 @@ fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, sess
 fn retry_of(state: &State, a: &Agent, job: &Job, cut: bool) -> Owed {
     let request = job.corrects.is_none().then(|| super::turns::request_of(state, job));
     let opening = request.filter(|r| r.opening);
+    let retries = cut.then(|| job.id.clone());
     let cut = cut || (opening.is_some() && job.request_text().starts_with(super::turns::CUT_NOTE));
     let prompt = request.unwrap_or(job).request_text();
     Owed::Retry {
@@ -347,6 +348,7 @@ fn retry_of(state: &State, a: &Agent, job: &Job, cut: bool) -> Owed {
         head: job.head.clone(),
         seen: job.seen,
         request: opening.map(|r| r.id.clone()),
+        retries,
     }
 }
 

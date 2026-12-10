@@ -1,4 +1,4 @@
-//! Eligible open PRs into the base or with a matching review tag are verified on first sight or a new head.
+//! Eligible open PRs into the base or with a matching review tag are verified on first sight, a new head or a new destination.
 //! GitHub fork PRs and our own already verified heads are excluded (fac-375).
 
 use mork_types::action::ActionStatus;
@@ -85,7 +85,7 @@ fn review_open(p: &mut Poster<'_>, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) 
                 let follows = !tagged_project || auto || c.review.as_ref().is_some_and(|r| !r.auto);
                 update_live(p, c, pr, (follows, &mut fetch), ctx);
             }
-            Some(c) if !auto || crate::queue::entries::has(&c, &pr.head) => {}
+            Some(c) if !auto || (crate::queue::entries::has(&c, &pr.head) && same_dest(&c, pr, ctx)) => {}
             None if !auto => {}
             _ => {
                 let dest = Some(pr.dest.clone())
@@ -97,6 +97,13 @@ fn review_open(p: &mut Poster<'_>, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) 
             }
         }
     }
+}
+
+// Whether the PR still goes where its review card has it going; a read naming no destination changes none.
+fn same_dest(c: &Card, pr: &OpenPr, ctx: Ctx<'_>) -> bool {
+    let base = ctx.config.projects.get(&c.project).map(|x| x.base.as_str()).unwrap_or_default();
+    let kept = c.review.as_ref().and_then(|r| r.dest.as_deref()).unwrap_or(base);
+    pr.dest.is_empty() || kept == pr.dest
 }
 
 fn update_live(
@@ -111,6 +118,7 @@ fn update_live(
     let moved = follows && entries::moves(&c, &pr.head);
     let synced = follows && entries::sync_open_head(&mut c, &pr.head);
     let current = follows && !c.paused && entries::has(&c, &pr.head);
+    let retargeted = follows && !moved && !c.paused && crate::reviews::gate::entry(&c) && !same_dest(&c, pr, ctx);
     let base = ctx.config.projects.get(&c.project).map(|x| x.base.as_str()).unwrap_or_default();
     let Some(r) = c.review.as_deref_mut() else { return };
     let context_changed = r.tickets != pr.tickets || r.description != pr.description;
@@ -142,6 +150,12 @@ fn update_live(
         r.head_change = None;
         fetch.get_or_insert_with(|| p.fetch(c.project.as_str()));
         return entries::moved(p, c, &pr.head);
+    }
+    if retargeted {
+        r.dest = Some(pr.dest.clone());
+        r.head_change = None;
+        fetch.get_or_insert_with(|| p.fetch(c.project.as_str()));
+        return entries::retargeted(p, c, &pr.head, &pr.dest);
     }
     let cancelled = (current || !follows && !c.paused) && r.head_change.take().is_some();
     if cancelled {

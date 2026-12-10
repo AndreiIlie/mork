@@ -227,3 +227,60 @@ fn qualified_recipients_respect_exact_card_spelling() {
     };
     assert_eq!(who.key.as_str(), "pr-Ex-7/reviewer-1");
 }
+
+#[test]
+fn stored_comment_keys_match_by_body_when_the_file_path_holds_an_at_sign() {
+    use mork_core::state::unloaded::alike_stored;
+    let comment = |body: &str| ActionWhat::Comment {
+        source: None,
+        card: "pr-ex-7".into(),
+        pr: 7,
+        file: "packages/@scope/a.rs".into(),
+        line: 3,
+        body: body.into(),
+        repo: "ws/ex".into(),
+    };
+    let mut s = Sim::new();
+    let key = comment("Missing guard").key();
+    let stored = &mut s.state.unloaded.actions;
+    stored.insert(key.clone(), ("act-3".into(), ActionStatus::Done));
+    stored.insert(format!("{key}@act-7"), ("act-7".into(), ActionStatus::Done));
+    stored.insert(comment("Another finding").key(), ("act-5".into(), ActionStatus::Done));
+    assert_eq!(alike_stored(&s.state, &comment("Missing guard")), ["act-3".into(), "act-7".into()].into());
+}
+
+fn branch_review(s: &mut Sim, branch: &str) -> Result<serde_json::Value, mork_types::protocol::ErrorBody> {
+    s.operator(json!({"review.branch": {"project": "web", "branch": branch, "difficulty": "3.5"}}))
+}
+
+#[test]
+fn a_live_branch_review_refuses_another_branch_of_the_same_id() {
+    let mut s = Sim::new();
+    let id = "branch-web-feature-reader";
+    branch_review(&mut s, "feature/reader").unwrap();
+    let before = s.card(id);
+    let refused = branch_review(&mut s, "feature-reader").unwrap_err();
+    assert!(refused.message.contains("is reviewing feature/reader"), "{}", refused.message);
+    assert_eq!(s.card(id), before);
+}
+
+#[test]
+fn an_ended_branch_review_carries_nothing_to_another_branch_of_the_same_id() {
+    let mut s = Sim::new();
+    let id = CardId::new("branch-web-feature-reader");
+    branch_review(&mut s, "feature/reader").unwrap();
+    let mut ended = s.card(id.as_str());
+    ended.stage = Stage::Done;
+    ended.review = review(id.as_str(), "web", 0, s.now).review;
+    s.state.cards.insert(id.clone(), ended.clone());
+
+    branch_review(&mut s, "feature-reader").unwrap();
+    let other = s.card(id.as_str());
+    assert_eq!((other.run, other.branch.as_deref()), (2, Some("feature-reader")));
+    assert_eq!(other.review.as_deref(), Some(&Review::default()));
+
+    // The same branch asked again still carries its ended review's findings.
+    s.state.cards.insert(id.clone(), ended);
+    branch_review(&mut s, "feature/reader").unwrap();
+    assert_eq!(s.card(id.as_str()).review.unwrap().raised.len(), 1);
+}

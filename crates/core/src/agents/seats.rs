@@ -164,6 +164,7 @@ fn retry(state: &State, a: &Agent, prompt: String, job: Option<&Job>) -> Owed {
         head: asked.and_then(|j| j.head.clone()),
         seen: asked.and_then(|j| j.seen),
         request: opening.map(|r| r.id.clone()),
+        retries: None,
         prompt,
     }
 }

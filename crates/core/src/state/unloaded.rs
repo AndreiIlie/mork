@@ -176,7 +176,12 @@ pub fn alike_stored(state: &State, what: &ActionWhat) -> BTreeSet<ActionId> {
     } else {
         return BTreeSet::new();
     };
-    let made_from = |rest: &str| rest.split('@').next().is_some_and(|base| base.ends_with(&end));
+    // Only the suffix a taken key was given (`@act-<n>`) is no part of it: a file path may hold an `@`.
+    let made_from = |rest: &str| {
+        let suffixed =
+            rest.rsplit_once("@act-").filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        suffixed.map_or(rest, |(base, _)| base).ends_with(&end)
+    };
     state.unloaded.matching(&prefix, made_from).into_iter().collect()
 }
 
