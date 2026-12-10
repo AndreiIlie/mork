@@ -53,3 +53,33 @@ fn resumed_failed_turn_reads_later_news_and_the_next_turn_none_again() {
     assert!(next.contains("Next words."));
     assert!(!next.contains("Join request."), "news already read is not given again");
 }
+
+#[test]
+fn only_a_cut_turns_retry_names_the_job_it_reruns() {
+    use mork_core::decide::SessionSeen;
+    let mut s = Sim::new();
+    s.board(CARD, "web");
+    s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
+    s.settle_actions();
+    let id = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
+    s.end_job(&id, json!({}));
+    s.settle_actions();
+    s.turn(BUILDER, reply("working", "Reading"));
+
+    s.operator(json!({"say": {"place": CARD, "text": "Join request."}})).unwrap();
+    let cut = s.turn_started(BUILDER);
+    s.apply(Event::JobEnded { id: cut.clone(), end: JobEnd::Cut { session: SessionSeen::default() } });
+    let Some(Owed::Retry { retries, .. }) = &s.state.agents[BUILDER].owed else { panic!("a cut turn owes its retry") };
+    assert_eq!(retries.as_ref(), Some(&cut));
+    let key = mork_types::AgentKey::new(BUILDER);
+    let plan = mork_core::agents::turns::plan(&s.state, &key, s.ctx(), false).unwrap();
+    assert_eq!(plan.retry_of, Some(cut));
+
+    // A retry after a usage limit is a turn of its own to the door.
+    let id = s.turn_started(BUILDER);
+    let reset = (s.now + 30 * 60_000) / 1000;
+    let session = SessionSeen { limit_reached: true, limit_reset: Some(reset), ..SessionSeen::default() };
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Err("rate limit".into()), session } });
+    let Some(Owed::Retry { retries, .. }) = &s.state.agents[BUILDER].owed else { panic!("a limit owes a retry") };
+    assert_eq!(*retries, None);
+}

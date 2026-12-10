@@ -189,9 +189,7 @@ impl Engine {
         let mut at = job?.clone();
         for _ in 0..64 {
             let j = self.state.jobs.get(&at);
-            let before = j
-                .and_then(|j| j.corrects.clone())
-                .or_else(|| self.state.jobs.values().find(|x| x.retry_of.as_ref() == Some(&at)).map(|x| x.id.clone()));
+            let before = j.and_then(|j| j.corrects.clone().or_else(|| j.retry_of.clone()));
             match before {
                 Some(b) => at = b,
                 None => break,

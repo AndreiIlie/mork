@@ -215,6 +215,7 @@ impl Engine {
         job.opening = plan.corrects.is_none() && (!plan.resume || job.continues.is_some());
         job.specification_bytes = plan.specification_bytes;
         job.corrects = plan.corrects.clone();
+        job.retry_of = plan.retry_of.clone();
         job.io_copies = copies;
         job.staged = staged;
         Ok((job, session))

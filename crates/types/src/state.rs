@@ -158,6 +158,9 @@ pub enum Owed {
         /// for word is asked to continue it instead.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request: Option<JobId>,
+        /// The cut job it runs again: the same logical turn to the door. None for any other retry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retries: Option<JobId>,
     },
     /// A correction of a refused reply (1.4.9).
     Correction { of: JobId, reason: String },
@@ -421,7 +424,7 @@ pub struct Job {
     pub interrupted: bool,
     /// The job this one corrects (1.4.9.5).
     pub corrects: Option<JobId>,
-    /// A cut job's retry of it.
+    /// The cut job this one retries.
     pub retry_of: Option<JobId>,
     /// A retry of its session's opening request (fac-626): the job that first ran it, whose prompt this one sent
     /// again whole or asked its session to go on with.

@@ -113,6 +113,8 @@ pub struct TurnPlan {
     pub specification_bytes: usize,
     pub resume: bool,
     pub corrects: Option<JobId>,
+    /// A cut turn's retry: the cut job it runs again, the same logical turn to the door.
+    pub retry_of: Option<JobId>,
     /// The images of the news it reads (1.4.8, Claude 4).
     pub images: Vec<String>,
     /// A retry: the job whose images it carries into its own `io/` under the same names (M2.8).
@@ -153,10 +155,10 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     // An opening request's retry is read against its own reply contract, whatever ran since (fac-626).
     let request = opening_retry(state, a);
     let ((mut prompt, staged), resume, corrects) = asked(state, a, ctx, codex_exec, request)?;
-    let (images, carry) = match a.owed.as_ref()? {
-        Owed::Wake => (super::prompt::news_images(state, a), None),
-        Owed::Retry { prompt, .. } => (Vec::new(), carried(state, key, prompt, request)),
-        Owed::Correction { .. } | Owed::Survey | Owed::Lesson => (Vec::new(), None),
+    let (images, carry, retry_of) = match a.owed.as_ref()? {
+        Owed::Wake => (super::prompt::news_images(state, a), None, None),
+        Owed::Retry { prompt, retries, .. } => (Vec::new(), carried(state, key, prompt, request), retries.clone()),
+        Owed::Correction { .. } | Owed::Survey | Owed::Lesson => (Vec::new(), None, None),
     };
     // A session resumes only once it has started (1.4.6.4).
     let resume = resume && a.session_started;
@@ -174,6 +176,7 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
         prompt,
         resume,
         corrects,
+        retry_of,
         images,
         carry,
         request: request.map(|r| r.id.clone()),

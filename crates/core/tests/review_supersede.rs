@@ -786,3 +786,55 @@ fn overlapping_base_move_reverifies_with_the_same_reviewer() {
     assert_eq!([sim.stage(card), sim.stage(&review)], [Stage::Done, Stage::Done]);
     assert!(sim.state.agents.get(reviewer.as_str()).is_none_or(|a| a.retiring.is_some()));
 }
+
+fn retargeted_pr(pr: u64, head: &Sha, dest: &str) -> OpenPr {
+    OpenPr { dest: dest.into(), ..open_pr(pr, head) }
+}
+
+#[test]
+fn a_live_pr_review_is_verified_again_when_its_pr_moves_to_another_destination() {
+    let mut sim = Sim::new();
+    let head = sha("h1");
+    let rc = "pr-ex-7";
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(7, &head)] });
+    settle_fetch(&mut sim, "ex", "feat-7", &head, "base1");
+    drive_entry_to_round(&mut sim, rc, &head, &["src/a.rs"]);
+    assert_eq!(sim.card(rc).review.unwrap().dest.as_deref(), Some("master"));
+
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![retargeted_pr(7, &head, "release")] });
+    let moved = sim.card(rc);
+    let review = moved.review.clone().unwrap();
+    assert_eq!(review.dest.as_deref(), Some("release"));
+    assert_eq!(review.rounds[0].verdict, Some(Verdict::Superseded));
+    assert_eq!((moved.stage, moved.head.as_ref()), (Stage::Starting, Some(&head)));
+    assert!(sim.pending().iter().any(|a| matches!(a.what, ActionWhat::Fetch { .. })));
+
+    // The destination it now holds moves nothing again.
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![retargeted_pr(7, &head, "release")] });
+    assert_eq!(sim.card(rc), moved);
+}
+
+#[test]
+fn an_ended_pr_review_reopens_on_another_destination_and_not_on_the_same_one() {
+    const CARD: &str = "pr-ex-5603";
+    let mut sim = Sim::new();
+    let head = sha("h1");
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &head)] });
+    settle_fetch(&mut sim, "ex", "feat-5603", &head, "base1");
+    drive_entry_to_round(&mut sim, CARD, &sha("c1"), &["src/a.rs"]);
+    sim.turn("pr-ex-5603/foreman", reply("review-pass", "Clean"));
+    sim.suite(CARD, 0);
+    sim.settle_actions();
+    for a in sim.pending().into_iter().filter(|a| matches!(a.what, ActionWhat::Comment { .. })) {
+        sim.returned(&a.id, Ok(json!({})));
+    }
+    assert_eq!(sim.stage(CARD), Stage::Done);
+
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &head)] });
+    assert_eq!((sim.card(CARD).run, sim.stage(CARD)), (1, Stage::Done));
+    // Asked for by its author, so the rules still review it off the base.
+    let asked = OpenPr { review_requested: true, ..retargeted_pr(5603, &head, "release") };
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![asked] });
+    let reopened = sim.card(CARD);
+    assert_eq!((reopened.run, reopened.review.unwrap().dest.as_deref()), (2, Some("release")));
+}

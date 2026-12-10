@@ -156,6 +156,12 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
     };
     let prior = state.cards.get(&id).cloned();
     if let Some(c) = prior.clone().filter(|c| c.stage.is_live()) {
+        // Two branches' names can make one id: the card is only the branch's it stores.
+        if let Some(other) = c.branch.as_deref().filter(|b| *b != branch) {
+            return Decision::refused(format!(
+                "{id} is reviewing {other}, a branch whose name makes the same id: `done {id}` first"
+            ));
+        }
         if c.paused {
             return Decision::refused(format!("{id} is stopped: `resume {id}` first"));
         }
@@ -174,8 +180,8 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
     c.description = format!("Branch {branch} (→ {})", cfg.base);
     c.branch = Some(branch.to_owned());
     c.first_seq = p.state.next_seq;
-    // An ended review of our card's branch is that card's: none of it is carried into this one.
-    let prior = prior.filter(|c| super::gate::subject_of(c).is_none());
+    // An ended review of our card's branch, or of another branch of the same id, isn't this branch's: none is carried.
+    let prior = prior.filter(|c| super::gate::subject_of(c).is_none() && c.branch.as_deref() == Some(branch));
     c.review = Some(Box::new(prior.and_then(|c| c.review).map_or_else(Review::default, |r| carried(*r))));
     p.put_card(c.clone());
     if let Err(e) = seat_foreman(&mut p, &c, Some(rating), ctx) {

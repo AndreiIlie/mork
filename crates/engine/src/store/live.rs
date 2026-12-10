@@ -20,6 +20,8 @@ type Settled = (String, String, ActionStatus);
 
 // The newest builds' jobs: master's tip is among them, which a failed build isn't tried again for (fac-19).
 const BUILDS_KEPT: usize = 20;
+// A job's saved owner, written as the `jobs_owner` index has it so SQLite answers from the index.
+const OWNER: &str = "json_extract(data, '$.owner')";
 
 // Every card id, and those to load.
 struct Chosen {
@@ -203,40 +205,34 @@ impl Store {
     }
 
     // A loaded card's jobs; of no card, each seat's latest, which its resume reads, and those whose
-    // folder upkeep still keeps, which a chat's turns read; and the newest builds'.
+    // folder upkeep still keeps, which a chat's turns read; and the newest builds'. By saved owner.
     fn jobs_wanted(&self, s: &State, chosen: &Chosen) -> Result<Vec<JobId>> {
-        let seats: BTreeSet<String> = s
-            .agents
-            .keys()
-            .filter(|k| chosen.card_of(k.as_str()).is_none())
-            .map(|k| k.as_str().replace('/', "-"))
-            .collect();
-        let (mut wanted, mut theirs, mut builds) = (Vec::new(), BTreeMap::<String, Vec<_>>::new(), Vec::new());
-        let mut newest = 0;
-        for (id, settled) in self.ids_settled()? {
-            newest = newest.max(settled.unwrap_or(0));
-            match (job_id_card(chosen, &id), job_owner(&id)) {
-                (Some(c), _) if chosen.load.contains(c) => wanted.push(JobId::new(id)),
-                (None, Some("mork-build")) => builds.push(id),
-                (None, Some(owner)) if seats.contains(owner) => {
-                    theirs.entry(owner.to_owned()).or_default().push((id, settled));
-                }
-                _ => {}
-            }
+        let mut wanted = Vec::new();
+        for card in &chosen.load {
+            wanted.extend(self.card_job_ids(card)?);
         }
+        let newest: i64 =
+            self.conn.query_row("SELECT max(settled_ms) FROM jobs", [], |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0);
         let kept = |t: Option<i64>| t.is_none_or(|t| t >= newest - mork_core::maintenance::upkeep::KEEP_JOBS);
-        for mut jobs in theirs.into_values() {
+        let of = format!("SELECT id, settled_ms FROM jobs WHERE {OWNER} = ?1 ORDER BY id");
+        let mut stmt = self.conn.prepare(&of)?;
+        for seat in s.agents.keys().filter(|k| chosen.card_of(k.as_str()).is_none()) {
+            let rows = stmt.query_map(params![seat.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let mut jobs: Vec<(String, Option<i64>)> = rows.collect::<rusqlite::Result<_>>()?;
             let latest = jobs.pop();
             wanted.extend(jobs.into_iter().filter(|(_, t)| kept(*t)).chain(latest).map(|(id, _)| JobId::new(id)));
         }
-        wanted.extend(builds.into_iter().rev().take(BUILDS_KEPT).map(JobId::new));
+        let builds = format!("SELECT id FROM jobs WHERE {OWNER} = 'mork/build' ORDER BY id DESC LIMIT {BUILDS_KEPT}");
+        wanted.extend(self.column(&builds)?.into_iter().map(JobId::new));
         Ok(wanted)
     }
 
-    fn ids_settled(&self) -> Result<Vec<(String, Option<i64>)>> {
-        let mut stmt = self.conn.prepare("SELECT id, settled_ms FROM jobs ORDER BY id")?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    // The jobs a card's seats and work own: every owner `<card>/...`.
+    fn card_job_ids(&self, card: &str) -> Result<Vec<JobId>> {
+        let sql = format!("SELECT id FROM jobs WHERE {OWNER} > ?1 || '/' AND {OWNER} < ?1 || '0' ORDER BY id");
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let ids = stmt.query_map(params![card], |r| r.get::<_, String>(0))?;
+        Ok(ids.map(|id| id.map(JobId::new)).collect::<rusqlite::Result<_>>()?)
     }
 
     fn job_of(&self, id: &JobId) -> Result<Option<Job>> {
@@ -314,18 +310,12 @@ impl Store {
         if cards.is_empty() {
             return Ok(Vec::new());
         }
-        let all = self.column("SELECT id FROM entities WHERE kind = 'card'")?.into_iter().collect();
-        let chosen = Chosen { all, load: cards.iter().map(|c| c.as_str().to_owned()).collect() };
-        let mut jobs: BTreeMap<String, Vec<Job>> = BTreeMap::new();
-        for id in self.column("SELECT id FROM jobs")? {
-            if let Some(c) = job_id_card(&chosen, &id).filter(|c| chosen.load.contains(*c)) {
-                jobs.entry(c.to_owned()).or_default().extend(self.job_of(&JobId::new(id.as_str()))?);
-            }
-        }
         let mut out = Vec::new();
         for card in cards {
             let mut r = self.card_records(card)?;
-            r.jobs = jobs.remove(card.as_str()).unwrap_or_default();
+            for id in self.card_job_ids(card.as_str())? {
+                r.jobs.extend(self.job_of(&id)?);
+            }
             out.push((card.clone(), r));
         }
         Ok(out)
@@ -435,18 +425,6 @@ fn job(data: &str) -> Result<Option<Job>> {
 
 fn job_card(chosen: &Chosen, j: &Job) -> Option<CardId> {
     j.purpose.as_ref().and_then(|p| p.card().cloned()).or_else(|| chosen.card_of(j.owner.as_str()).map(CardId::new))
-}
-
-// A job's id is `<yyyymmdd-hhmmss>-<owner>-<salt>`, the owner's `/` made `-`: its card is the
-// longest card id it begins with, followed by a `-`.
-fn job_id_card<'a>(chosen: &Chosen, id: &'a str) -> Option<&'a str> {
-    let rest = id.get(16..)?;
-    rest.match_indices('-').map(|(i, _)| &rest[..i]).rfind(|c| chosen.all.contains(*c))
-}
-
-// The owner a job's id names, its `/` made `-`.
-fn job_owner(id: &str) -> Option<&str> {
-    id.get(16..id.len().checked_sub(5)?)
 }
 
 // The logical turn a door call's key names (`door:<sender>:<turn>:<request>`).

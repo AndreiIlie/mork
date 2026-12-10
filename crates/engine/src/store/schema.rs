@@ -26,6 +26,7 @@ INSERT INTO meta (key, value) VALUES ('revision', '0');
 pub(super) const STARTUP_INDEXES: &str = "
 CREATE INDEX IF NOT EXISTS jobs_id_settled_ms ON jobs (id, settled_ms);
 CREATE INDEX IF NOT EXISTS jobs_unsettled ON jobs (id) WHERE status <> 'settled';
+CREATE INDEX IF NOT EXISTS jobs_owner ON jobs (json_extract(data, '$.owner'), id, settled_ms);
 CREATE INDEX IF NOT EXISTS actions_id_key_status ON actions (id, natural_key, status);
 ";
 

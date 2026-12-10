@@ -68,6 +68,24 @@ pub fn moved(p: &mut Poster<'_>, c: Card, head: &Sha) {
     p.journal("entry.moved", Some(id.as_str()), json!({"head": head}));
 }
 
+/// Drops an entry's round, candidate and run for its PR's new destination, its head unchanged, so
+/// it re-enters on that destination's fetched tip.
+pub fn retargeted(p: &mut Poster<'_>, c: Card, head: &Sha, dest: &str) {
+    let id = c.id.clone();
+    crate::reviews::end::retargeted(p, c.clone(), dest);
+    let mut c = p.card(&id).unwrap_or(c);
+    super::candidates::drop_candidate(p, &mut c);
+    c.landing = None;
+    c.head = Some(head.clone());
+    c.base_tip = None;
+    c.stage = Stage::Starting;
+    if let Some(r) = c.review.as_deref_mut() {
+        r.finished = None;
+    }
+    p.put_card(c);
+    p.journal("entry.moved", Some(id.as_str()), json!({"head": head, "dest": dest}));
+}
+
 /// Restarts a live branch review at its fetched tip, abandoning the previous run while retaining
 /// its foreman, reviewers and findings.
 pub fn repeat(p: &mut Poster<'_>, c: Card) {
