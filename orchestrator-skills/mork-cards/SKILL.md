@@ -60,6 +60,8 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Follow the instance's guideline skill inside the folder configured under `[mork] skills` in `mork.toml` for how to rate.
   The engine chooses the model and effort from the rating, each pair's score, its price and the pools' quota, and refuses the command when no pair is open, saying why.
   Engine-started passes and PR reviews run at fixed difficulties and ask you nothing; when a pool closes under a seat, the engine chooses again and asks you nothing.
+  Auto-lookback foremen and researchers wait when their triggering pool closes.
+  That pool supplies their engine choices.
   Read its choices, each candidate's score included, with `mork ctl history.journal <card> 20 --kinds seat.choice`.
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.

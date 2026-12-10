@@ -110,6 +110,8 @@ pub struct Run {
     pub through: Option<Sha>,
     #[serde(default)]
     pub trigger: Trigger,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<String>,
     #[serde(default)]
     pub at_start: Option<Counts>,
     #[serde(default)]

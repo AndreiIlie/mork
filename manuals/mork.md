@@ -399,6 +399,7 @@ A message to the child requests a retry.
 If its engine pair was refused, the retry waits until the engine can choose a CLI that has never refused that seat.
 When a seat's pool reaches a usage limit, or closes before the seat's session starts, the engine chooses its model and effort again at the same rating and asks nobody.
 With no open candidate it waits until one opens; a closing turn, the operator's pick and a pair launched before the engine chose wait for the reset.
+An auto-lookback's engine-chosen foreman and researchers use only its triggering pool and wait when that pool closes.
 
 You may challenge anything you see wrong, a card, a rule, Mork itself, to anyone, the operator included, an earlier decision of his among them.
 Give way to a reason, never to pressure.

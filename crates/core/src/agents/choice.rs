@@ -68,6 +68,12 @@ struct Field<'a> {
     scored: usize,
     unpriced: BTreeSet<String>,
     open: Vec<Candidate<'a>>,
+    wait_for_five_hour: bool,
+}
+
+pub(super) struct Unavailable {
+    pub(super) message: String,
+    pub(super) wait_for_five_hour: bool,
 }
 
 /// The maker of a model, by its id on any CLI.
@@ -85,12 +91,13 @@ pub(crate) fn pool_accounts(config: &Config, cli: Cli) -> Vec<Option<&str>> {
 
 /// The highest-scoring open, priced pair scored for `a` at its rating, leaving out the pool `without`; else why none.
 pub fn choose(state: &State, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, String> {
-    choose_in(&Poster::for_ctx(state, ctx), ctx, a, why, without)
+    choose_in(&Poster::for_ctx(state, ctx), ctx, a, why, without).map_err(|e| e.message)
 }
 
 // As the decision has its cards and seats so far, so seats chosen in one decision see each other.
-fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, String> {
-    let unrated = || format!("`{}` has no difficulty to choose by", a.key);
+fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, Unavailable> {
+    let unrated =
+        || Unavailable { message: format!("`{}` has no difficulty to choose by", a.key), wait_for_five_hour: false };
     let difficulty = a.difficulty.as_ref().ok_or_else(unrated)?;
     let d = difficulty.deciding(a.seat.as_str(), ctx.scores).ok_or_else(unrated)?;
     let demand = ctx.scores.demand(a.seat.as_str(), d.topic, d.capped);
@@ -100,7 +107,10 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
         Some(b) if b.score >= c.score => Some(b),
         _ => Some(c),
     });
-    let Some(best) = best else { return Err(none_open(a, &d, field.scored, &field.unpriced)) };
+    let best = best.ok_or_else(|| Unavailable {
+        message: none_open(a, &d, field.scored, &field.unpriced),
+        wait_for_five_hour: field.wait_for_five_hour,
+    })?;
     let choice = Choice {
         cli: best.key.cli,
         account: best.account.map(str::to_owned),
@@ -117,15 +127,19 @@ fn card_of(p: &Poster<'_>, a: &Agent) -> Option<Card> {
     a.key.as_str().split_once('/').and_then(|(card, _)| p.card(&CardId::new(card)))
 }
 
+fn pinned_pool(card: &Card) -> Option<&str> {
+    card.lookback.as_ref()?.pool.as_deref()
+}
+
 /// Whether a scored pair can run for a seat now.
 pub(crate) enum Eligible {
     /// Its CLI takes no such effort, or the seat's wall bars its CLI.
     Barred,
-    /// Its pool, named, has no monthly price.
-    Unpriced(String),
+    /// Its pool has no monthly price.
+    Unpriced,
     Closed,
+    FiveHourClosed,
     Runs {
-        pool: String,
         monthly: u32,
         quote: pools::Quote,
     },
@@ -142,6 +156,7 @@ pub(crate) fn eligible(
     at: Option<ReviewKind>,
     key: &Key,
     account: Option<&str>,
+    pool: &str,
     reserved: &Reservations,
     retry: Option<i64>,
 ) -> Eligible {
@@ -150,10 +165,12 @@ pub(crate) fn eligible(
     if !offered || !key.cli.takes(&key.model, key.effort) || !walled {
         return Eligible::Barred;
     }
-    let pool = pools::pool(key.cli, &key.model, account);
-    let Some(monthly) = ctx.config.pool_monthly(&pool) else { return Eligible::Unpriced(pool) };
+    let Some(monthly) = ctx.config.pool_monthly(pool) else { return Eligible::Unpriced };
     let quote = pools::quote(state, ctx, account, key.cli, &key.model, reserved, retry);
-    if quote.open { Eligible::Runs { pool, monthly, quote } } else { Eligible::Closed }
+    if quote.closed_only_on_five_hour {
+        return Eligible::FiveHourClosed;
+    }
+    if quote.open { Eligible::Runs { monthly, quote } } else { Eligible::Closed }
 }
 
 // What the live seats, as the decision has them, hold against their pools.
@@ -166,6 +183,7 @@ fn reserved(p: &Poster<'_>, view: &[&Agent], ctx: Ctx<'_>) -> Reservations {
 fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64, without: Option<&str>) -> Field<'a> {
     let seat = a.seat.as_str();
     let card = card_of(p, a);
+    let pin = card.as_ref().and_then(pinned_pool);
     let at = card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
@@ -174,18 +192,24 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
     for (key, row) in ctx.scores.rows(seat, d.topic) {
         let penalty = penalties.of(&key.model);
         for (pool_order, account) in pool_accounts(ctx.config, key.cli).into_iter().enumerate() {
-            let check = eligible(p.state, ctx, seat, at, key, account, &reserved, None);
+            let pool = pools::pool(key.cli, &key.model, account);
+            if pin.is_some_and(|pin| pin != pool) {
+                continue;
+            }
+            let allowed = without != Some(pool.as_str()) && !a.refused_clis.contains(&key.cli);
+            let check = eligible(p.state, ctx, seat, at, key, account, &pool, &reserved, None);
             if !matches!(check, Eligible::Barred) {
                 field.scored += 1;
             }
             match check {
                 Eligible::Barred | Eligible::Closed => {}
-                Eligible::Unpriced(pool) => {
+                Eligible::FiveHourClosed => {
+                    field.wait_for_five_hour |= pin.is_some() && allowed;
+                }
+                Eligible::Unpriced => {
                     field.unpriced.insert(pool);
                 }
-                Eligible::Runs { pool, monthly, quote }
-                    if without != Some(pool.as_str()) && !a.refused_clis.contains(&key.cli) =>
-                {
+                Eligible::Runs { monthly, quote } if allowed => {
                     // Elo less penalty and demand times the price in the operator's dollars, a quota point being a
                     // hundredth of the pool's week, times the pool's quota factor.
                     let price = row.price
@@ -321,6 +345,16 @@ fn record(
 
 /// Chooses for `a` and queues the pair for its next turn, journaling `seat.choice` on its card.
 pub fn assign(p: &mut Poster<'_>, a: &mut Agent, why: Why, without: Option<&str>, ctx: Ctx<'_>) -> Result<(), String> {
+    assign_in(p, a, why, without, ctx).map_err(|e| e.message)
+}
+
+pub(super) fn assign_in(
+    p: &mut Poster<'_>,
+    a: &mut Agent,
+    why: Why,
+    without: Option<&str>,
+    ctx: Ctx<'_>,
+) -> Result<(), Unavailable> {
     let Chosen { choice, record } = choose_in(p, ctx, a, why, without)?;
     super::models::apply_pick(a, choice);
     let card = card_of(p, a);
@@ -337,7 +371,8 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
     if a.difficulty.is_none() || super::closing::ending_turn(a) {
         return None;
     }
-    let at = super::models::standing(state, a);
+    let card = crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id));
+    let at = card.and_then(|c| super::models::standing_on(state, c));
     let Some(c) = super::models::next(ctx.config, a, at) else {
         return Some(if a.pending.is_some() || a.choice.is_some() { Why::PoolClosed } else { Why::Start });
     };
@@ -353,12 +388,14 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
         let d = a.difficulty.as_ref().and_then(|d| d.deciding(&a.seat, ctx.scores));
         let mut rows = d.iter().flat_map(|d| ctx.scores.rows(&a.seat, d.topic));
         let key = rows.find(|(k, _)| (k.cli, k.model.as_str(), k.effort) == (c.cli, c.model.as_str(), c.effort));
-        let runs =
-            |k: &Key| eligible(state, ctx, &a.seat, at, k, c.account.as_deref(), &Reservations::default(), retry);
+        let account = c.account.as_deref();
+        let pool = pools::pool(c.cli, &c.model, account);
+        let runs = |k: &Key| eligible(state, ctx, &a.seat, at, k, account, &pool, &Reservations::default(), retry);
         return (!key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }))).then_some(Why::PoolClosed);
     }
     let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
-    (q.reached || q.auth_blocked || q.pair_blocked).then_some(Why::PoolClosed)
+    (q.reached || q.auth_blocked || q.pair_blocked || !q.open && card.and_then(pinned_pool).is_some())
+        .then_some(Why::PoolClosed)
 }
 
 /// Each held seat owed a turn is chosen again at its rating, a limit's wait included; with none open it keeps waiting,

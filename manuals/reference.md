@@ -49,7 +49,8 @@ Scheduled passes require at least one positive threshold.
 Auto accepts only its mode.
 See `lookback` for how each threshold is counted.
 Every pass's foreman runs at its kind's fixed difficulty from the shipped score table, rated by nobody, and the engine chooses its model and effort (see `pick`).
-Engine-started scheduled and auto passes ask nobody: with no open candidate the foreman waits until one opens.
+Engine-started scheduled and auto passes ask nobody.
+With no open candidate the foreman waits until one opens, on the triggering pool for an auto pass.
 A pass table containing the retired `spare` key fails to load.
 Remove the retired `budget` key from every `[projects.<name>.passes.dream]` table in `mork.toml` before loading the new build.
 
@@ -685,7 +686,7 @@ An exact ID takes precedence over a displayed name.
 Each Claude pool holds its own stance, and one whose sign-in is not ready can hold one for when it is.
 
 Normal clears the stance.
-Burn sets the pool's quota factor to a fixed 0.2 (ignoring its windows' pace), counts the pool's weekly spare as 100 for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
+Burn sets the pool's quota factor to a fixed 0.2 (ignoring its windows' pace), sets its weekly spare to 100 before the five-hour cap for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
 Save doubles the pool's quota factor, so its price weighs double, and counts the pool's weekly spare as 0 for auto passes, while leaving the pool open.
 Skip closes the pool: the engine chooses no pair on it, and an operator's `pick` on it waits.
 No stance lifts a reached window, a five-hour share above 88% or a Claude pool whose sign-in is not ready.
@@ -758,6 +759,9 @@ A completed sweep in any mode or an engine-started sweep ended early resets the 
 
 To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's weekly spare (percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
+In both the normal and Burn stances, spare is capped by the five-hour headroom after live reservations.
+Subtract the current five-hour use and reserved points from 88, express what remains as a percentage of 88, and round down within 0 through 100.
+A missing or expired five-hour reading counts as zero use.
 A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
 An unread week or a missing Fable row on a signed-in Claude pool leaves that window open.
 A missing five-hour share permits a run unless the limit is reached.
@@ -766,7 +770,10 @@ The first eligible auto Deep sweep in project order starts before Pulse or Dream
 Among eligible Pulse and Dream passes, the one furthest above its effective target starts, with ties in project then pass order.
 Each project can have one live look-back, and only one auto pass can be live across all projects.
 An eligible auto pass can start and take turns while other cards have turns running or owed.
-Scheduled and auto passes seat their foreman at the read's fixed difficulty and journal `card.start` with `trigger` (and the bar's `pool` and `spare` on auto passes, never a model pair); the engine chooses the foreman's pair, and with no open candidate its first turn stays owed until one opens, asking nobody.
+Scheduled and auto passes seat their foreman at the read's fixed difficulty and journal `card.start` with `trigger` (and the bar's `pool` and `spare` on auto passes, never a model pair).
+The engine chooses the foreman's pair and keeps its first turn owed when no candidate is open, asking nobody.
+For an auto pass, the engine chooses pairs for its foreman and researchers only on the pool whose spare set the bar, even if its stance changes.
+Owed turns wait while that pool is closed.
 The pass foreman rates any researcher it spawns, as `spawn` says.
 A scheduled or auto run records its cursor and ends at `report-ready` once its questions are answered or withdrawn.
 
@@ -940,6 +947,8 @@ Whoever spawns a child rates it; the instance's guideline, a skill in the operat
 A malformed difficulty is refused, naming the seat's valid form: a bare number on a topic seat, topics on a bare seat, a topic outside the seat's, a topic rated twice, or a number out of range.
 The engine leaves out every pair the seat's wall doesn't keep: `agy` requires a walled seat (`wall != "none"`), unwalled `researcher` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
 A spawn with no open candidate is refused, saying why and naming the pools without a price.
+A researcher on an auto look-back is an exception when its triggering pool has a priced, scored and otherwise eligible pair closed only by the five-hour window.
+The engine creates the child and keeps its first task owed until a pair on that pool opens.
 A reviewer requires `--topic`, what it reviews in the foreman's own words.
 Quote a topic of several words so it passes whole (`--topic 'money, permissions or data integrity'`).
 The card room labels the seat with that topic; its `--difficulty` still names the reviewer topics above.
@@ -1230,12 +1239,16 @@ The engine tries to choose again at the same rating.
 If no eligible CLI is open, a requested retry waits and the engine chooses once one opens.
 An operator's pick stays.
 Each choice journals `seat.choice` on the seat's card (see `history.journal` and docs/journal.md).
-A seat with no open candidate is refused at the command; an engine-started one waits, asking nobody, and the engine chooses once a candidate opens.
+A seat with no open candidate is refused at the command, except for an auto look-back researcher waiting on its five-hour window as described under `spawn`.
+An engine-started seat waits, asking nobody, and the engine chooses once a candidate opens.
 Only the engine's choice is ever made again: when a turn reaches a usage limit, or a reached window closes its pool, the engine chooses again at the same rating, leaving out the pool that turn hit; with no other open candidate it waits for the reset.
 A choice made before a session launched also moves when its pool's five-hour use exceeds 88% or its pool closes.
-A launched Claude seat stays on its pool across turns until that pool's window is reached, its sign-in fails or it leaves `[pools]`.
-A turn whose Claude sign-in is refused marks its pool `expired` (see `usage`), posts one line in main naming `mork login claude <name>`, and moves an engine-chosen seat to another open pool.
-The operator's pick waits until that pool's credentials change, which reopens it; an engine-chosen seat with no other open pool waits until then or until another pool opens, and the engine chooses again.
+For an auto look-back, the triggering pool supplies all engine choices.
+An engine-chosen seat on that run waits whenever the pool closes, including after its session has launched.
+Other launched Claude seats stay on their pool across turns until that pool's window is reached, its sign-in fails or it leaves `[pools]`.
+A turn whose Claude sign-in is refused marks its pool `expired` (see `usage`), posts one line in main naming `mork login claude <name>`, and the engine tries to choose another eligible pair for an engine-chosen seat.
+The operator's pick waits for that pool's credentials to change, and an engine-chosen seat waits until an eligible pair opens.
+For a pinned auto-lookback seat, that pair must be on the triggering pool.
 The operator's pick, or a pair launched before the engine chose, is never moved: its turn waits on its pool's reset.
 A reused seat keeping his pair takes a new rating without being refused.
 
