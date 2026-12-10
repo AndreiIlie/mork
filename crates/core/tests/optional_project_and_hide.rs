@@ -330,6 +330,7 @@ fn train_run_on_unset_project_with_explicit_walled_phase_remembers_without_unwal
         exit: Some(0),
         output: String::new(),
         phase: None,
+        install: None,
         failing: None,
         logs: Default::default(),
     };
@@ -364,6 +365,7 @@ fn train_run_walled_before_the_project_was_unset_owes_no_run_outside_the_wall() 
         exit: Some(0),
         output: String::new(),
         phase: Some("walled".into()),
+        install: None,
         failing: None,
         logs: Default::default(),
     };

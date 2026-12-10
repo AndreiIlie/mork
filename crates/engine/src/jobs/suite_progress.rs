@@ -2,17 +2,23 @@
 //! as they land and its passes' test counts, or the test files Jest's default reporter names.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use mork_core::queue::failing::{JestMarker, XTASK, jest_marker, live_result, path, unstyled};
 use mork_types::view::SuiteProgress;
 
+use super::suite_lines::{Lines, READ, read_some};
+
+// The most one tick reads of a run's output: a noisy suite never holds the engine's loop (fac-970).
+const PER_TICK: usize = 1024 * 1024;
+
 /// A suite run's output file as read so far.
 #[derive(Debug, Default)]
 pub struct Output {
     reader: Reader,
+    lines: Lines,
     offset: u64,
     // Held open with its inode: the install's file the runner unlinks keeps its number while held,
     // so the suite's file made after it has another.
@@ -20,24 +26,31 @@ pub struct Output {
 }
 
 impl Output {
-    /// Reads complete lines gained by `suite.out` under `io`, from its start when made anew.
-    pub fn more(&mut self, io: &Path) {
-        let Ok(file) = crate::files::regular_file_beneath(io, Path::new("suite.out")) else { return };
-        let Ok(now) = file.metadata().map(|m| (m.dev(), m.ino())) else { return };
+    /// Reads the lines `suite.out` under `io` gained, from its start when made anew, at most 1 MiB a call.
+    /// False when it stopped there with more to read; true at the file's end or when it can't be read.
+    pub fn more(&mut self, io: &Path) -> bool {
+        let Ok(file) = crate::files::regular_file_beneath(io, Path::new("suite.out")) else { return true };
+        let Ok(now) = file.metadata().map(|m| (m.dev(), m.ino())) else { return true };
         if self.file.as_ref().is_none_or(|(_, held)| *held != now) {
             *self = Self { file: Some((file, now)), ..Self::default() };
         }
-        let Some((f, _)) = self.file.as_mut() else { return };
-        let mut buf = Vec::new();
-        if f.seek(SeekFrom::Start(self.offset)).is_err() || f.read_to_end(&mut buf).is_err() {
-            return;
+        let Self { reader, lines, offset, file } = self;
+        let Some((f, _)) = file.as_mut() else { return true };
+        if f.seek(SeekFrom::Start(*offset)).is_err() {
+            return true;
         }
-        // The run may be writing its last line.
-        let complete = buf.iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
-        for line in String::from_utf8_lossy(&buf[..complete]).lines() {
-            self.reader.line(line);
+        let mut buf = vec![0; READ];
+        for _ in 0..PER_TICK / READ {
+            // The run may be writing its last line: `lines` holds it until its end arrives.
+            match read_some(f, &mut buf) {
+                Ok(0) | Err(_) => return true,
+                Ok(n) => {
+                    lines.feed(&buf[..n], &mut |line| reader.line(line));
+                    *offset += n as u64;
+                }
+            }
         }
-        self.offset += complete as u64;
+        false
     }
 
     /// Lets the file go once nothing more will be read of it, keeping what it counted.

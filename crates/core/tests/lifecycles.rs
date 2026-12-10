@@ -8,6 +8,7 @@ use mork_core::decide::{Decision, Event, Intent};
 use mork_core::queue::order::in_queue;
 use mork_core::state::Change;
 use mork_types::action::{ActionStatus, ActionWhat};
+use mork_types::ask::AskKind;
 use mork_types::card::{Landing, Stage};
 use mork_types::lease::Pass;
 use mork_types::lookback::Read;
@@ -288,6 +289,44 @@ fn a_failed_suite_goes_back_to_the_builder() {
     s.imported(LOCAL);
     seat_asked(&s, LOCAL, "The suite failed (exit 1)");
     fix_lands(&mut s, LOCAL, "h2", "base1", &[]);
+}
+
+fn journaled<'a>(s: &'a Sim, kind: &str) -> Vec<&'a Value> {
+    s.journal.iter().filter(|(_, k, _, _)| k == kind).map(|(_, _, _, data)| data).collect()
+}
+
+// fac-970: the install's failure is no suite's result.
+#[test]
+fn a_failed_install_goes_back_to_the_builder_as_the_installs_failure() {
+    let mut s = Sim::new();
+    s.through_brief(LOCAL, "web");
+    s.built(LOCAL, "h1", "base1");
+    verifying(&mut s, LOCAL);
+    s.install_failed(LOCAL, 1);
+    assert_eq!(s.stage(LOCAL), Stage::Merging, "the install's failure waits for the round");
+    s.round_asked(LOCAL);
+    s.round_ends(LOCAL, &[], &[]);
+    s.imported(LOCAL);
+    seat_asked(&s, LOCAL, "The install failed (exit 1):\nINSTALL-OUTPUT exit 1");
+    assert!(s.engine_to(LOCAL, "builder").iter().all(|m| !m.text.contains("The suite failed")));
+    let head = s.card(LOCAL).head;
+    assert_eq!(journaled(&s, "install.failed"), [&json!({"head": head, "commit": head, "exit": 1})]);
+    assert!(journaled(&s, "suite.result").is_empty());
+    assert!(s.state.passes.is_empty());
+}
+
+#[test]
+fn an_install_that_could_not_run_holds_the_card_naming_the_install() {
+    let mut s = Sim::new();
+    s.through_brief(LOCAL, "web");
+    s.built(LOCAL, "h1", "base1");
+    verifying(&mut s, LOCAL);
+    let before = s.engine_to(LOCAL, "builder").len();
+    s.install_failed(LOCAL, 127);
+    let held: Vec<_> = s.state.asks.values().filter(|a| a.open && a.kind == AskKind::Error).collect();
+    assert!(held.iter().any(|a| a.text.contains("the install couldn't run (exit 127): INSTALL-OUTPUT")), "{held:?}");
+    assert_eq!(s.engine_to(LOCAL, "builder").len(), before);
+    assert!(journaled(&s, "install.failed").is_empty() && journaled(&s, "suite.result").is_empty());
 }
 
 #[test]

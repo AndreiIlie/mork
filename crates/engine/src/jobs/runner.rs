@@ -2,6 +2,7 @@
 //! from the mirror's commits, never touching the card's branch; each run writes what the engine reads into `io/`.
 
 use std::ffi::OsStr;
+use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -141,9 +142,26 @@ fn suite(dir: &Path, io: &Path, test: &str, phase: Option<&str>) -> Result<(Opti
         .stderr(err)
         .status()
         .map_err(io_err("the suite"))?;
-    let text = crate::files::read_to_string_beneath(io, Path::new("suite.out")).unwrap_or_default();
+    Ok((status.code(), tail(io)))
+}
+
+// The most of the output's end the tail is read from: the whole of a noisy run is never held (fac-970).
+const TAIL_WINDOW: u64 = 256 * 1024;
+
+// The last 60 lines of `suite.out` under `io`, the first of them cut where the window starts inside it.
+fn tail(io: &Path) -> String {
+    let read = || -> std::io::Result<Vec<u8>> {
+        let mut file = crate::files::regular_file_beneath(io, Path::new("suite.out"))?;
+        let start = file.metadata()?.len().saturating_sub(TAIL_WINDOW);
+        file.seek(SeekFrom::Start(start))?;
+        let mut bytes = Vec::new();
+        file.take(TAIL_WINDOW).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    let bytes = read().unwrap_or_default();
+    let text = String::from_utf8_lossy(&bytes);
     let tail: Vec<&str> = text.lines().rev().take(60).collect();
-    Ok((status.code(), tail.into_iter().rev().collect::<Vec<_>>().join("\n")))
+    tail.into_iter().rev().collect::<Vec<_>>().join("\n")
 }
 
 /// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after.
@@ -159,13 +177,12 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), Work
     }
     let (mut checks_exit, mut ran, mut exit, mut output) = (None, false, None, String::new());
     let mut checks_output = String::new();
-    // The project's install first, in a clone just made: a failure is the run's, its exit read as
-    // the suite's would be.
+    // The project's install first, in a clone just made: its failure is told as its own, no suite having run.
     if let Some(i) = install.as_deref().filter(|_| ready) {
         let (code, words) = suite(dir, io, i, None)?;
         if code != Some(0) {
-            let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": true,
-                           "exit": code, "output": format!("The install failed.\n{words}")});
+            let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": false,
+                           "exit": null, "output": "", "install": {"exit": code, "output": words}});
             return write(io, "final.json", &j);
         }
     }
@@ -233,6 +250,21 @@ mod tests {
     use super::*;
     use std::fs;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn the_tail_is_the_last_lines_of_the_outputs_end_alone() {
+        let temp = std::env::temp_dir().join(format!("suite-tail-{}", crate::random::uuid().unwrap()));
+        fs::create_dir(&temp).unwrap();
+        let lines = |n: std::ops::RangeInclusive<u32>| n.map(|n| format!("line {n}\n")).collect::<String>();
+        let last = lines(41..=100);
+
+        fs::write(temp.join("suite.out"), lines(1..=100)).unwrap();
+        assert_eq!(tail(&temp), last.trim_end());
+        let noise = "x".repeat(2 * usize::try_from(TAIL_WINDOW).unwrap());
+        fs::write(temp.join("suite.out"), format!("{noise}\n{}", lines(1..=100))).unwrap();
+        assert_eq!(tail(&temp), last.trim_end());
+        fs::remove_dir_all(temp).unwrap();
+    }
 
     #[test]
     fn cargo_input_refresh_leaves_link_targets_alone() {

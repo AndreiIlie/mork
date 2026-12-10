@@ -13,6 +13,7 @@ use mork_types::{CardId, Sha};
 
 use super::candidates::stale;
 use super::members::{hold, say};
+use super::run_faults::{infra, unchanged};
 use super::train::maintain;
 use crate::decide::Ctx;
 use crate::post::Poster;
@@ -312,6 +313,7 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
         return hold(p, c, purpose.clone(), AskKind::Error, &words);
     }
     let mut c = c;
+    failures.extend(failed_install(p, &mut c, &k, &run));
     if let (true, Some(code)) = (run.ran, run.exit.filter(|e| *e != 0)) {
         let unwalled = matches!(purpose, Purpose::TrainRun { unwalled: true, .. });
         let suite = failed_suite(p, &c, unwalled, ctx);
@@ -340,6 +342,18 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
         (false, _) => tested(p, c, k, failure, ctx),
     }
     maintain(p, project.as_str(), ctx);
+}
+
+// A failed install is told and journaled as its own, never as a suite's result (fac-970); one that couldn't
+// run was held before.
+fn failed_install(p: &mut Poster<'_>, c: &mut Card, k: &Candidate, run: &FinalRun) -> Option<String> {
+    let install = run.install.as_ref()?;
+    let code = install.exit?;
+    // Its log's copies, for each delivery of its news to name.
+    c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
+    let data = serde_json::json!({"head": c.head, "commit": k.commit, "exit": code});
+    p.journal("install.failed", Some(c.id.as_str()), data);
+    Some(format!("The install failed (exit {code}):\n{}", install.output))
 }
 
 // Its suite ended, or none was owed: its verification completes once no round is under way (fac-375).
@@ -404,48 +418,6 @@ fn remember(p: &mut Poster<'_>, c: &Card, tree: &str, command: Vec<String>) {
     if !known {
         p.other.push(Change::AddPass(Pass { project: c.project.clone(), tree: tree.to_owned(), command }));
     }
-}
-
-// The suite's last lines, joined, for a red ask.
-fn tail(output: &str) -> String {
-    let last: Vec<&str> = output.lines().rev().take(5).collect();
-    last.into_iter().rev().collect::<Vec<_>>().join(" / ")
-}
-
-// Why a run's suite couldn't run, when it couldn't: a runtime missing, a signal, or an exit the
-// project calls its infrastructure's, which is no defect of the code (decision 14).
-fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<String> {
-    let listed = ctx.config.projects.get(project).map(|x| x.infra_exits.as_slice()).unwrap_or_default();
-    match (run.ran, run.exit) {
-        (false, _) | (true, Some(0)) => None,
-        (true, Some(126 | 127) | None) => {
-            let exit = run.exit.map_or("a signal ended it".to_owned(), |e| format!("exit {e}"));
-            Some(format!("the suite couldn't run ({exit}): {}", tail(&run.output)))
-        }
-        (true, Some(code)) if u8::try_from(code).is_ok_and(|e| listed.contains(&e)) => {
-            Some(format!("the suite's infrastructure failed (exit {code}): {}", tail(&run.output)))
-        }
-        (true, Some(_)) => None,
-    }
-}
-
-// The commit and the tracked files were the candidate's before the run, and still are after.
-fn unchanged(run: &FinalRun, head: &Sha, tree: &str) -> Result<(), String> {
-    let (b, a) = (&run.before, &run.after);
-    let at = |h: &Option<Sha>| h.as_ref().map_or("no commit".to_owned(), |x| x.short().to_owned());
-    if b.head.as_ref() != Some(head) {
-        return Err(format!("its clone was at {} as it started, not at {}", at(&b.head), head.short()));
-    }
-    if !b.clean || b.tree.as_deref() != Some(tree) {
-        return Err("its clone had changes not committed as it started".to_owned());
-    }
-    if a.head != b.head {
-        return Err(format!("its clone's commit moved to {} while it ran", at(&a.head)));
-    }
-    if !a.tracked_clean || a.tree != b.tree {
-        return Err("tracked files of its clone changed while it ran".to_owned());
-    }
-    Ok(())
 }
 
 // What a pass of Mork's own suite is remembered under beside its command: its wall tests

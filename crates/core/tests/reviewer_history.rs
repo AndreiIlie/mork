@@ -904,6 +904,7 @@ fn drive_pr_candidate(sim: &mut Sim, rc: &str, commit: &mork_types::Sha, files: 
         exit: Some(0),
         output: String::new(),
         phase: None,
+        install: None,
         failing: None,
         logs: Default::default(),
     };

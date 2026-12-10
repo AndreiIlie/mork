@@ -49,28 +49,34 @@ pub fn fresh(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
-// One file per test binary: the two passes' builds of a test have different file names.
-fn record_of(dir: &Path, b: &Binary) -> PathBuf {
-    dir.join(b.program.file_name().unwrap_or(b.program.as_os_str()))
+/// The pass that builds the whole workspace with `faults`, for a record's name.
+pub const FAULTS: &str = "faults";
+/// The production-only pass, for a record's name.
+pub const PRODUCTION: &str = "production";
+
+// One file per pass and test binary, by the binary's name: a rebuild under other RUSTFLAGS changes the hash in
+// its program's file name, and both passes build the app's wall tests (fac-970).
+fn record_of(dir: &Path, pass: &str, b: &Binary) -> PathBuf {
+    dir.join(format!("{pass} {}", b.name.replace('%', "%25").replace('/', "%2F")))
 }
 
-/// The walled phase's binaries, each told the file it records its skipped wall tests in.
-pub fn record(binaries: &mut [Binary], dir: &Path) {
+/// The walled phase's binaries of `pass`, each told the file it records its skipped wall tests in.
+pub fn record(binaries: &mut [Binary], dir: &Path, pass: &str) {
     for b in binaries {
-        let file = record_of(dir, b).display().to_string();
+        let file = record_of(dir, pass, b).display().to_string();
         b.env.push((RECORD.to_owned(), file));
     }
 }
 
-/// Selects recorded tests by exact name; missing folders, unreadable records or absent tests fail.
+/// Selects the tests `pass` recorded by exact name; missing folders, unreadable records or absent tests fail.
 /// Otherwise an empty libtest selection could certify assertions that never ran (fac-65).
-pub fn rerun(binaries: Vec<Binary>, dir: &Path) -> Result<Vec<Binary>, String> {
+pub fn rerun(binaries: Vec<Binary>, dir: &Path, pass: &str) -> Result<Vec<Binary>, String> {
     if !dir.is_dir() {
         return Err(format!("{} is missing: the walled phase recorded nothing", dir.display()));
     }
     let mut out = Vec::new();
     for mut b in binaries {
-        let file = record_of(dir, &b);
+        let file = record_of(dir, pass, &b);
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
@@ -96,4 +102,26 @@ pub fn rerun(binaries: Vec<Binary>, dir: &Path) -> Result<Vec<Binary>, String> {
 /// How many wall tests the unwalled phase's binaries run, each by its exact name.
 pub fn named(binaries: &[Binary]) -> usize {
     binaries.iter().map(|b| b.args.iter().filter(|a| *a != "--exact").count()).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn binary(name: &str, program: &str) -> Binary {
+        Binary { name: name.into(), program: program.into(), args: Vec::new(), dir: PathBuf::new(), env: Vec::new() }
+    }
+
+    #[test]
+    fn a_record_is_named_by_its_pass_and_binary_whatever_its_programs_hash() {
+        let dir = Path::new("/c/target/wall-tests");
+        let first = binary("mork-app tests/t1_walls.rs", "/c/target/debug/deps/t1_walls-0a1b");
+        let rebuilt = binary("mork-app tests/t1_walls.rs", "/c/target/debug/deps/t1_walls-9f8e");
+
+        let record = record_of(dir, FAULTS, &first);
+        assert_eq!(record, record_of(dir, FAULTS, &rebuilt));
+        assert_ne!(record, record_of(dir, PRODUCTION, &first));
+        assert_eq!(record.parent(), Some(dir));
+        assert_ne!(record, record_of(dir, FAULTS, &binary("mork-app tests%2Ft1_walls.rs", "/c/t")));
+    }
 }

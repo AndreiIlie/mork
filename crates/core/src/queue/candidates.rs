@@ -107,7 +107,8 @@ pub fn drop_candidate(p: &mut Poster<'_>, c: &mut Card) {
     for work in &owed {
         p.other.push(Change::RemoveOwedWork { key: work.key() });
     }
-    if owed.iter().any(|w| matches!(w, Purpose::TrainRun { cargo_target: Some(_), .. })) {
+    // A run given up before its job was recorded ends no job: its lease is freed here (fac-970).
+    if owed.iter().any(|w| matches!(w, Purpose::TrainRun { .. })) {
         super::leases::release_job_lease(p, &c.id);
     }
     let (running, _) = jobs_of(p, &c.id);

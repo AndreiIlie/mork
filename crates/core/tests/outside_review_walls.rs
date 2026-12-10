@@ -12,8 +12,9 @@ use mork_types::action::ActionWhat;
 use mork_types::card::Landing;
 use mork_types::lease::Pass;
 use mork_types::review::DiffSize;
+use mork_types::state::Sender;
 use mork_types::work::{CheckRun, Checkout, FinalRun, Made, OpenPr, Purpose};
-use mork_types::{CardId, ProjectId, Sha};
+use mork_types::{AgentKey, CardId, ProjectId, Sha};
 use serde_json::{Value, json};
 
 const PR: &str = "pr-ex-5603";
@@ -120,6 +121,7 @@ fn run(commit: &Sha, at: Checkout, checks: Option<CheckRun>, phase: Option<&str>
         exit: Some(0),
         output: String::new(),
         phase: phase.map(str::to_owned),
+        install: None,
         failing: None,
         logs: Default::default(),
     }
@@ -437,6 +439,27 @@ fn rust_suite_waits_without_a_lease_and_non_rust_suite_can_use_it() {
     assert!(s.card("web-2").gates.slot_wait.is_none());
     assert!(s.state.leases.contains_key("engine-web-2"));
     assert_eq!(s.open_jobs(train_of("web-2")).len(), 1);
+}
+
+// fac-970: a run given up before its job is recorded ends no job, so giving it up frees its lease.
+#[test]
+fn a_candidate_given_up_before_its_run_is_recorded_frees_its_lease_without_a_cargo_target() {
+    let mut s = sim_on("web");
+    s.through_brief("web-1", "web");
+    s.built("web-1", "h1", "base1");
+    s.checks("web-1", 0, &[]);
+    let candidate = candidate_job(&mut s, "web-1");
+    s.end_job(&candidate, made(&sha("h1"), false));
+    assert!(s.state.owed_work.values().any(|w| matches!(w, Purpose::TrainRun { cargo_target: None, .. })));
+    assert!(!s.state.jobs.values().any(|j| j.purpose.as_ref().is_some_and(train_of("web-1"))), "its run is recorded");
+    assert!(s.state.leases.contains_key("engine-web-1"));
+
+    s.operator(json!({"brief": {"card": "web-1"}})).unwrap();
+    assert!(!s.state.owed_work.values().any(train_of("web-1")));
+    assert!(!s.state.leases.contains_key("engine-web-1"), "the run given up keeps its card's slot");
+    let builder = Sender::Agent(AgentKey::new("web-1/builder"));
+    let run = json!({"test.lease": {"kind": "run", "command": ["cargo", "test"]}});
+    assert!(s.cmd(builder, run).unwrap()["lease"]["id"].is_string());
 }
 
 fn rust_pr_candidates(s: &mut Sim, entries: [(&str, u64, &str); 3]) {

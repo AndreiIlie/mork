@@ -86,6 +86,7 @@ fn train_checks(sim: &mut Sim, card: &str, commit: &Sha, tree: &str, findings: &
         exit: Some(0),
         output: String::new(),
         phase: None,
+        install: None,
         failing: None,
         logs: Default::default(),
     };

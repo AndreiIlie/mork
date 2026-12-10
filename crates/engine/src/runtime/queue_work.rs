@@ -2,13 +2,14 @@
 // commits, its checks credited to the checks folder's commit as the gate's are. The card's clone is never read.
 
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use mork_core::decide::JobEnd;
+use mork_core::queue::failing;
+use mork_core::queue::suite_log::{self, Failures};
 use mork_types::config::ProjectConfig as Project;
 use mork_types::job::JobKind;
-use mork_types::work::{CheckRun, Checkout, FinalRun, Purpose};
+use mork_types::work::{CheckRun, Checkout, Failing, FinalRun, Purpose};
 use mork_types::{CardId, Sha};
 use serde_json::Value;
 
@@ -62,10 +63,15 @@ fn train_plan(
     Ok(pl)
 }
 
-fn suite_log(io: &Path) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    crate::files::regular_file_beneath(io, Path::new("suite.out")).ok()?.read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+// A failed suite's failing tests and failures, read from its whole output a line at a time (fac-970);
+// what was read before a failed read still counts.
+fn suite_failures(io: &Path, packages: &BTreeMap<String, String>) -> (Option<Vec<Failing>>, Failures) {
+    let (mut failing, mut failures) = (failing::Reader::new(packages), Failures::new(false));
+    let _ = crate::jobs::suite_lines::each_line(io, |line| {
+        failing.line(line);
+        failures.line(line);
+    });
+    (failing.finish(), failures)
 }
 
 fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<FinalRun, String> {
@@ -79,6 +85,7 @@ fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<Final
         exit: j["exit"].as_i64().and_then(|c| i32::try_from(c).ok()),
         output: j["output"].as_str().unwrap_or("").to_owned(),
         phase: serde_json::from_value(j["phase"].clone()).map_err(|e| format!("phase: {e}"))?,
+        install: serde_json::from_value(j["install"].clone()).map_err(|e| format!("install: {e}"))?,
         failing: None,
         logs: BTreeMap::new(),
     })
@@ -149,18 +156,18 @@ impl Engine {
             run
         });
         let mut run = run_result(commit, &j, checks)?;
-        // Its failures lead, read from the whole output the tail cut them from (fac-144).
-        if run.ran && run.exit != Some(0) {
-            let log = io.join("suite.out");
-            let bytes = suite_log(io);
-            let whole = bytes.as_deref().and_then(|b| std::str::from_utf8(b).ok()).unwrap_or_default();
-            run.failing = mork_core::queue::failing::read(whole, &packages(&dir));
-            let failing = run.failing.as_deref();
-            run.output = mork_core::queue::suite_log::told(whole, &run.output, &log.display().to_string(), failing);
-            // Its log's copies (fac-164).
-            if let Some(bytes) = bytes {
-                run.logs = self.suite_logs(&self.card(card)?, &bytes, job);
-            }
+        let log = io.join("suite.out").display().to_string();
+        if let Some(install) = run.install.as_mut() {
+            install.output = suite_log::told(Failures::new(false), &install.output, &log, None);
+        } else if run.ran && run.exit != Some(0) {
+            // Its failures lead, read from the whole output the tail cut them from (fac-144).
+            let (failing, failures) = suite_failures(io, &packages(&dir));
+            run.output = suite_log::told(failures, &run.output, &log, failing.as_deref());
+            run.failing = failing;
+        }
+        // Its log's copies (fac-164).
+        if run.install.is_some() || run.ran && run.exit != Some(0) {
+            run.logs = self.suite_logs(&self.card(card)?, io, job);
         }
         Ok(finished(serde_json::to_value(run).map_err(|e| e.to_string())?))
     }
@@ -234,6 +241,7 @@ impl Engine {
             exit: None,
             output: String::new(),
             phase: None,
+            install: None,
             failing: None,
             logs: BTreeMap::new(),
         };
@@ -249,6 +257,22 @@ mod tests {
     use super::*;
     use crate::paths::Home;
     use serde_json::json;
+
+    // fac-970: the extract is read a line at a time, whatever bytes the log holds.
+    #[test]
+    fn a_failed_suites_failures_are_read_from_a_log_with_an_invalid_byte() {
+        let io = std::env::temp_dir().join(format!("suite-failures-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&io).unwrap();
+        let log = b"xtask: mork-core tests/a.rs: FAILED, exit status: 101\nnoise \xff\ntest two ... FAILED\n";
+        std::fs::write(io.join("suite.out"), log).unwrap();
+
+        let (failing, failures) = suite_failures(&io, &BTreeMap::new());
+        std::fs::remove_dir_all(&io).unwrap();
+        assert_eq!(failing.unwrap(), [Failing { file: "mork-core tests/a.rs".into(), test: "two".into() }]);
+        let told = suite_log::told(failures, "tail", "log", None);
+        let what = "What failed:\nxtask: mork-core tests/a.rs: FAILED, exit status: 101\ntest two ... FAILED\n\n";
+        assert!(told.starts_with(what), "{told}");
+    }
 
     #[test]
     fn cargo_target_is_mounted_only_for_eligible_runs() {

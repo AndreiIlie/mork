@@ -149,7 +149,8 @@ fn suite(walled: bool) -> bool {
         return report(&[e]);
     }
     eprintln!("xtask: building the suite, with faults");
-    let faults = recording(xtask::suite::build(&root, &xtask::suite::WORKSPACE, &FAULTS, &[]), records.as_deref());
+    let faults = xtask::suite::build(&root, &xtask::suite::WORKSPACE, &FAULTS, &[]);
+    let faults = recording(faults, records.as_deref(), xtask::walls::FAULTS);
     let fakes = run(fakes(), "building the fakes");
     let start = std::time::Instant::now();
     let a = pass(faults, "the suite, with faults", None);
@@ -161,7 +162,8 @@ fn suite(walled: bool) -> bool {
     let timed = report(&xtask::budget::within(elapsed).err().into_iter().collect::<Vec<_>>());
     eprintln!("xtask: building the suite, production-only");
     let production = xtask::suite::build(&root, &xtask::suite::PRODUCTION, &[], &["production"]);
-    let b = pass(recording(production, records.as_deref()), "the production-only tests", None);
+    let production = recording(production, records.as_deref(), xtask::walls::PRODUCTION);
+    let b = pass(production, "the production-only tests", None);
     let c = hygiene();
     let steps = [
         ("the fakes", fakes),
@@ -178,10 +180,11 @@ fn suite(walled: bool) -> bool {
 fn recording(
     binaries: Result<Vec<xtask::suite::Binary>, String>,
     records: Option<&std::path::Path>,
+    pass: &str,
 ) -> Result<Vec<xtask::suite::Binary>, String> {
     let mut binaries = binaries?;
     if let Some(dir) = records {
-        xtask::walls::record(&mut binaries, dir);
+        xtask::walls::record(&mut binaries, dir, pass);
     }
     Ok(binaries)
 }
@@ -195,13 +198,14 @@ fn walls() -> bool {
     let mut steps = vec![("the fakes", fakes)];
     let mut ran = 0;
     let mut elapsed = std::time::Duration::ZERO;
-    let builds: [(&[&str], &[&str], &str); 2] = [
-        (&xtask::suite::WORKSPACE, &FAULTS, "the wall tests, with faults"),
-        (&xtask::suite::PRODUCTION, &[], "the production-only wall tests"),
+    let builds: [(&[&str], &[&str], &str, &str); 2] = [
+        (&xtask::suite::WORKSPACE, &FAULTS, xtask::walls::FAULTS, "the wall tests, with faults"),
+        (&xtask::suite::PRODUCTION, &[], xtask::walls::PRODUCTION, "the production-only wall tests"),
     ];
-    for (select, extra, what) in builds {
+    for (select, extra, recorded, what) in builds {
         eprintln!("xtask: building {what}");
-        let picked = xtask::suite::build(&root, select, extra, &[]).and_then(|b| xtask::walls::rerun(b, &records));
+        let built = xtask::suite::build(&root, select, extra, &[]);
+        let picked = built.and_then(|b| xtask::walls::rerun(b, &records, recorded));
         let named = picked.as_ref().map_or(0, |b| xtask::walls::named(b));
         eprintln!("xtask: {what}: {named} recorded");
         ran += named;

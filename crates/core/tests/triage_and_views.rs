@@ -126,6 +126,7 @@ fn suite_with_log(s: &mut Sim, card: &str, exit: i32, log_path: &str) {
         exit: Some(exit),
         output: format!("SUITE-OUTPUT exit {exit}\nThe full log: /tmp/raw.log"),
         phase: Some("walled".into()),
+        install: None,
         failing: None,
         logs,
     };

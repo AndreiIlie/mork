@@ -244,12 +244,23 @@ pub struct FinalRun {
     /// The phase the suite actually ran with; absent in results from before fac-65.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
+    /// Its install's failure: the suite never ran. Absent when the install passed or none ran (fac-970).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<InstallFailure>,
     /// Its failing tests by file, when a reader recognised its output (fac-164).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failing: Option<Vec<Failing>>,
     /// Its whole log copied into each card's clone its failure is told in: the copy's path, by card.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub logs: std::collections::BTreeMap<CardId, String>,
+}
+
+/// A candidate's install that failed before its checks and suite (fac-970): its exit (none when a signal
+/// ended it) and its output's tail, followed by its whole output's path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallFailure {
+    pub exit: Option<i32>,
+    pub output: String,
 }
 
 /// A failing test, under the file that holds it: Jest's test file, or the Rust test binary's

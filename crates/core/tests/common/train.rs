@@ -1,7 +1,7 @@
 use mork_core::decide::Decision;
 use mork_types::action::ActionWhat;
 use mork_types::landing::Landing;
-use mork_types::work::{CheckRun, Checkout, CloneStatus, FinalRun, Made, Purpose, Taken};
+use mork_types::work::{CheckRun, Checkout, CloneStatus, FinalRun, InstallFailure, Made, Purpose, Taken};
 use serde_json::{Value, json};
 
 use super::{Sim, contents, sha};
@@ -101,6 +101,21 @@ impl Sim {
 
     /// The card's suite on its candidate, ending with `exit`.
     pub fn suite(&mut self, card: &str, exit: i32) -> Decision {
+        self.suite_run(card, |run| {
+            run.ran = true;
+            run.exit = Some(exit);
+            run.output = format!("SUITE-OUTPUT exit {exit}");
+            run.phase = Some("walled".into());
+        })
+    }
+
+    /// The install before the card's suite failed with `exit`: the suite never ran.
+    pub fn install_failed(&mut self, card: &str, exit: i32) -> Decision {
+        let output = format!("INSTALL-OUTPUT exit {exit}");
+        self.suite_run(card, |run| run.install = Some(InstallFailure { exit: Some(exit), output }))
+    }
+
+    fn suite_run(&mut self, card: &str, result: impl FnOnce(&mut FinalRun)) -> Decision {
         let pick = |p: &Purpose| of(p, card) && matches!(p, Purpose::TrainRun { checks: false, unwalled: false, .. });
         let ids = self.open_jobs(pick);
         let id = ids.first().unwrap_or_else(|| panic!("no suite run; jobs {:?}", self.pending_jobs())).clone();
@@ -110,18 +125,20 @@ impl Sim {
             l => panic!("{card} isn't under test: {l:?}"),
         };
         let at = Checkout { head: Some(commit.clone()), tree, tracked_clean: true, clean: true };
-        let run = FinalRun {
+        let mut run = FinalRun {
             head: commit,
             before: at.clone(),
             after: at,
             checks: None,
-            ran: true,
-            exit: Some(exit),
-            output: format!("SUITE-OUTPUT exit {exit}"),
-            phase: Some("walled".into()),
+            ran: false,
+            exit: None,
+            output: String::new(),
+            phase: None,
+            install: None,
             failing: None,
             logs: Default::default(),
         };
+        result(&mut run);
         let d = self.end_job(&id, json!(run));
         self.settle_actions();
         d

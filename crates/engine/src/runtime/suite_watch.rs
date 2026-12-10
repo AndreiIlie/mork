@@ -38,8 +38,9 @@ impl Engine {
                 continue;
             }
             let before = read.output.progress();
-            read.output.more(&io);
-            if ended {
+            let at_end = read.output.more(&io);
+            // A bounded read may leave an ended run's last output for later ticks.
+            if ended && at_end {
                 read.output.close();
                 read.done = true;
             }

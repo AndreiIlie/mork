@@ -3,8 +3,31 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use mork_core::queue::{failing, suite_log};
+use mork_engine::jobs::suite_lines::{LINE, Lines};
 use mork_engine::jobs::suite_progress::{Output, Reader};
 use mork_types::view::SuiteProgress;
+use mork_types::work::Failing;
+
+fn failing_of(output: &str) -> Vec<Failing> {
+    let packages = Default::default();
+    let mut r = failing::Reader::new(&packages);
+    output.lines().for_each(|l| r.line(l));
+    r.finish().unwrap()
+}
+
+// What the train tells of a failed run's whole `output`, with no tail.
+fn told(output: &str, failing: Option<&[Failing]>) -> String {
+    let mut failures = suite_log::Failures::new(false);
+    output.lines().for_each(|l| failures.line(l));
+    suite_log::told(failures, "", "suite.out", failing)
+}
+
+// The `What failed` lines of a failed run's whole `output`.
+fn what_failed(output: &str) -> Vec<String> {
+    let report = told(output, None);
+    let (what, _) = report.split_once("\n\nIts last lines:").unwrap();
+    what.strip_prefix("What failed:\n").unwrap().lines().map(str::to_owned).collect()
+}
 
 fn read(output: &str) -> Option<SuiteProgress> {
     let mut r = Reader::default();
@@ -41,11 +64,11 @@ xtask: mork-app tests/m0_walled_turn.rs: test m0_production_build_refuses_a_part
         latest: Some("m0_production_build_refuses_a_partial_wall".into()),
     };
     assert_eq!(read(output), Some(want));
-    let failures = failing::read(output, &Default::default()).unwrap();
+    let failures = failing_of(output);
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].test, "two");
     assert_eq!(failures[0].file, "mork-core tests/a.rs");
-    let report = suite_log::told(output, "", "suite.out", Some(&failures));
+    let report = told(output, Some(&failures));
     assert!(report.contains("test two ... FAILED"));
     assert!(!report.contains("xtask: mork-core tests/a.rs: test two"));
 }
@@ -126,7 +149,7 @@ Test Suites: 1 failed, 2 passed, 3 total
         latest: Some("app/shared/money.test.js".into()),
     };
     assert_eq!(read(output), Some(want));
-    let failures = failing::read(output, &Default::default()).unwrap();
+    let failures = failing_of(output);
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].file, "server/features/payees/payees-service.test.js");
     assert_eq!(failures[0].test, "payees › refuses a blank IBAN");
@@ -158,4 +181,112 @@ fn a_suite_output_made_anew_after_the_install_is_read_from_its_start() {
     out.more(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(out.progress().map(|p| (p.passed, p.failed)), Some((1, 1)));
+}
+
+// fac-970: the output is split into lines without ever holding more than a line's first bytes.
+#[test]
+fn lines_come_once_and_whole_and_an_overlong_one_is_cut() {
+    let mut got = Vec::new();
+    let mut lines = Lines::default();
+    let long = "x".repeat(20_000);
+    for piece in ["first ha", "lf\r\n", &long, "\nafter\n", "bad \u{0} byte"] {
+        lines.feed(piece.as_bytes(), &mut |l| got.push(l.to_owned()));
+    }
+    lines.feed(b" \xff\nunfinished", &mut |l| got.push(l.to_owned()));
+    assert_eq!(got, ["first half", &long[..LINE], "after", "bad \u{0} byte \u{fffd}"]);
+    lines.end(&mut |l| got.push(l.to_owned()));
+    assert_eq!(got.last().unwrap(), "unfinished");
+}
+
+fn suite_out(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("mork-test-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_tick_reads_a_bounded_piece_and_later_ticks_read_the_rest() {
+    let dir = suite_out("suite-bounded");
+    let line = |n: u32| format!("xtask: mork-core tests/a.rs: test a_long_enough_test_name_{n:08} ... ok\n");
+    let whole: String = (0..20_000).map(line).collect();
+    assert!(whole.len() > 1024 * 1024 && whole.len() < 2 * 1024 * 1024);
+    std::fs::write(dir.join("suite.out"), &whole).unwrap();
+    let mut out = Output::default();
+
+    assert!(!out.more(&dir), "one tick read past its bound");
+    let first = out.progress().unwrap().passed;
+    assert!(first > 0 && first < 20_000, "{first}");
+    assert!(out.more(&dir));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.progress(), read(&whole));
+    assert_eq!(out.progress().unwrap().passed, 20_000);
+}
+
+#[test]
+fn a_line_written_in_two_steps_is_counted_once_it_ends() {
+    use std::io::Write;
+    let dir = suite_out("suite-partial");
+    let mut file = std::fs::File::create(dir.join("suite.out")).unwrap();
+    let mut out = Output::default();
+    file.write_all(b"xtask: mork-core tests/a.rs: test one ... ok\nxtask: mork-core tests/a.rs: test two").unwrap();
+    assert!(out.more(&dir));
+    assert_eq!(out.progress().unwrap().passed, 1);
+    file.write_all(b" ... ok\n").unwrap();
+    assert!(out.more(&dir));
+    assert!(out.more(&dir));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.progress().unwrap().passed, 2);
+}
+
+#[test]
+fn a_failed_steps_errors_follow_its_verdict_and_an_ok_steps_are_not_told() {
+    let step = |verdict: &str| {
+        format!(
+            "xtask: rustfmt\nxtask: clippy\nwarning: unused\nerror: this is wrong\n  --> a.rs:1:5\n\n\
+             error: could not compile\nxtask: clippy{verdict}\nxtask: audits\n"
+        )
+    };
+    let failed = what_failed(&step(": FAILED, exit status: 101"));
+    let want = [
+        "xtask: clippy: FAILED, exit status: 101",
+        "error: this is wrong",
+        "  --> a.rs:1:5",
+        "error: could not compile",
+    ];
+    assert_eq!(failed, want);
+    assert!(!told(&step(""), None).contains("What failed"));
+}
+
+#[test]
+fn a_long_panic_block_and_a_long_report_are_cut_with_their_counts() {
+    let panic: String = (1..=30).map(|n| format!("panic line {n}\n")).collect();
+    let output = format!("xtask: a b.rs: FAILED, exit status: 101\n---- t stdout ----\n{panic}\nfailures:\n    t\n");
+    let failed = what_failed(&output);
+    assert_eq!(failed.len(), 23, "{failed:?}");
+    assert_eq!(failed[1..3], ["---- t stdout ----", "panic line 1"]);
+    assert_eq!(failed[21..], ["panic line 20", "    (cut)"]);
+
+    let tests: String = (1..=130).map(|n| format!("test t{n} ... FAILED\n")).collect();
+    let failed = what_failed(&format!("xtask: a b.rs: FAILED, exit status: 101\n{tests}"));
+    assert_eq!(failed.len(), 121);
+    assert_eq!(failed[119..], ["test t119 ... FAILED", "(cut here: 11 more lines of failures are in the full log)"]);
+}
+
+#[test]
+fn a_binary_killed_mid_panic_does_not_swallow_the_next_verdict() {
+    let output = "\
+xtask: a b.rs: FAILED, signal: 9, in 0.1s
+thread 'one' panicked at a.rs:1:1:
+boom
+xtask: c d.rs: FAILED, exit status: 101, in 0.2s
+test two ... FAILED
+";
+    let want = [
+        "xtask: a b.rs: FAILED, signal: 9, in 0.1s",
+        "thread 'one' panicked at a.rs:1:1:",
+        "boom",
+        "xtask: c d.rs: FAILED, exit status: 101, in 0.2s",
+        "test two ... FAILED",
+    ];
+    assert_eq!(what_failed(output), want);
 }
