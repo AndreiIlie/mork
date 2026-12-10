@@ -13,7 +13,7 @@ use mork_types::card::{Landing, Stage};
 use mork_types::lease::Pass;
 use mork_types::lookback::Read;
 use mork_types::protocol::ErrorCode;
-use mork_types::state::{MessageKind, Sender};
+use mork_types::state::{MessageKind, Sender, Settlement};
 use mork_types::work::Purpose;
 use mork_types::{AgentKey, Command, catalog, words};
 use serde_json::{Value, json};
@@ -293,6 +293,53 @@ fn a_failed_suite_goes_back_to_the_builder() {
 
 fn journaled<'a>(s: &'a Sim, kind: &str) -> Vec<&'a Value> {
     s.journal.iter().filter(|(_, k, _, _)| k == kind).map(|(_, _, _, data)| data).collect()
+}
+
+#[test]
+fn a_rejected_work_result_settles_and_journals_as_failed() {
+    for name in ["bundle", "check", "candidate", "train"] {
+        let mut s = Sim::new();
+        s.through_brief(LOCAL, "web");
+        let jobs = match name {
+            "bundle" => {
+                s.turn(&format!("{LOCAL}/builder"), reply("built", "Built"));
+                s.open_jobs(|p| matches!(p, Purpose::Bundle { refresh: None, .. }))
+            }
+            "check" => {
+                s.built(LOCAL, "h1", "base1");
+                s.open_jobs(|p| matches!(p, Purpose::Check { .. }))
+            }
+            "candidate" => {
+                s.built(LOCAL, "h1", "base1");
+                s.checks(LOCAL, 0, &[]);
+                s.open_jobs(|p| matches!(p, Purpose::Candidate { .. }))
+            }
+            "train" => {
+                s.built(LOCAL, "h1", "base1");
+                verifying(&mut s, LOCAL);
+                s.open_jobs(|p| matches!(p, Purpose::TrainRun { .. }))
+            }
+            _ => unreachable!(),
+        };
+        assert_eq!(jobs.len(), 1, "{name}");
+        let job = &jobs[0];
+        s.end_job(job, json!("wrong shape"));
+
+        let Some(Settlement::Failed { words }) = s.state.jobs[job].settled.as_ref() else {
+            panic!("the invalid {name} result did not settle failed");
+        };
+        let expected = if name == "bundle" { "its status.json isn't valid" } else { "its result isn't valid" };
+        assert!(words.starts_with(expected), "{name}: {words}");
+        let row = json!({"job": job, "how": {"outcome": "failed", "words": words}});
+        assert_eq!(
+            journaled(&s, "job.settled").into_iter().filter(|r| r["job"] == job.as_str()).collect::<Vec<_>>(),
+            [&row]
+        );
+
+        if name == "bundle" {
+            assert!(s.state.asks.values().any(|a| a.open && a.kind == AskKind::Error && a.text.contains(expected)));
+        }
+    }
 }
 
 // fac-970: the install's failure is no suite's result.

@@ -3,15 +3,19 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::local_checks::{self, CheckCompletion, CheckLog};
 use super::test_log::{self, Log};
 use crate::clock;
+use resume::{Resume, ResumeOutput};
+
+mod resume;
 
 const LOST: &str = "the test slot was lost; run it again";
 const RECONNECT: Duration = Duration::from_secs(30);
@@ -232,7 +236,7 @@ pub fn run(args: &[String], own: &str) -> i32 {
         .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.replace("{io}", &io)).collect())
         .unwrap_or_default();
     let log = if kind == "run" && !full { Log::open("run") } else { None };
-    let code = run_leased(link, &lease, &argv, None, own, log.as_ref());
+    let code = run_leased(link, &lease, &argv, None, own, log.as_ref(), None);
     if let Some(log) = log {
         log.tell(code == 0);
     }
@@ -276,6 +280,7 @@ pub(super) fn run_leased(
     cwd: Option<&Path>,
     own: &str,
     log: Option<&Log>,
+    checks: Option<&CheckCompletion>,
 ) -> i32 {
     let Some(program) = argv.first() else { return fail("the lease named no command", 2) };
     // Under a guard leading its group: if this client is killed, the run ends with it (M3.25).
@@ -294,7 +299,8 @@ pub(super) fn run_leased(
             return fail(&format!("{program}: {e}"), 127);
         }
     };
-    hold(link, lease, Running::Child(child), own, log.map(Log::path))
+    let output = ResumeOutput { log: log.map(Log::path), checks };
+    hold(link, lease, Running::Child(child), own, output).unwrap_or_else(|code| code)
 }
 
 fn to_log(cmd: &mut Command, log: &Log) -> std::io::Result<()> {
@@ -371,13 +377,13 @@ fn zombie(pid: i32) -> bool {
 }
 
 // While `child` runs, Mork of another build is handed over to: its `mork test --resume <lease> --child <pid>`,
-// exec'd, keeps it our child (1.8.6.5), and is given the run's `log` to sum up.
-fn reclaim(lease: &str, own: &str, child: Option<i32>, log: Option<&Path>) -> Option<Link> {
+// exec'd, keeps it our child (1.8.6.5) and receives the context needed to report its result.
+fn reclaim(lease: &str, own: &str, child: Option<(i32, ResumeOutput<'_>)>) -> Option<Link> {
     let start = clock::instant();
     while clock::elapsed(start) < RECONNECT {
         if let Ok(mut l) = connect() {
-            if let Some(pid) = child {
-                hand_over(&l, lease, own, pid, log);
+            if let Some((pid, output)) = child {
+                hand_over(&l, lease, own, pid, output);
             }
             return l.resume(lease, start).then_some(l);
         }
@@ -387,16 +393,19 @@ fn reclaim(lease: &str, own: &str, child: Option<i32>, log: Option<&Path>) -> Op
 }
 
 // Returns only when no other build's binary is there, or its exec failed: this binary carries on (M3.24).
-fn hand_over(link: &Link, lease: &str, own: &str, pid: i32, log: Option<&Path>) {
+fn hand_over(link: &Link, lease: &str, own: &str, pid: i32, output: ResumeOutput<'_>) {
     let Some(home) = link.home.as_ref().filter(|_| !link.build.is_empty() && link.build != own) else { return };
     let bin = crate::builds::binary(&crate::paths::Home::new(home.clone()), &link.build);
     if !bin.exists() {
         return;
     }
-    let mut args = vec!["test".to_owned(), "--resume".into(), lease.into(), "--child".into(), pid.to_string()];
-    if let Some(path) = log {
-        args.extend(["--log".to_owned(), path.display().to_string()]);
-    }
+    let args = match output.args(lease, pid) {
+        Ok(args) => args,
+        Err(e) => {
+            eprintln!("mork test: couldn't prepare the handover: {e}");
+            return;
+        }
+    };
     let err = super::launch::exec(&bin, &args, &[]);
     eprintln!("mork test: couldn't run build {}: {err}", link.build);
 }
@@ -412,17 +421,17 @@ fn other_build(link: &Link, args: &[String]) -> i32 {
     fail(&format!("couldn't run build {}: {err}", link.build), 2)
 }
 
-fn hold(mut link: Link, lease: &str, mut running: Running, own: &str, log: Option<&Path>) -> i32 {
+fn hold(mut link: Link, lease: &str, mut running: Running, own: &str, output: ResumeOutput<'_>) -> Result<i32, i32> {
     let code = loop {
         if let Some(code) = running.exited() {
             break code;
         }
         if !link.open() {
-            match reclaim(lease, own, Some(running.pid()), log) {
+            match reclaim(lease, own, Some((running.pid(), output))) {
                 Some(l) => link = l,
                 None => {
                     running.kill();
-                    return fail(LOST, 3);
+                    return Err(fail(LOST, 3));
                 }
             }
         }
@@ -431,36 +440,41 @@ fn hold(mut link: Link, lease: &str, mut running: Running, own: &str, log: Optio
     let exit = u64::try_from(code).unwrap_or(1);
     let done = json!({"test.done": {"lease": lease, "exit": exit}});
     if !matches!(link.ask(done.clone()), Ok(Ok(_)))
-        && let Some(mut l) = reclaim(lease, own, None, None)
+        && let Some(mut l) = reclaim(lease, own, None)
     {
         let _ = l.ask(done);
     }
-    code
+    Ok(code)
 }
 
 fn resume_cmd(args: &[String], own: &str) -> i32 {
-    let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
-    let (Some(lease), Some(pid)) = (after("--resume"), after("--child").and_then(|p| p.parse::<i32>().ok())) else {
-        return fail("mork test --resume <lease> --child <pid>", 2);
+    let args = match Resume::parse(args) {
+        Ok(args) => args,
+        Err(e) => return fail(e, 2),
     };
-    let log = after("--log").map(PathBuf::from);
-    let mut running = Running::Pid(pid);
+    let output = args.output();
+    let mut running = Running::Pid(args.pid);
     let since = clock::instant();
-    let link = connect().ok().and_then(|mut l| l.resume(&lease, since).then_some(l));
-    let code = match link {
+    let link = connect().ok().and_then(|mut l| l.resume(&args.lease, since).then_some(l));
+    let exit = match link {
         Some(l) => {
             eprintln!("mork test: resumed under build {own}");
-            hold(l, &lease, running, own, log.as_deref())
+            hold(l, &args.lease, running, own, output)
         }
         None => {
             running.kill();
-            fail(LOST, 3)
+            Err(fail(LOST, 3))
         }
     };
-    if let Some(path) = &log {
-        test_log::tell_path(path, code == 0);
+    match (exit, output.checks) {
+        (Ok(code), Some(checks)) => local_checks::finish(checks, code, output.log.map(CheckLog::Resumed)),
+        (Ok(code) | Err(code), _) => {
+            if let Some(path) = output.log {
+                test_log::tell_path(path, code == 0);
+            }
+            code
+        }
     }
-    code
 }
 
 pub(super) fn fail(words: &(impl std::fmt::Display + ?Sized), code: i32) -> i32 {

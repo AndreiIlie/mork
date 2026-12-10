@@ -114,10 +114,7 @@ fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &
         return settlement(end);
     }
     match (end, card) {
-        (JobEnd::Finished { reply: Ok(v), .. }, Some(c)) => {
-            finished(p, c, purpose, job, v, ctx);
-            Settlement::Applied
-        }
+        (JobEnd::Finished { reply: Ok(v), .. }, Some(c)) => finished(p, c, purpose, job, v, ctx),
         (JobEnd::Finished { reply: Ok(_), .. }, None) => Settlement::Applied,
         (JobEnd::Stopped, c) => {
             match c {
@@ -149,7 +146,14 @@ fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &
     }
 }
 
-fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_types::JobId, v: &Value, ctx: Ctx<'_>) {
+fn finished(
+    p: &mut Poster<'_>,
+    mut card: Card,
+    purpose: &Purpose,
+    job: &mork_types::JobId,
+    v: &Value,
+    ctx: Ctx<'_>,
+) -> Settlement {
     card.job_cuts = 0;
     if !keeps_held_run(&card, purpose) {
         card.failed_job = None;
@@ -158,7 +162,8 @@ fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_ty
     if let Some(hit) = v["secret_hit"].as_str()
         && matches!(purpose, Purpose::Check { .. } | Purpose::TrainRun { checks: true, .. })
     {
-        return crate::lifecycle::gates::secret_found(p, card, purpose, hit, ctx);
+        crate::lifecycle::gates::secret_found(p, card, purpose, hit, ctx);
+        return Settlement::Applied;
     }
     match purpose {
         Purpose::Clone { at, .. } if card.mode == Mode::Review => {
@@ -180,25 +185,31 @@ fn finished(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, job: &mork_ty
                 crate::lifecycle::gates::bundle_ended(p, card, job, s, ctx);
                 crate::queue::joins::bundle_ran(p, &id, base_in.as_ref());
             }
-            Err(e) => failed(p, Some(card), purpose, &format!("its status.json isn't valid: {e}")),
+            Err(e) => return invalid(p, card, purpose, format!("its status.json isn't valid: {e}")),
         },
         Purpose::Check { fork, .. } => match serde_json::from_value::<CheckRun>(v.clone()) {
             Ok(run) => crate::lifecycle::gates::check_ended(p, card, run, fork, ctx),
-            Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
+            Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
         // An older build's suite, join or run of the queue in the card's clone: the train runs them now.
         Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {}
         Purpose::Candidate { .. } => match serde_json::from_value::<Made>(v.clone()) {
             Ok(m) => crate::queue::candidates::made(p, card, purpose, m, ctx),
-            Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
+            Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
         Purpose::TrainRun { .. } => match serde_json::from_value::<FinalRun>(v.clone()) {
             Ok(run) => crate::queue::runs::ran(p, card, purpose, run, ctx),
-            Err(e) => failed(p, Some(card), purpose, &format!("its result isn't valid: {e}")),
+            Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
         // A build settles as `BuildEnded` (1.8), never here; wall tests settle above.
         Purpose::Build { .. } | Purpose::WallTests { .. } => {}
     }
+    Settlement::Applied
+}
+
+fn invalid(p: &mut Poster<'_>, card: Card, purpose: &Purpose, words: String) -> Settlement {
+    failed(p, Some(card), purpose, &words);
+    Settlement::Failed { words }
 }
 
 // A cut job runs again once, on its own, unless its card is paused; a second cut in a row

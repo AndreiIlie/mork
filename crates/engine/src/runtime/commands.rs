@@ -9,7 +9,7 @@ use mork_core::lifecycle::card_exact_or_lowercase;
 use mork_core::reviews::reword::{self, FindingText, Words};
 use mork_types::config::Config;
 use mork_types::protocol::{ErrorBody, ErrorCode, Request};
-use mork_types::state::{ORCHESTRATOR, Sender};
+use mork_types::state::{Job, ORCHESTRATOR, Sender, Settlement};
 use mork_types::work::ActionFailure;
 use mork_types::{Command, JobId};
 use serde_json::{Value, json};
@@ -30,6 +30,20 @@ fn history_bounds(before: Option<u64>, count: Option<u64>) -> (u64, u64) {
 // Work jobs need purpose attribution; agent turns carry their card only in their owner key (fac-280).
 fn job_card(j: &mork_types::state::Job) -> Option<&str> {
     j.purpose.as_ref().and_then(|p| p.card()).map(|c| c.as_str()).or_else(|| j.owner.as_str().split('/').next())
+}
+
+fn job_status(id: &str, kind: &str, settled: bool, settled_ms: Option<i64>, outcome: Option<&str>) -> Value {
+    json!({"id": id, "kind": kind, "settled": settled, "settled_ms": settled_ms, "outcome": outcome})
+}
+
+fn loaded_job_status(j: &Job) -> Value {
+    let outcome = j.settled.as_ref().map(|s| match s {
+        Settlement::Applied => "applied",
+        Settlement::Failed { .. } => "failed",
+        Settlement::Cut => "cut",
+        Settlement::Stopped => "stopped",
+    });
+    job_status(j.id.as_str(), j.kind.as_str(), j.settled.is_some(), j.settled_ms, outcome)
 }
 
 // Who a request counts as: its socket's sender, or a configured project's orchestrator on the operator's
@@ -300,14 +314,14 @@ impl Engine {
             .values()
             .filter(|j| j.settled.is_none() || folders.contains(j.id.as_str()))
             .filter(|j| card.is_none_or(|c| job_card(j) == Some(c)))
-            .map(|j| json!({"id": j.id.as_str(), "kind": j.kind.as_str(), "settled": j.settled.is_some(), "settled_ms": j.settled_ms}))
+            .map(loaded_job_status)
             .collect();
         // A kept folder's job the state doesn't hold, an ended card's (fac-336).
         let stored =
             folders.iter().filter(|f| card.is_none() && !self.state.jobs.contains_key(&JobId::new(f.as_str())));
         for id in stored {
-            if let Ok(Some((kind, settled_ms))) = self.store.job_seen(id) {
-                out.push(json!({"id": id, "kind": kind, "settled": settled_ms.is_some(), "settled_ms": settled_ms}));
+            if let Ok(Some(job)) = self.store.job_seen(id) {
+                out.push(job_status(id, &job.kind, job.settled_ms.is_some(), job.settled_ms, job.outcome.as_deref()));
             }
         }
         out
@@ -445,6 +459,42 @@ mod tests {
     use mork_types::review::Review;
 
     use super::*;
+
+    #[test]
+    fn status_reports_the_same_outcome_for_loaded_and_retained_jobs() -> Result<(), String> {
+        use mork_core::state::Change;
+        use mork_types::state::JobStatus;
+
+        let mut store =
+            crate::store::Store::open(std::path::Path::new(":memory:"), "test").map_err(|e| e.to_string())?;
+        let spec = serde_json::from_value(json!({
+            "format": 1, "id": "build-job", "kind": "build", "owner": "main", "argv": [], "cwd": "/",
+            "mounts": [], "env": {}, "ports": null, "wall": "full", "mork_bin": "mork", "bwrap": "bwrap",
+            "created_ms": 1
+        }))
+        .map_err(|e| e.to_string())?;
+        let mut job = super::super::pump::job_of(spec, String::new(), Default::default());
+        for (settlement, tag) in [
+            (None, None),
+            (Some(Settlement::Applied), Some("applied")),
+            (Some(Settlement::Failed { words: "build diagnostic".into() }), Some("failed")),
+            (Some(Settlement::Cut), Some("cut")),
+            (Some(Settlement::Stopped), Some("stopped")),
+        ] {
+            job.settled_ms = settlement.as_ref().map(|_| 2);
+            job.status = if settlement.is_some() { JobStatus::Settled } else { JobStatus::Running };
+            job.settled = settlement;
+            store.commit(&[Change::PutJob(Box::new(job.clone()))], &[], 2).map_err(|e| e.to_string())?;
+            let loaded = loaded_job_status(&job);
+            let id = job.id.as_str();
+            let stored = store.job_seen(id).map_err(|e| e.to_string())?.ok_or("the fixture job was not saved")?;
+            let ms = stored.settled_ms;
+            assert_eq!(job_status(id, &stored.kind, ms.is_some(), ms, stored.outcome.as_deref()), loaded);
+            assert_eq!(loaded["outcome"], json!(tag));
+            assert!(!loaded.to_string().contains("build diagnostic"));
+        }
+        Ok(())
+    }
 
     #[test]
     fn history_parses_omitted_fields_and_defaults_each_bound() -> Result<(), mork_types::catalog::Invalid> {

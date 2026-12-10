@@ -50,10 +50,7 @@ pub fn execute(c: &Call<'_>, r: &mut Redactor) -> Result<Ran, String> {
             within(ran, max)
         }
         (Route::Ssh { alias, .. }, Plan::Get { root, path }) => get_remote(alias, root, path, into(c)?, deadline),
-        (Route::Ssh { alias, .. }, Plan::Tail { path, lines }) => {
-            let ran = remote(alias, &door_ssh::read_argv("tail", max as u64 + 1, path, ""), max + 1, deadline);
-            tail_of(ran, *lines, max)
-        }
+        (Route::Ssh { alias, .. }, Plan::Tail { path, lines }) => remote_tail(alias, path, *lines, max, deadline),
         (Route::Ssh { alias, misc, .. }, Plan::Run { argv }) => {
             let mut ran = remote(alias, argv, max, deadline);
             // Cut at its cap, the misc door's command may go on there.
@@ -73,6 +70,13 @@ pub fn execute(c: &Call<'_>, r: &mut Redactor) -> Result<Ran, String> {
 
 fn into<'a>(c: &Call<'a>) -> Result<&'a Path, String> {
     c.into.ok_or_else(|| "file.get has no io/ folder to write to".to_owned())
+}
+
+fn remote_tail(alias: &str, path: &str, lines: u64, max: usize, deadline: Instant) -> Ran {
+    let argv = door_ssh::command_argv(alias, &door_ssh::read_argv("tail", max as u64 + 1, path, ""));
+    let (mut ran, bytes) = captured(&argv, &door_ssh::env(env()), max + 1, deadline);
+    ran.lost = ran.exit == Some(door_ssh::SSH_FAILED) || ran.timed_out;
+    tail_of(ran, &bytes, lines, max)
 }
 
 // One byte past the cap is read, so a bigger file is refused, never cut; its bytes as they came.
@@ -169,14 +173,16 @@ fn within(mut ran: Ran, max: usize) -> Ran {
     ran
 }
 
-// A log's end read remotely one byte past the bound: the log is longer, and was read from inside it.
-fn tail_of(ran: Ran, lines: u64, max: usize) -> Ran {
-    if ran.exit != Some(0) {
+// Inspect the preceding byte before decoding text so a replacement character cannot move the boundary.
+fn tail_of(mut ran: Ran, bytes: &[u8], lines: u64, max: usize) -> Ran {
+    if ran.exit != Some(0) || ran.lost {
+        ran.stdout = String::from_utf8_lossy(bytes).into_owned();
         return ran;
     }
-    let bytes = ran.stdout.as_bytes();
-    let inside = bytes.len() > max;
-    Ran { elapsed: ran.elapsed, ..last_lines(&bytes[bytes.len().saturating_sub(max)..], inside, lines) }
+    let start = bytes.len().saturating_sub(max);
+    let before = start.checked_sub(1).map(|i| bytes[i]);
+    let tail = last_lines(&bytes[start..], before, lines);
+    Ran { stdout: tail.stdout, truncated: ran.truncated || tail.truncated, ..ran }
 }
 
 // The service's address as its target sees it.
@@ -371,4 +377,20 @@ fn http(pair: &Pair, at: &At<'_>, plan: &Plan, max: usize, deadline: Instant, r:
     }
     ran.stdout = body;
     ran
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ssh_tail_checks_the_boundary_in_raw_bytes() {
+        for (bytes, expected) in
+            [(b"\n\xfffirst\nlast\n".as_slice(), "\u{fffd}first\nlast"), (b"p\xfffirst\nlast\n", "last")]
+        {
+            let ran = tail_of(Ran { exit: Some(0), ..Ran::default() }, bytes, 3, bytes.len() - 1);
+            assert_eq!(ran.stdout, expected);
+            assert!(ran.truncated);
+        }
+    }
 }

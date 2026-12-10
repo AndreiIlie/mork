@@ -499,7 +499,8 @@ The live cards, one line each; job records only when requested, the live ones by
 
 Answers `{"status": {"lines": ["ex-550  brief  yellow  asks 1  Its title"], "revision": n}}`; a run that carries cards names them at its line's end (`  carries ex-551 ex-552`).
 On the operator socket, `status.web` also gives `{"port": <bound port>}` when the bridge can serve the dashboard, or `{"unavailable": "<reason>"}`.
-With `--jobs` (JSON: `{"status":{"jobs":true}}`), also includes `jobs`: a list of `{"id", "kind", "settled", "settled_ms"}` records for the jobs not yet settled.
+With `--jobs` (JSON: `{"status":{"jobs":true}}`), also includes `jobs`: a list of `{"id", "kind", "settled", "settled_ms", "outcome"}` records for the jobs not yet settled.
+`outcome` is `applied`, `failed`, `cut` or `stopped` for a settled job, or `null` when no settlement is recorded.
 `--all` adds the settled jobs whose folders are still kept, which build wait and `doctor` read.
 `--card <card>` keeps the jobs of that card alone: a turn of its agents, or a work job (clone, install, bundle, check, candidate, train, suite) made for it; other cards' and Mork's own builds are left out.
 Both need `--jobs`.
@@ -791,6 +792,7 @@ A build already installed is kept as it is.
 It never reloads.
 A build of a commit on the base branch past the pin is pinned, checked as `pin` checks it, so an older build never moves the pin back.
 A failed build is said to the operator in main.
+When an engine is running, `mork build` exits 0 only if its own build job settles as `applied`, and exits 1 if that job fails or its outcome cannot be confirmed.
 Answers `{"build": {"job", "commit"}}`, the commit resolved.
 Refused when `[mork] project` is unset or not a configured project, the commit isn't one of its repository, or the source can't be extracted.
 

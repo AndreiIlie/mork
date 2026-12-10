@@ -95,19 +95,19 @@ pub fn build(home: &Home, rest: &[String]) -> i32 {
 }
 
 fn wait_for_build(home: &Home, ok: &Value) -> i32 {
-    let commit = ok["build"]["commit"].as_str().unwrap_or_default().to_owned();
-    let job = ok["build"]["job"].as_str().unwrap_or_default().to_owned();
+    let job = ok["build"]["job"].as_str().unwrap_or_default();
     loop {
         let Ok(Some(st)) = ctl::request(home, &json!({"status": {"jobs": true, "all": true}})) else {
             return fail("Mork went away");
         };
-        let settled = st["status"]["jobs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|j| j["id"] == job.as_str() && j["settled"] == true);
-        if settled {
-            return if builds::binary(home, &commit).exists() { 0 } else { fail("the build failed; see main") };
+        let settled =
+            st["status"]["jobs"].as_array().into_iter().flatten().find(|j| j["id"] == job && j["settled"] == true);
+        if let Some(record) = settled {
+            return match record["outcome"].as_str() {
+                Some("applied") => 0,
+                Some("failed" | "cut" | "stopped") => fail("the build failed; see main"),
+                _ => fail("the build job's outcome could not be determined"),
+            };
         }
         clock::sleep(Duration::from_millis(200));
     }

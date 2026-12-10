@@ -81,6 +81,12 @@ pub struct Store {
     pub version: u32,
 }
 
+pub(crate) struct StoredJobStatus {
+    pub kind: String,
+    pub settled_ms: Option<i64>,
+    pub outcome: Option<String>,
+}
+
 fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "FULL")?;
@@ -257,13 +263,15 @@ impl Store {
         Ok(stmt.query_map([t], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?)
     }
 
-    /// A job's kind and settling time, read without its record (`status --jobs --all`).
-    pub fn job_seen(&self, id: &str) -> Result<Option<(String, Option<i64>)>> {
-        let sql = "SELECT json_extract(data, '$.kind'), status, settled_ms FROM jobs WHERE id = ?1";
+    /// A job's kind, settling time and outcome tag, read without its record (`status --jobs --all`).
+    pub(crate) fn job_seen(&self, id: &str) -> Result<Option<StoredJobStatus>> {
+        let sql = "SELECT json_extract(data, '$.kind'), CASE WHEN status = 'settled' THEN settled_ms END, \
+                   CASE WHEN status = 'settled' THEN json_extract(data, '$.settled.outcome') END \
+                   FROM jobs WHERE id = ?1";
         let mut stmt = self.conn.prepare_cached(sql)?;
-        let row =
-            stmt.query_row([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)));
-        Ok(row.optional()?.map(|(kind, status, ms)| (kind, ms.filter(|_| status == "settled"))))
+        Ok(stmt
+            .query_row([id], |r| Ok(StoredJobStatus { kind: r.get(0)?, settled_ms: r.get(1)?, outcome: r.get(2)? }))
+            .optional()?)
     }
 
     /// Every job's id, with its settling time once settled: doctor's, which knows ended cards' jobs too (fac-336).

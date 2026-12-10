@@ -326,6 +326,9 @@ fn from_root(path: &std::path::Path, flags: libc::c_int) -> io::Result<std::fs::
     let rel =
         path.strip_prefix("/").map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not an absolute path"))?;
     let root = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC).open("/")?;
+    if rel.as_os_str().is_empty() {
+        return Ok(root);
+    }
     openat2(&root, rel, flags, 0, libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_MAGICLINKS)
 }
 
