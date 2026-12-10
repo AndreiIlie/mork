@@ -229,6 +229,14 @@ fn internals_hide_on_refuses_mork_in_any_case() {
     assert_eq!(internals(&fixed_only, "/f", "mork"), Some("`mork`".to_owned()));
 }
 
+// fac-968: a configured word overlapping a rejected match is still found.
+#[test]
+fn internals_finds_a_word_overlapping_a_rejected_match() {
+    let on = Internals { hide: true, words: vec!["go-go".into()] };
+    assert_eq!(internals(&on, "/f", "ago-go-go"), Some("`go-go`".to_owned()));
+    assert_eq!(internals(&on, "/f", "ago-go-gone"), None);
+}
+
 #[test]
 fn internals_all_lists_every_match_once_and_internals_is_its_first() {
     let on = Internals { hide: true, words: vec!["Claude".into(), "Gemini".into()] };

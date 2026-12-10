@@ -20,7 +20,8 @@ fn door_asks(rig: &Rig) -> Vec<mork_types::ask::Ask> {
 }
 
 fn ask_of(rig: &Rig, text: &str) -> String {
-    let found = door_asks(rig).into_iter().find(|a| a.text.contains(text) || a.detail.contains(text));
+    let shows = |a: &mork_types::ask::Ask| a.door.as_ref().is_some_and(|d| d.argv.iter().any(|w| w.contains(text)));
+    let found = door_asks(rig).into_iter().find(|a| a.text.contains(text) || shows(a));
     found.unwrap_or_else(|| panic!("no ask with {text}")).id.to_string()
 }
 
@@ -269,7 +270,7 @@ fn fac847_the_hand_shows_each_masked_argument_and_once_runs_them_as_asked() {
     let want = DoorCommand { via: via.clone(), argv: argv.map(str::to_owned).to_vec() };
     assert_eq!(ask.door.as_ref(), Some(&want));
     assert_eq!(ask.text, "ex-1/builder wants misc.run on staging: the misc door always asks the operator");
-    assert!(ask.detail.contains(r#""{ask}-kept""#), "{}", ask.detail);
+    assert!(!ask.detail.contains("{ask}-kept"), "{}", ask.detail);
     assert!(ask.detail.ends_with(&format!("\n/door.once {id} runs it once; /door.no {id} refuses it.")));
     let hand = hand_of(&rig, &id);
     assert_eq!(hand["door"], json!(want));
@@ -277,6 +278,7 @@ fn fac847_the_hand_shows_each_masked_argument_and_once_runs_them_as_asked() {
 
     let masked = ask_of(&rig, "--password=");
     let ask = rig.state().asks[masked.as_str()].clone();
+    assert!(!format!("{ask:?}").contains(SUDO_PW), "{ask:?}");
     let shown = vec!["printf".to_owned(), "%s".to_owned(), "--password=\"‹secret›\"\\".to_owned()];
     assert_eq!(ask.door, Some(DoorCommand { via, argv: shown.clone() }));
     let hand = hand_of(&rig, &masked);

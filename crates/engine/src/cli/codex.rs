@@ -97,7 +97,7 @@ pub(super) fn tool_item(st: &mut StreamState, it: &Value, completed: bool) {
     let is_command = matches!(it["type"].as_str(), Some("command_execution" | "commandExecution"));
     let raw = it.get("command").and_then(Value::as_str).filter(|c| !c.trim().is_empty());
     let (words, command) = match raw {
-        Some(c) => super::command::display(c, None),
+        Some(c) => super::command::display(c, None, &st.masks),
         None => (step_words(it, &st.folder, &st.home), None),
     };
     let words: String = words.chars().take(100).collect();

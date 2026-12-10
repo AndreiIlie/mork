@@ -416,13 +416,7 @@ impl Engine {
     /// Appends to `logs/app.log`.
     /// A line in the app's log, its secrets masked (3.8.3, R15).
     pub fn log(&self, line: &str) {
-        let mut cache = self.pipe.masks.lock();
-        if cache.as_ref().is_none_or(|(at, _)| crate::clock::elapsed(*at) > std::time::Duration::from_secs(60)) {
-            let s = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
-            *cache = Some((crate::clock::instant(), s));
-        }
-        let masked = cache.as_ref().map_or_else(|| line.to_owned(), |(_, s)| s.mask(line));
-        upkeep::log(&self.opts.home, &masked);
+        upkeep::log(&self.opts.home, &self.known_secrets().mask(line));
     }
 
     fn serve(&mut self, rx: &Receiver<Input>) -> i32 {

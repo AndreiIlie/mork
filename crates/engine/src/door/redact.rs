@@ -126,6 +126,26 @@ impl Redactor {
         out
     }
 
+    /// MySQL's batch output masked cell by cell: each cell checked with its escapes decoded, a changed
+    /// one written back escaped, so no row or column boundary moves; a cut output's last cell as cut.
+    pub fn mask_tsv(&self, text: &str, cut: bool) -> String {
+        let rows: Vec<&str> = text.split('\n').collect();
+        let last = rows.len().saturating_sub(1);
+        let row = |(i, r): (usize, &&str)| {
+            let cells: Vec<&str> = r.split('\t').collect();
+            let end = cells.len().saturating_sub(1);
+            let cell = |(j, c): (usize, &&str)| self.mask_cell(c, cut && i == last && j == end);
+            cells.iter().enumerate().map(cell).collect::<Vec<_>>().join("\t")
+        };
+        rows.iter().enumerate().map(row).collect::<Vec<_>>().join("\n")
+    }
+
+    fn mask_cell(&self, cell: &str, cut: bool) -> String {
+        let decoded = unescape_tsv(cell);
+        let masked = self.mask_text(&decoded, cut);
+        if masked == decoded { cell.to_owned() } else { escape_tsv(&masked) }
+    }
+
     /// Both sets of secrets.
     pub fn merged(mut self, other: &Self) -> Self {
         for v in &other.values {
@@ -154,6 +174,35 @@ pub(crate) fn uri_password(v: &str) -> Option<String> {
 /// JSON's string escapes decoded wherever they stand, surrogate pairs included.
 pub fn unescape_json(s: &str) -> String {
     decode(s, false)
+}
+
+/// A MySQL batch output cell's escapes decoded: `\0`, `\t`, `\n` and `\\`; any other backslash kept.
+pub(crate) fn unescape_tsv(f: &str) -> String {
+    let mut out = String::with_capacity(f.len());
+    let mut chars = f.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('t') => out.push('\t'),
+            Some('n') => out.push('\n'),
+            Some('0') => out.push('\0'),
+            Some('\\') => out.push('\\'),
+            Some(o) => {
+                out.push('\\');
+                out.push(o);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+// As MySQL's batch mode writes a cell, so a rewritten cell splits where the server's did.
+fn escape_tsv(v: &str) -> String {
+    v.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\0', "\\0")
 }
 
 // A text cut at a bound drops an escape it ends inside, which spells nothing yet, so its tail
@@ -274,6 +323,20 @@ mod tests {
                 assert_eq!(r.mask_text(&partial, true), format!("public {MASK}"), "seed {seed}, cut {cut}");
             }
         }
+    }
+
+    // fac-968: MySQL output is masked cell by cell: a secret an escape spells moves no row or column
+    // boundary, a cell hiding none stays as written, and a cut last cell beginning a secret goes.
+    #[test]
+    fn mysql_output_is_masked_cell_by_cell() {
+        let mut r = Redactor::default();
+        r.add("SENTINEL-key-99");
+        let out = "id\tnote\tpw\n1\tline one\\nline two\ttab\\there\n2\tplain\t\\\\u0053ENTINEL-key-99\n";
+        let masked = r.mask_tsv(out, false);
+        let want = format!("id\tnote\tpw\n1\tline one\\nline two\ttab\\there\n2\tplain\t{MASK}\n");
+        assert_eq!(masked, want);
+        assert_eq!(r.mask_tsv("id\tpw\n1\tSENTINEL-ke", true), format!("id\tpw\n1\t{MASK}"));
+        assert_eq!(r.mask_tsv("id\tpw\n1\tSENTINEL-ke", false), "id\tpw\n1\tSENTINEL-ke");
     }
 
     // fac-1: door secrets of any length, in every written form, at any cut.

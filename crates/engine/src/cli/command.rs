@@ -6,16 +6,19 @@ use std::path::Path;
 use mork_types::seen::CommandView;
 
 use super::turn;
+use crate::secrets::Secrets;
 
-pub(super) fn display(raw: &str, description: Option<&str>) -> (String, Option<CommandView>) {
+// Masked before either cut, so neither leaves a secret's first bytes.
+pub(super) fn display(raw: &str, description: Option<&str>, masks: &Secrets) -> (String, Option<CommandView>) {
+    let raw = masks.mask(raw);
     let line = unwrap_shell(raw.trim());
     let words = description
         .map(str::trim)
         .filter(|d| !d.is_empty())
-        .map(str::to_owned)
+        .map(|d| masks.mask(d))
         .or_else(|| label(line.trim()))
         .unwrap_or_else(|| line.trim().to_owned());
-    let (text, cut) = turn::cut_to(raw, turn::DETAIL_MAX);
+    let (text, cut) = turn::cut_to(&raw, turn::DETAIL_MAX);
     (words.lines().next().unwrap_or_default().to_owned(), Some(CommandView { text, cut }))
 }
 

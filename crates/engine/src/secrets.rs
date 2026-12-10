@@ -15,7 +15,7 @@ use crate::{files, login_files, paths::Home};
 const MIN: usize = 8;
 
 /// The known secret values, each with its kind.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Secrets {
     known: Vec<(String, String)>,
 }
@@ -183,6 +183,16 @@ impl Secrets {
     /// The first secret a text holds: its kind and its value, which goes nowhere outside.
     pub fn hit_value(&self, text: &str) -> Option<(&str, &str)> {
         self.known.iter().find(|(_, v)| text.contains(v.as_str())).map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// Each known value spanning lines, with its kind, its line ends read as `\n`: what a diff's
+    /// consecutive added lines can spell.
+    pub fn multi_line(&self) -> Vec<(&str, String)> {
+        self.known
+            .iter()
+            .filter(|(_, v)| v.contains('\n'))
+            .map(|(k, v)| (k.as_str(), v.replace("\r\n", "\n")))
+            .collect()
     }
 
     /// The text with every secret masked (`‹secret›`), for a notice or a log.

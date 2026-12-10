@@ -320,46 +320,101 @@ pub fn added_secret(
     Ok(None)
 }
 
-// Within a hunk, `+++ x` adds the text `++ x`; only outside a hunk does it name a file.
-fn patch_secret<'a>(patch: &'a str, mut commit: &'a str, secrets: &crate::secrets::Secrets) -> Option<String> {
-    let mut file = "";
-    let mut n = 0u64;
-    let (mut old, mut new) = (0u64, 0u64);
+fn patch_secret<'a>(patch: &'a str, commit: &'a str, secrets: &'a crate::secrets::Secrets) -> Option<String> {
+    let multi = secrets.multi_line();
+    let mut scan = Scan { secrets, multi, commit, file: "", n: 0, old: 0, new: 0, run: None };
     for l in patch.lines() {
-        if old > 0 || new > 0 {
+        if let Some(hit) = scan.line(l) {
+            return Some(hit);
+        }
+    }
+    scan.end_run()
+}
+
+// A patch read line by line: the commit and file its hunk is of, the new side's line, each side's lines
+// left in the hunk, and the run of consecutive added lines with the line it starts on.
+struct Scan<'a> {
+    secrets: &'a crate::secrets::Secrets,
+    multi: Vec<(&'a str, String)>,
+    commit: &'a str,
+    file: &'a str,
+    n: u64,
+    old: u64,
+    new: u64,
+    run: Option<(u64, String)>,
+}
+
+impl<'a> Scan<'a> {
+    // Within a hunk, `+++ x` adds the text `++ x`; only outside a hunk does it name a file.
+    fn line(&mut self, l: &'a str) -> Option<String> {
+        let in_hunk = self.old > 0 || self.new > 0;
+        if in_hunk && let Some(text) = l.strip_prefix('+') {
+            return self.added(text);
+        }
+        if let Some(hit) = self.end_run() {
+            return Some(hit);
+        }
+        if in_hunk {
             match l.as_bytes().first() {
-                Some(b'+') => {
-                    if let Some(kind) = secrets.hit(&l[1..]) {
-                        return Some(secrets.mask(&format!("{kind}, in {file}:{n} (commit {commit})")));
-                    }
-                    n += 1;
-                    new = new.saturating_sub(1);
-                }
-                Some(b'-') => old = old.saturating_sub(1),
+                Some(b'-') => self.old = self.old.saturating_sub(1),
                 Some(b'\\') => {}
                 _ => {
-                    n += 1;
-                    old = old.saturating_sub(1);
-                    new = new.saturating_sub(1);
+                    self.n += 1;
+                    self.old = self.old.saturating_sub(1);
+                    self.new = self.new.saturating_sub(1);
                 }
             }
         } else if let Some(at) = l.strip_prefix("commit ") {
-            commit = at;
+            self.commit = at;
         } else if let Some(f) = l.strip_prefix("+++ ") {
-            file = f.strip_prefix("b/").unwrap_or(f).trim_end_matches('\t');
+            self.file = f.strip_prefix("b/").unwrap_or(f).trim_end_matches('\t');
         } else if let Some(h) = l.strip_prefix("@@ ") {
-            // `@@ -a,b +c,d @@`: a missing count is 1.
-            let side = |sign: char| -> (u64, u64) {
-                let p = h.split_whitespace().find_map(|p| p.strip_prefix(sign)).unwrap_or("1");
-                let mut it = p.split(',');
-                let start = it.next().and_then(|x| x.parse().ok()).unwrap_or(1);
-                (start, it.next().and_then(|x| x.parse().ok()).unwrap_or(1))
-            };
-            (n, new) = side('+');
-            old = side('-').1;
+            self.hunk(h);
         }
+        None
     }
-    None
+
+    // `str::lines` drops a CRLF line's `\r`, so a run joined with `\n` spells a value read the same way.
+    fn added(&mut self, text: &str) -> Option<String> {
+        if let Some(kind) = self.secrets.hit(text) {
+            return Some(self.found(kind, self.n));
+        }
+        if !self.multi.is_empty() {
+            match &mut self.run {
+                Some((_, run)) => {
+                    run.push('\n');
+                    run.push_str(text);
+                }
+                None => self.run = Some((self.n, text.to_owned())),
+            }
+        }
+        self.n += 1;
+        self.new = self.new.saturating_sub(1);
+        None
+    }
+
+    // The first multi-line secret the ended run spells, at the line where it starts.
+    fn end_run(&mut self) -> Option<String> {
+        let (first, run) = self.run.take()?;
+        let (kind, at) = self.multi.iter().find_map(|(k, v)| run.find(v.as_str()).map(|at| (*k, at)))?;
+        Some(self.found(kind, first + run[..at].matches('\n').count() as u64))
+    }
+
+    fn found(&self, kind: &str, line: u64) -> String {
+        self.secrets.mask(&format!("{kind}, in {}:{line} (commit {})", self.file, self.commit))
+    }
+
+    // `@@ -a,b +c,d @@`: a missing count is 1.
+    fn hunk(&mut self, h: &str) {
+        let side = |sign: char| -> (u64, u64) {
+            let p = h.split_whitespace().find_map(|p| p.strip_prefix(sign)).unwrap_or("1");
+            let mut it = p.split(',');
+            let start = it.next().and_then(|x| x.parse().ok()).unwrap_or(1);
+            (start, it.next().and_then(|x| x.parse().ok()).unwrap_or(1))
+        };
+        (self.n, self.new) = side('+');
+        self.old = side('-').1;
+    }
 }
 
 #[cfg(test)]
@@ -420,6 +475,31 @@ mod tests {
         let hit = added_secret(&home, &dir, &base, &head, &secrets).unwrap();
         assert_eq!(hit, Some(format!("a credential, in fixture:2 (commit {added})")));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // fac-968: a known multi-line secret added as consecutive lines is located where it starts, whatever
+    // their line ends; split by an unchanged line, neither run spells it.
+    #[test]
+    fn multi_line_secret_is_located_where_its_added_lines_start() {
+        let lines = ["-----BEGIN TEST KEY-----", "line-one-of-the-test-key", "-----END TEST KEY-----"];
+        let head = "commit abc\ndiff --git a/key.pem b/key.pem\nnew file mode 100644\n--- /dev/null\n+++ b/key.pem\n";
+        let added = |end: &str| {
+            let body: String = ["header line"].iter().chain(&lines).map(|l| format!("+{l}{end}\n")).collect();
+            format!("{head}@@ -0,0 +1,4 @@\n{body}")
+        };
+        let hit = Some("a credential, in key.pem:2 (commit abc)".to_owned());
+        for (value_end, patch_end) in [("\n", "\r"), ("\r\n", ""), ("\n", "")] {
+            let mut secrets = Secrets::default();
+            secrets.add("a credential", &lines.join(value_end));
+            assert_eq!(patch_secret(&added(patch_end), "x", &secrets), hit, "{value_end:?} {patch_end:?}");
+        }
+        let mut secrets = Secrets::default();
+        secrets.add("a credential", &lines.join("\n"));
+        let split = format!(
+            "{head}@@ -0,0 +1,2 @@\n+header line\n+{}\n@@ -1,0 +4,2 @@\n+{}\n+{}\n",
+            lines[0], lines[1], lines[2]
+        );
+        assert_eq!(patch_secret(&split, "x", &secrets), None);
     }
 
     #[test]
