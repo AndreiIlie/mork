@@ -64,12 +64,14 @@ fn inherited(opts: &Options) -> Option<(File, RawFd, RawFd)> {
     Some((lock, f, a))
 }
 
-// Jobs without a project override inherit the shared home's Git identity.
+// Both job homes supply the Git identity when a project has no override.
 fn git_identity(home: &Home, config: &mork_types::config::Config) -> Result<(), String> {
     let text = crate::seat_homes::git_identity(&config.git.author);
-    let path = home.agent_home().join(".gitconfig");
-    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        crate::files::write_whole(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+    for dir in [home.agent_home(), home.own_home()] {
+        let path = dir.join(".gitconfig");
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            crate::files::write_whole(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
     }
     Ok(())
 }
@@ -81,6 +83,7 @@ fn make_dirs(home: &Home) -> Result<(), String> {
         home.logs(),
         home.jobs(),
         home.agent_home(),
+        home.own_home(),
         home.build_home(),
         home.work(),
         home.homes(),

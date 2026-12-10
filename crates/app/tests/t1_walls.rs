@@ -417,7 +417,65 @@ token = "{}"
         assert_eq!(report["cwd"], in_wall(""), "{report}");
     }
 
-    // The train's HOME is the shared agent home, so its advertised browser path takes precedence.
+    #[test]
+    fn job_home_for_work_depends_on_the_card() {
+        if common::wall_test("work job HOME") {
+            return;
+        }
+        use mork_types::card::{Mode, Stage};
+        use mork_types::work::Purpose;
+
+        let mut rig = Rig::new();
+        let agent_home = rig.agent_home();
+        let own_home = rig.fhome().join("own-home");
+        std::fs::write(agent_home.join("marker"), "shared home").unwrap();
+        let spec = json!({"exists": [agent_home, own_home], "writable": ["$HOME"]});
+        let install = format!("probe {}", mork_engine::jobs::door_ssh::quoted(&spec.to_string()));
+        let other_repo = rig.t.root.join("other-repo");
+        std::fs::create_dir(&other_repo).unwrap();
+        let cfg = rig.config(&format!("install = {install:?}"));
+        rig.write_config(&format!(
+            "{cfg}\n[projects.other]\nrepo = {repo:?}\nboard = {{ kind = 'markdown', path = {repo:?} }}\ninstall = {install:?}\ntest = 'true'\n",
+            repo = other_repo.display().to_string(),
+        ));
+
+        let own = rig.card("ex-1", Mode::Full);
+        let mut outside = rig.card("ex-2", Mode::Review);
+        outside.stage = Stage::Review;
+        outside.review = Some(Box::default());
+        let mut other = rig.card("ex-3", Mode::Full);
+        other.project = "other".into();
+        let cards = vec![own, outside, other];
+        let install_jobs = cards
+            .iter()
+            .map(|card| mork_core::state::Change::PutOwedWork(Purpose::Install { card: card.id.clone(), cloned: None }))
+            .collect();
+        rig.put_cards(cards);
+        rig.put(install_jobs);
+        rig.start();
+
+        for (id, expected, hidden) in
+            [("ex-1", &own_home, &agent_home), ("ex-2", &agent_home, &own_home), ("ex-3", &agent_home, &own_home)]
+        {
+            let owner = format!("{id}/install");
+            let seen = || {
+                let job = rig.jobs(&owner).into_iter().next()?;
+                let report = rig.out_lines(&job).into_iter().find(|line| line["type"] == "probe")?;
+                Some((job.spec.env["HOME"].clone(), report))
+            };
+            wait_until(&format!("{owner}'s wall probe"), LONG, || seen().is_some());
+            let (home, report) = seen().unwrap();
+            assert_eq!(home, expected.display().to_string(), "{id}");
+            assert_eq!(report["writable"]["$HOME"], "WROTE", "{id}: {report}");
+            assert_eq!(report["exists"][hidden.display().to_string()], false, "{id}: {report}");
+        }
+        let identity = std::fs::read_to_string(own_home.join(".gitconfig")).unwrap();
+        assert!(identity.contains("test@example.invalid"), "{identity}");
+        assert_eq!(identity, std::fs::read_to_string(agent_home.join(".gitconfig")).unwrap());
+        assert!(!own_home.join("marker").exists());
+    }
+
+    // The browser install can be outside the job's HOME, so its advertised path takes precedence.
     fn installed_browsers() -> std::path::PathBuf {
         let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         let mut at: Vec<_> =
@@ -747,6 +805,35 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
     }
 
     #[test]
+    fn job_home_for_preview_is_own_home() {
+        if common::wall_test("preview HOME") {
+            return;
+        }
+        let mut rig = Rig::new();
+        let clone = rig.fhome().join("clones/ex-1");
+        std::fs::create_dir_all(clone.join(".git")).unwrap();
+        let mut card = rig.card("ex-1", mork_types::card::Mode::Full);
+        card.port = Some(21001);
+        card.preview = true;
+        rig.put_cards(vec![card]);
+        let own_home = rig.fhome().join("own-home");
+        let agent_home = rig.agent_home();
+        let spec = json!({"exists": [agent_home], "writable": ["$HOME", own_home]});
+        let command = format!("probe {}", mork_engine::jobs::door_ssh::quoted(&spec.to_string()));
+        rig.write_config(&rig.config(&format!("preview = {command:?}")));
+        rig.start();
+        let seen = || {
+            let log = std::fs::read_to_string(clone.join(mork_core::lifecycle::preview::LOG)).ok()?;
+            log.lines().filter_map(|s| serde_json::from_str::<Value>(s).ok()).find(|v| v["type"] == "probe")
+        };
+        wait_until("the preview's wall probe", LONG, || seen().is_some());
+        let report = seen().unwrap();
+        assert_eq!(report["exists"][agent_home.display().to_string()], false, "{report}");
+        assert_eq!(report["writable"][own_home.display().to_string()], "WROTE", "{report}");
+        assert_eq!(report["writable"]["$HOME"], "WROTE", "{report}");
+    }
+
+    #[test]
     fn t1_33_a_mock_host_writes_only_its_host_folder() {
         if common::wall_test("T1.33") {
             return;
@@ -769,9 +856,12 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         rig.put_cards(vec![card]);
         std::fs::write(clone.join("source"), "the source").unwrap();
         let at = in_wall;
+        let own_home = rig.fhome().join("own-home");
+        let agent_home = rig.agent_home();
         let spec = json!({
             "read": [at("source")],
-            "writable": [at(".git/mork-mock-host"), at(""), at(".git"), at(".git/mork-mock")],
+            "exists": [agent_home],
+            "writable": [at(".git/mork-mock-host"), at(""), at(".git"), at(".git/mork-mock"), "$HOME", own_home],
         });
         let vite = rig.t.bin().join("vite");
         let bin = vite.join("node_modules/.bin/vite");
@@ -802,6 +892,9 @@ os.execv("/usr/bin/bwrap", ["bwrap", *args])
         drop((collision, occupied));
         let r = line().unwrap();
         assert_eq!(r["read"][at("source")], "READ the source", "{r}");
+        assert_eq!(r["exists"][agent_home.display().to_string()], false, "{r}");
+        assert_eq!(r["writable"][own_home.display().to_string()], "WROTE", "{r}");
+        assert_eq!(r["writable"]["$HOME"], "WROTE", "{r}");
         assert_eq!(r["writable"][at(".git/mork-mock-host")], "WROTE", "{r}");
         for rel in ["", ".git", ".git/mork-mock"] {
             assert_eq!(r["writable"][at(rel)], "EROFS", "{rel:?}: {r}");

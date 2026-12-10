@@ -115,6 +115,9 @@ impl Home {
     pub fn agent_home(&self) -> PathBuf {
         self.root.join("agent-home")
     }
+    pub fn own_home(&self) -> PathBuf {
+        self.root.join("own-home")
+    }
     /// The self-build job's own home, apart from the shared agent-home that card jobs write.
     pub fn build_home(&self) -> PathBuf {
         self.root.join("build-home")

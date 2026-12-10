@@ -101,6 +101,7 @@ pub fn findings(home: &Home, jobs: Option<&JobsSeen>, state: Option<&State>, now
     }
     test_homes(tmp, "mork-test-", &mut out);
     test_namespaces(&home.agent_home(), &mut out);
+    test_namespaces(&home.own_home(), &mut out);
     // Without a readable state we cannot know which clones are live, so give no deletion advice (fac-725).
     if let Some(state) = state {
         orphan_clones(home, state, &mut out);
@@ -169,9 +170,9 @@ fn job_processes(jobs: &JobsSeen, out: &mut Vec<String>) {
     }
 }
 
-fn test_namespaces(agent_home: &Path, out: &mut Vec<String>) {
+fn test_namespaces(job_home: &Path, out: &mut Vec<String>) {
     // fakes/src/home.rs::homes_dir names these folders; earlier workspaces must stay discoverable (fac-471).
-    let Ok(entries) = std::fs::read_dir(agent_home) else { return };
+    let Ok(entries) = std::fs::read_dir(job_home) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();

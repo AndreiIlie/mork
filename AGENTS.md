@@ -37,7 +37,7 @@ cargo run -p mork-app -- --no-browser
 MORK_WEB_PORT=<port> npm --prefix web run dev # web UI dev server by hand, proxying /ws to the bridge
 ```
 
-The app's wall and door tests need `/usr/bin/bwrap` and a Landlock ABI of 6 or more; they run walled. Each makes its own `t-*` home in a short workspace-specific folder (`.t` and six hex digits) under the test's HOME, the seat's home in a slot or the shared home during verification, outside the wall's private temporary folders, and removes it. `mork-core`'s tests run `decide` in memory, with no wall and no home.
+The app's wall and door tests need `/usr/bin/bwrap` and a Landlock ABI of 6 or more; they run walled. Each makes its own `t-*` home in a short workspace-specific folder (`.t` and six hex digits) under the test's HOME, outside the wall's private temporary folders, and removes it. Tests in a seat's slot use the seat's home. Verification uses `own-home` for the configured `[mork] project`'s own cards and `agent-home` for other cards, including outside reviews. The host run of `mork test --walls` uses `own-home`. `mork-core`'s tests run `decide` in memory, with no wall and no home.
 
 Inside a card's wall (a builder of a Mork card), test what you touched in a slot, with `mork test --run`:
 

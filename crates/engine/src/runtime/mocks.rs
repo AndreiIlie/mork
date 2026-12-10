@@ -112,6 +112,7 @@ impl Engine {
         let host = clone.display().to_string();
         let mut places =
             self.ctx.places(&clone.join(HOST), vec![host.clone(), vite.to_owned()], Vec::new(), None, &toolchains)?;
+        super::work::set_job_home(self.card_job_home(&c), &mut env, &mut places);
         // The mock's `/@fs/` imports name the clone at its project's wall folder, walled seat or not (fac-875).
         let cwd = self.ctx.show_clone(&mut places, &host, c.project.as_str(), &host)?;
         let config = host_config(clone, Path::new(&cwd), vite)?;

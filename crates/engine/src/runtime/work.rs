@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::Engine;
 use crate::jobs::context::Context;
+use crate::jobs::wall::WallPlaces;
 use crate::jobs::work::Order;
 use crate::{clock, random};
 
@@ -47,6 +48,11 @@ impl Engine {
 
     pub(super) fn clone_dir(&self, name: &str) -> PathBuf {
         self.opts.home.clones().join(name)
+    }
+
+    pub(super) fn card_job_home(&self, card: &Card) -> Option<PathBuf> {
+        let own = self.ctx.config.mork.project.as_ref() == Some(&card.project);
+        (own && !mork_core::queue::runs::outside_review(&self.state, card)).then(|| self.opts.home.own_home())
     }
 
     // A check run with the checks folder dirty: its end, at once, untrusted (4.7.2).
@@ -117,7 +123,8 @@ impl Engine {
     pub(super) fn launch_work(&mut self, purpose: &Purpose, plan: Plan, now: i64) -> bool {
         let Some(id) = self.work_id(now, &plan.owner) else { return false };
         let io = self.opts.home.job(id.as_str()).join("io");
-        let mut job = match job_of_plan(&self.ctx, purpose, plan, &id, &io, now) {
+        let card_home = purpose.card().and_then(|card| self.state.cards.get(card)).and_then(|c| self.card_job_home(c));
+        let mut job = match job_of_plan(&self.ctx, purpose, plan, card_home, &id, &io, now) {
             Ok(job) => job,
             Err(e) => {
                 self.work_refused(purpose, &e, now);
@@ -242,9 +249,25 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
     AgentKey::new(format!("{who}/{what}"))
 }
 
+pub(super) fn set_job_home(home: Option<PathBuf>, env: &mut BTreeMap<String, String>, places: &mut WallPlaces) {
+    if let Some(home) = home {
+        let home = home.display().to_string();
+        env.insert("HOME".into(), home.clone());
+        places.agent_home = home;
+    }
+}
+
 // Shared job construction keeps I/O substitution and wall selection consistent across plans.
 // The host phase needs an isolated temporary folder because its /tmp is shared (fac-65).
-fn job_of_plan(ctx: &Context, purpose: &Purpose, plan: Plan, id: &JobId, io: &Path, now: i64) -> Result<Job, String> {
+fn job_of_plan(
+    ctx: &Context,
+    purpose: &Purpose,
+    plan: Plan,
+    card_home: Option<PathBuf>,
+    id: &JobId,
+    io: &Path,
+    now: i64,
+) -> Result<Job, String> {
     let io_s = io.display().to_string();
     let argv: Vec<String> = plan.argv.iter().map(|a| a.replace("{io}", &io_s)).collect();
     let files: BTreeMap<String, String> = plan.files.into_iter().map(|(k, v)| (k, v.replace("{io}", &io_s))).collect();
@@ -271,6 +294,9 @@ fn job_of_plan(ctx: &Context, purpose: &Purpose, plan: Plan, id: &JobId, io: &Pa
     } else {
         ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?
     };
+    // Queued host runs keep their isolation if the configured project changes before launch.
+    let home = if plan.unwalled { Some(ctx.home.own_home()) } else { card_home };
+    set_job_home(home, &mut env, &mut places);
     let cwd = match plan.clone.zip(plan.project.as_deref()).filter(|_| !plan.unwalled) {
         Some((clone, project)) => ctx.show_clone(&mut places, &clone, project, &cwd)?,
         None => cwd,
@@ -340,4 +366,28 @@ pub(super) fn failed(words: String) -> JobEnd {
 
 pub(super) fn done() -> JobEnd {
     finished(json!({}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unwalled_work_uses_own_home_without_a_configured_project() -> Result<(), String> {
+        let config =
+            crate::config::parse("[mork]\nenv={HOME='/configured'}\n[git]\nauthor='Test <test@example.invalid>'")?;
+        let ctx = Context::new(crate::paths::Home::new("/test-home"), config, "/bin/mork".into(), BTreeMap::new());
+        let purpose = Purpose::WallTests {
+            card: "ex-1".into(),
+            seat: "ex-1/builder".into(),
+            lease: "test-lease".into(),
+            command: Vec::new(),
+        };
+        let mut plan = plan(&purpose, JobKind::Check, Vec::new(), "/checkout", "mork");
+        plan.unwalled = true;
+        let job = job_of_plan(&ctx, &purpose, plan, None, &JobId::new("test-job"), Path::new("/job/io"), 0)?;
+        assert_eq!(job.spec.wall, WallMode::None);
+        assert_eq!(job.spec.env["HOME"], "/test-home/own-home");
+        Ok(())
+    }
 }
