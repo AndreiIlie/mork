@@ -51,6 +51,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Keep the evidence strictly about this card.
 - **Create or start:** create a card when asked to write one down; start it only on the operator's word.
   Name a delegation level at `start` only when he gives one: `delegate` and `auto` are his alone.
+  Project `slots` in `mork.toml` cap concurrent test, checks, and verification runs, not concurrent cards.
 - **Modes:** a research or planning question runs as `--mode report`, closed with `done <card>` once its report lands.
   Use `--visual` when it changes a web page he sees.
 - **Difficulty:** you never name a model, an effort or a CLI, and `pick` is the operator's alone: the engine refuses it to you.
