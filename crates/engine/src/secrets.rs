@@ -15,7 +15,7 @@ use crate::{files, login_files, paths::Home};
 const MIN: usize = 8;
 
 /// The known secret values, each with its kind.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Secrets {
     known: Vec<(String, String)>,
 }
@@ -65,9 +65,7 @@ impl Secrets {
         for path in config.projects.values().filter_map(|p| p.forge.token_path()) {
             if let Ok(token) = crate::github::read_file(path) {
                 s.add("the GitHub token", &token);
-                let header = crate::github::git_header(&token);
-                s.add("the GitHub token", &header);
-                s.add("the GitHub token", header.trim_start_matches("Basic "));
+                s.add_basic_header("the GitHub token", &crate::github::git_header(&token));
             }
         }
         for tickets in config.projects.values().filter_map(|p| p.tickets.as_ref()) {
@@ -106,10 +104,8 @@ impl Secrets {
     fn add_ticket_token(&mut self, config: &mork_types::config::TicketsConfig) {
         let mork_types::config::TicketsConfig::AzureDevops { token, .. } = config;
         if let Some(pat) = crate::azure::pat(token) {
-            let header = crate::azure::header(&pat);
             self.add("the Azure DevOps token", &pat);
-            self.add("the Azure DevOps token", &header);
-            self.add("the Azure DevOps token", header.trim_start_matches("Basic "));
+            self.add_basic_header("the Azure DevOps token", &crate::azure::header(&pat));
         }
     }
 
@@ -164,6 +160,13 @@ impl Secrets {
         }
     }
 
+    pub(crate) fn add_basic_header(&mut self, kind: &str, header: &str) {
+        if let Some(encoded) = header.strip_prefix("Basic ") {
+            self.add(kind, header);
+            self.add(kind, encoded);
+        }
+    }
+
     pub(crate) fn add(&mut self, kind: &str, value: &str) {
         let v = value.trim();
         if v.chars().count() >= MIN && !self.known.iter().any(|(_, k)| k == v) {
@@ -183,6 +186,16 @@ impl Secrets {
     /// The first secret a text holds: its kind and its value, which goes nowhere outside.
     pub fn hit_value(&self, text: &str) -> Option<(&str, &str)> {
         self.known.iter().find(|(_, v)| text.contains(v.as_str())).map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// Each known value spanning lines, with its kind, its line ends read as `\n`: what a diff's
+    /// consecutive added lines can spell.
+    pub fn multi_line(&self) -> Vec<(&str, String)> {
+        self.known
+            .iter()
+            .filter(|(_, v)| v.contains('\n'))
+            .map(|(k, v)| (k.as_str(), v.replace("\r\n", "\n")))
+            .collect()
     }
 
     /// The text with every secret masked (`‹secret›`), for a notice or a log.

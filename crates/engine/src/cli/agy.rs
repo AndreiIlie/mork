@@ -283,7 +283,7 @@ fn step(st: &mut StreamState, u: &Value, conversation: String) {
     let file = file_words(st, tool, u);
     let detailed = raw.is_some() || file.is_some();
     let (words, command) = match raw {
-        Some(c) => super::command::display(c, None),
+        Some(c) => super::command::display(c, None, &st.masks),
         None => (file.unwrap_or_else(|| tool.to_owned()), None),
     };
     let words = words.chars().take(100).collect();

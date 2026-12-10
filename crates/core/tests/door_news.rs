@@ -14,7 +14,7 @@ use mork_types::ask::DoorCommand;
 use mork_types::door::status;
 use mork_types::door_call::{DoorCall, Verdict};
 use mork_types::state::Sender;
-use mork_types::work::Found;
+use mork_types::work::{ActionFailure, Found};
 use mork_types::{ActionId, AgentKey, CardId, JobId, PlaceId};
 use serde_json::{Value, json};
 
@@ -246,6 +246,25 @@ fn asked_misc_run_owes_news_for_done_refused_guard_and_held() {
     assert!(!owed_news(&action(&sim, &id4)));
 }
 
+// fac-968: core can't mask a caller's query, so the operator's note of a read still running quotes none of it.
+#[test]
+fn an_unstopped_read_note_names_its_target_and_connection_alone() {
+    let mut sim = Sim::new();
+    sim.through_brief("web-1", "web");
+    let verdict = Verdict::new("allowed", "a read");
+    let plan = r#"{"sql":"SELECT 'SENTINEL-query-secret-17'"}"#;
+    let c = call("sql.select", r#"{"query":"SELECT 'SENTINEL-query-secret-17'\nFROM t"}"#, plan, "turn-1");
+    let (id, _) = ask_door(&mut sim, c, verdict.clone());
+    start_door(&mut sim, &id, plan, &verdict);
+    let session = mork_types::door_plan::Session { session: 42, limit_ms: 1000, until_ms: sim.now + 60_000 };
+    let words = "its server didn't take the kill of its query: it may still run there".to_owned();
+    sim.apply(Event::ActionReturned { id, result: Err(ActionFailure::Unstopped { words, session }) });
+    let notes: Vec<String> = sim.engine_to("main", "operator").into_iter().map(|m| m.text).collect();
+    let want = "replica: connection 42 didn't take the kill of a read's query, which may still run there";
+    assert!(notes.iter().any(|n| n == want), "{notes:?}");
+    assert!(notes.iter().all(|n| !n.contains("SENTINEL")), "{notes:?}");
+}
+
 fn hand_offers(sim: &Sim, ask: &str) -> (Option<DoorCommand>, Vec<String>) {
     let sc = screen(&sim.state, &Outside::default(), sim.ctx());
     let hand = sc.hands.into_iter().find(|h| h.ask == ask).unwrap();
@@ -268,9 +287,9 @@ fn a_misc_run_hand_offers_once_only_with_its_shown_command() {
     let ask = sim.state.asks.get(id.as_str()).unwrap().clone();
     assert_eq!(ask.door.as_ref(), Some(&shown));
     assert_eq!(ask.text, "web-1/builder wants misc.run on replica: the misc door always asks the operator");
-    assert!(ask.detail.contains(&format!("params: {params}\nruns: {plan}\n")), "{}", ask.detail);
     let help = format!("\n/door.once {id} runs it once; /door.no {id} refuses it.");
-    assert!(ask.detail.ends_with(&help), "{}", ask.detail);
+    assert_eq!(ask.detail, format!("allowlist: outside — the misc door always asks the operator{help}"));
+    assert!(!ask.detail.contains(params) && !ask.detail.contains(plan), "{}", ask.detail);
     let (door, labels) = hand_offers(&sim, &id);
     assert_eq!(door.as_ref(), Some(&shown));
     assert!(labels.contains(&"once".to_owned()) && labels.contains(&"no".to_owned()), "{labels:?}");

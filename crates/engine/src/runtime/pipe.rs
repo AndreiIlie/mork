@@ -35,7 +35,7 @@ pub struct Pipe {
     /// written first.
     pub recovered: Vec<(mork_types::JobId, bool)>,
     /// The secrets the app's log masks, read again a minute after the last read (3.8.3).
-    pub(super) masks: Lock<Option<(Instant, crate::secrets::Secrets)>>,
+    pub(super) masks: Lock<Option<(Instant, std::sync::Arc<crate::secrets::Secrets>)>>,
     /// The token's identity was asked of Bitbucket since this start (3.7.2, M3.2): until then,
     /// actions that reach Bitbucket wait here.
     pub token_asked: std::collections::BTreeSet<mork_types::ProjectId>,
@@ -82,6 +82,21 @@ impl Engine {
             Intent::CopyProofs { review, card, round } => self.copy_proofs(&review, &card, round),
             Intent::RemoveHandoff { project, dir } => self.remove_handoff(&project, &dir),
             Intent::DropMock { card } => self.drop_kept_mock(&card),
+        }
+    }
+
+    /// The secrets the app's log and its turns' shell steps mask, read again once the last read is
+    /// a minute old (3.8.3).
+    pub(super) fn known_secrets(&self) -> std::sync::Arc<crate::secrets::Secrets> {
+        let mut cache = self.pipe.masks.lock();
+        match cache.as_ref() {
+            Some((at, s)) if clock::elapsed(*at) <= Duration::from_secs(60) => std::sync::Arc::clone(s),
+            _ => {
+                let s = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
+                let s = std::sync::Arc::new(s);
+                *cache = Some((clock::instant(), std::sync::Arc::clone(&s)));
+                s
+            }
         }
     }
 

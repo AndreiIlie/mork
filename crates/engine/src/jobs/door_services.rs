@@ -62,6 +62,7 @@ pub fn execute(c: &Call<'_>, r: &mut Redactor) -> Result<Ran, String> {
     ran.elapsed = u64::try_from(clock::elapsed(start).as_millis()).unwrap_or(u64::MAX);
     ran.stdout = match c.plan {
         Plan::Http { .. } | Plan::Mongo { .. } => r.mask_json(&ran.stdout),
+        Plan::Sql { .. } => r.mask_tsv(&ran.stdout, ran.truncated),
         _ => r.mask_text(&ran.stdout, ran.truncated),
     };
     ran.stderr = r.mask_text(&ran.stderr, true);

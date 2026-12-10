@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::door::{REMOTE_PW, SENTINELS, answers, ctl_turn, door_args, everything};
+use common::door::{HOST_PW, REMOTE_PW, SENTINELS, answers, ctl_turn, door_args, everything};
 use common::{Rig, reply};
 use mork_types::card::Mode;
 use serde_json::{Value, json};
@@ -51,6 +51,22 @@ fn fac1_arguments_reach_the_target_as_literal_arguments() {
     let remote = ssh[0]["argv"].as_array().unwrap().last().unwrap().as_str().unwrap();
     let expect = format!("'printf' '%s' '{}'", path.replace('\'', r"'\''"));
     assert_eq!(remote, expect, "the path is one single-quoted argument of the remote string");
+}
+
+// fac-968: a request refused before it runs answers and journals its why with the access file's secrets
+// masked, though the leak check's own secrets lack them.
+#[test]
+fn fac968_a_refused_requests_why_is_masked() {
+    let mut rig = Rig::new();
+    rig.door();
+    let calls = [door_args("host", "sh.run", json!({"command": "echo", "args": {"path": format!("-{HOST_PW}")}}))];
+    let a = run_calls(&mut rig, &calls);
+    let why = "`path`: `-‹secret›` isn't a path";
+    assert_eq!(a[0]["door"]["status"], "not allowed", "{}", a[0]);
+    assert_eq!(a[0]["door"]["why"], why, "{}", a[0]);
+    let refused = rig.store().events_of("door.refused").unwrap();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].3["why"], why, "{refused:?}");
 }
 
 fn plant_agy_login(home: &std::path::Path) -> std::path::PathBuf {

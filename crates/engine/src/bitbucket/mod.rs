@@ -20,10 +20,19 @@ pub(crate) fn token_text() -> Result<String> {
 
 pub(crate) fn add_secrets(s: &mut crate::secrets::Secrets) {
     if let Ok(t) = token::read() {
-        s.add("the Bitbucket token", &t.token);
+        add_token(s, "the Bitbucket token", &t, &[t.git_header(), t.header()]);
     }
     if let Ok(t) = token::read_merge() {
-        s.add("The operator's Bitbucket token", &t.token);
+        add_token(s, "The operator's Bitbucket token", &t, &[t.header()]);
+    }
+}
+
+// Each `Basic` header the token is sent with, whole and its base64 part, as GitHub's and Azure DevOps's are;
+// a `Bearer` header carries the raw token.
+fn add_token(s: &mut crate::secrets::Secrets, kind: &str, t: &token::Token, headers: &[String]) {
+    s.add(kind, &t.token);
+    for header in headers {
+        s.add_basic_header(kind, header);
     }
 }
 
@@ -190,5 +199,27 @@ impl ForgeWrite for Client {
 
     fn merge(&self, pr: u64, _head: &str) -> Result<String> {
         calls::merge(&self.operator()?, pr, false).map_err(operator_result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // fac-968: every Basic form a Bitbucket token is sent in is masked, as GitHub's are.
+    #[test]
+    fn basic_headers_and_their_base64_parts_are_masked() {
+        for text in ["token=synthetic-bitbucket-token\nuser=bot\n", "token=synthetic-bitbucket-token\n"] {
+            let t = token::parse(text).unwrap();
+            let mut s = crate::secrets::Secrets::default();
+            add_token(&mut s, "the Bitbucket token", &t, &[t.git_header(), t.header()]);
+            for header in [t.git_header(), t.header()].into_iter().filter(|h| h.starts_with("Basic ")) {
+                assert_eq!(s.mask(&format!("Authorization: {header}")), "Authorization: ‹secret›", "{text}");
+                let encoded = header.trim_start_matches("Basic ");
+                assert_eq!(s.mask(&format!("x {encoded} y")), "x ‹secret› y", "{text}");
+            }
+            assert_eq!(s.mask("Bearer synthetic-bitbucket-token"), "Bearer ‹secret›");
+            assert_eq!(s.hit(&t.git_header()), Some("the Bitbucket token"));
+        }
     }
 }

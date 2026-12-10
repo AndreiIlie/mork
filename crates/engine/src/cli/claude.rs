@@ -226,7 +226,7 @@ fn tool_step(st: &mut StreamState, thread: Option<&str>, b: &Value) {
     let input = b.get("input").cloned().unwrap_or(Value::Null);
     let raw = input.get("command").and_then(Value::as_str).filter(|c| name == "Bash" && !c.trim().is_empty());
     let (words, command) = match raw {
-        Some(c) => super::command::display(c, input.get("description").and_then(Value::as_str)),
+        Some(c) => super::command::display(c, input.get("description").and_then(Value::as_str), &st.masks),
         None => (tool_words(name, &input, &st.folder, &st.home), None),
     };
     let words = words.lines().next().unwrap_or("").trim().to_owned();

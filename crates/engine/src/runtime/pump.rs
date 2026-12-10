@@ -413,6 +413,7 @@ impl Engine {
             None => (String::new(), String::new()),
         };
         let mut st = cli::StreamState::for_folder(&cwd, &home);
+        st.masks = self.known_secrets();
         // Its readings are its pool's: the pool its turn launched on, whose login its wall holds.
         st.account = self
             .state

@@ -161,13 +161,16 @@ impl Engine {
         }
     }
 
+    // A policy refusal can quote the caller's argument: masked as an ask's arguments are, before it is
+    // journaled or answered.
     fn door_refused(&mut self, a: &Asked, word: &str, why: &str) -> Result<Value, ErrorBody> {
+        let why = door::redactor(&self.opts.home, &self.settings_secrets()).mask_text(why, false);
         let e = Event::DoorRefused {
             from: a.from.clone(),
             target: a.target.clone(),
             op: a.op.clone(),
             status: word.to_owned(),
-            why: why.to_owned(),
+            why: why.clone(),
         };
         self.apply(&e).answer.unwrap_or_else(|| Ok(json!({"door": {"status": word, "why": why}})))
     }

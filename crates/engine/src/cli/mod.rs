@@ -92,6 +92,8 @@ pub struct StreamState {
     pub answered: bool,
     /// The session's context was compacted during the turn (fac-620).
     pub compacted: bool,
+    /// The known secrets a shell step's label and command are masked with; none by default.
+    pub masks: std::sync::Arc<crate::secrets::Secrets>,
 }
 
 /// One step, in words.

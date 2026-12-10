@@ -7,7 +7,7 @@ use mork_types::door::{CUT, NEVER_BLIND, is_read, status};
 use mork_types::door_call::DoorCall;
 use mork_types::door_plan::Session;
 use mork_types::state::{MessageKind, Sender};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::parts;
 use crate::decide::{Ctx, Decision};
@@ -55,12 +55,9 @@ pub fn unstopped(p: &mut Poster<'_>, a: &mut Action, s: Session) {
     let call = call.clone();
     let Some(d) = a.door.as_mut() else { return };
     d.running = Some(s);
-    let query = serde_json::from_str::<Value>(&call.params)
-        .ok()
-        .and_then(|v| v.get("query").and_then(Value::as_str).map(|q| q.trim().lines().next().unwrap_or("").to_owned()))
-        .unwrap_or_default();
+    // Core can't mask the caller's query, so the note doesn't quote it.
     let text = format!(
-        "{}: connection {} didn't take the kill of a read's query, which may still run there: {query}",
+        "{}: connection {} didn't take the kill of a read's query, which may still run there",
         call.target, s.session
     );
     p.post(MAIN, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);

@@ -94,7 +94,8 @@ pub(crate) fn whole(text: &str, word: &str) -> bool {
         if before && after {
             return true;
         }
-        from = at + w.len().max(1);
+        // A later candidate may start inside a rejected one.
+        from = at + t[at..].chars().next().map_or(1, char::len_utf8);
     }
     false
 }

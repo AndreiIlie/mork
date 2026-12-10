@@ -24,10 +24,8 @@ pub(super) fn raise(
 ) -> AskId {
     let text = format!("{} wants {} on {}: {}", call.from.label(), call.op, call.target, validator.reason);
     let mut r = Raise::new(call.place.as_str(), AskKind::Door, Color::Yellow, text);
-    r.detail = format!(
-        "allowlist: {} — {}\nparams: {}\nruns: {}",
-        validator.verdict, validator.reason, call.params, call.plan
-    );
+    // The hand's `door` shows what runs, masked; the raw params and plan stay on the action alone.
+    r.detail = format!("allowlist: {} — {}", validator.verdict, validator.reason);
     r.agent = match &call.from {
         Sender::Agent(k) => Some(k.clone()),
         Sender::Operator | Sender::Engine | Sender::Orchestrator(_) | Sender::Pa => None,

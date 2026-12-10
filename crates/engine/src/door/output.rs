@@ -5,7 +5,7 @@ use mork_types::door::Output;
 use mork_types::door_plan::{Bounds, Plan, Ran};
 use serde_json::{Value, json};
 
-use super::redact::Redactor;
+use super::redact::{Redactor, unescape_tsv};
 
 /// The answer's body for what ran: `status` done, with rows, json or text; or failed, with the
 /// target's own words. A database's answer has its server's own time, null when it has none.
@@ -73,29 +73,6 @@ fn text(t: &str, cut: bool, r: &Redactor) -> Output {
     Output { text: Some(text), truncated: cut, ..Output::default() }
 }
 
-fn unescape(f: &str) -> String {
-    let mut out = String::with_capacity(f.len());
-    let mut chars = f.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('t') => out.push('\t'),
-            Some('n') => out.push('\n'),
-            Some('0') => out.push('\0'),
-            Some('\\') => out.push('\\'),
-            Some(o) => {
-                out.push('\\');
-                out.push(o);
-            }
-            None => out.push('\\'),
-        }
-    }
-    out
-}
-
 // `NULL` reads as null; a cut output loses its last line, which may be partial.
 fn rows(t: &str, cut: bool, items: usize, r: &Redactor) -> Output {
     let mut lines: Vec<&str> = t.split('\n').collect();
@@ -107,9 +84,11 @@ fn rows(t: &str, cut: bool, items: usize, r: &Redactor) -> Output {
         lines.pop();
         truncated = true;
     }
-    let field = |f: &str| if f == "NULL" { Value::Null } else { Value::String(r.mask_text(&unescape(f), false)) };
-    let columns =
-        lines.first().map(|l| l.split('\t').map(|f| r.mask_text(&unescape(f), false)).collect()).unwrap_or_default();
+    let field = |f: &str| if f == "NULL" { Value::Null } else { Value::String(r.mask_text(&unescape_tsv(f), false)) };
+    let columns = lines
+        .first()
+        .map(|l| l.split('\t').map(|f| r.mask_text(&unescape_tsv(f), false)).collect())
+        .unwrap_or_default();
     let mut rows: Vec<Vec<Value>> = lines.iter().skip(1).map(|l| l.split('\t').map(field).collect()).collect();
     if rows.len() > items {
         rows.truncate(items);
@@ -196,6 +175,28 @@ mod tests {
 
     fn login() -> mork_types::door_config::Login {
         mork_types::door_config::Login { section: "s".into(), user: "user".into(), password: "password".into() }
+    }
+
+    // fac-968: SQL output the dispatcher masked cell by cell keeps every row and column.
+    #[test]
+    fn sql_output_masked_by_cell_keeps_its_rows_and_columns() {
+        let mut r = Redactor::default();
+        r.add("SENTINEL-key-99");
+        r.add(r"fixture\nprivate\tkey\0end");
+        let b = Bounds { max_bytes: 4096, max_items: 100, timeout_ms: 1 };
+        let out = concat!(
+            "id\tnote\tpw\n1\tline one\\nline two\ttab\\there\n2\tplain\t\\\\u0053ENTINEL-key-99\n",
+            "3\tplain\tfixture\\nprivate\\tkey\\0end\n",
+        );
+        let ran = Ran { exit: Some(0), stdout: r.mask_tsv(out, false), ..Ran::default() };
+        let mask = crate::door::redact::MASK;
+        assert!(ran.stdout.ends_with(&format!("3\tplain\t{mask}\n")));
+        let v = shape(&sql(), &ran, &b, &r);
+        assert_eq!(v["columns"], json!(["id", "note", "pw"]));
+        assert_eq!(
+            v["rows"],
+            json!([["1", "line one\nline two", "tab\there"], ["2", "plain", mask], ["3", "plain", mask]])
+        );
     }
 
     // Second review, finding 1: secrets spelled as JSON escapes must also be masked.
