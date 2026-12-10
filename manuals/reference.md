@@ -1247,7 +1247,8 @@ For an auto look-back, the triggering pool supplies all engine choices.
 An engine-chosen seat on that run waits whenever the pool closes, including after its session has launched.
 Other launched Claude seats stay on their pool across turns until that pool's window is reached, its sign-in fails or it leaves `[pools]`.
 A turn whose Claude sign-in is refused marks its pool `expired` (see `usage`), posts one line in main naming `mork login claude <name>`, and the engine tries to choose another eligible pair for an engine-chosen seat.
-The operator's pick waits until that pool's credentials change, which reopens it; an engine-chosen seat with no other open pool waits until then or until another pool opens, and the engine chooses again.
+The operator's pick waits for that pool's credentials to change, and an engine-chosen seat waits until an eligible pair opens.
+For a pinned auto-lookback seat, that pair must be on the triggering pool.
 The operator's pick, or a pair launched before the engine chose, is never moved: its turn waits on its pool's reset.
 A reused seat keeping his pair takes a new rating without being refused.
 

@@ -89,7 +89,7 @@ pub(crate) fn mark_auth_expired(
         p.journal("auth.expired", None, json!({"account": account, "pool": pool}));
         let label = ctx.config.pool_label(account);
         let text = format!(
-            "Claude pool `{label}` (`{account}`) needs re-authentication: run `mork login claude {account}`. Its pool is closed until credentials refresh; engine-chosen seats move to another open pool."
+            "Claude pool `{label}` (`{account}`) needs re-authentication: run `mork login claude {account}`. The pool stays closed until its credentials refresh. Engine-chosen seats wait if they have no eligible pair."
         );
         p.post(crate::messages::places::MAIN, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
     }
