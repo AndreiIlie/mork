@@ -177,12 +177,14 @@ interface MdNode {
 }
 
 const GFM_TABLE_OPTS = { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] };
+const TABLE_ONLY = new Set(["table"]);
+const VERBATIM_TYPES = new Set(["code", "table"]);
 
 // Match the renderer's interpretation of fences, indentation, and GFM tables, including inside lists and quotes.
-function verbatimLines(text: string): Set<number> {
+function linesOf(text: string, types: Set<string>): Set<number> {
   const found = new Set<number>();
   const walk = (node: MdNode) => {
-    if ((node.type === "code" || node.type === "table") && node.position !== undefined) {
+    if (types.has(node.type) && node.position !== undefined) {
       for (let n = node.position.start.line; n <= node.position.end.line; n++) found.add(n - 1);
     }
     node.children?.forEach(walk);
@@ -195,14 +197,16 @@ function verbatimLines(text: string): Set<number> {
 export function keepLines(text: string): string {
   const isItem = (l: string) => /^\s*(\d+\.|[-*])\s+/.test(l);
   const lines = text.split("\n");
+  // Check tables before inserting list separators so a table starting on a list item line is not split by a blank line.
+  const tables = linesOf(text, TABLE_ONLY);
   const separated = lines.flatMap((line, i) => {
-    if (i > 0 && isItem(lines[i - 1]) && line.trim() !== "" && !isItem(line)) {
+    if (i > 0 && !tables.has(i - 1) && isItem(lines[i - 1]) && line.trim() !== "" && !isItem(line)) {
       return [null, line];
     }
     return [line];
   });
   // A list separator can start an indented code block. Check before adding hard breaks.
-  const verbatim = verbatimLines(separated.join("\n"));
+  const verbatim = linesOf(separated.join("\n"), VERBATIM_TYPES);
   return separated
     .map((line, i) => {
       if (i === 0) return line;

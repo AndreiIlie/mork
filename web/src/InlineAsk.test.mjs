@@ -117,15 +117,21 @@ test("keepLines preserves GFM pipe tables verbatim while breaking surrounding pr
   assert.equal(keepLines(input), expected);
 });
 
-test("keepLines preserves GFM tables inside blockquotes, after lists, and without leading pipes", () => {
+test("keepLines preserves GFM tables inside blockquotes, lists, and without leading pipes", () => {
   const quoted = ["> | A | B |", "> | --- | --- |", "> | 1 | 2 |", "", "After", "Next"].join("\n");
   assert.equal(keepLines(quoted), ["> | A | B |", "> | --- | --- |", "> | 1 | 2 |", "", "After  ", "Next"].join("\n"));
 
   const afterList = ["- Item", "| A | B |", "| --- | --- |", "| 1 | 2 |"].join("\n");
   assert.equal(keepLines(afterList), ["- Item", "", "| A | B |", "| --- | --- |", "| 1 | 2 |"].join("\n"));
 
-  const noLeadingPipe = ["Col A | Col B", "--- | ---", "alpha | 1", "beta | 2"].join("\n");
+  const listHeader = ["- Plan | Cost", "  --- | ---", "  Basic | 5"].join("\n");
+  assert.equal(keepLines(listHeader), listHeader);
+
+  const noLeadingPipe = ["Col A | Col B", "--- | ---", "alpha | - item", "beta | 2"].join("\n");
   assert.equal(keepLines(noLeadingPipe), noLeadingPipe);
+
+  const pipedDashCell = ["| Col A | Col B |", "| --- | --- |", "| - foo | bar |", "| plain | baz |"].join("\n");
+  assert.equal(keepLines(pipedDashCell), pipedDashCell);
 });
 
 test("a plan approval folds the long plan under Full plan when it has a sketch and keeps it open without one", () => {

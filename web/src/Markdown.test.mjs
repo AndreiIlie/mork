@@ -50,13 +50,18 @@ test("autolinks bare http(s) URLs inside table cells without enabling other GFM 
   ].join("\n");
 
   const html = render(md);
-  assert.match(html, /<a href="https:\/\/example\.com\/docs"[^>]*>https:\/\/example\.com\/docs<\/a>\./);
+  assert.match(
+    html,
+    /<td class="[^"]*"><a href="https:\/\/example\.com\/docs"[^>]*>https:\/\/example\.com\/docs<\/a>\.<\/td>/,
+  );
   assert.doesNotMatch(html, /<del>/);
-  assert.match(html, /~~plain~~ www\.example\.com/);
+  assert.match(html, /<td class="[^"]*">~~plain~~ www\.example\.com<\/td>/);
 });
 
 test("preserves code blocks and escapes raw HTML in prose and table cells", () => {
   const md = [
+    "Prose <b>raw</b> text",
+    "",
     "| Kind | Sample |",
     "| --- | --- |",
     "| Html | <script>alert(1)</script> |",
@@ -68,9 +73,11 @@ test("preserves code blocks and escapes raw HTML in prose and table cells", () =
   ].join("\n");
 
   const html = render(md);
+  assert.doesNotMatch(html, /<b>/);
+  assert.match(html, /<p class="[^"]*">Prose &lt;b&gt;raw&lt;\/b&gt; text<\/p>/);
   assert.doesNotMatch(html, /<script>/);
-  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.match(html, /<code class="[^"]*">inline<\/code>/);
+  assert.match(html, /<td class="[^"]*">&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/td>/);
+  assert.match(html, /<td class="[^"]*"><code class="[^"]*">inline<\/code><\/td>/);
   assert.match(html, /<pre class="overflow-x-auto border border-gray-400 bg-gray-100[^"]*">/);
   assert.match(html, /const x = 1;/);
 });
