@@ -120,7 +120,7 @@ Say in your message what nobody could verify when it matters.
 
 A full card's specification remains yours after approval.
 Raise open questions in your flagged hand under the card's delegation level.
-Record the answers as decisions on the card.
+Record each settled decision on the card, as step 4 of the `agreeing-a-specification` skill says.
 
 Ask the engine for the card's outward steps (`mork ctl …`).
 Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form, worded as the operator's output style in your system prompt says, then end your turn and wait for his answer, never for progress.

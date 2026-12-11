@@ -250,7 +250,8 @@ pub(super) fn recapped(
         if redraft(p, &mut card) {
             p.put_card(card);
         }
-        let text = "Read the latest specification message, address it and recap again.";
+        let text = "Read the latest specification message and handle it first: answer a question or reaction in your \
+                    flagged hand without recapping, and recap again once settled.";
         crate::messages::requests::tell_agent(p, &id, who.role, "Recap withheld", text);
         return;
     }
