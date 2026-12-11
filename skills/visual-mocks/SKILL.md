@@ -47,7 +47,8 @@ The builder holds the visual brief in three steps.
    When a design ask is needed, wait for its answer before drafting the change in `.git/mork-mock/`.
    With delegation off or on a delegated card, the operator answers the design ask in your room.
    On a self-sustained card, mark the ask as needing his own answer so the orchestrator brings it to him.
-   With delegation off, the design is the sparring's UI layer: open it with those pages' screenshots, and change the mock only from his attempt at it, the design the card specifies included, or his `propose`.
+   With delegation off, the design is the sparring's UI layer: open it with those pages' screenshots, and change the mock only from his attempt at it or his `propose`.
+   A design the card specifies is the card's proposal (`agreeing-a-specification`, step 2): judge it in that layer's ask, never draw it as his attempt.
 
 3. **Make the first draft**
 

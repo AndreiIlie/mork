@@ -1882,7 +1882,7 @@ An unchanged level or an ended card posts no update.
 
 At brief, the builder puts convention-following defaults in the recap.
 A specification question calls for two defensible options with a real tradeoff, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.
-With delegation off, a full card's builder first spars the design with the operator, one ask per layer the card touches, as step 3 of the `agreeing-a-specification` skill says.
+With delegation off, a full card's builder first spars the design with the operator, one ask per layer the card touches that holds a real fork, a layer with none going on the board in one line with no ask, as step 3 of the `agreeing-a-specification` skill says.
 At every level, seats never decide specification questions alone and never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room.
 With delegation off and at the first level (`delegated`), the engine leaves those asks and the outline and visual plan approval asks with the operator and sends desktop notices.
 At the first and the second level, seats never raise an ask to weigh failed review findings: failed review rounds with findings skip triage and go straight to the card's builder as Builder decides (waiting for any candidate suite run so both results travel in one request), except that a consecutive-round stalemate where none of the prior round's unresolved findings were resolved and all repeat, or the 6th or later failed round in a row under the current plan, opens a red `triage` ask instead of looping, the operator's with its desktop notice at the first level.

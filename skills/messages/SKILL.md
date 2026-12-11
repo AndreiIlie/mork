@@ -35,9 +35,11 @@ Nothing counts an exchange's turns or stops it: loops are discouraged by what th
 
 Write a decision ask as the operator's output style in your system prompt says, in plain whole sentences, as the Mork manual's "Messages" says.
 The one exception is a layer ask of a delegation-off brief's sparring: it asks one open question for his design, with no options, pick or reason, whatever that style says of questions (`agreeing-a-specification`, step 3).
+At a delegation-off or delegated brief, a full card's builder's ask whose question is about existing code, config or schema opens with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences (`agreeing-a-specification`, step 3).
 
 - Take his question at face value.
   Answer it first in your flagged hand message, with yes or no and what the code says.
+  A full card's builder answers it alone, appending no still-open line and no repeated ask, and puts the open decision again once on his first message that is not a question (`agreeing-a-specification`, step 4).
   An angry question still wants an answer, not a build or a rewrite: his questions test the quality of your work.
 - Use plain language and one short question.
   When he asks why something happens, give the cause.
@@ -58,6 +60,7 @@ The one exception is a layer ask of a delegation-off brief's sparring: it asks o
   An objection he has heard and answered stays answered unless you bring new evidence.
   Check he knows a behaviour exists before proposing a tweak to it: a surprising one is news to report.
   A list relayed as his may hold items he never said: settle it item by item.
+  Only a card's problem is his words: a solution detail in it is what the card proposes, never what he asked for (`agreeing-a-specification`, step 2).
 
 Good:
 

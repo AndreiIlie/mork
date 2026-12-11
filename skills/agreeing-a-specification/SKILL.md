@@ -22,16 +22,18 @@ Before approval, edits are confined to a visual card's mock.
    Could other callers use the same solution?
    Consider a moonshot when it offers a concrete advantage.
    A proposal needs no cited source: the operator filters the weak ones.
-   With delegation off, the same questioning goes into your review of the operator's attempt at each layer (step 3), never into a design of yours ahead of his.
+   With delegation off, the same questioning goes into your judgement of what the card proposes for a layer and your review of the operator's attempt at it (step 3), never into a design of yours ahead of his.
    Establish what the evidence establishes; never ask the operator for it.
    Judge code questions by these three tests: 1. Modules built so that others sit on top of them: reusable, scalable.
    2. The simple approach (the hardest of the three to judge).
    3. A tiny feature that costs a lot of RAM or CPU is a candidate to drop.
    The bar chooses between solutions and adds no scope: the top rule still bounds what is built.
 2. **Build on the card's words.**
-   Its title and description are the issue and the operator's words, whoever typed them; they and his explicit decisions, plus decisions settled on his delegation by the project's orchestrator answering given asks, are authoritative.
+   Only the card's problem, what is wrong and what he wants, is the operator's words, whoever typed them; it and his explicit decisions, plus decisions settled on his delegation by the project's orchestrator answering given asks, are authoritative.
    Build on them and challenge an earlier decision by raising a question in your flagged hand message (never deciding a change alone).
-   A solution the text names is his idea, open to that same challenge.
+   A solution detail in the card's title or description is the card's proposal, whoever typed it: judge it on its merit, and write "the card proposes X", never "you asked for X".
+   That moves no authority: a departure from anything the card says, a solution detail included, is still an ask you never decide alone, on a self-sustained card named as a departure and left to the operator.
+   A self-sustained card is still planned as written, as step 1 says.
    An agreed document the card cites (a written design rule such as Mork's `web/DESIGN.md`, an earlier card's approved plan or decisions) is settled like the card's words: build on it and ask only about a departure from it.
    A note that is not a decision stays a proposal.
    Check factual claims about existing code or behavior in a card description, operator reply, or delegated orchestrator reply against the repository before acting on them, at brief or after approval.
@@ -46,7 +48,7 @@ Before approval, edits are confined to a visual card's mock.
    Never invent a second option to justify an ask.
    - **Off:** asks stay the operator's; hold the whole conversation below with him (the sparring, shapes and pushback).
      At brief, each deliverable's and a return to brief included, a full card's builder spars the design with him before any recap: he designs each layer first and you review it.
-     In Spec, after scouting, take the layers the card touches bottom-up, one layer per flagged hand, at the card's level: what each holds and how they connect, leaving exact names and proof to the deliverables.
+     In Spec, after scouting, take the layers the card touches bottom-up, one flagged hand per layer that holds a real fork, at the card's level: what each holds and how they connect, leaving exact names and proof to the deliverables.
      In a deliverable's session take the layers that deliverable touches the same way, in exact names.
      Choose them from the suggested list: UI (the visual part alone), UI controller (frontend calculations and work that are not visual), Route / Network, Validation, Service, Concurrency, one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage), and Third party.
      Never mix two storage technologies on the same lane, and add another lane when the operator asks for one; sparring stays bottom-up while the board stores and shows layers in that top-down order, placing concrete storage lanes and any other lane between Concurrency and Third party in write order.
@@ -55,20 +57,25 @@ Before approval, edits are confined to a visual card's mock.
      Spar production validation after the layers, the same way with a flagged hand, only when the deliverable introduces a production outcome check, rollout verification, or monitoring surface; skip it otherwise.
      Draw each layer on the card's board with `board.write` as it settles, its nodes what the layer holds and their arrows what each one reaches; the operator reads it as the Layers band in the card's room.
      In a deliverable's session those nodes are its plan, as step 5 says: write each node's proof directly into its plan text under the repository's `AGENTS.md`.
-     Skip a layer the card does not touch; a card small enough for one deliverable has no split to spar; a card that touches none goes to its recap (with the mock on a visual card) once any ask the threshold above calls for is settled.
-     A touched layer is an ask whether or not it holds a fork: the threshold above governs every other ask.
-     Open a layer with only the existing code's facts that bear on it, in a few plain sentences with a list only for names, and one open question asking for his design of that layer.
-     Give no design, recommendation or leaning of yours before his attempt.
+     Skip a layer the card does not touch; a card small enough for one deliverable has no split to spar; a card that touches no layer, or none that holds a fork, goes to its recap (with the mock on a visual card) once any ask the threshold above calls for is settled.
+     A touched layer with no real fork, one fixed by a standard, a repository convention or plain plumbing, gets no ask: write it on the board as one node of one line naming what fixes it, and raise your hand at the next layer that holds a fork.
+     In a deliverable's session that node stays terse and also carries its proof, because the node is the plan.
+     A no-fork layer records no decision note, because a decision needs an answer to an ask: its board line is its record, the recap repeats it, and the outline's or the plan's approval covers it.
+     The threshold above governs every other ask.
+     Open a layer's ask with the existing code, config or schema lines its question is about, in a code block of 5 to 15 lines with the file and line numbers on the line above it, then at most 2 sentences, one of them the open question asking for his design of that layer.
+     Every other ask you put to him at brief whose question is about existing code, config or schema opens the same way and keeps the decision form, its options, pick and reason in their own fields.
+     An ask about nothing that exists yet keeps its form in plain sentences, a UI layer still opens with its screenshots, and an ask after approval and an answer to a question of his are unchanged.
+     Give no design, recommendation or leaning of yours before his attempt, beyond your judgement of what the card proposes.
      Every layer ask leaves `options` empty, `pick` 0 and `reason` empty.
      The layer ask is the one exception to the decision-ask form: its open question holds over the operator's output style's rule of a question answerable with yes, no or numbered options, while that style still governs how its sentences are written, and every other ask keeps the decision form.
-     What the card's words already give for a layer is his attempt at it: open that layer with the facts and your review instead of asking him to restate it.
+     What the card proposes for a layer is the card's proposal, never his attempt at it (step 2): open that layer with the lines, your judgement of the proposal on its merit and the question.
      Review his attempt adversarially: races, locking, query paths, partial failures, a simpler design, canonical terms.
      State each fault as the concrete case that breaks it, with no flattery and no objection you do not hold; an attempt that stands is said to stand in one line.
      When he answers `propose`, draft that layer yourself and put the draft to him for correction.
-     A default the text above puts in the recap is settled in its layer instead.
-     Record each layer as a decision when it settles.
+     A default the text above puts in the recap is settled in its layer instead, or stated in its board line when the layer holds no fork.
+     Record each sparred layer as a decision when it settles.
      An objection he has heard and overruled is settled his way and returns only with new evidence.
-     End `brief-ready` only after every touched layer is settled: the recap repeats the settled layers and adds nothing.
+     End `brief-ready` only after every touched layer that holds a fork is settled and every other touched layer is on the board: the recap repeats the settled layers and the no-fork layers' lines and adds nothing.
      Spar a layer's design already settled on the card again only where the plan changes it, in a deliverable's session or after a return to brief.
      On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI layer with their screenshots, and change the mock only from his attempt or his `propose`.
      In every ask and answer at brief, name tables, columns, modules, routes and functions by their exact names in the code, each with a few plain words on what it is, never a paraphrase in place of the name.
@@ -76,7 +83,8 @@ Before approval, edits are confined to a visual card's mock.
    - **Delegated (the first level):** asks stay the operator's as with delegation off, with their desktop notices: the engine gives none to the orchestrator.
      There is no sparring: you propose the design.
      After scouting and step 1's questioning, raise one standalone decision ask at a time, or go straight to the recap when nothing meets the threshold above.
-     Never open with a snapshot of the code the card touches or a list of the forks to come.
+     Never open with a survey of the code the card touches or a list of the forks to come.
+     Open an ask whose question is about existing code, config or schema with those lines in a code block, as with delegation off: the lines of the one question asked are no survey.
      Use the exact names in every ask and answer at brief, as with delegation off.
    - **Self-sustained (the second level):** the engine gives each `answer` ask and each non-visual `approve-brief` ask to the card's project's orchestrator automatically, with no desktop notice.
      State plainly in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words: the orchestrator leaves that ask open for the operator and brings it to him instead of answering it.
@@ -105,7 +113,7 @@ Before approval, edits are confined to a visual card's mock.
    An ask's first sentence never repeats its headline.
    For a consequential tradeoff, include the strongest materially different option and its cost.
    A design question (where a window lives, what a button does, anything that changes gameplay or existing visuals) gets `design` true in that hand, tagging it "design"; leave every other unmarked; a child's question is its parent's to mark.
-   **A message of his that asks something or only reacts is answered** in your flagged hand message, ending `working`, following the probe rule in the Mork manual's "When things go wrong": never recorded as a decision, never folded into a recap, and the decision it left open is asked again as step 4 says.
+   **A message of his that asks something or only reacts is answered** in your flagged hand message, ending `working`, following the probe rule in the Mork manual's "When things go wrong": never recorded as a decision, never folded into a recap, and the decision it left open is put to him again when step 4 says.
    At brief with delegation off or on a delegated card, answer a why about a design, or why not another, with your own engineering opinion first: whether it is right, what you would do and its main cost.
    Existing code or a past ticket supports that opinion and never stands in for it.
    Only what is still open; flag a real gap; propose an addition as its own question, never build it unasked.
@@ -118,7 +126,11 @@ Before approval, edits are confined to a visual card's mock.
    His no answers the ask too.
    A reaction or a question of his settles nothing.
    A reaction is a message that neither answers the open ask nor states a decision: surprise, a complaint, his restatement of what he understood.
-   After either, record no decision, cut no deliverables and send no recap: do what the message tells you, answer what it asks, and put the decision still open to him again as its own ask, because his message closed your earlier one.
+   After either, record no decision and cut no deliverables.
+   While his message is only a question, answer that alone in your flagged hand message and end `working`: append nothing, no still-open line and no repeated ask, and send no recap.
+   Keep the hand raised on that answer: sent with the hand down it leaves the card stalled, and the stalled-card nudge wakes you to ask the same question again.
+   On his first message that is not a question, put the decision that message still leaves open to him again once, written in full as its own ask, because his messages closed your earlier one.
+   A reaction is such a message: do what it tells you, and the reply that handles it carries that ask.
    A yes or a stated decision settles only what his words cover, and only the decision you asked about: a part of the ask he says he did not understand stays open and is asked, and anything you infer or add beyond his words is its own ask.
    The decision states plainly in full the rule settled, never just an answer: reviewers see the decision, never your ask, so a bare "yes" tells them nothing.
    When a decision is withdrawn, say in your reply which.
@@ -168,7 +180,8 @@ Before approval, edits are confined to a visual card's mock.
    Raise a new question in your flagged hand message and end `working`.
    If your question is already open, end `working` and wait for its answer before recapping.
    The operator's message in your room withdraws a waiting draft; handle it as step 4 says, recording a decision only when his message settles one, and recap again.
-   After a reaction or a question the draft's approval is the decision still open: answer him first, then offer the draft again.
+   After a question the draft's approval is the decision still open: answer the question alone, then offer the draft again on his first message that is not a question, unless that message changes it.
+   A reaction is such a message: the reply that handles it offers the draft again, unless the reaction changes it.
    The card's project's orchestrator's message in your room while the card's open outline ask (`approve-brief`) is given to it (unless answering your unanswered mechanical request) also withdraws the waiting draft, closes the outline ask and is marked as on the operator's delegation.
    Record any settled decision, revise and recap.
    Any other orchestrator message leaves a standing recap as it was.

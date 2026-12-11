@@ -385,12 +385,15 @@ pub(super) fn first(card: &Card) -> String {
         "You hold {id}'s specification, and this session is its Spec: agree the card's rough outline as the \
          `agreeing-a-specification` skill says and plan no deliverable. Scout first: read the card and what it names, \
          and give researcher seats the other questions the outline depends on. {writes} {BRIEF_ASKS} With delegation \
-         off, the skill's sparring comes first: each layer the card touches is its own ask at the card's level, with the \
-         existing code's facts and no design of yours, before any recap. Raise these asks in your flagged hand \
+         off, the skill's sparring comes first: each layer the card touches that holds a real fork is its own ask at \
+         the card's level, with the existing code's lines and no design of yours, and a layer with no fork goes on \
+         the board in one line with no ask, before any recap. Raise these asks in your flagged hand \
          (on a self-sustained card the engine gives it to the project's orchestrator automatically; \
          never send a specification question as a message to the orchestrator). Direct request messages to the \
-         orchestrator are for mechanical needs only. A question or a reaction of his settles nothing: answer it in \
-         your flagged hand message, never as a decision nor in a recap. Cut the card into ordered deliverables, one \
+         orchestrator are for mechanical needs only. A question or a reaction of his settles nothing: answer a \
+         question alone in your flagged hand message, appending nothing, never as a decision nor in a recap, and \
+         put the decision still open to him again once, in full, on his first message that is not a question. \
+         Cut the card into ordered deliverables, one \
          by default, and record their titles and intents with `deliverables`. Once the outline's questions are \
          settled, recap it asking nothing, with its \
          sketch in the hand's `changes` and `code_shape`, one plain sentence each, the outline in its `message`, the \

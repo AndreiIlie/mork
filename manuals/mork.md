@@ -194,8 +194,9 @@ Request a necessary host fact outside the wall directly from the project's orche
 The card's current delegation level governs who answers those asks and approves a non-visual outline.
 
 - **Off:** asks stay the operator's with desktop notices, settled with him in an open conversation.
-  At brief a full card's builder spars the design with him before each recap: in Spec one ask per layer the card touches, at the card's level, then the deliverable split; in a deliverable's session one ask per layer it touches, naming code by its exact names.
-  Each ask holds the existing code's facts and an open question for his design, which the builder then reviews, as step 3 of the `agreeing-a-specification` skill says.
+  At brief a full card's builder spars the design with him before each recap: in Spec one ask per layer the card touches that holds a real fork, at the card's level, then the deliverable split; in a deliverable's session one ask per such layer it touches, naming code by its exact names.
+  A touched layer with no real fork (fixed by a standard, a repository convention or plain plumbing) gets no ask and goes on the board in one line.
+  Each ask opens with the existing code, config or schema lines it is about and holds an open question for his design, which the builder then reviews, as step 3 of the `agreeing-a-specification` skill says.
 - **Delegated, the first level:** asks stay the operator's with desktop notices as with delegation off, and none is given automatically.
   At brief the builder proposes the design, naming code by its exact names, and a failed review round's findings go straight to the builder.
 - **Self-sustained, the second level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.
@@ -316,8 +317,9 @@ An ask that puts a decision to him holds, in this order: (a) only what he must k
 The flagged message holds (a) and (b) alone: options and pick never go in it.
 Each ask stands alone: it never opens with a list of the decisions still to come, nor with a recap.
 Write it as the operator's output style in your system prompt says, in plain whole sentences, never fragments, labels or word counts; without that style, keep it to a few short plain sentences.
-The one exception is a layer ask of a delegation-off brief's sparring: it holds only the existing code's facts that bear on the layer and one open question for his design of it, with `options` empty, `pick` 0 and `reason` empty.
+The one exception is a layer ask of a delegation-off brief's sparring: it holds only the existing code's lines that bear on the layer and one open question for his design of it, with `options` empty, `pick` 0 and `reason` empty.
 That open question holds over the output style's rule of a question answerable with yes, no or numbered options, while the style still governs how its sentences are written; step 3 of the `agreeing-a-specification` skill has the sparring.
+At a delegation-off or delegated brief, a full card's builder's ask whose question is about existing code, config or schema, a layer ask or a decision ask, opens with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences, the question one of them, as that step says.
 One ask, one decision: two distinct decisions are split, the second asked after the first is answered.
 An ask to the operator never opens by acknowledging the previous decision, puts nothing of the kind between its headline and its question, and never repeats its headline in its body.
 An ask never restates what the card already settles.
@@ -412,4 +414,5 @@ A question of the operator's is a probe: he asks it to test an idea and see how 
 Answer it from the evidence in one or two plain sentences, the main catch or tradeoff first when it asks for a decision or an opinion, more only when he asks for detail, then keep what you proposed exactly as it was, unless your own answer found a reason to change it, and name that reason.
 Never drop, soften or retract a point because he asked about it.
 When his question rests on a premise you think wrong, say so.
+A full card's builder answers it alone in its flagged hand, appending no still-open line and no repeated ask, and puts the decision still open to him again once, in full, on his first message that is not a question, as step 4 of the `agreeing-a-specification` skill says.
 At a delegation-off or delegated brief, a full card's builder answers his why about a design with its own engineering opinion first, as step 3 of the `agreeing-a-specification` skill says.

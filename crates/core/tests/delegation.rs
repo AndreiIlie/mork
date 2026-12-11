@@ -656,6 +656,9 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
     let (outline, plan) =
         ("settle the card's rough outline and plan no deliverable", "settle the current deliverable’s questions");
     let names = "by their exact names in every ask and answer";
+    // Phrases no manual or role text holds, since a startup prompt carries those whole.
+    let (forks, no_fork) = ("one flagged hand per layer that holds a real fork", "gets no ask and no decision note");
+    let proposes = "Say of a solution detail in the card that the card proposes it";
     let builder = format!("{CARD}/builder");
     for (extra, carries) in [
         (json!({}), [true, false, false]),
@@ -667,6 +670,8 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
         // In Spec the brief asks for the outline, its walk ending with the split and naming no current deliverable.
         let (_, _, prompt) = s.turn_planned(&builder, &["x"]);
         assert_eq!([spar, outline, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
+        let rules = [carries[0], carries[0], carries[2]];
+        assert_eq!([forks, no_fork, proposes].map(|text| prompt.contains(text)), rules, "{extra}: {prompt}");
         assert_eq!(prompt.contains("then, sparred the same way, the deliverable split"), carries[0], "{prompt}");
         assert_eq!(prompt.contains("leaving exact names and proof to the deliverables"), carries[0], "{prompt}");
         assert!(!prompt.contains("proof and verification"), "{prompt}");
@@ -675,6 +680,7 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
         s.outline_approved(CARD);
         let (_, _, prompt) = s.turn_planned(&builder, &["x"]);
         assert_eq!([spar, plan, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
+        assert_eq!([forks, no_fork, proposes].map(|text| prompt.contains(text)), rules, "{extra}: {prompt}");
         assert!(!prompt.contains("its verification and production validation"), "{prompt}");
         let no_tests = "Do not spar test verification or ask the operator what tests to write";
         let prod_val = "Spar production validation after the layers, the same way with a flagged hand, only when this deliverable introduces a production outcome check, rollout verification, or monitoring surface.";
