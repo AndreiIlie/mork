@@ -385,7 +385,7 @@ pub(super) fn plan_progress(card: &Card) -> Option<(usize, usize)> {
 // Each deliverable carries the board its row shows, so the window never applies the one-deliverable rule itself.
 pub(super) fn plan_view(card: &Card, plan: &mork_types::plan::Plan) -> mork_types::view::PlanView {
     let one = |(i, (d, done)): (usize, (&mork_types::plan::Deliverable, usize))| {
-        let whiteboard = crate::lifecycle::whiteboard::board_of(card, i).clone();
+        let whiteboard = crate::lifecycle::whiteboard::board_of(card, i).ordered();
         mork_types::view::DeliverableView {
             deliverable: mork_types::plan::Deliverable { whiteboard, ..d.clone() },
             done,

@@ -214,8 +214,11 @@ mod tests {
             command(spec, &args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>())
         };
         assert_eq!(
-            read("board.write", &["ex-1", "DB or storage", "Board", "data", "--text", "One row", "--links", "A\nB"])?,
-            json!({"board.write": {"card": "ex-1", "layer": "DB or storage", "node": "Board data", "text": "One row",
+            read(
+                "board.write",
+                &["ex-1", "Local disk / object storage", "Board", "data", "--text", "One row", "--links", "A\nB"]
+            )?,
+            json!({"board.write": {"card": "ex-1", "layer": "Local disk / object storage", "node": "Board data", "text": "One row",
                 "links": "A\nB"}})
         );
         assert_eq!(

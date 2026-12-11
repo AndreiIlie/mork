@@ -1588,8 +1588,8 @@ Example: `mork ctl plan.task ex-550 2 3`
 Writes one node of a card's board, the drawing of its layers the card's room shows as the Layers band.
 
 `layer` and `node` are names, trimmed and compared exactly: quote one with spaces, and words after the layer's name join into the node's.
-It creates the node, or replaces that one node whole where its layer already holds it: its `--text` (Markdown, of any length), its `--links` and its `--url` are exactly what this call gives, and one left out is empty.
-A replaced node keeps its place; a new node goes last in its layer and a new layer last on the board, so nothing else moves.
+It creates the node, or replaces that one node whole where its layer already holds it: its `--text` (Markdown), its `--links` and its `--url` are exactly what this call gives, and one left out is empty.
+A replaced node keeps its place and a new node goes last in its layer; the board keeps layers in top-down stack order (`UI`, `UI controller`, `Route / Network`, `Validation`, `Service`, `Concurrency`, concrete storage and other lanes in write order, `Third party`), whatever order they were written in.
 `--links` names the nodes its arrows point to, in a string with one name per line or a JSON array of strings; a link to a node that isn't there yet is kept and drawn once that node exists.
 A node with `--url` opens that address in a new tab when clicked, instead of its details.
 The sender names no board: a write lands on the card's own board on a report or review card, on a full card with one deliverable, and on a full card cut into several until its outline is approved (and again after a return to brief), and from then on on the current deliverable's own.

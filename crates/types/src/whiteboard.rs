@@ -3,10 +3,25 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A drawing of layers in the order they were written; empty means no board.
+/// A drawing of layers in top-down stack order (UI through Third party, other lanes in write order between
+/// Concurrency and Third party); empty means no board.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Whiteboard {
     pub layers: Vec<Layer>,
+}
+
+const LAYER_RANKS: &[(&str, u8)] = &[
+    ("UI", 0),
+    ("UI controller", 1),
+    ("Route / Network", 2),
+    ("Validation", 3),
+    ("Service", 4),
+    ("Concurrency", 5),
+    ("Third party", 7),
+];
+
+fn layer_rank(name: &str) -> u8 {
+    LAYER_RANKS.iter().find(|(known, _)| name.eq_ignore_ascii_case(known)).map_or(6, |(_, rank)| *rank)
 }
 
 /// One lane of a whiteboard: its name and its nodes in the order they were written.
@@ -35,10 +50,19 @@ impl Whiteboard {
         self.layers.is_empty()
     }
 
-    /// Its plan text: a heading per layer, under it one per node with its text, its arrows and its URL.
+    /// A copy whose layers are in top-down stack order, other lanes keeping their write order between Concurrency and
+    /// Third party.
+    pub fn ordered(&self) -> Self {
+        let mut layers = self.layers.clone();
+        layers.sort_by_key(|l| layer_rank(&l.name));
+        Self { layers }
+    }
+
+    /// Its plan text: a heading per layer in top-down stack order, under it one per node with its text, arrows and URL.
     pub fn words(&self) -> String {
+        let ordered = self.ordered();
         let mut blocks = Vec::new();
-        for layer in &self.layers {
+        for layer in &ordered.layers {
             blocks.push(format!("### {}", layer.name));
             for node in &layer.nodes {
                 blocks.push(format!("#### {}", node.name));
@@ -56,8 +80,8 @@ impl Whiteboard {
         blocks.join("\n\n")
     }
 
-    /// Writes one node whole: in place where `layer` holds its name, else last in `layer`, a new layer going last.
-    /// Names are trimmed and compared exactly; the refusal's words otherwise.
+    /// Writes one node whole (in place or last in its layer), keeping layers in top-down stack order.
+    /// Names are trimmed and compared exactly; unknown lanes keep write order between Concurrency and Third party.
     pub fn write(&mut self, layer: &str, node: Node) -> Result<(), String> {
         let layer = layer.trim();
         let node = Node {
@@ -88,6 +112,7 @@ impl Whiteboard {
             Some(old) => *old = node,
             None => nodes.push(node),
         }
+        self.layers.sort_by_key(|l| layer_rank(&l.name));
         Ok(())
     }
 

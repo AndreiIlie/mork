@@ -169,7 +169,7 @@ A full run may carry other board cards of its project, named after its own in it
 Its seats read each carried card after the run's, its edits are announced in the run's rooms, its standing decisions are part of the review's specification, and its board follows the run's: started with it, merged when it lands.
 
 **The code's shape,** on a full card, is part of its specification, carried by each deliverable's plan: the standalone plan its builder builds and the reviewers read the change against.
-A deliverable's plan is its board: one node for each choice the operator could correct (a screen, a table, a module, who reads or writes what, what is removed), its text holding the mechanism whole.
+A deliverable's plan is its board: one node for each choice the operator could correct (a screen, a table, a module, who reads or writes what, what is removed), using one lane per storage technology and terse text (Markdown tables for DB tables and Redis, short lines otherwise) holding the mechanism, what it removes, its proof and its risk.
 At the plan's recap the engine generates the plan's text from that board, and the approve keeps that text as the record the build, later sessions and the reviewers read.
 The plan's approve ask points at the board in the Layers band for the operator to read and correct, and folds that text.
 The outline's recap alone carries a sketch in its hand's own fields, `changes`, then `code_shape` for the modules: plain sentences its approve ask shows.
@@ -223,7 +223,7 @@ What is not on the card or in the clone is lost with a session.
 The card stays the memory of its decisions; the shared memory holds lessons across cards, never a card's.
 
 The work is cut on the card too, never numbered: the builder's named deliverables (`deliverables`), each with its tasks (`plan`, `plan.task`), with no approval; `card.show` returns them.
-A card also holds a board, a drawing of the layers it touches: each layer a lane of named nodes, each node with its text and its arrows to other nodes, shown read-only as the Layers band in the card's room.
+A card also holds a board, a drawing of the layers it touches kept in top-down stack order (UI, UI controller, Route / Network, Validation, Service, Concurrency, concrete storage and other lanes in write order, Third party): each layer a lane of named nodes, each node with its text and its arrows to other nodes, shown read-only as the Layers band in the card's room.
 The card's own builder or foreman draws it with `board.write` and `board.delete`, and no other agent does.
 A write lands on the board of the row the card is in: the card's own during Spec and on a report or review card, the current deliverable's own once a card cut into several deliverables has its outline approved; a card with one deliverable has the one drawing.
 Going back to brief keeps the card's board and drops the deliverables'.

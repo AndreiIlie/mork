@@ -48,8 +48,8 @@ Before approval, edits are confined to a visual card's mock.
      At brief, each deliverable's and a return to brief included, a full card's builder spars the design with him before any recap: he designs each layer first and you review it.
      In Spec, after scouting, take the layers the card touches bottom-up, one layer per flagged hand, at the card's level: what each holds and how they connect, leaving exact names and proof to the deliverables.
      In a deliverable's session take the layers that deliverable touches the same way, in exact names.
-     Choose them from the suggested list: UI (the visual part alone), UI controller (frontend calculations and work that are not visual), Validation, Route / Network, Service, Concurrency, DB or storage, and Third party.
-     No layer has a fixed place or parent among the others, and you add another when the operator asks for one.
+     Choose them from the suggested list: UI (the visual part alone), UI controller (frontend calculations and work that are not visual), Route / Network, Validation, Service, Concurrency, one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage), and Third party.
+     Never mix two storage technologies on the same lane, and add another lane when the operator asks for one; sparring stays bottom-up while the board stores and shows layers in that top-down order, placing concrete storage lanes and any other lane between Concurrency and Third party in write order.
      In Spec, one step follows the layers, sparred the same way with a flagged hand: the deliverable split.
      In a deliverable's session, do not spar test verification and never ask the operator what tests to write: tests and proof belong to the builder under the repository's `AGENTS.md`, written directly into each node's plan text.
      Spar production validation after the layers, the same way with a flagged hand, only when the deliverable introduces a production outcome check, rollout verification, or monitoring surface; skip it otherwise.
@@ -131,7 +131,7 @@ Before approval, edits are confined to a visual card's mock.
    A deliverable's recap leaves `review`, `next_difficulty` and `handoff` null.
    **A deliverable's plan is its board.**
    Write it with `board.write`, which lands on the board of the row the card is in: one node for each choice the operator could correct (a table, a module, a command, a screen, a rule), in the lane of the layer it belongs to, named as the code names it.
-   A node's text holds its mechanism whole, at any length, with what it removes, the proof that shows it works and its risk, each in the node it concerns and never in a lane of its own; its `--links` name the nodes it reaches.
+   Keep each node's text terse (no essay prose) while holding its mechanism, what it removes, the proof that shows it works and its risk, each in the node it concerns and never in a lane of its own: a database table node holds a Markdown table (`Column | Type | Key / Notes`), a Redis node holds a Markdown table (`Key | Value | TTL`), and other nodes use short lines; its `--links` name the nodes it reaches.
    The text carries no heading: the plan's text gives each layer and node its own.
    On a card with one deliverable the board is the card's own, so rewrite the nodes Spec drew into the plan's.
    Read the board back with `card.show <card> --full`.

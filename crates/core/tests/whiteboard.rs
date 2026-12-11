@@ -251,7 +251,7 @@ fn draw_plan(s: &mut Sim) -> &'static str {
     as_builder(s, json!({"board.write": service})).unwrap();
     let ui = json!({"card": CARD, "layer": "UI", "node": "Bills page", "url": "http://web-1.localhost:1/"});
     as_builder(s, json!({"board.write": ui})).unwrap();
-    "### Service\n\n#### totals\n\nSums a month.\n\nArrows to: Bills page\n\n### UI\n\n#### Bills page\n\nOpens: http://web-1.localhost:1/"
+    "### UI\n\n#### Bills page\n\nOpens: http://web-1.localhost:1/\n\n### Service\n\n#### totals\n\nSums a month.\n\nArrows to: Bills page"
 }
 
 fn plan_recap() -> Value {
@@ -354,17 +354,17 @@ fn a_write_withdraws_a_waiting_plan_and_leaves_a_waiting_outline() {
 fn a_cut_cards_plan_is_its_current_deliverables_own_board() {
     let mut s = Sim::new();
     start(&mut s);
-    write(&mut s, "DB or storage", "the card's drawing");
+    write(&mut s, "MySQL", "the card's drawing");
     cut(&mut s, &["Engine", "Window"]);
     approve_outline(&mut s);
     assert!(refused(&mut s, plan_recap()).contains("it holds no node"), "the card's board is not Engine's plan");
 
     let mut s = Sim::new();
     start(&mut s);
-    write(&mut s, "DB or storage", "bills");
+    write(&mut s, "MySQL", "bills");
     approve_outline(&mut s);
     s.turn(BUILDER, plan_recap());
-    assert_eq!(s.card(CARD).draft.as_deref(), Some("### DB or storage\n\n#### bills"));
+    assert_eq!(s.card(CARD).draft.as_deref(), Some("### MySQL\n\n#### bills"));
 }
 
 // A compact `card.show` leaves a board's node texts out, as it leaves plan texts out; the full one keeps them.
@@ -374,11 +374,95 @@ fn a_compact_card_show_leaves_node_texts_out() {
     start(&mut s);
     draw_plan(&mut s);
     let compact = s.operator(json!({"card.show": {"card": CARD}})).unwrap()["card.show"].clone();
-    let node = &compact["board"][0]["nodes"][0];
+    let node = &compact["board"][1]["nodes"][0];
     assert_eq!(
         (node["name"].as_str(), node.get("text"), node["links"][0].as_str()),
         (Some("totals"), None, Some("Bills page"))
     );
     let full = s.operator(json!({"card.show": {"card": CARD, "full": true}})).unwrap()["card.show"].clone();
-    assert_eq!(full["board"][0]["nodes"][0]["text"], " Sums a month. ");
+    assert_eq!(full["board"][1]["nodes"][0]["text"], " Sums a month. ");
+}
+
+#[test]
+fn layers_are_stored_and_rendered_in_top_down_stack_order() {
+    let mut s = Sim::new();
+    start(&mut s);
+    let bottom_up = [
+        ("Third party", "Stripe"),
+        ("Redis", "SessionKey"),
+        ("MySQL", "invoices"),
+        ("Concurrency", "WorkerLock"),
+        ("Service", "Billing"),
+        ("Validation", "InvoiceInput"),
+        ("Route / Network", "POST /invoices"),
+        ("UI controller", "useInvoices"),
+        ("UI", "InvoicesPage"),
+    ];
+    for (layer, name) in bottom_up {
+        write(&mut s, layer, name);
+    }
+    write(&mut s, "Redis", "SessionKey");
+    write(&mut s, "DuckDB", "LedgerParquet");
+    let expected = [
+        "UI",
+        "UI controller",
+        "Route / Network",
+        "Validation",
+        "Service",
+        "Concurrency",
+        "Redis",
+        "MySQL",
+        "DuckDB",
+        "Third party",
+    ];
+    let card = s.card(CARD);
+    let stored: Vec<&str> = card.whiteboard.layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(stored, expected);
+    let words = card.whiteboard.words();
+    let headings: Vec<&str> = words.lines().filter_map(|line| line.strip_prefix("### ")).collect();
+    assert_eq!(headings, expected);
+
+    let mut ci = Whiteboard::default();
+    ci.write("third party", node("Ext")).unwrap();
+    ci.write("CustomStore", node("Blob")).unwrap();
+    ci.write("ui", node("View")).unwrap();
+    let ci_names: Vec<&str> = ci.layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(ci_names, ["ui", "CustomStore", "third party"]);
+}
+
+#[test]
+fn existing_unsorted_boards_render_top_down_on_read() {
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine", "Window"]);
+    approve_outline(&mut s);
+    let unsorted = board(&[
+        ("Third party", &["Stripe"]),
+        ("Redis", &["Cache"]),
+        ("MySQL", &["Users"]),
+        ("Concurrency", &["Mutex"]),
+        ("UI", &["Page"]),
+    ]);
+    let expected = ["UI", "Concurrency", "Redis", "MySQL", "Third party"];
+    let card = s.state.cards.get_mut(&mork_types::CardId::new(CARD)).unwrap();
+    card.whiteboard = unsorted.clone();
+    card.plan.as_mut().unwrap().deliverables[0].whiteboard = unsorted;
+
+    let words = s.card(CARD).whiteboard.words();
+    let headings: Vec<&str> = words.lines().filter_map(|line| line.strip_prefix("### ")).collect();
+    assert_eq!(headings, expected);
+
+    let room = mork_core::views::place::place(&s.state, CARD, Some(0), &Outside::default(), s.ctx());
+    let room_layers: Vec<&str> = room.whiteboard.layers.iter().map(|l| l.name.as_str()).collect();
+    let plan = room.plan.unwrap();
+    let deliv_layers: Vec<&str> =
+        plan.deliverables[0].deliverable.whiteboard.layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(room_layers, expected);
+    assert_eq!(deliv_layers, expected);
+
+    let shown = show(&mut s);
+    let names =
+        |v: &Value| v.as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert_eq!(names(&shown["board"]), expected);
+    assert_eq!(names(&shown["deliverables"][0]["board"]), expected);
 }
