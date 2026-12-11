@@ -214,6 +214,7 @@ A `blocked` ask and every engine ask but a red `triage` ask on a self-sustained 
 Decisions settled by an answer go on the card before anyone acts on them, as marked notes (`card.change --decision`), part of the specification shown to its review card.
 The approved recap is the record for its convention-following defaults.
 A seat never decides a specification question alone or records a decision as its own without an answer to an ask.
+Of the operator's messages, only his explicit yes, the number of an option or a decision he states settles anything, and only what his words cover; a reaction or a question of his settles nothing, as step 4 of the `agreeing-a-specification` skill says.
 When an answer to an ask settles a specification question, the operator's own or an orchestrator's answer the engine marks as on his delegation, record it at once with `--decision`, stating plainly in full the rule it settles, any departure it makes from the card's words or an earlier decision, and, for an orchestrator's answer, the ask it answered.
 The window shows them, and every session starts with the card: a fresh session reads it first (`card.show`), a blind reviewer's excepted.
 After compaction the engine prepends the card specification and its standing decisions to the seat's next prompt.

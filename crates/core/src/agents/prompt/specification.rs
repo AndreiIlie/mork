@@ -133,11 +133,11 @@ fn latest_ask(state: &State, a: &Agent, first: u64, out: &mut String) {
     if ask.open {
         let _ = writeln!(out, "Your latest ask is open: {}", ask.text);
     } else if let Some(at) = ask.answered_ms {
-        // The ask's own words are labelled apart: after "answered:" a seat read them as the answer (fac-913).
-        let _ = writeln!(out, "Your latest ask is answered.\nYou asked: {}", ask.text);
+        // The ask's own words are labelled apart from the reply: run together, a seat read them as the answer (fac-913).
+        let _ = writeln!(out, "Your latest ask closed on a reply.\nYou asked: {}", ask.text);
         if let Some(m) = closing_reply(state, ask, at) {
             let chose = m.choice.map(|n| format!(" (option {n} of your ask)")).unwrap_or_default();
-            let _ = writeln!(out, "{} answered: {}{chose}", super::author(m), m.text);
+            let _ = writeln!(out, "{} replied: {}{chose}", super::author(m), m.text);
         }
     } else {
         let _ = writeln!(out, "Your latest ask is closed: {}", ask.text);

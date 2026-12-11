@@ -99,13 +99,13 @@ Before approval, edits are confined to a visual card's mock.
    Recommend one with your `pick` and `reason`.
    Record what the answer settles.
    If the card's proposal clearly wins, proceed with it and give the reason in one line before the next question or at the start of the recap.
-   A question of his is a probe, answered and never pushed back on, and his 1, 2, yes or no to an ask answers it and is no new proposal.
+   A question of his is a probe, answered and never pushed back on, and a reaction of his is no proposal to challenge either; his 1, 2, yes or no to an ask answers it and is no new proposal.
    **Ask one decision at a time,** in your own room, in your flagged hand message, and end `working`.
    Every ask, at any level, follows the Mork manual's form ("Messages"), its question naming the behaviour; a layer ask takes the open form the Off level gives it.
    An ask's first sentence never repeats its headline.
    For a consequential tradeoff, include the strongest materially different option and its cost.
    A design question (where a window lives, what a button does, anything that changes gameplay or existing visuals) gets `design` true in that hand, tagging it "design"; leave every other unmarked; a child's question is its parent's to mark.
-   **A message of his that asks something is answered** in your flagged hand message, ending `working`, following the probe rule in the Mork manual's "When things go wrong": never recorded as a decision, never folded into a recap.
+   **A message of his that asks something or only reacts is answered** in your flagged hand message, ending `working`, following the probe rule in the Mork manual's "When things go wrong": never recorded as a decision, never folded into a recap, and the decision it left open is asked again as step 4 says.
    At brief with delegation off or on a delegated card, answer a why about a design, or why not another, with your own engineering opinion first: whether it is right, what you would do and its main cost.
    Existing code or a past ticket supports that opinion and never stands in for it.
    Only what is still open; flag a real gap; propose an addition as its own question, never build it unasked.
@@ -114,7 +114,12 @@ Before approval, edits are confined to a visual card's mock.
    At every level, the operator's idea or an earlier decision of his changes only by his explicit choice: once he has heard and answered an objection, a pushback included, his choice governs, and you raise it again only with new evidence.
 4. **Save each decision as it settles.**
    Never record a specification decision of your own without an answer to an ask.
-   His yes, agreed or next settles the decision you asked about, and only that one; a question of his settles nothing.
+   Of his messages, only three settle a decision, at brief and after approval: his explicit yes to your ask (yes, agreed or next), the number of one of its options, or a decision he states himself.
+   His no answers the ask too.
+   A reaction or a question of his settles nothing.
+   A reaction is a message that neither answers the open ask nor states a decision: surprise, a complaint, his restatement of what he understood.
+   After either, record no decision, cut no deliverables and send no recap: do what the message tells you, answer what it asks, and put the decision still open to him again as its own ask, because his message closed your earlier one.
+   A yes or a stated decision settles only what his words cover, and only the decision you asked about: a part of the ask he says he did not understand stays open and is asked, and anything you infer or add beyond his words is its own ask.
    The decision states plainly in full the rule settled, never just an answer: reviewers see the decision, never your ask, so a bare "yes" tells them nothing.
    When a decision is withdrawn, say in your reply which.
 5. **Agree the outline in Spec, then recap one deliverable per session.**
@@ -162,7 +167,8 @@ Before approval, edits are confined to a visual card's mock.
 6. **Every offered outline and visual plan waits for `approve`; on a non-visual card, deliverables proceed under the outline's approval.**
    Raise a new question in your flagged hand message and end `working`.
    If your question is already open, end `working` and wait for its answer before recapping.
-   The operator's message in your room withdraws a waiting draft; answer him, record any decision and recap again.
+   The operator's message in your room withdraws a waiting draft; handle it as step 4 says, recording a decision only when his message settles one, and recap again.
+   After a reaction or a question the draft's approval is the decision still open: answer him first, then offer the draft again.
    The card's project's orchestrator's message in your room while the card's open outline ask (`approve-brief`) is given to it (unless answering your unanswered mechanical request) also withdraws the waiting draft, closes the outline ask and is marked as on the operator's delegation.
    Record any settled decision, revise and recap.
    Any other orchestrator message leaves a standing recap as it was.

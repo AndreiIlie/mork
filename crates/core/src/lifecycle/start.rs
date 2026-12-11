@@ -389,9 +389,10 @@ pub(super) fn first(card: &Card) -> String {
          existing code's facts and no design of yours, before any recap. Raise these asks in your flagged hand \
          (on a self-sustained card the engine gives it to the project's orchestrator automatically; \
          never send a specification question as a message to the orchestrator). Direct request messages to the \
-         orchestrator are for mechanical needs only. Answer a question of his in your flagged hand message, never as a \
-         decision nor in a recap. Cut the card into ordered deliverables, one by default, and record their titles and \
-         intents with `deliverables`. Once the outline's questions are settled, recap it asking nothing, with its \
+         orchestrator are for mechanical needs only. A question or a reaction of his settles nothing: answer it in \
+         your flagged hand message, never as a decision nor in a recap. Cut the card into ordered deliverables, one \
+         by default, and record their titles and intents with `deliverables`. Once the outline's questions are \
+         settled, recap it asking nothing, with its \
          sketch in the hand's `changes` and `code_shape`, one plain sentence each, the outline in its `message`, the \
          first deliverable's difficulty per builder topic in `next_difficulty` and what its session must know in \
          `handoff`, and end `brief-ready`. The offered outline raises an `approve-brief` \
