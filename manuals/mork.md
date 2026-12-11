@@ -40,7 +40,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   Anything else it says settles no specification, carrying only his words.
 - **A full card's builder** (`ex-550/builder`) settles its specification in its card's room, builds it and owns its submission.
   In Spec, its first session, it scouts, records decisions, cuts the deliverables and recaps the card's rough outline, planning no deliverable, its checkout read-only.
-  After the outline's approval a fresh session of it plans the first deliverable, its checkout read-only, and builds it once that plan is approved, its checkout writable; it keeps its seat for fixes until the card ends.
+  After the outline's approval a fresh session of it plans the first deliverable on its board, its checkout read-only, and builds it once its plan moves to build (immediately on `brief-ready` under the outline's approval on a non-visual card, or after the operator's plan and mock approval on a visual card), its checkout writable; it keeps its seat for fixes until the card ends.
   A deliverable another follows ends with a handoff and a fresh session of its own that plans and builds the next.
   It merges the base for joins, runs the checks gate and submits the head.
 - **A foreman** (`ex-550/foreman`) runs a report card, a project look-back pass or a review card from the start.
@@ -136,11 +136,11 @@ A card starts in a mode: **full** (the engine seats the builder at start.
 Its first session is the card's Spec: it agrees an ordered outline of titles and intents plus shared or unresolved rough sketches, and plans no deliverable.
 One deliverable is usual.
 Split large cards and those needing different models by dependency or whole feature.
-Its `brief-ready` recaps that outline, rates the first deliverable (`next_difficulty`) and says what its session must know (`handoff`).
+Its `brief-ready` recaps that outline, rates the first deliverable (`next_difficulty`) and says what its session must know (`handoff`), opening one compact Build gate showing only the ordered deliverables (title and one-line intent) with a Build button.
 The outline's approval releases the Spec's researchers and starts a fresh session of the builder at that rating, the card still at brief.
-Each deliverable's session reads the base or the finished deliverables' diff and handoffs, settles its questions, draws its plan on its board and recaps it, its checkout read-only.
-On a visual card the builder makes the shared mock itself, once the technical questions are settled: the card-wide rough screens in Spec, then each deliverable's screens in its session; the operator approves a deliverable's mock changes with its plan.
-A plan's approval releases its session's researchers and makes the builder's checkout writable, and the session that planned the deliverable builds it.
+Each deliverable's session reads the base or the finished deliverables' diff and handoffs, settles its questions, draws its plan on its board and ends `brief-ready`, its checkout read-only.
+On a non-visual card the engine records that plan as approved under the outline's approval, releases the session's researchers, makes the builder's checkout writable and asks the same session to build with no further approve, stopping only on an open ask (and with delegation off, its layer sparring stays).
+On a visual card the builder makes the shared mock itself, once the technical questions are settled: the card-wide rough screens in Spec, then each deliverable's screens in its session; the operator approves each deliverable's mock changes with its plan, which releases its session's researchers and makes the checkout writable.
 One writer holds the checkout through head capture.
 A `built` that finishes a deliverable another follows rates the next one (`next_difficulty`) and says what it must know (`handoff`): once its head is captured clean, the card returns to brief and the builder plans the next deliverable in a fresh session at that rating.
 The last deliverable's `built` submits the finished build, rating its linked review card foreman's difficulty (`review`).
@@ -170,9 +170,9 @@ Its seats read each carried card after the run's, its edits are announced in the
 
 **The code's shape,** on a full card, is part of its specification, carried by each deliverable's plan: the standalone plan its builder builds and the reviewers read the change against.
 A deliverable's plan is its board: one node for each choice the operator could correct (a screen, a table, a module, who reads or writes what, what is removed), using one lane per storage technology and terse text (Markdown tables for DB tables and Redis, short lines otherwise) holding the mechanism, what it removes, its proof and its risk.
-At the plan's recap the engine generates the plan's text from that board, and the approve keeps that text as the record the build, later sessions and the reviewers read.
-The plan's approve ask points at the board in the Layers band for the operator to read and correct, and folds that text.
-The outline's recap alone carries a sketch in its hand's own fields, `changes`, then `code_shape` for the modules: plain sentences its approve ask shows.
+At the deliverable's `brief-ready` the engine generates the plan's text from that board and records it as approved (immediately under the outline's approval on a non-visual card, or upon the operator's `approve` on a visual card) as the record the build, later sessions and the reviewers read.
+On a visual card a deliverable plan's approve ask points at the board in the Layers band for the operator to read and correct, and folds that text.
+The outline's recap alone carries a sketch in its hand's own fields, `changes`, then `code_shape` for the modules; the compact Build gate shows only the ordered deliverables and a Build button, while the sketch, decisions and outline text stay recorded on the card for later sessions and blind reviewers.
 It stops no build.
 The builder changes any module the agreed behaviour needs.
 A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, a fix round's included, under the rule on additions outside the agreed behaviour.
@@ -191,7 +191,7 @@ In Spec the builder settles the shared outline, following the `agreeing-a-specif
 It settles each deliverable’s questions in that deliverable's fresh session, after reading the base or the finished deliverables' diff and handoffs.
 That skill says when a detail is an ask and when it is a default stated in the recap for `approve`.
 Request a necessary host fact outside the wall directly from the project's orchestrator.
-The card's current delegation level governs who answers those asks and approves non-visual outlines and plans.
+The card's current delegation level governs who answers those asks and approves a non-visual outline.
 
 - **Off:** asks stay the operator's with desktop notices, settled with him in an open conversation.
   At brief a full card's builder spars the design with him before each recap: in Spec one ask per layer the card touches, at the card's level, then the deliverable split; in a deliverable's session one ask per layer it touches, naming code by its exact names.
@@ -202,7 +202,7 @@ The card's current delegation level governs who answers those asks and approves 
   The orchestrator leaves open for the operator an ask that departs from the card's words, reverses an earlier decision of his, or needs his own words.
   No level lets an orchestrator answer such an ask.
 
-No plan approves itself.
+No outline or visual plan approves itself; on a non-visual card, once the outline is approved, each deliverable's `brief-ready` records its board plan under that approval and starts the build with no further approve.
 Step 3 of the `agreeing-a-specification` skill has how a seat words an ask at each level.
 After approval, the builder still settles specification questions and records the decisions.
 A mechanical need outside a seat's wall, a file, a path or a count from the machine, is a direct request message to the project's orchestrator.
@@ -228,7 +228,7 @@ The card's own builder or foreman draws it with `board.write` and `board.delete`
 A write lands on the board of the row the card is in: the card's own during Spec and on a report or review card, the current deliverable's own once a card cut into several deliverables has its outline approved; a card with one deliverable has the one drawing.
 Going back to brief keeps the card's board and drops the deliverables'.
 Nothing checks a board against the code, and it gates no build, check, review or merge.
-A deliverable's plan is its board: a write while that plan waits for approval withdraws its recap, and after the approve the builder changes the board only by going back to brief.
+A deliverable's plan is its board: on a visual card a write while that plan waits for approval withdraws its recap, and once a deliverable's plan is approved the builder changes the board only by going back to brief.
 Commit messages carry no path inside Mork's home.
 When `[internals] hide` is on in `mork.toml`, build submission and push also refuse the configured word list, generation markers, the whole word `mork` in any letter case and seat-name patterns.
 
@@ -380,7 +380,7 @@ A builder on a card of several deliverables also starts fresh at its first fix o
 Setting the percentage to zero leaves the other triggers active.
 A returning reviewer's new session is also given the first task its foreman gave it.
 The new session receives the current card, approved plan, standing decisions and pending request.
-A deliverable's rollover also starts one, at the rating its `built` gave, with the outline's and the finished deliverables' handoffs, and so does the outline's approve, at the rating its recap gave; a plan's approve starts none.
+A deliverable's rollover also starts one, at the rating its `built` gave, with the outline's and the finished deliverables' handoffs, and so does the outline's approve, at the rating its recap gave; a deliverable's move to build starts none.
 Sending a card back to brief starts its builder one too, after any running turn.
 
 ## When things go wrong

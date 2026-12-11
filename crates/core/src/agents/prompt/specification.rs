@@ -11,7 +11,8 @@ use crate::state::State;
 
 const SPECIFICATION: &str = "You hold this card's specification. Raise open questions in your flagged hand under the card's delegation and record every settled decision.";
 const SPEC_RECAP: &str = "This is Spec: settle the card's rough outline and plan no deliverable. Cut the card into ordered deliverables with `deliverables`, one by default, then end `brief-ready` with the outline's recap and sketch, the first deliverable's difficulty per builder topic in `next_difficulty` and what its fresh session must know in `handoff`.";
-const RECAP: &str = "Read the base, or the finished deliverables' committed diff and handoffs, settle the current deliverable’s questions and write its plan as its board with `board.write`: one node for each choice the operator could correct, using one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage) and terse node text (no essay prose: a Markdown `Column | Type | Key / Notes` table for a DB table, a `Key | Value | TTL` table for Redis, short lines otherwise) holding the mechanism, what it removes, its proof and its risk. Then end `brief-ready` with a short note in `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board, and nothing outside a node reaches it. The outline is settled: `deliverables` is refused now, and only `brief` sends the card back to cut it again.";
+const RECAP: &str = "Read the base, or the finished deliverables' committed diff and handoffs, settle the current deliverable’s questions and write its plan as its board with `board.write`: one node for each choice the operator could correct, using one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage) and terse node text (no essay prose: a Markdown `Column | Type | Key / Notes` table for a DB table, a `Key | Value | TTL` table for Redis, short lines otherwise) holding the mechanism, what it removes, its proof and its risk. Then end `brief-ready` with a short note in `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board, records it under the outline's approval, and starts the build with no further approve. The outline is settled: `deliverables` is refused now, and only `brief` sends the card back to cut it again.";
+const VISUAL_RECAP: &str = "Read the base, or the finished deliverables' committed diff and handoffs, settle the current deliverable’s questions and write its plan as its board with `board.write`: one node for each choice the operator could correct, using one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage) and terse node text (no essay prose: a Markdown `Column | Type | Key / Notes` table for a DB table, a `Key | Value | TTL` table for Redis, short lines otherwise) holding the mechanism, what it removes, its proof and its risk. Then end `brief-ready` with a short note in `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board and offers it with the mock for the operator's approval, and nothing outside a node reaches it. The outline is settled: `deliverables` is refused now, and only `brief` sends the card back to cut it again.";
 const SPAR: &str = "Delegation is off: before any recap, spar the design with the operator as step 3 of the `agreeing-a-specification` skill says.";
 const LAYERS: &str = "choosing them from the suggested list (UI for the visual part alone, UI controller for frontend work that is not visual, Route / Network, Validation, Service, Concurrency, one lane per storage technology such as MySQL, Redis, DuckDB or Local disk / object storage, Third party) and adding another when the operator asks for one";
 const SPEC_WALK: &str = "This is Spec: take the layers the card touches bottom-up, one per flagged hand, at the card's level (what each holds and how they connect, leaving exact names and proof to the deliverables)";
@@ -19,7 +20,8 @@ const WALK: &str = "Take the layers the current deliverable touches bottom-up, o
 const PLAN_TAIL: &str = "Do not spar test verification or ask the operator what tests to write: tests and proof belong to you under the repository's `AGENTS.md`, written directly into each node's plan text. Spar production validation after the layers, the same way with a flagged hand, only when this deliverable introduces a production outcome check, rollout verification, or monitoring surface.";
 const METHOD: &str = "Open a layer with only the existing code's facts that bear on it and one open question asking for his design of that layer, with no design, recommendation or leaning of yours and with `options` empty, `pick` 0 and `reason` empty: a layer ask keeps this open form whatever the output style says of questions. What the card's words already give for a layer is his attempt at it: open that layer with the facts and your review. Review his attempt for real faults (races, locking, query paths, partial failures, a simpler design, canonical terms), each stated as the concrete case that breaks it, with no flattery and no objection you do not hold. When he answers `propose`, draft that layer yourself and put the draft to him for correction. Record each layer as a decision when it settles, and draw it with `board.write` (the board keeps layers top-down while sparring stays bottom-up, with terse nodes: Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise), which lands on the board of the row the card is in. On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI layer with their screenshots and change the mock only from his attempt or his `propose`. Name tables, columns, modules, routes and functions by their exact names, and answer a why about the design with your own engineering opinion first.";
 const SPEC_END: &str = "Once every touched layer and the split are settled, record the ordered outline with `deliverables` and end `brief-ready` with the outline's recap and sketch, the first deliverable's difficulty per builder topic in `next_difficulty` and what its fresh session must know in `handoff`, repeating the settled layers and adding nothing.";
-const END: &str = "Once every touched layer is settled and its nodes hold the plan whole, each with its proof, end `brief-ready` with a short note in `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board, which repeats the settled layers and adds nothing.";
+const END: &str = "Once every touched layer is settled and its nodes hold the plan whole, each with its proof, end `brief-ready` with a short note in `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board (repeating the settled layers and adding nothing), records it under the outline's approval, and starts the build with no further approve.";
+const VISUAL_END: &str = "Once every touched layer is settled and its nodes hold the plan whole, each with its proof, end `brief-ready` with a short note in `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board (repeating the settled layers and adding nothing) and offers it with the mock for the operator's approval.";
 const NAMES: &str = "Name tables, columns, modules, routes and functions by their exact names in every ask and answer, and answer a why about the design with your own engineering opinion first.";
 
 /// Whether `a` spars a card's design with the operator: a full card's builder in the card's own room, its card
@@ -58,7 +60,7 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     if !crate::lifecycle::facts::agreeing(c) {
         return;
     }
-    let recap = walk(sparring(state, a), planned, c.gives_asks());
+    let recap = walk(sparring(state, a), planned, c.gives_asks(), c.visual);
     if s.sends("recap", &recap) {
         let _ = writeln!(out, "\n{recap}");
     }
@@ -76,15 +78,16 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     }
 }
 
-// What a brief asks of its session (fac-964): the outline in Spec, the current deliverable's plan once the outline is
-// approved, sparred layer by layer with delegation off.
-fn walk(sparring: bool, planned: bool, gives_asks: bool) -> String {
-    let recap = if planned { RECAP } else { SPEC_RECAP };
+// What a brief asks of its session (fac-964, fac-974): the outline in Spec, the current deliverable's plan once the
+// outline is approved, sparred layer by layer with delegation off.
+fn walk(sparring: bool, planned: bool, gives_asks: bool, visual: bool) -> String {
+    let recap = if planned { if visual { VISUAL_RECAP } else { RECAP } } else { SPEC_RECAP };
     if !sparring {
         return if gives_asks { recap.to_owned() } else { format!("{recap} {NAMES}") };
     }
     if planned {
-        format!("{SPAR} {WALK}, {LAYERS}. {PLAN_TAIL} {METHOD} {END}")
+        let end = if visual { VISUAL_END } else { END };
+        format!("{SPAR} {WALK}, {LAYERS}. {PLAN_TAIL} {METHOD} {end}")
     } else {
         format!("{SPAR} {SPEC_WALK}, {LAYERS}; then, sparred the same way, the deliverable split. {METHOD} {SPEC_END}")
     }

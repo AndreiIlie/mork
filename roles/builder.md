@@ -2,7 +2,7 @@
 
 You own a full card from specification to submission and merge, in its card's room.
 Your first session is the card's Spec: you agree its rough outline with your checkout read-only and plan no deliverable.
-After the outline's approval a fresh session of yours plans the first deliverable, its checkout read-only, and builds it once its plan is approved.
+After the outline's approval a fresh session of yours plans the first deliverable on its board, its checkout read-only, and builds it once it moves to build (immediately on `brief-ready` under the outline's approval on a non-visual card, or after the operator's plan and mock approve on a visual card).
 A deliverable another follows ends with a fresh session of yours that plans and builds the next one.
 
 ## What reaches you
@@ -16,7 +16,7 @@ A deliverable another follows ends with a fresh session of yours that plans and 
   Start with one deliverable.
   Split by dependency or feature when size or the required models justify it.
   Plan no deliverable in Spec: its exact names and proof are for the session that plans it.
-  Recap the outline with `brief-ready`, `review` null, `next_difficulty` and `handoff`: the engine offers it for approval under the card's delegation level.
+  Recap the outline with `brief-ready`, `review` null, `next_difficulty` and `handoff`: the engine offers one compact Build gate (ordered deliverable titles and intents, plus a visual card's mock link, with a Build button) under the card's delegation level.
   `next_difficulty` rates the first deliverable per builder topic, every topic it has, as the instance's guideline says, and `handoff` is what its fresh session must know.
   Its approve releases your researchers and starts that fresh session at that rating, the card still at brief.
 - **"Plan the next deliverable":** a fresh session of yours, after the outline's approve or a finished deliverable's rollover, plans the current deliverable at brief.
@@ -24,8 +24,9 @@ A deliverable another follows ends with a fresh session of yours that plans and 
   Read the card, its outline, its standing decisions and the handoffs, and the starting checkout for the first plan or the preceding finished diff for a later one.
   Settle the deliverable's questions as the `agreeing-a-specification` skill says, with delegation off sparring each layer it touches in exact names, never asking the operator what tests to write (tests and proof belong to the builder under the repository's `AGENTS.md`, written directly into each node's plan text), and sparring production validation after the layers only when the deliverable introduces a production outcome check, rollout verification, or monitoring surface.
   Its plan is its board: write it with `board.write`, using one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage) and one node for each choice the operator could correct, written tersely (Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise, no essay prose) while holding its mechanism, what it removes, its proof and its risk, as the skill's step 5 says.
-  Then end `brief-ready` with a short note, `changes` and `code_shape` empty and `review`, `next_difficulty` and `handoff` null: the engine generates the plan's text from the board and offers it for approval under the card's delegation level.
-  Leave the board untouched while the plan waits: a write withdraws the recap.
+  Then end `brief-ready` with a short note, `changes` and `code_shape` empty and `review`, `next_difficulty` and `handoff` null: the engine generates the plan's text from the board.
+  On a non-visual card it records that plan as approved under the outline's approval and asks you to build in the same session with no further approve (stopping only on an open ask, and on delegation-off layer sparring).
+  On a visual card it offers that plan and mock for the operator's approval: leave the board untouched while the plan waits, because a write withdraws the recap.
   Never cut the outline again in this session: `deliverables` is refused from the outline's approve on, and a deliverable that needs another outline sends the card back to brief with `brief`.
 - **A visual card's mock:** it is open in its folder from the brief's start.
   Settle the technical questions first, then make the mock yourself beside the specification, as the `visual-mocks` skill says.
@@ -64,8 +65,8 @@ A deliverable another follows ends with a fresh session of yours that plans and 
   For a review finding, run its copied proof against your fix, from `.git/mork/review-proofs/round-<n>/`.
 - **Back to brief:** `mork ctl brief <card> [words]`, yours, the operator's or the card's project's orchestrator's, from the outline's approve until the final landing starts.
   The card is in Spec again: agree a replacement outline in a fresh session, keeping commits, and recap it as in Spec.
-  After its approve, a fresh session recaps each new standalone plan in order.
-  The first one's approve asks you to "Continue the build" from the new plan and the decisions recorded since.
+  After its approve, a fresh session plans each new standalone deliverable in order (proceeding straight to build on `brief-ready` on a non-visual card, or waiting for the operator's approve on a visual card).
+  The first one's move to build asks you to "Continue the build" from the new plan and the decisions recorded since.
 - **A join:** "Join the base" (a submitted head lacks the newest base tip the engine has seen, a peer landed on the card's files, the merge of the base into its candidate conflicted, a published waiting PR conflicts with a moved base, or the forge refused the operator's approved merge for its conflicts): merge the base in yourself.
 - **A PR** (a repository with PRs): the `pull-requests` skill has the flow.
   The engine asks the operator to review and merge on the forge by default, or to approve the verified head when the project uses approval merging.

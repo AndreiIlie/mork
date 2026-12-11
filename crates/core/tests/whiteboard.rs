@@ -51,7 +51,6 @@ fn approve_plan(s: &mut Sim) {
     let mut recap = reply("brief-ready", "Plan");
     recap["hand"]["message"] = json!("Build the approved deliverable.");
     s.turn(BUILDER, recap);
-    s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.stage(CARD), Stage::Build);
 }
 
@@ -273,8 +272,8 @@ fn refused(s: &mut Sim, recap: Value) -> String {
     reason
 }
 
-// fac-964: a deliverable's plan is its board. Its recap's text is generated from the board, its hand's message only the
-// room's note, and the approve keeps that text as the record.
+// fac-964, fac-974: a deliverable's plan is its board. On a non-visual card `brief-ready` records that board text
+// under the outline's approval and moves straight to Build; on a visual card it waits for the operator's approve.
 #[test]
 fn a_plans_recap_takes_its_text_from_its_board_and_the_approve_keeps_it() {
     let mut s = Sim::new();
@@ -283,20 +282,39 @@ fn a_plans_recap_takes_its_text_from_its_board_and_the_approve_keeps_it() {
     let text = draw_plan(&mut s);
     s.turn(BUILDER, plan_recap());
     let c = s.card(CARD);
+    assert!(c.draft.is_none() && c.sketch.is_none() && plan_ask(&s).is_none());
+    let approved = c.plan.as_ref().and_then(|p| p.deliverables[0].approved.as_ref()).expect("self-approved plan");
+    assert_eq!((c.stage, approved.text.as_str()), (Stage::Build, text));
+    assert!(s.owed(BUILDER), "non-visual deliverable moves straight to build");
+    let row = s.journal.iter().find(|(_, k, _, _)| k == "brief.approved").expect("the approval's row");
+    assert_eq!(row.3["brief"], text);
+
+    let mut sv = Sim::new();
+    sv.config.mork.vite = Some("vite".into());
+    sv.board(CARD, "web");
+    sv.operator(json!({"start": {"card": CARD, "visual": true, "difficulty": "3.5"}})).unwrap();
+    sv.settle_actions();
+    let id = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
+    sv.end_job(&id, json!({}));
+    sv.settle_actions();
+    approve_outline(&mut sv);
+    let text = draw_plan(&mut sv);
+    sv.turn(BUILDER, plan_recap());
+    let c = sv.card(CARD);
     assert_eq!((c.draft.as_deref(), c.sketch.as_ref()), (Some(text), None));
-    let ask = plan_ask(&s).expect("the plan's ask");
-    assert_eq!(ask.text, "Approve Implementation");
-    let posted = s.messages(CARD).into_iter().find(|m| Some(m.seq) == ask.seq).expect("the recap's hand");
+    let ask = plan_ask(&sv).expect("the visual plan's ask");
+    assert!(ask.text.starts_with("Approve Implementation"), "{}", ask.text);
+    let posted = sv.messages(CARD).into_iter().find(|m| Some(m.seq) == ask.seq).expect("the recap's hand");
     assert_eq!(posted.text, "The plan is drawn.", "the room shows the note, not the plan");
-    let sc = mork_core::views::screen::screen(&s.state, &Outside::default(), s.ctx());
+    let sc = mork_core::views::screen::screen(&sv.state, &Outside::default(), sv.ctx());
     let brief = sc.hands.iter().find(|h| h.ask == ask.id).and_then(|h| h.brief.clone()).expect("its sections");
     assert!(brief.board && brief.changes.is_empty() && brief.code_shape.is_empty());
     assert_eq!(brief.detail.as_deref(), Some(text));
-    s.operator(json!({"approve": {"card": CARD}})).unwrap();
-    let c = s.card(CARD);
+    sv.operator(json!({"approve": {"card": CARD}})).unwrap();
+    let c = sv.card(CARD);
     let approved = c.plan.as_ref().and_then(|p| p.deliverables[0].approved.as_ref()).expect("its approval");
     assert_eq!((c.stage, approved.text.as_str()), (Stage::Build, text));
-    let row = s.journal.iter().find(|(_, k, _, _)| k == "brief.approved").expect("the approval's row");
+    let row = sv.journal.iter().find(|(_, k, _, _)| k == "brief.approved").expect("the approval's row");
     assert_eq!(row.3["brief"], text);
 }
 
@@ -330,7 +348,13 @@ fn a_write_withdraws_a_waiting_plan_and_leaves_a_waiting_outline() {
 
     for delete in [false, true] {
         let mut s = Sim::new();
-        start(&mut s);
+        s.config.mork.vite = Some("vite".into());
+        s.board(CARD, "web");
+        s.operator(json!({"start": {"card": CARD, "visual": true, "difficulty": "3.5"}})).unwrap();
+        s.settle_actions();
+        let id = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
+        s.end_job(&id, json!({}));
+        s.settle_actions();
         approve_outline(&mut s);
         draw_plan(&mut s);
         s.turn(BUILDER, plan_recap());
@@ -364,7 +388,9 @@ fn a_cut_cards_plan_is_its_current_deliverables_own_board() {
     write(&mut s, "MySQL", "bills");
     approve_outline(&mut s);
     s.turn(BUILDER, plan_recap());
-    assert_eq!(s.card(CARD).draft.as_deref(), Some("### MySQL\n\n#### bills"));
+    let c = s.card(CARD);
+    let approved = c.plan.as_ref().and_then(|p| p.deliverables[0].approved.as_ref()).expect("approved");
+    assert_eq!((c.stage, approved.text.as_str()), (Stage::Build, "### MySQL\n\n#### bills"));
 }
 
 // A compact `card.show` leaves a board's node texts out, as it leaves plan texts out; the full one keeps them.

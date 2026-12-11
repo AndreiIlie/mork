@@ -190,7 +190,7 @@ fn hands(state: &State, ctx: Ctx<'_>) -> Vec<HandView> {
                     .card
                     .as_ref()
                     .and_then(|id| state.cards.get(id))
-                    .filter(|_| a.kind == AskKind::ApproveBrief)
+                    .filter(|c| a.kind == AskKind::ApproveBrief && crate::lifecycle::facts::outline_approved(c))
                     .map(|c| super::overview::standing(state, c))
                     .unwrap_or_default(),
                 choices: a.choices.clone(),
@@ -214,18 +214,24 @@ fn brief(state: &State, a: &mork_types::ask::Ask, ctx: Ctx<'_>) -> Option<mork_t
         return None;
     }
     let mock = crate::lifecycle::mock::link(c, ctx.config).filter(|_| crate::lifecycle::mock::briefing(c));
+    if !crate::lifecycle::facts::outline_approved(c) {
+        let deliverables = c
+            .plan
+            .iter()
+            .flat_map(|p| &p.deliverables)
+            .map(|d| mork_types::view::BriefDeliverable { name: d.name.clone(), intent: d.intent.clone() })
+            .collect();
+        return Some(mork_types::view::BriefView { mock, deliverables, ..Default::default() });
+    }
     let sketch = c.sketch.clone().unwrap_or_default();
     let detail = c.draft.as_deref().map(|plan| plan.strip_prefix(&sketch.words()).unwrap_or(plan).trim().to_owned());
     Some(mork_types::view::BriefView {
-        deliverable: if crate::lifecycle::facts::outline_approved(c) {
-            c.plan.as_ref().and_then(|p| p.deliverable()).map(|d| d.name.clone())
-        } else {
-            Some("Outline".to_owned())
-        },
+        deliverable: c.plan.as_ref().and_then(|p| p.deliverable()).map(|d| d.name.clone()),
         detail,
         changes: sketch.changes,
         code_shape: sketch.code_shape,
         mock,
-        board: crate::lifecycle::facts::outline_approved(c),
+        board: true,
+        deliverables: Vec::new(),
     })
 }

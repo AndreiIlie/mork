@@ -133,9 +133,28 @@ function Fold({ label, count, text }: { label: string; count?: number; text: str
   );
 }
 
-// The outline's approve: its typed sketch's changes and the card's decisions; its code shape and long text fold.
-// A plan's points at its board in the Layers band and folds the board's text; no sketch and no board, plain prose.
+// The outline's Build gate shows only its ordered deliverables (plus a visual card's mock link).
+// A visual plan's approve points at its board in the Layers band and folds the board's text; no sketch and no board, plain prose.
 function ApproveBody({ words, brief, decisions }: { words: string; brief?: BriefView; decisions: string[] }) {
+  const deliverables = brief?.deliverables ?? [];
+  if (deliverables.length > 0) {
+    return (
+      <div className="flex flex-col gap-2 text-copy-14 text-gray-1000">
+        <ol className="space-y-2">
+          {deliverables.map((d, i) => (
+            <li key={i} className="flex gap-2.5">
+              <span className="shrink-0 font-mono text-label-12 tabular-nums leading-5 text-gray-700">{i + 1}.</span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-label-14 font-medium text-gray-1000">{d.name}</span>
+                {d.intent !== undefined && d.intent !== "" && <span className="text-copy-14 text-gray-900">{d.intent}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+        {brief?.mock !== undefined && <Markdown text={`mock: ${brief.mock}`} className="text-gray-1000" />}
+      </div>
+    );
+  }
   const changes = brief?.changes ?? [];
   const code = brief?.code_shape ?? [];
   // With no sketch above it and no board to point at, the text is all the ask shows, so it stays open.

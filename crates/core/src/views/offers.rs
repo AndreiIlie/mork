@@ -49,14 +49,23 @@ pub fn actions(state: &State, place: &str, ctx: Ctx<'_>) -> Vec<Offer> {
     out
 }
 
+fn is_outline_ask(state: &State, a: &Ask) -> bool {
+    a.kind == AskKind::ApproveBrief
+        && a.card
+            .as_ref()
+            .and_then(|id| state.cards.get(id))
+            .is_some_and(|c| !crate::lifecycle::facts::outline_approved(c))
+}
+
 fn card_actions(state: &State, card: &CardId, ctx: Ctx<'_>) -> Vec<Offer> {
     let c = || card.clone();
     let approval = state
         .asks
         .values()
         .find(|a| a.open && a.card.as_ref() == Some(card) && matches!(a.kind, AskKind::ApproveBrief | AskKind::Mock));
+    let approve_label = if approval.is_some_and(|a| is_outline_ask(state, a)) { "Build" } else { "approve" };
     let candidates = [
-        ("approve", Command::Approve { card: c(), ask: approval.map(|a| a.id.clone()) }),
+        (approve_label, Command::Approve { card: c(), ask: approval.map(|a| a.id.clone()) }),
         ("mock", Command::Mock { card: c() }),
         ("merge", Command::Merge { card: c() }),
         ("done", Command::Done { card: c() }),
@@ -128,7 +137,17 @@ fn control(state: &State, name: &str, position: usize, choices: Vec<(&str, Comma
 // it now.
 fn for_ask(state: &State, ask: &str, ctx: Ctx<'_>) -> Vec<Offer> {
     let Some(a) = state.asks.get(ask).filter(|a| a.open) else { return Vec::new() };
-    answers_with(a, |k| state.agents.get(k)).into_iter().filter(|o| accepted(state, &o.command, ctx)).collect()
+    let outline = is_outline_ask(state, a);
+    answers_with(a, |k| state.agents.get(k))
+        .into_iter()
+        .filter(|o| accepted(state, &o.command, ctx))
+        .map(|mut o| {
+            if outline && matches!(o.command, Command::Approve { .. }) {
+                o.label = "Build".to_owned();
+            }
+            o
+        })
+        .collect()
 }
 
 /// What an open ask's hand offers: its answers, then delegation and advice until given (fac-239).

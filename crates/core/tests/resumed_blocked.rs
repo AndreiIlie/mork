@@ -53,7 +53,6 @@ fn resume_wakes_builder_at_brief_and_build() {
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- module: src\n---\nThe plan.");
     s.recap(CARD, recap);
-    s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
     assert_eq!(s.stage(CARD), Stage::Build);
 

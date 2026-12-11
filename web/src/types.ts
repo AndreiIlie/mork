@@ -146,6 +146,11 @@ export type BoardView = {
   done: BoardGroup;
 };
 
+export type BriefDeliverable = {
+  name: string;
+  intent?: string;
+};
+
 export type BriefView = {
   deliverable?: string;
   detail?: string;
@@ -153,6 +158,7 @@ export type BriefView = {
   code_shape?: Array<string>;
   mock?: string;
   board?: boolean;
+  deliverables?: Array<BriefDeliverable>;
 };
 
 export type BuilderRow = {

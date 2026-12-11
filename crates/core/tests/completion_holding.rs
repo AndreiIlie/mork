@@ -123,24 +123,41 @@ fn the_outlines_approval_discards_held_scout_reports() {
 
 #[test]
 fn a_plans_approval_discards_held_scout_reports() {
+    // Visual deliverable: waits for operator approve, which discards held scout reports and releases researchers.
     let mut sim = Sim::new();
     let (card, builder) = ("web-12", "web-12/builder");
     briefing(&mut sim);
+    let c = sim.state.cards.get_mut(card).unwrap();
+    c.visual = true;
+    c.mock =
+        Some(mork_types::card::Mock { step: mork_types::card::MockStep::Open, port: Some(4401), ..Default::default() });
     sim.outline_approved(card);
     sim.draw(card, "The plan.");
     let mut recap = reply("brief-ready", "Plan ready");
     recap["hand"]["message"] = json!("The plan.");
-    let (first, _) = scouts(&mut sim, recap);
+    let (first, _) = scouts(&mut sim, recap.clone());
     finish_turn(&mut sim, first, reply("reported", "Part A checked"));
     assert!(sim.state.agents[builder].held_reports.is_some());
     sim.operator(json!({"approve": {"card": card}})).unwrap();
 
     assert_eq!(sim.stage(card), mork_types::card::Stage::Build);
     let scouting = sim.state.agents.keys().any(|k| k.as_str().contains("/researcher-"));
-    assert!(!scouting, "a plan's approve releases the researchers its session scouted with");
-    let builder = &sim.state.agents[builder];
-    assert!(builder.held_reports.is_none());
-    assert!(builder.build_wake);
+    assert!(!scouting, "a visual plan's approve releases the researchers its session scouted with");
+    let state_builder = &sim.state.agents[builder];
+    assert!(state_builder.held_reports.is_none());
+    assert!(state_builder.build_wake);
+
+    // Non-visual deliverable: brief-ready self-approves under the outline approval and releases scouts immediately.
+    let mut nv = Sim::new();
+    briefing(&mut nv);
+    nv.outline_approved(card);
+    nv.draw(card, "The plan.");
+    let spawn_one = json!({"spawn": {"card": card, "role": "researcher", "task": "Check A", "difficulty": "code=2.0"}});
+    nv.turn_sending(builder, &[spawn_one], recap);
+    assert_eq!(nv.stage(card), mork_types::card::Stage::Build);
+    assert!(!nv.state.agents.keys().any(|k| k.as_str().contains("/researcher-")));
+    assert!(nv.state.agents[builder].held_reports.is_none());
+    assert!(nv.state.agents[builder].build_wake);
 }
 
 #[test]

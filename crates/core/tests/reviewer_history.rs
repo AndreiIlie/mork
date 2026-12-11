@@ -410,7 +410,6 @@ fn replan_and_ask_next_round(sim: &mut Sim, card: &str, head: &str) {
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
     sim.recap(card, recap);
-    sim.operator(json!({"approve": {"card": card}})).unwrap();
     sim.settle_actions();
     sim.cmd(
         Sender::Agent(format!("{card}/builder").into()),

@@ -156,3 +156,54 @@ test("a plan approval folds the long plan under Full plan when it has a sketch a
   assert.match(drawn, /Full plan/);
   assert.doesNotMatch(drawn, /The board&#x27;s text\./);
 });
+
+test("the outline Build gate renders only the ordered deliverable list, optional mock link, and primary Build button", () => {
+  const html = renderToStaticMarkup(
+    createElement(InlineAsk, {
+      live: true,
+      hand: {
+        ask: "fac-974/approve-brief/1",
+        kind: "approve-brief",
+        words: "Approve the outline",
+        decisions: ["Should not appear on outline gate"],
+        offers: [{ label: "Build", command: { approve: { card: "fac-974", ask: "fac-974/approve-brief/1" } } }],
+        brief: {
+          deliverables: [
+            { name: "Ordered Layers board", intent: "Keep layers top-down on write and read." },
+            { name: "Single Build gate", intent: "Approve once after Spec." },
+          ],
+          changes: ["Hidden sketch change"],
+          code_shape: ["Hidden code shape"],
+          detail: "Hidden prose recap.",
+        },
+      },
+    }),
+  );
+
+  assert.match(html, /1\./);
+  assert.match(html, /Ordered Layers board/);
+  assert.match(html, /Keep layers top-down on write and read\./);
+  assert.match(html, /2\./);
+  assert.match(html, /Single Build gate/);
+  assert.match(html, /Approve once after Spec\./);
+  assert.match(html, /bg-gray-1000[^>]*>Build</);
+  assert.doesNotMatch(html, /What changes|Code shape|Decisions|Full plan|Hidden prose recap|Should not appear/);
+
+  const visualHtml = renderToStaticMarkup(
+    createElement(InlineAsk, {
+      live: true,
+      hand: {
+        ask: "fac-974/approve-brief/2",
+        kind: "approve-brief",
+        words: "Approve the outline",
+        offers: [{ label: "Build", command: { approve: { card: "fac-974", ask: "fac-974/approve-brief/2" } } }],
+        brief: {
+          deliverables: [{ name: "Screens", intent: "Update the card room." }],
+          mock: "http://fac-974.localhost:41001/",
+        },
+      },
+    }),
+  );
+  assert.match(visualHtml, /Screens/);
+  assert.match(visualHtml, /http:\/\/fac-974\.localhost:41001\//);
+});

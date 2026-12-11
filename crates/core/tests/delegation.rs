@@ -48,6 +48,11 @@ fn start_brief(s: &mut Sim, card: &str, extra: serde_json::Value) {
     assert_eq!(s.stage(card), Stage::Brief);
 }
 
+fn offer_outline(s: &mut Sim, card: &str) -> Decision {
+    s.outline(card);
+    s.turn(&format!("{card}/builder"), common::outline_recap())
+}
+
 fn offer_plan(s: &mut Sim, card: &str) -> Decision {
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
@@ -112,15 +117,17 @@ fn answer_asks_are_auto_given_without_notice_when_self_sustained_and_notified_be
 fn only_a_self_sustained_non_visual_plan_is_given_and_a_visual_plan_stays_operators() {
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({"self-sustained": true}));
-    let d = offer_plan(&mut s, CARD);
-    assert_eq!(s.stage(CARD), Stage::Brief, "a self-sustained plan must not self-approve");
+    let d = offer_outline(&mut s, CARD);
+    assert_eq!(s.stage(CARD), Stage::Brief, "a self-sustained outline must not self-approve");
     let ask = open_ask(&s, AskKind::ApproveBrief);
     assert!(ask.given);
     assert!(!ask.notice);
     assert!(!notifies(&d, ask.id.as_str()));
     assert_eq!(given_events(&d).len(), 1);
     s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
-    assert_eq!(s.stage(CARD), Stage::Build);
+    assert_eq!(s.stage(CARD), Stage::Brief);
+    offer_plan(&mut s, CARD);
+    assert_eq!(s.stage(CARD), Stage::Build, "non-visual deliverable proceeds under the outline approval");
     let approved = s
         .messages(CARD)
         .into_iter()
@@ -129,13 +136,14 @@ fn only_a_self_sustained_non_visual_plan_is_given_and_a_visual_plan_stays_operat
 
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({"delegated": true}));
-    let d = offer_plan(&mut s, CARD);
+    let d = offer_outline(&mut s, CARD);
     let ask = open_ask(&s, AskKind::ApproveBrief);
-    assert!(!ask.given && ask.notice, "a delegated card's plan ask stays the operator's");
+    assert!(!ask.given && ask.notice, "a delegated card's outline ask stays the operator's");
     assert!(notifies(&d, ask.id.as_str()) && given_events(&d).is_empty());
     let err = s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap_err();
     assert_eq!(err.code, ErrorCode::Buzz);
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    offer_plan(&mut s, CARD);
     assert_eq!(s.stage(CARD), Stage::Build);
 
     let mut s = Sim::new();
@@ -154,17 +162,17 @@ fn only_a_self_sustained_non_visual_plan_is_given_and_a_visual_plan_stays_operat
 fn own_project_orchestrator_words_withdraw_a_given_plan_and_leave_ungiven_waiting() {
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({"self-sustained": true}));
-    offer_plan(&mut s, CARD);
+    offer_outline(&mut s, CARD);
     let ask_id = open_ask(&s, AskKind::ApproveBrief).id.clone();
 
     let other = Sender::Orchestrator("ex".into());
     s.cmd(other, json!({"say": {"place": CARD, "text": "Other project note"}})).unwrap();
-    assert!(s.card(CARD).recap, "another project's orchestrator leaves a waiting plan waiting");
+    assert!(s.card(CARD).recap, "another project's orchestrator leaves a waiting outline waiting");
     assert!(s.state.asks[&ask_id].open);
 
     let own = Sender::Orchestrator("web".into());
     s.cmd(own, json!({"say": {"place": CARD, "text": "Split step 2 before approving"}})).unwrap();
-    assert!(!s.card(CARD).recap, "own-project orchestrator holding the given plan ask withdraws it");
+    assert!(!s.card(CARD).recap, "own-project orchestrator holding the given outline ask withdraws it");
     assert!(s.card(CARD).draft.is_none());
     assert!(!s.state.asks[&ask_id].open);
     let last = s.messages(CARD).pop().unwrap();
@@ -172,10 +180,10 @@ fn own_project_orchestrator_words_withdraw_a_given_plan_and_leave_ungiven_waitin
 
     let mut off = Sim::new();
     start_brief(&mut off, CARD, json!({}));
-    offer_plan(&mut off, CARD);
+    offer_outline(&mut off, CARD);
     let ungiven_id = open_ask(&off, AskKind::ApproveBrief).id.clone();
     off.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Note while ungiven"}})).unwrap();
-    assert!(off.card(CARD).recap, "ungiven plan ask stays waiting through orchestrator words");
+    assert!(off.card(CARD).recap, "ungiven outline ask stays waiting through orchestrator words");
     assert!(off.state.asks[&ungiven_id].open);
     let msg = off.messages(CARD).pop().unwrap();
     assert!(msg.delegated.is_none());
@@ -196,7 +204,7 @@ fn set_level(s: &mut Sim, level: Value) -> Decision {
 fn only_reaching_self_sustained_gives_waiting_asks_and_gives_each_once() {
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({}));
-    offer_plan(&mut s, CARD);
+    offer_outline(&mut s, CARD);
     let plan_ask = open_ask(&s, AskKind::ApproveBrief).id.clone();
     assert!(!s.state.asks[&plan_ask].given);
 
@@ -206,7 +214,7 @@ fn only_reaching_self_sustained_gives_waiting_asks_and_gives_each_once() {
     assert!(given_events(&delegated).is_empty());
 
     let reached = set_level(&mut s, json!({"self-sustained": true}));
-    assert_eq!(s.stage(CARD), Stage::Brief, "reaching self-sustained must not approve a waiting plan");
+    assert_eq!(s.stage(CARD), Stage::Brief, "reaching self-sustained must not approve a waiting outline");
     assert!(s.state.asks[&plan_ask].given);
     let givens = given_events(&reached);
     assert_eq!(givens.len(), 1);
@@ -229,7 +237,7 @@ fn visual_off_on_self_sustained_waiting_plan_gives_plan_without_mock_link() {
         let mut s = Sim::new();
         s.config.mork.vite = Some("vite".into());
         start_brief(&mut s, CARD, json!({"self-sustained": given, "visual": true}));
-        offer_plan(&mut s, CARD);
+        offer_outline(&mut s, CARD);
         let old = open_ask(&s, AskKind::ApproveBrief);
         let stale = old.id.clone();
         assert!(!old.given);
@@ -242,7 +250,7 @@ fn visual_off_on_self_sustained_waiting_plan_gives_plan_without_mock_link() {
         assert_eq!(s.stage(CARD), Stage::Brief);
         let next = open_ask(&s, AskKind::ApproveBrief);
         assert_eq!(next.given, given);
-        assert!(!next.text.contains("mock:"), "re-offered plan ask must drop the mock link: {}", next.text);
+        assert!(!next.text.contains("mock:"), "re-offered outline ask must drop the mock link: {}", next.text);
         assert_eq!(notifies(&d, next.id.as_str()), !given);
         assert_eq!(given_events(&d).len(), usize::from(given));
         let current = next.id.clone();
@@ -284,12 +292,13 @@ fn blocked_and_engine_asks_are_not_auto_given() {
 #[allow(clippy::unwrap_used)]
 fn to_round_failed(s: &mut Sim, extra: serde_json::Value, findings: &[serde_json::Value]) {
     start_brief(s, CARD, extra);
-    offer_plan(s, CARD);
+    offer_outline(s, CARD);
     if s.card(CARD).gives_asks() {
         s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     } else {
         s.operator(json!({"approve": {"card": CARD}})).unwrap();
     }
+    offer_plan(s, CARD);
     s.settle_actions();
     s.built(CARD, "h1", "base1");
     s.checks(CARD, 0, &[]);
@@ -437,8 +446,9 @@ fn paused_all_resolved_triage_restarts_gates_on_resume_and_direct_non_verificati
 
     let mut d = Sim::new();
     start_brief(&mut d, CARD, json!({"self-sustained": true}));
-    offer_plan(&mut d, CARD);
+    offer_outline(&mut d, CARD);
     d.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
+    offer_plan(&mut d, CARD);
     d.settle_actions();
     d.built(CARD, "h1", "base1");
     d.checks(CARD, 0, &[]);
@@ -510,25 +520,35 @@ fn visual_on_over_approved_mock_at_brief_replaces_the_offer_with_a_new_recap() {
         let mut s = planning_with_visual_off(self_sustained, rebrief);
         let port = s.card(CARD).mock.unwrap().port.unwrap();
         let link = format!("http://{CARD}.localhost:{port}/");
-        offer_plan(&mut s, CARD);
-        let old = open_ask(&s, AskKind::ApproveBrief);
-        assert_eq!(old.given, self_sustained);
-        let stale = json!({"approve": {"card": CARD, "ask": old.id}});
+        let stale = if rebrief {
+            offer_outline(&mut s, CARD);
+            let old = open_ask(&s, AskKind::ApproveBrief);
+            assert_eq!(old.given, self_sustained);
+            Some(json!({"approve": {"card": CARD, "ask": old.id}}))
+        } else {
+            None
+        };
 
         s.operator(json!({"visual": {"card": CARD}})).unwrap();
         assert!(mork_core::lifecycle::mock::writes(&s.card(CARD)));
         assert_eq!(s.card(CARD).mock.unwrap().port, Some(port));
         assert!(s.card(CARD).draft.is_none());
         assert!(!s.state.asks.values().any(|a| a.open && a.kind == AskKind::ApproveBrief));
-        assert!(s.operator(stale.clone()).is_err());
+        if let Some(click) = stale.clone() {
+            assert!(s.operator(click).is_err());
+        }
         let request = s.engine_to(CARD, "builder").pop().unwrap();
         assert_eq!(request.kind, MessageKind::Request);
         assert!(request.text.contains(&link) && !request.text.contains("update the screens"), "{}", request.text);
-        let (_, _, prompt) = s.turn_planned(&format!("{CARD}/builder"), &["x"]);
-        assert_eq!(prompt.matches("update the screens Next changes").count(), 1, "{prompt}");
+        if !rebrief {
+            let (_, _, prompt) = s.turn_planned(&format!("{CARD}/builder"), &["x"]);
+            assert_eq!(prompt.matches("update the screens Next changes").count(), 1, "{prompt}");
+        }
 
         let current = revised_visual_offer(&mut s, &link);
-        assert!(s.operator(stale).is_err());
+        if let Some(click) = stale {
+            assert!(s.operator(click).is_err());
+        }
         s.operator(current).unwrap();
         assert_eq!(s.stage(CARD), Stage::Build);
         assert_eq!(s.card(CARD).mock.unwrap().step, mork_types::card::MockStep::Approved);
@@ -566,7 +586,7 @@ fn orchestrator_plan_correction_marks_approve_brief_over_other_given_asks() {
         json!({"say": {"place": CARD, "kind": "request", "text": "Wake without closing"}}),
     )
     .unwrap();
-    offer_plan(&mut s, CARD);
+    offer_outline(&mut s, CARD);
     let plan_id = open_ask(&s, AskKind::ApproveBrief).id.clone();
     assert!(s.state.asks[&answer_id].open);
 
@@ -708,7 +728,6 @@ fn only_a_sparring_builders_resumed_reminder_ends_with_the_layer_ask_exception()
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({}));
     offer_plan(&mut s, CARD);
-    s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
     assert_eq!(s.stage(CARD), Stage::Build);
     let prompt = resumed_prompt(&mut s);

@@ -458,7 +458,7 @@ fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
         )
     } else {
         format!(
-            "The /approve command is the operator's, or its project's orchestrator's while {card}'s open approve-brief ask is given to it (given automatically on a self-sustained non-visual card; no plan approves itself). The operator may still approve a given plan himself. Use /approve or its button; words in the room never approve."
+            "The /approve command is the operator's, or its project's orchestrator's while {card}'s open approve-brief ask is given to it (given automatically on a self-sustained non-visual card; no outline or visual plan approves itself). The operator may still approve a given outline himself. Use /approve or its button; words in the room never approve."
         )
     };
     Some(ErrorBody::new(ErrorCode::Buzz, words))

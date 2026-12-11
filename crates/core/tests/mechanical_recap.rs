@@ -66,7 +66,8 @@ fn orchestrator_answer_to_mechanical_request_keeps_offered_recap_and_avoids_stal
         json!({"say": {"place": CARD, "kind": "request", "text": "Ready for recap"}}),
     )
     .unwrap();
-    s.recap(CARD, recap_reply());
+    s.outline(CARD);
+    s.turn(&format!("{CARD}/builder"), common::outline_recap());
     assert!(s.card(CARD).draft.is_some() && s.card(CARD).recap);
 
     s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Checked: version 2.1."}}))
@@ -91,7 +92,8 @@ fn orchestrator_answer_to_mechanical_request_keeps_delegated_waiting_recap_and_p
         json!({"say": {"place": CARD, "kind": "request", "text": "Ready for recap"}}),
     )
     .unwrap();
-    s.recap(CARD, recap_reply());
+    s.outline(CARD);
+    s.turn(&format!("{CARD}/builder"), common::outline_recap());
     let plan_id = open_ask(&s, AskKind::ApproveBrief).id.clone();
     assert!(s.state.asks[&plan_id].given);
     assert!(s.card(CARD).recap);
@@ -220,7 +222,8 @@ fn choice_closes_given_answer_ask_without_clearing_unanswered_mechanical_request
     let chosen = s.messages(CARD).pop().unwrap();
     assert_eq!(chosen.delegated.as_ref(), Some(&answer_id));
 
-    s.recap(CARD, recap_reply());
+    s.outline(CARD);
+    s.turn(&format!("{CARD}/builder"), common::outline_recap());
     let plan_id = open_ask(&s, AskKind::ApproveBrief).id.clone();
     assert!(s.card(CARD).recap);
 

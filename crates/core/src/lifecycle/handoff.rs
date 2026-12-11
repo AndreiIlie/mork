@@ -33,13 +33,19 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     card.recaps.clear();
     (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
     super::fix_rating::raise_peak(&mut card, &next.next_difficulty);
+    let visual = card.visual;
     super::visual::planning(p, card, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
     record_completed(p, &id, &name, &head, from.as_ref());
+    let next_step = if visual {
+        "draw its plan on its board with `board.write` and recap it with `brief-ready` for the operator's approval with its mock"
+    } else {
+        "draw its plan on its board with `board.write` and end `brief-ready`: the engine records the plan under the outline's approval and starts the build with no further approve"
+    };
     let text = format!(
         "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
          outline, its standing decisions and the finished deliverables' handoffs, and the committed diff (`git log -p \
-         {range}`). Settle {following}'s questions, draw its plan on its board with `board.write` and recap it with `brief-ready`.\n\n\
+         {range}`). Settle {following}'s questions, {next_step}.\n\n\
          {name}'s handoff:\n\n{}",
         next.handoff
     );
@@ -61,14 +67,19 @@ pub(super) fn outlined(p: &mut Poster<'_>, mut card: Card, approval: Approval, c
     card.recaps.clear();
     super::fix_rating::start_peak(&mut card, &next.next_difficulty);
     super::brief::hand_over(p, &card, ctx);
+    let visual = card.visual;
     // The card goes first: a request to a builder whose draft still waits is held back.
     p.put_card(card);
     crate::messages::asks::close(p, id.as_str(), &[AskKind::ApproveBrief]);
     p.journal("outline.approved", Some(id.as_str()), record);
+    let next_step = if visual {
+        "draw its plan on its board with `board.write` and recap it with `brief-ready` for the operator's approval with its mock"
+    } else {
+        "draw its plan on its board with `board.write` and end `brief-ready`: the engine records the plan under the outline's approval and starts the build with no further approve"
+    };
     let text = format!(
         "{by} approved {id}'s outline. This session is fresh for {name}: read the card, its outline and its standing \
-         decisions, and the checkout as it stands. Settle {name}'s questions, draw its plan on its board with `board.write` and recap \
-         it with `brief-ready`.\n\nThe outline's handoff:\n\n{}",
+         decisions, and the checkout as it stands. Settle {name}'s questions, {next_step}.\n\nThe outline's handoff:\n\n{}",
         next.handoff
     );
     plan_next(p, &id, next.next_difficulty, &text, ctx);

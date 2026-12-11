@@ -854,7 +854,6 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
     s.recap(CARD, recap);
-    s.operator(json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
     s.built(CARD, "h2", "base1");
     s.checks(CARD, 0, &[]);

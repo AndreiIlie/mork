@@ -54,7 +54,9 @@ fn toggle_rule(on: bool) -> (&'static str, String) {
     if !on {
         return (
             "off",
-            "The mock ends: the plan's approve, or an open mock's at build, starts the build without it.".to_owned(),
+            "The mock ends: a waiting deliverable plan now starts the build under the outline's approval, an outline \
+             waits for approve without a mock, and an open mock at build resumes the build without it."
+                .to_owned(),
         );
     }
     (
@@ -157,8 +159,8 @@ fn turned_on(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     }
 }
 
-// Visual mode turned off at brief: the open mock skipped, and a waiting plan re-offered under the card's delegation
-// level without the mock link.
+// Visual mode turned off at brief: the open mock skipped; a waiting deliverable plan now approves under the outline's
+// approval, and a waiting outline re-offers under the card's delegation level without the mock link.
 fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let id = c.id.clone();
     let open = c.mock.as_mut().filter(|m| m.step == MockStep::Open);
@@ -169,7 +171,13 @@ fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
         p.journal("mock.ended", Some(id.as_str()), json!({"step": MockStep::Skipped}));
     }
     if waiting {
-        super::brief::offer(p, &mut c, ctx, None);
-        p.put_card(c);
+        if super::facts::outline_approved(&c)
+            && let Some(approval) = c.approval.clone()
+        {
+            super::brief::auto_approve(p, c, approval, ctx);
+        } else {
+            super::brief::offer(p, &mut c, ctx, None);
+            p.put_card(c);
+        }
     }
 }

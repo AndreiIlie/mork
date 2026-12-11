@@ -1,5 +1,5 @@
-//! A full card's builder recaps its outline in Spec, then each deliverable's plan, at brief; a plan's approval makes
-//! its checkout writable and settles its mock.
+//! A full card's builder recaps its outline in Spec for one Build gate, then plans each deliverable on its board:
+//! non-visual deliverables proceed under the outline's approval; visual ones wait for the operator's plan and mock approve.
 
 use mork_types::CardId;
 use mork_types::ask::{AskKind, Color};
@@ -53,6 +53,11 @@ pub(super) fn approve(
     let mut d = Decision::ok(json!({"approve": {"card": cid.as_str()}}));
     p.finish(&mut d);
     d
+}
+
+/// Approves a non-visual deliverable's waiting plan under the standing outline approval (fac-974).
+pub(super) fn auto_approve(p: &mut Poster<'_>, c: Card, approval: Approval, ctx: Ctx<'_>) {
+    approved(p, c, Approval { at_ms: ctx.now, ..approval }, ctx);
 }
 
 // The approval and the builder's build request commit together.
@@ -214,7 +219,8 @@ pub fn hand_raised(p: &mut Poster<'_>, who: &Who) {
     }
 }
 
-/// Keeps a clear plan and offers it for approval once its builder has read corrections.
+/// Keeps a clear plan: offers the outline or a visual plan for approval, and approves a non-visual deliverable under
+/// the outline's approval once its builder has read corrections.
 pub(super) fn recapped(
     p: &mut Poster<'_>,
     mut card: Card,
@@ -246,9 +252,7 @@ pub(super) fn recapped(
     card.risks = r.risks.clone();
     card.recap = false;
     // In Spec the recap is the outline's: its rating and handoff wait with it for the approve (fac-964).
-    if !super::facts::outline_approved(&card)
-        && let Some(plan) = card.plan.as_mut()
-    {
+    if !planned && let Some(plan) = card.plan.as_mut() {
         plan.handoff = next;
     }
     let id = card.id.clone();
@@ -258,6 +262,14 @@ pub(super) fn recapped(
         p.put_agent(a);
     }
     p.journal("brief.planned", Some(id.as_str()), json!({}));
+    // Non-visual deliverables proceed under the outline's approval without a second approve gate (fac-974).
+    if planned
+        && !card.visual
+        && let Some(approval) = card.approval.clone()
+    {
+        auto_approve(p, card, approval, ctx);
+        return;
+    }
     let seq = card.recaps.last().copied();
     offer(p, &mut card, ctx, seq);
     p.put_card(card);
@@ -279,15 +291,34 @@ pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<
     asks::raise(p, raise);
 }
 
-// The approve ask's words: the recap's typed sketch (fac-696), then a visual card's mock link, which the approve
-// approves with it (fac-636).
+// The approve ask's words: the ordered deliverable list for the outline gate (fac-974) or a visual deliverable's
+// name, followed by a visual card's mock link, which the approve approves with it (fac-636).
 pub(super) fn approve_words(c: &Card, config: &mork_types::config::Config) -> String {
-    let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| &d.name);
-    let name = if super::facts::outline_approved(c) { name } else { "the outline" };
     let link = super::mock::link(c, config).filter(|_| super::mock::briefing(c));
     let mock = link.map(|l| format!("\n\nmock: {l}")).unwrap_or_default();
-    let sketch = c.sketch.as_ref().map(|s| format!("\n\n{}", s.words())).unwrap_or_default();
-    format!("Approve {name}{sketch}{mock}")
+    if super::facts::outline_approved(c) {
+        let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| &d.name);
+        return format!("Approve {name}{mock}");
+    }
+    let list = outline_list(c);
+    let body = if list.is_empty() { String::new() } else { format!("\n\n{list}") };
+    format!("Approve the outline{body}{mock}")
+}
+
+fn outline_list(c: &Card) -> String {
+    c.plan
+        .iter()
+        .flat_map(|p| &p.deliverables)
+        .enumerate()
+        .map(|(i, d)| {
+            if d.intent.is_empty() {
+                format!("{}. {}", i + 1, d.name)
+            } else {
+                format!("{}. {}: {}", i + 1, d.name, d.intent)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 // Whether a message is addressed to the agent holding the specification, by its name or its key.

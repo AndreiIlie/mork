@@ -407,7 +407,6 @@ fn rebrief_drops_old_build_retries_and_wakes_the_builder_for_its_specification()
         let mut recap = reply("brief-ready", "The plan");
         recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
         s.recap(LOCAL, recap);
-        s.operator(json!({"approve": {"card": LOCAL}})).unwrap();
 
         let id = s.turn_started(&builder);
         let cut = Event::JobEnded { id, end: JobEnd::Cut { session: SessionSeen::default() } };

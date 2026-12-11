@@ -45,10 +45,12 @@ fn start_build(s: &mut Sim, extra: Value, approver: Sender) {
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
     s.end_job(&clone, json!({}));
     s.settle_actions();
+    s.outline(CARD);
+    s.turn(&format!("{CARD}/builder"), common::outline_recap());
+    s.cmd(approver, json!({"approve": {"card": CARD}})).unwrap();
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
     s.recap(CARD, recap);
-    s.cmd(approver, json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
 }
 
@@ -224,10 +226,12 @@ fn superseded_rounds_keep_stalemate_and_brief_resets_it() {
     // Going back to brief sets afresh and resets stalemate comparison until two new rounds stall.
     s.operator(json!({"brief": {"card": CARD}})).unwrap();
     assert!(s.card(CARD).triage.is_none());
+    s.outline(CARD);
+    s.turn(&format!("{CARD}/builder"), common::outline_recap());
+    s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nUpdated plan.");
     s.recap(CARD, recap);
-    s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
 
     run_failed_round(&mut s, "h4", &[f("src/a.rs", 3, "#1 Bug 1", "p1")], 0);
@@ -399,10 +403,12 @@ fn the_cards_project_orchestrator_sends_it_back_to_brief_and_the_new_plan_counts
     let asked = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.headline == "Agree the new plan").unwrap();
     assert!(asked.text.contains("orchestrator:web sent it back"), "{}", asked.text);
 
+    s.outline(CARD);
+    s.turn(&format!("{CARD}/builder"), common::outline_recap());
+    s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
     s.recap(CARD, recap);
-    s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     s.settle_actions();
     run_failed_round(&mut s, "h7", &[bug(7)], 0);
     assert!(s.card(CARD).triage.is_none(), "the first round of the new plan goes straight to the builder");

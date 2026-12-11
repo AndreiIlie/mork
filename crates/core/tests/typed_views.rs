@@ -83,9 +83,18 @@ fn a_pick_naming_no_option_is_dropped() {
 }
 
 #[test]
-fn an_outlines_typed_sketch_heads_its_text_and_shows_on_its_approve_hand() {
+fn an_outlines_typed_sketch_stays_on_the_card_while_the_build_gate_shows_only_deliverables() {
     let mut s = start_at_brief();
-    s.outline(CARD);
+    s.state.board.get_mut(CARD).unwrap().description =
+        "operator 01.01: Decision: Keep the outline compact.\n\nWords.".into();
+    s.cmd(
+        Sender::Agent(BUILDER.into()),
+        json!({"deliverables": {"card": CARD, "names": [
+            "Backend | Add the compact gate",
+            "Web | Render the Build button",
+        ]}}),
+    )
+    .unwrap();
     let mut recap = common::outline_recap();
     recap["hand"]["message"] = json!("The long outline.");
     recap["hand"]["changes"] = json!(["where: the bills list", "removed: the total above"]);
@@ -93,7 +102,7 @@ fn an_outlines_typed_sketch_heads_its_text_and_shows_on_its_approve_hand() {
     s.turn(BUILDER, recap);
     let ask = open_ask(&s, AskKind::ApproveBrief);
     let sketch = "What changes\n- where: the bills list\n- removed: the total above\n\nCode shape\n- views: drop the upper total";
-    assert_eq!(ask.text, format!("Approve the outline\n\n{sketch}"));
+    assert_eq!(ask.text, "Approve the outline\n\n1. Backend: Add the compact gate\n2. Web: Render the Build button");
     assert_eq!(s.card(CARD).draft.as_deref(), Some(format!("{sketch}\n\nThe long outline.").as_str()));
     let posted = s
         .messages(CARD)
@@ -101,28 +110,66 @@ fn an_outlines_typed_sketch_heads_its_text_and_shows_on_its_approve_hand() {
         .find(|m| m.hand.is_some() && m.text.contains("The long outline."))
         .expect("the recap's hand");
     assert_eq!(ask.seq, Some(posted.seq));
-    assert_eq!(posted.text, format!("{sketch}\n\nThe long outline."), "the room shows the sketch with the outline");
+    assert_eq!(
+        posted.text,
+        format!("{sketch}\n\nThe long outline."),
+        "the room record keeps the sketch with the outline"
+    );
     let sc = screen(&s.state, &Outside::default(), s.ctx());
-    let brief = sc.hands.iter().find(|h| h.ask == ask.id).and_then(|h| h.brief.clone()).expect("its sections");
-    assert_eq!(brief.changes, ["where: the bills list", "removed: the total above"]);
-    assert_eq!(brief.code_shape, ["views: drop the upper total"]);
-    assert_eq!((brief.mock, brief.board), (None, false));
-    assert_eq!(brief.deliverable.as_deref(), Some("Outline"));
-    assert_eq!(brief.detail.as_deref(), Some("The long outline."));
+    let hand = sc.hands.iter().find(|h| h.ask == ask.id).expect("the outline gate hand");
+    assert!(hand.decisions.is_empty(), "the outline Build gate omits the decisions list");
+    assert!(hand.offers.iter().any(|o| o.label == "Build" && matches!(o.command, mork_types::Command::Approve { .. })));
+    assert!(room(&s, CARD).offers.iter().any(|o| o.label == "Build"));
+    let brief = hand.brief.clone().expect("its sections");
+    assert_eq!(
+        brief.deliverables,
+        [
+            mork_types::view::BriefDeliverable { name: "Backend".into(), intent: "Add the compact gate".into() },
+            mork_types::view::BriefDeliverable { name: "Web".into(), intent: "Render the Build button".into() },
+        ]
+    );
+    assert!(brief.changes.is_empty() && brief.code_shape.is_empty());
+    assert_eq!((brief.deliverable, brief.detail, brief.mock, brief.board), (None, None, None, false));
 }
 
-// fac-964: in Spec the approve hand is the outline's, named so in place of a deliverable.
+// fac-974: visual cards keep their mock link on the outline Build gate and keep the board plan approve on deliverables.
 #[test]
-fn the_outlines_approve_hand_is_named_outline() {
-    let mut s = start_at_brief();
+fn a_visual_card_keeps_its_mock_on_the_build_gate_and_board_approve_on_deliverables() {
+    let mut s = Sim::new();
+    s.config.mork.vite = Some("vite".into());
+    s.board(CARD, "web");
+    s.operator(json!({"start": {"card": CARD, "visual": true, "difficulty": "3.5"}})).unwrap();
+    s.settle_actions();
+    let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
+    s.end_job(&clone, json!({}));
+    s.settle_actions();
+    s.state.board.get_mut(CARD).unwrap().description =
+        "operator 01.01: Decision: Keep the visual gate.\n\nWords.".into();
     s.outline(CARD);
     s.turn(BUILDER, common::outline_recap());
     let ask = open_ask(&s, AskKind::ApproveBrief);
-    assert_eq!(ask.text, "Approve the outline");
+    assert!(ask.text.starts_with("Approve the outline\n\n1. Implementation: Implement the change\n\nmock:"));
     let sc = screen(&s.state, &Outside::default(), s.ctx());
-    let brief = sc.hands.iter().find(|h| h.ask == ask.id).and_then(|h| h.brief.clone()).expect("its sections");
-    assert_eq!(brief.deliverable.as_deref(), Some("Outline"));
-    assert_eq!(brief.detail.as_deref(), Some("The outline: one deliverable."));
+    let hand = sc.hands.iter().find(|h| h.ask == ask.id).expect("visual outline gate");
+    assert!(hand.decisions.is_empty());
+    assert!(hand.offers.iter().any(|o| o.label == "Build"));
+    let brief = hand.brief.as_ref().expect("visual outline brief");
+    assert_eq!(brief.deliverables.len(), 1);
+    assert!(brief.mock.is_some() && !brief.board && brief.detail.is_none());
+
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    s.draw(CARD, "Screen layout.");
+    let mut plan = reply("brief-ready", "Plan");
+    plan["hand"]["message"] = json!("Ready to review.");
+    s.turn(BUILDER, plan);
+    let plan_ask = open_ask(&s, AskKind::ApproveBrief);
+    let sc = screen(&s.state, &Outside::default(), s.ctx());
+    let hand = sc.hands.iter().find(|h| h.ask == plan_ask.id).expect("visual deliverable approve");
+    assert_eq!(hand.decisions, ["Keep the visual gate."]);
+    assert!(hand.offers.iter().any(|o| o.label == "approve"));
+    let brief = hand.brief.as_ref().expect("visual deliverable brief");
+    assert!(brief.board && brief.deliverables.is_empty() && brief.mock.is_some());
+    assert_eq!(brief.deliverable.as_deref(), Some("Implementation"));
 }
 
 #[test]

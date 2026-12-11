@@ -75,11 +75,16 @@ fn specification_prompt_distinguishes_open_answered_and_withdrawn_asks() {
     assert!(plan(&s).contains("Your latest ask is closed: Ship the change?"));
 }
 
+fn offer_outline(s: &mut Sim) {
+    s.outline(CARD);
+    s.turn(&format!("{CARD}/builder"), common::outline_recap());
+}
+
 #[test]
 fn brief_redraft_preserves_unstaged_caller_changes() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
-    s.recap(CARD, recap_reply());
+    offer_outline(&mut s);
     assert!(s.card(CARD).recap);
     assert_eq!(open_approve_asks(&s).len(), 1);
 
@@ -104,7 +109,7 @@ fn brief_redraft_preserves_unstaged_caller_changes() {
 fn visual_toggle_at_brief_keeps_switch_on_waiting_recap() {
     let mut s = Sim::new();
     start_brief(&mut s, json!({}));
-    s.recap(CARD, recap_reply());
+    offer_outline(&mut s);
     assert!(s.card(CARD).recap);
 
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
@@ -115,7 +120,7 @@ fn visual_toggle_at_brief_keeps_switch_on_waiting_recap() {
     assert!(open_approve_asks(&s).is_empty());
 
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
-    s.recap(CARD, recap_reply());
+    offer_outline(&mut s);
     assert!(s.card(CARD).recap);
 
     s.operator(json!({"visual": {"card": CARD}})).unwrap();
@@ -133,10 +138,10 @@ fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Approved);
 
-    // Send back to brief with visual off so a self-sustained recap is auto-given while mock stays Approved.
+    // Send back to brief with visual off so a self-sustained outline recap is auto-given while mock stays Approved.
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
     s.operator(json!({"brief": {"card": CARD, "words": "Revisit the plan"}})).unwrap();
-    s.recap(CARD, recap_reply());
+    offer_outline(&mut s);
     let given = open_approve_asks(&s);
     assert_eq!(given.len(), 1);
     assert!(given[0].given);
@@ -146,9 +151,27 @@ fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     assert!(c.visual);
     assert_eq!(c.mock.unwrap().step, MockStep::Open);
     assert!(!c.recap && c.draft.is_none() && open_approve_asks(&s).is_empty());
-    s.recap(CARD, recap_reply());
+    offer_outline(&mut s);
     assert!(s.card(CARD).recap && s.card(CARD).visual);
     let asks = open_approve_asks(&s);
     assert_eq!(asks.len(), 1);
-    assert!(!asks[0].given, "visual plan ask must replace the given ask with an ungiven one");
+    assert!(!asks[0].given, "visual outline ask must replace the given ask with an ungiven one");
+}
+
+#[test]
+fn visual_off_on_waiting_deliverable_plan_starts_build_under_outline_approval() {
+    let mut s = Sim::new();
+    s.config.mork.vite = Some("vite".into());
+    start_brief(&mut s, json!({"visual": true}));
+    s.recap(CARD, recap_reply());
+    assert_eq!(s.stage(CARD), Stage::Brief);
+    assert_eq!(open_approve_asks(&s).len(), 1);
+
+    s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
+    let c = s.card(CARD);
+    assert!(!c.visual && c.stage == Stage::Build && !c.recap);
+    assert_eq!(c.mock.unwrap().step, MockStep::Skipped);
+    assert!(open_approve_asks(&s).is_empty(), "turning visual off on a waiting deliverable plan closes ApproveBrief");
+    assert!(c.plan.as_ref().and_then(|p| p.deliverables[0].approved.as_ref()).is_some());
+    assert!(s.owed(&format!("{CARD}/builder")));
 }

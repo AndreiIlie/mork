@@ -249,7 +249,9 @@ function MessageRow({ m, place, reviewForeman, tzOffsetMin, nowMs, live, hand, t
   let body = m.text || m.headline;
   if (hand?.kind === "approve-brief" || hand?.kind === "mock") {
     // A plan's ask folds its board's text, so the hand's own words, the builder's note, show above it.
-    const noted = hand.brief?.detail === undefined || hand.brief.board === true;
+    // The outline's Build gate shows only its compact deliverable list, never the Spec recap prose.
+    const outlined = (hand.brief?.deliverables?.length ?? 0) > 0;
+    const noted = !outlined && (hand.brief?.detail === undefined || hand.brief.board === true);
     body = noted ? m.hand?.message || m.hand?.headline || "" : "";
   } else if (m.hand !== null) {
     const options = hand?.kind === "answer" ? "" : askText(m.hand);

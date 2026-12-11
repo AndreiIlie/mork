@@ -177,6 +177,14 @@ pub struct HandView {
     pub door: Option<crate::ask::DoorCommand>,
 }
 
+/// One deliverable row on the outline's compact Build gate (fac-974).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BriefDeliverable {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub intent: String,
+}
+
 /// The live plan and mock details an approval hand shows beside its decisions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BriefView {
@@ -193,6 +201,9 @@ pub struct BriefView {
     /// Its plan is its board (fac-964): the hand points at the Layers band and folds `detail`, the board's text.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub board: bool,
+    /// The outline's ordered deliverables on the compact Build gate (fac-974).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deliverables: Vec<BriefDeliverable>,
 }
 
 /// A command the engine would accept now, and the word its button shows.

@@ -135,46 +135,47 @@ Before approval, edits are confined to a visual card's mock.
    The text carries no heading: the plan's text gives each layer and node its own.
    On a card with one deliverable the board is the card's own, so rewrite the nodes Spec drew into the plan's.
    Read the board back with `card.show <card> --full`.
-   Then end `brief-ready` with a note of a sentence or two in the hand's `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board, layer by layer and node by node, and that text is what the approve covers, what you build and what the reviewers read.
-   Nothing outside a node reaches it, the note included.
+   Then end `brief-ready` with a note of a sentence or two in the hand's `message` and `changes` and `code_shape` empty: the engine generates the plan's text from the board, layer by layer and node by node, and that text is what you build and what the reviewers read.
+   On a non-visual card the engine records that plan as approved under the outline's approval and asks the same session to build with no further approve; on a visual card it waits for the operator's `approve` with the mock.
+   Nothing outside a node reaches the plan's text, the note included.
    A plan's recap whose board holds no node, or that carries `changes` or `code_shape`, is refused.
    The outline's recap alone carries a sketch: its hand's `changes` and `code_shape`, written after you read the code, with the outline in its `message`.
    Before recapping, check that each rule the plan states depends only on fields the code can read where the rule applies.
-   On a delegated or self-sustained card, state convention-following defaults for `approve` to settle, in the outline's sketch or in the plan's node they concern, naming the alternative set aside: they need no separate ask or decision note.
+   On a delegated or self-sustained card, state convention-following defaults in the outline's sketch or in the plan's node they concern, naming the alternative set aside: they need no separate ask or decision note.
    With delegation off they were settled in their layers.
    The recap adds nothing outside the card's scope.
    Ask nothing and end `brief-ready`.
-   Nothing is built before approval.
-   **The outline's sketch is the part the operator reads and corrects.**
+   Nothing is built before the outline's approval (and, on a visual card, the deliverable plan's approval).
+   **The outline's Build gate shows only the ordered deliverables (title and one-line intent) with a Build button (plus a visual card's mock link).**
+   The sketch (`changes` and `code_shape`), standing decisions and full outline text stay recorded on the card for later sessions and blind reviewers rather than appearing on the gate.
    Settle any tradeoff about the approach first, at step 3.
-   Each item of `changes` or `code_shape` is one plain sentence, with no `- `, no indentation and no markdown marks (bold, backticks): the approve ask lists them as written.
+   Each item of `changes` or `code_shape` is one plain sentence, with no `- `, no indentation and no markdown marks (bold, backticks).
    `code_shape` holds the modules, one item each, and `changes` every other item, in no fixed form.
    Every choice the operator could correct is an item: what a changed screen shows and its clicks do, what a table holds, what each changed module does, who reads or writes what, and what is removed.
    Name a screen's words as they appear on it; tables, modules and fields by their names in the code.
    A recap that changes a page attaches its screenshot in the hand's `images`.
    A big feature groups its items in one block per part of the system (its database, engine, window and so on).
    The outline's text holds only detail under those items and never departs from them.
-   The outline's approve ask shows `changes` and folds `code_shape` and the outline's text, and the full recap stays in the room; a plan's approve ask points at its board in the Layers band and folds the text generated from it.
-   With both empty the outline's ask shows no sketch and its text open.
-   When the operator corrects a sketch item or a node, the recap is withdrawn as step 6 says: change the outline's text or the node to match, then recap again.
+   On a visual card a deliverable plan's approve ask points at its board in the Layers band and folds the text generated from it.
+   When the operator corrects a waiting outline or visual plan, the recap is withdrawn as step 6 says: change the outline's text or the node to match, then recap again.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
-6. **Every offered outline and plan waits for `approve`: neither approves itself.**
+6. **Every offered outline and visual plan waits for `approve`; on a non-visual card, deliverables proceed under the outline's approval.**
    A question still open goes in your flagged hand message, ending `working`.
-   The operator's message in your room withdraws a waiting draft; answer him, record any decision and recap the plan as it stands.
+   The operator's message in your room withdraws a waiting draft; answer him, record any decision and recap again.
    The card's project's orchestrator's message in your room while the card's open `approve-brief` ask is given to it (unless answering your unanswered mechanical request) also withdraws the waiting draft, closes the plan ask and is marked as on the operator's delegation; record any settled decision, revise and recap.
    Any other orchestrator message (an ungiven plan ask, a visual card's, another project's orchestrator, or an answer to your own unanswered mechanical request) leaves a standing recap as it was.
    The engine offers the new recap as in step 5.
-   An `answer` ask you raise withdraws it too.
+   An `answer` ask you raise withdraws a waiting recap too.
    A reply raising none, a child's report or a `blocked` one included, leaves it waiting.
-   A recap made without reading the operator's latest message or an orchestrator's delegated answer is offered to nobody.
-   A `board.write` or `board.delete` while a deliverable's plan waits withdraws its recap too, whoever sends it: leave the board untouched while the plan waits, and recap again after changing it.
-   At each approval, the outline's or a plan's, the engine releases the researchers your session scouted with.
-   After a plan's approval you build the deliverable in the session that planned it, its checkout now writable, and still hold the specification.
+   A recap made without reading the operator's latest message or an orchestrator's delegated answer is neither offered nor accepted.
+   On a visual card, a `board.write` or `board.delete` while a deliverable's plan waits withdraws its recap too, whoever sends it: leave the board untouched while the plan waits, and recap again after changing it.
+   At the outline's approve, and when each deliverable moves to build, the engine releases the researchers that session scouted with.
+   Once a deliverable moves to build (immediately on `brief-ready` on a non-visual card, or after the operator's approve on a visual card) you build it in the session that planned it, its checkout now writable, and still hold the specification.
    Change an approved board only by going back to brief: nothing regenerates the approved text from a later write.
-   A `built` that finishes a deliverable another follows carries the next one's `next_difficulty` and `handoff`; once its head is captured clean, the card returns to brief and a fresh session agrees the next deliverable from step 5.
+   A `built` that finishes a deliverable another follows carries the next one's `next_difficulty` and `handoff`; once its head is captured clean, the card returns to brief and a fresh session plans the next deliverable from step 5 (building immediately on `brief-ready` on a non-visual card, or waiting for the operator's plan and mock approve on a visual card).
    When a specification question reaches you after approval, read the card, raise any open question in your flagged hand message (never deciding alone), record each settled decision and answer whoever asked.
    Leave the stage and approval as they stand.
-   When the card's builder, the operator or the card's project's orchestrator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks a fresh session of yours to agree it again: the card is in Spec, so go through these steps from the withdrawn outline and plans, the decisions on the card and what its build and review found, recap the replacement outline as step 5 says, and agree its standalone plans in order in the sessions its approve starts.
+   When the card's builder, the operator or the card's project's orchestrator sends it back to brief (`brief <card>`), the request "Agree the new plan" asks a fresh session of yours to agree it again: the card is in Spec, so go through these steps from the withdrawn outline and plans, the decisions on the card and what its build and review found, recap the replacement outline as step 5 says, and once its Build gate is approved plan its standalone deliverables in order in the sessions that follow.
    A `blocked` ask and every engine ask but a self-sustained card's red `triage` ask stay the operator's and are never auto-given; on a self-sustained card the engine sends the orchestrator request messages for actionable engine asks, which remain the operator's.
 7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone; a screen's node on the plan's board carries the mock's link in `--url`.
 

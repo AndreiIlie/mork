@@ -122,7 +122,7 @@ fn brings_turn(p: &Poster<'_>, who: &Who, r: &Reply, routes: &[Route]) -> bool {
 /// the agent's own ask joins.
 pub fn raises_gate(p: &Poster<'_>, who: &Who, r: &Reply) -> bool {
     let Some(card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return false };
-    super::brief::recaps(who, r, &card)
+    (super::brief::recaps(who, r, &card) && (!super::facts::outline_approved(&card) || card.visual))
         || (matches!((who.role, r.outcome, card.stage), (Role::Foreman, Outcome::ReportReady, Stage::Report))
             && !super::lookback::self_finishes(&card))
         || r.outcome == Outcome::Blocked
@@ -233,7 +233,7 @@ fn builder_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &
                 if super::mock::open(card) {
                     "The mock is still open: its approve or visual mode off starts the build."
                 } else if super::rebrief::back_at(card) {
-                    "The card is back at brief: `built` submits nothing until its new plan's approve asks you to continue the build."
+                    "The card is back at brief: `built` submits nothing until its replacement outline is approved and its first deliverable's plan asks you to continue the build."
                 } else {
                     NOT_STARTED
                 },
@@ -263,4 +263,4 @@ pub(crate) fn can_submit(card: &Card) -> bool {
 }
 
 // Why a `built` at the brief started nothing: a card's recap starts its build, not a `built`.
-const NOT_STARTED: &str = "The specification isn't agreed yet: `built` starts nothing until its plan is approved. No plan approves itself: it waits for `approve` from the operator, or its project's orchestrator while its open approve-brief ask is given to it; a visual card's waits for the operator's own.";
+const NOT_STARTED: &str = "The specification isn't agreed yet: `built` starts nothing until the build begins. No outline or visual plan approves itself: the outline waits for `approve` from the operator, or its project's orchestrator while its open approve-brief ask is given to it; on a non-visual card a deliverable's `brief-ready` then proceeds under that approval, while a visual card's plan waits for the operator's own approve.";

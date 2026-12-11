@@ -4,7 +4,7 @@ import type { Offer } from "./types";
 import { Button, type ButtonTier } from "./ui/Button";
 
 function offerTier(label: string): ButtonTier {
-  if (label === "merge" || label === "approve") return "primary";
+  if (label === "merge" || label === "approve" || label === "Build") return "primary";
   if (label === "resume" || label === "retry") return "secondary";
   return "ghost";
 }
