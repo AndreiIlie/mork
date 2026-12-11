@@ -11,6 +11,7 @@ use mork_core::lifecycle::brief;
 use mork_core::post::Poster;
 use mork_types::ask::AskKind;
 use mork_types::card::{MockStep, Stage};
+use mork_types::state::Sender;
 use mork_types::work::Purpose;
 use serde_json::{Value, json};
 
@@ -174,4 +175,44 @@ fn visual_off_on_waiting_deliverable_plan_starts_build_under_outline_approval() 
     assert!(open_approve_asks(&s).is_empty(), "turning visual off on a waiting deliverable plan closes ApproveBrief");
     assert!(c.plan.as_ref().and_then(|p| p.deliverables[0].approved.as_ref()).is_some());
     assert!(s.owed(&format!("{CARD}/builder")));
+}
+
+#[test]
+fn nonvisual_build_waits_for_the_room_builders_open_answer() {
+    let builder = format!("{CARD}/builder");
+    for visual in [false, true] {
+        let mut s = Sim::new();
+        start_brief(&mut s, json!({"visual": visual, "self-sustained": true}));
+        s.outline_approved(CARD);
+        let mut question = reply("working", "Question");
+        question["hand"]["ask"] = json!(true);
+        question["hand"]["message"] = json!("Keep the existing route?");
+        question["messages"] = json!([{"to": "orchestrator", "kind": "request", "text": "Check the audit file."}]);
+        s.turn(&builder, question);
+        let answer = s.state.asks.values().find(|a| a.open && a.kind == AskKind::Answer).unwrap().id.clone();
+        s.cmd(
+            Sender::Orchestrator("web".into()),
+            json!({"say": {"place": CARD, "kind": "response", "text": "No saved file."}}),
+        )
+        .unwrap();
+        s.settle_actions();
+        assert!(s.state.asks[&answer].open);
+
+        s.recap(CARD, recap_reply());
+        if visual {
+            assert_eq!(open_approve_asks(&s).len(), 1);
+            s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
+        }
+        let card = s.card(CARD);
+        assert_eq!(card.stage, Stage::Brief, "visual at recap: {visual}");
+        assert!(card.draft.is_none() && !card.recap && open_approve_asks(&s).is_empty());
+        assert!(card.plan.unwrap().deliverables[0].approved.is_none());
+        assert!(s.state.asks[&answer].open);
+
+        s.operator(json!({"say": {"place": CARD, "text": "Keep the route."}})).unwrap();
+        assert!(!s.state.asks[&answer].open);
+        s.recap(CARD, recap_reply());
+        assert_eq!(s.stage(CARD), Stage::Build);
+        assert!(open_approve_asks(&s).is_empty());
+    }
 }

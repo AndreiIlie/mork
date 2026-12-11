@@ -1,4 +1,4 @@
-//! A self-sustained card gives seat questions, non-visual plan approvals and flagged triage asks to its project's
+//! A self-sustained card gives seat questions, non-visual outline approvals and flagged triage asks to its project's
 //! orchestrator; actionable engine asks stay the operator's and request mechanical help. Given asks stay given.
 
 use mork_types::action::{ActionStatus, ActionWhat};
@@ -52,7 +52,7 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, self_sustained: boo
     d
 }
 
-// Seat questions, non-visual plan approvals and the triage ask a stalemate or a loop not converging holds are
+// Seat questions, non-visual outline approvals and the triage ask a stalemate or a loop not converging holds are
 // auto-given on self-sustained cards (fac-669, fac-689, fac-877).
 fn auto_givable(a: &Ask, card: &Card) -> bool {
     let flagged = || card.triage.as_ref().is_some_and(|t| t.ask == a.id && t.flagged());
@@ -70,7 +70,7 @@ fn give_existing(state: &State, c: &Card, d: &mut Decision, ctx: Ctx<'_>) {
     }
 }
 
-/// Automatically gives newly opened seat, non-visual plan and flagged triage asks on self-sustained cards, without
+/// Automatically gives newly opened seat, non-visual outline and flagged triage asks on self-sustained cards, without
 /// desktop notices.
 pub fn give_opened(state: &State, d: &mut Decision, now: i64) {
     let mut to_give = Vec::new();

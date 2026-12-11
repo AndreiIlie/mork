@@ -26,7 +26,7 @@ fn f(file: &str, line: u32, summary: &str, proof: &str) -> Value {
     json!({"file": file, "line": line, "summary": summary, "proof": proof})
 }
 
-// A self-sustained card's plan ask is given, so its project's orchestrator approves it.
+// A self-sustained card's outline ask is given, so its project's orchestrator approves it.
 fn start_self_sustained_build(s: &mut Sim) {
     start_build(s, json!({"self-sustained": true}), Sender::Orchestrator("web".into()));
 }

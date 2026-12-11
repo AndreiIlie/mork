@@ -338,7 +338,8 @@ When asked to report by raising a hand, write the report in `message` and set `a
 ## Who may do what
 
 - **The operator alone** approves a visual card's plan, its mock included, approves and reopens mocks, merges and answers the door's asks.
-  The `approve` command stays his, or its project's orchestrator's only while a card's open `approve-brief` ask is given to it, never a visual card's; he may still approve a given plan.
+  The `approve` command stays his, or its project's orchestrator's only while a non-visual card's open outline ask (`approve-brief`) is given to it.
+  He may still approve a given outline.
   Words in a room never approve.
   `brief` is his, the card's own builder's or the card's project's orchestrator's.
   `triage` is his, or the card's project's orchestrator's only while the card's open `triage` ask is given to it.

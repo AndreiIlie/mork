@@ -60,6 +60,23 @@ pub(super) fn auto_approve(p: &mut Poster<'_>, c: Card, approval: Approval, ctx:
     approved(p, c, Approval { at_ms: ctx.now, ..approval }, ctx);
 }
 
+/// Withdraws the recap when the room builder still has a question that could change the deliverable's plan.
+pub(super) fn withhold_for_answer(p: &mut Poster<'_>, c: &mut Card) -> bool {
+    let builder = crate::messages::requests::agent_of(&c.id, Role::Builder);
+    if !p.all_asks().any(|a| a.open && a.kind == AskKind::Answer && a.agent.as_ref() == Some(&builder.key)) {
+        return false;
+    }
+    redraft(p, c);
+    crate::messages::requests::tell_agent(
+        p,
+        &c.id,
+        Role::Builder,
+        "Recap withheld",
+        "Your specification question is still open. Recap again after settling it.",
+    );
+    true
+}
+
 // The approval and the builder's build request commit together.
 fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     let Some(draft) = c.draft.take() else { return };
@@ -219,8 +236,8 @@ pub fn hand_raised(p: &mut Poster<'_>, who: &Who) {
     }
 }
 
-/// Keeps a clear plan: offers the outline or a visual plan for approval, and approves a non-visual deliverable under
-/// the outline's approval once its builder has read corrections.
+/// Offers the outline or a visual plan for approval. Approves a non-visual deliverable under the outline's approval
+/// once its builder has read corrections and settled its questions.
 pub(super) fn recapped(
     p: &mut Poster<'_>,
     mut card: Card,
@@ -233,13 +250,17 @@ pub(super) fn recapped(
         if redraft(p, &mut card) {
             p.put_card(card);
         }
-        let text = "The operator wrote to you while this recap was being made, so it isn't offered for approval. Answer him, then recap again.";
-        crate::messages::requests::tell_agent(p, &id, who.role, "recap not offered: answer the operator first", text);
+        let text = "Read the latest specification message, address it and recap again.";
+        crate::messages::requests::tell_agent(p, &id, who.role, "Recap withheld", text);
+        return;
+    }
+    let planned = super::facts::outline_approved(&card);
+    if planned && !card.visual && withhold_for_answer(p, &mut card) {
+        p.put_card(card);
         return;
     }
     // A plan's text is its board's (fac-964), its hand's message only the room's note; the outline's typed sketch
     // heads its text for every reader of words (fac-696).
-    let planned = super::facts::outline_approved(&card);
     let board = card.plan.as_ref().filter(|_| planned).map(|p| super::whiteboard::board_of(&card, p.current).words());
     card.sketch = if planned { None } else { r.hand.sketch() };
     let draft = match (board, &card.sketch) {
@@ -342,7 +363,7 @@ pub(crate) fn answering_mechanical(p: &Poster<'_>, who: &Who, from: &Sender, int
 }
 
 /// Whether words to the card's specification holder withdraw its standing recap: the operator's always; the card's
-/// project's orchestrator's only while its plan ask is given and not answering a mechanical request (fac-391, fac-649).
+/// project's orchestrator's only while its outline ask is given and not answering a mechanical request (fac-391, fac-649).
 pub fn withdraws(state: &State, card: &Card, who: &Who, from: &Sender, intent: Option<MessageIntent>) -> bool {
     *from == Sender::Operator
         || (given_plan_holder(state, from, card) && !answering_request(state, card, who, from, intent))

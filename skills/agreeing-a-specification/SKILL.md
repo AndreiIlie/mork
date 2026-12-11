@@ -160,11 +160,13 @@ Before approval, edits are confined to a visual card's mock.
    When the operator corrects a waiting outline or visual plan, the recap is withdrawn as step 6 says: change the outline's text or the node to match, then recap again.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
 6. **Every offered outline and visual plan waits for `approve`; on a non-visual card, deliverables proceed under the outline's approval.**
-   A question still open goes in your flagged hand message, ending `working`.
+   Raise a new question in your flagged hand message and end `working`.
+   If your question is already open, end `working` and wait for its answer before recapping.
    The operator's message in your room withdraws a waiting draft; answer him, record any decision and recap again.
-   The card's project's orchestrator's message in your room while the card's open `approve-brief` ask is given to it (unless answering your unanswered mechanical request) also withdraws the waiting draft, closes the plan ask and is marked as on the operator's delegation; record any settled decision, revise and recap.
-   Any other orchestrator message (an ungiven plan ask, a visual card's, another project's orchestrator, or an answer to your own unanswered mechanical request) leaves a standing recap as it was.
-   The engine offers the new recap as in step 5.
+   The card's project's orchestrator's message in your room while the card's open outline ask (`approve-brief`) is given to it (unless answering your unanswered mechanical request) also withdraws the waiting draft, closes the outline ask and is marked as on the operator's delegation.
+   Record any settled decision, revise and recap.
+   Any other orchestrator message leaves a standing recap as it was.
+   The engine handles the new recap as in step 5.
    An `answer` ask you raise withdraws a waiting recap too.
    A reply raising none, a child's report or a `blocked` one included, leaves it waiting.
    A recap made without reading the operator's latest message or an orchestrator's delegated answer is neither offered nor accepted.

@@ -54,8 +54,8 @@ fn toggle_rule(on: bool) -> (&'static str, String) {
     if !on {
         return (
             "off",
-            "The mock ends: a waiting deliverable plan now starts the build under the outline's approval, an outline \
-             waits for approve without a mock, and an open mock at build resumes the build without it."
+            "The mock ends. A waiting deliverable plan starts the build under the outline's approval once its questions \
+             are settled. A waiting outline needs approve without a mock, and a reopened mock resumes the build."
                 .to_owned(),
         );
     }
@@ -159,8 +159,7 @@ fn turned_on(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     }
 }
 
-// Visual mode turned off at brief: the open mock skipped; a waiting deliverable plan now approves under the outline's
-// approval, and a waiting outline re-offers under the card's delegation level without the mock link.
+// The outline's approval covers a waiting deliverable plan once its questions are settled.
 fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let id = c.id.clone();
     let open = c.mock.as_mut().filter(|m| m.step == MockStep::Open);
@@ -174,7 +173,11 @@ fn turned_off(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
         if super::facts::outline_approved(&c)
             && let Some(approval) = c.approval.clone()
         {
-            super::brief::auto_approve(p, c, approval, ctx);
+            if super::brief::withhold_for_answer(p, &mut c) {
+                p.put_card(c);
+            } else {
+                super::brief::auto_approve(p, c, approval, ctx);
+            }
         } else {
             super::brief::offer(p, &mut c, ctx, None);
             p.put_card(c);

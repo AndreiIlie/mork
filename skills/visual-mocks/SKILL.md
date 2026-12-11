@@ -66,7 +66,10 @@ Once a deliverable another follows is captured clean, the next deliverable’s p
 
 Turning visual mode on at brief withdraws any waiting recap and opens the mock; a recap from a turn begun before it isn't offered.
 Update the shared mock for the current deliverable, reproducing today's pages first when it lacks them.
-Turning visual mode off at brief ends the open mock: a waiting visual deliverable plan starts the build immediately under the outline's approval, and a waiting outline re-offers its Build gate without the mock link.
+Turning visual mode off at brief ends the open mock.
+A waiting deliverable plan starts the build under the outline's approval if the builder has no open specification question.
+Otherwise the builder recaps again after settling the question.
+A waiting outline re-offers its Build gate without the mock link.
 Turning it on during an approved build takes effect when planning next begins.
 
 The operator's `mock <card>` reopens an approved mock in the same run until the card's final landing starts.

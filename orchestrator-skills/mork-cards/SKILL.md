@@ -1,6 +1,6 @@
 ---
 name: mork-cards
-description: "Use when you are a project's Mork orchestrator, before any `mork ctl` command on a card: creating, starting, changing or closing a card, answering a seat's ask or request, approving a given plan, reading a card's state, waking, messaging another project's orchestrator, or a project's memory, notes and backlog. Running Mork itself (its config, builds, reloads, accounts and disk) is the mork-internals skill."
+description: "Use when you are a project's Mork orchestrator, before any `mork ctl` command on a card: creating, starting, changing or closing a card, answering a seat's ask or request, approving a given outline, reading a card's state, waking, messaging another project's orchestrator, or a project's memory, notes and backlog. Running Mork itself (its config, builds, reloads, accounts and disk) is the mork-internals skill."
 ---
 
 # Driving Mork cards as an orchestrator
@@ -101,7 +101,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Before approving, test every check, guard, alarm, state or recovery path the outline adds: it must stop a failure that happens in normal use, and someone must be able to act when it fires.
   A race, a rare chain of unusual events, or a check that can only report what already happened (a merge already done) fails it: instead of approving, message the holder to drop it, or leave the ask for the operator.
   Give a given ask whose option adds such a mechanism the same test.
-  A message to the holder in its room withdraws that recap and closes the plan ask for redrafting, unless you are answering the holder's unanswered mechanical request.
+  A message to the holder in its room withdraws that recap and closes the outline ask for redrafting, unless you are answering the holder's unanswered mechanical request.
   A visual card's outline and deliverable plans, a mock, a merge, a PR approval and a door call stay the operator's alone.
 - **Triage:** `triage <card> --fix <n,…> --decline <n,…> --builder <n,…>` is yours only while that card's open `triage` ask is given to you.
   On a self-sustained card, a red `triage` ask (a review stalemate, or a loop not converging from its 6th failed round in a row) is given to you automatically; on a delegated card it stays the operator's.

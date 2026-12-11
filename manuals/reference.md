@@ -882,7 +882,8 @@ Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `image
 An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
 From the operator, it answers the agent's open `answer`, `blocked` and `error` asks; from an orchestrator, only those given to it (`give`, or auto-given on a self-sustained card), whatever the message's `kind`, except that a response (`--kind response` or no `--kind`) without `--choice` answering the addressed seat's unanswered mechanical request leaves its open given `answer` asks open: any other ask stays open.
 From the operator, in its own room, a recap waiting from the agent holding the specification is withdrawn.
-From the card's own project's orchestrator, in the specification holder's own room while that card's open `approve-brief` ask is given to it (never on a visual card) and it is not answering the holder's unanswered mechanical request, its message withdraws the waiting recap, closes that plan ask and is marked as answering it on the operator's delegation; any other orchestrator message (an ungiven plan ask, a visual card's, another project's orchestrator, or an answer to an unanswered mechanical request) leaves a standing recap as it was.
+From the card's own project's orchestrator, in the specification holder's own room while that card's open outline ask (`approve-brief`) is given to it and it is not answering the holder's unanswered mechanical request, its message withdraws the waiting recap, closes the outline ask and is marked as answering it on the operator's delegation.
+Any other orchestrator message leaves a standing recap as it was.
 A message answers no engine question: words in a room, a plain yes included, never approve.
 No outline or visual plan approves itself: every waiting outline, visual plan and mock needs `approve`.
 The operator may approve each; the card's project's orchestrator may approve only a non-visual outline whose open `approve-brief` ask is given to it.
@@ -1847,7 +1848,8 @@ Gives an open ask to its project's orchestrator to answer for the operator, on a
 
 The stream of the ask's card's project gets a `given` line for it, as the ask's `ask-opened` line has it: at once while that orchestrator is hooked, else with its next hook's catch-up.
 The ask shows "sent to orchestrator" until it closes; the operator may still answer it himself, and the click answers and approves nothing.
-While an open outline or plan ask (`approve-brief`) is given, that project's orchestrator may approve it with `approve`; the operator may still approve it himself.
+While an open outline ask (`approve-brief`) is given, that project's orchestrator may approve it with `approve`.
+The operator may still approve it himself.
 Answers `{"give": {"ask"}}`.
 Refused for an ask that isn't open, already given, a visual card's plan ask, a mock step's (which wait for the operator's own `approve`), or an ask that belongs to no project when `[mork] project` is unset.
 The operator's alone (buzz).
@@ -1882,7 +1884,7 @@ At brief, the builder puts convention-following defaults in the recap.
 A specification question calls for two defensible options with a real tradeoff, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.
 With delegation off, a full card's builder first spars the design with the operator, one ask per layer the card touches, as step 3 of the `agreeing-a-specification` skill says.
 At every level, seats never decide specification questions alone and never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room.
-With delegation off and at the first level (`delegated`), those asks and every plan approval stay the operator's with their desktop notices, and the engine gives none.
+With delegation off and at the first level (`delegated`), the engine leaves those asks and the outline and visual plan approval asks with the operator and sends desktop notices.
 At the first and the second level, seats never raise an ask to weigh failed review findings: failed review rounds with findings skip triage and go straight to the card's builder as Builder decides (waiting for any candidate suite run so both results travel in one request), except that a consecutive-round stalemate where none of the prior round's unresolved findings were resolved and all repeat, or the 6th or later failed round in a row under the current plan, opens a red `triage` ask instead of looping, the operator's with its desktop notice at the first level.
 At the second level (`self-sustained`), the engine gives each seat `answer` ask (design-tagged asks included), each non-visual `approve-brief` ask and each red `triage` ask to the card's project's orchestrator automatically without a desktop notice, and the wake line carries the level (`(self-sustained)`).
 There the seat names in the ask's text when an answer would depart from the card's words, reverse an earlier decision of the operator's or need his own words, and the orchestrator leaves that ask open for the operator and brings it to him.
@@ -1891,9 +1893,9 @@ Our card's branch review card starts at its card's level.
 
 No outline or visual plan approves itself: once offered, its `approve-brief` ask opens and, on a self-sustained non-visual card, the engine gives the outline's Build gate ask to the card's project's orchestrator automatically without a desktop notice, so the orchestrator or the operator approves it with `approve`.
 On a non-visual card, once the outline is approved, each deliverable's `brief-ready` records its board plan under that approval and starts the build without another `approve-brief` ask.
-When the card's project's orchestrator writes to the specification holder in its room while that plan ask is given (and is not answering the holder's unanswered mechanical request), the waiting recap is withdrawn, the ask closes and the message is marked as on the operator's delegation.
+When the card's project's orchestrator writes to the specification holder in its room while that outline ask is given (and is not answering the holder's unanswered mechanical request), the waiting recap is withdrawn, the ask closes and the message is marked as on the operator's delegation.
 Turning delegation on from off, to either level, closes an open ungiven `triage` ask that is not red, sending its findings straight to the card's builder as Builder decides.
-Reaching `self-sustained` gives the card's open ungiven `answer` asks and waiting non-visual `approve-brief` ask (journaling `give`) without approving the plan, and gives its open ungiven red `triage` ask.
+Reaching `self-sustained` gives the card's open ungiven `answer` asks, non-visual outline ask (`approve-brief`) and red `triage` ask (journaling `give`).
 Asks already given stay given until they close, even after the level drops, and are not given again; an already-given `triage` ask stays with the orchestrator.
 
 A `blocked` ask, a visual card's plan, a mock, a merge, a PR approval, a door call and every engine ask but a self-sustained card's red `triage` ask are never auto-given and keep their desktop notices.
@@ -1925,7 +1927,10 @@ The builder, seated at start, leaves tracked repository files untouched before t
 Once its checks pass, or when none are configured, a visual card goes straight to `ready` and on to verification, then the merge queue or publication on a repository with PRs, like any other full card.
 Turning visual mode on during an approved build opens the shared mock when planning next begins, after a deliverable's rollover or on a return to brief.
 Turning visual mode off during a reopened mock ends it and resumes the build.
-Turning visual mode off at brief ends the open mock: a waiting visual deliverable plan starts the build immediately under the outline's approval, and a waiting outline re-offers its Build gate without the mock link.
+Turning visual mode off at brief ends the open mock.
+A waiting deliverable plan starts the build under the outline's approval if the builder has no open specification question.
+Otherwise the builder recaps again after settling the question.
+A waiting outline re-offers its Build gate without the mock link.
 `/preview` and `/demo` remain the operator's commands; nothing waits on them.
 
 The mock opens once the clone is made, and the builder's first request, “Agree the specification”, gives its folder, the clone's `.git/mork-mock/` (untracked), and its link.
@@ -1990,7 +1995,7 @@ Cards already running keep their setting; turning auto off changes no card, and 
 
 Each card's own delegation level governs whether seat `answer` asks and non-visual `approve-brief` asks are given automatically to the project's orchestrator without desktop notices, as `delegate` describes.
 Mechanical needs go to the orchestrator as direct requests, and actionable engine asks on self-sustained cards remain the operator's while the engine requests the orchestrator's help with a message.
-A non-visual plan ask given to that project's orchestrator lets it approve with `approve`, and the operator may approve it himself.
+A non-visual outline ask given to that project's orchestrator lets it approve with `approve`, and the operator may approve it himself.
 A new run keeps an enabled level (delegated included) unless `start` names its level; with none enabled, project auto starts it at the second level when on.
 Kept across restarts.
 `projects` gives each project's `auto`: `on`.

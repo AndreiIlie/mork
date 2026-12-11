@@ -37,11 +37,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     super::visual::planning(p, card, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
     record_completed(p, &id, &name, &head, from.as_ref());
-    let next_step = if visual {
-        "draw its plan on its board with `board.write` and recap it with `brief-ready` for the operator's approval with its mock"
-    } else {
-        "draw its plan on its board with `board.write` and end `brief-ready`: the engine records the plan under the outline's approval and starts the build with no further approve"
-    };
+    let next_step = plan_recap(visual);
     let text = format!(
         "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
          outline, its standing decisions and the finished deliverables' handoffs, and the committed diff (`git log -p \
@@ -72,17 +68,22 @@ pub(super) fn outlined(p: &mut Poster<'_>, mut card: Card, approval: Approval, c
     p.put_card(card);
     crate::messages::asks::close(p, id.as_str(), &[AskKind::ApproveBrief]);
     p.journal("outline.approved", Some(id.as_str()), record);
-    let next_step = if visual {
-        "draw its plan on its board with `board.write` and recap it with `brief-ready` for the operator's approval with its mock"
-    } else {
-        "draw its plan on its board with `board.write` and end `brief-ready`: the engine records the plan under the outline's approval and starts the build with no further approve"
-    };
+    let next_step = plan_recap(visual);
     let text = format!(
         "{by} approved {id}'s outline. This session is fresh for {name}: read the card, its outline and its standing \
          decisions, and the checkout as it stands. Settle {name}'s questions, {next_step}.\n\nThe outline's handoff:\n\n{}",
         next.handoff
     );
     plan_next(p, &id, next.next_difficulty, &text, ctx);
+}
+
+fn plan_recap(visual: bool) -> String {
+    let approval = if visual {
+        "for the operator's approval with its mock"
+    } else {
+        "to start the build under the outline's approval"
+    };
+    format!("draw its plan on its board with `board.write` and recap with `brief-ready` {approval}")
 }
 
 // A fresh session of the builder, rated for the deliverable it now plans, asked for that plan.

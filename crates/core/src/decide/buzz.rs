@@ -133,7 +133,7 @@ fn orchestrator_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
         )
     } else if let (Command::Delegate { card, .. }, false) = (cmd, *from == Sender::Operator) {
         format!(
-            "Setting {card}'s delegation level is the operator's: his control in {card}'s room sets whether its failed review rounds go straight to its builder and whether its asks and non-visual plans are given to its project's orchestrator. An orchestrator names a level only as it starts a card (`start --off`, `start --delegated` or `start --self-sustained`)."
+            "Setting {card}'s delegation level is the operator's: his control in {card}'s room sets whether its failed review rounds go straight to its builder and whether its asks and non-visual outline approval are given to its project's orchestrator. An orchestrator names a level only as it starts a card (`start --off`, `start --delegated` or `start --self-sustained`)."
         )
     } else if let (Command::Auto { project, .. }, false) = (cmd, *from == Sender::Operator) {
         format!("Turning {project}'s auto on or off is the operator's: his toggle does it, nobody else does.")
@@ -432,8 +432,7 @@ fn merge_buzz(
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-// Delegation belongs to the open plan ask, never to a mock, a visual card's plan (fac-636) or another project's
-// orchestrator (fac-420).
+// Only the card's project's orchestrator can approve a given non-visual outline ask.
 fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Approve { card, .. } = cmd else { return None };
     if *from == Sender::Operator {

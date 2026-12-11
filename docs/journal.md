@@ -122,15 +122,15 @@ the fresh session that plans the first deliverable, the card still at brief
 ([lifecycle/handoff.rs: `outlined`](../crates/core/src/lifecycle/handoff.rs)).
 A return to brief clears that approval, so the replacement outline records its own row.
 A plan's `brief.approved` row's `brief` is the text generated from its deliverable's board at its recap.
-Its `by`, like the outline's, names the operator or the card's project's orchestrator
-whose `approve` is accepted only while its open plan ask is given to it. No outline or
-plan approves itself: `brief::offer` always raises `approve-brief`, and on a
-self-sustained non-visual card `delegate::give_opened` gives it automatically so the
-orchestrator or the operator approves it with `approve`. Setting a card to
-self-sustained while a plan or seat ask waits gives those open ungiven asks
-(journaling `give`) without approving the plan; an ask already given gets no second
-`given` stream line. A visual card's
-plan is approved by the operator alone, so its row's `by` is always his
+Outlines and visual plans raise `approve-brief`. On a self-sustained non-visual card,
+`delegate::give_opened` gives the outline ask automatically so its project's orchestrator
+or the operator can send `approve`. Setting a card to self-sustained while a non-visual
+outline or seat question waits gives the open ungiven ask (journaling `give`).
+An ask already given gets no second `given` stream line.
+A non-visual deliverable records `brief.approved` under the outline's approval once
+the builder recaps its plan with its questions settled.
+The row inherits `by` and `via` from the card's standing approval.
+A visual plan's row records the operator's own `approve`
 ([lifecycle/brief.rs: `offer`](../crates/core/src/lifecycle/brief.rs),
 [messages/streams.rs: `give`](../crates/core/src/messages/streams.rs),
 [decide/buzz.rs: `approve_buzz`](../crates/core/src/decide/buzz.rs)).

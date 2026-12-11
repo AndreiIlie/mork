@@ -965,7 +965,7 @@ fn non_visual_deliverable_stops_on_asks_and_outdated_messages_and_preserves_revi
     s.operator(json!({"say": {"place": CARD, "text": "Wait, check edge case"}})).unwrap();
     finish(&mut s, planning, draft());
     assert_eq!(s.stage(CARD), Stage::Brief, "outdated non-visual deliverable recap must not self-approve");
-    assert!(s.engine_to(CARD, "builder").pop().unwrap().headline.contains("recap not offered"));
+    assert_eq!(s.engine_to(CARD, "builder").pop().unwrap().headline, "Recap withheld");
     // Next turn reads the message and self-approves under the outline approval.
     s.turn(BUILDER, draft());
     assert_eq!(s.stage(CARD), Stage::Build);
