@@ -1,5 +1,7 @@
 import { Button } from "./ui/Button";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
+import { gfmTable } from "micromark-extension-gfm-table";
 import { useState } from "react";
 import { Markdown } from "./Markdown";
 import { TriagePanel } from "./Triage";
@@ -174,20 +176,22 @@ interface MdNode {
   position?: { start: { line: number }; end: { line: number } };
 }
 
-// Match the renderer's interpretation of fences and indentation, including inside lists and quotes.
-function codeLines(text: string): Set<number> {
+const GFM_TABLE_OPTS = { extensions: [gfmTable()], mdastExtensions: [gfmTableFromMarkdown()] };
+
+// Match the renderer's interpretation of fences, indentation, and GFM tables, including inside lists and quotes.
+function verbatimLines(text: string): Set<number> {
   const found = new Set<number>();
   const walk = (node: MdNode) => {
-    if (node.type === "code" && node.position !== undefined) {
+    if ((node.type === "code" || node.type === "table") && node.position !== undefined) {
       for (let n = node.position.start.line; n <= node.position.end.line; n++) found.add(n - 1);
     }
     node.children?.forEach(walk);
   };
-  walk(fromMarkdown(text));
+  walk(fromMarkdown(text, GFM_TABLE_OPTS));
   return found;
 }
 
-// An ask's lines stay apart: a list ends at a plain line, plain lines break where the seat broke them, and code stays verbatim.
+// An ask's lines stay apart: a list ends at a plain line, plain lines break where the seat broke them, and code or tables stay verbatim.
 export function keepLines(text: string): string {
   const isItem = (l: string) => /^\s*(\d+\.|[-*])\s+/.test(l);
   const lines = text.split("\n");
@@ -198,14 +202,14 @@ export function keepLines(text: string): string {
     return [line];
   });
   // A list separator can start an indented code block. Check before adding hard breaks.
-  const code = codeLines(separated.join("\n"));
+  const verbatim = verbatimLines(separated.join("\n"));
   return separated
     .map((line, i) => {
       if (i === 0) return line;
-      // A literal list marker inside code cannot introduce a separator.
-      if (line === null) return code.has(i - 1) ? "" : "\n";
+      // A literal list marker inside code or a table cannot introduce a separator.
+      if (line === null) return verbatim.has(i - 1) ? "" : "\n";
       const prev = separated[i - 1];
-      if (code.has(i) || code.has(i - 1) || prev === null || prev.trim() === "" || line.trim() === "") {
+      if (verbatim.has(i) || verbatim.has(i - 1) || prev === null || prev.trim() === "" || line.trim() === "") {
         return `\n${line}`;
       }
       return isItem(prev) || isItem(line) ? `\n${line}` : `  \n${line}`;

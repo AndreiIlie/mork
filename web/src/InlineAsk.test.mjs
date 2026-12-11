@@ -87,6 +87,47 @@ test("keepLines leaves lines starting with > inside a fence as written", () => {
   assert.equal(keepLines(input), [...code, "After  ", "Next"].join("\n"));
 });
 
+test("keepLines preserves GFM pipe tables verbatim while breaking surrounding prose", () => {
+  const input = [
+    "Compare:",
+    "First line",
+    "",
+    "| Name | Value |",
+    "| --- | ---: |",
+    "| alpha | 1 |",
+    "| beta | 2 |",
+    "",
+    "After",
+    "Next",
+  ].join("\n");
+
+  const expected = [
+    "Compare:  ",
+    "First line",
+    "",
+    "| Name | Value |",
+    "| --- | ---: |",
+    "| alpha | 1 |",
+    "| beta | 2 |",
+    "",
+    "After  ",
+    "Next",
+  ].join("\n");
+
+  assert.equal(keepLines(input), expected);
+});
+
+test("keepLines preserves GFM tables inside blockquotes, after lists, and without leading pipes", () => {
+  const quoted = ["> | A | B |", "> | --- | --- |", "> | 1 | 2 |", "", "After", "Next"].join("\n");
+  assert.equal(keepLines(quoted), ["> | A | B |", "> | --- | --- |", "> | 1 | 2 |", "", "After  ", "Next"].join("\n"));
+
+  const afterList = ["- Item", "| A | B |", "| --- | --- |", "| 1 | 2 |"].join("\n");
+  assert.equal(keepLines(afterList), ["- Item", "", "| A | B |", "| --- | --- |", "| 1 | 2 |"].join("\n"));
+
+  const noLeadingPipe = ["Col A | Col B", "--- | ---", "alpha | 1", "beta | 2"].join("\n");
+  assert.equal(keepLines(noLeadingPipe), noLeadingPipe);
+});
+
 test("a plan approval folds the long plan under Full plan when it has a sketch and keeps it open without one", () => {
   const approve = (brief) =>
     renderToStaticMarkup(

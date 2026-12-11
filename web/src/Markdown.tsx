@@ -1,4 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
+import { gfmTable } from "micromark-extension-gfm-table";
 import ReactMarkdown, { type Components } from "react-markdown";
 
 interface MdNode {
@@ -75,6 +77,13 @@ function walkLinks(node: MdNode): void {
   if (replaced) node.children = next;
 }
 
+// Remark step: parses GFM pipe tables without enabling remark-gfm's other syntax extensions.
+function remarkGfmTable(this: { data(): object }) {
+  const data = this.data() as { micromarkExtensions?: unknown[]; fromMarkdownExtensions?: unknown[] };
+  (data.micromarkExtensions ??= []).push(gfmTable());
+  (data.fromMarkdownExtensions ??= []).push(gfmTableFromMarkdown());
+}
+
 // Remark step: links bare http(s) URLs in prose without adding a markdown dependency or matching other schemes.
 function autolinkBareUrls() {
   return (tree: unknown) => {
@@ -84,7 +93,7 @@ function autolinkBareUrls() {
   };
 }
 
-const REMARK_PLUGINS = [autolinkBareUrls];
+const REMARK_PLUGINS = [remarkGfmTable, autolinkBareUrls];
 
 // Styled strictly with web/DESIGN.md tokens; raw HTML is escaped and images stay plain text (no <img> fetches).
 const BASE_COMPONENTS: Components = {
@@ -179,6 +188,12 @@ function CodeBlock({ codeBg, hoverBg, children }: { codeBg: string; hoverBg: str
   );
 }
 
+function tableAlign(align?: string): string {
+  if (align === "right") return "text-right";
+  if (align === "center") return "text-center";
+  return "text-left";
+}
+
 function makeComponents(codeBg: string, hoverBg: string): Components {
   return {
     ...BASE_COMPONENTS,
@@ -188,9 +203,30 @@ function makeComponents(codeBg: string, hoverBg: string): Components {
       </CodeBlock>
     ),
     code: ({ children }) => (
-      <code className={`${codeBg} px-1 font-mono text-label-13 text-gray-1000 [pre_&]:bg-transparent [pre_&]:p-0`}>
+      <code
+        className={`${codeBg} px-1 font-mono text-label-13 text-gray-1000 [pre_&]:bg-transparent [pre_&]:p-0 [thead_&]:bg-transparent [thead_&]:px-0`}
+      >
         {children}
       </code>
+    ),
+    table: ({ children }) => (
+      <div className="mb-2 overflow-x-auto border border-gray-400 last:mb-0">
+        <table className="w-full border-collapse text-left text-copy-13">{children}</table>
+      </div>
+    ),
+    thead: ({ children }) => <thead className={codeBg}>{children}</thead>,
+    tbody: ({ children }) => <tbody className="divide-y divide-gray-400 border-t border-gray-400">{children}</tbody>,
+    tr: ({ children }) => <tr>{children}</tr>,
+    th: ({ style, children }) => (
+      <th
+        scope="col"
+        className={`whitespace-nowrap px-3 py-2 text-label-13 font-medium text-gray-900 ${tableAlign(style?.textAlign)}`}
+      >
+        {children}
+      </th>
+    ),
+    td: ({ style, children }) => (
+      <td className={`px-3 py-2 align-top text-copy-13 ${tableAlign(style?.textAlign)}`}>{children}</td>
     ),
   };
 }
