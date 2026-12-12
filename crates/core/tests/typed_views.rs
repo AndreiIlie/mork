@@ -216,21 +216,25 @@ fn room_model_labels_follow_the_model_across_picks_and_picker_options() {
     use mork_types::config::OPUS;
 
     let mut s = start_at_brief();
-    s.operator(json!({"pick":{"agent":BUILDER, "model":OPUS}})).unwrap();
+    let pick = |model: &str| json!({"pick":{"agent":BUILDER, "model":model}});
+    let ambiguous = s.operator(pick("astra")).unwrap_err();
+    assert!(ambiguous.message.contains("name one by its id, gpt-6.3-astra or gpt-6.2-astra"), "{}", ambiguous.message);
+    s.operator(pick(OPUS)).unwrap();
     s.turn(BUILDER, reply("working", "Ready"));
-    s.operator(json!({"pick":{"agent":BUILDER, "model":"gpt-6.2-astra"}})).unwrap();
-    let builder = || room(&s, CARD).sessions.into_iter().find(|a| a.agent == BUILDER).unwrap();
-    let row = builder();
+    s.operator(pick("gpt-6.2-astra")).unwrap();
+    let builder = |s: &Sim| room(s, CARD).sessions.into_iter().find(|a| a.agent == BUILDER).unwrap();
+    let row = builder(&s);
     assert_eq!(row.label, "Opus 5.5");
     assert_eq!(row.setting.unwrap().model.label, "Opus 5.5");
-    assert_eq!(row.pending.unwrap().model.label, "Astra");
-    for (model, label) in [(OPUS, "Opus 5.5"), ("gpt-6.2-astra", "Astra")] {
+    assert_eq!(row.pending.unwrap().model.label, "Astra 6.2");
+    for (model, label) in [(OPUS, "Opus 5.5"), ("gpt-6.3-astra", "Astra 6.3"), ("gpt-6.2-astra", "Astra 6.2")] {
         assert_eq!(row.choices.iter().find(|c| c.model == model).unwrap().label, label);
     }
     let a = s.state.agents.get_mut(BUILDER).unwrap();
     a.choice = a.pending.take();
-    let row = room(&s, CARD).sessions.into_iter().find(|a| a.agent == BUILDER).unwrap();
-    assert_eq!(row.label, "Astra");
+    assert_eq!(builder(&s).label, "Astra 6.2");
+    s.operator(pick("gpt-6.3-astra")).unwrap();
+    assert_eq!(builder(&s).pending.unwrap().model.label, "Astra 6.3");
 }
 
 #[test]
