@@ -877,6 +877,8 @@ In main, an orchestrator's `to` (or leading `@name`) `orchestrator:<project>`, a
 The message is posted once in main with that `to`, wakes no seat, and goes on each recipient's stream, whose line wakes each recipient with waking enabled whatever the message's `kind`, a `request` as a request (Waking, under `hook`); it answers `{"say": {"seq", "to"}}`.
 Its own `orchestrator:<project>`, a project not configured, a bare `orchestrator`, `orchestrators` with no other project configured, a `choice` and any `delivery` are refused, nothing posted, as these names are from the operator or from an orchestrator anywhere but main; a seat reaches only its own card's orchestrator.
 An agent reaches the operator only by raising its hand: its plain words in main, and a `to` or `@name` of `operator`, `room`, `runner` or `mork`, are refused, saying so.
+The one exception is a default update: `--to operator --kind update` from a full card's builder, in its own card's room, while the card is at brief and delegated or self-sustained.
+It is posted in that room to the operator, wakes nobody, raises no ask and sends no desktop notice, and answers `{"say": {"seq", "to": "operator"}}`; the same words with delegation off, after the brief, from a DM, a child or a foreman, with another `kind`, or with `operator` only as a leading `@name`, are refused like any other.
 The message is a request: the agent is owed a turn, an error, cut or stopped agent is retried, and a paused card's agents wait for its `resume`.
 Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `images` must be: each is copied as you send the message, which carries that copy whatever the folder holds later, and one that can't be copied refuses it.
 An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
@@ -1059,7 +1061,8 @@ Its approve adds the Spec recap to the card's outline, releases the Spec's resea
 The card stays at brief, its checkout read-only, and a visual card's mock stays open.
 On a non-visual card, each deliverable's fresh session draws its standalone plan on its board and ends `brief-ready`: the engine records that plan as approved under the outline's approval, releases its researchers, moves the card to build and asks the same session to build, with no further `approve` (including after rollovers and `brief`).
 On a visual card, each deliverable's plan and mock wait for the operator's `approve`, which records the plan, ends the mock, releases its researchers and moves the card from brief to build in the same session, its checkout writable.
-Approval settles in-scope defaults stated in the recap that follow established practice.
+Approval settles in-scope defaults that follow established practice and are stated in the recap, its sketch or a plan's node.
+On a delegated or self-sustained card the room shows the outline recap's message without its sketch, and a deliverable plan's approval as one line naming who approved it; the sketch and the plan stay recorded on the card.
 A proposed departure from the card or a standing decision requires a separate ask before the recap.
 An approval button carries its displayed ask ID in `--ask`; a superseded offer is refused.
 A typed `approve <card>` approves the current offer.
@@ -1551,6 +1554,7 @@ Other modes take plain names and retain the task lists and progress for matching
 Comma-joined entries in a single string are refused.
 Commas may appear inside a full card’s title or intent.
 For a single plain name containing a comma, give it in a JSON array.
+Its message is posted in the card's room; on a delegated or self-sustained full card the builder's own is addressed to the builder, so the room folds it to one line.
 Answers `{"deliverables": {"card", "deliverables", "seq"}}`.
 
 Example: `mork ctl deliverables ex-550 'Invoice entry | Enter and save an invoice' 'Totals | Show totals from saved invoices'`
@@ -1880,8 +1884,11 @@ When the level changes on a live card, the engine posts an update to the card's 
 The seat reads it in its next turn's news.
 An unchanged level or an ended card posts no update.
 
-At brief, the builder puts convention-following defaults in the recap.
+At brief, the builder puts convention-following defaults in the recap, its sketch or the plan's node they concern.
 A specification question calls for two defensible options with a real tradeoff, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.
+At the first and the second level a full card's builder leads the design at brief and narrows the first of these: of two defensible options it asks only a genuine choice that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, and settles every other implementation detail itself.
+There it tells the operator each relevant default as it settles it with `say <card> --to operator --kind update`, which wakes nobody, raises no ask and settles nothing.
+The second level works as the first at brief, the orchestrator answering its given asks in the operator's place.
 With delegation off, a full card's builder first spars the design with the operator, one ask per layer the card touches that holds a real fork, a layer with none going on the board in one line with no ask, as step 3 of the `agreeing-a-specification` skill says.
 At every level, seats never decide specification questions alone and never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room.
 With delegation off and at the first level (`delegated`), the engine leaves those asks and the outline and visual plan approval asks with the operator and sends desktop notices.

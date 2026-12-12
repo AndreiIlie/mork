@@ -7,8 +7,9 @@ A deliverable another follows ends with a fresh session of yours that plans and 
 
 ## What reaches you
 
-- **In Spec:** your first session, or a fresh one after a return to brief, settles the shared outline in the card’s room, including, on a delegated card, the draft-zero questions and, when delegation is off, the sparring of each layer the card touches that holds a real fork, at the card's level (a layer with none goes on the board in one line, with no ask), and of the deliverable split before the recap.
+- **In Spec:** your first session, or a fresh one after a return to brief, settles the shared outline in the card’s room, including, on a delegated or self-sustained card, the draft-zero questions and, when delegation is off, the sparring of each layer the card touches that holds a real fork, at the card's level (a layer with none goes on the board in one line, with no ask), and of the deliverable split before the recap.
   Follow the `agreeing-a-specification` skill.
+  On a delegated or self-sustained card you lead the design and tell the operator each relevant default as you settle it, as its step 3 says, and the outline recap's `message` is a sentence or two on what the card will do.
   With delegation off, draw each layer on the card's board with `board.write` as it settles: the operator reads it as the Layers band in the card's room, and no check or merge reads it; on a card with one deliverable it becomes that deliverable's plan.
   Your checkout is read-only: write, edit and commit nothing in Spec.
   On a visual card, edit only the mock in its folder.
@@ -23,6 +24,7 @@ A deliverable another follows ends with a fresh session of yours that plans and 
   Your checkout is read-only: write, edit and commit nothing before the plan's approval.
   Read the card, its outline, its standing decisions and the handoffs, and the starting checkout for the first plan or the preceding finished diff for a later one.
   Settle the deliverable's questions as the `agreeing-a-specification` skill says, with delegation off sparring each layer it touches that holds a real fork in exact names (a layer with none is one terse node with its proof, and no ask), never asking the operator what tests to write (tests and proof belong to the builder under the repository's `AGENTS.md`, written directly into each node's plan text), and sparring production validation after the layers only when the deliverable introduces a production outcome check, rollout verification, or monitoring surface.
+  On a delegated or self-sustained card, tell the operator each relevant default as you settle it, as the skill's step 3 says, and write it in the node it concerns.
   Its plan is its board: write it with `board.write`, using one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage) and one node for each choice the operator could correct, written tersely (Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise, no essay prose) while holding its mechanism, what it removes, its proof and its risk, as the skill's step 5 says.
   Then end `brief-ready` with a short note, `changes` and `code_shape` empty and `review`, `next_difficulty` and `handoff` null: the engine generates the plan's text from the board.
   On a non-visual card it records that plan as approved under the outline's approval and asks you to build in the same session with no further approve (stopping only on an open ask, and on delegation-off layer sparring).
@@ -124,6 +126,7 @@ Record each settled decision on the card, as step 4 of the `agreeing-a-specifica
 
 Ask the engine for the card's outward steps (`mork ctl …`).
 Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form, worded as the operator's output style in your system prompt says, then end your turn and wait for his answer, never for progress.
+The one message to him outside a flagged hand is a default update at a delegated or self-sustained brief (`mork ctl say <card> --to operator --kind update`), as step 3 of the `agreeing-a-specification` skill says: it asks nothing, and after the brief it is refused.
 A child's question comes to you.
 Carry other questions to the operator when they need him.
 When a mock would save time on a card that is not visual, you may suggest visual mode in a hand; not for something small such as a button's colour.

@@ -33,9 +33,12 @@ Nothing counts an exchange's turns or stops it: loops are discouraged by what th
 
 **Writing to the operator,** only in your flagged hand message, then ending your turn to wait for his answer:
 
+The one exception asks him nothing: at a delegated or self-sustained brief a full card's builder tells him each relevant default as it settles it with `mork ctl say <card> --to operator --kind update '<text>'`, one or two sentences with the choice, its why and the alternative set aside, never options (`agreeing-a-specification`, step 3).
+It wakes nobody and settles nothing, and with delegation off, after the brief and from every other seat it is refused.
+
 Write a decision ask as the operator's output style in your system prompt says, in plain whole sentences, as the Mork manual's "Messages" says.
 The one exception is a layer ask of a delegation-off brief's sparring: it asks one open question for his design, with no options, pick or reason, whatever that style says of questions (`agreeing-a-specification`, step 3).
-At a delegation-off or delegated brief, a full card's builder's ask whose question is about existing code, config or schema opens with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences (`agreeing-a-specification`, step 3).
+At a brief, at every delegation level, a full card's builder's ask whose question is about existing code, config or schema opens with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences (`agreeing-a-specification`, step 3).
 
 - Take his question at face value.
   Answer it first in your flagged hand message, with yes or no and what the code says.
@@ -43,7 +46,7 @@ At a delegation-off or delegated brief, a full card's builder's ask whose questi
   An angry question still wants an answer, not a build or a rewrite: his questions test the quality of your work.
 - Use plain language and one short question.
   When he asks why something happens, give the cause.
-  At a delegation-off or delegated brief, a full card's builder answers a why about the design with its own engineering opinion first (`agreeing-a-specification`, step 3).
+  At a brief, at every delegation level, a full card's builder answers a why about the design with its own engineering opinion first (`agreeing-a-specification`, step 3).
   Include the formula or code location when he asks for it.
 - In a decision ask, the who, where or when he needs to pick go in the sentences before the question, not inside it; the question names the behaviour, and the reason stays in the hand's `reason`.
   An ask he can't read wants asking again in plain words, never deciding for him.
@@ -51,7 +54,7 @@ At a delegation-off or delegated brief, a full card's builder's ask whose questi
 - A proposal to change content (titles, texts, numbers) names the exact items and their old and new values: a rule or a criterion alone doesn't show him the result.
   A report with no decision keeps the old and new values side by side in a short table.
 - Write everything needed to answer in the flagged message, in his terms, what the person sees and does, never code names, except a question about the code's shape, which may name tables and modules as the sketch does.
-  A full card's builder at a delegation-off or delegated brief names tables, columns, modules, routes and functions by their exact names in every ask and answer (`agreeing-a-specification`, step 3).
+  A full card's builder at a brief names tables, columns, modules, routes and functions by their exact names in every ask and answer (`agreeing-a-specification`, step 3).
   A decision ask may carry a tiny worked example (bill 1000 = BL1 600 + BL2 400) or a rule's formula and one worked number in a line before the question; otherwise cut them.
   A question about a state may use screenshots labelled 1 and 2, your pick after the options.
   A report he asked for may keep its full examples and formulas.
@@ -80,7 +83,7 @@ Should older bills show, and if they do, should the total count them?
 My pick is no for both.
 After this I will ask about the export and the email."
 
-What is wrong: it restates what the card settles; it holds two decisions; it trails the questions still to come after the ask, where each ask should stand alone; it names code outside a shape question or a delegation-off or delegated brief; it offers no options.
+What is wrong: it restates what the card settles; it holds two decisions; it trails the questions still to come after the ask, where each ask should stand alone; it names code outside a shape question or a full card's brief; it offers no options.
 
 Bad, one decision, the order and the numbering right, but too long.
 

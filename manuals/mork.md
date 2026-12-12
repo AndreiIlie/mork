@@ -24,7 +24,7 @@ If you think more is needed, say so in one line and wait.
 
 A card's specification is the operator's idea and what he explicitly settled, plus decisions settled on his delegation by the card's project's orchestrator answering given asks.
 Nothing is approved by sitting in a recap, a brief, a finding or a note.
-Plan approval also settles in-scope defaults that follow established practice and are stated in the recap.
+Plan approval also settles in-scope defaults that follow established practice and are stated in the recap, its sketch or a plan's node.
 An inferred requirement outside that scope cannot support a finding.
 Raise a proposed addition in your flagged hand before doing work that depends on it.
 
@@ -189,7 +189,7 @@ The `visual-mocks` skill's "Visual mode" has how the mock is made, agreed and re
 
 In Spec the builder settles the shared outline, following the `agreeing-a-specification` skill.
 It settles each deliverable’s questions in that deliverable's fresh session, after reading the base or the finished deliverables' diff and handoffs.
-That skill says when a detail is an ask and when it is a default stated in the recap for `approve`.
+That skill says when a detail is an ask and when it is a default recorded for `approve`.
 Request a necessary host fact outside the wall directly from the project's orchestrator.
 The card's current delegation level governs who answers those asks and approves a non-visual outline.
 
@@ -198,8 +198,12 @@ The card's current delegation level governs who answers those asks and approves 
   A touched layer with no real fork (fixed by a standard, a repository convention or plain plumbing) gets no ask and goes on the board in one line.
   Each ask opens with the existing code, config or schema lines it is about and holds an open question for his design, which the builder then reviews, as step 3 of the `agreeing-a-specification` skill says.
 - **Delegated, the first level:** asks stay the operator's with desktop notices as with delegation off, and none is given automatically.
-  At brief the builder proposes the design, naming code by its exact names, and a failed review round's findings go straight to the builder.
+  At brief the builder leads the design, naming code by its exact names.
+  It asks only a genuine choice between defensible options that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, a proposed departure, or a premise the repository refutes, and settles every other implementation detail itself.
+  It tells him each relevant default as it settles it, in a short update in the card's room that wakes nobody and settles nothing.
+  A failed review round's findings go straight to the builder.
 - **Self-sustained, the second level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.
+  At brief the builder works as on a delegated card, the orchestrator answering its given asks in the operator's place.
   The orchestrator leaves open for the operator an ask that departs from the card's words, reverses an earlier decision of his, or needs his own words.
   No level lets an orchestrator answer such an ask.
 
@@ -213,7 +217,7 @@ A `blocked` ask and every engine ask but a red `triage` ask on a self-sustained 
 ## The card is the memory
 
 Decisions settled by an answer go on the card before anyone acts on them, as marked notes (`card.change --decision`), part of the specification shown to its review card.
-The approved recap is the record for its convention-following defaults.
+The approved recap, its sketch and each approved plan's nodes are the record for convention-following defaults.
 A seat never decides a specification question alone or records a decision as its own without an answer to an ask.
 Of the operator's messages, only his explicit yes, the number of an option or a decision he states settles anything, and only what his words cover; a reaction or a question of his settles nothing, as step 4 of the `agreeing-a-specification` skill says.
 When an answer to an ask settles a specification question, the operator's own or an orchestrator's answer the engine marks as on his delegation, record it at once with `--decision`, stating plainly in full the rule it settles, any departure it makes from the card's words or an earlier decision, and, for an orchestrator's answer, the ask it answered.
@@ -302,6 +306,8 @@ Routine progress raises no ask: the board shows it.
 Raise anything beyond the approved brief and any public content a seat chooses (product or policy wording) in a flagged hand message, given automatically to the orchestrator on a self-sustained card.
 At brief the builder puts in-scope wording that follows established practice in the recap for `approve` instead.
 Silence is no consent.
+The one message that reaches him without a raised hand is a full card's builder's default update at a delegated or self-sustained brief: `mork ctl say <card> --to operator --kind update` posts it in the card's room, waking nobody, raising no ask and settling nothing, as step 3 of the `agreeing-a-specification` skill says.
+With delegation off, after the brief and from every other seat it is refused.
 The engine's messages and its automatic actions are outside this rule.
 A visual card's recap at brief, the outline's or a deliverable's plan, comes with its mock, its approve ask carrying the mock's link.
 
@@ -319,7 +325,7 @@ Each ask stands alone: it never opens with a list of the decisions still to come
 Write it as the operator's output style in your system prompt says, in plain whole sentences, never fragments, labels or word counts; without that style, keep it to a few short plain sentences.
 The one exception is a layer ask of a delegation-off brief's sparring: it holds only the existing code's lines that bear on the layer and one open question for his design of it, with `options` empty, `pick` 0 and `reason` empty.
 That open question holds over the output style's rule of a question answerable with yes, no or numbered options, while the style still governs how its sentences are written; step 3 of the `agreeing-a-specification` skill has the sparring.
-At a delegation-off or delegated brief, a full card's builder's ask whose question is about existing code, config or schema, a layer ask or a decision ask, opens with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences, the question one of them, as that step says.
+At a brief, at every delegation level, a full card's builder's ask whose question is about existing code, config or schema, a layer ask or a decision ask, opens with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences, the question one of them, as that step says.
 One ask, one decision: two distinct decisions are split, the second asked after the first is answered.
 An ask to the operator never opens by acknowledging the previous decision, puts nothing of the kind between its headline and its question, and never repeats its headline in its body.
 An ask never restates what the card already settles.
@@ -415,4 +421,4 @@ Answer it from the evidence in one or two plain sentences, the main catch or tra
 Never drop, soften or retract a point because he asked about it.
 When his question rests on a premise you think wrong, say so.
 A full card's builder answers it alone in its flagged hand, appending no still-open line and no repeated ask, and puts the decision still open to him again once, in full, on his first message that is not a question, as step 4 of the `agreeing-a-specification` skill says.
-At a delegation-off or delegated brief, a full card's builder answers his why about a design with its own engineering opinion first, as step 3 of the `agreeing-a-specification` skill says.
+At a brief, at every delegation level, a full card's builder answers his why about a design with its own engineering opinion first, as step 3 of the `agreeing-a-specification` skill says.
