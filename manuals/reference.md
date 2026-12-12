@@ -1209,7 +1209,7 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 Only the operator may send it, by his own `mork ctl pick` or his window's picker: every agent and orchestrator is refused.
 `agent` is named as `fresh` names it.
 The picker offers the catalog's models that can run on the seat, including each Claude model allowed by at least one configured pool.
-The catalog lists Claude Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.2 Astra and GPT-6 Luna, and agy Gemini 4 Neon, Carbon and Hydrogen plus Claude Opus 5.5 and Sonnet 5.5.
+The catalog lists Claude Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, and agy Gemini 4 Neon, Carbon and Hydrogen plus Claude Opus 5.5 and Sonnet 5.5.
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon and Hydrogen offer `low`, `medium`, `high` and `xhigh`.
 Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.

@@ -60,6 +60,14 @@
   },
   {
    "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1329,
+   "price": 4.36
+  },
+  {
+   "seat": "builder.reasoning",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
@@ -76,6 +84,14 @@
   },
   {
    "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1313,
+   "price": 1.95
+  },
+  {
+   "seat": "builder.reasoning",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -89,6 +105,14 @@
    "effort": "high",
    "elo": 1310,
    "price": 1.68
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1307,
+   "price": 1.39
   },
   {
    "seat": "builder.reasoning",
@@ -129,6 +153,14 @@
    "effort": "max",
    "elo": 1274,
    "price": 4.79
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1272,
+   "price": 0.72
   },
   {
    "seat": "builder.reasoning",
@@ -265,6 +297,14 @@
    "effort": "medium",
    "elo": 1205,
    "price": 0.42
+  },
+  {
+   "seat": "builder.reasoning",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1200,
+   "price": 0.28
   },
   {
    "seat": "builder.reasoning",
@@ -452,6 +492,14 @@
   },
   {
    "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1329,
+   "price": 4.36
+  },
+  {
+   "seat": "review-foreman",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
@@ -468,6 +516,14 @@
   },
   {
    "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1313,
+   "price": 1.95
+  },
+  {
+   "seat": "review-foreman",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -481,6 +537,14 @@
    "effort": "high",
    "elo": 1310,
    "price": 1.68
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1307,
+   "price": 1.39
   },
   {
    "seat": "review-foreman",
@@ -521,6 +585,14 @@
    "effort": "max",
    "elo": 1274,
    "price": 4.79
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1272,
+   "price": 0.72
   },
   {
    "seat": "review-foreman",
@@ -657,6 +729,14 @@
    "effort": "medium",
    "elo": 1205,
    "price": 0.42
+  },
+  {
+   "seat": "review-foreman",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1200,
+   "price": 0.28
   },
   {
    "seat": "review-foreman",
@@ -852,11 +932,35 @@
   },
   {
    "seat": "builder.ui",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1785,
+   "price": 4.82
+  },
+  {
+   "seat": "builder.ui",
    "cli": "claude",
    "model": "claude-fable-5-2",
    "effort": "medium",
    "elo": 1778,
    "price": 3.05
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1776,
+   "price": 2.16
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1772,
+   "price": 1.53
   },
   {
    "seat": "builder.ui",
@@ -945,6 +1049,14 @@
    "effort": "max",
    "elo": 1753,
    "price": 1.49
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1751,
+   "price": 0.79
   },
   {
    "seat": "builder.ui",
@@ -1041,6 +1153,14 @@
    "effort": "high",
    "elo": 1711,
    "price": 1.29
+  },
+  {
+   "seat": "builder.ui",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1708,
+   "price": 0.31
   },
   {
    "seat": "builder.ui",
@@ -1228,6 +1348,22 @@
   },
   {
    "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1360,
+   "price": 6.2
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1343,
+   "price": 3.35
+  },
+  {
+   "seat": "builder.backend",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -1241,6 +1377,14 @@
    "effort": "xhigh",
    "elo": 1339,
    "price": 6.86
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1337,
+   "price": 2.15
   },
   {
    "seat": "builder.backend",
@@ -1305,6 +1449,14 @@
    "effort": "high",
    "elo": 1302,
    "price": 4.35
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1302,
+   "price": 1.05
   },
   {
    "seat": "builder.backend",
@@ -1433,6 +1585,14 @@
    "effort": "xhigh",
    "elo": 1236,
    "price": 0.71
+  },
+  {
+   "seat": "builder.backend",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1230,
+   "price": 0.52
   },
   {
    "seat": "builder.backend",
@@ -1620,6 +1780,22 @@
   },
   {
    "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1360,
+   "price": 6.2
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1343,
+   "price": 3.35
+  },
+  {
+   "seat": "builder.data",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -1633,6 +1809,14 @@
    "effort": "xhigh",
    "elo": 1339,
    "price": 6.86
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1337,
+   "price": 2.15
   },
   {
    "seat": "builder.data",
@@ -1697,6 +1881,14 @@
    "effort": "high",
    "elo": 1302,
    "price": 4.35
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1302,
+   "price": 1.05
   },
   {
    "seat": "builder.data",
@@ -1825,6 +2017,14 @@
    "effort": "xhigh",
    "elo": 1236,
    "price": 0.71
+  },
+  {
+   "seat": "builder.data",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1230,
+   "price": 0.52
   },
   {
    "seat": "builder.data",
@@ -2004,6 +2204,22 @@
   },
   {
    "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1323,
+   "price": 5.0
+  },
+  {
+   "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1312,
+   "price": 2.24
+  },
+  {
+   "seat": "builder.text",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "max",
@@ -2017,6 +2233,14 @@
    "effort": "xhigh",
    "elo": 1309,
    "price": 3.15
+  },
+  {
+   "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1305,
+   "price": 1.59
   },
   {
    "seat": "builder.text",
@@ -2057,6 +2281,14 @@
    "effort": "medium",
    "elo": 1284,
    "price": 3.06
+  },
+  {
+   "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1282,
+   "price": 0.82
   },
   {
    "seat": "builder.text",
@@ -2225,6 +2457,14 @@
    "effort": "high",
    "elo": 1199,
    "price": 0.96
+  },
+  {
+   "seat": "builder.text",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1198,
+   "price": 0.32
   },
   {
    "seat": "builder.text",
@@ -2444,6 +2684,22 @@
   },
   {
    "seat": "researcher.code",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1360,
+   "price": 6.2
+  },
+  {
+   "seat": "researcher.code",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1343,
+   "price": 3.35
+  },
+  {
+   "seat": "researcher.code",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -2457,6 +2713,14 @@
    "effort": "xhigh",
    "elo": 1339,
    "price": 6.86
+  },
+  {
+   "seat": "researcher.code",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1337,
+   "price": 2.15
   },
   {
    "seat": "researcher.code",
@@ -2521,6 +2785,14 @@
    "effort": "high",
    "elo": 1302,
    "price": 4.35
+  },
+  {
+   "seat": "researcher.code",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1302,
+   "price": 1.05
   },
   {
    "seat": "researcher.code",
@@ -2649,6 +2921,14 @@
    "effort": "xhigh",
    "elo": 1236,
    "price": 0.71
+  },
+  {
+   "seat": "researcher.code",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1230,
+   "price": 0.52
   },
   {
    "seat": "researcher.code",
@@ -2852,6 +3132,14 @@
   },
   {
    "seat": "researcher.web",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1329,
+   "price": 4.36
+  },
+  {
+   "seat": "researcher.web",
    "cli": "agy",
    "model": "gemini-4-neon",
    "effort": "xhigh",
@@ -2868,6 +3156,14 @@
   },
   {
    "seat": "researcher.web",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1313,
+   "price": 1.95
+  },
+  {
+   "seat": "researcher.web",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -2881,6 +3177,14 @@
    "effort": "high",
    "elo": 1311,
    "price": 1.68
+  },
+  {
+   "seat": "researcher.web",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1307,
+   "price": 1.39
   },
   {
    "seat": "researcher.web",
@@ -2921,6 +3225,14 @@
    "effort": "max",
    "elo": 1274,
    "price": 4.79
+  },
+  {
+   "seat": "researcher.web",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1272,
+   "price": 0.72
   },
   {
    "seat": "researcher.web",
@@ -3057,6 +3369,14 @@
    "effort": "medium",
    "elo": 1204,
    "price": 0.42
+  },
+  {
+   "seat": "researcher.web",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1200,
+   "price": 0.28
   },
   {
    "seat": "researcher.web",
@@ -3276,6 +3596,22 @@
   },
   {
    "seat": "reviewer.correctness",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1360,
+   "price": 6.2
+  },
+  {
+   "seat": "reviewer.correctness",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1343,
+   "price": 3.35
+  },
+  {
+   "seat": "reviewer.correctness",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -3289,6 +3625,14 @@
    "effort": "xhigh",
    "elo": 1339,
    "price": 6.86
+  },
+  {
+   "seat": "reviewer.correctness",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1337,
+   "price": 2.15
   },
   {
    "seat": "reviewer.correctness",
@@ -3353,6 +3697,14 @@
    "effort": "high",
    "elo": 1302,
    "price": 4.35
+  },
+  {
+   "seat": "reviewer.correctness",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1302,
+   "price": 1.05
   },
   {
    "seat": "reviewer.correctness",
@@ -3481,6 +3833,14 @@
    "effort": "xhigh",
    "elo": 1236,
    "price": 0.71
+  },
+  {
+   "seat": "reviewer.correctness",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1230,
+   "price": 0.52
   },
   {
    "seat": "reviewer.correctness",
@@ -3692,6 +4052,22 @@
   },
   {
    "seat": "reviewer.design",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1360,
+   "price": 6.2
+  },
+  {
+   "seat": "reviewer.design",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1343,
+   "price": 3.35
+  },
+  {
+   "seat": "reviewer.design",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -3705,6 +4081,14 @@
    "effort": "xhigh",
    "elo": 1339,
    "price": 6.86
+  },
+  {
+   "seat": "reviewer.design",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1337,
+   "price": 2.15
   },
   {
    "seat": "reviewer.design",
@@ -3769,6 +4153,14 @@
    "effort": "high",
    "elo": 1302,
    "price": 4.35
+  },
+  {
+   "seat": "reviewer.design",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1302,
+   "price": 1.05
   },
   {
    "seat": "reviewer.design",
@@ -3897,6 +4289,14 @@
    "effort": "xhigh",
    "elo": 1236,
    "price": 0.71
+  },
+  {
+   "seat": "reviewer.design",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1230,
+   "price": 0.52
   },
   {
    "seat": "reviewer.design",
@@ -4108,6 +4508,22 @@
   },
   {
    "seat": "reviewer.integrity",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1360,
+   "price": 6.2
+  },
+  {
+   "seat": "reviewer.integrity",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1343,
+   "price": 3.35
+  },
+  {
+   "seat": "reviewer.integrity",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -4121,6 +4537,14 @@
    "effort": "xhigh",
    "elo": 1339,
    "price": 6.86
+  },
+  {
+   "seat": "reviewer.integrity",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1337,
+   "price": 2.15
   },
   {
    "seat": "reviewer.integrity",
@@ -4185,6 +4609,14 @@
    "effort": "high",
    "elo": 1302,
    "price": 4.35
+  },
+  {
+   "seat": "reviewer.integrity",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1302,
+   "price": 1.05
   },
   {
    "seat": "reviewer.integrity",
@@ -4313,6 +4745,14 @@
    "effort": "xhigh",
    "elo": 1236,
    "price": 0.71
+  },
+  {
+   "seat": "reviewer.integrity",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1230,
+   "price": 0.52
   },
   {
    "seat": "reviewer.integrity",
@@ -4524,6 +4964,22 @@
   },
   {
    "seat": "reviewer.performance",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "max",
+   "elo": 1360,
+   "price": 6.2
+  },
+  {
+   "seat": "reviewer.performance",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "xhigh",
+   "elo": 1343,
+   "price": 3.35
+  },
+  {
+   "seat": "reviewer.performance",
    "cli": "claude",
    "model": "claude-opus-5-5",
    "effort": "xhigh",
@@ -4537,6 +4993,14 @@
    "effort": "xhigh",
    "elo": 1339,
    "price": 6.86
+  },
+  {
+   "seat": "reviewer.performance",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "high",
+   "elo": 1337,
+   "price": 2.15
   },
   {
    "seat": "reviewer.performance",
@@ -4601,6 +5065,14 @@
    "effort": "high",
    "elo": 1302,
    "price": 4.35
+  },
+  {
+   "seat": "reviewer.performance",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "medium",
+   "elo": 1302,
+   "price": 1.05
   },
   {
    "seat": "reviewer.performance",
@@ -4729,6 +5201,14 @@
    "effort": "xhigh",
    "elo": 1236,
    "price": 0.71
+  },
+  {
+   "seat": "reviewer.performance",
+   "cli": "codex",
+   "model": "gpt-6.3-astra",
+   "effort": "low",
+   "elo": 1230,
+   "price": 0.52
   },
   {
    "seat": "reviewer.performance",

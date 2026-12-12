@@ -1,6 +1,7 @@
-//! Cold-start estimates from the Artificial Analysis Intelligence Index v5.0.2, November 2026.
+//! Cold-start estimates from the Artificial Analysis Intelligence Index (v5.0.2, November 2026),
+//! updated for GPT-6.3 Astra in December 2026.
 
-use super::seats::{ASTRA, CARBON, HYDROGEN, NEON, SONNET};
+use super::seats::{ASTRA, ASTRA_63, CARBON, HYDROGEN, NEON, SONNET};
 use super::{Cli, Effort, OPUS, SOL};
 
 pub const FAMILY_PRECISION: f64 = 1.75;
@@ -42,6 +43,7 @@ pub fn benchmark(model: &str, effort: Effort) -> Option<f64> {
         OPUS => &[34.75, 48.26, 51.79, 57.52, 59.12],
         SONNET => &[25.60, 30.87, 41.48, 49.87, 54.73],
         "claude-haiku-5-5" => &[18.62, 24.60, 29.98, 34.59, 36.54],
+        ASTRA_63 => &[43.24, 57.24, 61.05, 62.17, 64.03],
         ASTRA => &[45.65, 57.05, 60.29, 61.76, 62.19],
         SOL => &[40.55, 52.43, 54.84, 55.63, 57.26],
         "gpt-6.1-terra" => &[29.42, 38.11, 42.54, 45.25, 51.39],

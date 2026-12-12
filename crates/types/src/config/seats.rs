@@ -141,6 +141,7 @@ pub const OPUS: &str = "claude-opus-5-5";
 /// GPT-6.2 Sol's model id.
 pub const SOL: &str = "gpt-6.2-sol";
 pub(super) const SONNET: &str = "claude-sonnet-5-5";
+pub(super) const ASTRA_63: &str = "gpt-6.3-astra";
 pub(super) const ASTRA: &str = "gpt-6.2-astra";
 /// Gemini 4 Neon's model id; agy takes `<model>-<effort>`.
 pub const NEON: &str = "gemini-4-neon";
@@ -157,6 +158,7 @@ pub fn agy_bucket(model: &str) -> &'static str {
 /// Standard API dollars per million tokens, in thousandths: uncached input, cache read, 30m write, output.
 pub const CODEX_PRICES: &[(&str, [u64; 4])] = &[
     (SOL, [2000, 100, 2500, 10000]),
+    (ASTRA_63, [8000, 400, 10000, 40000]),
     (ASTRA, [8000, 400, 10000, 40000]),
     ("gpt-6.1-sol", [2000, 100, 2500, 10000]),
     ("gpt-6.1-terra", [1000, 50, 1250, 5000]),
@@ -208,7 +210,8 @@ pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
     (Cli::Agy, OPUS, "opus 5.5"),
     (Cli::Agy, SONNET, "sonnet"),
     (Cli::Claude, "claude-fable-5-2", "fable 5.2"),
-    (Cli::Codex, ASTRA, "astra"),
+    (Cli::Codex, ASTRA_63, "astra 6.3"),
+    (Cli::Codex, ASTRA, "astra 6.2"),
     (Cli::Codex, "gpt-6-luna", "luna"),
 ];
 
