@@ -705,18 +705,18 @@ fn the_brief_prompt_spars_at_off_and_is_led_in_exact_names_at_delegated_and_self
     }
 }
 
+// why: test helper: a `say` that doesn't parse is a test failure.
+#[allow(clippy::unwrap_used)]
 fn tell(s: &mut Sim, from: &str, place: &str, to: &str, kind: &str) -> Decision {
     let text = "One totals table: a second would add a join to every read.";
     let cmd = json!({"say": {"place": place, "to": to, "kind": kind, "text": text}});
-    let cmd = mork_types::Command::parse(&cmd, false).unwrap_or_else(|e| panic!("{}", e.message));
+    let cmd = mork_types::Command::parse(&cmd, false).unwrap();
     s.apply(Event::Command { from: Sender::Agent(from.into()), cmd })
 }
 
+// Why a decision was refused: empty for one that wasn't, which no refusal's words match.
 fn refusal(d: &Decision) -> String {
-    match &d.answer {
-        Some(Err(e)) => e.message.clone(),
-        other => panic!("not refused: {other:?}"),
-    }
+    d.answer.clone().and_then(Result::err).map(|e| e.message).unwrap_or_default()
 }
 
 const HAND_ONLY: &str = "an agent reaches the operator only by raising its hand";
@@ -776,8 +776,10 @@ fn a_led_briefs_room_builder_tells_the_operator_a_default_without_an_ask_or_a_wa
     assert!(refusal(&tell(&mut s, "web-2/foreman", "web-2", "operator", "update")).contains(HAND_ONLY));
 }
 
+// why: test helper: a missing expected message is a test failure.
+#[allow(clippy::unwrap_used)]
 fn last(s: &Sim, place: &str, pick: impl Fn(&mork_types::state::Message) -> bool) -> mork_types::state::Message {
-    s.messages(place).into_iter().rfind(|m| pick(m)).unwrap_or_else(|| panic!("no such message in {place}"))
+    s.messages(place).into_iter().rfind(|m| pick(m)).unwrap()
 }
 
 // fac-979: where the builder leads the design the room repeats no outline, sketch or approved plan; Off shows each.
