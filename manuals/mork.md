@@ -199,7 +199,7 @@ The card's current delegation level governs who answers those asks and approves 
   Each ask opens with the existing code, config or schema lines it is about and holds an open question for his design, which the builder then reviews, as step 3 of the `agreeing-a-specification` skill says.
 - **Delegated, the first level:** asks stay the operator's with desktop notices as with delegation off, and none is given automatically.
   At brief the builder leads the design, naming code by its exact names.
-  There it asks only a genuine choice between defensible options that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, a proposed departure, or a premise the repository refutes, and settles every other implementation detail itself.
+  There it asks only a genuine choice between defensible options that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior that the repository refutes, and settles every other implementation detail itself.
   At brief, and only then, it tells him each relevant default as it settles it, in a short update in the card's room that wakes nobody and settles nothing.
   A failed review round's findings go straight to the builder.
 - **Self-sustained, the second level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.

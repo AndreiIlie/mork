@@ -1885,7 +1885,7 @@ The seat reads it in its next turn's news.
 An unchanged level or an ended card posts no update.
 
 At brief, the builder puts convention-following defaults in the recap, its sketch or the plan's node they concern.
-A specification question is a proposed departure from the card or a standing decision, a factual claim the repository refutes, or a real tradeoff of two defensible options, narrowed at a delegated or self-sustained brief as the next line says.
+A specification question is a real tradeoff of two defensible options (narrowed at a delegated or self-sustained brief, as the next line says), a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.
 At such a brief a full card's builder leads the design: it still asks every proposed departure and every factual claim about existing code or behavior the repository refutes, but of two defensible options it asks only a genuine choice that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, and settles every other implementation detail itself.
 At that brief it tells the operator each relevant default as it settles it with `say <card> --to operator --kind update`, which wakes nobody, raises no ask and settles nothing, and which the engine refuses once the brief is over.
 The second level works as the first at brief, the orchestrator answering its given asks in the operator's place.
