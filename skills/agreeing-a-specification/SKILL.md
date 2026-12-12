@@ -41,14 +41,14 @@ Before approval, edits are confined to a visual card's mock.
    At every level, ask when you propose to widen, drop or contradict the card's words or a standing decision, or when the repository refutes a factual claim about existing code or behavior as step 2 says.
    With delegation off, ask too when two defensible options have materially different consequences.
    Judge there how material a choice is by how hard it is to undo: a choice between defensible options that is hard to undo (persisted data or its format, a public interface, money, permissions or security) is always an ask, and one an ordinary later change could undo inside the code is a default stated in the recap, naming the alternative set aside.
-   On a delegated or self-sustained card you lead the design: a genuine choice between defensible options is an ask only when it is expensive to undo (persisted data or its format, a public interface, money, permissions or security), foundational to later decisions, or something the operator could reasonably be expected to explain and defend professionally.
+   At a delegated or self-sustained brief you lead the design: a genuine choice between defensible options is an ask only when it is expensive to undo (persisted data or its format, a public interface, money, permissions or security), foundational to later decisions, or something the operator could reasonably be expected to explain and defend professionally.
    A real choice of storage or schema, or what users see on conflicting edits, is his to defend; an internal mechanism, such as how browser tabs coordinate, usually is not.
    Settle every other implementation detail yourself.
    Use your flagged hand in your own room at every delegation level.
    When an in-scope detail follows established practice, state the default in the recap.
    For example, extending an existing check to more targets carries its warning policy into the plan.
    Never invent a second option to justify an ask.
-   **On a delegated or self-sustained card, tell the operator each relevant default the moment you settle it,** with `mork ctl say <card> --to operator --kind update '<text>'`: one or two sentences giving the choice, its why and the alternative set aside.
+   **At a delegated or self-sustained brief, tell the operator each relevant default the moment you settle it,** with `mork ctl say <card> --to operator --kind update '<text>'`: one or two sentences giving the choice, its why and the alternative set aside.
    A relevant default sets aside a defensible alternative or a behaviour he might expect; what a standard, a repository convention or plain plumbing fixes is not told.
    The update is posted in your card's room, wakes nobody, raises no ask and settles nothing: never word it as options, never end a turn for it alone, and record no decision note for it.
    It is the one message that reaches the operator without a raised hand: the engine accepts it only from a full card's builder in its own card's room while the card is at brief and delegated or self-sustained, and refuses it with delegation off, after the brief and from every other seat.
@@ -110,7 +110,8 @@ Before approval, edits are confined to a visual card's mock.
    At every level a full card's builder's every ask and answer at brief uses the exact names, as the levels say; a report card's foreman on a self-sustained card keeps every other ask in the operator's terms.
    Deciding from the evidence instead of asking, one decision per ask, and the ask's form all stay.
    **Challenge a proposal when there is a real tradeoff.**
-   On a delegated or self-sustained card the challenge is an ask only when it would depart from the card's words or a standing decision, or when the choice meets that level's threshold above: weigh any other alternative yourself, settle it, and tell the operator the default.
+   At a delegated or self-sustained brief the challenge is an ask only when it would depart from the card's words or a standing decision, or when the choice meets that level's threshold above: weigh any other alternative yourself, settle it, and tell the operator the default.
+   Once the plan is approved the challenge is an ask again at every level: send no default update, which the engine refuses then.
    Put the proposed approach and its strongest genuine alternative in your hand's `options`.
    Say what each buys and costs, drawing on industry practice where it applies.
    Recommend one with your `pick` and `reason`.

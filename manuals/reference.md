@@ -1885,9 +1885,9 @@ The seat reads it in its next turn's news.
 An unchanged level or an ended card posts no update.
 
 At brief, the builder puts convention-following defaults in the recap, its sketch or the plan's node they concern.
-Except where a full card's builder leads the design at a delegated or self-sustained brief, a specification question calls for two defensible options with a real tradeoff, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.
-Leading the design at those levels, the builder asks of two defensible options only a genuine choice that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, and settles every other implementation detail itself.
-There it tells the operator each relevant default as it settles it with `say <card> --to operator --kind update`, which wakes nobody, raises no ask and settles nothing.
+A specification question is a proposed departure from the card or a standing decision, a factual claim the repository refutes, or a real tradeoff of two defensible options, narrowed at a delegated or self-sustained brief as the next line says.
+At such a brief a full card's builder leads the design: it still asks every proposed departure and every factual claim about existing code or behavior the repository refutes, but of two defensible options it asks only a genuine choice that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, and settles every other implementation detail itself.
+At that brief it tells the operator each relevant default as it settles it with `say <card> --to operator --kind update`, which wakes nobody, raises no ask and settles nothing, and which the engine refuses once the brief is over.
 The second level works as the first at brief, the orchestrator answering its given asks in the operator's place.
 With delegation off, a full card's builder first spars the design with the operator, one ask per layer the card touches that holds a real fork, a layer with none going on the board in one line with no ask, as step 3 of the `agreeing-a-specification` skill says.
 At every level, seats never decide specification questions alone and never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room.

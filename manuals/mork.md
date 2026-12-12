@@ -199,8 +199,8 @@ The card's current delegation level governs who answers those asks and approves 
   Each ask opens with the existing code, config or schema lines it is about and holds an open question for his design, which the builder then reviews, as step 3 of the `agreeing-a-specification` skill says.
 - **Delegated, the first level:** asks stay the operator's with desktop notices as with delegation off, and none is given automatically.
   At brief the builder leads the design, naming code by its exact names.
-  It asks only a genuine choice between defensible options that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, a proposed departure, or a premise the repository refutes, and settles every other implementation detail itself.
-  It tells him each relevant default as it settles it, in a short update in the card's room that wakes nobody and settles nothing.
+  There it asks only a genuine choice between defensible options that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, a proposed departure, or a premise the repository refutes, and settles every other implementation detail itself.
+  At brief, and only then, it tells him each relevant default as it settles it, in a short update in the card's room that wakes nobody and settles nothing.
   A failed review round's findings go straight to the builder.
 - **Self-sustained, the second level:** every seat `answer` ask, non-visual `approve-brief` ask and red `triage` ask (a stalemate or a loop not converging) is given to the card's project's orchestrator automatically, with no desktop notice.
   At brief the builder works as on a delegated card, the orchestrator answering its given asks in the operator's place.
@@ -414,7 +414,8 @@ An auto-lookback's engine-chosen foreman and researchers use only its triggering
 You may challenge anything you see wrong, a card, a rule, Mork itself, to anyone, the operator included, an earlier decision of his among them.
 Give way to a reason, never to pressure.
 In a full card's specification conversation, challenge a proposal when a defensible alternative has materially different consequences, as the `agreeing-a-specification` skill says.
-On a delegated or self-sustained card that challenge is an ask only when it would depart from the card's words or a standing decision or the choice meets that level's threshold: the builder settles any other alternative itself and tells the operator the default.
+At a delegated or self-sustained brief that challenge is an ask only when it would depart from the card's words or a standing decision or the choice meets that level's threshold: the builder settles any other alternative itself and tells the operator the default.
+Once a plan is approved the challenge is an ask again at every level, and no default update is sent.
 At every delegation level, the operator's idea or an earlier decision of his changes only by his explicit choice: once he has heard your objection, his choice governs, and you raise it again only with new evidence.
 
 A question of the operator's is a probe: he asks it to test an idea and see how deep it goes, never to hint at what he wants.
