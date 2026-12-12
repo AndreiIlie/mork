@@ -240,14 +240,20 @@ fn card_text(room: &CardId, b: &BoardCard, body: &str) -> String {
 const APPROVED_NOW: &str = " The approved deliverable plan follows:";
 const APPROVED_HEADLINE: &str = "'s deliverable plan is approved";
 
-/// Announces the approved specification whole to its places, naming who approved it.
+/// Announces the approved specification whole to its places, naming who approved it. Where the builder leads the
+/// design the card's room hears the approval alone: its session wrote the plan and the card keeps it.
 pub(crate) fn brief_approved(p: &mut Poster<'_>, card: &CardId, brief: &str) {
     let Some(c) = p.card(card) else { return };
-    let Some(approval) = c.approval else { return };
+    let Some(approval) = &c.approval else { return };
     let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| d.name.as_str());
     let by = crate::lifecycle::brief::approval_label(&approval.by);
-    let text = format!("{by} approved {name} on {card}.{APPROVED_NOW}\n\n{}", brief.trim());
-    to_card(p, card, &format!("{card}{APPROVED_HEADLINE}"), &text);
+    let lead = format!("{by} approved {name} on {card}.");
+    let whole = format!("{lead}{APPROVED_NOW}\n\n{}", brief.trim());
+    let headline = format!("{card}{APPROVED_HEADLINE}");
+    for place in card_places(p, card) {
+        let text = if c.leads_design() && place == card.as_str() { &lead } else { &whole };
+        post(p, &place, None, &headline, text);
+    }
 }
 
 /// The approval sentence from the card's room, where the foreman already holds the plan (fac-622).

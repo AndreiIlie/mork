@@ -32,6 +32,13 @@ fn a_seat_cannot_select_delegation_at_start() {
 // why: test helper: a refused start is a test failure.
 #[allow(clippy::unwrap_used)]
 fn start_brief(s: &mut Sim, card: &str, extra: serde_json::Value) {
+    start_card(s, card, extra);
+    assert_eq!(s.stage(card), Stage::Brief);
+}
+
+// why: test helper: a refused start is a test failure.
+#[allow(clippy::unwrap_used)]
+fn start_card(s: &mut Sim, card: &str, extra: serde_json::Value) {
     s.config.mork.notifications = true;
     s.board(card, "web");
     let mut start = json!({"card": card, "difficulty": "3.5"});
@@ -45,7 +52,6 @@ fn start_brief(s: &mut Sim, card: &str, extra: serde_json::Value) {
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == card))[0].clone();
     s.end_job(&clone, json!({}));
     s.settle_actions();
-    assert_eq!(s.stage(card), Stage::Brief);
 }
 
 fn offer_outline(s: &mut Sim, card: &str) -> Decision {
@@ -651,7 +657,7 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
 }
 
 #[test]
-fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_at_self_sustained() {
+fn the_brief_prompt_spars_at_off_and_is_led_in_exact_names_at_delegated_and_self_sustained() {
     let spar = "Delegation is off: before any recap, spar the design with the operator";
     let (outline, plan) =
         ("settle the card's rough outline and plan no deliverable", "settle the current deliverable’s questions");
@@ -659,11 +665,14 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
     // Phrases no manual or role text holds, since a startup prompt carries those whole.
     let (forks, no_fork) = ("one flagged hand per layer that holds a real fork", "gets no ask and no decision note");
     let proposes = "Say of a solution detail in the card that the card proposes it";
+    // The led brief's threshold and default updates, and the first request's rule they replace.
+    let (leads, told) = ("At this level you lead the design.", "never word it as options, never end a turn for it");
+    let (in_recap, whole) = ("Put in-scope defaults that follow established practice", "the outline in its `message`");
     let builder = format!("{CARD}/builder");
     for (extra, carries) in [
         (json!({}), [true, false, false]),
         (json!({"delegated": true}), [false, true, true]),
-        (json!({"self-sustained": true}), [false, true, false]),
+        (json!({"self-sustained": true}), [false, true, true]),
     ] {
         let mut s = Sim::new();
         start_brief(&mut s, CARD, extra.clone());
@@ -672,6 +681,10 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
         assert_eq!([spar, outline, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
         let rules = [carries[0], carries[0], carries[2]];
         assert_eq!([forks, no_fork, proposes].map(|text| prompt.contains(text)), rules, "{extra}: {prompt}");
+        // Its first request and its standing section both carry the led brief's rules, Off neither.
+        let led = [carries[2], carries[2], carries[0], carries[0]];
+        assert_eq!([leads, told, in_recap, whole].map(|text| prompt.contains(text)), led, "{extra}: {prompt}");
+        assert_eq!(prompt.matches(leads).count(), if carries[2] { 2 } else { 0 }, "{extra}: {prompt}");
         assert_eq!(prompt.contains("then, sparred the same way, the deliverable split"), carries[0], "{prompt}");
         assert_eq!(prompt.contains("leaving exact names and proof to the deliverables"), carries[0], "{prompt}");
         assert!(!prompt.contains("proof and verification"), "{prompt}");
@@ -681,6 +694,7 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
         let (_, _, prompt) = s.turn_planned(&builder, &["x"]);
         assert_eq!([spar, plan, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
         assert_eq!([forks, no_fork, proposes].map(|text| prompt.contains(text)), rules, "{extra}: {prompt}");
+        assert_eq!([leads, told].map(|text| prompt.contains(text)), [carries[2]; 2], "{extra}: {prompt}");
         assert!(!prompt.contains("its verification and production validation"), "{prompt}");
         let no_tests = "Do not spar test verification or ask the operator what tests to write";
         let prod_val = "Spar production validation after the layers, the same way with a flagged hand, only when this deliverable introduces a production outcome check, rollout verification, or monitoring surface.";
@@ -688,6 +702,132 @@ fn the_brief_prompt_spars_at_off_recaps_in_exact_names_at_delegated_and_recaps_a
         assert_eq!(prompt.contains(prod_val), carries[0], "{prompt}");
         assert!(prompt.contains("## The outline's handoff\n\nRead src first."), "{prompt}");
         assert!(prompt.contains("Current deliverable: Implementation.") && !prompt.contains(outline), "{prompt}");
+    }
+}
+
+fn tell(s: &mut Sim, from: &str, place: &str, to: &str, kind: &str) -> Decision {
+    let text = "One totals table: a second would add a join to every read.";
+    let cmd = json!({"say": {"place": place, "to": to, "kind": kind, "text": text}});
+    let cmd = mork_types::Command::parse(&cmd, false).unwrap_or_else(|e| panic!("{}", e.message));
+    s.apply(Event::Command { from: Sender::Agent(from.into()), cmd })
+}
+
+fn refusal(d: &Decision) -> String {
+    match &d.answer {
+        Some(Err(e)) => e.message.clone(),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+const HAND_ONLY: &str = "an agent reaches the operator only by raising its hand";
+
+// fac-979: the builder that leads a design tells the operator each default it settles, in its room, waking nobody.
+#[test]
+fn a_led_briefs_room_builder_tells_the_operator_a_default_without_an_ask_or_a_wake() {
+    let builder = format!("{CARD}/builder");
+    for extra in [json!({"delegated": true}), json!({"self-sustained": true})] {
+        let mut s = Sim::new();
+        start_brief(&mut s, CARD, extra.clone());
+        s.turn(&builder, reply("working", "Scouting"));
+        let asks = s.state.asks.len();
+        let d = tell(&mut s, &builder, CARD, "operator", "update");
+        let seq = d.answer.clone().and_then(Result::ok).map(|a| a["say"].clone());
+        let told = s.messages(CARD).pop().unwrap_or_else(|| panic!("{extra}: nothing posted"));
+        assert_eq!(seq, Some(json!({"seq": told.seq, "to": "operator"})), "{extra}");
+        assert_eq!(
+            (told.from.label(), told.to.as_deref(), told.kind),
+            (builder.clone(), Some("operator"), MessageKind::Update)
+        );
+        assert!(told.text.starts_with("One totals table"), "{extra}: {told:?}");
+        assert_eq!(s.state.asks.len(), asks, "{extra}: an update raises no ask");
+        assert!(d.intents.iter().all(|i| !matches!(i, Intent::Notify { .. })), "{extra}: {:?}", d.intents);
+        assert!(!s.owed(&builder), "{extra}: its own update wakes nobody");
+        // His other names, and a kind that wants an answer, stay a raised hand's.
+        for (to, kind) in [("room", "update"), ("runner", "update"), ("mork", "update"), ("operator", "request")] {
+            assert!(refusal(&tell(&mut s, &builder, CARD, to, kind)).contains(HAND_ONLY), "{extra}: {to} {kind}");
+        }
+        // Its DM seat and its researcher are no room builder.
+        s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
+        let dm = format!("{CARD}/builder/dm");
+        for place in [CARD, dm.as_str()] {
+            assert!(refusal(&tell(&mut s, &dm, place, "operator", "update")).contains(HAND_ONLY), "{extra}: {place}");
+        }
+        let spawn =
+            json!({"spawn": {"card": CARD, "role": "researcher", "task": "Read it.", "difficulty": "code=3.0"}});
+        let child = s.cmd(Sender::Agent(builder.as_str().into()), spawn).unwrap()["spawn"]["agent"].clone();
+        let child = child.as_str().unwrap().to_owned();
+        let place = s.state.agents[child.as_str()].place.to_string();
+        let said = refusal(&tell(&mut s, &child, &place, "operator", "update"));
+        assert!(said.contains("you never reach the operator"), "{extra}: {said}");
+        // Past the brief the route is closed again.
+        let mut s = Sim::new();
+        start_brief(&mut s, CARD, extra.clone());
+        offer_plan(&mut s, CARD);
+        s.settle_actions();
+        assert_eq!(s.stage(CARD), Stage::Build);
+        assert!(refusal(&tell(&mut s, &builder, CARD, "operator", "update")).contains(HAND_ONLY), "{extra}: at build");
+    }
+    // With delegation off, and for a report card's foreman at any level, the operator is reached by a hand alone.
+    let mut s = Sim::new();
+    start_brief(&mut s, CARD, json!({}));
+    assert!(refusal(&tell(&mut s, &builder, CARD, "operator", "update")).contains(HAND_ONLY));
+    start_card(&mut s, "web-2", json!({"mode": "report", "delegated": true}));
+    assert_eq!(s.stage("web-2"), Stage::Report);
+    assert!(refusal(&tell(&mut s, "web-2/foreman", "web-2", "operator", "update")).contains(HAND_ONLY));
+}
+
+fn last(s: &Sim, place: &str, pick: impl Fn(&mork_types::state::Message) -> bool) -> mork_types::state::Message {
+    s.messages(place).into_iter().rfind(|m| pick(m)).unwrap_or_else(|| panic!("no such message in {place}"))
+}
+
+// fac-979: where the builder leads the design the room repeats no outline, sketch or approved plan; Off shows each.
+#[test]
+fn a_led_cards_room_folds_its_outline_and_repeats_no_sketch_or_approved_plan() {
+    let builder = format!("{CARD}/builder");
+    for (extra, led) in
+        [(json!({}), false), (json!({"delegated": true}), true), (json!({"self-sustained": true}), true)]
+    {
+        let mut s = Sim::new();
+        start_brief(&mut s, CARD, extra.clone());
+        let cut = json!({"deliverables": {"card": CARD, "names": ["Implementation | Implement the change"]}});
+        let outline = |m: &mork_types::state::Message| m.text.starts_with("deliverables: 1");
+        // His own cut is his message in the room at every level; only the builder's is addressed to it, which folds it.
+        s.operator(cut.clone()).unwrap();
+        assert_eq!(last(&s, CARD, outline).to, None, "{extra}");
+        s.cmd(Sender::Agent(builder.as_str().into()), cut).unwrap();
+        assert_eq!(last(&s, CARD, outline).to.as_deref(), led.then_some("builder"), "{extra}");
+
+        let mut recap = common::outline_recap();
+        recap["hand"]["changes"] = json!(["The page shows each month's total."]);
+        s.turn(&builder, recap);
+        let sketch = "What changes\n- The page shows each month's total.";
+        let hand = last(&s, CARD, |m| m.kind == MessageKind::Hand);
+        let text = if led {
+            "The outline: one deliverable.".to_owned()
+        } else {
+            format!("{sketch}\n\nThe outline: one deliverable.")
+        };
+        assert_eq!(hand.text, text, "{extra}");
+        assert!(hand.hand.is_some_and(|h| h.sketch().is_some()), "{extra}: the hand keeps its sketch");
+        assert!(s.card(CARD).draft.is_some_and(|d| d.starts_with(sketch)), "{extra}: the card keeps the sketch");
+
+        s.operator(json!({"approve": {"card": CARD}})).unwrap();
+        s.settle_actions();
+        offer_plan(&mut s, CARD);
+        s.settle_actions();
+        assert_eq!(s.stage(CARD), Stage::Build, "{extra}");
+        let approved = last(&s, CARD, |m| m.headline == format!("{CARD}'s deliverable plan is approved"));
+        let lead = format!("the operator approved Implementation on {CARD}.");
+        if led {
+            assert_eq!(approved.text, lead, "{extra}");
+        } else {
+            let plan = format!("{lead} The approved deliverable plan follows:\n\n");
+            assert!(
+                approved.text.starts_with(&plan) && approved.text.contains("The plan."),
+                "{extra}: {}",
+                approved.text
+            );
+        }
     }
 }
 

@@ -468,6 +468,12 @@ impl Card {
         self.delegated && self.self_sustained
     }
 
+    /// Whether a full card's builder leads its design and tells the operator its defaults: at Delegated and
+    /// Self-sustained, never with delegation off.
+    pub fn leads_design(&self) -> bool {
+        self.mode == Mode::Full && self.delegated
+    }
+
     /// A run of a card, `starting`, with nothing made yet.
     pub fn new(id: crate::ids::CardId, project: &str, title: &str, mode: Mode, run: u32, now: i64) -> Self {
         Self {

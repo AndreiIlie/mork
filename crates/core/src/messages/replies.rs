@@ -33,8 +33,11 @@ pub fn apply(
     let parent =
         state.agents.get(&who.key).filter(|a| crate::agents::children::is_child(a)).and_then(|a| a.parent.as_ref());
     let to = parent.and_then(|k| k.as_str().rsplit('/').next()).unwrap_or("operator");
-    // A recap's typed sketch heads its words in the room, as it heads its plan (fac-696).
-    let text = h.sketch().map_or_else(|| h.message.clone(), |s| format!("{}\n\n{}", s.words(), h.message));
+    // A recap's typed sketch heads its words in the room, as it heads its plan (fac-696): never where the builder
+    // leads the design, the operator having heard its defaults as they settled and the card keeping the sketch.
+    let led = places::card_of(state, &who.place).and_then(|id| p.card(&id)).is_some_and(|c| c.leads_design());
+    let sketch = h.sketch().filter(|_| !led);
+    let text = sketch.map_or_else(|| h.message.clone(), |s| format!("{}\n\n{}", s.words(), h.message));
     let hand_seq = p.post(&who.place, from.clone(), Some(to), MessageKind::Hand, &h.headline, &text);
     if let Some(m) = p.last_message() {
         m.hand = Some(Box::new(h.clone()));

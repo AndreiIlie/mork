@@ -147,7 +147,9 @@ fn cut(state: &State, from: &Sender, card: &CardId, text: &TextList, sketch: Opt
     if recut {
         super::brief::redraft(&mut p, &mut c);
     }
-    let seq = p.post(c.id.as_str(), from.clone(), None, MessageKind::Update, "", &words);
+    // Where the builder leads the design its own cut is addressed to it, so the room folds the outline to one line.
+    let to = (c.leads_design() && matches!(from, Sender::Agent(_))).then(|| places::primary_role(c.mode).as_str());
+    let seq = p.post(c.id.as_str(), from.clone(), to, MessageKind::Update, "", &words);
     if let (Some(m), Sender::Agent(_)) = (p.last_message(), from) {
         m.intent = Some(Intent::Update);
     }

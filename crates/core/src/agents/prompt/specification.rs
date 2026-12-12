@@ -20,6 +20,9 @@ const PLAN_TAIL: &str = "Do not spar test verification or ask the operator what 
 const METHOD: &str = "A touched layer with no real fork (fixed by a standard, a repository convention or plain plumbing) gets no ask and no decision note: write it on the board as one node of one line naming what fixes it, with its proof too in a deliverable's plan, and raise your hand at the next layer that holds a fork. Open a layer's ask with the existing code, config or schema lines its question is about, in a code block of 5 to 15 lines with the file and line numbers on the line above it, then at most 2 sentences, one of them the open question asking for his design of that layer, with no design, recommendation or leaning of yours and with `options` empty, `pick` 0 and `reason` empty: a layer ask keeps this open form whatever the output style says of questions. Every other ask at this brief whose question is about existing code, config or schema opens with its lines the same way and keeps the decision form. Only the card's problem is his words: what the card proposes for a layer is the card's proposal, never his attempt, so open that layer with the lines, your judgement of the proposal on its merit and the question, and say the card proposes it, never that he asked for it. Review his attempt for real faults (races, locking, query paths, partial failures, a simpler design, canonical terms), each stated as the concrete case that breaks it, with no flattery and no objection you do not hold. When he answers `propose`, draft that layer yourself and put the draft to him for correction. Record each sparred layer as a decision when it settles, and draw it with `board.write` (the board keeps layers top-down while sparring stays bottom-up, with terse nodes: Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise), which lands on the board of the row the card is in. On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI layer with their screenshots and change the mock only from his attempt or his `propose`. Name tables, columns, modules, routes and functions by their exact names, and answer a why about the design with your own engineering opinion first.";
 const SPEC_END: &str = "Once every touched layer that holds a fork and the split are settled, record the ordered outline with `deliverables` and end `brief-ready` with the outline's recap and sketch, the first deliverable's difficulty per builder topic in `next_difficulty` and what its fresh session must know in `handoff`, repeating the settled layers and the no-fork layers' lines and adding nothing.";
 const END: &str = "Once every touched layer is settled or, holding no fork, written on the board, and its nodes hold the plan whole, each with its proof, end `brief-ready` with a short note in `message` and `changes` and `code_shape` empty. The engine generates the plan's text from the board. Nothing outside a node reaches it.";
+/// What a brief asks of the builder that leads its design, at Delegated and Self-sustained: when to ask, and the
+/// defaults it tells the operator as it settles them.
+pub(crate) const LEADS: &str = "At this level you lead the design. Ask only a genuine choice between defensible options that is expensive to undo (persisted data or its format, a public interface, money, permissions or security), foundational to later decisions, or one the operator could reasonably be expected to explain and defend professionally (a storage or schema choice, what users see on conflicting edits; rarely an internal mechanism such as how browser tabs coordinate), a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior the repository refutes. Settle every other implementation detail yourself. The moment you settle a default that sets aside a defensible alternative or a behaviour he might expect, tell him in one or two sentences (the choice, its why and the alternative set aside) with `mork ctl say <card> --to operator --kind update`: it wakes nobody and settles nothing, so never word it as options, never end a turn for it and record no decision note; a default a standard, a repository convention or plain plumbing fixes is not told. Record each default told in the outline's sketch or in the plan node it concerns, and keep the outline recap's `message` to a sentence or two on what the card will do, repeating no default told and no recorded decision.";
 const NAMES: &str = "Name tables, columns, modules, routes and functions by their exact names in every ask and answer, and answer a why about the design with your own engineering opinion first. Open an ask whose question is about existing code, config or schema with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences, the question one of them. Say of a solution detail in the card that the card proposes it, never that the operator asked for it.";
 
 /// Whether `a` spars a card's design with the operator: a full card's builder in the card's own room, its card
@@ -58,7 +61,7 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     if !crate::lifecycle::facts::agreeing(c) {
         return;
     }
-    let recap = walk(sparring(state, a), planned, c.gives_asks(), c.visual);
+    let recap = walk(sparring(state, a), planned, c.visual);
     if s.sends("recap", &recap) {
         let _ = writeln!(out, "\n{recap}");
     }
@@ -77,11 +80,10 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
 }
 
 // What a brief asks of its session (fac-964, fac-974): the outline in Spec, the current deliverable's plan once the
-// outline is approved, sparred layer by layer with delegation off.
-fn walk(sparring: bool, planned: bool, gives_asks: bool, visual: bool) -> String {
+// outline is approved, sparred layer by layer with delegation off and led by the builder at the other levels.
+fn walk(sparring: bool, planned: bool, visual: bool) -> String {
     let instructions = if !sparring {
-        let recap = if planned { RECAP } else { SPEC_RECAP };
-        if gives_asks { recap.to_owned() } else { format!("{recap} {NAMES}") }
+        format!("{} {LEADS} {NAMES}", if planned { RECAP } else { SPEC_RECAP })
     } else if planned {
         format!("{SPAR} {WALK}, {LAYERS}. {PLAN_TAIL} {METHOD}")
     } else {

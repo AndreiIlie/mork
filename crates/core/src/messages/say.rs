@@ -1,10 +1,11 @@
 //! `say` (3.4.5): the operator's or a seat's words, posted where they reach and waking the agent they address.
 
-use mork_types::Command;
 use mork_types::ask::AskKind;
+use mork_types::card::{Card, Stage};
 use mork_types::command::Delivery;
-use mork_types::reply::Intent;
-use mork_types::state::{MessageKind, ORCHESTRATOR, Sender};
+use mork_types::reply::{Intent, Role};
+use mork_types::state::{Agent, MessageKind, ORCHESTRATOR, Sender};
+use mork_types::{CardId, Command};
 use serde_json::json;
 
 use super::places::{self, MAIN};
@@ -25,8 +26,8 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
     if text.trim().is_empty() && images.is_empty() {
         return Decision::invalid("`text` is empty: a message needs words or an image");
     }
-    if let Some(e) = to_operator(state, from, place, to.or_else(|| places::addressee(text))) {
-        return Decision::refused(e);
+    if let Some(d) = for_operator(state, from, (place, to, kind), (text, images), ctx) {
+        return d;
     }
     if place == MAIN && to.is_none() && places::addressee(text).is_none() && choice.is_none() {
         return unwoken(state, from, (MAIN, None, MessageKind::Request), text, images, kind, ctx);
@@ -99,6 +100,32 @@ fn chosen(state: &State, from: &Sender, who: &places::Who, choice: Option<u32>, 
         let whose = if from.is_orchestrator() { "open ask given you" } else { "open ask" };
         Err(format!("{}'s {whose} offers no option {n}", who.key))
     }
+}
+
+// A seat's words for the operator: its default update at a led brief is posted, anything else refused.
+fn for_operator(
+    state: &State,
+    from: &Sender,
+    (place, to, kind): (&str, Option<&str>, Option<Intent>),
+    (text, images): (&str, &[String]),
+    ctx: Ctx<'_>,
+) -> Option<Decision> {
+    if default_update(state, from, place, to, kind) {
+        return Some(unwoken(state, from, (place, Some("operator"), MessageKind::Update), text, images, kind, ctx));
+    }
+    to_operator(state, from, place, to.or_else(|| places::addressee(text))).map(Decision::refused)
+}
+
+// At a delegated or self-sustained brief the builder leads the design, so the operator hears each default it settles
+// without a raised hand: only its room's own update to him, which nothing else may imitate (fac-979).
+fn default_update(state: &State, from: &Sender, place: &str, to: Option<&str>, kind: Option<Intent>) -> bool {
+    let Sender::Agent(key) = from else { return false };
+    let room_builder = |a: &Agent| a.role == Role::Builder && a.place.as_str() == place;
+    let led_brief = |c: &Card| c.leads_design() && c.stage == Stage::Brief;
+    to == Some("operator")
+        && kind == Some(Intent::Update)
+        && state.agents.get(key).is_some_and(room_builder)
+        && state.cards.get(&CardId::new(place)).is_some_and(led_brief)
 }
 
 // A seat's words for the operator, its plain words in main or a name that once posted for him, are refused (fac-390).
@@ -201,10 +228,9 @@ fn heard(p: &mut Poster<'_>, from: &Sender, who: &places::Who, kind: Option<Inte
     }
     // Words in a separate DM leave the room’s recap standing (fac-633).
     if who.place.as_str() == card.as_str()
-        && let Some(mut c) = p.card(&card).filter(|c| {
-            who.role == mork_types::reply::Role::Builder
-                && crate::lifecycle::brief::withdraws(p.state, c, who, from, kind)
-        })
+        && let Some(mut c) = p
+            .card(&card)
+            .filter(|c| who.role == Role::Builder && crate::lifecycle::brief::withdraws(p.state, c, who, from, kind))
         && crate::lifecycle::brief::redraft(p, &mut c)
     {
         p.put_card(c);

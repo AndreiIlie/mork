@@ -370,7 +370,7 @@ fn report_request(id: &CardId) -> String {
     )
 }
 
-/// The scope of a specification ask before plan approval, shared by both brief holders.
+/// The scope of a specification ask in the builder's first request with delegation off.
 pub(crate) const BRIEF_ASKS: &str = "Put in-scope defaults that follow established practice in the recap for `approve`. Raise a specification ask only for two defensible options with a material tradeoff, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.";
 
 /// The first specification request to the builder.
@@ -381,10 +381,16 @@ pub(super) fn first(card: &Card) -> String {
     } else {
         "Write, edit and commit nothing in Spec."
     };
+    // The builder that leads the design told its defaults as they settled, so its recap repeats none of them.
+    let (asks, message) = if card.leads_design() {
+        (crate::agents::prompt::LEADS, "a sentence or two on what the card will do in its `message`")
+    } else {
+        (BRIEF_ASKS, "the outline in its `message`")
+    };
     format!(
         "You hold {id}'s specification, and this session is its Spec: agree the card's rough outline as the \
          `agreeing-a-specification` skill says and plan no deliverable. Scout first: read the card and what it names, \
-         and give researcher seats the other questions the outline depends on. {writes} {BRIEF_ASKS} With delegation \
+         and give researcher seats the other questions the outline depends on. {writes} {asks} With delegation \
          off, the skill's sparring comes first: each layer the card touches that holds a real fork is its own ask at \
          the card's level, with the existing code's lines and no design of yours, and a layer with no fork goes on \
          the board in one line with no ask, before any recap. Raise these asks in your flagged hand \
@@ -396,7 +402,7 @@ pub(super) fn first(card: &Card) -> String {
          Cut the card into ordered deliverables, one \
          by default, and record their titles and intents with `deliverables`. Once the outline's questions are \
          settled, recap it asking nothing, with its \
-         sketch in the hand's `changes` and `code_shape`, one plain sentence each, the outline in its `message`, the \
+         sketch in the hand's `changes` and `code_shape`, one plain sentence each, {message}, the \
          first deliverable's difficulty per builder topic in `next_difficulty` and what its session must know in \
          `handoff`, and end `brief-ready`. The offered outline raises an `approve-brief` \
          ask (given to the project's orchestrator automatically on a self-sustained non-visual card) and waits for \

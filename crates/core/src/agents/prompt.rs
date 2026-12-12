@@ -20,6 +20,7 @@ mod specification;
 
 use held::Sections;
 pub(super) use rerun::{Asked, continuation, rerun};
+pub(crate) use specification::LEADS;
 use specification::specification;
 
 pub use crate::maintenance::manuals::{CONTRACT, role_file};
