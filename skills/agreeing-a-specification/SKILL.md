@@ -93,7 +93,7 @@ Before approval, edits are confined to a visual card's mock.
      Never open with a survey of the code the card touches or a list of the forks to come.
      Open an ask whose question is about existing code, config or schema with those lines in a code block, as with delegation off: the lines of the one question asked are no survey.
      Use the exact names in every ask and answer at brief, as with delegation off.
-   - **Self-sustained (the second level):** work as on a delegated card, with the same threshold, default updates, draft-zero questioning, exact names and code-line openings.
+   - **Self-sustained (the second level):** a full card's builder works as on a delegated card, with the same threshold, default updates, draft-zero questioning, exact names and code-line openings.
      The engine gives each `answer` ask and each non-visual `approve-brief` ask to the card's project's orchestrator automatically, with no desktop notice, and the orchestrator answers in the operator's place.
      State plainly in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words: the orchestrator leaves that ask open for the operator and brings it to him instead of answering it.
      No level lets the orchestrator answer such an ask.
@@ -107,9 +107,10 @@ Before approval, edits are confined to a visual card's mock.
    The same threshold applies to the code's shape (a table, a module, who reads or writes what, what is removed).
    For a genuine choice, propose shapes as numbered options with your pick.
    A shape proposal names tables and modules by their names in the code.
-   At every level every ask and answer at brief uses the exact names, as the levels say.
+   At every level a full card's builder's every ask and answer at brief uses the exact names, as the levels say; a report card's foreman on a self-sustained card keeps every other ask in the operator's terms.
    Deciding from the evidence instead of asking, one decision per ask, and the ask's form all stay.
    **Challenge a proposal when there is a real tradeoff.**
+   On a delegated or self-sustained card the challenge is an ask only when it would depart from the card's words or a standing decision, or when the choice meets that level's threshold above: weigh any other alternative yourself, settle it, and tell the operator the default.
    Put the proposed approach and its strongest genuine alternative in your hand's `options`.
    Say what each buys and costs, drawing on industry practice where it applies.
    Recommend one with your `pick` and `reason`.

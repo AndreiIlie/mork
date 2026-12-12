@@ -1,10 +1,9 @@
 //! `say` (3.4.5): the operator's or a seat's words, posted where they reach and waking the agent they address.
 
 use mork_types::ask::AskKind;
-use mork_types::card::{Card, Stage};
 use mork_types::command::Delivery;
 use mork_types::reply::{Intent, Role};
-use mork_types::state::{Agent, MessageKind, ORCHESTRATOR, Sender};
+use mork_types::state::{MessageKind, ORCHESTRATOR, Sender};
 use mork_types::{CardId, Command};
 use serde_json::json;
 
@@ -120,12 +119,13 @@ fn for_operator(
 // without a raised hand: only its room's own update to him, which nothing else may imitate (fac-979).
 fn default_update(state: &State, from: &Sender, place: &str, to: Option<&str>, kind: Option<Intent>) -> bool {
     let Sender::Agent(key) = from else { return false };
-    let room_builder = |a: &Agent| a.role == Role::Builder && a.place.as_str() == place;
-    let led_brief = |c: &Card| c.leads_design() && c.stage == Stage::Brief;
+    let (Some(me), Some(card)) = (places::who_of(state, key), state.cards.get(&CardId::new(place))) else {
+        return false;
+    };
     to == Some("operator")
         && kind == Some(Intent::Update)
-        && state.agents.get(key).is_some_and(room_builder)
-        && state.cards.get(&CardId::new(place)).is_some_and(led_brief)
+        && card.leads_design()
+        && crate::lifecycle::brief::holds_spec(&me, card)
 }
 
 // A seat's words for the operator, its plain words in main or a name that once posted for him, are refused (fac-390).

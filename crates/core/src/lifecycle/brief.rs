@@ -191,7 +191,7 @@ pub(super) fn recaps(who: &Who, r: &Reply, card: &Card) -> bool {
 }
 
 /// Whether this seat can recap its card's brief: its holder, in its own room.
-pub(super) fn holds_spec(who: &Who, card: &Card) -> bool {
+pub(crate) fn holds_spec(who: &Who, card: &Card) -> bool {
     card.stage == Stage::Brief && who.role == Role::Builder && who.place.as_str() == card.id.as_str()
 }
 

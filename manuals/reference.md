@@ -1885,8 +1885,8 @@ The seat reads it in its next turn's news.
 An unchanged level or an ended card posts no update.
 
 At brief, the builder puts convention-following defaults in the recap, its sketch or the plan's node they concern.
-A specification question calls for two defensible options with a real tradeoff, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.
-At the first and the second level a full card's builder leads the design at brief and narrows the first of these: of two defensible options it asks only a genuine choice that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, and settles every other implementation detail itself.
+Except where a full card's builder leads the design at a delegated or self-sustained brief, a specification question calls for two defensible options with a real tradeoff, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.
+Leading the design at those levels, the builder asks of two defensible options only a genuine choice that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, and settles every other implementation detail itself.
 There it tells the operator each relevant default as it settles it with `say <card> --to operator --kind update`, which wakes nobody, raises no ask and settles nothing.
 The second level works as the first at brief, the orchestrator answering its given asks in the operator's place.
 With delegation off, a full card's builder first spars the design with the operator, one ask per layer the card touches that holds a real fork, a layer with none going on the board in one line with no ask, as step 3 of the `agreeing-a-specification` skill says.
