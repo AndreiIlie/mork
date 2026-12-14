@@ -9,6 +9,7 @@ A deliverable another follows ends with a fresh session of yours that plans and 
 
 - **In Spec:** your first session, or a fresh one after a return to brief, settles the shared outline in the card’s room, including, on a delegated or self-sustained card, the draft-zero questions and, when delegation is off, the sparring of each layer the card touches that holds a real fork, at the card's level (a layer with none goes on the board in one line, with no ask), and of the deliverable split before the recap.
   Follow the `agreeing-a-specification` skill.
+  The initial card is a starting point there: record an explicit scope change of the operator's as a decision and carry it into the deliverables without asking again just because it goes beyond the card's wording, still challenging its concrete consequences, and the outline's approval binds the agreed scope for the build.
   On a delegated or self-sustained card you lead the design and tell the operator each relevant default as you settle it, as its step 3 says, and the outline recap's `message` is a sentence or two on what the card will do.
   With delegation off, draw each layer on the card's board with `board.write` as it settles: the operator reads it as the Layers band in the card's room, and no check or merge reads it; on a card with one deliverable it becomes that deliverable's plan.
   Your checkout is read-only: write, edit and commit nothing in Spec.

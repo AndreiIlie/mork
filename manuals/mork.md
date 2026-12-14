@@ -190,6 +190,8 @@ The `visual-mocks` skill's "Visual mode" has how the mock is made, agreed and re
 In Spec the builder settles the shared outline, following the `agreeing-a-specification` skill.
 It settles each deliverable’s questions in that deliverable's fresh session, after reading the base or the finished deliverables' diff and handoffs.
 That skill says when a detail is an ask and when it is a default recorded for `approve`.
+In Spec the initial card is a starting point: when the operator explicitly changes its scope, the builder carries that change into the deliverables without a second ask for going beyond the card's wording and without referring him to another card, still challenging its concrete consequences and asking each choice it leaves open one at a time.
+The outline's approval binds the agreed scope for the build.
 Request a necessary host fact outside the wall directly from the project's orchestrator.
 The card's current delegation level governs who answers those asks and approves a non-visual outline.
 
@@ -219,8 +221,9 @@ A `blocked` ask and every engine ask but a red `triage` ask on a self-sustained 
 Decisions settled by an answer go on the card before anyone acts on them, as marked notes (`card.change --decision`), part of the specification shown to its review card.
 The approved recap, its sketch and each approved plan's nodes are the record for convention-following defaults.
 A seat never decides a specification question alone or records a decision as its own without an answer to an ask.
-Of the operator's messages, only his explicit yes, the number of an option or a decision he states settles anything, and only what his words cover; a reaction or a question of his settles nothing, as step 4 of the `agreeing-a-specification` skill says.
+Of the operator's messages, only his explicit yes, the number of an option or a decision he states settles anything: a yes settles only the decision asked about, and a decision he states settles what his explicit words cover, a scope change in Spec included; a reaction or a question of his settles nothing, as step 4 of the `agreeing-a-specification` skill says.
 When an answer to an ask settles a specification question, the operator's own or an orchestrator's answer the engine marks as on his delegation, record it at once with `--decision`, stating plainly in full the rule it settles, any departure it makes from the card's words or an earlier decision, and, for an orchestrator's answer, the ask it answered.
+A decision the operator states himself is recorded the same way, an explicit scope change in Spec naming its departure from the initial card.
 The window shows them, and every session starts with the card: a fresh session reads it first (`card.show`), a blind reviewer's excepted.
 After compaction the engine prepends the card specification and its standing decisions to the seat's next prompt.
 A review includes the specification under review.

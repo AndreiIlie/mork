@@ -387,6 +387,7 @@ pub(super) fn first(card: &Card) -> String {
     } else {
         (BRIEF_ASKS, "the outline in its `message`")
     };
+    let scope = crate::agents::prompt::SPEC_SCOPE;
     format!(
         "You hold {id}'s specification, and this session is its Spec: agree the card's rough outline as the \
          `agreeing-a-specification` skill says and plan no deliverable. Scout first: read the card and what it names, \
@@ -399,7 +400,7 @@ pub(super) fn first(card: &Card) -> String {
          orchestrator are for mechanical needs only. A question or a reaction of his settles nothing: answer a \
          question alone in your flagged hand message, appending nothing, never as a decision nor in a recap, and \
          put the decision still open to him again once, in full, on his first message that is not a question. \
-         Cut the card into ordered deliverables, one \
+         {scope} Cut the card into ordered deliverables, one \
          by default, and record their titles and intents with `deliverables`. Once the outline's questions are \
          settled, recap it asking nothing, with its \
          sketch in the hand's `changes` and `code_shape`, one plain sentence each, {message}, the \

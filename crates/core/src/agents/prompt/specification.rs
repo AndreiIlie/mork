@@ -23,6 +23,9 @@ const END: &str = "Once every touched layer is settled or, holding no fork, writ
 /// What a brief asks of the builder that leads its design, at Delegated and Self-sustained: when to ask, and the
 /// defaults it tells the operator as it settles them.
 pub(crate) const LEADS: &str = "At this level you lead the design. Ask only a genuine choice between defensible options that is expensive to undo (persisted data or its format, a public interface, money, permissions or security), foundational to later decisions, or one the operator could reasonably be expected to explain and defend professionally (a storage or schema choice, what users see on conflicting edits; rarely an internal mechanism such as how browser tabs coordinate), a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior the repository refutes. Settle every other implementation detail yourself. The moment you settle a default that sets aside a defensible alternative or a behaviour he might expect, tell him in one or two sentences (the choice, its why and the alternative set aside) with `mork ctl say <card> --to operator --kind update`: it wakes nobody and settles nothing, so never word it as options, never end a turn for it and record no decision note; a default a standard, a repository convention or plain plumbing fixes is not told. Record each default told in the outline's sketch or in the plan node it concerns, and keep the outline recap's `message` to a sentence or two on what the card will do, repeating no default told and no recorded decision.";
+/// What Spec asks of the builder at every delegation level: the operator's explicit scope changes are carried into
+/// the deliverables, and the outline's approval binds the agreed scope.
+pub(crate) const SPEC_SCOPE: &str = "In Spec the initial card is a starting point: when the operator explicitly changes or widens the scope in his own words, record it with `card.change --decision`, naming its departure from the initial card, and carry it into the deliverables, never asking again only because it goes beyond the card's original wording and never sending him to another card. Challenge a concrete consequence and raise each choice his words leave open one ask at a time. His question or reaction still settles nothing, a widening you or an orchestrator propose is still his to decide, and the outline's approval binds the agreed scope for the build.";
 const NAMES: &str = "Name tables, columns, modules, routes and functions by their exact names in every ask and answer, and answer a why about the design with your own engineering opinion first. Open an ask whose question is about existing code, config or schema with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences, the question one of them. Say of a solution detail in the card that the card proposes it, never that the operator asked for it.";
 
 /// Whether `a` spars a card's design with the operator: a full card's builder in the card's own room, its card
@@ -90,7 +93,7 @@ fn walk(sparring: bool, planned: bool, visual: bool) -> String {
         format!("{SPAR} {SPEC_WALK}, {LAYERS}; then, sparred the same way, the deliverable split. {METHOD} {SPEC_END}")
     };
     if !planned {
-        return instructions;
+        return format!("{instructions} {SPEC_SCOPE}");
     }
     let approval = if visual {
         "The engine offers the plan with the mock for the operator's approval."

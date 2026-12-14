@@ -668,6 +668,8 @@ fn the_brief_prompt_spars_at_off_and_is_led_in_exact_names_at_delegated_and_self
     // The led brief's threshold and default updates, and the first request's rule they replace.
     let (leads, told) = ("At this level you lead the design.", "never word it as options, never end a turn for it");
     let (in_recap, whole) = ("Put in-scope defaults that follow established practice", "the outline in its `message`");
+    // Spec's scope rule, in words the manual's and the role's copies of it don't hold.
+    let scope = "never asking again only because it goes beyond the card's original wording";
     let builder = format!("{CARD}/builder");
     for (extra, carries) in [
         (json!({}), [true, false, false]),
@@ -685,6 +687,8 @@ fn the_brief_prompt_spars_at_off_and_is_led_in_exact_names_at_delegated_and_self
         let led = [carries[2], carries[2], carries[0], carries[0]];
         assert_eq!([leads, told, in_recap, whole].map(|text| prompt.contains(text)), led, "{extra}: {prompt}");
         assert_eq!(prompt.matches(leads).count(), if carries[2] { 2 } else { 0 }, "{extra}: {prompt}");
+        // The first request and the standing section both carry Spec's scope rule, at every level.
+        assert_eq!(prompt.matches(scope).count(), 2, "{extra}: {prompt}");
         assert_eq!(prompt.contains("then, sparred the same way, the deliverable split"), carries[0], "{prompt}");
         assert_eq!(prompt.contains("leaving exact names and proof to the deliverables"), carries[0], "{prompt}");
         assert!(!prompt.contains("proof and verification"), "{prompt}");
@@ -695,6 +699,7 @@ fn the_brief_prompt_spars_at_off_and_is_led_in_exact_names_at_delegated_and_self
         assert_eq!([spar, plan, names].map(|text| prompt.contains(text)), carries, "{extra}: {prompt}");
         assert_eq!([forks, no_fork, proposes].map(|text| prompt.contains(text)), rules, "{extra}: {prompt}");
         assert_eq!([leads, told].map(|text| prompt.contains(text)), [carries[2]; 2], "{extra}: {prompt}");
+        assert!(!prompt.contains(scope), "{extra}: {prompt}");
         assert!(!prompt.contains("its verification and production validation"), "{prompt}");
         let no_tests = "Do not spar test verification or ask the operator what tests to write";
         let prod_val = "Spar production validation after the layers, the same way with a flagged hand, only when this deliverable introduces a production outcome check, rollout verification, or monitoring surface.";

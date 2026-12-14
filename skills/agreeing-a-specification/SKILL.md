@@ -32,6 +32,10 @@ Before approval, edits are confined to a visual card's mock.
    Build on them and challenge an earlier decision by raising a question in your flagged hand message (never deciding a change alone).
    A solution detail in the card's title or description is the card's proposal, whoever typed it: judge it on its merit, and write "the card proposes X", never "you asked for X".
    That moves no authority: a departure from anything the card says, a solution detail included, is still an ask you never decide alone, on a self-sustained card named as a departure and left to the operator.
+   In Spec the initial card is a starting point for the scope.
+   A scope change the operator states explicitly there, widening, narrowing or replacing the card's words, is his decision and no departure of yours: record it with `--decision`, naming its departure from the initial card, and carry it into the outline's deliverables.
+   Never ask again just because it goes beyond the card's original wording, and never send him to another card or to the orchestrator to widen it.
+   Challenge its concrete consequences and raise each choice it leaves open, one at a time, as step 3 says.
    An agreed document the card cites (a written design rule such as Mork's `web/DESIGN.md`, an earlier card's approved plan or decisions) is settled like the card's words: build on it and ask only about a departure from it.
    A note that is not a decision stays a proposal.
    Check factual claims about existing code or behavior in a card description, operator reply, or delegated orchestrator reply against the repository before acting on them, at brief or after approval.
@@ -141,7 +145,7 @@ Before approval, edits are confined to a visual card's mock.
    Keep the hand raised on that answer: sent with the hand down it leaves the card stalled, and the stalled-card nudge wakes you to ask the same question again.
    On his first message that is not a question, put the decision that message still leaves open to him again once, written in full as its own ask, because his messages closed your earlier one.
    A reaction is such a message: do what it tells you, and the reply that handles it carries that ask.
-   A yes or a stated decision settles only what his words cover, and only the decision you asked about: a part of the ask he says he did not understand stays open and is asked, and anything you infer or add beyond his words is its own ask.
+   A yes settles only the decision you asked about, and a decision he states himself settles what his explicit words cover, a scope change in Spec included: a part of the ask he says he did not understand stays open and is asked, and anything you infer or add beyond his words is its own ask.
    The decision states plainly in full the rule settled, never just an answer: reviewers see the decision, never your ask, so a bare "yes" tells them nothing.
    When a decision is withdrawn, say in your reply which.
 5. **Agree the outline in Spec, then recap one deliverable per session.**
@@ -171,7 +175,7 @@ Before approval, edits are confined to a visual card's mock.
    On a delegated or self-sustained card, record each default, those you told the operator included, in the outline's sketch or in the plan's node it concerns, naming the alternative set aside: it needs no separate ask or decision note.
    There the outline recap's `message` is a sentence or two on what the card will do, repeating no default already told and no recorded decision.
    With delegation off they were settled in their layers.
-   The recap adds nothing outside the card's scope.
+   The recap adds nothing outside the agreed scope.
    Ask nothing and end `brief-ready`.
    Nothing is built before the outline's approval (and, on a visual card, the deliverable plan's approval).
    **The outline's Build gate shows only the ordered deliverables (title and one-line intent) with a Build button (plus a visual card's mock link).**
@@ -214,6 +218,7 @@ Before approval, edits are confined to a visual card's mock.
 ## Scope: the idea, and what was settled
 
 The operator's idea, his explicit decisions and the project's orchestrator's answers on his delegation set the scope.
+In Spec the initial card is a starting point: his explicit decisions there may change the idea's scope, as step 2 says, and the outline's approval binds the agreed scope for the build.
 Plan approval settles convention-following details within it.
 
 - **The brief summarizes that specification.**
@@ -221,5 +226,5 @@ Plan approval settles convention-following details within it.
 - **Build the agreed behaviour** with the ordinary details it needs, and nothing added because it is related, useful or protective: no adjacent feature, workflow, state, approval policy, storage or integration.
   Scope is the behaviour or mechanism introduced, not how small its code is.
 - **Settle an addition before building it.**
-  Never decide a departure or addition alone at any delegation level: anything that would drop, contradict or widen the card's words is a question of its own, one decision at a time, about the mechanism itself, with its reason in your flagged hand message (naming the departure plainly on a self-sustained card so the orchestrator leaves it to the operator); then end your turn and wait.
+  Never decide a departure or addition alone at any delegation level: anything that would drop, contradict or widen the card's words, and that he has not explicitly stated himself, is a question of its own, one decision at a time, about the mechanism itself, with its reason in your flagged hand message (naming the departure plainly on a self-sustained card so the orchestrator leaves it to the operator); then end your turn and wait.
   A recap alone never adds scope.
