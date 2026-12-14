@@ -236,7 +236,6 @@ fn brief(state: &State, a: &mork_types::ask::Ask, ctx: Ctx<'_>) -> Option<mork_t
         changes: sketch.changes,
         code_shape: sketch.code_shape,
         mock,
-        board: true,
         deliverables: Vec::new(),
     })
 }

@@ -43,7 +43,6 @@ pub mod suites;
 pub mod usage;
 pub mod view;
 pub mod web_tunnel;
-pub mod whiteboard;
 pub mod words;
 pub mod work;
 

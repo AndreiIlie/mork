@@ -136,7 +136,7 @@ function Fold({ label, count, text }: { label: string; count?: number; text: str
 }
 
 // The outline's Build gate shows only its ordered deliverables (plus a visual card's mock link).
-// A visual plan's approve points at its board in the Layers band and folds the board's text; no sketch and no board, plain prose.
+// A visual plan's approve shows its typed sketch's changes and the card's decisions, folding code shape and full plan; no sketch, plain prose.
 function ApproveBody({ words, brief, decisions }: { words: string; brief?: BriefView; decisions: string[] }) {
   const deliverables = brief?.deliverables ?? [];
   if (deliverables.length > 0) {
@@ -159,13 +159,12 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
   }
   const changes = brief?.changes ?? [];
   const code = brief?.code_shape ?? [];
-  // With no sketch above it and no board to point at, the text is all the ask shows, so it stays open.
-  const folded = changes.length > 0 || code.length > 0 || brief?.board === true;
+  // With no sketch above it, the plan's text is all the ask shows, so it stays open.
+  const sketched = changes.length > 0 || code.length > 0;
   const head = "mb-1 text-label-13 font-medium text-gray-1000";
   return (
     <div className="flex flex-col gap-3 text-copy-14 text-gray-1000">
       {brief?.deliverable && <h3 className={head}>{brief.deliverable}</h3>}
-      {brief?.board && <p>The plan is this deliverable&apos;s board in the Layers band: each box opens its node.</p>}
       {brief === undefined && <Markdown text={keepLines(words)} className="text-gray-1000" />}
       {changes.length > 0 && (
         <section>
@@ -184,8 +183,8 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
         </section>
       )}
       {code.length > 0 && <Fold label="Code shape" count={code.length} text={bullets(code)} />}
-      {brief?.detail && folded && <Fold label="Full plan" text={brief.detail} />}
-      {brief?.detail && !folded && <Markdown text={brief.detail} className="text-gray-1000" />}
+      {brief?.detail && sketched && <Fold label="Full plan" text={brief.detail} />}
+      {brief?.detail && !sketched && <Markdown text={brief.detail} className="text-gray-1000" />}
       {brief?.mock !== undefined && <Markdown text={`mock: ${brief.mock}`} className="text-gray-1000" />}
     </div>
   );

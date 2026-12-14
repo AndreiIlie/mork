@@ -33,9 +33,6 @@ pub struct Deliverable {
     /// What its finished work left the next deliverable: files changed, helpers, invariants and gotchas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<String>,
-    /// Its own whiteboard on a card cut into several (fac-964), dropped with the outline at a return to brief.
-    #[serde(default, skip_serializing_if = "crate::whiteboard::Whiteboard::is_empty")]
-    pub whiteboard: crate::whiteboard::Whiteboard,
 }
 
 /// The plan an approval covered, and the commit that finished its work.
@@ -160,6 +157,36 @@ mod tests {
         }))
         .map_err(|e| e.to_string())?;
         assert_eq!(legacy_gates.rollover.as_deref(), Some("Old rollover."));
+        Ok(())
+    }
+
+    #[test]
+    fn stored_card_ignores_retired_whiteboard_fields_and_keeps_approved_plan_text() -> Result<(), String> {
+        let mut raw = serde_json::to_value(crate::card::Card::default()).map_err(|e| e.to_string())?;
+        raw["whiteboard"] = json!({"layers": [{"name": "Service", "nodes": [{"name": "Legacy", "text": "Old"}]}]});
+        raw["plan"] = json!({
+            "deliverables": [{
+                "name": "First",
+                "intent": "Ship it",
+                "tasks": [],
+                "current": 0,
+                "whiteboard": {"layers": [{"name": "UI", "nodes": [{"name": "Band", "text": "Old"}]}]},
+                "approved": {
+                    "text": "## Service\n\n### Plan\n\nApproved from board.",
+                    "approval": {"by": "operator", "via": "approve", "at_ms": 42},
+                    "verified": null
+                }
+            }],
+            "current": 0
+        });
+        let card: crate::card::Card = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        let approved = card
+            .plan
+            .as_ref()
+            .and_then(|p| p.deliverables.first())
+            .and_then(|d| d.approved.as_ref())
+            .ok_or("missing approved plan")?;
+        assert_eq!(approved.text, "## Service\n\n### Plan\n\nApproved from board.");
         Ok(())
     }
 }

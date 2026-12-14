@@ -157,7 +157,6 @@ export type BriefView = {
   changes?: Array<string>;
   code_shape?: Array<string>;
   mock?: string;
-  board?: boolean;
   deliverables?: Array<BriefDeliverable>;
 };
 
@@ -459,19 +458,6 @@ export type Command =
       deliverable: Pick;
       task: Pick;
     } }
-  | { "board.write": {
-      card: CardId;
-      layer: string;
-      node: string;
-      text?: string;
-      links?: TextList;
-      url?: string;
-    } }
-  | { "board.delete": {
-      card: CardId;
-      layer: string;
-      node?: string;
-    } }
   | { "card.show": {
       card: CardId;
       full?: boolean;
@@ -678,7 +664,6 @@ export type Deliverable = {
   tasks: Array<string>;
   current: number;
   handoff?: string;
-  whiteboard?: Whiteboard;
 };
 
 export type DeliverableView = {
@@ -916,11 +901,6 @@ export type LastView = {
   commits: number | null;
 };
 
-export type Layer = {
-  name: string;
-  nodes: Array<Node>;
-};
-
 export type LeaseId = string;
 
 export type LimitView = {
@@ -1046,13 +1026,6 @@ export type NewNote =
   | "lesson"
   | "smell"
   | "proposal";
-
-export type Node = {
-  name: string;
-  text?: string;
-  links?: Array<string>;
-  url?: string;
-};
 
 export type Note = {
   id: number;
@@ -1204,7 +1177,6 @@ export type PlaceView = {
   offers: Array<Offer>;
   input_to: string;
   plan?: PlanView;
-  whiteboard?: Whiteboard;
   notes?: Array<string>;
   sessions?: Array<AgentRow>;
   outputs?: Array<OutputFile>;
@@ -1722,7 +1694,3 @@ export type WatchEvent =
 export type WatchedPlace =
   | PlaceView
   | MessagesView;
-
-export type Whiteboard = {
-  layers: Array<Layer>;
-};

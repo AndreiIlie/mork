@@ -161,7 +161,7 @@ Keep anything you bring to the operator to three lines at most with the question
   A superseded ask is refused.
   The operator can still approve manually.
   Each deliverable then starts in order in a fresh builder session at its recorded rating.
-  Its board plan moves to build on `brief-ready` under that approval once open questions are settled.
+  Its written plan moves to build on `brief-ready` under that approval once open questions are settled.
   The same session builds it.
   Final submission goes through the normal checks and independent review.
 - **Review triage.**

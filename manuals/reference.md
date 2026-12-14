@@ -311,7 +311,7 @@ With `--full`, each agent row of a card's room and DMs carries its `turn`: read 
 `turn.retry` carries the latest error while Codex retries the turn.
 A view keeps only its agents' latest steps: `cut` says some went, and a text's own `cut` that it was cut.
 The card header's `about.seat_costs` gives each seat's current-run `agent`, `cost_cents`, `unknown` flag and four `tokens` sums, including seats already gone.
-Each agent row also carries an optional `cache` (`running`, or `idle` with `cold_at_ms`), and a card's room view carries `summaries` (its card's and each carried card's), `findings` (its review card's raised findings with their states, without proofs) and `whiteboard` (the card's own board, left out while nothing is drawn; each deliverable of `plan` carries the `whiteboard` its row shows).
+Each agent row also carries an optional `cache` (`running`, or `idle` with `cold_at_ms`), and a card's room view carries `summaries` (its card's and each carried card's) and `findings` (its review card's raised findings with their states, without proofs).
 Reply schemas from 7 use `hand.message` for the hand's text and `hand.ask` to flag it as a question; schema 8 added `review`, and schema 9 makes it the linked review card foreman's difficulty rating, a number such as `3.5`, or `null` outside a full build submission.
 Schema 10 makes `review` a full card's builder's and adds its `next_difficulty` and `handoff`, set on a `built` that finishes a deliverable another follows and on the `brief-ready` that recaps the outline, and `null` otherwise.
 Schema 11 keeps a seat's schema the same for its whole session: it offers every outcome of its role, the engine refusing one its turn couldn't end with at launch (a closing turn's outcome is ignored), and adds `feedback` and, when `[mork] project` is configured, `mork_feedback`, a closing turn's answers read from the seat's usual reply and `null` on every other turn.
@@ -1025,7 +1025,7 @@ On a visual card its first turn, “Check the specification”, opens the mock f
 That first session cuts and rates every deliverable with `deliverables` (`Title | Intent | Difficulty`) and recaps the outline with `brief-ready`, planning no deliverable, its checkout read-only.
 That recap carries `handoff`, what the first deliverable's fresh session must know, with `review` null (missing or misplaced is refused for one correction).
 The outline's approve releases the first session's researchers and starts a fresh session of the builder at the first deliverable's rating from `deliverables`, its pair chosen again, with "Plan the next deliverable", carrying that handoff; the card stays at brief, its checkout read-only, and a visual card's mock stays open.
-That session draws the first deliverable's standalone plan on its board and ends `brief-ready`: on a non-visual card the engine records that plan under the outline's approval, releases its researchers and gives it the build in the same session, its checkout writable, with no further approve; on a visual card the operator approves the plan and mock first.
+That session writes the first deliverable's standalone plan in its `brief-ready` recap: on a non-visual card the engine records that plan under the outline's approval, releases its researchers and gives it the build in the same session, its checkout writable, with no further approve; on a visual card the operator approves the plan and mock first.
 A `built` that finishes a deliverable another follows carries `handoff` alone (what its work leaves the next: files changed, helpers, invariants and gotchas); it leaves `review` null and merges no base.
 The builder's turns wait while its checkout is captured.
 Once it is captured clean, the deliverable keeps that head and its handoff, the card returns to brief, a visual card's shared mock opens again, and the builder starts a fresh session at that next deliverable's rating from `deliverables` with "Plan the next deliverable", carrying the deliverable's commit range and handoff.
@@ -1061,10 +1061,10 @@ Approves the offered outline (the single end-of-Spec Build gate on a non-visual 
 In the first session and again after `brief`, the offer is the outline's: its Build gate lists only the ordered deliverables (title and intent, plus a visual card's mock link) with a Build button.
 Its approve adds the outline recap to the card's outline, releases the first session's researchers, and starts a fresh session of the builder, rated from the first deliverable's rating in `deliverables`, asked to plan the first deliverable, with the recap's `handoff`.
 The card stays at brief, its checkout read-only, and a visual card's mock stays open.
-On a non-visual card, each deliverable's fresh session draws its standalone plan on its board and ends `brief-ready`: the engine records that plan as approved under the outline's approval, releases its researchers, moves the card to build and asks the same session to build, with no further `approve` (including after rollovers and `brief`).
+On a non-visual card, each deliverable's fresh session writes its standalone plan in its `brief-ready` recap: the engine records that plan as approved under the outline's approval, releases its researchers, moves the card to build and asks the same session to build, with no further `approve` (including after rollovers and `brief`).
 On a visual card, each deliverable's plan and mock wait for the operator's `approve`, which records the plan, ends the mock, releases its researchers and moves the card from brief to build in the same session, its checkout writable.
-Approval settles in-scope defaults that follow established practice and are stated in the recap, its sketch or a plan's node.
-The room shows the outline recap's message without its sketch, and a deliverable plan's approval as one line naming who approved it; the sketch and the plan stay recorded on the card.
+Approval settles in-scope defaults that follow established practice and are stated in the recap, its sketch or the plan.
+The room shows the recap's message without its sketch, and a deliverable plan's approval as one line naming who approved it; the sketch and the plan stay recorded on the card.
 A proposed departure from the card or a standing decision requires a separate ask before the recap.
 An approval button carries its displayed ask ID in `--ask`; a superseded offer is refused.
 A typed `approve <card>` approves the current offer.
@@ -1072,11 +1072,11 @@ The builder publishes its tasks and builds the deliverable.
 A changed cut withdraws an outstanding recap.
 
 No outline or visual plan approves itself: once offered, its `approve-brief` ask opens (the outline's lists its ordered deliverables under "Approve the outline" with a Build button) and, on a non-visual card, the engine gives the outline's ask to the card's project's orchestrator as it opens, without a desktop notice.
-A visual card's outline or deliverable plan, its mock included, is excepted: it waits for the operator's own approve, its `approve-brief` ask showing the outline's deliverable list or pointing at the deliverable plan's board, then the mock's link, never given, and an `approve` of it from anyone else is refused.
+A visual card's outline or deliverable plan, its mock included, is excepted: it waits for the operator's own approve, its `approve-brief` ask showing the outline's deliverable list or the deliverable plan's name and sketch, then the mock's link, never given, and an `approve` of it from anyone else is refused.
 Only the operator, or the card's own project's orchestrator while a non-visual outline's open `approve-brief` ask is given to it, may send `approve`.
 The operator may still approve any given outline himself.
 Approvals stay recorded under their sender.
-The card's DMs receive the whole approved deliverable plan generated from its board at `brief-ready`.
+The card's DMs receive the whole approved deliverable plan from its `brief-ready` recap.
 Only the builder's fresh session receives the approved outline.
 Words in the room never approve, a plain yes included.
 On a reopened mock (`mock`), `approve` is the operator's alone, his approval of the mock the builder offered: its mock asks close, then the builder is asked to continue the build, naming the decisions recorded since the reopen; only a `built` from a turn that read that request submits.
@@ -1590,50 +1590,18 @@ Refused for a card that isn't live, one with no plan, a deliverable it doesn't h
 
 Example: `mork ctl plan.task ex-550 2 3`
 
-### board.write
-
-Writes one node of a card's board, the drawing of its layers the card's room shows as the Layers band.
-
-`layer` and `node` are names, trimmed and compared exactly: quote one with spaces, and words after the layer's name join into the node's.
-It creates the node, or replaces that one node whole where its layer already holds it: its `--text` (Markdown), its `--links` and its `--url` are exactly what this call gives, and one left out is empty.
-A replaced node keeps its place and a new node goes last in its layer; the board keeps layers in top-down stack order (`UI`, `UI controller`, `Route / Network`, `Validation`, `Service`, `Concurrency`, concrete storage and other lanes in write order, `Third party`), whatever order they were written in.
-`--links` names the nodes its arrows point to, in a string with one name per line or a JSON array of strings; a link to a node that isn't there yet is kept and drawn once that node exists.
-A node with `--url` opens that address in a new tab when clicked, instead of its details.
-The sender names no board: a write lands on the card's own board on a report or review card, on a full card with one deliverable, and on a full card cut into several until its outline is approved (and again after a return to brief), and from then on on the current deliverable's own.
-It posts nothing, wakes nobody and journals nothing.
-On a visual full card whose deliverable's plan waits for approval it withdraws that recap and closes its `approve-brief` ask, the plan being that board: its answer then carries `withdrawn: true`, and the builder recaps again.
-Among agents, only the card's own builder or foreman writes its board.
-Answers `{"board.write": {"card", "board", "layer", "node"}}`, `board` the word `card` or the deliverable's number.
-Refused for a card that isn't live, an agent other than the card's own seat, an empty layer or node name, a node name another layer of that board already holds, or a URL that doesn't start with `http://` or `https://`.
-
-Example: `mork ctl board.write ex-550 Service 'Totals query' --text 'Sums the saved invoices of one month.' --links $'Invoices table\nRates client'`
-
-### board.delete
-
-Removes one node of a card's board, or with no node a whole layer and its nodes.
-
-It takes the board `board.write` would write, and names its layer and node the same way; the node is its third word or `--node`.
-Arrows other nodes point at a removed node are kept, and drawn again once a node of that name exists.
-It posts nothing, wakes nobody and journals nothing.
-On a visual full card whose deliverable's plan waits for approval it withdraws that recap and closes its `approve-brief` ask, the plan being that board: its answer then carries `withdrawn: true`, and the builder recaps again.
-Among agents, only the card's own builder or foreman deletes from its board.
-Answers `{"board.delete": {"card", "board", "layer"}}`, with `node` when one was named.
-Refused for a card that isn't live, an agent other than the card's own seat, or a layer or node that isn't there.
-
-Example: `mork ctl board.delete ex-550 Service 'Totals query'`, or `mork ctl board.delete ex-550 Service`
-
 ### card.show
 
-A card whole: its board file's text, notes and acceptance, its run, its open asks, its brief, its board, its deliverables and its live seats.
+A card whole: its board file's text, notes and acceptance, its run, its open asks, its brief, its deliverables and its live seats.
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
-Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "board", "deliverables": [{"n", "name", "intent", "difficulty", "approved", "tasks", "task", "current", "board"}], "seats": [{"name", "role", "place"}], "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
+Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "deliverables": [{"n", "name", "intent", "difficulty", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
 Each deliverable's `difficulty` is its builder topic rating string, or `null` on other modes or older records without a rating.
 Both compact and full answers include it.
 With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.
 Each deliverable's `approved` carries approval metadata.
-An approval ask's `text` keeps its label and any mock link, with the outline's sketch or the plan's text, generated from its board, in `brief.message`.
-`carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, its `board`, the layers its row shows (its own on a card cut into several, the card's on a card with one), and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `board` is the card's own board as `board.write` drew it, its layers in order, each a `name` and its `nodes`, each node a `name` with its `links` and `url` when it has them and, with `--full`, its `text`, an empty list when nothing is drawn; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; and `visual` its visual switch.
+An approval ask's `text` keeps its label and any mock link, with the outline's or plan's sketch and text in `brief.message`.
+`carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; and `visual` its visual switch.
 A read.
 
 Example: `mork ctl card.show ex-120`, or `mork ctl card.show ex-120 --full`

@@ -98,7 +98,6 @@ pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
         "brief": brief(run),
         "outline": run.and_then(|c| c.brief.as_ref()),
         "previous_plan": run.and_then(|c| c.previous_plan.as_ref()),
-        "board": run.map_or_else(Vec::new, |c| c.whiteboard.ordered().layers),
         "deliverables": deliverables(run),
         "seats": seats,
         "visual": run.is_some_and(|c| c.visual),
@@ -125,23 +124,11 @@ fn compact(mut show: Value) -> Value {
     if let Some(brief) = o.get_mut("brief").and_then(Value::as_object_mut) {
         brief.remove("message");
     }
-    bare(o.get_mut("board"));
     let deliverables = o.get_mut("deliverables").and_then(Value::as_array_mut).into_iter().flatten();
     for d in deliverables.filter_map(Value::as_object_mut) {
         d.remove("handoff");
-        bare(d.get_mut("board"));
     }
     show
-}
-
-// A board without its nodes' texts: a deliverable's are its plan's (fac-964), which a compact answer leaves out.
-fn bare(board: Option<&mut Value>) {
-    let layers = board.and_then(Value::as_array_mut).into_iter().flatten();
-    for node in layers.filter_map(|l| l.get_mut("nodes")?.as_array_mut()).flatten() {
-        if let Some(n) = node.as_object_mut() {
-            n.remove("text");
-        }
-    }
 }
 
 // Each note with its number, the oldest's #1, which `card.change --withdraw` takes (fac-347).
@@ -154,9 +141,8 @@ fn numbered(notes: &[String]) -> Vec<Value> {
 // Its deliverables in order (fac-128), each with the number the plan's commands take it by, its
 // tasks, its current task's number (none before it has tasks), and whether it is worked on now.
 fn deliverables(run: Option<&Card>) -> Value {
-    let Some((c, plan)) = run.and_then(|c| Some((c, c.plan.as_ref()?))) else { return json!([]) };
+    let Some(plan) = run.and_then(|c| c.plan.as_ref()) else { return json!([]) };
     let one = |(i, d): (usize, &mork_types::card::Deliverable)| {
-        let board = crate::lifecycle::whiteboard::board_of(c, i).ordered().layers;
         let task = (!d.tasks.is_empty()).then_some(d.current + 1);
         let approved = d.approved.as_ref().map(|a| {
             let mut metadata = json!({"approval": a.approval, "verified": a.verified});
@@ -165,7 +151,7 @@ fn deliverables(run: Option<&Card>) -> Value {
             }
             metadata
         });
-        json!({"n": i + 1, "name": d.name, "intent": d.intent, "difficulty": d.difficulty, "approved": approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff, "board": board})
+        json!({"n": i + 1, "name": d.name, "intent": d.intent, "difficulty": d.difficulty, "approved": approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff})
     };
     plan.deliverables.iter().enumerate().map(one).collect()
 }

@@ -1,6 +1,6 @@
 ---
 name: agreeing-a-specification
-description: "Use to check the agreed specification of a full card, split and rate its deliverables, settle questions, record decisions and plan each deliverable on its board."
+description: "Use to check the agreed specification of a full card, split and rate its deliverables, settle questions, record decisions and plan each deliverable."
 ---
 
 # Checking the agreed specification
@@ -43,7 +43,7 @@ Before approval the checkout is read-only except for a visual card's mock.
    Once the operator has considered the objection, his choice stands unless you have new evidence.
    In each deliverable's session, settle remaining implementation details yourself.
    Ask only about a genuine choice expensive to undo (such as a stored format, public interface, money, permissions or security), a choice foundational to later decisions, a departure from the specification or a standing decision, or a factual contradiction from step 2.
-   Record a default that sets aside a defensible alternative in its plan node, including the alternative.
+   Record a default that sets aside a defensible alternative in the plan, including the alternative.
    Never send the operator a default update.
    After approval raise a proposed change to the approved plan before building it.
 
@@ -98,25 +98,14 @@ Before approval the checkout is read-only except for a visual card's mock.
    From then on `deliverables` is refused until a return to brief.
    For “Plan the next deliverable”, read the starting checkout and outline handoff for the first plan, or the finished deliverables' committed diff and handoffs for a later one.
    Settle that deliverable's remaining questions then.
-   **A deliverable's plan is its board.**
-   Write it with `board.write`, which lands on the board of the row the card is in: one node for each choice the operator could correct (a table, a module, a command, a screen, a rule), in the lane of the layer it belongs to, named as the code names it.
-   Keep each node's text terse (no essay prose) while holding its mechanism, what it removes, the proof that shows it works and its risk, each in the node it concerns and never in a lane of its own: a database table node holds a Markdown table (`Column | Type | Key / Notes`), a Redis node holds a Markdown table (`Key | Value | TTL`), and other nodes use short lines; its `--links` name the nodes it reaches.
-   Use only the layers touched.
-   The board orders UI, UI controller, Route / Network, Validation, Service, Concurrency, storage and other lanes, then Third party.
-   Give each storage technology its own lane.
+   **A deliverable's plan is its `brief-ready` recap's own text.**
+   Write the standalone plan tersely (no essay prose) for each choice the operator could correct (a table, a module, a command, a screen, a rule), named as the code names it, holding its mechanism, what it removes, the proof that shows it works and its risk: a database table uses a Markdown table (`Column | Type | Key / Notes`), a Redis key uses a Markdown table (`Key | Value | TTL`), and other choices use short lines.
    Choose tests and proof yourself under the repository's `AGENTS.md`.
-   Give the text no heading.
-   The engine supplies the layer and node headings.
-   On a single-deliverable card the plan uses the card's own board.
-   Update any existing nodes to describe the plan.
-   Read the board back with `card.show <card> --full`.
-   End `brief-ready` with a short note in `message`, `changes` and `code_shape` empty and `review` and `handoff` null.
-   The engine generates the text the builder and reviewers read from the board.
-   Nothing outside a node reaches the plan's text, the note included.
-   A plan's recap whose board holds no node, or that carries `changes` or `code_shape`, is refused.
-   **Only the outline recap carries a sketch** in the hand's `changes` and `code_shape`.
+   End `brief-ready` with the written plan in `message`, its sketch in `changes` and `code_shape`, and `review` and `handoff` null.
+   The engine heads `message` with that sketch to form the plan text the build, later sessions and reviewers read.
+   **Both the outline recap and each deliverable's plan recap carry a sketch** in the hand's `changes` and `code_shape`.
    Check that the code can read every field where the rule needs it.
-   Put relevant defaults in the outline sketch or deliverable node, naming the alternative set aside.
+   Put relevant defaults in the outline sketch or deliverable plan, naming the alternative set aside.
    A convention-following default needs no separate decision note.
    The recap adds nothing outside the agreed scope.
    Ask nothing and end `brief-ready`.
@@ -130,9 +119,9 @@ Before approval the checkout is read-only except for a visual card's mock.
    Name a screen's words as they appear on it; tables, modules and fields by their names in the code.
    A recap that changes a page attaches its screenshot in the hand's `images`.
    A big feature groups its items in one block per part of the system (its database, engine, window and so on).
-   The outline's text holds only detail under those items and never departs from them.
-   On a visual card a deliverable plan's approve ask points at its board in the Layers band and folds the text generated from it.
-   When a correction withdraws an offer, update the outline or the affected node to match the decision and recap again.
+   The recap's text holds only detail under those items and never departs from them.
+   On a visual card a deliverable plan's approve ask shows the deliverable's name, `What changes` from `changes`, `Decisions`, folded `Code shape` and `Full plan` (or open prose with no sketch), and the mock link.
+   When a correction withdraws an offer, update the outline or plan to match the decision and recap again.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
 6. **Keep the approval steps separate.**
    Every outline needs `approve`.
@@ -149,10 +138,8 @@ Before approval the checkout is read-only except for a visual card's mock.
    An `answer` ask you raise withdraws a waiting recap too.
    A reply raising none, a child's report or a `blocked` one included, leaves it waiting.
    A recap made without reading the operator's latest message or an orchestrator's delegated answer is neither offered nor accepted.
-   On a visual card, a `board.write` or `board.delete` while a deliverable's plan waits withdraws its recap too, whoever sends it: leave the board untouched while the plan waits, and recap again after changing it.
    At the outline's approve, and when each deliverable moves to build, the engine releases the researchers that session scouted with.
-   Build each approved plan in the session that drew it, with the checkout now writable.
-   Change an approved board only by going back to brief.
+   Build each approved plan in the session that wrote it, with the checkout now writable.
    An intermediate `built` carries a non-empty `handoff` with `review` null.
    Clean capture starts a fresh session at the next rating from `deliverables`.
    The final submission carries the linked review foreman's rating in `review` with `handoff` null.
@@ -162,7 +149,7 @@ Before approval the checkout is read-only except for a visual card's mock.
    “Agree the new plan” starts a fresh Spec session.
    Repeat the check using the withdrawn outline and plans, kept commits, standing decisions and build and review results.
    Recap the replacement rated outline before planning its deliverables.
-7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone; a screen's node on the plan's board carries the mock's link in `--url`.
+7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone.
 
 ## Scope
 

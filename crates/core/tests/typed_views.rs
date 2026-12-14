@@ -125,12 +125,12 @@ fn an_outlines_typed_sketch_stays_on_the_card_while_the_build_gate_shows_only_de
         ]
     );
     assert!(brief.changes.is_empty() && brief.code_shape.is_empty());
-    assert_eq!((brief.deliverable, brief.detail, brief.mock, brief.board), (None, None, None, false));
+    assert_eq!((brief.deliverable, brief.detail, brief.mock), (None, None, None));
 }
 
-// fac-974: visual cards keep their mock link on the outline Build gate and keep the board plan approve on deliverables.
+// fac-974, fac-983: visual cards keep their mock link on the outline Build gate and written plan approve on deliverables.
 #[test]
-fn a_visual_card_keeps_its_mock_on_the_build_gate_and_board_approve_on_deliverables() {
+fn a_visual_card_keeps_its_mock_on_the_build_gate_and_written_plan_approve_on_deliverables() {
     let mut s = Sim::new();
     s.config.mork.vite = Some("vite".into());
     s.board(CARD, "web");
@@ -151,12 +151,13 @@ fn a_visual_card_keeps_its_mock_on_the_build_gate_and_board_approve_on_deliverab
     assert!(hand.offers.iter().any(|o| o.label == "Build"));
     let brief = hand.brief.as_ref().expect("visual outline brief");
     assert_eq!(brief.deliverables.len(), 1);
-    assert!(brief.mock.is_some() && !brief.board && brief.detail.is_none());
+    assert!(brief.mock.is_some() && brief.detail.is_none());
 
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
-    s.draw(CARD, "Screen layout.");
     let mut plan = reply("brief-ready", "Plan");
-    plan["hand"]["message"] = json!("Ready to review.");
+    plan["hand"]["changes"] = json!(["Card Room drops Layers."]);
+    plan["hand"]["code_shape"] = json!(["CardRoom.tsx drops the band."]);
+    plan["hand"]["message"] = json!("Screen layout.");
     s.turn(BUILDER, plan);
     let plan_ask = open_ask(&s, AskKind::ApproveBrief);
     let sc = screen(&s.state, &Outside::default(), s.ctx());
@@ -164,7 +165,10 @@ fn a_visual_card_keeps_its_mock_on_the_build_gate_and_board_approve_on_deliverab
     assert_eq!(hand.decisions, ["Keep the visual gate."]);
     assert!(hand.offers.iter().any(|o| o.label == "approve"));
     let brief = hand.brief.as_ref().expect("visual deliverable brief");
-    assert!(brief.board && brief.deliverables.is_empty() && brief.mock.is_some());
+    assert_eq!(brief.changes, ["Card Room drops Layers."]);
+    assert_eq!(brief.code_shape, ["CardRoom.tsx drops the band."]);
+    assert_eq!(brief.detail.as_deref(), Some("Screen layout."));
+    assert!(brief.deliverables.is_empty() && brief.mock.is_some());
     assert_eq!(brief.deliverable.as_deref(), Some("Implementation"));
 }
 

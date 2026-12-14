@@ -1,4 +1,4 @@
-//! A full card's builder recaps its outline in Spec for one Build gate, then plans each deliverable on its board:
+//! A full card's builder recaps its outline in Spec for one Build gate, then plans each deliverable in its recap:
 //! non-visual deliverables proceed under the outline's approval; visual ones wait for the operator's plan and mock approve.
 
 use mork_types::ask::{AskKind, Color};
@@ -211,26 +211,6 @@ pub(super) fn outlined(c: &Card) -> Result<(), String> {
         })
 }
 
-/// A deliverable's plan is its board (fac-964): its recap needs a drawn board and carries no sketch.
-pub(super) fn drawn(c: &Card, r: &Reply) -> Result<(), String> {
-    if !super::facts::outline_approved(c) {
-        return Ok(());
-    }
-    let Some(plan) = c.plan.as_ref() else { return Ok(()) };
-    let name = plan.deliverable().map_or("the deliverable", |d| d.name.as_str());
-    if r.hand.sketch().is_some() {
-        return Err(format!(
-            "{name}'s plan is its board: leave `changes` and `code_shape` empty and write each in the node it concerns"
-        ));
-    }
-    if super::whiteboard::board_of(c, plan.current).is_empty() {
-        return Err(format!(
-            "{name}'s plan is its board, and it holds no node: draw the plan with `board.write`, then recap"
-        ));
-    }
-    Ok(())
-}
-
 /// An `answer` ask its holder newly raised withdraws its waiting recap, so an approve can't take
 /// the older version (fac-391); a `blocked` one doesn't.
 pub fn hand_raised(p: &mut Poster<'_>, who: &Who) {
@@ -267,14 +247,11 @@ pub(super) fn recapped(
         p.put_card(card);
         return;
     }
-    // A plan's text is its board's (fac-964), its hand's message only the room's note; the outline's typed sketch
-    // heads its text for every reader of words (fac-696).
-    let board = card.plan.as_ref().filter(|_| planned).map(|p| super::whiteboard::board_of(&card, p.current).words());
-    card.sketch = if planned { None } else { r.hand.sketch() };
-    let draft = match (board, &card.sketch) {
-        (Some(words), _) => words,
-        (None, Some(s)) => format!("{}\n\n{}", s.words(), r.hand.message.trim()),
-        (None, None) => r.hand.message.clone(),
+    // Its typed sketch heads the plan every reader of words gets (fac-696).
+    card.sketch = r.hand.sketch();
+    let draft = match &card.sketch {
+        Some(s) => format!("{}\n\n{}", s.words(), r.hand.message.trim()),
+        None => r.hand.message.clone(),
     };
     card.draft = Some(draft.clone());
     card.recaps.extend(p.posted_hand(&Sender::Agent(who.key.clone())));
@@ -321,13 +298,14 @@ pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<
 }
 
 // The approve ask's words: the ordered deliverable list for the outline gate (fac-974) or a visual deliverable's
-// name, followed by a visual card's mock link, which the approve approves with it (fac-636).
+// name and sketch, followed by a visual card's mock link, which the approve approves with it (fac-636).
 pub(super) fn approve_words(c: &Card, config: &mork_types::config::Config) -> String {
     let link = super::mock::link(c, config).filter(|_| super::mock::briefing(c));
     let mock = link.map(|l| format!("\n\nmock: {l}")).unwrap_or_default();
     if super::facts::outline_approved(c) {
         let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| &d.name);
-        return format!("Approve {name}{mock}");
+        let sketch = c.sketch.as_ref().map(|s| format!("\n\n{}", s.words())).unwrap_or_default();
+        return format!("Approve {name}{sketch}{mock}");
     }
     let list = outline_list(c);
     let body = if list.is_empty() { String::new() } else { format!("\n\n{list}") };

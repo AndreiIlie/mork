@@ -27,13 +27,12 @@ After outline approval a fresh session plans and builds each deliverable in orde
   Your checkout is read-only: write, edit and commit nothing before the plan's approval.
   Read the card, its outline, its standing decisions and the handoffs, and the starting checkout for the first plan or the preceding finished diff for a later one.
   Settle remaining questions as step 3 of the `agreeing-a-specification` skill says.
-  Put defaults and the alternatives they set aside in the relevant nodes.
+  Put defaults and the alternatives they set aside in the plan.
   Choose tests and proof yourself under the repository's `AGENTS.md`.
-  Its plan is its board: write it with `board.write`, using one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage) and one node for each choice the operator could correct, written tersely (Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise, no essay prose) while holding its mechanism, what it removes, its proof and its risk, as the skill's step 5 says.
-  End `brief-ready` with a short note, `changes` and `code_shape` empty and `review` and `handoff` null.
-  The engine generates the plan text from the board.
+  Write its standalone plan in your `brief-ready` recap: cover each choice the operator could correct tersely (Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise, no essay prose) with its mechanism, what it removes, its proof and its risk, as the skill's step 5 says.
+  End `brief-ready` with the written plan in `message`, its sketch in `changes` and `code_shape`, and `review` and `handoff` null.
   On a non-visual card, once open specification questions are settled, the engine records that plan under the outline's approval and asks the same session to build without another approval.
-  On a visual card it offers that plan and mock for the operator's approval: leave the board untouched while the plan waits, because a write withdraws the recap.
+  On a visual card it offers that plan and mock for the operator's approval.
   Never cut the outline again in this session: `deliverables` is refused from the outline's approve on, and a deliverable that needs another outline sends the card back to brief with `brief`.
 - **A visual card's mock:** it is open in its folder from the brief's start.
   Settle the technical questions first, then make the mock yourself beside the specification, as the `visual-mocks` skill says.
@@ -45,7 +44,6 @@ After outline approval a fresh session plans and builds each deliverable in orde
   The engine asks you to continue the build after the new approval.
 - **"Build it":** a plan's approval makes your checkout writable, in the session that planned the deliverable.
   Implement the approved deliverable, publish and mark its tasks with `plan` and `plan.task`, commit it, and pass the checks gate and the tests of what you touched.
-  Change its approved board only by going back to brief: a later write changes the drawing and never the approved text.
   Do not add unrequested refactoring, defensive error handling or fallbacks, doc comments, or edits to files outside the approved plan; focused tests of changed behaviour stay in scope.
   Never name or change a seat's model or effort: the engine chooses them, and `pick` is the operator's alone.
   Your turns wait while the engine captures your head after a writable turn.

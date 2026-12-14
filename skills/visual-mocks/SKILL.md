@@ -61,7 +61,7 @@ Leave the served mock untouched while a recap waits for approve; edit it only on
 The link keeps showing what he was shown.
 After the first draft, apply each agreed refinement in place in the turn it is recorded.
 Put any new or alternative draft at a sub-path linked from it.
-A deliverable's recap offers its plan, the board, and the mock; a screen's node carries the mock's link in `--url`.
+A deliverable's recap offers its written plan and the mock.
 Only the operator can approve the visual plan with its mock.
 Approval ends the mock and asks the builder to build.
 Once a deliverable another follows is captured clean, the next deliverable’s planning opens the shared mock again.

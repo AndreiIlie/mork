@@ -86,7 +86,7 @@ fn plan_recap(visual: bool) -> String {
     } else {
         "to start the build under the outline's approval"
     };
-    format!("draw its plan on its board with `board.write` and recap with `brief-ready` {approval}")
+    format!("recap its written plan with `brief-ready` {approval}")
 }
 
 // A fresh session of the builder, rated for the deliverable it now plans, asked for that plan.

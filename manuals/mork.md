@@ -25,7 +25,7 @@ If you think more is needed, say so in one line and wait.
 A full card starts with the specification the operator and the project's orchestrator agreed in their conversation and recorded on the card.
 The specification includes later explicit decisions by the operator or by that orchestrator answering a work ask.
 Nothing is approved by sitting in a recap, a brief, a finding or a note.
-Plan approval also settles in-scope defaults that follow established practice and are stated in the recap, its sketch or a plan's node.
+Plan approval also settles in-scope defaults that follow established practice and are stated in the recap, its sketch or the plan.
 An inferred requirement outside that scope cannot support a finding.
 Raise a proposed addition in your flagged hand before doing work that depends on it.
 
@@ -153,7 +153,7 @@ The Build gate shows the ordered titles and intents, a visual card's mock link a
 The project's orchestrator approves a non-visual outline with `approve`, without an operator click.
 Only the operator approves a visual outline.
 Approval releases the first session's researchers and starts “Plan the next deliverable” at the first deliverable's recorded rating.
-Each deliverable's session reads the base or the finished deliverables' diff and handoffs, settles remaining questions, draws its plan on its board and ends `brief-ready` with `review` and `handoff` null.
+Each deliverable's session reads the base or the finished deliverables' diff and handoffs, settles remaining questions and recaps its written plan with `brief-ready` (`review` and `handoff` null).
 The checkout stays read-only during planning except for the visual mock.
 On a non-visual card, once open specification questions are settled, the engine records the plan under the outline's approval without another approval step.
 On a visual card the builder makes the shared mock after settling technical questions, drafting rough screens in Spec and each deliverable's screens in its session.
@@ -191,10 +191,10 @@ A full run may carry other board cards of its project, named after its own in it
 Its seats read each carried card after the run's, its edits are announced in the run's rooms, its standing decisions are part of the review's specification, and its board follows the run's: started with it, merged when it lands.
 
 **The code's shape,** on a full card, is part of its specification, carried by each deliverable's plan: the standalone plan its builder builds and the reviewers read the change against.
-A deliverable's plan is its board: one node for each choice the operator could correct (a screen, a table, a module, who reads or writes what, what is removed), using one lane per storage technology and terse text (Markdown tables for DB tables and Redis, short lines otherwise) holding the mechanism, what it removes, its proof and its risk.
-At the deliverable's `brief-ready` the engine generates the plan's text from that board and records it as approved (immediately under the outline's approval on a non-visual card, or upon the operator's `approve` on a visual card) as the record the build, later sessions and the reviewers read.
-On a visual card a deliverable plan's approve ask points at the board in the Layers band for the operator to read and correct, and folds that text.
-The outline's recap alone carries a sketch in its hand's own fields, `changes`, then `code_shape` for the modules; the compact Build gate shows only the ordered deliverables and a Build button, while the sketch, decisions and outline text stay recorded on the card for later sessions and blind reviewers.
+A deliverable's plan is its `brief-ready` recap's own text, its `changes` and `code_shape` sketch heading its `message`, covering each choice the operator could correct (a screen, a table, a module, who reads or writes what, what is removed) tersely (Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise) with its mechanism, what it removes, its proof and its risk.
+At the deliverable's `brief-ready` the engine records that plan as approved (immediately under the outline's approval on a non-visual card, or upon the operator's `approve` on a visual card) as the record the build, later sessions and the reviewers read.
+On a visual card a deliverable plan's approve ask shows the deliverable's name, `What changes` from the recap's `changes`, `Decisions`, `Code shape` and `Full plan` folded, and the mock link.
+The outline's compact Build gate shows only the ordered deliverables and a Build button (plus a visual card's mock link), while its sketch, decisions and outline text stay recorded on the card for later sessions and blind reviewers.
 The builder changes any module the agreed behaviour needs.
 A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, a fix round's included, under the rule on additions outside the agreed behaviour.
 
@@ -217,7 +217,7 @@ The builder continues to raise open specification questions and record decisions
 
 On cards with a board file, decisions settled by an answer go on the card before anyone acts on them, as marked notes (`card.change --decision`), part of the specification shown to its review card.
 On engine-created reviews and look-back passes the answer stays in the room history because there is no board file.
-The approved recap, its sketch and each approved plan's nodes are the record for convention-following defaults.
+The approved recap, its sketch and each approved plan are the record for convention-following defaults.
 A seat never decides a specification question alone.
 Record the rule in full, who settled it, the ask it answered if any, and any departure from the card or a standing decision.
 An explicit yes or option number settles only the choice asked about.
@@ -235,12 +235,6 @@ The card stays the memory of its decisions; the shared memory holds lessons acro
 The builder names and rates the full card's deliverables with `deliverables` and publishes and marks their tasks with `plan` and `plan.task`.
 The split needs no separate approval.
 `card.show` returns the work in order.
-A card also holds a board, a drawing of the layers it touches kept in top-down stack order (UI, UI controller, Route / Network, Validation, Service, Concurrency, concrete storage and other lanes in write order, Third party): each layer a lane of named nodes, each node with its text and its arrows to other nodes, shown read-only as the Layers band in the card's room.
-The card's own builder or foreman draws it with `board.write` and `board.delete`, and no other agent does.
-A write lands on the board of the row the card is in: the card's own during Spec and on a report or review card, the current deliverable's own once a card cut into several deliverables has its outline approved; a card with one deliverable has the one drawing.
-Going back to brief keeps the card's board and drops the deliverables'.
-The engine does not compare the drawing with the code.
-A deliverable's plan is its board: on a visual card a write while that plan waits for approval withdraws its recap, and once a deliverable's plan is approved the builder changes the board only by going back to brief.
 Commit messages carry no path inside Mork's home.
 When `[internals] hide` is on in `mork.toml`, build submission and push also refuse the configured word list, generation markers, the whole word `mork` in any letter case and seat-name patterns.
 
@@ -328,7 +322,7 @@ Routine progress belongs on the board.
 Never send messages to the operator, including updates about defaults.
 Mork refuses them.
 Raise additions to the approved brief and public content you choose (product or policy wording) in your flagged hand.
-At brief the builder includes in-scope wording that follows established practice in the outline sketch or plan node instead.
+At brief the builder includes in-scope wording that follows established practice in the outline or plan recap instead.
 A visual recap includes the mock link in the approval ask.
 Nothing a seat writes quotes the operator or dates his words.
 State the rule or decision plainly and name who settled it when that matters.
@@ -440,7 +434,7 @@ Challenge mistakes, including in an earlier decision.
 Give way to a reason, never to pressure.
 In the first session raise challenges to the agreed specification before splitting the card.
 In deliverable planning, follow step 3 of the `agreeing-a-specification` skill.
-Settle routine implementation details yourself and record relevant defaults on the board.
+Settle routine implementation details yourself and record relevant defaults in the plan.
 After approval raise a proposed change to the plan before building it.
 Changing the operator's agreed scope or reversing his decision requires his explicit choice, which the orchestrator may relay.
 Once he has answered an objection, raise it again only with new evidence.

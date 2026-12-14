@@ -201,9 +201,6 @@ pub struct BriefView {
     pub code_shape: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mock: Option<String>,
-    /// Its plan is its board (fac-964): the hand points at the Layers band and folds `detail`, the board's text.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub board: bool,
     /// The outline's ordered deliverables on the compact Build gate (fac-974).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deliverables: Vec<BriefDeliverable>,
@@ -347,9 +344,6 @@ pub struct PlaceView {
     /// The card's plan, in its room and its DMs (fac-36).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<PlanView>,
-    /// The card's own whiteboard, in its room (fac-964); each deliverable's row reads its board from `plan`.
-    #[serde(default, skip_serializing_if = "crate::whiteboard::Whiteboard::is_empty")]
-    pub whiteboard: crate::whiteboard::Whiteboard,
     /// The card's dated notes, newest first, in its room and its DMs: the operator's decisions among
     /// them, the card being its agents' memory (fac-94).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

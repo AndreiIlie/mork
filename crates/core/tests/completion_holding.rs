@@ -132,7 +132,6 @@ fn a_plans_approval_discards_held_scout_reports() {
     c.mock =
         Some(mork_types::card::Mock { step: mork_types::card::MockStep::Open, port: Some(4401), ..Default::default() });
     sim.outline_approved(card);
-    sim.draw(card, "The plan.");
     let mut recap = reply("brief-ready", "Plan ready");
     recap["hand"]["message"] = json!("The plan.");
     let (first, _) = scouts(&mut sim, recap.clone());
@@ -151,7 +150,6 @@ fn a_plans_approval_discards_held_scout_reports() {
     let mut nv = Sim::new();
     briefing(&mut nv);
     nv.outline_approved(card);
-    nv.draw(card, "The plan.");
     let spawn_one = json!({"spawn": {"card": card, "role": "researcher", "task": "Check A", "difficulty": "code=2.0"}});
     nv.turn_sending(builder, &[spawn_one], recap);
     assert_eq!(nv.stage(card), mork_types::card::Stage::Build);
