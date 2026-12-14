@@ -187,6 +187,9 @@ mod tests {
             .and_then(|d| d.approved.as_ref())
             .ok_or("missing approved plan")?;
         assert_eq!(approved.text, "## Service\n\n### Plan\n\nApproved from board.");
+        let saved = serde_json::to_value(&card).map_err(|e| e.to_string())?;
+        assert!(saved.get("whiteboard").is_none());
+        assert!(saved["plan"]["deliverables"][0].get("whiteboard").is_none());
         Ok(())
     }
 }

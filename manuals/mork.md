@@ -322,7 +322,7 @@ Routine progress belongs on the board.
 Never send messages to the operator, including updates about defaults.
 Mork refuses them.
 Raise additions to the approved brief and public content you choose (product or policy wording) in your flagged hand.
-At brief the builder includes in-scope wording that follows established practice in the outline or plan recap instead.
+At brief the builder includes in-scope wording that follows established practice in the outline sketch or deliverable plan instead.
 A visual recap includes the mock link in the approval ask.
 Nothing a seat writes quotes the operator or dates his words.
 State the rule or decision plainly and name who settled it when that matters.
