@@ -20,7 +20,7 @@ A project may say more on what a render loads in a preview skill of its own amon
 Build one shared mock and keep it for the whole card.
 In Spec, draft only the card-wide rough screens the outline needs: the outline's approve, the operator's alone, leaves the mock open.
 At each deliverable, its session changes the screens it touches and has the operator approve those changes with its plan.
-Once the clone is made, the card's builder receives “Agree the specification” with the mock open in the clone's `.git/mork-mock/`, untracked and never committed, and its link.
+Once the clone is made, the builder receives “Check the specification” with the mock open in the clone's `.git/mork-mock/`, untracked and never committed, and its link.
 The builder makes the mock itself.
 Its host reads the clone and writes only `.git/mork-mock-host/`, its log in `host.log` there.
 When the mock has a link, the engine serves it from the mock's opening and gives each new turn the current link (which can move if a port collides at startup); no seat starts or stops its host.
@@ -32,8 +32,7 @@ The builder holds the visual brief in three steps.
 
 1. **Settle the technical questions first**
 
-   Agree the outline and the plan's technical questions before touching the mock.
-   With delegation off, the technical questions are the sparring's layers below the screens.
+   Resolve technical challenges to the specification in Spec and any remaining technical questions for the current plan in its own session before editing the mock.
 
 2. **Reproduce today's pages and read the card against them**
 
@@ -45,10 +44,11 @@ The builder holds the visual brief in three steps.
    Use an ASCII layout sketch in the conversation when it helps.
    Record decisions on the card as they settle.
    When a design ask is needed, wait for its answer before drafting the change in `.git/mork-mock/`.
-   With delegation off or on a delegated card, the operator answers the design ask in your room.
-   On a self-sustained card, mark the ask as needing his own answer so the orchestrator brings it to him.
-   With delegation off, the design is the sparring's UI layer: open it with those pages' screenshots, and change the mock only from his attempt at it or his `propose`.
-   A design the card specifies is the card's proposal (`agreeing-a-specification`, step 2): judge it in that layer's ask, never draw it as his attempt.
+   Mark the question with `design` true.
+   It reaches the project's orchestrator like any other work question.
+   Say when the operator's own answer is needed so the orchestrator brings it to him in their conversation.
+   An answer settles only the design choice.
+   It never approves the mock.
 
 3. **Make the first draft**
 
@@ -62,7 +62,8 @@ The link keeps showing what he was shown.
 After the first draft, apply each agreed refinement in place in the turn it is recorded.
 Put any new or alternative draft at a sub-path linked from it.
 A deliverable's recap offers its plan, the board, and the mock; a screen's node carries the mock's link in `--url`.
-That approve is the operator's alone at every delegation level, never given; it ends the mock and asks the builder for the build.
+Only the operator can approve the visual plan with its mock.
+Approval ends the mock and asks the builder to build.
 Once a deliverable another follows is captured clean, the next deliverable’s planning opens the shared mock again.
 
 Turning visual mode on at brief withdraws any waiting recap and opens the mock; a recap from a turn begun before it isn't offered.

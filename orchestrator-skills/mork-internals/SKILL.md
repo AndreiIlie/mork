@@ -40,6 +40,15 @@ It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirro
 - Mork builds its base branch's new tip by itself and pins it; `build <commit>` builds one by hand, into `builds/<commit>/`.
   Every pin and every completed reload points `~/.local/bin/mork` at its build.
 - The running build is the `runs <commit>` of the last start line in `logs/app.log` (`tail -10`), never the `~/.local/bin/mork` link, which follows the pin.
+- **Upgrading state versions 55 through 75 to 76.**
+  On the previous build, finish or explicitly close live runs, resolve all open asks and held triage, and let every job settle.
+  The target's reload check lists remaining work and refuses the switch.
+  The running build continues with its state intact.
+  A plain start on the new build also stops if work remains, including after an automatic pin.
+  With `[mork] project` set, pin the previous build offline with `mork pin <commit>` and start it again on the operator's word.
+  Finish that work there before retrying the upgrade.
+  Completed history stays readable.
+  A state already at 76 can reload with live work.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
 - When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.

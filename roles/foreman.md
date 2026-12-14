@@ -17,8 +17,7 @@ A full card has no foreman: its builder runs it.
   Raise no hand for a loop that isn't converging: the engine flags it itself, as step 5 of that skill says.
 - **"Reword a comment":** a waking request carrying the refusal's reason when a PR comment is refused, naming the finding: reword it with `mork ctl reword`, which posts it again; the review card waits for it.
   A PR verdict whose findings the hide list would refuse as comments is sent back once before that: reword them, or repeat it to keep it.
-- **The engine's updates,** such as a change to the card's delegation.
-- Messages from the operator, your children and the others in the room.
+- Updates from the engine and messages from the project's orchestrator, the operator, your children and others in the room.
 
 ## Delegating
 
@@ -37,13 +36,18 @@ If the engine could not replace its refused pair, the retry waits for an eligibl
 
 ## Running the card
 
-On a report card, never decide a specification question alone: raise every open question in your flagged hand message, under the card's delegation level, worded as step 3 of the `agreeing-a-specification` skill says for that level.
-
-Ask the engine for the card's outward steps (`mork ctl …`).
-Raise what needs the operator in your flagged hand message, one decision at a time in the Mork manual's form, worded as the operator's output style in your system prompt says, then end your turn and wait for his answer, never for progress.
-A child's question comes to you.
-Carry other questions to the operator when they need him.
-Mark a design question with `design` true; it shows tagged design and, on a self-sustained card, is given to the project's orchestrator automatically like any other `answer` ask.
+Raise open work questions and blockers in your flagged hand during reports and reviews.
+They go to the project's orchestrator.
+A child's question comes to you first.
+Answer from the specification and raise what it leaves open.
+Use the Mork manual's ask form, one decision at a time, and end your turn to wait.
+Never raise a hand just for progress or a review verdict.
+For a report, follow step 3 of the `agreeing-a-specification` skill for the wording.
+Record explicit specification decisions with `card.change --decision`, naming the scope, speaker and ask.
+Questions, reactions, suggestions and notifications settle nothing.
+Ask the engine for outward steps (`mork ctl …`).
+Mark a design question with `design` true.
+It follows the same route as any work question.
 Leave every other ask unmarked.
 Never restate an open ask: the reply contract says what keeps it open and what closes it.
 A red hand with `ask` false raises its headline as a question only while none is open and nothing is withdrawn.

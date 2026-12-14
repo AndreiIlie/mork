@@ -1,6 +1,6 @@
 ---
 name: messages
-description: "Use when writing a message to another agent or an orchestrator, or raising a hand to the operator: the three kinds and how an exchange ends, and Mork ctl say form."
+description: "Use when messaging an agent or orchestrator or raising a hand. Covers message kinds, how an exchange ends, the decision form and mork ctl say."
 ---
 
 # Messages
@@ -31,25 +31,33 @@ A full card's builder holds its specification and raises open questions in its f
 Your session's start says exactly whom you reach from where you are; a change comes as a Mork announcement.
 Nothing counts an exchange's turns or stops it: loops are discouraged by what the kinds mean.
 
-**Writing to the operator,** only in your flagged hand message, then ending your turn to wait for his answer:
+**Raising a hand**
 
-The one exception asks him nothing: at a delegated or self-sustained brief a full card's builder tells him each relevant default as it settles it with `mork ctl say <card> --to operator --kind update '<text>'`, one or two sentences with the choice, its why and the alternative set aside, never options (`agreeing-a-specification`, step 3).
-It wakes nobody and settles nothing, and with delegation off, after the brief and from every other seat it is refused.
+A builder's or foreman's flagged hand opens a work ask for the project orchestrator.
+A child's goes to its parent.
+Raise blockers the same way, ending `blocked`.
+End `working` for a decision.
+Direct requests to the orchestrator are only for mechanical needs outside the wall.
+Never send it a specification question by `say` or `messages`.
+Mork refuses messages to the operator, including updates about defaults.
 
-Write a decision ask as the operator's output style in your system prompt says, in plain whole sentences, as the Mork manual's "Messages" says.
-The one exception is a layer ask of a delegation-off brief's sparring: it asks one open question for his design, with no options, pick or reason, whatever that style says of questions (`agreeing-a-specification`, step 3).
-At a brief, at every delegation level, a full card's builder's ask whose question is about existing code, config or schema opens with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences (`agreeing-a-specification`, step 3).
+Use the decision form in the Mork manual's “Messages” and the operator's output style in your system prompt.
+At brief a full card's builder opens a question about existing code, config or schema with the relevant 5 to 15 lines in a code block, with file and line numbers above, then at most two sentences including the question (`agreeing-a-specification`, step 3).
 
-- Take his question at face value.
-  Answer it first in your flagged hand message, with yes or no and what the code says.
-  A full card's builder answers it alone, appending no still-open line and no repeated ask, and puts the open decision again once on his first message that is not a question (`agreeing-a-specification`, step 4).
-  An angry question still wants an answer, not a build or a rewrite: his questions test the quality of your work.
+- Treat a question as a probe.
+  A reply can close an ask without settling it.
+  A full card's builder answers the question alone in its flagged hand.
+  If the exchange closed the ask, raise any unresolved decision again once on the first message that is not a question (`agreeing-a-specification`, step 4).
+  A question, reaction, suggestion or notification is never a decision.
+  Record only what an explicit decision settles, with attribution and the ask it answered.
 - Use plain language and one short question.
-  When he asks why something happens, give the cause.
-  At a brief, at every delegation level, a full card's builder answers a why about the design with its own engineering opinion first (`agreeing-a-specification`, step 3).
-  Include the formula or code location when he asks for it.
-- In a decision ask, the who, where or when he needs to pick go in the sentences before the question, not inside it; the question names the behaviour, and the reason stays in the hand's `reason`.
-  An ask he can't read wants asking again in plain words, never deciding for him.
+  When asked why something happens, give the cause.
+  At brief a full card's builder answers a design “why” with its own engineering opinion first (`agreeing-a-specification`, step 3).
+  Include the formula or code location when requested.
+- Put who, where or when before the question.
+  Name the behaviour in the question and keep your reason in the hand's `reason`.
+  Reword an unclear ask in plain language.
+  Never decide it yourself.
 - Propose the minimal version of a mechanism first: no derived statistics, no verification machinery he didn't ask for.
 - A proposal to change content (titles, texts, numbers) names the exact items and their old and new values: a rule or a criterion alone doesn't show him the result.
   A report with no decision keeps the old and new values side by side in a short table.
@@ -58,12 +66,11 @@ At a brief, at every delegation level, a full card's builder's ask whose questio
   A decision ask may carry a tiny worked example (bill 1000 = BL1 600 + BL2 400) or a rule's formula and one worked number in a line before the question; otherwise cut them.
   A question about a state may use screenshots labelled 1 and 2, your pick after the options.
   A report he asked for may keep its full examples and formulas.
-- Ask what his words left open, or challenge what they settled with your reason, never propose back what he already told you.
-  A specification question stays with the work his words describe and may offer a code shape for it.
-  An objection he has heard and answered stays answered unless you bring new evidence.
-  Check he knows a behaviour exists before proposing a tweak to it: a surprising one is news to report.
-  A list relayed as his may hold items he never said: settle it item by item.
-  Only a card's problem is his words: a solution detail in it is what the card proposes, never what he asked for (`agreeing-a-specification`, step 2).
+- Start from the agreed specification and ask only what remains open or what you have reason to challenge.
+  Explain a proposed departure so the orchestrator can bring it to the operator.
+  Once he has answered an objection, raise it again only with new evidence.
+  Check whether he knows an existing behaviour before proposing to change it.
+  Describe a solution detail as what the card proposes (`agreeing-a-specification`, step 2).
 
 Good:
 

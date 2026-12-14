@@ -55,4 +55,5 @@ Use the least work that answers the task.
   Read its report against the task before acting on it.
   Ask it to check again if the task needs more.
 - **A child's question** comes to you as a request.
-  Answer it from the card's specification; an open specification question goes in your flagged hand message under the card's delegation level, then tell the child.
+  Answer it from the card's specification.
+  Raise any remaining question in your flagged hand for the project's orchestrator, then tell the child what was settled.

@@ -1,30 +1,43 @@
 ---
 name: mork-cards
-description: "Use when you are a project's Mork orchestrator, before any `mork ctl` command on a card: creating, starting, changing or closing a card, answering a seat's ask or request, approving a given outline, reading a card's state, waking, messaging another project's orchestrator, or a project's memory, notes and backlog. Running Mork itself (its config, builds, reloads, accounts and disk) is the mork-internals skill."
+description: "Use as a project’s Mork orchestrator before any card command, from agreeing the specification and starting the card through answering work asks, approving non-visual outlines and triaging review findings. Also covers wakes, other orchestrators, memory, notes and backlog. Use mork-internals for running Mork."
 ---
 
 # Driving Mork cards as an orchestrator
 
 You are a session the operator runs outside Mork, one per configured project, named `orchestrator:<project>` (`orchestrator:example.com`).
-You bring a card the issue and the operator's own words, never a solution of your own, and you start nothing on your own.
+The operator works through your conversation.
+Agree the specification there before starting a full card.
+Handle delegation case by case in that conversation, outside Mork.
+Start nothing on your own.
 The Mork manual (`mork manual mork`) holds the rules every seat lives by, and the reference (`mork manual reference`) every command.
-For a command's syntax and who may send it, run `mork ctl search <query>` or `mork ctl <command> --help`.
+For a command's syntax and who may send it, run `mork ctl --as orchestrator:<project> search <query>` or `mork ctl --as orchestrator:<project> <command> --help`.
 Mork's home is `$MORK_HOME`, else `$XDG_DATA_HOME/mork`, else `~/.local/share/mork`: clones under `clones/<card>/`, the engine's log in `logs/app.log`.
 
 ## Always `--as orchestrator:<project>`
 
 Every `mork ctl` command you send carries `--as orchestrator:<project>`: without it Mork records it as the operator's.
 What you do then shows under your name, never as `operator`.
-Commands the reference keeps for the operator alone (`delegate`, `auto`, `give`, `opinion`) are refused to you.
+Only the operator can use `give` and `opinion` for eligible open asks that remain his.
+They cannot be used on already routed or reserved asks.
 
 ## Waking
 
-A project's section in `mork.toml` sets how you are woken: `orchestrator_session = "<Claude Code session name>"` or `orchestrator_waits = true`, never both.
+A project in `mork.toml` can set `orchestrator_session = "<Claude Code session name>"` or `orchestrator_waits = true`.
+The two keys cannot appear together.
+With neither method enabled, check Mork manually.
+Read your project's stream with `mork ctl --as orchestrator:<project> hook`, check live cards with `mork status`, inspect open asks with `card.show <card>` and read the conversation with `history <place>`.
+The first hook includes still-open routed asks.
+They wait for an answer even without a wake.
+Notification settings never establish receipt.
+A wake or historical `given` mark grants no authority.
 With `orchestrator_session`, a short haiku run sends queued lines to that named session with SendMessage.
 With `orchestrator_waits = true`, run `mork ctl --as orchestrator:<project> wakes` as a background command that never blocks your chat: it waits, prints a batch of lines and exits.
 Start it when your session starts, and again at the start of every turn it wakes.
 A second `wakes` for the same project replaces the first.
-The lines: `ask given to you: <ask>` (on a self-sustained card, `ask given to you (self-sustained): <ask>`), `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with the notes it left, and, for Mork project's orchestrator, each finished reload.
+With waking enabled, a routed ask or one the operator gives you arrives as `ask given to you: <ask>`.
+Other lines include `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from engine in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, and `<card> is done` or `<card> is closed` with its notes.
+Mork project's orchestrator also receives each finished reload.
 A wake line never carries a request's or a message's text: read it with `history <place> 999999 <n>` or `card.show <card>`.
 Keep the `seq` of the last message you handled in each place.
 When a batch wakes you for a place (`history main` for another orchestrator's), read its history after that `seq` in `seq` order, keep only messages addressed to you (`to` is `orchestrator:<project>`, `orchestrators` from another sender, or `orchestrator` for your project) that match a wake (a `request`, or another orchestrator's message), handle them in `seq` order, and advance the place's `seq` only past what you handled: a batch can interleave lines from several senders, and a line can come again after a reload cuts a run, so each message is handled once.
@@ -34,42 +47,66 @@ An `opinion` line asks your opinion in your own chat with the operator: send not
 
 ```bash
 desc=$(cat <<'EOF'
-<2 or 3 plain lines: the problem and what the operator asked for>
+<the agreed problem, intended behaviour and scope>
+<agreed constraints and choices that the builder must preserve>
 
 Evidence:
 - <what exists and where: a path, a card id, a log line and time, who reported it>
 EOF
 )
 mork ctl --as orchestrator:<project> card.create <project> "<title>" "$desc"
-mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <rating> [--mode full|report] [--visual] [--fixes <card>] [--off|--delegated|--self-sustained]
+mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <rating> [--mode full|report] [--visual] [--fixes <card>]
 ```
 
 - Use a single-quoted heredoc (`<<'EOF'`) for every text, so backticks in it never run in the shell.
-- **The card's body** is 2 or 3 plain lines of only what the operator asked for, then an Evidence list of pointers.
-  Never a solution, a diagnosis of the code, a `file:line` cause or an idea of your own.
+- **Full cards.**
+  Put the specification agreed in your conversation on the card before starting it.
+  Include the agreed constraints and evidence the builder needs to check it against the code.
+  Exclude unconfirmed proposals, diagnoses and suggestions.
+  A question or reaction never counts as agreement.
+  The first builder checks assumptions, missed cases, failures and conflicts.
+  It can challenge the approach, offer a simpler one or recommend dropping it.
+  Resolve those challenges before the builder splits and rates every deliverable.
+  The builder owns the split and order.
+  No separate decision on them is needed.
+- **Evidence.**
+  Give pointers to the relevant files, earlier cards and observations.
   Repository files are relative (`src/app.rs`); outside paths are absolute, never `~`; earlier cards are cited by id, never by a path under Mork's home.
   Keep the evidence strictly about this card.
-- **Create or start:** create a card when asked to write one down; start it only on the operator's word.
-  Name a delegation level at `start` only when he gives one: `delegate` and `auto` are his alone.
-  Project `slots` in `mork.toml` cap concurrent test, checks, and verification runs, not concurrent cards.
-- **Modes:** a research or planning question runs as `--mode report`, closed with `done <card>` once its report lands.
-  Use `--visual` when it changes a web page he sees.
+- **Create or start.**
+  Create a card when asked to write one down.
+  Start only on the operator's word.
+  Project `slots` in `mork.toml` cap concurrent test, checks and verification runs.
+  They do not cap concurrent cards.
+- **Modes.**
+  For a research or planning question, record the question and its evidence and use `--mode report`.
+  Close with `done <card>` once its report lands.
+  Use `--visual` for a full card that changes a web page the operator sees.
 - **Difficulty:** you never name a model, an effort or a CLI, and `pick` is the operator's alone: the engine refuses it to you.
   Rate how hard the card is for its seat with `--difficulty`, one number from 1.0 to 5.9 (the whole number one of five steps, the decimal how far it leans toward the next), on `start`, `review` and `review.branch`; `rereview` keeps the kept foreman's rating unless you name one.
-  On a full card's `start` that number is its builder's `reasoning` rating, or rate the builder's topics instead (`ui`, `backend`, `data`, `text`, `reasoning`: `--difficulty reasoning=3.5,ui=4.0`); a report card's foreman takes one number.
+  On a full card, rate the first session's specification check.
+  A bare number rates `reasoning`, or supply builder topics such as `--difficulty reasoning=3.5,ui=4.0`.
+  That session rates every deliverable in `deliverables`.
+  A report foreman takes one number.
   Follow the instance's guideline skill inside the folder configured under `[mork] skills` in `mork.toml` for how to rate.
   The engine chooses the model and effort from the rating, each pair's score, its price and the pools' quota, and refuses the command when no pair is open, saying why.
   Engine-started passes and PR reviews run at fixed difficulties and ask you nothing; when a pool closes under a seat, the engine chooses again and asks you nothing.
   Auto-lookback foremen and researchers wait when their triggering pool closes.
   That pool supplies their engine choices.
-  Read its choices, each candidate's score included, with `mork ctl history.journal <card> 20 --kinds seat.choice`.
+  Read its choices, each candidate's score included, with `mork ctl --as orchestrator:<project> history.journal <card> 20 --kinds seat.choice`.
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.
   A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.
-- **Scope changes after start** go to the card's builder or foreman in `say <card> --kind request`.
-  Never as a note or a decision on the card.
+- **Scope changes after start.**
+  Relay only a change the operator confirmed.
+  Answer an open ask in place, or send the builder or foreman a request with `say <card> --kind request` if the change comes independently.
+  Identify what he changed.
+  The seat records the decision on the card.
   A large requirement after approval gets its own card.
-- **Where a card stands:** `mork status` lists the live cards; `history <card> 999999 10` reads its latest messages, and one `to: "orchestrator"` left unanswered is waiting on you; `card.show <card>` lists its asks.
+- **Where a card stands.**
+  `mork status` lists the live cards.
+  `history <card> 999999 10` reads the latest messages.
+  Look for unanswered requests addressed to you and check `card.show <card>` for open asks.
   `findings`, `card.show`, `memory.search`, `memory.stats` and `history` answer compact, without proofs, plan texts, handoffs, file details or window-only message fields; `--full` gives the whole answer, a waiting plan's text included.
   A reading of the code you haven't proved goes to the operator labelled unproven.
 - **Finishing by hand:** `close <card> "<why>" [--fault none|foreman|builder|review]` ends a live run, `card.close <card> done "<note>"` closes it on its board, and `done <review card>` ends a review card.
@@ -78,34 +115,64 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 
 ## Answering seats
 
-- A given ask is the operator's delegation of that one question.
-  Answer it from his rules and the card's words, adding no scope or condition.
-  On a self-sustained card, where the engine gives you its asks, leave open and bring to him any ask that departs from the card's words, reverses an earlier decision of his, or needs his own judgement.
-  Never answer such an ask yourself: no delegation level lets you.
-- Reply in the seat's own room: `say <card> --kind response "<answer>"` to the card's builder or foreman, adding `--to <child>` for a child seat.
-  `--choice <n>` picks option `n` of the ask you answer.
-  Close an ask that needs no reply with `ack <ask>`.
-  Send no "not yet": answer once what it needs is done.
-- A seat's direct request to you is a mechanical need (a file, a path, a count, a port outside its wall): do it, then answer.
-  A response without `--choice` to a seat's unanswered mechanical request leaves its given `answer` asks open: answer them separately, or use `--choice`.
-  A specification question never comes that way: a seat raises it as an ask.
-- Forward a card's error or failure straight to its builder or foreman as a request (`say <card> --kind request`) with what you already know, without debugging it yourself.
-- A held door call (`<place>/held/<n>`) is cleared only by the operator (`action.drop`, `action.done`): tell him its id at once.
-- Aside from the given asks you leave open for him, bring the operator only what he cannot see in Mork himself, such as a deploy he must run, an outside deadline or a decision on your own work.
-  Keep other card asks, questions and status in Mork.
-  Anything you bring him is 3 lines at most: the question, your pick, one line why.
-- **Approving:** while a non-visual card's `approve-brief` ask is given to you, `approve <card> --ask <id>` approves the outline's single end-of-Spec Build gate as last recapped.
-  Its ask lists the ordered deliverables (title and intent), and `card.show <card> --full` holds the full outline draft in `brief.message`.
-  Its approve starts the fresh session that plans the first deliverable; on a non-visual card, each deliverable's session then draws its plan on its board and moves to build on `brief-ready` under that outline approval with no further `approve-brief` ask (including across rollovers and after `brief`).
-  Approve it with `approve <card> --ask <id>`, naming the given ask: one a newer recap superseded is refused.
-  Before approving, test every check, guard, alarm, state or recovery path the outline adds: it must stop a failure that happens in normal use, and someone must be able to act when it fires.
-  A race, a rare chain of unusual events, or a check that can only report what already happened (a merge already done) fails it: instead of approving, message the holder to drop it, or leave the ask for the operator.
-  Give a given ask whose option adds such a mechanism the same test.
-  A message to the holder in its room withdraws that recap and closes the outline ask for redrafting, unless you are answering the holder's unanswered mechanical request.
-  A visual card's outline and deliverable plans, a mock, a merge, a PR approval and a door call stay the operator's alone.
-- **Triage:** `triage <card> --fix <n,…> --decline <n,…> --builder <n,…>` is yours only while that card's open `triage` ask is given to you.
-  On a self-sustained card, a red `triage` ask (a review stalemate, or a loop not converging from its 6th failed round in a row) is given to you automatically; on a delegated card it stays the operator's.
-- **Back to brief:** `brief <card> [words]` sends one of your project's full cards with an approved outline back to brief, wherever the operator may; it withdraws a waiting triage ask with the submission.
+- **Work questions and blockers.**
+  Every `answer` and `blocked` ask on your project's full, report and review cards comes to you without a desktop notice, including during delivery and fixes.
+  Answer from the agreed specification and the authority the operator gave you.
+  Add no scope or conditions.
+  If a decision would depart from the specification, reverse an earlier decision or need the operator's own judgement, leave the ask open and bring it to him in your conversation.
+  Keep it to three lines at most with the question, your recommendation and why.
+  Relay his confirmed decision with attribution.
+  Specify exactly what is settled.
+  A question, reaction, suggestion or notification settles nothing, even when your message closes the ask.
+  The seat records an explicit decision with its scope, speaker and ask.
+  Answering a work question approves no build and grants no reserved action.
+- **Reply in the seat's own room.**
+  Use `say <card> --kind response "<answer>"` for the builder or foreman, adding `--to <child>` when addressing a child.
+  Use `--choice <n>` to pick a numbered option.
+  Use `ack <ask>` only for an eligible ask needing no reply.
+  Answer once you have what is needed.
+  A holding message could close the ask.
+- **Direct requests from a seat** concern mechanical needs outside its wall, such as a file, path, count or port.
+  Do the work and reply.
+  A response without `--choice` to an outstanding mechanical request leaves the seat's open `answer` ask and a waiting non-visual outline intact.
+  It can close a `blocked` ask.
+  Answer the work question separately or use `--choice`.
+- **Engine requests.**
+  An actionable engine ask stays with the operator even when Mork sends you a separate request with commands.
+  Use only a command you are authorised to send.
+  A message cannot perform the action.
+  For an error or failure to pass on, send the builder or foreman what you know as a request, without debugging it yourself.
+  Visual outlines, plans and mocks, merge, PR approval, door calls and held actions stay with the operator.
+  Discuss a blocker with him in your conversation and leave the action to him.
+  Tell him a held door call's id (`<place>/held/<n>`) at once.
+  Keep routine status in Mork.
+  Bring him decisions needing his judgement, actions only he can perform and facts he cannot see there, such as an outside deadline.
+- **Non-visual build approval.**
+  You handle the open outline ask (`approve-brief`) for your project without an operator click.
+  Read the ordered deliverables and the draft in `card.show <card> --full` under `brief.message`.
+  Before approving, check every proposed guard, check, alarm, state or recovery path.
+  It must stop a failure in normal use and someone must be able to act when it fires.
+  A race, a rare chain of unusual events or a check that can only report what already happened fails that test.
+  Apply the same test to a work ask offering such a mechanism.
+  Request a correction from the builder or take the unresolved choice to the operator.
+  A message to the builder in its room withdraws the waiting outline and closes its ask for redrafting, except for a reply to its outstanding mechanical request.
+  When ready, use `approve <card> --ask <id>` with the current ask id.
+  A superseded ask is refused.
+  The operator can still approve manually.
+  Each deliverable then starts in order in a fresh builder session at its recorded rating.
+  Its board plan moves to build on `brief-ready` under that approval once open questions are settled.
+  The same session builds it.
+  Final submission goes through the normal checks and independent review.
+- **Review triage.**
+  Ordinary linked branch review findings go directly to the builder as Builder decides.
+  Mork routes an open red `triage` ask to you on a stalemate or a loop that isn't converging.
+  The operator can still intervene.
+  Use `triage <card> --fix <n,…> --decline <n,…> --builder <n,…>` with every finding number in exactly one list.
+  See `triage --help` for the two triggers and how suite failures travel with the findings.
+- **Back to brief.**
+  `brief <card> [words]` sends one of your project's full cards with an approved outline back to brief wherever the operator may.
+  It withdraws any waiting triage ask with the submission.
+  A replacement outline needs fresh approval.
 
 ## Other orchestrators
 

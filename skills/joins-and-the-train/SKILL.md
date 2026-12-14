@@ -45,27 +45,41 @@ With several merge bases `A...B` picks one and the base's changes look new: diff
 The base's tip is in the clone as `origin/<base>` once the engine imported it, and as the local `<base>` beside it, which each import moves with it, so `git log <base>..HEAD` and `git diff <base>...HEAD` read what the gate reads (a review round's clone has neither, nor a local `<base>` beside a branch named so; a later round's clone holds the round before it under `refs/rounds/`, as step 8 of the `reviewing-a-topic` skill says); a join request that names a tip the clone doesn't have is the engine's gap: send your project's orchestrator a request.
 
 **What comes back.**
-A failed suite with no failed review round, failed checks, or a failed round with no findings returns straight to the card's builder, fixed at once at every delegation level; a conflict of its candidate returns as a join; the engine resolves none.
+Failed checks, a failed suite with no failed review round and a failed round without findings return directly to the builder for an immediate fix.
+A candidate conflict returns as a join.
+The engine resolves none.
 The same goes for a failure or a conflict at the queue's front.
 Fixed and through its gates again, the card is verified again and enters the queue at its back.
 A colleague's pull request's results are posted as the `pull-requests` skill says, a conflict as soon as it is known.
 
 **A failed round with findings.**
-When our card's review card fails a round with findings and delegation is off, the engine wakes no builder: it raises a `triage` ask in the card's room listing the findings with a desktop notice.
-From the 6th failed round in a row among the completed rounds since the plan's approval, a passed round ending the run, the ask is red and says the review loop isn't converging.
-If the suite also failed on that candidate, the suite failure waits with the findings and travels in the one request after triage.
-The operator, or the orchestrator when he explicitly gives it the ask, answers with `triage`, choosing Fix, Decline or Builder decides for each finding.
-The engine writes `declined` on each Decline finding, so no reviewer raises it again.
-When every finding is declined and the suite passed, verification starts again on the same head with no builder turn; otherwise one request reaches the builder carrying only the Fix and Builder decides findings plus any suite failure.
-On a delegated or self-sustained card, a failed round with findings opens no triage ask and wakes no orchestrator: once any candidate suite finishes, one request goes straight to the card's builder with every finding marked Builder decides plus any suite failure, unless two consecutive completed non-superseded rounds under the current plan both failed with findings, none of the prior round's unresolved findings were resolved and every one repeats unresolved in the new round, in which case the engine detects a stalemate, or unless the round is the 6th or a later failed one in a row since the plan's approval, a loop not converging; either opens a red `triage` ask (waking no builder, carrying any suite failure), the operator's with its desktop notice on a delegated card and given to the card's project's orchestrator automatically, with no desktop notice, on a self-sustained one.
-Turning delegation on, to either level, while an ungiven unflagged triage ask waits on the operator closes it and sends its findings straight to the builder as Builder decides; a red triage ask stays open, given to the orchestrator once the card reaches self-sustained, and one already given stays given.
-A builder raises no ask to weigh a failed round's findings, fixes none before the request arrives, fixes each Fix finding, and for a Builder decides finding either fixes it or closes it itself with `resolve --declined`, saying in its reply which it did and why.
-A fix stays inside the approved plan: one that needs a mechanism, a state or a rule the plan lacks is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief.
-A round failed with no findings still goes straight to the builder.
-The operator is told from the third round.
+Once any candidate suite finishes, the engine ordinarily sends our linked branch review's findings straight to the builder, each marked Builder decides, with any suite failure in the same request.
+Only two conditions hold a round with findings for a red `triage` ask.
+Count completed, non-superseded rounds under the current plan.
+
+- **Stalemate.**
+  Two consecutive rounds failed with findings.
+  None of the previous round's findings were resolved and every one repeats unresolved in the new round, even if it also has new findings.
+- **Loop not converging.**
+  This is the sixth or later consecutive failed round.
+  A pass ends the run.
+  Failures with no findings count in the run but always return directly to the builder.
+  Stalemate takes precedence when both conditions apply.
+
+The engine routes the red ask to the project's orchestrator without a desktop notice.
+The builder waits and any suite failure waits with the findings.
+The orchestrator or the operator answers with `triage`, choosing Fix, Decline or Builder decides for every finding.
+The engine closes declined findings.
+If none remain and the suite passed, verification resumes on the same head without a builder turn.
+Otherwise one request carries the remaining Fix and Builder decides findings and any suite failure.
+Never ask anyone to weigh a finding marked Builder decides.
+Wait for the request before fixing findings.
+Raise unresolved specification questions during fixes in your flagged hand for the project's orchestrator.
+The operator is told from the third fix request.
 A failed round's findings each carry their place in the round and their number on the review card.
 A round whose findings are all declined counts as passed for the head, base and contents it read.
-A PR review entry's failed round still returns directly to the builder without engine triage.
+A failed review of our card's PR at a head no verification passed still returns directly to its builder without engine triage.
+Outside reviews keep their own reporting paths.
 
 **Fixing a round's findings.**
 The request names each finding to address by its place in the round (its proofs' `<i>-`), its number `#n` on the review card, and its mark (`fix` or `yours to decide`), and names findings already declined and closed by the engine.

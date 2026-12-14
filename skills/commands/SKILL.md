@@ -14,7 +14,8 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
   `start`'s words after its card are the cards its run carries (`start ex-550 ex-551 ex-552`), one card each and never split at commas, unless the first of them is a mode word: then the remaining optional fields follow in catalog order; `--difficulty` is always named with its flag (`start ex-550 ex-551 --difficulty 3.5`).
   `start`, `spawn`, `review`, `review.merge` and `review.branch` require `--difficulty`; a full card's `start` takes one bare number, its builder's `reasoning` rating, or builder topic ratings (`--difficulty reasoning=3.5,ui=4.0`); `rereview`'s is optional, the kept foreman's rating standing without it, and `lookback` takes none, its passes running at fixed difficulties.
   No command but the operator's `pick` takes `--model`, `--effort` or `--cli`.
-  `--<field> <value>` fills any field, anywhere, with the one word after it (quote a value with spaces); boolean flags such as `--delegated` take no word after them.
+  `--<field> <value>` fills any field anywhere with the next word (quote a value with spaces).
+  Boolean flags such as `--visual` take no value.
   `spawn`'s `--task-file <path>` option, `-` for stdin, reads its task from a file and sends the text as written, for a task with quotes or parentheses.
   `say`'s `--text-file <path>` reads its message the same way.
   Both trim trailing newlines.
@@ -23,7 +24,10 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
   Only list fields split items at commas; they also take one quoted JSON array of strings.
   `deliverables`' names and `plan`'s tasks never split at commas.
   Give one item per line.
-  On a full card, give `deliverables` one quoted `Title | Intent` per argument and any shared rough sketch with `--sketch`.
+  On a full card the first session gives `deliverables` one quoted `Title | Intent | Difficulty` per deliverable and shared rough sketches with `--sketch`.
+  Rate each relevant builder topic in the third field, for example `'Totals | Show totals from saved invoices | ui=2.5,backend=3.0'`.
+  A bare rating is refused here.
+  Report and review cards use plain names.
   A word starting with `--` is always read as a field name: for text holding one, send the command as JSON.
 - **JSON.**
   `mork ctl --json '<command>'` sends one command exactly as written, `{"<name>": {<fields>}}`.

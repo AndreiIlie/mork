@@ -1,6 +1,6 @@
 ---
 name: picking-models
-description: "Use before rating `--difficulty` (or a full build's `review` / `next_difficulty` rating, or a review foreman's `fix_difficulty` rating) for any seat you start: a full card's builder (reasoning, backend, ui, data, text), a report/look-back foreman, a researcher (code, web), a review card's foreman, or a reviewer (correctness, design, integrity, performance). The 1.0 to 5.9 scale, what raises the decimal, and the five-step ladder per seat and topic."
+description: "Use before rating a seat with `--difficulty`, a full card’s deliverables with `deliverables`, its review foreman with `review` or a returned fix with `fix_difficulty`. Covers builders, foremen, reviewers and researchers, the 1.0 to 5.9 scale and each topic’s ladder."
 ---
 
 # Rating difficulty
@@ -39,7 +39,14 @@ The engine picks the model and effort from that.
 
 ## Builder
 
-Rated by whoever starts a full card for its Spec session (per-topic, or bare which maps to `reasoning`), by the Spec session for the first deliverable on the `next_difficulty` of the `brief-ready` that recaps the outline, by the ending builder on `next_difficulty` for each later deliverable's rollover, and by the review card's foreman on `fix_difficulty` on a `review-fail` of our card.
+Whoever starts a full card rates the first session's specification check with `start --difficulty`.
+A bare number there rates `reasoning`, or supply builder topic ratings.
+That first session rates every deliverable in `deliverables`, one `Title | Intent | Difficulty` row for each.
+Give every relevant builder topic, for example `backend=3.5,reasoning=3.0`.
+A bare number is refused here.
+Outline approval and each rollover use the recorded rating.
+The outline recap and intermediate `built` pass a handoff without rating the next session.
+The review foreman rates a fix in `fix_difficulty` on a `review-fail` that returns a round to our card's builder.
 Report and look-back foremen use the `Reasoning` column as a bare rating.
 
 | Step | Reasoning | Backend | UI | Data | Text |

@@ -896,7 +896,10 @@ Use it in place of positional text or `--text` in `mork ctl say`.
 An unreadable file, blank text or a serialized request over 1 MiB exits 2 before sending.
 `delivery` `now` (the window's Send now) cuts the agent's running turn: what it ran and edited stands, its reply is dropped, and once that turn has settled its session continues with the message, the prompt first saying the turn was interrupted and to check what already happened; the card and its other agents run on.
 An agent with no turn running, or paused, has it as an ordinary message.
-`choice`, the operator's or an orchestrator's alone, names by its number the option of the addressed agent's open `answer` ask that the message chooses (the window's option buttons send it): it is kept with the message, and a number that ask doesn't offer, a `say` with none open, or an orchestrator's on an ask not given to it, is refused.
+Only the operator or the project's orchestrator can send `--choice <n>` to select a numbered option on the addressed agent's open `answer` ask.
+Mork keeps the choice with the message and refuses an unavailable number, a choice with no open ask or an orchestrator's choice on an ask it cannot answer.
+The room shows routed options as numbered lines without buttons.
+The operator can still reply in the composer.
 Without `delivery`, a message from the operator, an orchestrator or the agent's parent reaches the running turn between tool calls, including a parent's reply message to its child.
 Claude stages the message for its next model call and walled Codex steers the turn with it.
 The engine's report of a child's ended turn (finished its task, passed or failed its topic, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
@@ -1617,7 +1620,9 @@ Example: `mork ctl board.delete ex-550 Service 'Totals query'`, or `mork ctl boa
 A card whole: its board file's text, notes and acceptance, its run, its open asks, its brief, its board, its deliverables and its live seats.
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
-Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "board", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current", "board"}], "seats": [{"name", "role", "place"}], "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
+Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "board", "deliverables": [{"n", "name", "intent", "difficulty", "approved", "tasks", "task", "current", "board"}], "seats": [{"name", "role", "place"}], "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
+Each deliverable's `difficulty` is its builder topic rating string, or `null` on other modes or older records without a rating.
+Both compact and full answers include it.
 With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.
 Each deliverable's `approved` carries approval metadata.
 An approval ask's `text` keeps its label and any mock link, with the outline's sketch or the plan's text, generated from its board, in `brief.message`.
@@ -1843,12 +1848,15 @@ Example: `mork ctl door.help staging`
 Gives an open ask to its project's orchestrator to answer for the operator.
 
 The engine gives these itself as they open, on every card, without a desktop notice (journaling `give`): each seat `answer` ask (design-tagged asks included), each `blocked` ask, each non-visual card's outline ask (`approve-brief`) and each red `triage` ask.
-A seat names in such an ask's text when an answer would depart from the card's words, reverse an earlier decision of the operator's or need his own words, and the orchestrator leaves that ask open for the operator and brings it to him.
+A seat identifies a departure from the agreed specification, a reversal or a choice needing the operator's own words.
+The orchestrator leaves the ask open while consulting him in their conversation and can relay his confirmed decision.
 Seats never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room, and direct request messages to the orchestrator are for mechanical needs only.
-A visual card's plan, a mock, a merge, a PR approval, a door call and a held action are the operator's alone, never given, and keep their desktop notices.
-Every other engine ask, error, cut, stuck, checks or alarm, stays the operator's with its notice unless he gives it with this command.
-For each of those newly opened on a card, the engine also posts a waking request to its project's orchestrator in the card's room with the ask's words and answer commands; the ask stays open, the operator's, and a command that answers it closes it.
-Held merge or door actions get no request.
+Visual outlines, plans and mocks, merges, PR approvals, door calls and held actions stay with the operator and keep their desktop notices.
+Neither `give` nor `opinion` accepts them.
+Error, cut, stuck, checks and alarm asks stay with the operator unless he gives them to the orchestrator.
+For actionable engine asks on a card, Mork also sends a separate request to the project's orchestrator with the ask's words and applicable commands.
+The request itself changes no authority.
+Held landing or door actions get no request.
 
 The stream of the ask's card's project gets a `given` line for it, as the ask's `ask-opened` line has it: at once while that orchestrator is hooked, else with its next hook's catch-up.
 The ask shows "Waiting for orchestrator" until it closes, with a line saying so when the project has no orchestrator wake configured; the operator may still answer it himself, and the click answers and approves nothing.
@@ -1860,7 +1868,7 @@ Answers `{"give": {"ask"}}`.
 Refused for an ask that isn't open, already given (one the engine gave included), one of the operator's alone above, or an ask that belongs to no project when `[mork] project` is unset.
 The operator's alone (buzz).
 
-Example: `mork ctl give ex-550/answer/1`
+For an open error ask still with the operator, use `mork ctl give ex-550/error/1`.
 
 ### opinion
 
@@ -1874,7 +1882,7 @@ Answers `{"opinion": {"ask"}}`, journals `opinion`.
 Refused for an ask that isn't open, is already given, is one `give` refuses as the operator's alone, or belongs to no project when `[mork] project` is unset.
 The operator's alone (buzz): the orchestrators and every agent are refused.
 
-Example: `mork ctl opinion ex-550/answer/1`
+For advice on an open error ask still with the operator, use `mork ctl opinion ex-550/error/1`.
 
 ### visual
 
@@ -1904,7 +1912,9 @@ The builder edits the mock folder at brief, writing only it and `.git/mork/hando
 The tracked checkout is read-only before approval.
 The holder renders and inspects every page the card changes, those the folder already held included, then drafts the design the card specifies.
 An open tradeoff about the direction, hierarchy or concrete changes, or a proposed departure, needs an answer before those pages are changed.
-The operator answers that design ask: the engine gives it as any `answer` ask, so the holder says in it that it needs his own answer.
+The engine routes design questions to the project orchestrator.
+The builder identifies any choice that needs the operator's own answer.
+A design answer never approves a mock.
 The holder records answered decisions and renders the mock from its link before each recap.
 It leaves the mock untouched while a recap waits for approve, editing it only once the operator's comment withdrew the recap.
 A visual recap comes with the mock: the outline's with its rough screens, a deliverable's plan with the screens it changes.
@@ -1914,7 +1924,6 @@ The shared mock opens again for the next deliverable’s plan once a rollover re
 Turning visual mode on at brief withdraws any outstanding approval offer and opens the mock, asking the builder with “The mock is open”.
 An approved mock opens on its existing port.
 The builder updates the shared mock and recaps from a turn that received the request.
-Turned off at brief, the mock is skipped, and the card's waiting outline or plan is re-offered without the mock link so its ask is given automatically to the orchestrator.
 The `visual-mocks` skill has how the mock runs.
 
 The operator's `mock` reopens an approved mock in the same run until the final landing starts, withdrawing the submission and holding the build until its new approve.
