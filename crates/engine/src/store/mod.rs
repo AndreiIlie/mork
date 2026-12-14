@@ -1,6 +1,7 @@
 //! The store (2.1): one SQLite database, `state.db`, with one writer, the engine. WAL mode,
 //! `synchronous = FULL`, foreign keys on. The only place `rusqlite` appears (1.12.2).
 
+pub mod drain;
 mod history;
 mod inline_asks;
 mod journal;
@@ -39,6 +40,11 @@ pub enum StoreError {
         newest: u32,
     },
     Io(std::io::Error),
+    /// A state from before `schema::DRAINED` still holds live work, named in `what`: nothing was written.
+    Live {
+        found: u32,
+        what: Vec<String>,
+    },
 }
 
 impl std::fmt::Display for StoreError {
@@ -53,6 +59,7 @@ impl std::fmt::Display for StoreError {
                 write!(f, "state: version {found}, but this build reads {oldest} to {newest}")
             }
             Self::Io(e) => write!(f, "state: {e}"),
+            Self::Live { found, what } => write!(f, "state: version {found} still holds {}", what.join(", ")),
         }
     }
 }
@@ -129,6 +136,13 @@ impl Store {
         } else if !(schema::OLDEST..=schema::NEWEST).contains(&version) {
             return Err(wrong);
         }
+        // Checked before any pragma or row is written, so a refused state stays as its own build left it.
+        if version != 0 && version < schema::DRAINED {
+            let what = drain::live_work(&conn)?;
+            if !what.is_empty() {
+                return Err(StoreError::Live { found: version, what });
+            }
+        }
         configure(&conn)?;
         let tx = conn.transaction()?;
         if version < schema::NEWEST {
@@ -146,9 +160,6 @@ impl Store {
             }
             if version != 0 && version < retired::PLAT_GONE {
                 retired::drop_plat(&tx)?;
-            }
-            if version != 0 && version < retired::LEVELS_SHIFTED {
-                retired::shift_levels(&tx)?;
             }
             set_meta_in(&tx, "migrated_by", build)?;
             tx.pragma_update(None, "user_version", schema::NEWEST)?;
@@ -576,6 +587,7 @@ mod tests {
             10,
         ))
         .unwrap();
+        old["stage"] = serde_json::json!("done");
         old["lookback"] =
             serde_json::json!({"read":"pulse","from":null,"since_ms":0,"ended_since_ms":0,"through":null});
         let cursor = serde_json::json!({"project":"web","read":"pulse","commit":null,"started_ms":0,"ended_ms":5});
@@ -585,14 +597,15 @@ mod tests {
         drop(store);
         let store = Store::open(&db, "test").unwrap();
         let state = store.load().unwrap();
-        let run = state.cards[id].lookback.as_ref().unwrap();
+        let (_, records) = store.cards_records(&[mork_types::CardId::new(id)].into()).unwrap().remove(0);
+        let run = records.card.unwrap().lookback.unwrap();
         assert_eq!(run.trigger, mork_types::lookback::Trigger::Manual);
         assert_eq!(run.at_start, None);
         assert_eq!(state.lookbacks["web"][&run.read].ended_ms, 5);
         // A version 56 ask already points at its message. Replaying the old migration would replace that link.
         use mork_types::ask::{Ask, AskKind, Color};
         let mut ask = Ask::new("done".into(), "web-1", Some("web-1".into()), AskKind::Done, Color::Yellow, "Done?");
-        ask.seq = Some(7);
+        (ask.seq, ask.open) = (Some(7), false);
         store.conn.execute("INSERT INTO messages VALUES(7, 'web-1', '{}')", []).unwrap();
         store
             .conn

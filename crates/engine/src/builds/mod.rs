@@ -137,6 +137,12 @@ pub fn readers_of(home: &Home, version: u32) -> Vec<String> {
     out
 }
 
+/// Why build `own` leaves a state at `found` holding the live work `what` to another build that reads it (fac-982).
+pub fn live_reason(home: &Home, own: &str, found: u32, what: &[String]) -> String {
+    let readers: Vec<String> = readers_of(home, found).into_iter().filter(|r| !own.starts_with(r.as_str())).collect();
+    crate::store::drain::reason(found, what, &readers)
+}
+
 /// Keeps the running and pinned builds and the two newest others, plus builds in use temporarily.
 pub(crate) fn prune<'a>(home: &Home, running: &str, reload: Option<&str>, jobs: impl Iterator<Item = &'a JobSpec>) {
     let root = home.builds();

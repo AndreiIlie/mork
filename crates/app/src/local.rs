@@ -19,10 +19,19 @@ fn fail(e: &(impl std::fmt::Display + ?Sized)) -> i32 {
     1
 }
 
-/// Validates the startup config for a running build's reload preflight.
+/// A running build's reload preflight of this one: the startup config is valid, and the state
+/// holds no live work of a build from before `store::schema::DRAINED`.
 pub fn check_config() -> i32 {
     let Some(path) = config::path() else { return fail("mork: no config path: set MORK_CONFIG or HOME") };
-    config::read(&path).map_or_else(|e| fail(&e), |_| 0)
+    if let Err(e) = config::read(&path) {
+        return fail(&e);
+    }
+    let Some(home) = Home::from_env() else { return 0 };
+    match store::drain::undrained(&home.state_db()) {
+        Ok(None) => 0,
+        Ok(Some((found, what))) => fail(&builds::live_reason(&home, &commit(), found, &what)),
+        Err(e) => fail(&e.to_string()),
+    }
 }
 
 /// `mork version [--json]`: its commit, and its manifest (1.8.2).

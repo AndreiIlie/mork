@@ -839,6 +839,8 @@ Switches the running mork to another build without stopping it: the given `targe
 
 Before the hold, the target build reads and validates the live `mork.toml` using its startup parser.
 If the file fails validation or the check cannot run, including on older builds that lack it, `reload` returns the error and the current build keeps running.
+In the same check, a target build of state version 76 or later refuses a state from before version 76 that still holds a live card, an open ask, a held triage or an unsettled job, naming each: that work is finished or closed on the running build first, and nothing in the state is changed.
+A plain start of such a build on that state stops with the same reason and leaves the state untouched, until a build that reads it is pinned again (`mork pin <commit>`) and started.
 
 After a short hold, and up to 10 s more for outward work in flight, the engine executes the target build in its place.
 The new build keeps the sockets and takes over running turns.

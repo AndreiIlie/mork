@@ -142,6 +142,7 @@ fn open_state(home: &Home, build: &str) -> Result<Store, String> {
                 "the state is at version {found}; this build reads {oldest} to {newest}. Builds that read it: {names}"
             ))
         }
+        Err(StoreError::Live { found, what }) => Err(builds::live_reason(home, build, found, &what)),
         Err(e) => {
             Err(format!("{e}; the latest backup: {}", builds::latest_backup(home).unwrap_or_else(|| "none".into())))
         }
