@@ -169,10 +169,15 @@ fn review_text(section: ReviewSection, target: &str) -> String {
 // Why a reserved ask stays the operator's alone (fac-258, fac-636, fac-982), or none for one `give` and `opinion` take.
 fn kept(state: &State, a: &Ask) -> Option<&'static str> {
     let card = a.card.as_ref().and_then(|c| state.cards.get(c));
-    super::delegate::reserved(a, card).then_some(match a.kind {
-        AskKind::Mock => "waits for the operator's own `approve`, at a mock step",
-        AskKind::ApproveBrief => "approves a visual card's plan, its mock included, which is the operator's alone",
-        _ => "waits for an action that is the operator's alone",
+    if !super::delegate::reserved(a, card) {
+        return None;
+    }
+    Some(if a.kind == AskKind::Mock {
+        "waits for the operator's own `approve`, at a mock step"
+    } else if a.kind == AskKind::ApproveBrief {
+        "approves a visual card's plan, its mock included, which is the operator's alone"
+    } else {
+        "waits for an action that is the operator's alone"
     })
 }
 

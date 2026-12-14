@@ -20,7 +20,9 @@ pub(crate) fn routed(a: &Ask, card: &Card) -> bool {
         AskKind::Answer | AskKind::Blocked => true,
         AskKind::ApproveBrief => !card.visual,
         AskKind::Triage => card.triage.as_ref().is_some_and(|t| t.ask == a.id && t.flagged()),
-        _ => false,
+        AskKind::Merge | AskKind::ApprovePr | AskKind::Done | AskKind::Stuck | AskKind::Checks => false,
+        AskKind::Error | AskKind::Cut | AskKind::Held | AskKind::Alarm | AskKind::Token => false,
+        AskKind::NewPr | AskKind::Door | AskKind::Mock => false,
     }
 }
 
@@ -29,7 +31,8 @@ pub(crate) fn reserved(a: &Ask, card: Option<&Card>) -> bool {
     match a.kind {
         AskKind::Mock | AskKind::Merge | AskKind::ApprovePr | AskKind::Door | AskKind::Held => true,
         AskKind::ApproveBrief => card.is_some_and(|c| c.visual),
-        _ => false,
+        AskKind::Answer | AskKind::Done | AskKind::Stuck | AskKind::Checks | AskKind::Blocked => false,
+        AskKind::Error | AskKind::Cut | AskKind::Alarm | AskKind::Token | AskKind::NewPr | AskKind::Triage => false,
     }
 }
 

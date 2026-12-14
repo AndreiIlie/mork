@@ -153,7 +153,7 @@ fn delegation(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) 
     }
 }
 
-/// Where a card's room seat's asks go on every card (fac-982).
+// The routing every seat is told (fac-982): one rule on every card, so no level is named.
 const ASKS_RULE: &str = "Raise open specification questions and blockers in your flagged hand: the engine gives each ask to the project's orchestrator, with no desktop notice, and its answer settles only what it states. Name in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words, so the orchestrator brings it to him. Record each settled rule citing the ask. A visual card's approvals, merge, PR approval and privileged actions stay the operator's. A failed review round's findings come straight to the card's builder, each marked Builder decides; a stalemate or a loop not converging waits for the orchestrator's triage.";
 
 fn context_line(a: &Agent, ctx: Ctx<'_>) -> String {
