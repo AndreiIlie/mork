@@ -42,10 +42,13 @@ It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirro
 - The running build is the `runs <commit>` of the last start line in `logs/app.log` (`tail -10`), never the `~/.local/bin/mork` link, which follows the pin.
 - **Upgrading state versions 55 through 75 to 76.**
   On the previous build, finish or explicitly close live runs, resolve all open asks and held triage, and let every job settle.
-  An incompatible reply schema on an unsettled turn can stop reload first. If the target's config check runs, it lists remaining work and refuses the switch.
+  An incompatible reply schema on an unsettled turn can stop reload first.
+  If the target's config check runs, it lists remaining work and refuses the switch.
   The running build continues with its state intact.
   A plain start on the new build also stops if work remains, including after an automatic pin.
-  With `[mork] project` set, pin the previous build offline with `mork pin <commit>` and start it again on the operator's word.
+  With `[mork] project` set, pin the previous build offline from Mork home with `./builds/<commit>/mork pin <commit>` and start it again on the operator's word.
+  Use the full commit of the build that wrote the state.
+  Use its executable for offline `status` and `doctor` too, since the new one may fail to decode retired records.
   Finish that work there before retrying the upgrade.
   Completed history stays readable.
   A state already at 76 can reload with live work.

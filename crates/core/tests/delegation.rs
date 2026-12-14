@@ -138,9 +138,9 @@ fn a_seats_question_and_blocker_are_given_without_notice_on_every_card() {
 
 fn answer(s: &mut Sim, card: &str, kind: AskKind) {
     let id = open_ask(s, kind).id.clone();
-    s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": card, "text": "Keep it."}})).unwrap();
+    assert!(s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": card, "text": "Keep it."}})).is_ok());
     assert!(!s.state.asks[&id].open, "{kind:?}: the orchestrator's answer closes it");
-    assert_eq!(s.messages(card).pop().unwrap().delegated, Some(id));
+    assert_eq!(s.messages(card).last().and_then(|m| m.delegated.as_ref()), Some(&id));
 }
 
 #[test]

@@ -45,8 +45,9 @@ pub fn reason(found: u32, what: &[String], readers: &[String]) -> String {
     let names = if readers.is_empty() { "none here".to_owned() } else { readers.join(", ") };
     format!(
         "the state is at version {found} and still holds work begun under the previous workflow: {}. This build takes \
-         it over only once that work is finished or closed. Builds that read it: {names}. Pin one with mork pin \
-         <commit>, start it, and reload once nothing is live.",
+         it over only once that work is finished or closed. Builds that read it: {names}. Use the previous build's own \
+         executable to pin it from Mork home (use its full commit): ./builds/<commit>/mork pin <commit>. Start \
+         that build and reload once nothing is live.",
         what.join(", ")
     )
 }
@@ -54,7 +55,7 @@ pub fn reason(found: u32, what: &[String], readers: &[String]) -> String {
 #[cfg(test)]
 // why: a failed database operation fails these tests.
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(crate) mod tests {
     use mork_core::state::Change;
     use mork_types::card::{Card, Mode, Stage};
     use rusqlite::params;
@@ -86,6 +87,10 @@ mod tests {
         store.conn.execute("DELETE FROM meta WHERE key = 'migrated_by'", []).unwrap();
         store.conn.pragma_update(None, "user_version", 75).unwrap();
         db
+    }
+
+    pub(crate) fn with_open_ask() -> std::path::PathBuf {
+        old_state(|s| put(s, "ask", "ask-1", &json!({"open": true})))
     }
 
     fn put(store: &Store, kind: &str, id: &str, data: &serde_json::Value) {
