@@ -99,7 +99,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.
 - **Scope changes after start.**
   Relay only a change the operator confirmed.
-  Answer an open ask in place, or send the builder or foreman a request with `say <card> --kind request` if the change comes independently.
+  Answer an open `answer` ask in place with `--ask <id>`, or send the builder or foreman a request with `say <card> --kind request` if the change comes independently.
   Identify what he changed.
   The seat records the decision on the card.
   A large requirement after approval gets its own card.
@@ -128,16 +128,15 @@ Keep anything you bring to the operator to three lines at most with the question
   On a card with a board file the seat records an explicit decision with its scope, speaker and ask.
   Answering a work question approves no build and grants no reserved action.
 - **Reply in the seat's own room.**
-  Use `say <card> --kind response "<answer>"` for the builder or foreman, adding `--to <child>` when addressing a child.
-  Use `--choice <n>` to pick a numbered option.
+  For an `answer` ask use `say <place> --ask <id> --kind response "<answer>"` with the exact ID you read and the seat's room or DM.
+  Add `--choice <n>` to select a numbered option. A choice requires `--ask`.
+  If Mork refuses a replaced ask, read the current question before answering. Never retry by changing the ID alone.
   Use `ack <ask>` only for an eligible ask needing no reply.
-  Answer once you have what is needed.
-  A holding message could close the ask.
+  For a `blocked` ask send the response without `--ask`. A message can close that blocker while leaving an `answer` ask open.
 - **Direct requests from a seat** concern mechanical needs outside its wall, such as a file, path, count or port.
-  Do the work and reply.
-  A response without `--choice` to an outstanding mechanical request leaves the seat's open `answer` ask and a waiting non-visual outline intact.
-  It can close a `blocked` ask.
-  Answer the work question separately or use `--choice`.
+  Do the work and reply with `say <card> --kind response "<reply>"`, adding `--to <child>` when addressing a child.
+  Omit `--ask` and `--choice`. This leaves a work question and a waiting non-visual outline intact when answering the seat's outstanding mechanical request.
+  Answer any separate work question with its own `--ask <id>`.
 - **Engine requests.**
   An actionable engine ask stays with the operator even when Mork sends you a separate request with commands.
   Use only a command you are authorised to send.

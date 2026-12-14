@@ -153,7 +153,10 @@ fn unread_mechanical_answer_does_not_reject_recap_while_delegated_answer_does() 
     delegated.outline(CARD);
     let job = delegated.turn_started(&format!("{CARD}/builder"));
     delegated
-        .cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Yes, keep it."}}))
+        .cmd(
+            Sender::Orchestrator("web".into()),
+            json!({"say": {"place": CARD, "ask": open_ask(&delegated, AskKind::Answer).id, "text": "Yes, keep it."}}),
+        )
         .unwrap();
     delegated.end_job(&job, recap_reply());
     assert!(delegated.card(CARD).draft.is_none(), "unread delegated answer must reject a recap");
@@ -198,7 +201,7 @@ fn mechanical_response_keeps_open_given_answer_ask_and_followup_closes_it() {
 
         s.cmd(
             Sender::Orchestrator("web".into()),
-            json!({"say": {"place": CARD, "kind": "response", "text": "Yes, keep the route."}}),
+            json!({"say": {"place": CARD, "kind": "response", "ask": answer_id, "text": "Yes, keep the route."}}),
         )
         .unwrap();
         assert!(!s.state.asks[&answer_id].open, "follow-up response must close the open given answer ask");
@@ -215,7 +218,7 @@ fn choice_closes_given_answer_ask_without_clearing_unanswered_mechanical_request
 
     s.cmd(
         Sender::Orchestrator("web".into()),
-        json!({"say": {"place": CARD, "kind": "response", "choice": 1, "text": "Keep it."}}),
+        json!({"say": {"place": CARD, "kind": "response", "choice": 1, "ask": answer_id, "text": "Keep it."}}),
     )
     .unwrap();
     assert!(!s.state.asks[&answer_id].open, "--choice must close the open given answer ask");
@@ -268,7 +271,11 @@ fn mechanical_response_can_also_close_a_given_blocked_ask() {
     s.turn(&format!("{CARD}/builder"), question);
     let answer_id = open_ask(&s, AskKind::Answer).id.clone();
     assert!(s.state.asks[&answer_id].given);
-    s.cmd(orchestrator, json!({"say": {"place": CARD, "kind": "response", "text": "Keep the route."}})).unwrap();
+    s.cmd(
+        orchestrator,
+        json!({"say": {"place": CARD, "kind": "response", "ask": answer_id, "text": "Keep the route."}}),
+    )
+    .unwrap();
     assert!(!s.state.asks[&answer_id].open, "the file location already answered the mechanical request");
     assert_eq!(s.messages(CARD).pop().unwrap().delegated.as_ref(), Some(&answer_id));
 }
@@ -304,7 +311,7 @@ fn operator_message_closes_answer_ask_despite_unanswered_mechanical_request() {
     start_brief(&mut s, CARD, json!({}));
     let answer_id = ask_question_and_orchestrator(&mut s, CARD, json!(null));
 
-    s.operator(json!({"say": {"place": CARD, "text": "Keep the existing route."}})).unwrap();
+    s.operator(json!({"say": {"place": CARD, "ask": answer_id, "text": "Keep the existing route."}})).unwrap();
     assert!(!s.state.asks[&answer_id].open, "operator message must still close open answer ask");
 }
 
@@ -316,7 +323,7 @@ fn orchestrator_request_still_closes_given_answer_ask_while_mechanical_request_o
 
     s.cmd(
         Sender::Orchestrator("web".into()),
-        json!({"say": {"place": CARD, "kind": "request", "text": "Also drop the fallback path."}}),
+        json!({"say": {"place": CARD, "kind": "request", "ask": answer_id, "text": "Also drop the fallback path."}}),
     )
     .unwrap();
     assert!(!s.state.asks[&answer_id].open, "orchestrator --kind request keeps its ask-closing behavior");

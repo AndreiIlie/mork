@@ -123,6 +123,7 @@ pub const CATALOG: &[CommandSpec] = &[
             opt("images", StrList),
             opt("kind", Str),
             opt("delivery", Str),
+            opt("ask", Str),
             opt("choice", U64),
         ],
     ),

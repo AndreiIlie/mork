@@ -138,7 +138,11 @@ fn a_seats_question_and_blocker_are_given_without_notice_on_every_card() {
 
 fn answer(s: &mut Sim, card: &str, kind: AskKind) {
     let id = open_ask(s, kind).id.clone();
-    assert!(s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": card, "text": "Keep it."}})).is_ok());
+    let mut say = json!({"place": card, "text": "Keep it."});
+    if kind == AskKind::Answer {
+        say["ask"] = json!(id);
+    }
+    s.cmd(Sender::Orchestrator("web".into()), json!({"say": say})).unwrap();
     assert!(!s.state.asks[&id].open, "{kind:?}: the orchestrator's answer closes it");
     assert_eq!(s.messages(card).last().and_then(|m| m.delegated.as_ref()), Some(&id));
 }
@@ -533,7 +537,9 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
 
     for foreign in ["ex", "mork"] {
         let sender = Sender::Orchestrator(foreign.into());
-        let err = s.cmd(sender.clone(), json!({"say": {"place": CARD, "text": "Pick 1", "choice": 1}})).unwrap_err();
+        let err = s
+            .cmd(sender.clone(), json!({"say": {"place": CARD, "text": "Pick 1", "ask": answer_id, "choice": 1}}))
+            .unwrap_err();
         assert_eq!(err.code, ErrorCode::Refused, "{foreign}: --choice must be refused on another project's card");
 
         s.cmd(sender, json!({"say": {"place": CARD, "text": "Foreign note"}})).unwrap();
@@ -549,7 +555,11 @@ fn cross_project_orchestrator_cannot_close_or_choose_given_asks() {
     let last = s.messages(CARD).pop().unwrap();
     assert!(last.delegated.is_none());
 
-    s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Keep it", "choice": 1}})).unwrap();
+    s.cmd(
+        Sender::Orchestrator("web".into()),
+        json!({"say": {"place": CARD, "text": "Keep it", "ask": answer_id, "choice": 1}}),
+    )
+    .unwrap();
     assert!(!s.state.asks[&answer_id].open, "own project's orchestrator closes the given answer ask");
     let last = s.messages(CARD).pop().unwrap();
     assert_eq!(last.delegated.as_ref(), Some(&answer_id));

@@ -9,7 +9,8 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use serde::Deserialize;
 
-use mork_core::state::Change;
+use mork_core::messages::wakes::Entry;
+use mork_core::state::{Change, State};
 use mork_types::card::{Card, Mode};
 use mork_types::{CardId, JobId, ProjectId};
 
@@ -25,7 +26,7 @@ const PER_RUN: usize = 50;
 /// What the wakes hold: each project's queued lines, its run in flight.
 #[derive(Default)]
 pub struct Wakes {
-    queues: BTreeMap<ProjectId, VecDeque<String>>,
+    queues: BTreeMap<ProjectId, VecDeque<Entry>>,
     // Cards that ended, their lines held until they settle.
     ending: Vec<CardId>,
     running: BTreeMap<ProjectId, Running>,
@@ -39,17 +40,33 @@ pub struct Wakes {
 struct Running {
     rx: Receiver<Result<(), String>>,
     job: JobId,
-    lines: Vec<String>,
+    entries: Vec<Entry>,
 }
 
 // What `wakes.json` holds.
 #[derive(Default, Deserialize)]
 struct Kept {
-    queues: BTreeMap<ProjectId, VecDeque<String>>,
+    queues: BTreeMap<ProjectId, VecDeque<Entry>>,
     ending: Vec<CardId>,
 }
 
 impl Wakes {
+    fn prune(&mut self, project: &ProjectId, state: &State) -> bool {
+        // A waiter owns a fixed prefix until its writer reports success or drops the batch.
+        if self.delivering.contains_key(project) {
+            return false;
+        }
+        let Some(queue) = self.queues.get_mut(project) else { return false };
+        let before = queue.len();
+        queue.retain(|e| e.live(state));
+        queue.len() != before
+    }
+
+    fn save(&self, home: &Home) -> std::io::Result<()> {
+        let kept = serde_json::json!({ "queues": &self.queues, "ending": &self.ending });
+        files::write_json(&home.wakes(), &kept)
+    }
+
     /// The wakes as `wakes.json` kept them; a missing file is none, an unreadable one is logged.
     pub fn open(home: &Home) -> Self {
         let kept = files::read_json::<Kept>(&home.wakes()).unwrap_or_else(|e| {
@@ -61,11 +78,21 @@ impl Wakes {
     }
 }
 
+fn lines(entries: &[Entry]) -> Vec<String> {
+    entries.iter().map(|e| e.text().to_owned()).collect()
+}
+
 impl Engine {
+    fn has_live_wakes(&mut self, project: &ProjectId) -> bool {
+        if self.wakes.prune(project, &self.state) {
+            self.wakes_keep();
+        }
+        !self.wakes.delivering.contains_key(project) && self.wakes.queues.get(project).is_some_and(|q| !q.is_empty())
+    }
+
     // Writes the queues and the ended cards after a change to either.
     fn wakes_keep(&self) {
-        let kept = serde_json::json!({ "queues": &self.wakes.queues, "ending": &self.wakes.ending });
-        if let Err(e) = files::write_json(&self.opts.home.wakes(), &kept) {
+        if let Err(e) = self.wakes.save(&self.opts.home) {
             self.log(&format!("the wake lines couldn't be kept: {e}"));
         }
     }
@@ -88,9 +115,7 @@ impl Engine {
         let events: Vec<_> = changes
             .iter()
             .filter_map(|c| match c {
-                Change::AddOrchestratorEvent(e) => {
-                    Some((e.project.clone(), mork_core::messages::wakes::line(&e.what)?))
-                }
+                Change::AddOrchestratorEvent(e) => Some((e.project.clone(), Entry::from_event(&e.what)?)),
                 _ => None,
             })
             .collect();
@@ -109,11 +134,11 @@ impl Engine {
     // A finished reload's announcement, as main says it, wakes Mork's own orchestrator alone (fac-386).
     pub(super) fn wakes_reloaded(&mut self, text: String) {
         if let Some(project) = self.ctx.config.mork.project.clone() {
-            self.wake_queue(project, text);
+            self.wake_queue(project, Entry::Line(text));
         }
     }
 
-    fn wake_queue(&mut self, project: ProjectId, line: String) {
+    fn wake_queue(&mut self, project: ProjectId, line: Entry) {
         if self.ctx.config.projects.get(&project).is_some_and(|p| p.wake_configured()) {
             self.wakes.queues.entry(project).or_default().push_back(line);
             self.wakes_keep();
@@ -137,7 +162,7 @@ impl Engine {
             let mork = self.ctx.config.mork.project.as_ref();
             let line = mork_core::messages::wakes::ended(&self.state, card, mork);
             let project = card.project.clone();
-            self.wake_queue(project, line);
+            self.wake_queue(project, Entry::Line(line));
         }
         if self.wakes.ending != before {
             self.wakes_keep();
@@ -175,7 +200,7 @@ impl Engine {
 
     // Starts the haiku on the project's queued lines, at most a run's worth.
     fn wake_start(&mut self, project: &ProjectId, session: &str) {
-        if self.wakes.queues.get(project).is_none_or(VecDeque::is_empty) {
+        if !self.has_live_wakes(project) {
             return;
         }
         if !matches!(self.phase, Phase::Ready) || context::wall_unavailable(self.ctx.mode, &self.ctx.bwrap).is_some() {
@@ -199,7 +224,8 @@ impl Engine {
             Err(e) => return self.log(&format!("the orchestrators' waker couldn't start: {e}")),
         };
         let Some(queue) = self.wakes.queues.get_mut(project) else { return };
-        let lines: Vec<String> = queue.drain(..PER_RUN.min(queue.len())).collect();
+        let entries: Vec<_> = queue.drain(..PER_RUN.min(queue.len())).collect();
+        let lines = lines(&entries);
         self.wakes_keep();
         let spec = match waker::spec(&self.ctx, &id, now) {
             Ok(spec) => spec,
@@ -209,13 +235,13 @@ impl Engine {
             }
         };
         let (root, prompt) = (self.opts.home.root().to_path_buf(), waker::prompt(session, &lines));
-        let (for_run, carried) = (project.clone(), lines.clone());
+        let for_run = project.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let cut = Arc::clone(&self.wakes.cut);
         std::thread::spawn(move || {
             let _ = tx.send(waker::run(&spec, &root, &for_run, &lines, &prompt, &cut));
         });
-        self.wakes.running.insert(project.clone(), Running { rx, job: id, lines: carried });
+        self.wakes.running.insert(project.clone(), Running { rx, job: id, entries });
     }
 
     // A clean shutdown ends the runs in flight: no process of one is left.
@@ -235,10 +261,10 @@ impl Engine {
             match run.rx.try_recv() {
                 Ok(Err(e)) if e == waker::RELOAD_CUT => {}
                 Ok(_) => continue,
-                Err(_) => waker::cut_by_reload(&root, &project, &run.job, &run.lines),
+                Err(_) => waker::cut_by_reload(&root, &project, &run.job, &lines(&run.entries)),
             }
             let queue = self.wakes.queues.entry(project).or_default();
-            run.lines.into_iter().rev().for_each(|l| queue.push_front(l));
+            run.entries.into_iter().rev().for_each(|l| queue.push_front(l));
         }
         self.wakes_keep();
     }
@@ -247,5 +273,49 @@ impl Engine {
     pub(super) fn wakes_resume(&mut self) {
         self.wakes.cut.stop.store(false, Ordering::SeqCst);
         self.wakes.cut.reload.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mork_types::ask::{Ask, AskKind, Color};
+
+    #[test]
+    fn reopening_keeps_settling_cards_and_filters_only_obsolete_wakes() {
+        let dir = std::env::temp_dir().join(format!("mork-wakes-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let home = Home::new(&dir);
+        let before = serde_json::json!({
+            "queues": {"web": ["ask given to you: ex-1/answer/1", "request from ex-1/builder in ex-1",
+                "ask given to you: ex-1/answer/2"], "other": ["other request"]},
+            "ending": ["ex-3"]
+        });
+        files::write_json(&home.wakes(), &before).unwrap();
+        let mut wakes = Wakes::open(&home);
+        let project = ProjectId::new("web");
+        let queue = wakes.queues.get_mut(&project).unwrap();
+        let mut state = State::default();
+        for (n, text) in [(1, "old"), (2, "current")] {
+            let id = mork_types::AskId::new(format!("ex-1/answer/{n}"));
+            let mut ask = Ask::new(id.clone(), "ex-1", None, AskKind::Answer, Color::Yellow, text);
+            if n == 1 {
+                ask.close();
+            }
+            state.asks.insert(id.clone(), ask);
+            queue.push_back(Entry::Opinion { ask: id, text: text.into() });
+        }
+        wakes.save(&home).unwrap();
+        let mut wakes = Wakes::open(&home);
+        assert!(wakes.prune(&project, &state));
+        wakes.save(&home).unwrap();
+        let wakes = Wakes::open(&home);
+        assert_eq!(wakes.ending, [CardId::new("ex-3")]);
+        assert_eq!(wakes.queues["other"][0].text(), "other request");
+        assert_eq!(
+            wakes.queues[&project].iter().map(Entry::text).collect::<Vec<_>>(),
+            ["request from ex-1/builder in ex-1", "ask given to you: ex-1/answer/2", "current"]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

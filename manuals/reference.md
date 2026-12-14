@@ -360,6 +360,9 @@ A project with waking enabled has a line Mork writes for each of these:
 When `[mork] project` is configured, its orchestrator alone is also woken by each finished reload, with the whole announcement the new build says in main once it is said there (`Reloaded to a09d55a (from 5bbc110). It brought:` and its list); a failed reload, or a reload with `[mork] project` unset, wakes nobody.
 What was asked or said is read on the stream or with `history`.
 Each entry is queued as its event is recorded or as its card settles.
+Before handing a batch to a waker run or a `wakes` caller, Mork drops queued `given` and `opinion` lines whose ask has closed.
+An older queued opinion with only a place and no ask ID stays in the queue.
+The hook still reports the events in order.
 `wakes.json` keeps the queues and the cards still settling across restarts and reloads.
 
 A project's section in `mork.toml` can set `orchestrator_session = "<Claude Code session name>"` or `orchestrator_waits = true`.
@@ -868,6 +871,7 @@ Example: `mork ctl reload`
 ### say
 
 Posts a message in a place for its recipient to read during its current or next turn.
+To answer an `answer` ask, include `--ask <id>` with the ID you read, for both written answers and numbered choices.
 
 The place is `main`, a card's room `<card>` (one of its agents with `--to <name>`), or a DM `<card>/<name>/dm`.
 A refusal for an unknown place lists these forms.
@@ -880,14 +884,18 @@ With neither, the DM addresses the child by default.
 Main has no agent of its own: the operator's or an orchestrator's words there with no `to` nor `@name` are posted and wake nobody (`{"say": {"seq", "to": null}}`).
 In main, an orchestrator's `to` (or leading `@name`) `orchestrator:<project>`, another configured project's, reaches that project's orchestrator, and `orchestrators` every configured project's orchestrator but its own.
 The message is posted once in main with that `to`, wakes no seat, and goes on each recipient's stream, whose line wakes each recipient with waking enabled whatever the message's `kind`, a `request` as a request (Waking, under `hook`); it answers `{"say": {"seq", "to"}}`.
-Its own `orchestrator:<project>`, a project not configured, a bare `orchestrator`, `orchestrators` with no other project configured, a `choice` and any `delivery` are refused, nothing posted, as these names are from the operator or from an orchestrator anywhere but main; a seat reaches only its own card's orchestrator.
+Its own `orchestrator:<project>`, a project not configured, a bare `orchestrator`, `orchestrators` with no other project configured, an `ask`, a `choice` and any `delivery` are refused, nothing posted, as these names are from the operator or from an orchestrator anywhere but main; a seat reaches only its own card's orchestrator.
 Builders and foremen raise work questions and blockers in a flagged hand for the project orchestrator.
 Children raise them to their parent.
 An agent's plain words in main, and a `to` or `@name` of `operator`, `room`, `runner` or `mork`, are refused, saying so.
 The message is a request: the agent is owed a turn, an error, cut or stopped agent is retried, and a paused card's agents wait for its `resume`.
 Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `images` must be: each is copied as you send the message, which carries that copy whatever the folder holds later, and one that can't be copied refuses it.
 An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
-From the operator, it answers the agent's open `answer`, `blocked` and `error` asks; from an orchestrator, only those given to it (by the engine as they open, or by `give`), whatever the message's `kind`, except that a response (`--kind response` or no `--kind`) without `--choice` answering the addressed seat's unanswered mechanical request leaves its open given `answer` asks open: any other ask stays open.
+Only the operator or the orchestrator responsible for the ask can use `--ask`.
+The ID must still name an open `answer` ask of the addressed seat that the sender can answer.
+If it was replaced, closed or otherwise unavailable, Mork refuses the whole message without posting it, waking the seat or closing another ask.
+Without `--ask` a message leaves every `answer` ask open, whatever its `kind`.
+An operator message still closes the seat's `blocked` and `error` asks and its card's `stuck` ask. An orchestrator message closes only those given to it.
 From the operator, in its own room, a recap waiting from the agent holding the specification is withdrawn.
 From the card's own project's orchestrator, in the specification holder's own room while that card's open outline ask (`approve-brief`) is given to it and it is not answering the holder's unanswered mechanical request, its message withdraws the waiting recap, closes the outline ask and is marked as answering it on the operator's delegation.
 Any other orchestrator message leaves a standing recap as it was.
@@ -901,10 +909,11 @@ Use it in place of positional text or `--text` in `mork ctl say`.
 An unreadable file, blank text or a serialized request over 1 MiB exits 2 before sending.
 `delivery` `now` (the window's Send now) cuts the agent's running turn: what it ran and edited stands, its reply is dropped, and once that turn has settled its session continues with the message, the prompt first saying the turn was interrupted and to check what already happened; the card and its other agents run on.
 An agent with no turn running, or paused, has it as an ordinary message.
-Only the operator or the project's orchestrator can send `--choice <n>` to select a numbered option on the addressed agent's open `answer` ask.
-Mork keeps the choice with the message and refuses an unavailable number, a choice with no open ask or an orchestrator's choice on an ask it cannot answer.
-The room shows routed options as numbered lines without buttons.
-The operator can still reply in the composer.
+Add `--choice <n>` to `--ask <id>` to select an option by number, starting at 1.
+Mork keeps the choice with the message and refuses a choice without an ID or a number the named ask does not offer.
+The window's numbered buttons send the ask ID. Routed options appear as numbered lines without buttons.
+The operator can still reply in the composer, which remembers the displayed answer ask when a draft starts and sends its ID only to that seat.
+If the ask changes, a refused draft keeps its text. Review the new question before editing the draft to answer it.
 Without `delivery`, a message from the operator, an orchestrator or the agent's parent reaches the running turn between tool calls, including a parent's reply message to its child.
 Claude stages the message for its next model call and walled Codex steers the turn with it.
 The engine's report of a child's ended turn (finished its task, passed or failed its topic, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.

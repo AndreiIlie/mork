@@ -998,7 +998,8 @@ fn non_visual_deliverable_stops_on_asks_and_outdated_messages_and_preserves_revi
     s.turn(BUILDER, ask);
     assert_eq!(s.stage(CARD), Stage::Brief);
     assert!(s.state.asks.values().any(|a| a.open && a.kind == AskKind::Answer));
-    s.operator(json!({"say": {"place": CARD, "text": "Yes"}})).unwrap();
+    let id = s.state.asks.values().find(|a| a.open && a.kind == AskKind::Answer).unwrap().id.clone();
+    s.operator(json!({"say": {"place": CARD, "ask": id, "text": "Yes"}})).unwrap();
     // Outdated recap (operator wrote while planning turn ran) does not self-approve.
     let planning = s.turn_started(BUILDER);
     let mut engine_plan = draft();

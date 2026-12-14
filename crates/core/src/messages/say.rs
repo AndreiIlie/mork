@@ -15,46 +15,46 @@ use crate::state::State;
 /// `say`: a request to the agent it addresses, which wakes it (3.4.5). A seat's `say` is the
 /// same as the operator's; its kind, which the buzz asks of a seat (fac-18), is kept with the message.
 pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
-    let Command::Say { place, to, text, images, kind, delivery, choice } = cmd else { return Decision::default() };
+    let Command::Say { place, to, text, images, kind, delivery, ask, choice } = cmd else { return Decision::default() };
     let (place, to, images, kind) = (place.as_str(), to.as_deref(), images.as_deref().unwrap_or_default(), *kind);
     let (delivery, choice) = (*delivery, *choice);
-    if choice.is_some() && !(*from == Sender::Operator || from.is_orchestrator()) {
-        return Decision::refused("only the operator or an orchestrator answers with a choice");
+    let named = to.or_else(|| places::addressee(text));
+    if ask.is_some() && !(*from == Sender::Operator || from.is_orchestrator()) {
+        return Decision::refused("only the operator or an orchestrator answers an ask");
+    }
+    if choice.is_some() && ask.is_none() {
+        return Decision::refused("a choice needs the answer ask ID: use --ask");
     }
     // The window's image-only message is a message (fac-321).
     if text.trim().is_empty() && images.is_empty() {
         return Decision::invalid("`text` is empty: a message needs words or an image");
     }
-    if let Some(words) = to_operator(state, from, place, to.or_else(|| places::addressee(text))) {
+    if let Some(words) = to_operator(state, from, place, named) {
         return Decision::refused(words);
     }
-    if place == MAIN && to.is_none() && places::addressee(text).is_none() && choice.is_none() {
+    if place == MAIN && named.is_none() && ask.is_none() {
         return unwoken(state, from, (MAIN, None, MessageKind::Request), text, images, kind, ctx);
     }
-    if let Some(label) = to_orchestrators(from, place, to.or_else(|| places::addressee(text)), (delivery, choice), ctx)
-    {
+    if let Some(label) = to_orchestrators(from, place, named, (delivery, ask.is_some()), ctx) {
         let post = |l: String| unwoken(state, from, (MAIN, Some(&l), MessageKind::Update), text, images, kind, ctx);
         return label.map_or_else(Decision::refused, post);
     }
     if let Some((post_place, label)) = to_orchestrator(state, from, to, ctx) {
         return unwoken(state, from, (&post_place, Some(&label), MessageKind::Update), text, images, kind, ctx);
     }
-    let (place, who) = match seat_routed(state, from, place, to.or_else(|| places::addressee(text)), ctx) {
-        Some(Ok(routed)) => routed,
-        Some(Err(e)) => return Decision::refused(e),
-        None => match places::addressed(state, place, to, text, ctx) {
-            // A child named in the room is posted to in its own DM (fac-191).
-            Ok(w) => (w.place.as_str().to_owned(), w),
-            Err(e) => return Decision::refused(e),
-        },
+    let (place, who) = match recipient(state, from, place, to, text, ctx) {
+        Ok(routed) => routed,
+        Err(e) => return Decision::refused(e),
     };
+    if let Err(e) =
+        super::images::allowed(state, from, images).and_then(|()| chosen(state, from, &who, ask.as_ref(), choice, ctx))
+    {
+        return Decision::refused(e);
+    }
     if delivery == Some(Delivery::Now)
         && let Some(e) = crate::decide::buzz::stopping(state, from, Some(&who.key), true)
     {
         return crate::decide::buzz::buzzed(from, cmd, e);
-    }
-    if let Err(e) = super::images::allowed(state, from, images).and_then(|()| chosen(state, from, &who, choice, ctx)) {
-        return Decision::refused(e);
     }
     let label = who.key.as_str().rsplit('/').find(|p| *p != "dm").unwrap_or("");
     let mut p = Poster::for_ctx(state, ctx);
@@ -62,7 +62,7 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
     if let Some(m) = p.last_message().filter(|_| choice.is_some()) {
         m.choice = choice;
     }
-    // His words are only ever a message: no engine question is answered by reading them (fac-335).
+    p.answer = ask.clone();
     if delivery.is_some() || !p.deliver(&who, from, seq) {
         p.wake(&who, from);
     }
@@ -75,24 +75,51 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
     d
 }
 
-// An answer's chosen option names one the addressed seat's open ask offers (fac-696): an orchestrator's, one the
-// ask given to it on its own project offers, as its message answers only that.
-fn chosen(state: &State, from: &Sender, who: &places::Who, choice: Option<u32>, ctx: Ctx<'_>) -> Result<(), String> {
-    let Some(n) = choice else { return Ok(()) };
-    let offers = |c: &mork_types::ask::Choices| usize::try_from(n).is_ok_and(|n| (1..=c.options.len()).contains(&n));
-    let given_to = |a: &mork_types::ask::Ask| {
-        super::asks::owns_ask(state, |id| state.cards.get(id).cloned(), ctx.config.mork.project.as_ref(), a, Some(from))
-    };
-    let open = state
-        .asks
-        .values()
-        .filter(|a| a.open && a.kind == AskKind::Answer && a.agent.as_ref() == Some(&who.key) && given_to(a));
-    if open.filter_map(|a| a.choices.as_ref()).any(offers) {
-        Ok(())
-    } else {
-        let whose = if from.is_orchestrator() { "open ask given you" } else { "open ask" };
-        Err(format!("{}'s {whose} offers no option {n}", who.key))
+fn recipient(
+    state: &State,
+    from: &Sender,
+    place: &str,
+    to: Option<&str>,
+    text: &str,
+    ctx: Ctx<'_>,
+) -> Result<(String, places::Who), String> {
+    if let Some(route) = seat_routed(state, from, place, to.or_else(|| places::addressee(text)), ctx) {
+        return route;
     }
+    // A child named in the room is posted to in its own DM (fac-191).
+    let who = places::addressed(state, place, to, text, ctx)?;
+    Ok((who.place.as_str().to_owned(), who))
+}
+
+fn chosen(
+    state: &State,
+    from: &Sender,
+    who: &places::Who,
+    ask: Option<&mork_types::AskId>,
+    choice: Option<u32>,
+    ctx: Ctx<'_>,
+) -> Result<(), String> {
+    let Some(id) = ask else { return Ok(()) };
+    let Some(a) = state.asks.get(id).filter(|a| {
+        a.open
+            && a.kind == AskKind::Answer
+            && a.agent.as_ref() == Some(&who.key)
+            && super::asks::owns_ask(
+                state,
+                |id| state.cards.get(id).cloned(),
+                ctx.config.mork.project.as_ref(),
+                a,
+                Some(from),
+            )
+    }) else {
+        return Err(format!("ask {id} is no longer open for you to answer here"));
+    };
+    if let Some(n) = choice
+        && !a.choices.as_ref().is_some_and(|c| usize::try_from(n).is_ok_and(|n| (1..=c.options.len()).contains(&n)))
+    {
+        return Err(format!("ask {id} offers no option {n}"));
+    }
+    Ok(())
 }
 
 // A seat's words for the operator, its plain words in main or a name that once posted for him, are refused (fac-390).
@@ -122,16 +149,14 @@ fn to_orchestrators(
     from: &Sender,
     place: &str,
     named: Option<&str>,
-    (delivery, choice): (Option<Delivery>, Option<u32>),
+    (delivery, answering): (Option<Delivery>, bool),
     ctx: Ctx<'_>,
 ) -> Option<Result<String, String>> {
     let Sender::Orchestrator(own) = from else { return None };
     let name = named.filter(|n| place == MAIN && places::names_orchestrator(n))?;
     let projects = &ctx.config.projects;
     Some(match name.strip_prefix(ORCHESTRATOR) {
-        _ if choice.is_some() => {
-            Err("a message to an orchestrator chooses no option: `choice` answers a seat's ask".into())
-        }
+        _ if answering => Err("a message to an orchestrator cannot answer a seat's ask".into()),
         _ if delivery.is_some() => {
             Err("`delivery` is for a seat's turn: a message to an orchestrator takes none".into())
         }

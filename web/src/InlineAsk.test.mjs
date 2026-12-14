@@ -202,3 +202,14 @@ test("the outline Build gate renders only the ordered deliverable list, optional
   assert.match(visualHtml, /Screens/);
   assert.match(visualHtml, /http:\/\/fac-974\.localhost:41001\//);
 });
+
+test("numbered choices remain enabled on a live operator hand and read-only when given", () => {
+  const hand = { ask: "ex-1/answer/2", kind: "answer", message_place: "ex-1", offers: [],
+    choices: { options: ["Keep", "Remove"] } };
+  const render = (given) => renderToStaticMarkup(createElement(InlineAsk, { live: true, hand: { ...hand, given } }));
+  const html = render(false);
+  assert.match(html, /aria-label="Choose 1. Keep"/);
+  assert.match(html, /aria-label="Choose 2. Remove"/);
+  assert.doesNotMatch(html, / disabled=""/);
+  assert.doesNotMatch(render(true), /<button/);
+});

@@ -59,12 +59,13 @@ impl Engine {
     }
 
     fn send_waiting_wake(&mut self, project: &ProjectId) {
-        if self.wakes.delivering.contains_key(project) {
+        if !self.has_live_wakes(project) {
             return;
         }
-        let Some(queue) = self.wakes.queues.get(project).filter(|q| !q.is_empty()) else { return };
+        let Some(queue) = self.wakes.queues.get(project) else { return };
         let Some(waiter) = self.wakes.waiting.remove(project) else { return };
-        let outcome = waiter.conn.answer_and_finish(waiter.id, json!({"wakes": queue}));
+        let lines: Vec<_> = queue.iter().map(super::Entry::text).collect();
+        let outcome = waiter.conn.answer_and_finish(waiter.id, json!({"wakes": lines}));
         self.wakes.delivering.insert(project.clone(), Batch { entries: queue.len(), outcome });
     }
 

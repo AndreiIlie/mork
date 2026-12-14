@@ -236,12 +236,12 @@ class Dial {
     }, PROBE_MS);
   }
 
-  private settle(id: number, err: Pick<ErrorBody, "message"> | null, ok: unknown): void {
+  private settle(id: number, err: ErrorBody | null, ok: unknown): void {
     const p = this.pending.get(id);
     if (p === undefined) return;
     this.pending.delete(id);
     if (err === null) p.resolve(ok);
-    else p.reject(new Error(err.message));
+    else p.reject(new Error(err.message, { cause: err.code }));
   }
 
   private write(request: Request | ComposerRequest): boolean {

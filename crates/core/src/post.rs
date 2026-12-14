@@ -28,6 +28,7 @@ pub struct Poster<'a> {
     pub ctx: crate::decide::Ctx<'a>,
     pub(crate) next_seq: u64,
     messages: Vec<Message>,
+    pub(crate) answer: Option<AskId>,
     places: BTreeMap<mork_types::PlaceId, Place>,
     agents: BTreeMap<AgentKey, Agent>,
     asks: BTreeMap<mork_types::AskId, Ask>,
@@ -56,6 +57,7 @@ impl<'a> Poster<'a> {
             ctx,
             next_seq: state.next_seq,
             messages: Vec::new(),
+            answer: None,
             places: BTreeMap::new(),
             agents: BTreeMap::new(),
             asks: BTreeMap::new(),
@@ -310,10 +312,17 @@ impl<'a> Poster<'a> {
         if *from == Sender::Operator || from.is_orchestrator() {
             // The operator may close an ask at will; an orchestrator may close only an ask it owns (fac-288).
             let last = self.messages.iter().rev().find(|m| m.from == *from);
-            let (intent, choice) = (last.and_then(|m| m.intent), last.and_then(|m| m.choice));
+            let intent = last.and_then(|m| m.intent);
             let mut given = crate::lifecycle::brief::close_given_plan(self, who, from, intent);
-            if choice.is_some() || !crate::lifecycle::brief::answering_mechanical(self, who, from, intent) {
-                given.extend(self.close_answers(&who.key, Some(from), true));
+            if let Some(id) = self.answer.take()
+                && let Some(mut ask) = self.get_ask(id.as_str())
+            {
+                if ask.given {
+                    given.push(id);
+                }
+                ask.close();
+                ask.answered_ms = Some(self.now);
+                self.put_ask(ask);
             }
             given.extend(self.close_by_message(who, from));
             // An orchestrator's message that closes a given ask is marked with it: plan or answer ask first (fac-160).
@@ -397,36 +406,14 @@ impl<'a> Poster<'a> {
         given
     }
 
-    /// Closes an agent's open `answer` ask; returns the ids of those that were given to an orchestrator.
-    pub fn close_answer(&mut self, key: &AgentKey) -> Vec<AskId> {
-        self.close_answers(key, None, false)
-    }
-
-    // An ask closed by the operator's or the orchestrator's message is answered then; one replaced or withdrawn is not.
-    fn close_answers(&mut self, key: &AgentKey, from: Option<&Sender>, answered: bool) -> Vec<AskId> {
-        let open: Vec<Ask> = self
-            .state
-            .asks
-            .values()
-            .chain(self.asks.values())
-            .filter(|a| {
-                a.kind == AskKind::Answer && a.open && self.closes_ask(a, from) && a.agent.as_ref() == Some(key)
-            })
-            .cloned()
-            .collect();
-        let mut given = Vec::new();
-        for mut a in open {
-            if a.given {
-                given.push(a.id.clone());
-            }
+    /// Withdraws or replaces the open question without marking it answered.
+    pub fn close_answer(&mut self, key: &AgentKey) {
+        let open =
+            self.all_asks().find(|a| a.kind == AskKind::Answer && a.open && a.agent.as_ref() == Some(key)).cloned();
+        if let Some(mut a) = open {
             a.close();
-            if answered {
-                a.answered_ms = Some(self.now);
-            }
-            self.asks.insert(a.id.clone(), a);
+            self.put_ask(a);
         }
-        given.sort();
-        given
     }
 
     /// Everything, as changes, with a journal line per message.

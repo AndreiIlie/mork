@@ -176,10 +176,12 @@ fn a_visual_card_keeps_its_mock_on_the_build_gate_and_written_plan_approve_on_de
 fn an_answers_choice_is_kept_and_one_the_ask_lacks_is_refused() {
     let mut s = start_at_brief();
     s.turn(BUILDER, asking(1));
-    let refused = s.operator(json!({"say": {"place": CARD, "text": "3", "choice": 3}}));
+    let refused =
+        s.operator(json!({"say": {"place": CARD, "text": "3", "ask": open_ask(&s, AskKind::Answer).id, "choice": 3}}));
     assert!(refused.is_err(), "option 3 isn't offered: {refused:?}");
     assert!(open_ask(&s, AskKind::Answer).open);
-    s.operator(json!({"say": {"place": CARD, "text": "2", "choice": 2}})).expect("option 2 is offered");
+    s.operator(json!({"say": {"place": CARD, "text": "2", "ask": open_ask(&s, AskKind::Answer).id, "choice": 2}}))
+        .expect("option 2 is offered");
     let answer = s.messages(CARD).into_iter().rfind(|m| m.text == "2").expect("the answer");
     assert_eq!(answer.choice, Some(2));
     assert!(!s.state.asks.values().any(|a| a.open && a.kind == AskKind::Answer));
@@ -189,7 +191,7 @@ fn an_answers_choice_is_kept_and_one_the_ask_lacks_is_refused() {
 fn an_orchestrators_choice_needs_the_ask_to_be_its_own_projects() {
     let mut s = start_at_brief();
     s.turn(BUILDER, asking(1));
-    let said = json!({"say": {"place": CARD, "text": "1", "choice": 1}});
+    let said = json!({"say": {"place": CARD, "text": "1", "ask": open_ask(&s, AskKind::Answer).id, "choice": 1}});
     let refused = s.cmd(Sender::Orchestrator("ex".into()), said.clone());
     assert!(refused.is_err(), "the ask is another project's: {refused:?}");
     assert!(s.messages(CARD).iter().all(|m| m.choice.is_none()), "no choice is kept");
@@ -575,4 +577,48 @@ fn a_live_rows_slot_mark_follows_parked_waits_and_engine_leases() {
     s.state.leases.insert(engine.id.clone(), engine);
     outside.slot_waits.insert(AgentKey::new(BUILDER));
     assert_eq!(slot_of(&s, &outside), Some(SlotState::Running), "running wins over a parked agent");
+}
+
+#[test]
+fn replacing_a_question_refuses_late_words_and_choices_without_effects() {
+    for from in [Sender::Operator, Sender::Orchestrator("web".into())] {
+        for number in [None, Some(1)] {
+            let mut s = start_at_brief();
+            s.turn(BUILDER, asking(1));
+            let old = open_ask(&s, AskKind::Answer);
+            s.cmd(from.clone(), json!({"say": {"place": CARD, "text": "Check again"}})).unwrap();
+            assert!(s.state.asks[&old.id].open);
+            s.turn(BUILDER, asking(1));
+            let current = open_ask(&s, AskKind::Answer);
+            assert_ne!(old.id, current.id);
+            assert_eq!(old.choices, current.choices);
+            assert!(s.state.asks[&old.id].answered_ms.is_none());
+            let mut say = json!({"say": {"place": CARD, "text": "Yes", "ask": old.id}});
+            if let Some(n) = number {
+                say["say"]["choice"] = json!(n);
+            }
+            let cmd = mork_types::Command::parse(&say, false).unwrap();
+            let d = s.apply(mork_core::decide::Event::Command { from: from.clone(), cmd });
+            assert_eq!(d.answer.unwrap().unwrap_err().code, mork_types::protocol::ErrorCode::Refused);
+            assert!(d.changes.is_empty() && d.intents.is_empty() && d.journal.is_empty());
+            assert!(s.state.asks[&current.id].open);
+            say["say"]["ask"] = json!(current.id);
+            s.cmd(from.clone(), say).unwrap();
+            assert!(!s.state.asks[&current.id].open);
+            assert!(s.state.asks[&current.id].answered_ms.is_some());
+            let last = s.messages(CARD).pop().unwrap();
+            assert_eq!(last.choice, number);
+            assert_eq!(last.delegated.as_ref(), from.is_orchestrator().then_some(&current.id));
+        }
+    }
+}
+
+#[test]
+fn an_answer_needs_the_right_seat_and_a_choice_needs_an_ask() {
+    let mut s = start_at_brief();
+    s.turn(BUILDER, asking(1));
+    let ask = open_ask(&s, AskKind::Answer).id;
+    assert!(s.operator(json!({"say": {"place": CARD, "text": "1", "choice": 1}})).is_err());
+    assert!(s.operator(json!({"say": {"place": "web-1/builder/dm", "text": "Yes", "ask": ask}})).is_err());
+    assert!(s.state.asks[&ask].open);
 }

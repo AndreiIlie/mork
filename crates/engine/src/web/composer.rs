@@ -188,6 +188,21 @@ mod tests {
     }
 
     #[test]
+    fn draft_answers_only_the_displayed_seat() {
+        for (text, bound) in
+            [("Yes", true), ("@builder Yes", true), ("@ex-1/builder Yes", true), ("@researcher-1 Hello", false)]
+        {
+            let context = json!({"place": "ex-1", "card": "ex-1", "to": "builder", "ask": "ex-1/answer/2"});
+            let draft = json!({"id": 7, "composer": {"context": context, "text": text, "images": [], "now": true}});
+            let Destination::Socket(line) = route(draft.to_string()) else { panic!("expected say") };
+            let frame: Value = serde_json::from_str(&line).unwrap();
+            let say = &frame["cmd"]["say"];
+            assert_eq!(say["ask"].as_str(), bound.then_some("ex-1/answer/2"));
+            assert_eq!(say["delivery"], "now");
+        }
+    }
+
+    #[test]
     fn slash_commands_keep_native_defaults_quoting_and_integer_precision() {
         assert_eq!(
             sent("/answer 18446744073709551615 'two words'", false, &["a"]),

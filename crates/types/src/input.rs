@@ -14,6 +14,8 @@ pub struct Context {
     pub place: String,
     pub card: Option<String>,
     pub to: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<crate::AskId>,
 }
 
 /// What a line means.
@@ -80,6 +82,9 @@ fn say(text: &str, images: &[String], ctx: &Context) -> Parsed {
     if text.is_empty() && images.is_empty() {
         return Parsed::Note(format!("✗ nothing to say to {to}: nothing sent"));
     }
+    let ask = ctx.ask.clone().filter(|_| {
+        to == ctx.to || to.strip_prefix(&ctx.place).and_then(|s| s.strip_prefix('/')) == Some(ctx.to.as_str())
+    });
     let to = (!to.is_empty()).then_some(to);
     let images = (!images.is_empty()).then(|| images.to_vec());
     Parsed::Send(Command::Say {
@@ -89,6 +94,7 @@ fn say(text: &str, images: &[String], ctx: &Context) -> Parsed {
         images,
         kind: None,
         delivery: None,
+        ask,
         choice: None,
     })
 }

@@ -128,6 +128,8 @@ pub enum Command {
         /// `now` cuts the recipient's running turn and continues its session with the message (fac-78); none, queued.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delivery: Option<Delivery>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ask: Option<crate::AskId>,
         /// The option of the addressed seat's open ask this answer chooses, by its number from 1 (fac-696).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         choice: Option<u32>,

@@ -78,7 +78,8 @@ export function SeatChat({
       navigate(action.action === "usage" ? SETTINGS_PATH.usage : cardPath(action.card));
     }
   };
-  const { draft, setText, remove, paste, submit } = usePlaceComposer(place, view, live, show);
+  const ask = view && asks.hands.find((h) => h.kind === "answer" && h.message_place === place)?.ask;
+  const { draft, setText, remove, paste, submit } = usePlaceComposer(place, view, live, show, ask);
   const commands = help?.place === place ? help.commands : undefined;
   const model = useSeatModel(seat, live);
   const cache = cacheWords(seat, nowMs);

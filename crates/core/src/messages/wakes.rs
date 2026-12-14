@@ -1,20 +1,56 @@
 //! What wakes a project's orchestrator (fac-265): one line Mork writes for each stream event it relays and for a
 //! card that ended. The haiku's prompt is made of these lines alone, so no seat's words may be in one.
 
-use mork_types::ProjectId;
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::Card;
 use mork_types::note::{Note, NoteWhat};
 use mork_types::orchestrator::OrchestratorWhat;
 use mork_types::state::ORCHESTRATOR;
+use mork_types::{AskId, ProjectId};
+use serde::{Deserialize, Serialize};
 
 use crate::state::State;
+
+const GIVEN: &str = "ask given to you: ";
+
+// Given lines already carry their ID verbatim. Opinions name only a place, which can have several asks.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Entry {
+    Line(String),
+    Opinion { ask: AskId, text: String },
+}
+
+impl Entry {
+    pub fn from_event(what: &OrchestratorWhat) -> Option<Self> {
+        let text = line(what)?;
+        Some(match what {
+            OrchestratorWhat::Opinion { ask, .. } => Self::Opinion { ask: ask.ask.clone(), text },
+            _ => Self::Line(text),
+        })
+    }
+
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Line(text) | Self::Opinion { text, .. } => text,
+        }
+    }
+
+    pub fn live(&self, state: &State) -> bool {
+        let id = match self {
+            Self::Line(text) => text.strip_prefix(GIVEN),
+            Self::Opinion { ask, .. } => Some(ask.as_str()),
+        };
+        // Startup loads all open asks, even for ended cards.
+        id.is_none_or(|id| state.asks.get(id).is_some_and(|ask| ask.open))
+    }
+}
 
 /// The line for `what`, in engine text alone, or none: an ask given to the orchestrators, an `opinion`, a review,
 /// a request (fac-474) and any other message from an orchestrator (fac-668).
 pub fn line(what: &OrchestratorWhat) -> Option<String> {
     Some(match what {
-        OrchestratorWhat::Given(a) => format!("ask given to you: {}", a.ask),
+        OrchestratorWhat::Given(a) => format!("{GIVEN}{}", a.ask),
         OrchestratorWhat::Opinion { ask, text } => format!("{} Ask in {}.", one_line(text), ask.place),
         OrchestratorWhat::Review { text, .. } => one_line(text),
         OrchestratorWhat::Message { from, place, request: true, .. } => format!("request from {from} in {place}"),

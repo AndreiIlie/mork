@@ -60,7 +60,8 @@ fn specification_prompt_distinguishes_open_answered_and_withdrawn_asks() {
 
     let plan = |s: &Sim| mork_core::agents::turns::plan(&s.state, &builder.into(), s.ctx(), false).unwrap().prompt;
     let wake = json!({"say": {"place": "web-1", "text": "Check again"}});
-    s.operator(json!({"say": {"place": "web-1", "text": "Yes"}})).unwrap();
+    let ask = s.state.asks.values().find(|a| a.open && a.kind == AskKind::Answer).unwrap().id.clone();
+    s.operator(json!({"say": {"place": "web-1", "ask": ask, "text": "Yes"}})).unwrap();
     let answered = plan(&s);
     assert!(
         answered.contains("Your latest ask closed on a reply.\nYou asked: Ship the change?\noperator replied: Yes\n")
@@ -211,7 +212,7 @@ fn nonvisual_build_waits_for_the_room_builders_open_answer() {
         assert!(card.plan.unwrap().deliverables[0].approved.is_none());
         assert!(s.state.asks[&answer].open);
 
-        s.operator(json!({"say": {"place": CARD, "text": "Keep the route."}})).unwrap();
+        s.operator(json!({"say": {"place": CARD, "ask": answer, "text": "Keep the route."}})).unwrap();
         assert!(!s.state.asks[&answer].open);
         s.recap(CARD, recap_reply());
         assert_eq!(s.stage(CARD), Stage::Build);

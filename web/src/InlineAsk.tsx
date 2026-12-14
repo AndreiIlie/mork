@@ -41,7 +41,7 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
     if (!live || answering !== null || busy !== null) return;
     setAnswering(n);
     setAnswerError(null);
-    sendCommand({ say: { place: hand.message_place, text: n, choice: Number(n) } })
+    sendCommand({ say: { place: hand.message_place, ask: hand.ask, text: n, choice: Number(n) } })
       .catch((e: unknown) => setAnswerError(e instanceof Error ? e.message : String(e)))
       .finally(() => setAnswering(null));
   };

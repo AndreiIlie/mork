@@ -235,8 +235,8 @@ fn finish_report(s: &mut Sim) {
 #[test]
 fn a_scheduled_or_auto_report_waits_for_the_answer_raised_with_it() {
     for trigger in [Trigger::Scheduled, Trigger::Auto] {
-        let (mut s, _) = pass_with_report_question(trigger);
-        s.operator(json!({"say": {"place": CARD, "text": "1", "choice": 1}})).unwrap();
+        let (mut s, ask) = pass_with_report_question(trigger);
+        s.operator(json!({"say": {"place": CARD, "text": "1", "ask": ask, "choice": 1}})).unwrap();
         finish_report(&mut s);
     }
 }

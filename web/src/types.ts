@@ -320,6 +320,7 @@ export type Command =
       images?: Array<string>;
       kind?: Intent;
       delivery?: Delivery;
+      ask?: AskId;
       choice?: number;
     } }
   | { "message.send-now": {
@@ -640,6 +641,7 @@ export type Context = {
   place: string;
   card: string | null;
   to: string;
+  ask?: AskId;
 };
 
 export type ContextView = {
