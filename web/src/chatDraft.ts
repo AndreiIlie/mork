@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { submitComposer, uploadImage } from "./bridge";
-import type { ComposerAction, PlaceView } from "./types";
+import type { ComposerAction, HandView, PlaceView } from "./types";
 import type { Attachment } from "./ui/Composer";
 
 interface DraftImage extends Attachment {
@@ -43,6 +43,15 @@ let nextImageId = 0;
 function subscribe(refresh: () => void) {
   subscribers.add(refresh);
   return () => { subscribers.delete(refresh); };
+}
+
+// The screen can announce a replacement before its message reaches the chat.
+export function displayedQuestion(view: PlaceView | undefined, hands: HandView[]) {
+  if (!view) return;
+  const hand = hands.find((h) => h.kind === "answer" && h.message_place === view.place);
+  if (hand && (view.messages.some((m) => m.seq === hand.seq) || view.pinned?.some((m) => m.seq === hand.seq))) {
+    return hand.ask;
+  }
 }
 
 export function editDraft(prev: Draft, ask: string | undefined, changes: Partial<Draft>): Draft {

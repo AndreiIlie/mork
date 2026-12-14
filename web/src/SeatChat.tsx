@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { RoomStream, type ChatAsks } from "./RoomStream";
 import { SeatModelPanel, useSeatModel } from "./SeatModel";
 import { CommandHelp } from "./CommandHelp";
-import { usePlaceComposer } from "./chatDraft";
+import { displayedQuestion, usePlaceComposer } from "./chatDraft";
 import { cardPath, navigate, SETTINGS_PATH } from "./route";
 import { coldMinutes, settingWords, wholeRating } from "./format";
 import { ContextRing } from "./ContextRing";
@@ -78,7 +78,7 @@ export function SeatChat({
       navigate(action.action === "usage" ? SETTINGS_PATH.usage : cardPath(action.card));
     }
   };
-  const ask = view && asks.hands.find((h) => h.kind === "answer" && h.message_place === place)?.ask;
+  const ask = displayedQuestion(view, asks.hands);
   const { draft, setText, remove, paste, submit } = usePlaceComposer(place, view, live, show, ask);
   const commands = help?.place === place ? help.commands : undefined;
   const model = useSeatModel(seat, live);

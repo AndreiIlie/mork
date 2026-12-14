@@ -24,10 +24,11 @@ pub enum Entry {
 impl Entry {
     pub fn from_event(what: &OrchestratorWhat) -> Option<Self> {
         let text = line(what)?;
-        Some(match what {
-            OrchestratorWhat::Opinion { ask, .. } => Self::Opinion { ask: ask.ask.clone(), text },
-            _ => Self::Line(text),
-        })
+        if let OrchestratorWhat::Opinion { ask, .. } = what {
+            Some(Self::Opinion { ask: ask.ask.clone(), text })
+        } else {
+            Some(Self::Line(text))
+        }
     }
 
     pub fn text(&self) -> &str {

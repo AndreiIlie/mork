@@ -142,7 +142,7 @@ fn answer(s: &mut Sim, card: &str, kind: AskKind) {
     if kind == AskKind::Answer {
         say["ask"] = json!(id);
     }
-    s.cmd(Sender::Orchestrator("web".into()), json!({"say": say})).unwrap();
+    assert!(s.cmd(Sender::Orchestrator("web".into()), json!({"say": say})).is_ok());
     assert!(!s.state.asks[&id].open, "{kind:?}: the orchestrator's answer closes it");
     assert_eq!(s.messages(card).last().and_then(|m| m.delegated.as_ref()), Some(&id));
 }

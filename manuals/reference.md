@@ -895,7 +895,8 @@ Only the operator or the orchestrator responsible for the ask can use `--ask`.
 The ID must still name an open `answer` ask of the addressed seat that the sender can answer.
 If it was replaced, closed or otherwise unavailable, Mork refuses the whole message without posting it, waking the seat or closing another ask.
 Without `--ask` a message leaves every `answer` ask open, whatever its `kind`.
-An operator message still closes the seat's `blocked` and `error` asks and its card's `stuck` ask. An orchestrator message closes only those given to it.
+An operator message still closes the seat's `blocked` and `error` asks and its card's `stuck` ask.
+An orchestrator message closes only those given to it.
 From the operator, in its own room, a recap waiting from the agent holding the specification is withdrawn.
 From the card's own project's orchestrator, in the specification holder's own room while that card's open outline ask (`approve-brief`) is given to it and it is not answering the holder's unanswered mechanical request, its message withdraws the waiting recap, closes the outline ask and is marked as answering it on the operator's delegation.
 Any other orchestrator message leaves a standing recap as it was.
@@ -911,9 +912,11 @@ An unreadable file, blank text or a serialized request over 1 MiB exits 2 before
 An agent with no turn running, or paused, has it as an ordinary message.
 Add `--choice <n>` to `--ask <id>` to select an option by number, starting at 1.
 Mork keeps the choice with the message and refuses a choice without an ID or a number the named ask does not offer.
-The window's numbered buttons send the ask ID. Routed options appear as numbered lines without buttons.
+The window's numbered buttons send the ask ID.
+Routed options appear as numbered lines without buttons.
 The operator can still reply in the composer, which remembers the displayed answer ask when a draft starts and sends its ID only to that seat.
-If the ask changes, a refused draft keeps its text. Review the new question before editing the draft to answer it.
+If the ask changes, a refused draft keeps its text.
+Review the new question before editing the draft to answer it.
 Without `delivery`, a message from the operator, an orchestrator or the agent's parent reaches the running turn between tool calls, including a parent's reply message to its child.
 Claude stages the message for its next model call and walled Codex steers the turn with it.
 The engine's report of a child's ended turn (finished its task, passed or failed its topic, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
