@@ -90,8 +90,8 @@ fn an_outlines_typed_sketch_stays_on_the_card_while_the_build_gate_shows_only_de
     s.cmd(
         Sender::Agent(BUILDER.into()),
         json!({"deliverables": {"card": CARD, "names": [
-            "Backend | Add the compact gate",
-            "Web | Render the Build button",
+            "Backend | Add the compact gate | backend=3.5",
+            "Web | Render the Build button | ui=2.5",
         ]}}),
     )
     .unwrap();

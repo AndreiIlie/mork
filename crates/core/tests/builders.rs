@@ -40,7 +40,12 @@ fn as_builder(s: &mut Sim, cmd: Value) -> Result<Value, mork_types::protocol::Er
 }
 
 fn cut(s: &mut Sim, names: &[&str]) {
-    let names: Vec<_> = names.iter().map(|name| format!("{name} | Implement {name}")).collect();
+    let rated: Vec<_> = names.iter().map(|&name| (name, "reasoning=3.4")).collect();
+    cut_rated(s, &rated);
+}
+
+fn cut_rated(s: &mut Sim, specs: &[(&str, &str)]) {
+    let names: Vec<_> = specs.iter().map(|(name, diff)| format!("{name} | Implement {name} | {diff}")).collect();
     as_builder(s, json!({"deliverables": {"card": CARD, "names": names}})).unwrap();
 }
 
@@ -49,13 +54,23 @@ fn deliverables_require_separate_entries_for_comma_joined_strings() {
     let mut s = Sim::new();
     start(&mut s);
     let full = |names| json!({"deliverables": {"card": CARD, "names": names}});
-    let err = as_builder(&mut s, full(json!("Read | Load, Show | Render"))).unwrap_err();
-    assert!(err.message.contains("give each 'Title | Intent' separately"));
-    as_builder(&mut s, full(json!("Read, compare | Load, validate, and compare"))).unwrap();
+    let err = as_builder(&mut s, full(json!("Read | Load | reasoning=3.5, Show | Render | ui=3.0"))).unwrap_err();
+    assert!(err.message.contains("give each 'Title | Intent | Difficulty' separately"), "{}", err.message);
+    for (bad, why) in [
+        (json!("Read | Load"), "Title | Intent | Difficulty"),
+        (json!("Read | Load | 3.5"), "rated per topic"),
+        (json!("Read | Load | correctness=3.5"), "isn't a builder topic"),
+        (json!("Read | Load | "), "Title | Intent | Difficulty"),
+    ] {
+        let err = as_builder(&mut s, full(bad)).unwrap_err();
+        assert!(err.message.contains(why), "{why}: {}", err.message);
+    }
+    as_builder(&mut s, full(json!("Read, compare | Load, validate, and compare | backend=3.5,reasoning=3.4"))).unwrap();
     let plan = s.card(CARD).plan.unwrap();
     assert_eq!(plan.deliverables.len(), 1);
     assert_eq!(plan.deliverables[0].name, "Read, compare");
     assert_eq!(plan.deliverables[0].intent, "Load, validate, and compare");
+    assert_eq!(plan.deliverables[0].difficulty, Some(builder_rating("backend=3.5,reasoning=3.4")));
 
     s.board("web-2", "web");
     s.operator(json!({"start": {"card": "web-2", "mode": "report", "difficulty": "2.0"}})).unwrap();
@@ -64,7 +79,9 @@ fn deliverables_require_separate_entries_for_comma_joined_strings() {
     let err = s.operator(plain(json!("Read, Show"))).unwrap_err();
     assert!(err.message.contains("use a JSON array"));
     s.operator(plain(json!(["Read, compare", "Show"]))).unwrap();
-    assert_eq!(s.card("web-2").plan.unwrap().deliverables[0].name, "Read, compare");
+    let report_plan = s.card("web-2").plan.unwrap();
+    assert_eq!(report_plan.deliverables[0].name, "Read, compare");
+    assert_eq!(report_plan.deliverables[0].difficulty, None);
 }
 
 fn draft() -> Value {
@@ -73,15 +90,15 @@ fn draft() -> Value {
     r
 }
 
-// The outline's recap in Spec: the first deliverable's rating, below the start's, and what its session must know.
+// The outline's recap in the first session: it hands off what the first deliverable's fresh session must know.
 fn outline() -> Value {
     let mut r = reply("brief-ready", "Outline");
     r["hand"]["message"] = json!("The parser, then what shows it.");
-    (r["next_difficulty"], r["handoff"]) = (json!("reasoning=3.4"), json!(OUTLINE));
+    r["handoff"] = json!(OUTLINE);
     r
 }
 
-// The card leaves Spec: cut into `names`, its outline recapped and approved, its first deliverable planned next.
+// The card leaves the first session: cut into `names`, its outline recapped and approved, its first deliverable planned next.
 fn outlined(s: &mut Sim, names: &[&str]) {
     cut(s, names);
     s.turn(BUILDER, outline());
@@ -89,11 +106,23 @@ fn outlined(s: &mut Sim, names: &[&str]) {
     assert!(s.stage(CARD) == Stage::Brief && s.card(CARD).approval.is_some());
 }
 
+fn outlined_rated(s: &mut Sim, specs: &[(&str, &str)]) {
+    cut_rated(s, specs);
+    s.turn(BUILDER, outline());
+    s.operator(json!({"approve": {"card": CARD}})).unwrap();
+    assert!(s.stage(CARD) == Stage::Brief && s.card(CARD).approval.is_some());
+}
+
 // The card at build, its outline cut into `names` and the first deliverable's plan recorded under the outline approval.
 fn building(names: &[&str]) -> Sim {
+    let rated: Vec<_> = names.iter().map(|&name| (name, "reasoning=3.4")).collect();
+    building_rated(&rated)
+}
+
+fn building_rated(specs: &[(&str, &str)]) -> Sim {
     let mut s = Sim::new();
     start(&mut s);
-    outlined(&mut s, names);
+    outlined_rated(&mut s, specs);
     s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
     assert_eq!(s.stage(CARD), Stage::Build);
@@ -121,9 +150,9 @@ fn refusal(s: &mut Sim, r: Value) -> String {
     }
 }
 
-fn rollover(review: Value, next: Value, handoff: Value) -> Value {
+fn rollover(review: Value, handoff: Value) -> Value {
     let mut r = reply("built", "Engine done");
-    (r["review"], r["next_difficulty"], r["handoff"]) = (review, next, handoff);
+    (r["review"], r["handoff"]) = (review, handoff);
     r
 }
 
@@ -162,7 +191,7 @@ fn the_spec_session_recaps_the_outline_with_its_first_deliverables_rating_and_ha
     let mut s = Sim::new();
     start(&mut s);
     assert!(offers(&s, Outcome::BriefReady) && !offers(&s, Outcome::Built));
-    assert!(s.card(CARD).peak_difficulty.is_none(), "the Spec session's rating is no deliverable's");
+    assert!(s.card(CARD).peak_difficulty.is_none(), "the first session's rating is no deliverable's");
     let spec = s.turn_started(BUILDER);
     assert!(!s.state.jobs[&spec].checkout_writer);
     finish(&mut s, spec, outline());
@@ -171,23 +200,31 @@ fn the_spec_session_recaps_the_outline_with_its_first_deliverables_rating_and_ha
     s.turn(BUILDER, outline());
     let c = s.card(CARD);
     assert!(c.draft.is_some() && c.recap && c.approval.is_none());
-    let kept = c.plan.unwrap().handoff.unwrap();
-    assert_eq!((kept.next_difficulty, kept.handoff.as_str()), (builder_rating("reasoning=3.4"), OUTLINE));
+    let plan = c.plan.unwrap();
+    assert_eq!(plan.handoff.as_deref(), Some(OUTLINE));
+    assert_eq!(plan.deliverables[0].difficulty, Some(builder_rating("reasoning=3.4")));
     assert!(offered(&s).text.starts_with("Approve the outline"), "{}", offered(&s).text);
     assert!(s.open_jobs(|p| matches!(p, Purpose::Bundle { .. })).is_empty(), "a read-only turn captures nothing");
 
     let mut rated = outline();
     rated["review"] = json!(3.5);
-    let (mut unrated, mut bare) = (outline(), outline());
-    (unrated["next_difficulty"], bare["handoff"]) = (Value::Null, json!(" "));
-    for r in [draft(), rated, unrated, bare] {
+    let mut bare = outline();
+    bare["handoff"] = json!(" ");
+    for r in [draft(), rated, bare] {
         let mut s = Sim::new();
         start(&mut s);
         cut(&mut s, &["Engine"]);
         let reason = recap_refused(&mut s, r);
-        assert!(reason.contains("recaps the outline") && reason.contains("`next_difficulty`"), "{reason}");
-        assert!(reason.contains("`handoff`") && reason.contains("`review` null"), "{reason}");
+        assert!(reason.contains("recaps the outline") && reason.contains("`handoff`"), "{reason}");
+        assert!(reason.contains("`review` null"), "{reason}");
     }
+    let mut legacy = outline();
+    legacy["next_difficulty"] = json!("reasoning=3.4");
+    let mut s = Sim::new();
+    start(&mut s);
+    cut(&mut s, &["Engine"]);
+    let reason = recap_refused(&mut s, legacy);
+    assert!(reason.contains("next_difficulty"), "unknown field refused at schema 13: {reason}");
 }
 
 #[test]
@@ -210,6 +247,14 @@ fn a_cut_while_the_outline_waits_keeps_its_rating_and_handoff_only_with_its_reca
     let c = s.card(CARD);
     assert!(c.draft.is_none() && !c.recap && c.plan.unwrap().handoff.is_none(), "another cut drops both");
     assert!(!s.state.asks.values().any(|a| a.open && a.kind == AskKind::ApproveBrief));
+
+    let mut s = Sim::new();
+    start(&mut s);
+    cut_rated(&mut s, &[("Engine", "reasoning=3.4")]);
+    s.turn(BUILDER, outline());
+    cut_rated(&mut s, &[("Engine", "backend=4.0")]);
+    let c = s.card(CARD);
+    assert!(c.draft.is_none() && !c.recap && c.plan.unwrap().handoff.is_none(), "a rating change withdraws the recap");
 }
 
 #[test]
@@ -233,7 +278,8 @@ fn the_outlines_approve_starts_the_fresh_session_that_plans_and_builds_the_first
     assert_eq!(asked.headline, "Plan the next deliverable");
     assert!(asked.text.contains("This session is fresh for Engine") && asked.text.contains(OUTLINE), "{}", asked.text);
     assert!(offers(&s, Outcome::BriefReady) && !offers(&s, Outcome::Built));
-    let again = json!({"deliverables": {"card": CARD, "names": ["Engine | Parse", "Window | Show"]}});
+    let again =
+        json!({"deliverables": {"card": CARD, "names": ["Engine | Parse | reasoning=3.4", "Window | Show | ui=3.0"]}});
     assert!(as_builder(&mut s, again).unwrap_err().message.contains("sending the card back to brief"));
 
     let (planning, prompt) = agy_turn(&mut s);
@@ -409,9 +455,8 @@ fn the_builder_spawns_researchers_but_no_other_card_seat() {
 #[test]
 fn the_last_deliverables_built_needs_its_review_rating_and_nothing_else() {
     let cases = [
-        (rollover(Value::Null, Value::Null, Value::Null), "review foreman's difficulty"),
-        (rollover(json!(3.5), json!("reasoning=3.0"), Value::Null), "submits the card"),
-        (rollover(json!(3.5), Value::Null, json!(HANDOFF)), "submits the card"),
+        (rollover(Value::Null, Value::Null), "review foreman's difficulty"),
+        (rollover(json!(3.5), json!(HANDOFF)), "submits the card"),
     ];
     for (r, why) in cases {
         let mut s = building(&["Engine"]);
@@ -426,14 +471,11 @@ fn the_last_deliverables_built_needs_its_review_rating_and_nothing_else() {
 }
 
 #[test]
-fn a_deliverable_another_follows_needs_its_next_rating_and_handoff() {
+fn a_deliverable_another_follows_needs_its_handoff_alone() {
     let cases = [
-        (rollover(json!(3.5), json!("reasoning=3.0"), json!(HANDOFF)), "`review` is null"),
-        (rollover(Value::Null, Value::Null, json!(HANDOFF)), "next_difficulty"),
-        (rollover(Value::Null, json!("reasoning=3.0"), Value::Null), "handoff"),
-        (rollover(Value::Null, json!("reasoning=3.0"), json!("  ")), "handoff"),
-        (rollover(Value::Null, json!("correctness=3.0"), json!(HANDOFF)), "isn't a builder topic"),
-        (rollover(Value::Null, json!("3.5"), json!(HANDOFF)), "rated per topic"),
+        (rollover(json!(3.5), json!(HANDOFF)), "`review` is null"),
+        (rollover(Value::Null, Value::Null), "handoff"),
+        (rollover(Value::Null, json!("  ")), "handoff"),
     ];
     for (r, why) in cases {
         let mut s = building(&["Engine", "Window"]);
@@ -445,8 +487,8 @@ fn a_deliverable_another_follows_needs_its_next_rating_and_handoff() {
 
 #[test]
 fn a_finished_deliverable_rolls_over_into_a_fresh_session_at_brief() {
-    let mut s = building(&["Engine", "Window"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2,reasoning=3.8"), json!(HANDOFF)));
+    let mut s = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "ui=4.2,reasoning=3.8")]);
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     assert!(s.card(CARD).gates.rollover.is_some());
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     let c = s.card(CARD);
@@ -468,8 +510,8 @@ fn a_finished_deliverable_rolls_over_into_a_fresh_session_at_brief() {
 
 #[test]
 fn the_next_deliverable_is_planned_fresh_and_its_built_submits_the_card() {
-    let mut s = building(&["Engine", "Window"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    let mut s = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "reasoning=3.8")]);
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     let (planning, prompt) = s.turn_started_with_argv(BUILDER, &["x"]);
     let job = &s.state.jobs[&planning];
@@ -481,7 +523,7 @@ fn the_next_deliverable_is_planned_fresh_and_its_built_submits_the_card() {
     assert!(!s.card(CARD).recap);
     let request = s.engine_to(CARD, "builder").pop().unwrap().text;
     assert!(request.contains("Implement Window") && request.contains("`review`"), "{request}");
-    let last = rollover(json!(3.5), json!("reasoning=3.0"), json!(HANDOFF));
+    let last = rollover(json!(3.5), json!(HANDOFF));
     assert!(refusal(&mut s, last).contains("submits the card"));
     s.turn(BUILDER, reply("built", "Window done"));
     s.take(CARD, "h2", "base1", &["src/engine.rs", "src/window.rs"]);
@@ -494,8 +536,8 @@ fn the_next_deliverable_is_planned_fresh_and_its_built_submits_the_card() {
 
 #[test]
 fn the_last_deliverables_session_starts_fresh_at_its_first_fix_and_keeps_warm_after_it() {
-    let mut s = building(&["Engine", "Window"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    let mut s = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "reasoning=3.8")]);
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
@@ -514,8 +556,8 @@ fn the_last_deliverables_session_starts_fresh_at_its_first_fix_and_keeps_warm_af
 
 #[test]
 fn a_session_started_new_before_its_first_fix_keeps_a_warm_session_at_the_next() {
-    let mut s = building(&["Engine", "Window"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    let mut s = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "reasoning=3.8")]);
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
@@ -548,14 +590,18 @@ fn peak() -> Difficulty {
     builder_rating("backend=3.3,reasoning=3.4,ui=1.5")
 }
 
-// A three-deliverable card, its first rated reasoning 3.4, each later one rated lower in some topic, all built.
+// A three-deliverable card, each rated in `deliverables`, all built.
 fn last_built() -> Sim {
-    let mut s = building(&["Engine", "Window", "Docs"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("backend=3.3,reasoning=2.0"), json!(HANDOFF)));
+    let mut s = building_rated(&[
+        ("Engine", "reasoning=3.4"),
+        ("Window", "backend=3.3,reasoning=2.0"),
+        ("Docs", "backend=2.4,reasoning=2.0,ui=1.5"),
+    ]);
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
-    s.turn(BUILDER, rollover(Value::Null, json!("backend=2.4,reasoning=2.0,ui=1.5"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h2", "base1", &["src/engine.rs", "src/window.rs"]);
     s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
@@ -663,7 +709,7 @@ fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
     let (passed, current) = (OverviewStageAt::Passed, OverviewStageAt::Current);
     let mut s = Sim::new();
     start(&mut s);
-    outlined(&mut s, &["Engine", "Window"]);
+    outlined_rated(&mut s, &[("Engine", "reasoning=3.4"), ("Window", "ui=4.2")]);
     // The outline's approve ends Spec: the first deliverable's plan is the Build's first step (fac-964).
     let (stages, pipeline) = rail(&s);
     assert_eq!(
@@ -686,7 +732,7 @@ fn the_rail_lists_each_deliverable_as_its_builder_session_with_its_seats() {
     let seat = view.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
     let picked =
         SessionPick { label: seat.label.clone(), effort: seat.effort.clone(), difficulty: seat.difficulty.clone() };
-    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     let (stages, pipeline) = rail(&s);
     assert_eq!(
@@ -715,10 +761,10 @@ fn back_to_brief_while_planning_a_later_deliverable_starts_a_new_spec() {
     let mut s = Sim::new();
     start(&mut s);
     let spawned = as_builder(&mut s, spawn("researcher", "code=3.0")).unwrap();
-    outlined(&mut s, &["Engine", "Window"]);
+    outlined_rated(&mut s, &[("Engine", "reasoning=3.4"), ("Window", "ui=4.2")]);
     s.draw(CARD, "The plan.");
     s.turn(BUILDER, draft());
-    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.2"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     s.operator(json!({"brief": {"card": CARD}})).unwrap();
     let (stages, pipeline) = rail(&s);
@@ -798,14 +844,14 @@ fn rolled_nothing_over(s: &Sim, asked: &str) {
 #[test]
 fn a_rollover_built_on_a_dirty_tree_or_a_rewritten_push_rolls_nothing_over() {
     let mut s = building(&["Engine", "Window"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     let job = s.open_jobs(|p| matches!(p, Purpose::Bundle { .. }))[0].clone();
     s.end_job(&job, json!({"branch": CARD, "clean": false, "dirty": ["src/engine.rs"], "bundle": false}));
     s.settle_actions();
     rolled_nothing_over(&s, "Commit your changes");
 
     let mut s = building(&["Engine", "Window"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     rewritten_take(&mut s, "h1");
     rolled_nothing_over(&s, "Add commits on top");
 }
@@ -818,10 +864,10 @@ fn next_pair(s: &Sim, key: &str) -> mork_types::state::Choice {
 
 #[test]
 fn a_rollover_keeps_the_operators_pick_and_rates_the_dm_alike() {
-    let mut s = building(&["Engine", "Window"]);
+    let mut s = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "ui=4.6,reasoning=2.1")]);
     s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
     s.operator(json!({"pick": {"agent": BUILDER, "model": "claude-fable-5-2", "effort": "max"}})).unwrap();
-    s.turn(BUILDER, rollover(Value::Null, json!("ui=4.6,reasoning=2.1"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     assert_eq!(s.stage(CARD), Stage::Brief);
     let pair = next_pair(&s, BUILDER);
@@ -835,9 +881,9 @@ fn a_rollover_keeps_the_operators_pick_and_rates_the_dm_alike() {
 
 #[test]
 fn a_rollover_on_a_closed_pool_keeps_the_launched_pair_waiting_for_an_open_one() {
-    let mut s = building(&["Engine", "Window"]);
+    let mut s = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "reasoning=3.8")]);
     let launched = next_pair(&s, BUILDER);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.state.stances.get_mut("codex").unwrap().stance = mork_types::usage::Stance::Skip;
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     assert_eq!(s.stage(CARD), Stage::Brief, "the rollover itself waits for no pool");
@@ -908,7 +954,7 @@ fn engine_approved(s: &mut Sim) -> [Value; 2] {
 
 // Engine rolled over: Window's plan starts fresh, a visual card's approved mock open again for it.
 fn window_planned(s: &mut Sim, visual: bool) {
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/a.rs"]);
     assert_eq!(s.card(CARD).mock.map(|m| m.step), visual.then_some(MockStep::Open));
     let planning = s.turn_started(BUILDER);
@@ -980,7 +1026,7 @@ fn non_visual_deliverable_stops_on_asks_and_outdated_messages_and_preserves_revi
     // Next turn reads the message and self-approves under the outline approval.
     s.turn(BUILDER, draft());
     assert_eq!(s.stage(CARD), Stage::Build);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     s.draw(CARD, "Window plan.");
     s.turn(BUILDER, draft());
@@ -1009,7 +1055,7 @@ fn visual_at_the_next_plan(early: bool, after: bool) -> Sim {
         cut(&mut s, &["Window"]);
         return s;
     }
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);
     if after {
         let opened = s.card(CARD).mock.unwrap();
@@ -1053,7 +1099,7 @@ fn failed_capture_and_held_take_block_writable_turns_and_dropped_take_clears_rol
 
     // A failed capture bundle holds writable turns while rollover stays armed until resumed.
     let mut s = building(&["Engine", "Window"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     let bundle = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Bundle { card, .. } if card.as_str() == CARD));
     assert_eq!(bundle.len(), 1);
     s.apply(Event::JobEnded { id: bundle[0].clone(), end: JobEnd::Failed { words: "disk full".into() } });
@@ -1064,7 +1110,7 @@ fn failed_capture_and_held_take_block_writable_turns_and_dropped_take_clears_rol
 
     // A held take also blocks writable turns, and dropping it clears built_pending and rollover.
     let mut s = building(&["Engine", "Window"]);
-    s.turn(BUILDER, rollover(Value::Null, json!("reasoning=3.8"), json!(HANDOFF)));
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     let bundle = s.open_jobs(|p| matches!(p, mork_types::work::Purpose::Bundle { card, .. } if card.as_str() == CARD));
     s.end_job(&bundle[0], json!({"branch": CARD, "head": sha("h1"), "clean": true, "dirty": [], "bundle": true}));
     let take_id = s
@@ -1186,8 +1232,8 @@ fn closed_mid_work_marks_unfinished_spec_build_and_report_neutrally() {
     assert_eq!(stages[0].at, Closed);
     assert_eq!(pipeline[0].at, StageAt::ToCome);
 
-    let mut at_build = building(&["Engine", "Window", "Polish"]);
-    at_build.turn(BUILDER, rollover(Value::Null, json!("ui=3.0"), json!(HANDOFF)));
+    let mut at_build = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "ui=3.0"), ("Polish", "ui=2.0")]);
+    at_build.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
     at_build.take(CARD, "h1", "base1", &["src/engine.rs"]);
     let (planning, _) = at_build.turn_started_with_argv(BUILDER, &["x"]);
     at_build.draw(CARD, "The plan.");
@@ -1211,18 +1257,50 @@ fn closed_mid_work_marks_unfinished_spec_build_and_report_neutrally() {
     assert_eq!(r_pipeline[0].at, StageAt::ToCome);
 }
 
-// fac-982: a builder's prompt carries the one routing rule, and its Spec no sparring and no default update.
+// fac-982: the first session checks the agreed specification against the code, cuts rated deliverables, and carries no
+// sparring, co-design or `next_difficulty` prompt wording.
 #[test]
 fn a_builders_spec_prompt_routes_its_asks_to_the_orchestrator_and_spars_nothing() {
     let mut s = Sim::new();
     start(&mut s);
     let (_, _, prompt) = s.turn_planned(BUILDER, &["x"]);
-    let rule = "## Your asks\n\nRaise open specification questions and blockers in your flagged hand: the engine gives each ask to the project's orchestrator";
+    let rule = "## Your asks\n\nRaise open work questions and blockers in your flagged hand: the engine routes each ask to the project's orchestrator";
     assert_eq!(prompt.matches(rule).count(), 1, "{prompt}");
-    assert!(prompt.contains("You lead the design."), "{prompt}");
-    // Words only the removed level, sparring and default-update prompt texts held: no manual or role has them.
+    assert!(
+        prompt.contains("This first session checks the agreed specification on the card against the code"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("`Title | Intent | Difficulty`"), "{prompt}");
+    assert!(prompt.contains("approves no build and grants no reserved action"), "{prompt}");
+    // Words only the removed level, sparring, co-design and `next_difficulty` prompt texts held.
     let told = "never word it as options, never end a turn for it";
-    for gone in ["Current level:", "Delegation is off: before any recap", "gets no ask and no decision note", told] {
+    for gone in [
+        "Current level:",
+        "Delegation is off: before any recap",
+        "gets no ask and no decision note",
+        told,
+        "You lead the design.",
+        "This is Spec: settle the card's rough outline",
+        "first deliverable's difficulty per builder topic in `next_difficulty`",
+    ] {
         assert!(!prompt.contains(gone), "{gone}: {prompt}");
     }
+    let ask = s.engine_to(CARD, "builder").pop().unwrap();
+    assert_eq!(ask.headline, "Check the specification");
+    assert!(ask.text.contains("propose a simpler alternative or recommend dropping the approach"), "{}", ask.text);
+    assert!(!ask.text.contains("next_difficulty"), "{}", ask.text);
+
+    outlined(&mut s, &["Engine", "Window"]);
+    s.draw(CARD, "The plan.");
+    s.turn(BUILDER, draft());
+    let build_req = s.engine_to(CARD, "builder").pop().unwrap();
+    assert!(build_req.text.contains("`handoff`") && !build_req.text.contains("next_difficulty"), "{}", build_req.text);
+
+    s.operator(json!({"brief": {"card": CARD}})).unwrap();
+    let rebrief = s.engine_to(CARD, "builder").pop().unwrap();
+    assert!(
+        rebrief.text.contains("`Title | Intent | Difficulty`") && !rebrief.text.contains("next_difficulty"),
+        "{}",
+        rebrief.text
+    );
 }

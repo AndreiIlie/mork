@@ -100,11 +100,11 @@ pub fn reply(outcome: &str, headline: &str) -> Value {
     })
 }
 
-/// A Spec session's recap of its outline: it rates and hands off the first deliverable (fac-964).
+/// A first session's recap of its outline: it hands off what the first deliverable's fresh session must know.
 pub fn outline_recap() -> Value {
     let mut r = reply("brief-ready", "The outline");
     r["hand"]["message"] = json!("The outline: one deliverable.");
-    (r["next_difficulty"], r["handoff"]) = (json!("reasoning=3.5"), json!("Read src first."));
+    r["handoff"] = json!("Read src first.");
     r
 }
 

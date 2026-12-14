@@ -1,8 +1,8 @@
 //! A deliverable another follows ends with its `built`: its head and handoff kept, the card goes back to brief and a
-//! fresh builder session, rated by that `built`, plans the next. The outline's approve starts the first one's alike.
+//! fresh builder session, rated as `deliverables` recorded, plans the next. The outline's approve starts the first alike.
 
 use mork_types::ask::AskKind;
-use mork_types::card::{Approval, Card, PendingRollover, Stage};
+use mork_types::card::{Approval, Card, Stage};
 use mork_types::choice::Difficulty;
 use mork_types::reply::Role;
 use mork_types::{CardId, Sha};
@@ -15,7 +15,7 @@ use crate::post::Poster;
 pub(super) const HEADLINE: &str = "Plan the next deliverable";
 
 /// Finishes the current deliverable at the card's captured head and asks the fresh session for the next one's plan.
-pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover, ctx: Ctx<'_>) {
+pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, handoff: String, ctx: Ctx<'_>) {
     let (Some(head), id) = (card.head.clone(), card.id.clone()) else { return };
     let from = started_at(&card);
     let Some(plan) = card.plan.as_mut() else { return };
@@ -24,15 +24,16 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
     if let Some(approved) = done.approved.as_mut() {
         approved.verified = Some(head.clone());
     }
-    done.handoff = Some(next.handoff.clone());
+    done.handoff = Some(handoff.clone());
     let name = done.name.clone();
     plan.current = i + 1;
-    let following = plan.deliverables.get(i + 1).map_or_else(String::new, |d| d.name.clone());
+    let Some(next) = plan.deliverables.get(i + 1) else { return };
+    let (following, Some(next_difficulty)) = (next.name.clone(), next.difficulty.clone()) else { return };
     card.stage = Stage::Brief;
     (card.draft, card.sketch, card.recap) = (None, None, false);
     card.recaps.clear();
     (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
-    super::fix_rating::raise_peak(&mut card, &next.next_difficulty);
+    super::fix_rating::raise_peak(&mut card, &next_difficulty);
     let visual = card.visual;
     super::visual::planning(p, card, ctx);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
@@ -42,26 +43,29 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, next: PendingRollover
         "{name} is finished at {head}, its commits `{range}`. This session is fresh for {following}: read the card, its \
          outline, its standing decisions and the finished deliverables' handoffs, and the committed diff (`git log -p \
          {range}`). Settle {following}'s questions, {next_step}.\n\n\
-         {name}'s handoff:\n\n{}",
-        next.handoff
+         {name}'s handoff:\n\n{handoff}"
     );
-    plan_next(p, &id, next.next_difficulty, &text, ctx);
+    plan_next(p, &id, next_difficulty, &text, ctx);
 }
 
-/// The outline's approve: the Spec session's recap joins the card's outline, and a fresh session at the rating that
-/// recap gave plans the first deliverable, the card still at brief with its mock as it stands.
+/// The outline's approve: the first session's recap joins the card's outline, and a fresh session at the rating
+/// `deliverables` recorded for the first deliverable plans it, the card still at brief with its mock as it stands.
 pub(super) fn outlined(p: &mut Poster<'_>, mut card: Card, approval: Approval, ctx: Ctx<'_>) {
     let id = card.id.clone();
-    let Some(next) = card.plan.as_ref().and_then(|plan| plan.handoff.clone()) else { return };
+    let Some(handoff) = card.plan.as_ref().and_then(|plan| plan.handoff.clone()) else { return };
+    let Some((name, Some(rating))) =
+        card.plan.as_ref().and_then(|plan| plan.deliverable()).map(|d| (d.name.clone(), d.difficulty.clone()))
+    else {
+        return;
+    };
     let Some(draft) = card.draft.take() else { return };
-    let name = card.plan.as_ref().and_then(|plan| plan.deliverable()).map_or_else(String::new, |d| d.name.clone());
     let by = super::brief::approval_label(&approval.by);
     let record = json!({"brief": draft, "by": approval.by.label(), "via": approval.via});
     card.brief = Some(card.brief.take().map_or_else(|| draft.clone(), |rows| format!("{rows}\n\n{draft}")));
     card.approval = Some(approval);
     (card.sketch, card.recap) = (None, false);
     card.recaps.clear();
-    super::fix_rating::start_peak(&mut card, &next.next_difficulty);
+    super::fix_rating::start_peak(&mut card, &rating);
     super::brief::hand_over(p, &card, ctx);
     let visual = card.visual;
     // The card goes first: a request to a builder whose draft still waits is held back.
@@ -71,10 +75,9 @@ pub(super) fn outlined(p: &mut Poster<'_>, mut card: Card, approval: Approval, c
     let next_step = plan_recap(visual);
     let text = format!(
         "{by} approved {id}'s outline. This session is fresh for {name}: read the card, its outline and its standing \
-         decisions, and the checkout as it stands. Settle {name}'s questions, {next_step}.\n\nThe outline's handoff:\n\n{}",
-        next.handoff
+         decisions, and the checkout as it stands. Settle {name}'s questions, {next_step}.\n\nThe outline's handoff:\n\n{handoff}"
     );
-    plan_next(p, &id, next.next_difficulty, &text, ctx);
+    plan_next(p, &id, rating, &text, ctx);
 }
 
 fn plan_recap(visual: bool) -> String {

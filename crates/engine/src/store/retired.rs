@@ -438,8 +438,7 @@ mod tests {
             (c.stage, c.head) = (stage, Some(mork_types::Sha::new(head(n))));
             c.paused = matches!(id, "web-6" | "web-8");
             if matches!(id, "web-2" | "web-6") {
-                let next_difficulty = mork_types::choice::Difficulty::parse("3.0").unwrap();
-                c.gates.rollover = Some(mork_types::card::PendingRollover { next_difficulty, handoff: "h".into() });
+                c.gates.rollover = Some("h".into());
             }
             if id == "web-6" {
                 c.gates.checks_waiting = c.head.clone();

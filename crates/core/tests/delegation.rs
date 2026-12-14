@@ -358,7 +358,10 @@ fn planning_with_visual_off(rebrief: bool) -> Sim {
     let builder = Sender::Agent(format!("{CARD}/builder").into());
     s.cmd(
         builder.clone(),
-        json!({"deliverables": {"card": CARD, "names": ["First | First screen", "Next | Next screen"]}}),
+        json!({"deliverables": {"card": CARD, "names": [
+            "First | First screen | reasoning=3.5",
+            "Next | Next screen | reasoning=3.5"
+        ]}}),
     )
     .unwrap();
     offer_plan(&mut s, CARD);
@@ -366,7 +369,8 @@ fn planning_with_visual_off(rebrief: bool) -> Sim {
     s.operator(json!({"visual": {"card": CARD, "off": true}})).unwrap();
     if rebrief {
         s.operator(json!({"brief": {"card": CARD}})).unwrap();
-        s.cmd(builder, json!({"deliverables": {"card": CARD, "names": ["Next | Next screen"]}})).unwrap();
+        s.cmd(builder, json!({"deliverables": {"card": CARD, "names": ["Next | Next screen | reasoning=3.5"]}}))
+            .unwrap();
     } else {
         finish_first(&mut s);
     }
@@ -374,11 +378,10 @@ fn planning_with_visual_off(rebrief: bool) -> Sim {
     s
 }
 
-// The first deliverable's `built` hands the next its difficulty and handoff; its capture rolls the card back to brief.
+// The first deliverable's `built` hands the next its handoff; its capture rolls the card back to brief.
 fn finish_first(s: &mut Sim) {
     let mut done = reply("built", "First screen built");
     done["review"] = Value::Null;
-    done["next_difficulty"] = json!("reasoning=3.5");
     done["handoff"] = json!("The first screen is in src/a.rs.");
     s.turn(&format!("{CARD}/builder"), done);
     s.take(CARD, "first", "base1", &["src/a.rs"]);
@@ -573,7 +576,8 @@ fn a_full_cards_room_folds_its_outline_and_repeats_no_sketch_or_approved_plan() 
     let builder = format!("{CARD}/builder");
     let mut s = Sim::new();
     start_brief(&mut s, CARD, json!({}));
-    let cut = json!({"deliverables": {"card": CARD, "names": ["Implementation | Implement the change"]}});
+    let cut =
+        json!({"deliverables": {"card": CARD, "names": ["Implementation | Implement the change | reasoning=3.5"]}});
     let outline = |m: &mork_types::state::Message| m.text.starts_with("deliverables: 1");
     // The operator's own cut is his message in the room; only the builder's is addressed to it, which folds it.
     s.operator(cut.clone()).unwrap();

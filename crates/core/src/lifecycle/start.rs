@@ -307,8 +307,8 @@ pub fn status_written(p: &mut Poster<'_>, card: Card, id: &ActionId, ctx: Ctx<'_
     }
 }
 
-/// Headline of the engine's first specification request on a full card.
-pub(super) const AGREE_HEADLINE: &str = "Agree the specification";
+/// Headline of the engine's first specification-check request on a full card.
+pub(super) const AGREE_HEADLINE: &str = "Check the specification";
 
 fn first_turn(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     let id = card.id.clone();
@@ -356,35 +356,33 @@ fn report_request(id: &CardId) -> String {
     )
 }
 
-/// The first specification request to the builder.
+/// The first specification-check request to the builder.
 pub(super) fn first(card: &Card) -> String {
     let id = &card.id;
     let writes = if card.visual {
-        "Edit no tracked repository files in Spec. The mock in `.git/mork-mock/` is yours to make, as the visual brief says."
+        "Edit no tracked repository files in the first session. The mock in `.git/mork-mock/` is yours to make, as the visual brief says."
     } else {
-        "Write, edit and commit nothing in Spec."
+        "Write, edit and commit nothing in the first session."
     };
-    let asks = crate::agents::prompt::LEADS;
-    let scope = crate::agents::prompt::SPEC_SCOPE;
     format!(
-        "You hold {id}'s specification, and this session is its Spec: agree the card's rough outline as the \
-         `agreeing-a-specification` skill says and plan no deliverable. Scout first: read the card and what it names, \
-         and give researcher seats the other questions the outline depends on. {writes} {asks} Raise these asks in your flagged hand \
-         (the engine gives each to the project's orchestrator; \
-         never send a specification question as a message to the orchestrator). Direct request messages to the \
-         orchestrator are for mechanical needs only. A question or a reaction of his settles nothing: answer a \
-         question alone in your flagged hand message, appending nothing, never as a decision nor in a recap, and \
-         put the decision still open to him again once, in full, on his first message that is not a question. \
-         {scope} Cut the card into ordered deliverables, one \
-         by default, and record their titles and intents with `deliverables`. Once the outline's questions are \
-         settled, recap it asking nothing, with its \
-         sketch in the hand's `changes` and `code_shape`, one plain sentence each, a sentence or two on what the card \
-         will do in its `message`, the \
-         first deliverable's difficulty per builder topic in `next_difficulty` and what its session must know in \
-         `handoff`, and end `brief-ready`. The offered outline raises an `approve-brief` \
-         ask and waits for `approve`: on a non-visual card the ask is given to the project's orchestrator, which \
-         approves it, as the operator may; a visual card's waits for the operator's own. At that approval your brief researchers are released and a fresh session of \
-         yours, rated as you rated it, plans and builds the first deliverable, its checkout writable once its own plan \
-         is approved; each later deliverable starts in a fresh session after the previous one's `built`."
+        "The specification on {id} was agreed in the project orchestrator conversation. This first session checks it \
+         against the code, with no layer-by-layer co-design and no per-deliverable plan yet. Scout first: read the \
+         card and what it names, and spawn researchers for bounded questions the check depends on. {writes} Check \
+         assumptions, missed cases, failure paths and conflicts with existing code; propose a simpler alternative or \
+         recommend dropping the approach if warranted. Raise each challenge as an ask in your flagged hand (routed to \
+         the project's orchestrator; never send a specification question as a direct message to the orchestrator, \
+         which is for mechanical needs only). An explicit decision of the orchestrator's settles only its stated \
+         scope (a confirmed revision it relays included) — record it with `card.change --decision` citing the ask — \
+         while a question, reaction, suggestion or notification settles nothing, and answering a work question \
+         approves no build and grants no reserved action. Cut the card into ordered deliverables, one by default, and \
+         record each title, intent and builder topic rating with `deliverables` (`Title | Intent | Difficulty`). Once \
+         challenges are resolved, recap the outline asking nothing, with its sketch in `changes` and `code_shape`, a \
+         sentence or two on what the card will do in `message`, what the first deliverable's fresh session must know \
+         in `handoff` and `review` null, and end `brief-ready`. The offered outline raises an `approve-brief` ask and \
+         waits for `approve`: on a non-visual card it routes to the project's orchestrator (the operator may also \
+         approve); a visual card's waits for the operator alone. At that approval your researchers are released and a \
+         fresh session, rated from `deliverables`, plans and builds the first deliverable, its checkout writable once \
+         its plan is approved; each later deliverable starts in a fresh session at its own `deliverables` rating after \
+         the previous one's `built` (`handoff` alone)."
     )
 }

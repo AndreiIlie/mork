@@ -61,9 +61,9 @@ fn toggle_rule(on: bool) -> (&'static str, String) {
     }
     (
         "on",
-        "At brief, the shared mock opens for you: in Spec for today's pages and the rough screens the outline needs, \
-         in a deliverable's planning for the screens it changes. During an approved build, the mock opens when \
-         planning begins again, and the operator approves the next plan with it."
+        "At brief, the shared mock opens for you: in the first session for today's pages and the rough screens the \
+         outline needs, in a deliverable's planning for the screens it changes. During an approved build, the mock \
+         opens when planning begins again, and the operator approves the next plan with it."
             .to_owned(),
     )
 }
@@ -152,7 +152,7 @@ fn turned_on(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     planning(p, c, ctx);
     if let Some(c) = p.card(&id).filter(mock::briefing) {
         let text = format!(
-            "{} A recap from a turn that began before this request isn't offered. Go on agreeing the specification.",
+            "{} A recap from a turn that began before this request isn't offered. Continue the brief.",
             mock_words(&c, ctx.config)
         );
         ask_agent(p, &id, Role::Builder, OPENED, &text);

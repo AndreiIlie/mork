@@ -21,7 +21,6 @@ mod specification;
 use held::Sections;
 pub(super) use rerun::{Asked, continuation, rerun};
 use specification::specification;
-pub(crate) use specification::{LEADS, SPEC_SCOPE};
 
 pub use crate::maintenance::manuals::{CONTRACT, role_file};
 
@@ -153,8 +152,9 @@ fn delegation(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) 
     }
 }
 
-// The routing every seat is told (fac-982): one rule on every card, so no level is named.
-const ASKS_RULE: &str = "Raise open specification questions and blockers in your flagged hand: the engine gives each ask to the project's orchestrator, with no desktop notice, and its answer settles only what it states. Name in the ask's text when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words, so the orchestrator brings it to him. Record each settled rule citing the ask. A visual card's approvals, merge, PR approval and privileged actions stay the operator's. A failed review round's findings come straight to the card's builder, each marked Builder decides; a stalemate or a loop not converging waits for the orchestrator's triage.";
+// The routing every seat is told (fac-982): work questions go to the project's orchestrator; reserved actions stay
+// the operator's.
+const ASKS_RULE: &str = "Raise open work questions and blockers in your flagged hand: the engine routes each ask to the project's orchestrator with no desktop notice. An explicit decision of the orchestrator's settles only its stated scope (a confirmed revision it relays included) — record it with `card.change --decision` citing the ask — while its question, reaction, suggestion or notification settles nothing, and its answer to a work question approves no build and grants no reserved action. Name in the ask when the answer would depart from the card's words, reverse an earlier decision of the operator's, or need his own words. Visual approvals, merge, PR approval, door calls and held actions stay the operator's: discuss a blocker that needs one through the orchestrator, while only the operator performs it. A failed review round's findings come straight to the card's builder, each marked Builder decides; a stalemate or a loop not converging waits for the orchestrator's triage.";
 
 fn context_line(a: &Agent, ctx: Ctx<'_>) -> String {
     match super::costs::stored_context(ctx.config, a) {

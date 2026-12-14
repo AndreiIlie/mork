@@ -165,7 +165,7 @@ fn deliverables(run: Option<&Card>) -> Value {
             }
             metadata
         });
-        json!({"n": i + 1, "name": d.name, "intent": d.intent, "approved": approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff, "board": board})
+        json!({"n": i + 1, "name": d.name, "intent": d.intent, "difficulty": d.difficulty, "approved": approved, "tasks": d.tasks, "task": task, "current": i == plan.current, "handoff": d.handoff, "board": board})
     };
     plan.deliverables.iter().enumerate().map(one).collect()
 }
@@ -270,6 +270,7 @@ mod tests {
         };
         let first = Deliverable {
             name: "First".into(),
+            difficulty: mork_types::choice::Difficulty::for_seat("builder", "backend=3.5").ok(),
             approved: Some(approved),
             handoff: Some("What it left".into()),
             ..Deliverable::default()
@@ -321,6 +322,7 @@ mod tests {
         }
         assert_eq!(compact.pointer("/deliverables/0/handoff"), None);
         assert_eq!(compact.pointer("/brief/state"), Some(&json!("waiting for approval")));
+        assert_eq!(compact.pointer("/deliverables/0/difficulty"), Some(&json!("backend=3.5")));
         assert_eq!(compact.pointer("/deliverables/0/approved/approval/at_ms"), Some(&json!(7)));
         assert!(compact["asks"][0]["text"].as_str().is_some_and(|text| text.contains("The change")));
     }

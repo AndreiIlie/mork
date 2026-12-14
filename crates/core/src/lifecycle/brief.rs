@@ -43,11 +43,15 @@ pub(super) fn approve(
     let approval = Approval { by: from.clone(), via: ApprovedVia::Approve, at_ms: ctx.now };
     if super::facts::outline_approved(&c) {
         approved(&mut p, c, approval, ctx);
-    } else if c.plan.as_ref().is_some_and(|plan| plan.handoff.is_some()) {
+    } else if c.plan.as_ref().is_some_and(|plan| {
+        plan.handoff.is_some()
+            && !plan.deliverables.is_empty()
+            && plan.deliverables.iter().all(|d| d.difficulty.is_some())
+    }) {
         super::handoff::outlined(&mut p, c, approval, ctx);
     } else {
         return Decision::refused(format!(
-            "{id}'s recap carries no rating and handoff for its first deliverable: its builder recaps the outline"
+            "{id}'s outline lacks a deliverable rating or handoff for its first deliverable: its builder cuts and recaps the outline"
         ));
     }
     let mut d = Decision::ok(json!({"approve": {"card": cid.as_str()}}));
@@ -165,8 +169,8 @@ fn build_words(c: &Card) -> String {
 /// The `built` that finishes the current deliverable: the card's submission after its last, else its rollover.
 pub(super) fn finish_words(c: &Card) -> &'static str {
     if super::submission::rolls_over(c) {
-        "answer `built` with the next deliverable's difficulty per topic in `next_difficulty` and what its fresh \
-         session must know in `handoff`: files changed, helpers and invariants, gotchas"
+        "answer `built` with what the next deliverable's fresh session must know in `handoff` (files changed, \
+         helpers and invariants, gotchas) and `review` null"
     } else {
         "answer `built` with the review foreman's difficulty in `review`: it submits the combined change"
     }
@@ -195,14 +199,17 @@ pub(crate) fn holds_spec(who: &Who, card: &Card) -> bool {
     card.stage == Stage::Brief && who.role == Role::Builder && who.place.as_str() == card.id.as_str()
 }
 
-/// A recap, the outline's or a deliverable's plan's, needs the recorded outline.
+/// A recap, the outline's or a deliverable's plan's, needs the recorded outline with every deliverable rated.
 pub(super) fn outlined(c: &Card) -> Result<(), String> {
     c.plan
         .as_ref()
-        .and_then(|p| p.deliverable())
-        .filter(|d| !d.intent.is_empty())
+        .filter(|p| {
+            !p.deliverables.is_empty() && p.deliverables.iter().all(|d| !d.intent.is_empty() && d.difficulty.is_some())
+        })
         .map(|_| ())
-        .ok_or_else(|| "record the deliverable titles and intents before recapping".into())
+        .ok_or_else(|| {
+            "record each deliverable's title, intent and builder difficulty with `deliverables` before recapping".into()
+        })
 }
 
 /// A deliverable's plan is its board (fac-964): its recap needs a drawn board and carries no sketch.
@@ -242,7 +249,7 @@ pub(super) fn recapped(
     p: &mut Poster<'_>,
     mut card: Card,
     (who, job): (&Who, &Job),
-    (r, next): (&Reply, Option<mork_types::card::PendingRollover>),
+    (r, handoff): (&Reply, Option<String>),
     ctx: Ctx<'_>,
 ) {
     if outdated(p, who, &card) {
@@ -274,9 +281,9 @@ pub(super) fn recapped(
     card.recaps.extend(p.posted_hand(&Sender::Agent(who.key.clone())));
     card.risks = r.risks.clone();
     card.recap = false;
-    // In Spec the recap is the outline's: its rating and handoff wait with it for the approve (fac-964).
+    // In the first session the recap is the outline's: its handoff waits with it for the approve (fac-964, fac-982).
     if !planned && let Some(plan) = card.plan.as_mut() {
-        plan.handoff = next;
+        plan.handoff = handoff;
     }
     let id = card.id.clone();
     // Its session wrote the recap, so it holds it as the plan (fac-623).

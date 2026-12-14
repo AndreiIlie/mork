@@ -12,7 +12,7 @@ pub struct Plan {
     pub current: usize,
     /// What the outline's recap hands the first deliverable's fresh session, kept from that recap on (fac-964).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub handoff: Option<crate::card::PendingRollover>,
+    pub handoff: Option<String>,
 }
 
 /// One deliverable of a card, named by its foreman (fac-128), its tasks the plan its foreman posted
@@ -22,6 +22,9 @@ pub struct Deliverable {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub intent: String,
+    /// Builder difficulty per topic recorded by the first session's `deliverables` cut (fac-982).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<crate::choice::Difficulty>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<ApprovedPlan>,
     pub tasks: Vec<String>,
@@ -76,6 +79,20 @@ impl Plan {
     }
 }
 
+/// Reads an optional handoff string, also accepting the legacy `{next_difficulty, handoff}` object stored on
+/// completed cards before fac-982.
+pub fn handoff_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Text(String),
+        Legacy { handoff: String },
+    }
+    Ok(Option::<Saved>::deserialize(d)?.map(|saved| match saved {
+        Saved::Text(text) | Saved::Legacy { handoff: text } => text,
+    }))
+}
+
 // A card an older build saved holds one flat plan (fac-36): it loads as the whole card's.
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -83,8 +100,8 @@ enum SavedPlan {
     Deliverables {
         deliverables: Vec<Deliverable>,
         current: usize,
-        #[serde(default)]
-        handoff: Option<crate::card::PendingRollover>,
+        #[serde(default, deserialize_with = "handoff_text")]
+        handoff: Option<String>,
     },
     Flat {
         tasks: Vec<String>,
@@ -98,5 +115,51 @@ impl From<SavedPlan> for Plan {
             SavedPlan::Deliverables { deliverables, current, handoff } => Self { deliverables, current, handoff },
             SavedPlan::Flat { tasks, current } => Self::whole_card(tasks, current),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::card::Gates;
+    use crate::choice::Difficulty;
+
+    #[test]
+    fn plan_and_gates_load_both_string_and_legacy_object_handoffs() -> Result<(), String> {
+        let modern: Plan = serde_json::from_value(json!({
+            "deliverables": [{"name": "Core", "intent": "Build core", "difficulty": "reasoning=3.5", "tasks": [], "current": 0}],
+            "current": 0,
+            "handoff": "Read src first."
+        }))
+        .map_err(|e| e.to_string())?;
+        assert_eq!(modern.handoff.as_deref(), Some("Read src first."));
+        assert_eq!(modern.deliverables[0].difficulty, Some(Difficulty::for_seat("builder", "reasoning=3.5")?));
+
+        let legacy: Plan = serde_json::from_value(json!({
+            "deliverables": [{"name": "Core", "intent": "Build core", "tasks": [], "current": 0}],
+            "current": 0,
+            "handoff": {"next_difficulty": "reasoning=3.5", "handoff": "Legacy handoff."}
+        }))
+        .map_err(|e| e.to_string())?;
+        assert_eq!(legacy.handoff.as_deref(), Some("Legacy handoff."));
+        assert_eq!(legacy.deliverables[0].difficulty, None);
+
+        let modern_gates: Gates = serde_json::from_value(json!({
+            "checking": null, "checked": null, "passed": null, "approved": null,
+            "built_pending": false, "rollover": "Next handoff.", "slot_wait": null, "clean": true
+        }))
+        .map_err(|e| e.to_string())?;
+        assert_eq!(modern_gates.rollover.as_deref(), Some("Next handoff."));
+
+        let legacy_gates: Gates = serde_json::from_value(json!({
+            "checking": null, "checked": null, "passed": null, "approved": null,
+            "built_pending": false, "rollover": {"next_difficulty": "reasoning=3.5", "handoff": "Old rollover."},
+            "slot_wait": null, "clean": true
+        }))
+        .map_err(|e| e.to_string())?;
+        assert_eq!(legacy_gates.rollover.as_deref(), Some("Old rollover."));
+        Ok(())
     }
 }

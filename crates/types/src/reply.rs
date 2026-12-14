@@ -9,7 +9,7 @@ use crate::card::Sketch;
 use crate::config::Cli;
 
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 
 /// What a seat does (3.2). `Echo` is the tests' role (1.10.4), known only with `faults`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -258,10 +258,6 @@ pub struct Reply {
     pub risks: Vec<Risk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<crate::choice::Rating>,
-    /// A non-final deliverable's `built`, or the `brief-ready` that recaps the outline: the next deliverable's
-    /// builder difficulty, per topic.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_difficulty: Option<String>,
     /// A non-final deliverable's `built`, or the `brief-ready` that recaps the outline: what the next deliverable's
     /// fresh session must know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -331,7 +327,6 @@ pub fn schema_for(role: Role, child: bool, cli: Cli, with_mork: bool) -> Value {
             {"type": "number", "minimum": 1.0, "maximum": 5.9, "multipleOf": 0.1},
             {"type": "null"}
         ]});
-        fields["next_difficulty"] = nullable(string());
         fields["handoff"] = nullable(string());
     }
     if role == Role::Foreman && !child {
@@ -408,6 +403,9 @@ mod tests {
         for cli in [Cli::Claude, Cli::Codex, Cli::Agy] {
             let schema = schema_for(Role::Builder, false, cli, true);
             assert_eq!(schema["properties"]["hand"]["properties"]["pick"], json!({"type": "integer", "minimum": 0}));
+            assert_eq!(schema["properties"]["schema"], json!({"type": "integer", "enum": [13]}));
+            assert!(schema["properties"].get("handoff").is_some());
+            assert!(schema["properties"].get("next_difficulty").is_none());
         }
     }
 

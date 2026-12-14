@@ -1,8 +1,8 @@
-//! What a full card's builder's `built` carries: the review foreman's difficulty when it submits the card, or the next
-//! deliverable's difficulty and handoff when another follows; its outline's `brief-ready` carries the first one's.
+//! What a full card's builder's `built` carries: the review foreman's difficulty when it submits the card, or the
+//! handoff for the next deliverable when another follows; its outline's `brief-ready` carries the first one's handoff.
 
 use mork_types::CardId;
-use mork_types::card::{Card, Mode, PendingRollover, Stage};
+use mork_types::card::{Card, Mode, Stage};
 use mork_types::choice::{Difficulty, Rating};
 use mork_types::reply::{Outcome, Reply, Role};
 use mork_types::state::Job;
@@ -15,7 +15,7 @@ use crate::reviews::verdict;
 #[derive(Debug, Default)]
 pub(crate) struct Submission {
     pub review: Option<Rating>,
-    pub rollover: Option<PendingRollover>,
+    pub rollover: Option<String>,
 }
 
 /// Whether the card's `built` now finishes a deliverable another follows, rather than submitting the card.
@@ -28,29 +28,28 @@ pub(crate) fn another_follows(c: &Card) -> bool {
     c.plan.as_ref().is_some_and(|p| p.current + 1 < p.deliverables.len())
 }
 
-const NULLS: &str = "`review`, `next_difficulty` and `handoff` are null unless a `built` finishes a deliverable or \
-                     submits the card, or a `brief-ready` recaps the outline";
-const OUTLINE: &str = "this `brief-ready` recaps the outline: give the first deliverable's difficulty per builder topic \
-                       in `next_difficulty` and what its session must know in `handoff`, with `review` null; a fresh \
-                       session plans it after the outline's approve";
+const NULLS: &str = "`review` and `handoff` are null unless a `built` finishes a deliverable or submits the card, or \
+                     a `brief-ready` recaps the outline";
+const OUTLINE: &str = "this `brief-ready` recaps the outline: give what the first deliverable's fresh session must \
+                       know in `handoff`, with `review` null; each deliverable's rating comes from `deliverables`";
 
 /// Checks a reply's submission fields against what its `built` or outline recap does now: each one is null where it
 /// does nothing.
 pub(crate) fn fields(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Result<Submission, String> {
     fix_rating(p, who, r)?;
     if outlines(p, who, r) {
-        let next = if r.review.is_none() { handed(r, OUTLINE, OUTLINE)? } else { return Err(OUTLINE.into()) };
+        let next = if r.review.is_none() { handed(r, OUTLINE)? } else { return Err(OUTLINE.into()) };
         return Ok(Submission { review: None, rollover: Some(next) });
     }
-    let empty = r.review.is_none() && r.next_difficulty.is_none() && r.handoff.is_none();
+    let empty = r.review.is_none() && r.handoff.is_none();
     let Some(card) = submitted(p, who, r, job) else {
         // A builder's `built` the card can't take now meant to submit: its fields go unused, and the reply is told why.
         let stale = who.role == Role::Builder && r.outcome == Outcome::Built;
         return if empty || stale { Ok(Submission::default()) } else { Err(NULLS.into()) };
     };
     if !rolls_over(&card) {
-        if r.next_difficulty.is_some() || r.handoff.is_some() {
-            return Err("this `built` submits the card: `next_difficulty` and `handoff` are null".into());
+        if r.handoff.is_some() {
+            return Err("this `built` submits the card: `handoff` is null".into());
         }
         let review = r.review.ok_or("a build submission needs the review foreman's difficulty in `review`")?;
         return Ok(Submission { review: Some(review), rollover: None });
@@ -58,19 +57,13 @@ pub(crate) fn fields(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Result<
     if r.review.is_some() {
         return Err("this `built` finishes a deliverable another follows: `review` is null until the last".into());
     }
-    let next = handed(
-        r,
-        "finishing a deliverable needs the next one's `next_difficulty`",
-        "finishing a deliverable needs its `handoff` for the next one's fresh session",
-    )?;
+    let next = handed(r, "finishing a deliverable needs its `handoff` for the next one's fresh session")?;
     Ok(Submission { review: None, rollover: Some(next) })
 }
 
-// The rating and handoff a reply gives the next deliverable's fresh session, or which of the two it lacks.
-fn handed(r: &Reply, unrated: &str, bare: &str) -> Result<PendingRollover, String> {
-    let next_difficulty = Difficulty::for_seat("builder", r.next_difficulty.as_deref().ok_or(unrated)?)?;
-    let handoff = r.handoff.as_deref().map(str::trim).filter(|h| !h.is_empty()).ok_or(bare)?;
-    Ok(PendingRollover { next_difficulty, handoff: handoff.to_owned() })
+// The handoff a reply gives the next deliverable's fresh session.
+fn handed(r: &Reply, bare: &str) -> Result<String, String> {
+    r.handoff.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned).ok_or_else(|| bare.to_owned())
 }
 
 // A full card's builder recapping its outline in Spec (fac-964): that `brief-ready` rates and hands off the first

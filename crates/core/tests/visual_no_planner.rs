@@ -150,7 +150,7 @@ fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     let card = s.card(CARD);
     assert_eq!(card.mock.unwrap().step, MockStep::Open);
     assert!(mock::writes(&card), "the builder writes the mock from the brief's start");
-    assert_eq!(request_headlines(&s), vec!["Agree the specification"]);
+    assert_eq!(request_headlines(&s), vec!["Check the specification"]);
     let agree = s.engine_to(CARD, "builder").pop().unwrap().text;
     assert!(agree.contains("its mock is open in your clone's `.git/mork-mock/`"), "{agree}");
     let rule = "Settle the technical questions first, then make the shared mock yourself";
@@ -165,8 +165,8 @@ fn visual_brief_opens_its_mock_at_once_and_operators_approve() {
     let brief_prompt = &s.state.jobs[&brief_turn].stdin;
     assert!(brief_prompt.contains("## The mock"));
     assert_eq!(brief_prompt.matches(rule).count(), 1);
-    assert!(brief_prompt.contains("Edit no tracked repository files in Spec"));
-    assert!(!brief_prompt.contains("Write, edit and commit nothing in Spec"));
+    assert!(brief_prompt.contains("Edit no tracked repository files in the first session"));
+    assert!(!brief_prompt.contains("Write, edit and commit nothing in the first session"));
     finish_turn(&mut s, &brief_turn, common::outline_recap());
     // A visual card's outline is the operator's alone to approve too, and its approve leaves the mock open (fac-964).
     let ask = open_ask(&s, AskKind::ApproveBrief);
@@ -323,6 +323,6 @@ fn visual_toggles_and_prior_inheritance_work_on_cards() {
     assert!(!s.card(CARD).visual);
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Skipped);
     let last = s.engine_to(CARD, "builder").into_iter().rfind(|m| m.kind == MessageKind::Request).unwrap();
-    assert_eq!(last.headline, "Agree the specification");
-    assert!(last.text.contains("this session is its Spec"));
+    assert_eq!(last.headline, "Check the specification");
+    assert!(last.text.contains("This first session checks it against the code"));
 }

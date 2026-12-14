@@ -2,6 +2,7 @@
 //! deliverable's tasks to the card's own seat, waking it only for the operator or an orchestrator (fac-577).
 
 use mork_types::card::{Card, Deliverable, Plan};
+use mork_types::choice::Difficulty;
 use mork_types::command::{Pick, TextList};
 use mork_types::reply::Intent;
 use mork_types::state::{MessageKind, Sender};
@@ -175,10 +176,8 @@ fn deliverable_items(input: &TextList, full: bool) -> Result<Vec<String>, &'stat
             if !full {
                 return Err("give deliverables on separate lines or use a JSON array for a name containing a comma");
             }
-            if let Some((_, intent)) = line.split_once(" | ")
-                && intent.split_once(" | ").is_some_and(|(between, _)| between.contains(','))
-            {
-                return Err("give each 'Title | Intent' separately, one per line or in a JSON array");
+            if line.matches(" | ").count() > 2 {
+                return Err("give each 'Title | Intent | Difficulty' separately, one per line or in a JSON array");
             }
         }
     }
@@ -190,16 +189,22 @@ fn outline(c: &Card, items: &[String], full: bool) -> Result<Vec<Deliverable>, S
     items
         .iter()
         .map(|row| {
-            let (name, intent) = if full {
-                row.split_once(" | ")
-                    .filter(|(n, i)| !n.trim().is_empty() && !i.trim().is_empty())
-                    .ok_or("give each deliverable as 'Title | Intent'")?
+            let (name, intent, difficulty) = if full {
+                let parts: Vec<&str> = row.split(" | ").collect();
+                let [name, intent, rating] = parts.as_slice() else {
+                    return Err("give each deliverable as 'Title | Intent | Difficulty'".into());
+                };
+                if name.trim().is_empty() || intent.trim().is_empty() || rating.trim().is_empty() {
+                    return Err("give each deliverable as 'Title | Intent | Difficulty'".into());
+                }
+                (*name, *intent, Some(Difficulty::for_seat("builder", rating.trim())?))
             } else {
-                (row.as_str(), "")
+                (row.as_str(), "", None)
             };
             let mut d = previous.clone().find(|d| d.name == name.trim()).cloned().unwrap_or_default();
             d.name = name.trim().to_owned();
             d.intent = intent.trim().to_owned();
+            d.difficulty = difficulty;
             Ok(d)
         })
         .collect()

@@ -230,6 +230,6 @@ fn a_foremans_prompt_carries_the_routing_rule_without_a_level() {
     s.end_job(&id, json!({}));
     s.settle_actions();
     let (_, _, prompt) = s.turn_planned(&format!("{CARD}/foreman"), &["x"]);
-    assert!(prompt.contains("the engine gives each ask to the project's orchestrator"), "{prompt}");
+    assert!(prompt.contains("the engine routes each ask to the project's orchestrator"), "{prompt}");
     assert!(!prompt.contains("Current level:"), "{prompt}");
 }

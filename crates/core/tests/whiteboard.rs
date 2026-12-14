@@ -43,7 +43,7 @@ fn write(s: &mut Sim, layer: &str, node: &str) -> Value {
 }
 
 fn cut(s: &mut Sim, names: &[&str]) {
-    let names: Vec<_> = names.iter().map(|name| format!("{name} | Implement {name}")).collect();
+    let names: Vec<_> = names.iter().map(|name| format!("{name} | Implement {name} | reasoning=3.8")).collect();
     as_builder(s, json!({"deliverables": {"card": CARD, "names": names}})).unwrap();
 }
 
@@ -166,7 +166,7 @@ fn a_cut_cards_write_lands_on_the_card_in_spec_and_on_the_current_deliverable_fr
     approve_plan(&mut s);
     assert_eq!(write(&mut s, "Service", "First"), 1);
     let mut built = reply("built", "Engine done");
-    (built["review"], built["next_difficulty"]) = (Value::Null, json!("reasoning=3.8"));
+    built["review"] = Value::Null;
     built["handoff"] = json!("src/engine.rs parses the input.");
     s.turn(BUILDER, built);
     s.take(CARD, "h1", "base1", &["src/engine.rs"]);

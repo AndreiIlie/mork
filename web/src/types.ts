@@ -673,6 +673,7 @@ export type DayBurn = {
 export type Deliverable = {
   name: string;
   intent?: string;
+  difficulty?: Difficulty;
   approved?: ApprovedPlan;
   tasks: Array<string>;
   current: number;

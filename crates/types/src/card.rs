@@ -345,20 +345,13 @@ pub struct Gates {
     /// The review foreman difficulty waiting for the reply’s checkout capture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_difficulty: Option<crate::choice::Rating>,
-    /// A non-final deliverable's `built`, waiting for its checkout capture to roll the seat into the next one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rollover: Option<PendingRollover>,
+    /// A non-final deliverable's `built` handoff, waiting for checkout capture to roll into the next deliverable.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::plan::handoff_text")]
+    pub rollover: Option<String>,
     /// The checks wait for a test slot (4.9.7).
     pub slot_wait: Option<crate::work::Purpose>,
     /// The clone's tree was clean at its last bundle.
     pub clean: bool,
-}
-
-/// What a non-final deliverable's `built`, or the outline's recap, hands the next deliverable's fresh session.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PendingRollover {
-    pub next_difficulty: crate::choice::Difficulty,
-    pub handoff: String,
 }
 
 /// A run's bundle recorded last (fac-97).

@@ -34,8 +34,11 @@ impl Sim {
             return;
         }
         let from = Sender::Agent(format!("{card}/builder").into());
-        self.cmd(from, json!({"deliverables": {"card": card, "names": ["Implementation | Implement the change"]}}))
-            .unwrap();
+        self.cmd(
+            from,
+            json!({"deliverables": {"card": card, "names": ["Implementation | Implement the change | reasoning=3.5"]}}),
+        )
+        .unwrap();
     }
 
     /// The card leaves Spec: its builder cuts one deliverable where the card has none and recaps the outline, and the
