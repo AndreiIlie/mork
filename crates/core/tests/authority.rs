@@ -85,6 +85,11 @@ fn non_operators_are_buzzed_on_held_merge_and_move_base_done_or_dropped() {
     let merge_id = put_held_merge(&mut sim, "act-merge", "ex-1", 7);
     let orphan_merge_id = put_held_merge(&mut sim, "act-orphan", "ex-999", 99);
 
+    let take = put_held_action(
+        &mut sim,
+        "act-take",
+        ActionWhat::Take { card: "web-1".into(), head: sha("c1"), job: "j".into() },
+    );
     let unauthorized = [
         Sender::Agent("web-1/builder".into()),
         Sender::Agent("ex-1/builder".into()),
@@ -93,7 +98,7 @@ fn non_operators_are_buzzed_on_held_merge_and_move_base_done_or_dropped() {
         Sender::Orchestrator("mork".into()),
     ];
 
-    for aid in [&move_id, &merge_id, &orphan_merge_id] {
+    for aid in [&move_id, &merge_id, &orphan_merge_id, &take] {
         for sender in &unauthorized {
             for cmd in [
                 json!({"action.done": {"action": aid.as_str(), "note": "done"}}),

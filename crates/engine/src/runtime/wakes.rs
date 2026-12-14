@@ -114,13 +114,7 @@ impl Engine {
     }
 
     fn wake_queue(&mut self, project: ProjectId, line: String) {
-        if self
-            .ctx
-            .config
-            .projects
-            .get(&project)
-            .is_some_and(|p| p.orchestrator_session.is_some() || p.orchestrator_waits)
-        {
+        if self.ctx.config.projects.get(&project).is_some_and(|p| p.wake_configured()) {
             self.wakes.queues.entry(project).or_default().push_back(line);
             self.wakes_keep();
         }

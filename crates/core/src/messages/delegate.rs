@@ -1,7 +1,7 @@
 //! Every card gives its seats' questions and blockers, its non-visual outline approval and its red triage ask to its
 //! project's orchestrator (fac-982); actionable engine asks stay the operator's and request mechanical help.
 
-use mork_types::action::{ActionStatus, ActionWhat};
+use mork_types::action::ActionWhat;
 use mork_types::ask::{Ask, AskKind};
 use mork_types::card::Card;
 use mork_types::orchestrator::{OrchestratorAsk, OrchestratorEvent, OrchestratorWhat};
@@ -128,10 +128,7 @@ fn requests(state: &State, changes: &[Change], now: i64) -> Vec<(ProjectId, Mess
 }
 
 fn answers(state: &State, changes: &[Change], a: &Ask, opened: &OrchestratorAsk, card: &Card) -> Vec<String> {
-    if !matches!(
-        a.kind,
-        AskKind::Error | AskKind::Cut | AskKind::Stuck | AskKind::Checks | AskKind::Held | AskKind::Alarm
-    ) {
+    if !matches!(a.kind, AskKind::Error | AskKind::Cut | AskKind::Stuck | AskKind::Checks | AskKind::Alarm) {
         return Vec::new();
     }
     let action = a.action.as_ref().and_then(|id| {
@@ -152,8 +149,6 @@ fn answers(state: &State, changes: &[Change], a: &Ask, opened: &OrchestratorAsk,
         .filter(|o| {
             if matches!(o.command, Command::Resume { .. } | Command::Fresh { .. }) {
                 card.stage.is_live()
-            } else if matches!(o.command, Command::ActionRetry { .. } | Command::ActionDrop { .. }) {
-                action.is_some_and(|a| a.status == ActionStatus::Held)
             } else {
                 matches!(o.command, Command::Ack { .. })
                     && (a.kind == AskKind::Alarm && a.action.is_none()

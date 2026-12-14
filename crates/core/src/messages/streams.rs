@@ -246,7 +246,7 @@ fn message_project(state: &State, changes: &[Change], m: &Message, mork: Option<
     placed(state, changes, None, m.place.as_str(), owner).or_else(|| mork.cloned())
 }
 
-pub(super) fn ask_project(state: &State, changes: &[Change], a: &Ask, mork: Option<&ProjectId>) -> Option<ProjectId> {
+pub(crate) fn ask_project(state: &State, changes: &[Change], a: &Ask, mork: Option<&ProjectId>) -> Option<ProjectId> {
     placed(state, changes, a.card.as_ref(), a.place.as_str(), None).or_else(|| mork.cloned())
 }
 

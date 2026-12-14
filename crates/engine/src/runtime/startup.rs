@@ -454,3 +454,27 @@ impl Engine {
         &self.state
     }
 }
+
+#[test]
+// why: the test needs a real state file and two installed manifests to check the recovery instructions.
+#[allow(clippy::unwrap_used)]
+fn live_state_names_only_other_readers() {
+    let home = Home::new(std::env::temp_dir().join(crate::random::uuid().unwrap()));
+    let own = "a".repeat(40);
+    for commit in [&own, &"b".repeat(40)] {
+        let dir = home.builds().join(commit);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(builds::binary(&home, commit), "").unwrap();
+        let manifest = serde_json::json!({"format":1,"commit":commit,"state_oldest":55,"state_newest":76,
+            "protocol":1,"job_formats":[],"reply_schemas":[],"built_ms":0});
+        std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+    }
+    drop(Store::open(&home.state_db(), "old").unwrap());
+    let conn = rusqlite::Connection::open(home.state_db()).unwrap();
+    conn.pragma_update(None, "user_version", 75).unwrap();
+    conn.execute("INSERT INTO entities(kind,id,data) VALUES ('ask','ask-1','{\"open\":true}')", []).unwrap();
+    drop(conn);
+    let why = open_state(&home, &own).err().unwrap();
+    assert!(why.contains("open ask ask-1") && why.contains("read it: bbbbbbb. Pin one"), "{why}");
+    std::fs::remove_dir_all(home.root()).unwrap();
+}

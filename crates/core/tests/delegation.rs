@@ -119,22 +119,48 @@ fn a_seats_question_and_blocker_are_given_without_notice_on_every_card() {
         let d = s.turn(&format!("{CARD}/builder"), reply.clone());
         assert_routed(&s, &d, kind, "a full card");
         assert_eq!(mork_core::views::status::card_light(&s.state, &s.card(CARD)), Some(Color::Grey));
-        let id = open_ask(&s, kind).id.clone();
-        s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "Keep it."}})).unwrap();
-        assert!(!s.state.asks[&id].open, "{kind:?}: the orchestrator's answer closes it");
-        assert_eq!(s.messages(CARD).pop().unwrap().delegated, Some(id));
+        answer(&mut s, CARD, kind);
 
         let mut s = Sim::new();
         start_card(&mut s, CARD, json!({"mode": "report"}));
         let d = s.turn(&format!("{CARD}/foreman"), reply.clone());
         assert_routed(&s, &d, kind, "a report card");
-    }
+        answer(&mut s, CARD, kind);
 
+        let mut s = Sim::new();
+        to_round_asked(&mut s);
+        let rc = s.review_card(CARD);
+        let d = s.turn(&format!("{rc}/foreman"), reply);
+        assert_routed(&s, &d, kind, "a review card");
+        answer(&mut s, &rc, kind);
+    }
+}
+
+fn answer(s: &mut Sim, card: &str, kind: AskKind) {
+    let id = open_ask(s, kind).id.clone();
+    s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": card, "text": "Keep it."}})).unwrap();
+    assert!(!s.state.asks[&id].open, "{kind:?}: the orchestrator's answer closes it");
+    assert_eq!(s.messages(card).pop().unwrap().delegated, Some(id));
+}
+
+#[test]
+fn merge_and_done_open_without_being_given() {
     let mut s = Sim::new();
-    to_round_asked(&mut s);
-    let rc = s.review_card(CARD);
-    let d = s.turn(&format!("{rc}/foreman"), question());
-    assert_routed(&s, &d, AskKind::Answer, "a review card");
+    start_brief(&mut s, CARD, json!({}));
+    for kind in [AskKind::Merge, AskKind::Done] {
+        let ask = Ask::new("ask".into(), CARD, Some(CARD.into()), kind, Color::Yellow, "Ready");
+        let mut d = Decision::default();
+        d.changes.push(Change::PutAsk(ask));
+        mork_core::messages::streams::record(&s.state, &mut d, s.ctx());
+        assert!(
+            d.changes.iter().any(
+                |c| matches!(c, Change::AddOrchestratorEvent(e) if matches!(e.what, OrchestratorWhat::AskOpened(_)))
+            )
+        );
+        mork_core::messages::delegate::give_opened(&s.state, &mut d, 1);
+        assert!(given_events(&d).is_empty());
+        assert!(!d.changes.iter().any(|c| matches!(c, Change::PutAsk(a) if a.given)));
+    }
 }
 
 #[test]
@@ -264,10 +290,6 @@ fn give_and_opinion_are_refused_on_routed_and_reserved_asks() {
             let taken = s.operator(json!({cmd: {"ask": id.as_str()}})).is_ok();
             assert_eq!(taken, kind == AskKind::Done, "{cmd} on a {kind:?} ask");
         }
-        // A stored mark grants a reserved ask to nobody: the orchestrator's words leave it open.
-        s.state.asks.get_mut(&id).unwrap().given = true;
-        s.cmd(Sender::Orchestrator("web".into()), json!({"say": {"place": CARD, "text": "A note"}})).unwrap();
-        assert!(s.state.asks[&id].open, "{kind:?}");
         s.state.asks.remove(&id);
     }
 }
@@ -548,7 +570,7 @@ fn refusal(d: &Decision) -> String {
     d.answer.clone().and_then(Result::err).map(|e| e.message).unwrap_or_default()
 }
 
-const HAND_ONLY: &str = "an agent reaches the operator only by raising its hand";
+const HAND_ONLY: &str = "raise work questions and blockers in your flagged hand for the project's orchestrator";
 
 // fac-982: the default update is gone, so a builder's words to the operator are refused as every seat's are.
 #[test]

@@ -215,7 +215,8 @@ The builder continues to raise open specification questions and record decisions
 
 ## The card is the memory
 
-Decisions settled by an answer go on the card before anyone acts on them, as marked notes (`card.change --decision`), part of the specification shown to its review card.
+On cards with a board file, decisions settled by an answer go on the card before anyone acts on them, as marked notes (`card.change --decision`), part of the specification shown to its review card.
+On engine-created reviews and look-back passes the answer stays in the room history because there is no board file.
 The approved recap, its sketch and each approved plan's nodes are the record for convention-following defaults.
 A seat never decides a specification question alone.
 Record the rule in full, who settled it, the ask it answered if any, and any departure from the card or a standing decision.

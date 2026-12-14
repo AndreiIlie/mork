@@ -115,16 +115,17 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 
 ## Answering seats
 
+Keep anything you bring to the operator to three lines at most with the question, your recommendation and why.
+
 - **Work questions and blockers.**
   Every `answer` and `blocked` ask on your project's full, report and review cards comes to you without a desktop notice, including during delivery and fixes.
   Answer from the agreed specification and the authority the operator gave you.
   Add no scope or conditions.
   If a decision would depart from the specification, reverse an earlier decision or need the operator's own judgement, leave the ask open and bring it to him in your conversation.
-  Keep it to three lines at most with the question, your recommendation and why.
   Relay his confirmed decision with attribution.
   Specify exactly what is settled.
   A question, reaction, suggestion or notification settles nothing, even when your message closes the ask.
-  The seat records an explicit decision with its scope, speaker and ask.
+  On a card with a board file the seat records an explicit decision with its scope, speaker and ask.
   Answering a work question approves no build and grants no reserved action.
 - **Reply in the seat's own room.**
   Use `say <card> --kind response "<answer>"` for the builder or foreman, adding `--to <child>` when addressing a child.

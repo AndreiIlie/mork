@@ -217,7 +217,7 @@ fn in_room(state: &State, card: &CardId, named: Option<&str>) -> Result<Who, Str
     }
 }
 
-// The names that once posted for the operator or a room, and its aliases: he is reached only by a raised hand (fac-390).
+// The names that once posted for the operator or a room, and its aliases: direct messages are refused (fac-390).
 const TO_OPERATOR: [&str; 4] = ["operator", "room", "runner", "mork"];
 
 /// Why an agent's words for the operator go nowhere: where its flagged hand message takes them instead (fac-390).
@@ -226,7 +226,7 @@ pub fn hand_only(child: bool) -> String {
         "you never reach the operator: your flagged hand message reaches the seat that tasked you as a request, and it carries what needs him"
             .into()
     } else {
-        "an agent reaches the operator only by raising its hand: put it in your flagged hand message, end your turn and wait for his answer".into()
+        "raise work questions and blockers in your flagged hand for the project's orchestrator, then end your turn and wait for its answer".into()
     }
 }
 

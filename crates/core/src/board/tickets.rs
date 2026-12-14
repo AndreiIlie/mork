@@ -119,7 +119,7 @@ pub fn unworded(state: &State, c: &Card, config: &Config) -> Option<String> {
     if !title.is_empty() && lacking.is_empty() {
         return None;
     }
-    Some("its PR has no complete wording: add a card note with `PR wording` as its first line, then `Title: <summary>` and one `<ticket number>: <note>` line for every ticket, then /action.retry".to_owned())
+    Some("its PR has no complete wording: add a card note with `PR wording` as its first line, then `Title: <summary>` and one `<ticket number>: <note>` line for every ticket, then the operator runs /action.retry".to_owned())
 }
 
 /// A card's PR description: one line a ticket, its page and the foreman's note of it when its

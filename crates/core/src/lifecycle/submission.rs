@@ -66,8 +66,7 @@ fn handed(r: &Reply, bare: &str) -> Result<String, String> {
     r.handoff.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(str::to_owned).ok_or_else(|| bare.to_owned())
 }
 
-// A full card's builder recapping its outline in Spec (fac-964): that `brief-ready` rates and hands off the first
-// deliverable, as a `built` does the next one at a rollover.
+// Only the outline recap hands off to a fresh session. The deliverables already carry their ratings.
 fn outlines(p: &Poster<'_>, who: &Who, r: &Reply) -> bool {
     p.card(&CardId::new(who.place.as_str())).is_some_and(|c| {
         c.mode == Mode::Full && !super::facts::outline_approved(&c) && super::brief::recaps(who, r, &c)

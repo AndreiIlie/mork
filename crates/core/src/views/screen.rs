@@ -181,8 +181,9 @@ fn hands(state: &State, ctx: Ctx<'_>) -> Vec<HandView> {
                 offers: super::offers::on_hand(state, &a.id, ctx),
                 given: a.given,
                 unnotified: a.given && {
-                    let project = a.card.as_ref().and_then(|id| state.cards.get(id)).map(|c| &c.project);
-                    super::boards::unnotified(ctx.config, project.or(ctx.config.mork.project.as_ref()))
+                    let project =
+                        crate::messages::streams::ask_project(state, &[], a, ctx.config.mork.project.as_ref());
+                    super::boards::unnotified(ctx.config, project.as_ref())
                 },
                 design: a.design,
                 cold_at_ms: cache_key

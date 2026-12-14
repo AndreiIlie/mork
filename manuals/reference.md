@@ -839,7 +839,8 @@ Switches the running mork to another build without stopping it: the given `targe
 
 Before the hold, the target build reads and validates the live `mork.toml` using its startup parser.
 If the file fails validation or the check cannot run, including on older builds that lack it, `reload` returns the error and the current build keeps running.
-In the same check, a target build of state version 76 or later refuses a state from before version 76 that still holds a live card, an open ask, a held triage or an unsettled job, naming each: that work is finished or closed on the running build first, and nothing in the state is changed.
+An incompatible unsettled reply schema can refuse reload before the target's config check runs.
+When that check runs, a target build of state version 76 or later refuses a state from before version 76 that still holds a live card, an open ask, a held triage or an unsettled job, naming each: that work is finished or closed on the running build first, and nothing in the state is changed.
 A plain start of such a build on that state stops with the same reason and leaves the state untouched, until a build that reads it is pinned again (`mork pin <commit>`) and started.
 
 After a short hold, and up to 10 s more for outward work in flight, the engine executes the target build in its place.
@@ -878,7 +879,7 @@ Main has no agent of its own: the operator's or an orchestrator's words there wi
 In main, an orchestrator's `to` (or leading `@name`) `orchestrator:<project>`, another configured project's, reaches that project's orchestrator, and `orchestrators` every configured project's orchestrator but its own.
 The message is posted once in main with that `to`, wakes no seat, and goes on each recipient's stream, whose line wakes each recipient with waking enabled whatever the message's `kind`, a `request` as a request (Waking, under `hook`); it answers `{"say": {"seq", "to"}}`.
 Its own `orchestrator:<project>`, a project not configured, a bare `orchestrator`, `orchestrators` with no other project configured, a `choice` and any `delivery` are refused, nothing posted, as these names are from the operator or from an orchestrator anywhere but main; a seat reaches only its own card's orchestrator.
-An agent reaches the operator only by raising its hand: its plain words in main, and a `to` or `@name` of `operator`, `room`, `runner` or `mork`, are refused, saying so.
+Builders and foremen raise work questions and blockers in a flagged hand for the project orchestrator. Children raise them to their parent. An agent's plain words in main, and a `to` or `@name` of `operator`, `room`, `runner` or `mork`, are refused, saying so.
 The message is a request: the agent is owed a turn, an error, cut or stopped agent is retried, and a paused card's agents wait for its `resume`.
 Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `images` must be: each is copied as you send the message, which carries that copy whatever the folder holds later, and one that can't be copied refuses it.
 An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
@@ -1070,7 +1071,7 @@ No outline or visual plan approves itself: once offered, its `approve-brief` ask
 A visual card's outline or deliverable plan, its mock included, is excepted: it waits for the operator's own approve, its `approve-brief` ask showing the outline's deliverable list or pointing at the deliverable plan's board, then the mock's link, never given, and an `approve` of it from anyone else is refused.
 Only the operator, or the card's own project's orchestrator while a non-visual outline's open `approve-brief` ask is given to it, may send `approve`.
 The operator may still approve any given outline himself.
-Approvals stay recorded under their sender, and an approved deliverable plan, the text generated from its board at `brief-ready`, is announced whole in the card's rooms and DMs, naming the operator or `orchestrator:<project>` on his delegation; an approved outline is told to the builder's fresh session alone.
+Approvals stay recorded under their sender. The card's DMs receive the whole approved deliverable plan generated from its board at `brief-ready`. Only the builder's fresh session receives the approved outline.
 Words in the room never approve, a plain yes included.
 On a reopened mock (`mock`), `approve` is the operator's alone, his approval of the mock the builder offered: its mock asks close, then the builder is asked to continue the build, naming the decisions recorded since the reopen; only a `built` from a turn that read that request submits.
 After `brief`, the replacement outline's approve starts the fresh session that plans its first deliverable, and when that plan moves to build (immediately on `brief-ready` on a non-visual card, or on the operator's approve on a visual card) the engine asks the builder to continue the build from the new plan, naming the decisions recorded since, bound the same way.
@@ -1690,7 +1691,7 @@ Example: `mork ctl actions`
 
 ### action.retry
 
-Runs a held action again.
+Only the operator can retry a held action.
 
 For a backup push, each attempt sends the current local base tip, including commits landed since the failed attempt.
 
@@ -1709,7 +1710,7 @@ Example: `mork ctl action.retry act-12`
 ### action.drop
 
 Gives up a held action.
-A door call's or held landing action's (`Merge` or `MoveBase`) is the operator's alone (all other senders are refused); a door call's requester is told.
+Only the operator can drop a held action. A door call's requester is told.
 
 Answers `{"action.drop": {"action"}}`.
 Refused when it isn't held.
@@ -1720,7 +1721,7 @@ Example: `mork ctl action.drop act-12`
 
 Marks a held action done by hand, with a note: what follows it runs as if it had returned.
 
-A door call's (and only one that ran) or held landing action's (`Merge` or `MoveBase`) is the operator's alone (all other senders are refused).
+Only the operator can mark a held action done. A door call must have run.
 Answers `{"action.done": {"action"}}`.
 Refused when it isn't held.
 

@@ -7,7 +7,7 @@ const LIVE: [&str; 4] = [
     "SELECT 'card ' || id || ' (' || json_extract(data, '$.stage') || ')' FROM entities
          WHERE kind = 'card' AND json_extract(data, '$.stage') NOT IN ('done', 'closed') ORDER BY id",
     "SELECT 'the held triage of ' || id FROM entities
-         WHERE kind = 'card' AND json_type(data, '$.gates.triage') = 'object' ORDER BY id",
+         WHERE kind = 'card' AND json_type(data, '$.triage') = 'object' ORDER BY id",
     "SELECT 'open ask ' || id FROM entities WHERE kind = 'ask' AND json_extract(data, '$.open') ORDER BY id",
     "SELECT 'unsettled job ' || id FROM jobs WHERE status <> 'settled' ORDER BY id",
 ];
@@ -100,7 +100,7 @@ mod tests {
             (|s| put(s, "card", "web-2", &json!({"stage": "build"})), "card web-2 (build)"),
             (|s| put(s, "ask", "web-1/merge/1", &json!({"open": true})), "open ask web-1/merge/1"),
             (
-                |s| put(s, "card", "web-3", &json!({"stage": "closed", "gates": {"triage": {"round": 2}}})),
+                |s| put(s, "card", "web-3", &json!({"stage": "closed", "triage": {"round": 2}})),
                 "the held triage of web-3",
             ),
             (

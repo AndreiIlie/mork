@@ -240,8 +240,7 @@ fn card_text(room: &CardId, b: &BoardCard, body: &str) -> String {
 const APPROVED_NOW: &str = " The approved deliverable plan follows:";
 const APPROVED_HEADLINE: &str = "'s deliverable plan is approved";
 
-/// Announces the approved specification whole to its places, naming who approved it. Where the builder leads the
-/// design the card's room hears the approval alone: its session wrote the plan and the card keeps it.
+/// Announces who approved the plan. DMs receive the full text, while the full card's room already has the plan.
 pub(crate) fn brief_approved(p: &mut Poster<'_>, card: &CardId, brief: &str) {
     let Some(c) = p.card(card) else { return };
     let Some(approval) = &c.approval else { return };

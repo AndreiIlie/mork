@@ -46,9 +46,10 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
       .finally(() => setAnswering(null));
   };
 
+  const warning = hand.given && hand.unnotified && <p className="mt-2 text-label-13 text-gray-900">Automatic notifications are off. The orchestrator must check Mork manually.</p>;
   if (hand.kind === "triage" && triage?.ask === hand.ask && hand.card !== null) {
-    return <TriagePanel cardId={hand.card} hand={hand} triage={triage} live={live}
-      pending={busy} refusal={refusal} onPress={(offer) => press(hand.ask, offer)} />;
+    return <>{warning}<TriagePanel cardId={hand.card} hand={hand} triage={triage} live={live}
+      pending={busy} refusal={refusal} onPress={(offer) => press(hand.ask, offer)} /></>;
   }
   return (
     <div className="mt-2 max-w-[86ch]">
@@ -82,7 +83,7 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
         </div>
       )}
       {hand.kind === "door" && hand.door !== undefined && hand.door.argv.length > 0 && <DoorCommandBlock door={hand.door} />}
-      {hand.given && hand.unnotified && <p className="mt-2 text-label-13 text-gray-900">Automatic notifications are off. The orchestrator must check Mork manually.</p>}
+      {warning}
       <OfferButtons offers={hand.offers} pending={busy} live={live && answering === null}
         onPress={(offer) => press(hand.ask, offer)} className="mt-2 flex flex-wrap items-center gap-2" />
       <RefusalLine refusal={answerError ?? refusal} className="mt-2" />

@@ -432,6 +432,10 @@ pub struct ProjectConfig {
 }
 
 impl ProjectConfig {
+    pub fn wake_configured(&self) -> bool {
+        self.orchestrator_session.is_some() || self.orchestrator_waits
+    }
+
     /// Every port its `ports` names, a range's each, in order (4.1, 1.10.10).
     pub fn port_list(&self) -> Vec<u16> {
         self.ports.iter().flat_map(|p| p.from..=p.to).collect()

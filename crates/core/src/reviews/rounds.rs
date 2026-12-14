@@ -23,7 +23,7 @@ fn tagged(forge: &str) -> String {
 }
 
 // Review verdicts use the normal result routing; only a need from the operator raises an ask.
-const HANDS: &str = " Findings and a clean verdict are normal results, never reasons to raise a hand to the operator. Keep hand.ask false unless you need something from him; use no red hand just to report findings. The engine posts a colleague's PR findings on it and reports a colleague's branch's; ours go back to the implementing builder. No ask to approve or finish the review follows your verdict.";
+const HANDS: &str = " Findings and a clean verdict are normal results. Keep hand.ask false for both. Raise work questions and blockers in your flagged hand for the project's orchestrator. Use no red hand just to report findings. The engine posts a colleague's PR findings on it and reports a colleague's branch's; ours go back to the implementing builder. No ask to approve or finish the review follows your verdict.";
 
 // Only our branch's rounds reach the stalemate and not-converging checks: an entry's verdict lands without triage.
 const NOT_CONVERGING: &str = " A loop that isn't converging is no reason to raise a hand either: the engine flags that itself, as the `review-cards` skill's step 5 says.";

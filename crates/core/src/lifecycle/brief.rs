@@ -1,7 +1,6 @@
 //! A full card's builder recaps its outline in Spec for one Build gate, then plans each deliverable on its board:
 //! non-visual deliverables proceed under the outline's approval; visual ones wait for the operator's plan and mock approve.
 
-use mork_types::CardId;
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Approval, ApprovedVia, Card, MockStep, Mode, Stage};
 use mork_types::reply::{Intent as MessageIntent, Outcome, Reply, Role};
@@ -379,15 +378,16 @@ pub fn withdraws(state: &State, card: &Card, who: &Who, from: &Sender, intent: O
 }
 
 /// Whether `a` is an open `approve-brief` ask of `card`: its project's orchestrator's while the card isn't visual.
-pub(crate) fn is_given_plan(a: &mork_types::ask::Ask, card: &CardId) -> bool {
-    a.open && a.kind == AskKind::ApproveBrief && a.card.as_ref() == Some(card)
+pub(crate) fn is_given_plan(a: &mork_types::ask::Ask, card: &Card) -> bool {
+    a.open
+        && a.kind == AskKind::ApproveBrief
+        && a.card.as_ref() == Some(&card.id)
+        && crate::messages::delegate::routed(a, card)
 }
 
 /// Whether `from` is `card`'s project's orchestrator and `card`, not visual, has an open `approve-brief` ask.
 pub(crate) fn given_plan_holder(state: &State, from: &Sender, card: &Card) -> bool {
-    matches!(from, Sender::Orchestrator(p) if *p == card.project)
-        && !card.visual
-        && state.asks.values().any(|a| is_given_plan(a, &card.id))
+    matches!(from, Sender::Orchestrator(p) if *p == card.project) && state.asks.values().any(|a| is_given_plan(a, card))
 }
 
 /// Closes an open given `approve-brief` ask when its project's orchestrator writes to the spec holder in its room,
@@ -407,7 +407,7 @@ pub(crate) fn close_given_plan(
     {
         return Vec::new();
     }
-    let open: Vec<_> = p.all_asks().filter(|a| is_given_plan(a, &id)).cloned().collect();
+    let open: Vec<_> = p.all_asks().filter(|a| is_given_plan(a, &c)).cloned().collect();
     let mut ids = Vec::new();
     for mut a in open {
         ids.push(a.id.clone());

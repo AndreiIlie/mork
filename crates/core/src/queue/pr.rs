@@ -198,14 +198,16 @@ fn hold(p: &mut Poster<'_>, id: &mork_types::ActionId, config: &Config) {
     }
 }
 
-// The foreman writes the wording, so the hold goes to it, not to the operator: no ask is raised.
+// The builder must supply the wording before the operator can retry the opening.
 fn held(p: &mut Poster<'_>, mut a: Action, why: &str) {
     a.status = ActionStatus::Held;
     a.words = Some(why.to_owned());
     let (id, card) = (a.id.clone(), a.what.card().cloned());
     p.put_action(a);
     if let Some(card) = card {
-        let text = format!("Opening the PR is held: {why}. Run it with `mork ctl action.retry {id}`.");
+        let text = format!(
+            "Opening the PR is held: {why}. After adding the note, raise a blocker for the operator to run `mork ctl action.retry {id}`."
+        );
         let seat = crate::messages::requests::primary(p, &card);
         crate::messages::requests::ask_agent(p, &card, seat, "Write the PR wording", &text);
     }

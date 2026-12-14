@@ -29,7 +29,7 @@ The card's builder writes both before publication as a card note (`card.change -
 When wording is needed, the engine first requests it at the start of verification.
 This wording is the builder's to write, with no hand to the operator.
 If the wording is still incomplete at publication, the engine holds the PR's opening.
-Add the note, then run `action.retry <act-id>` as its request says.
+Add the note, then raise a blocker through the orchestrator so the operator can run `action.retry <act-id>`.
 Its pull request gets one comment, “No findings.”, and no review of its own: the poller knows each head of it that passed, even before the pull request's number is recorded.
 Any other head of it, one pushed by hand or published by an older build, gets its pull request's review, its findings and failed run going to its builder alone.
 A conflict on master's tip goes to its builder as a join.

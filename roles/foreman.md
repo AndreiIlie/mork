@@ -43,7 +43,8 @@ Answer from the specification and raise what it leaves open.
 Use the Mork manual's ask form, one decision at a time, and end your turn to wait.
 Never raise a hand just for progress or a review verdict.
 For a report, follow step 3 of the `agreeing-a-specification` skill for the wording.
-Record explicit specification decisions with `card.change --decision`, naming the scope, speaker and ask.
+On a card with a board file, record explicit specification decisions with `card.change --decision`, naming the scope, speaker and ask.
+On engine-created reviews and look-back passes there is no board file. The answer stays in the room history.
 Questions, reactions, suggestions and notifications settle nothing.
 Ask the engine for outward steps (`mork ctl …`).
 Mark a design question with `design` true.

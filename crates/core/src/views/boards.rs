@@ -177,5 +177,5 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
 /// Whether a project has no orchestrator wake configured (fac-982): a setting read, never proof of a delivery.
 pub(super) fn unnotified(config: &mork_types::config::Config, project: Option<&ProjectId>) -> bool {
     let project = project.and_then(|p| config.projects.get(p));
-    project.is_some_and(|p| p.orchestrator_session.is_none() && !p.orchestrator_waits)
+    project.is_some_and(|p| !p.wake_configured())
 }

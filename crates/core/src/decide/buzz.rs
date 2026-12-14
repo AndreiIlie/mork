@@ -79,18 +79,22 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     None
 }
 
-// Merging or settling a held landing action needs the operator's consent (M3.1).
+// Merging or settling a held action needs the operator's consent (M3.1).
 fn landing_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option<ErrorBody> {
     if *from == Sender::Operator {
         return None;
     }
     let (card, action) = if let Command::Merge { card } = cmd {
         (card.clone(), false)
-    } else if let Command::ActionRetry { action } | Command::ActionDrop { action } | Command::ActionDone { action, .. } =
-        cmd
-        && let Some(ActionWhat::Merge { card, .. } | ActionWhat::MoveBase { card, .. }) =
-            state.actions.get(action.as_str()).map(|a| &a.what)
+    } else if let Command::ActionRetry { action }
+    | Command::ActionDrop { action }
+    | Command::ActionDone { action, .. } = cmd
     {
+        let Some(ActionWhat::Merge { card, .. } | ActionWhat::MoveBase { card, .. }) =
+            state.actions.get(action.as_str()).map(|a| &a.what)
+        else {
+            return Some(ErrorBody::new(ErrorCode::Buzz, "Settling a held action is the operator's alone."));
+        };
         (card.clone(), true)
     } else {
         return None;
@@ -303,7 +307,11 @@ fn findings_triage_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<E
     let id = CardId::new(card.as_str().to_lowercase());
     let routed = state.cards.get(&id).is_some_and(|c| {
         matches!(from, Sender::Orchestrator(p) if p == &c.project)
-            && c.triage.as_ref().is_some_and(|t| t.flagged() && state.asks.get(&t.ask).is_some_and(|a| a.open))
+            && c.triage.as_ref().is_some_and(|t| {
+                state.asks.get(&t.ask).is_some_and(|a| {
+                    a.open && a.kind == mork_types::ask::AskKind::Triage && crate::messages::delegate::routed(a, c)
+                })
+            })
     });
     if routed {
         return None;
@@ -429,9 +437,7 @@ fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
     let id = CardId::new(card.as_str().to_lowercase());
     let c = state.cards.get(&id);
     let visual = c.is_some_and(|c| c.visual && c.stage == mork_types::card::Stage::Brief);
-    if c.is_some_and(|c| !crate::lifecycle::mock::open(c) && matches!(from, Sender::Orchestrator(p) if p == &c.project))
-        && !visual
-        && state.asks.values().any(|a| crate::lifecycle::brief::is_given_plan(a, &id))
+    if c.is_some_and(|c| !crate::lifecycle::mock::open(c) && crate::lifecycle::brief::given_plan_holder(state, from, c))
     {
         return None;
     }
