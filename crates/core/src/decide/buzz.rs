@@ -122,8 +122,8 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| findings_triage_buzz(state, from, cmd))
 }
 
-// A project's stream is its orchestrator's (fac-119, fac-244): nobody else hooks it; only the operator gives an ask
-// or sends a section to review (fac-230).
+// A project's stream is its orchestrator's (fac-119, fac-244): nobody else hooks it; only the operator can manually
+// give an ask or send a section to review (fac-230).
 fn orchestrator_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let words = if let (Command::Hook {}, false) = (cmd, matches!(from, Sender::Orchestrator(_))) {
         "`hook` is a project's orchestrator's stream: it hooks with `mork ctl --as orchestrator:<project> hook`, nobody else.".to_owned()
@@ -293,7 +293,7 @@ fn rebrief_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
         return None;
     }
     let words = format!(
-        "Sending {card} back to brief is the operator's, its own builder's or its project's orchestrator's: a seat suggests it to {card}'s builder, which raises it with the operator."
+        "Sending {card} back to brief is the operator's, its own builder's or its project's orchestrator's: a seat suggests it to {card}'s builder, which raises any open question with the project's orchestrator."
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }

@@ -223,7 +223,7 @@ const TO_OPERATOR: [&str; 4] = ["operator", "room", "runner", "mork"];
 /// Why an agent's words for the operator go nowhere: where its flagged hand message takes them instead (fac-390).
 pub fn hand_only(child: bool) -> String {
     if child {
-        "you never reach the operator: your flagged hand message reaches the seat that tasked you as a request, and it carries what needs him"
+        "your flagged hand message reaches the seat that tasked you as a request, and it carries unanswered work questions to the project's orchestrator"
             .into()
     } else {
         "raise work questions and blockers in your flagged hand for the project's orchestrator, then end your turn and wait for its answer".into()

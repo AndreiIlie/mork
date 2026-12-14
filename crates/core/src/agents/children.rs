@@ -259,7 +259,7 @@ fn report_text(name: &str, done: &str, r: &Reply) -> String {
     if !r.hand.ask && !r.hand.message.is_empty() {
         text.push_str(&format!("\n\n{}", r.hand.message));
     }
-    // Its question is its foreman's to answer or carry to the operator, so it travels whole.
+    // Its parent answers the question or carries it to the orchestrator, so it travels whole.
     if r.hand.ask {
         text.push_str(&format!("\n\nIt asks: {}", r.hand.ask_words().trim()));
     }

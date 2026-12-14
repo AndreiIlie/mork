@@ -40,6 +40,16 @@ fn put_held_action(sim: &mut Sim, id: &str, what: ActionWhat) -> ActionId {
     aid
 }
 
+#[test]
+fn a_seat_refused_brief_is_directed_to_the_builder_and_its_orchestrator() {
+    let mut sim = Sim::new();
+    sim.through_brief("web-1", "web");
+    let err = sim.cmd(Sender::Agent("web-1/researcher-1".into()), json!({"brief": {"card": "web-1"}})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Buzz);
+    assert!(err.message.contains("suggests it to web-1's builder"), "{}", err.message);
+    assert!(err.message.contains("open question with the project's orchestrator"), "{}", err.message);
+}
+
 fn prepare_merging_card(sim: &mut Sim, card: &str, project: &str) {
     sim.through_brief(card, project);
     let mut c = sim.card(card);

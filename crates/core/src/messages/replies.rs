@@ -81,7 +81,7 @@ fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMess
                 p.wake(target, &from);
             }
         }
-        // Posted nowhere, the operator's chat included: he is reached only by a raised hand (fac-390).
+        // An unplaced message reaches nobody, so its sender needs a delivery notice (fac-390).
         Route::Unplaced { to, why } => {
             let card = places::card_of(p.state, &who.place);
             p.journal(
