@@ -45,8 +45,6 @@ fn about(state: &State, card: &Card, outside: &Outside, ctx: Ctx<'_>) -> CardAbo
         run_cost_cents: outside.card_costs.get(&card.id).copied(),
         run_cost_unknown: outside.card_costs_unknown.contains(&card.id),
         seat_costs: outside.seat_costs.get(&card.id).cloned().unwrap_or_default(),
-        delegated: card.delegated,
-        self_sustained: card.delegated && card.self_sustained,
         switches: super::offers::switches(state, card, ctx),
     }
 }

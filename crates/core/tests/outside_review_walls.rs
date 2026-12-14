@@ -199,7 +199,10 @@ fn resuming_cut_wall_tests_recreates_the_candidate_and_keeps_its_failed_review()
     s.suite(card, 0);
     assert!(s.card(card).triage.is_none());
     walls_pass(&mut s, card);
-    assert_eq!(s.card(card).triage.unwrap().round, 1);
+    assert!(s.card(card).triage.is_none(), "an ordinary failed round opens no triage");
+    s.imported(card);
+    let fix = s.engine_to(card, "builder").pop().unwrap();
+    assert!(fix.text.contains("Review round 1") && fix.text.contains("src/a.rs:3: Bug"), "{}", fix.text);
 }
 
 fn suite_rows(s: &Sim, card: &str) -> Vec<Value> {

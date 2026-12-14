@@ -306,8 +306,6 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<
         return None;
     };
     rc.landing = None;
-    rc.delegated = subject.delegated;
-    rc.self_sustained = subject.delegated && subject.self_sustained;
     rc.stage = Stage::Review;
     if let Some(r) = rc.review.as_deref_mut() {
         r.of = Some(subject.id.clone());
@@ -340,8 +338,6 @@ fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: C
         "The review of {}'s branch{carrying}: its verification passes only what its rounds approved.",
         subject.id
     );
-    c.delegated = subject.delegated;
-    c.self_sustained = subject.delegated && subject.self_sustained;
     c.stage = Stage::Review;
     c.branch = Some(branch);
     c.base_tip = Some(base.clone());

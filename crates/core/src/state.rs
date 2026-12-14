@@ -59,8 +59,6 @@ pub struct State {
     /// The orchestrators' streams' next line's number, one sequence for all projects (fac-119, fac-244):
     /// its lines are stored, never loaded.
     pub orchestrator_next: u64,
-    /// Each project's auto switch, by project, on or off (fac-233).
-    pub autos: BTreeMap<mork_types::ProjectId, mork_types::orchestrator::Auto>,
     pub landings: BTreeMap<mork_types::ProjectId, u64>,
     pub baselines: BTreeMap<(mork_types::ProjectId, mork_types::lookback::Read), mork_types::lookback::Baseline>,
     pub lookbacks: BTreeMap<mork_types::ProjectId, BTreeMap<mork_types::lookback::Read, mork_types::lookback::Cursor>>,
@@ -149,8 +147,6 @@ pub enum Change {
     AddPass(Pass),
     /// A line of a project's orchestrator's stream (fac-119, fac-244), stored until its hook has read past it.
     AddOrchestratorEvent(mork_types::orchestrator::OrchestratorEvent),
-    /// A project's auto switch (fac-233).
-    PutAuto(mork_types::orchestrator::Auto),
     PutBaseline(mork_types::lookback::Baseline),
     PutLandings {
         project: mork_types::ProjectId,
@@ -255,7 +251,6 @@ impl State {
             | Change::PutOwedWork(_)
             | Change::RemoveOwedWork { .. }
             | Change::AddOrchestratorEvent(_)
-            | Change::PutAuto(_)
             | Change::PutBaseline(_)
             | Change::PutLandings { .. }
             | Change::PutLookback(_)
@@ -312,8 +307,6 @@ impl State {
             self.notes.insert(n.id, (**n).clone());
         } else if let Change::RemoveNote { id } = c {
             self.notes.remove(id);
-        } else if let Change::PutAuto(a) = c {
-            self.autos.insert(a.project.clone(), a.clone());
         } else if let Change::PutBaseline(b) = c {
             self.baselines.insert((b.project.clone(), b.read), b.clone());
         } else if let Change::PutLandings { project, count: n } = c {

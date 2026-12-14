@@ -219,7 +219,7 @@ fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
         reply("working", "Ok"),
         SessionSeen { context: Some(50_000), ..agy_session("conv-1") },
     );
-    assert!(first.contains("## Delegation"), "{first}");
+    assert!(first.contains("## Your asks"), "{first}");
     assert!(first.contains("Not reported yet in this session."), "{first}");
     assert!(!s.state.agents[BUILDER].held.is_empty());
 
@@ -231,7 +231,7 @@ fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
         reply("working", "Ok"),
         SessionSeen { context: Some(15_000), compacted: true, ..agy_session("conv-1") },
     );
-    assert!(!second.contains("## Delegation"), "held section repeated:\n{second}");
+    assert!(!second.contains("## Your asks"), "held section repeated:\n{second}");
     assert!(second.contains("50000 of 200000 tokens (25%), at your last turn's end."), "{second}");
     assert!(s.state.agents[BUILDER].held.is_empty(), "compaction must clear held sections");
 
@@ -250,7 +250,7 @@ fn agy_holds_standing_sections_across_resumes_and_resends_after_compaction() {
     s.operator(json!({"say": {"place": CARD, "text": "Continue."}})).unwrap();
     let fourth = run_agy_turn(&mut s, BUILDER, reply("working", "Ok"), agy_session("conv-1"));
     assert!(!fourth.contains("# Current card specification"));
-    assert!(third.contains("## Delegation"), "standing section missing after compaction:\n{third}");
+    assert!(third.contains("## Your asks"), "standing section missing after compaction:\n{third}");
     assert!(third.contains("15000 of 200000 tokens (7%), at your last turn's end."), "{third}");
 }
 
@@ -332,7 +332,7 @@ fn builder_cut_resends_sections_through_retry_and_second_cut() {
     assert!(b.held.is_empty() && b.session_started && b.ran.tools);
     assert_eq!(b.session, Some(SessionId::new("conv-2")));
 
-    let expected = ["## Delegation", "## The specification", "## The reply"];
+    let expected = ["## Your asks", "## The specification", "## The reply"];
     let (retry_id, retry_prompt) = s.turn_started_with_argv(BUILDER, AGY_ARGV);
     assert_has_all(&retry_prompt, &["# Your standing sections, again"]);
     assert_has_all(&retry_prompt, &expected);
@@ -370,7 +370,7 @@ fn session_seen_clears_held_only_when_compacted() {
 
     s.operator(json!({"say": {"place": CARD, "text": "Again."}})).unwrap();
     let next = turns::plan(&s.state, &AgentKey::new(BUILDER), s.ctx(), false).unwrap();
-    assert!(next.prompt.contains("## Delegation"), "{}", next.prompt);
+    assert!(next.prompt.contains("## Your asks"), "{}", next.prompt);
     assert!(next.prompt.contains("## The reply"), "{}", next.prompt);
 }
 

@@ -166,9 +166,9 @@ fn refused(sim: &mut Sim, from: &Sender, say: Value) {
 }
 
 // Each stream line a decision adds: its project, whether it is a request, and the wake line it gives.
-fn woken(sim: &Sim, d: &Decision) -> Vec<(String, bool, Option<String>)> {
+fn woken(d: &Decision) -> Vec<(String, bool, Option<String>)> {
     let request = |w: &OrchestratorWhat| matches!(w, OrchestratorWhat::Message { request: true, .. });
-    stream(d).iter().map(|e| (e.project.to_string(), request(&e.what), wakes::line(&sim.state, &e.what))).collect()
+    stream(d).iter().map(|e| (e.project.to_string(), request(&e.what), wakes::line(&e.what))).collect()
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does(
     assert_eq!(d.answer, Some(Ok(json!({"say": {"seq": seq, "to": "orchestrator:ex"}}))));
     assert_eq!(sim.messages("main").len(), before + 1);
     assert!(!d.changes.iter().any(|c| matches!(c, Change::PutAgent(_))), "it wakes no seat");
-    assert_eq!(woken(&sim, &d), [request("ex")]);
+    assert_eq!(woken(&d), [request("ex")]);
     let what = OrchestratorWhat::Message {
         place: "main".into(),
         card: None,
@@ -204,16 +204,16 @@ fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does(
     let d = said(&mut sim, &web, json!({"place": "main", "text": "@orchestrators Mork reloaded.", "kind": "update"}));
     let seq = sim.messages("main").last().unwrap().seq;
     assert_eq!(d.answer, Some(Ok(json!({"say": {"seq": seq, "to": "orchestrators"}}))));
-    assert_eq!(woken(&sim, &d), [message("ex"), message("os")]);
+    assert_eq!(woken(&d), [message("ex"), message("os")]);
     let d = said(&mut sim, &web, json!({"place": "main", "to": "orchestrators", "text": "Reloaded again."}));
-    assert_eq!(woken(&sim, &d), [message("ex"), message("os")]);
+    assert_eq!(woken(&d), [message("ex"), message("os")]);
     let all = json!({"place": "main", "to": "orchestrators", "text": "Who runs ex-1?", "kind": "request"});
     let d = said(&mut sim, &web, all);
-    assert_eq!(woken(&sim, &d), [request("ex"), request("os")]);
+    assert_eq!(woken(&d), [request("ex"), request("os")]);
     let response =
         json!({"place": "main", "to": "orchestrator:ex", "text": "The review is complete.", "kind": "response"});
     let d = said(&mut sim, &web, response);
-    assert_eq!(woken(&sim, &d), [message("ex")]);
+    assert_eq!(woken(&d), [message("ex")]);
     assert_eq!(sim.messages("main").last().unwrap().intent, Some(mork_types::reply::Intent::Response));
 
     // Refused, nothing posted: itself, an unknown project, a bare `orchestrator`, a choice, a delivery, a place but main,

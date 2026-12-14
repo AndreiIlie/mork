@@ -449,7 +449,6 @@ fn setup_linked_round_two(sim: &mut Sim, card: &str, c2: &Sha) -> (String, JobId
     sim.round_ends(card, &[], &[finding("src/a.rs", 10, "[reviewer-1] bug in a")]);
     sim.proofs_copied();
     sim.suite(card, 0);
-    sim.operator(json!({"triage": {"card": card, "fix": ["1"], "decline": [], "builder": []}})).unwrap();
     sim.settle_actions();
     sim.imported(card);
 

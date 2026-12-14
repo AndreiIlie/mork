@@ -575,29 +575,37 @@ mod tests {
             ("web-3", Stage::Build, (false, false)),
             ("web-4", Stage::Build, (true, true)),
         ];
-        let put = |(id, stage, level): (&str, Stage, (bool, bool))| {
+        let put = |(id, stage, _): (&str, Stage, (bool, bool))| {
             let mut c = Card::new(id.into(), "web", "A card", Mode::Full, 1, 10);
-            (c.stage, (c.delegated, c.self_sustained)) = (stage, level);
+            c.stage = stage;
             Change::PutCard(Box::new(c))
         };
         store.commit(&saved.map(put), &[], 1).unwrap();
-        let rows = |store: &Store| {
-            let sql = "SELECT data FROM entities WHERE kind = 'card' AND id IN ('web-3', 'web-4') ORDER BY id";
-            let mut stmt = store.conn.prepare(sql).unwrap();
+        // The level fields as an older build stored them, which `Card` no longer holds (fac-982), and its auto row.
+        for (id, _, (delegated, self_sustained)) in saved {
+            let sql = "UPDATE entities SET data = json_set(data, '$.delegated', json(?2), '$.self_sustained', json(?3))
+                 WHERE kind = 'card' AND id = ?1";
+            let (d, s) = (delegated.to_string(), self_sustained.to_string());
+            store.conn.execute(sql, rusqlite::params![id, d, s]).unwrap();
+        }
+        let auto = "INSERT INTO entities (kind, id, data) VALUES ('auto', 'web', '{\"project\":\"web\",\"on\":true}')";
+        store.conn.execute(auto, []).unwrap();
+        let rows = |store: &Store, ids: &str| {
+            let sql = format!("SELECT data FROM entities WHERE kind = 'card' AND id IN ({ids}) ORDER BY id");
+            let mut stmt = store.conn.prepare(&sql).unwrap();
             stmt.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap()
         };
-        let untouched = rows(&store);
+        let untouched = rows(&store, "'web-3', 'web-4'");
         store.conn.pragma_update(None, "user_version", 73).unwrap();
         drop(store);
         let store = Store::open(&db, "test").unwrap();
         assert_eq!(store.version, crate::store::schema::NEWEST);
+        let shifted = |row: &String| serde_json::from_str::<serde_json::Value>(row).unwrap()["self_sustained"] == true;
+        assert!(rows(&store, "'web-1', 'web-2'").iter().all(shifted), "live or ended, a Delegated card is shifted");
+        assert_eq!(rows(&store, "'web-3', 'web-4'"), untouched);
+        // A state that still holds the level fields and an auto row loads: nothing reads them.
         let state = store.load().unwrap();
-        let level = |id: &str| state.cards[id].delegation();
-        assert_eq!(["web-1", "web-3", "web-4"].map(level), ["self-sustained", "off", "self-sustained"]);
-        assert_eq!(rows(&store), untouched);
-        // The ended card's record, as a view of it or its next run's start reads it.
-        let (_, records) = store.cards_records(&[mork_types::CardId::new("web-2")].into()).unwrap().remove(0);
-        assert_eq!(records.card.unwrap().delegation(), "self-sustained");
+        assert_eq!(state.cards.len(), 3, "the three live cards load");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

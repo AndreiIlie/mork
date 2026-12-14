@@ -89,7 +89,7 @@ impl Engine {
             .iter()
             .filter_map(|c| match c {
                 Change::AddOrchestratorEvent(e) => {
-                    Some((e.project.clone(), mork_core::messages::wakes::line(&self.state, &e.what)?))
+                    Some((e.project.clone(), mork_core::messages::wakes::line(&e.what)?))
                 }
                 _ => None,
             })

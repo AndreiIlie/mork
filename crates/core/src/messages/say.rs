@@ -1,10 +1,10 @@
 //! `say` (3.4.5): the operator's or a seat's words, posted where they reach and waking the agent they address.
 
+use mork_types::Command;
 use mork_types::ask::AskKind;
 use mork_types::command::Delivery;
 use mork_types::reply::{Intent, Role};
 use mork_types::state::{MessageKind, ORCHESTRATOR, Sender};
-use mork_types::{CardId, Command};
 use serde_json::json;
 
 use super::places::{self, MAIN};
@@ -25,8 +25,8 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
     if text.trim().is_empty() && images.is_empty() {
         return Decision::invalid("`text` is empty: a message needs words or an image");
     }
-    if let Some(d) = for_operator(state, from, (place, to, kind), (text, images), ctx) {
-        return d;
+    if let Some(words) = to_operator(state, from, place, to.or_else(|| places::addressee(text))) {
+        return Decision::refused(words);
     }
     if place == MAIN && to.is_none() && places::addressee(text).is_none() && choice.is_none() {
         return unwoken(state, from, (MAIN, None, MessageKind::Request), text, images, kind, ctx);
@@ -81,13 +81,7 @@ fn chosen(state: &State, from: &Sender, who: &places::Who, choice: Option<u32>, 
     let Some(n) = choice else { return Ok(()) };
     let offers = |c: &mork_types::ask::Choices| usize::try_from(n).is_ok_and(|n| (1..=c.options.len()).contains(&n));
     let given_to = |a: &mork_types::ask::Ask| {
-        super::asks::owns_ask(
-            state,
-            |id| state.cards.get(id).map(|c| c.project.clone()),
-            ctx.config.mork.project.as_ref(),
-            a,
-            Some(from),
-        )
+        super::asks::owns_ask(state, |id| state.cards.get(id).cloned(), ctx.config.mork.project.as_ref(), a, Some(from))
     };
     let open = state
         .asks
@@ -99,33 +93,6 @@ fn chosen(state: &State, from: &Sender, who: &places::Who, choice: Option<u32>, 
         let whose = if from.is_orchestrator() { "open ask given you" } else { "open ask" };
         Err(format!("{}'s {whose} offers no option {n}", who.key))
     }
-}
-
-// A seat's words for the operator: its default update at a led brief is posted, anything else refused.
-fn for_operator(
-    state: &State,
-    from: &Sender,
-    (place, to, kind): (&str, Option<&str>, Option<Intent>),
-    (text, images): (&str, &[String]),
-    ctx: Ctx<'_>,
-) -> Option<Decision> {
-    if default_update(state, from, place, to, kind) {
-        return Some(unwoken(state, from, (place, Some("operator"), MessageKind::Update), text, images, kind, ctx));
-    }
-    to_operator(state, from, place, to.or_else(|| places::addressee(text))).map(Decision::refused)
-}
-
-// At a delegated or self-sustained brief the builder leads the design, so the operator hears each default it settles
-// without a raised hand: only its room's own update to him, which nothing else may imitate (fac-979).
-fn default_update(state: &State, from: &Sender, place: &str, to: Option<&str>, kind: Option<Intent>) -> bool {
-    let Sender::Agent(key) = from else { return false };
-    let (Some(me), Some(card)) = (places::who_of(state, key), state.cards.get(&CardId::new(place))) else {
-        return false;
-    };
-    to == Some("operator")
-        && kind == Some(Intent::Update)
-        && card.leads_design()
-        && crate::lifecycle::brief::holds_spec(&me, card)
 }
 
 // A seat's words for the operator, its plain words in main or a name that once posted for him, are refused (fac-390).

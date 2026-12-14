@@ -23,17 +23,33 @@ fn f(file: &str, line: u32, summary: &str, proof: &str) -> Value {
     json!({"file": file, "line": line, "summary": summary, "proof": proof})
 }
 
+// A red triage: round 1 fails with `findings`, straight to the builder, and round 2 on its next head repeats every
+// one unresolved, which stalls the review.
 fn to_failed_round(s: &mut Sim, suite_exit: i32, findings: &[Value]) {
     s.through_brief(CARD, "web");
-    s.built(CARD, "h1", "base1");
+    failed_round(s, "h1", findings);
+    s.suite(CARD, 0);
+    assert!(s.card(CARD).triage.is_none(), "an ordinary failed round opens no triage");
+    s.imported(CARD);
+    let repeated: Vec<Value> = (1..).zip(findings).map(|(n, f)| repeat(n, f)).collect();
+    failed_round(s, "h2", &repeated);
+    s.suite(CARD, suite_exit);
+    assert!(s.card(CARD).triage.is_some_and(|t| t.stalemate));
+}
+
+fn repeat(n: u32, finding: &Value) -> Value {
+    let mut again = finding.clone();
+    again["summary"] = json!(format!("#{n} {}", finding["summary"].as_str().unwrap()));
+    again
+}
+
+fn failed_round(s: &mut Sim, head: &str, findings: &[Value]) {
+    s.built(CARD, head, "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
     s.round_asked(CARD);
     s.round_ends(CARD, &[], findings);
-    if !findings.is_empty() {
-        s.proofs_copied();
-    }
-    s.suite(CARD, suite_exit);
+    s.proofs_copied();
 }
 
 #[test]
@@ -51,11 +67,11 @@ fn triage_validation_refuses_bad_input_and_wrong_sender() {
         s.cmd(Sender::Agent(format!("{CARD}/builder").into()), json!({"triage": {"card": CARD, "fix": ["1", "2"]}}))
             .is_err()
     );
-    assert!(s.cmd(Sender::Orchestrator("web".into()), json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).is_err());
+    assert!(s.cmd(Sender::Orchestrator("ex".into()), json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).is_err());
 }
 
 #[test]
-fn triage_offers_pause_resume_and_give() {
+fn a_red_triage_offers_nothing_and_survives_pause_and_resume() {
     let mut s = Sim::new();
     to_failed_round(&mut s, 0, &[f("src/a.rs", 3, "First bug", "p1"), f("src/b.rs", 9, "Second bug", "p2")]);
     let ask_id = s.card(CARD).triage.unwrap().ask;
@@ -64,12 +80,14 @@ fn triage_offers_pause_resume_and_give() {
     let hand = sc.hands.iter().find(|h| h.ask == ask_id).unwrap();
     assert_eq!(hand.kind, AskKind::Triage);
     let labels: Vec<&str> = hand.offers.iter().map(|o| o.label.as_str()).collect();
-    assert!(labels.contains(&"Orchestrator answers") && labels.contains(&"Opinion from orchestrator"));
-    assert!(!labels.contains(&"ack"));
+    assert!(hand.given && labels.is_empty(), "a red triage waits for the orchestrator: {labels:?}");
     let assert_waiting_on_rail = |s: &Sim| {
         let overview = place(&s.state, CARD, Some(100), &timeline_outside(s), s.ctx()).overview.unwrap();
-        assert_eq!(overview_labels(&overview), ["Spec", "Implementation", "Verify · Round 1"]);
-        assert_eq!(overview.stages[2].at, mork_types::view::OverviewStageAt::Current);
+        assert_eq!(
+            overview_labels(&overview),
+            ["Spec", "Implementation", "Verify · Round 1", "Fix", "Verify · Round 2"]
+        );
+        assert_eq!(overview.stages[4].at, mork_types::view::OverviewStageAt::Current);
     };
     assert_waiting_on_rail(&s);
 
@@ -81,12 +99,14 @@ fn triage_offers_pause_resume_and_give() {
     assert!(s.card(CARD).triage.is_some(), "resume must keep triage open");
     assert_waiting_on_rail(&s);
 
-    s.operator(json!({"give": {"ask": ask_id}})).unwrap();
     s.cmd(Sender::Orchestrator("web".into()), json!({"triage": {"card": CARD, "fix": ["1"], "builder": ["2"]}}))
         .unwrap();
     assert!(s.card(CARD).triage.is_none());
     let overview = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx()).overview.unwrap();
-    assert_eq!(overview_labels(&overview), ["Spec", "Implementation", "Verify · Round 1", "Fix"]);
+    assert_eq!(
+        overview_labels(&overview),
+        ["Spec", "Implementation", "Verify · Round 1", "Fix", "Verify · Round 2", "Fix"]
+    );
 }
 
 #[test]
@@ -137,21 +157,17 @@ fn suite_with_log(s: &mut Sim, card: &str, exit: i32, log_path: &str) {
 #[test]
 fn triage_mixed_and_suite_failure_send_one_builder_request() {
     let mut s = Sim::new();
+    let findings = [
+        f("src/a.rs", 3, "Fix this", "p1"),
+        f("src/b.rs", 9, "Skip this", "p2"),
+        f("src/c.rs", 12, "Weigh this", "p3"),
+    ];
     s.through_brief(CARD, "web");
-    s.built(CARD, "h1", "base1");
-    s.checks(CARD, 0, &[]);
-    s.candidate(CARD);
-    s.round_asked(CARD);
-    s.round_ends(
-        CARD,
-        &[],
-        &[
-            f("src/a.rs", 3, "Fix this", "p1"),
-            f("src/b.rs", 9, "Skip this", "p2"),
-            f("src/c.rs", 12, "Weigh this", "p3"),
-        ],
-    );
-    s.proofs_copied();
+    failed_round(&mut s, "h1", &findings);
+    s.suite(CARD, 0);
+    s.imported(CARD);
+    let repeated: Vec<Value> = (1..).zip(&findings).map(|(n, f)| repeat(n, f)).collect();
+    failed_round(&mut s, "h2", &repeated);
     suite_with_log(&mut s, CARD, 1, "/m/clones/ex-1/.git/mork/suite-logs/run-1.log");
     assert!(s.card(CARD).triage.as_ref().unwrap().suite_failure.is_some());
     assert!(!s.owed(&format!("{CARD}/builder")), "suite failure must wait for triage");
@@ -250,8 +266,8 @@ fn views_fold_branch_review_and_map_hands_to_parent() {
 
     let parent_row = board.live.cards.iter().find(|r| r.id.as_str() == CARD).unwrap();
     let live = parent_row.live.as_ref().unwrap();
-    assert_eq!(live.stage, "Verify · Round 1");
-    assert_eq!(live.light, Some(Color::Yellow));
+    assert_eq!(live.stage, "Verify · Round 2");
+    assert_eq!(live.light, Some(Color::Grey), "a triage given to the orchestrator lights nothing for the operator");
 
     let rpv = place(&s.state, &rc, None, &Outside::default(), s.ctx());
     assert_eq!(rpv.card.as_ref().unwrap().parent.as_ref().map(|c| c.as_str()), Some(CARD));
@@ -282,19 +298,19 @@ fn views_expose_four_step_pipeline_rounds_and_triage() {
         (
             mork_types::view::StageKind::Verify,
             StageAt::Current,
-            Some("Round 1"),
-            Some("failed · 1 finding waits for you"),
+            Some("Round 2"),
+            Some("stalemate · 1 finding waits for orchestrator"),
         )
     );
 
     let review = pv.review.as_ref().expect("folded review seats");
     assert_eq!(
         (review.card.as_str(), review.round, review.foreman.as_ref().map(|f| f.agent.as_str())),
-        (rc.as_str(), 1, Some(format!("{rc}/foreman").as_str()))
+        (rc.as_str(), 2, Some(format!("{rc}/foreman").as_str()))
     );
 
     let rounds: Vec<_> = pv.overview.as_ref().unwrap().stages.iter().filter_map(|st| st.round.as_ref()).collect();
-    assert_eq!(rounds.len(), 1);
+    assert_eq!(rounds.len(), 2);
     let f0 = &rounds[0].findings[0];
     assert_eq!(
         (rounds[0].verdict.as_str(), f0.summary.as_str(), f0.proof.as_str()),
@@ -302,7 +318,7 @@ fn views_expose_four_step_pipeline_rounds_and_triage() {
     );
 
     let triage = pv.triage.as_ref().expect("open triage view");
-    assert_eq!((triage.round, triage.findings[0].proof.as_str()), (1, "proof text"));
+    assert_eq!((triage.round, triage.findings[0].proof.as_str()), (2, "proof text"));
 
     // Spec room must not serialize the build room's triage payload (#17).
 }
@@ -398,9 +414,9 @@ fn overview_stages_carry_a_failed_round_and_its_successor() {
 
     let pv = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx());
     let ov = pv.overview.as_ref().expect("card room carries overview");
-    assert_eq!(overview_labels(ov), vec!["Spec", "Implementation", "Verify · Round 1"]);
-    assert_eq!(ov.stages[2].at, OverviewStageAt::Current);
-    assert_eq!(ov.stages[2].summary, "2 to triage");
+    assert_eq!(overview_labels(ov), vec!["Spec", "Implementation", "Verify · Round 1", "Fix", "Verify · Round 2"]);
+    assert_eq!(ov.stages[4].at, OverviewStageAt::Current);
+    assert_eq!(ov.stages[4].summary, "stalemate · 2 to triage");
     assert!(place(&s.state, &format!("{CARD}/spec"), Some(100), &timeline_outside(&s), s.ctx()).overview.is_none());
 
     s.operator(json!({"triage": {"card": CARD, "fix": ["1"], "decline": ["2"]}})).unwrap();
@@ -414,36 +430,43 @@ fn overview_stages_carry_a_failed_round_and_its_successor() {
     let child = spawned["spawn"]["agent"].as_str().unwrap().to_owned();
     let pv_fix = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx());
     let ov_fix = pv_fix.overview.as_ref().unwrap();
-    assert_eq!(overview_labels(ov_fix), vec!["Spec", "Implementation", "Verify · Round 1", "Fix"]);
-    assert_eq!(ov_fix.stages[2].at, OverviewStageAt::Failed);
-    assert_eq!((ov_fix.stages[3].kind, ov_fix.stages[3].at), (OverviewStageKind::Fix, OverviewStageAt::Current));
-    assert_eq!(ov_fix.stages[3].seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(), [child.as_str()]);
+    assert_eq!(
+        overview_labels(ov_fix),
+        vec!["Spec", "Implementation", "Verify · Round 1", "Fix", "Verify · Round 2", "Fix"]
+    );
+    assert_eq!(ov_fix.stages[4].at, OverviewStageAt::Failed);
+    assert_eq!((ov_fix.stages[5].kind, ov_fix.stages[5].at), (OverviewStageKind::Fix, OverviewStageAt::Current));
+    assert_eq!(ov_fix.stages[5].seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(), [child.as_str()]);
 
-    s.built(CARD, "h2", "base1");
+    s.built(CARD, "h3", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
     s.round_asked(CARD);
 
     let pv2 = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx());
     let ov2 = pv2.overview.as_ref().unwrap();
-    assert_eq!(overview_labels(ov2), vec!["Spec", "Implementation", "Verify · Round 1", "Fix", "Verify · Round 2"]);
-    assert_eq!(ov2.stages[2].at, OverviewStageAt::Failed);
-    assert_eq!(ov2.stages[2].summary, "1 declined, 1 open");
-    assert_eq!((ov2.stages[3].kind, ov2.stages[3].at), (OverviewStageKind::Fix, OverviewStageAt::Passed));
-    assert_eq!(ov2.stages[3].seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(), [child.as_str()]);
-    assert_eq!(ov2.stages[4].at, OverviewStageAt::Current);
+    assert_eq!(
+        overview_labels(ov2),
+        vec!["Spec", "Implementation", "Verify · Round 1", "Fix", "Verify · Round 2", "Fix", "Verify · Round 3"]
+    );
+    assert_eq!(ov2.stages[4].at, OverviewStageAt::Failed);
+    assert_eq!(ov2.stages[4].summary, "1 declined, 1 open");
+    assert_eq!((ov2.stages[5].kind, ov2.stages[5].at), (OverviewStageKind::Fix, OverviewStageAt::Passed));
+    assert_eq!(ov2.stages[5].seats.iter().map(|a| a.as_str()).collect::<Vec<_>>(), [child.as_str()]);
+    assert_eq!(ov2.stages[6].at, OverviewStageAt::Current);
 }
 
 #[test]
 fn overview_fix_stage_skips_triage_fast_pass_and_emits_on_direct_return() {
     use mork_types::view::{OverviewStageAt, OverviewStageKind};
 
-    // All findings declined with passing suite fast-passes without emitting a Fix stage.
+    // All findings declined with passing suite fast-passes without emitting a second Fix stage.
     let mut s = Sim::new();
     to_failed_round(&mut s, 0, &[f("src/a.rs", 3, "Nit", "p1")]);
     s.operator(json!({"triage": {"card": CARD, "decline": ["1"]}})).unwrap();
     let ov_fast = place(&s.state, CARD, Some(100), &timeline_outside(&s), s.ctx()).overview.unwrap();
-    assert!(!ov_fast.stages.iter().any(|st| st.kind == OverviewStageKind::Fix), "{:?}", overview_labels(&ov_fast));
+    let fixes = ov_fast.stages.iter().filter(|st| st.kind == OverviewStageKind::Fix).count();
+    assert_eq!(fixes, 1, "{:?}", overview_labels(&ov_fast));
 
     // Suite failure with a passing review returns straight to the builder with an immediate Fix stage.
     let mut s2 = Sim::new();
@@ -479,7 +502,6 @@ fn overview_checks_failure_unasked_round_and_restarted_review_run() {
     s.round_ends(CARD, &[], &[f("src/a.rs", 3, "Bug 1", "p1")]);
     s.proofs_copied();
     s.suite(CARD, 0);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.imported(CARD);
     s.built(CARD, "h3", "base1");
     s.checks(CARD, 0, &[]);
@@ -625,11 +647,9 @@ fn overview_pause_in_land_and_reopened_standalone_review_drop_prior_rounds() {
 fn verify_step_names_the_orchestrator_when_triage_is_given() {
     let mut s = Sim::new();
     to_failed_round(&mut s, 0, &[f("src/a.rs", 3, "Race condition", "proof text")]);
-    let ask = s.card(CARD).triage.unwrap().ask;
-    s.operator(json!({"give": {"ask": ask}})).unwrap();
     let pv = place(&s.state, CARD, None, &Outside::default(), s.ctx());
     let verify = &pv.card.as_ref().unwrap().pipeline[2];
-    assert_eq!(verify.sub.as_deref(), Some("failed · 1 finding waits for orchestrator"));
+    assert_eq!(verify.sub.as_deref(), Some("stalemate · 1 finding waits for orchestrator"));
 }
 
 #[test]
@@ -761,13 +781,10 @@ fn triage_deduplicates_finding_numbers_across_verdict_items_and_views() {
     use mork_types::review::TriageItem;
 
     let mut s = Sim::new();
-    to_failed_round(
-        &mut s,
-        0,
-        &[f("src/a.rs", 3, "[reviewer-1] First bug", "p1"), f("src/b.rs", 9, "[reviewer-2] Second bug", "p2")],
-    );
+    s.through_brief(CARD, "web");
+    failed_round(&mut s, "h1", &[f("src/a.rs", 3, "[reviewer-1] First bug", "p1")]);
+    s.suite(CARD, 0);
     let rc = s.review_card(CARD);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).unwrap();
     s.imported(CARD);
 
     s.built(CARD, "h2", "base1");
@@ -788,19 +805,19 @@ fn triage_deduplicates_finding_numbers_across_verdict_items_and_views() {
     s.suite(CARD, 0);
 
     let rev = s.card(&rc).review.unwrap();
-    assert_eq!(rev.rounds.last().unwrap().named, vec![1, 3]);
+    assert_eq!(rev.rounds.last().unwrap().named, vec![1, 2]);
     assert_eq!(s.card(&rc).findings.len(), 2);
     assert_eq!((rev.raised[0].summary.as_str(), rev.raised[0].proof.as_str()), ("Updated first", "p1-keep"));
 
     let pending = s.card(CARD).triage.unwrap();
-    assert_eq!(pending.items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 3, n: 3 }]);
+    assert_eq!(pending.items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 3, n: 2 }]);
     assert_deduplicated_views(&s, &rc);
 
-    let ans = s.operator(json!({"triage": {"card": CARD, "fix": ["1", "3"]}})).unwrap();
-    assert_eq!(ans["triage"]["fix"], json!([1, 3]));
+    let ans = s.operator(json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).unwrap();
+    assert_eq!(ans["triage"]["fix"], json!([1, 2]));
     s.imported(CARD);
     let fix_req = s.engine_to(CARD, "builder").pop().unwrap().text;
-    assert!(fix_req.contains("1. (#1) [fix]") && fix_req.contains("3. (#3) [fix]"), "{fix_req}");
+    assert!(fix_req.contains("1. (#1) [fix]") && fix_req.contains("3. (#2) [fix]"), "{fix_req}");
 }
 
 fn assert_deduplicated_views(s: &Sim, rc: &str) {
@@ -808,15 +825,15 @@ fn assert_deduplicated_views(s: &Sim, rc: &str) {
 
     let mut dup = s.state.clone();
     dup.cards.get_mut(CARD).unwrap().triage.as_mut().unwrap().items.push(TriageItem { pos: 5, n: 1 });
-    dup.cards.get_mut(rc).unwrap().review.as_deref_mut().unwrap().rounds.last_mut().unwrap().named = vec![1, 3, 1];
+    dup.cards.get_mut(rc).unwrap().review.as_deref_mut().unwrap().rounds.last_mut().unwrap().named = vec![1, 2, 1];
 
     let pv = place(&dup, CARD, None, &Outside::default(), s.ctx());
     let triage_ns: Vec<u32> = pv.triage.unwrap().findings.iter().map(|x| x.n).collect();
-    assert_eq!(triage_ns, vec![1, 3]);
+    assert_eq!(triage_ns, vec![1, 2]);
 
     let r2 = pv.overview.unwrap().stages.into_iter().find_map(|st| st.round.filter(|r| r.n == 2)).unwrap();
     let round_ns: Vec<u32> = r2.findings.iter().map(|x| x.n).collect();
-    assert_eq!(round_ns, vec![1, 3]);
+    assert_eq!(round_ns, vec![1, 2]);
 }
 
 #[test]
@@ -837,8 +854,13 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
         reply("working", "Spawned"),
     );
     s.turn(&format!("{rc}/reviewer-1"), reply("review-pass", "Checked"));
-    s.round_ends(CARD, &[], &[f("src/a.rs", 3, "[reviewer-1] Unsent triage bug", "p1")]);
+    s.round_ends(CARD, &[], &[f("src/a.rs", 3, "[reviewer-1] Sent bug", "p1")]);
     s.proofs_copied();
+    s.suite(CARD, 0);
+    s.imported(CARD);
+    let stalled =
+        [f("src/a.rs", 3, "[reviewer-1] #1 Sent bug", "p1"), f("src/b.rs", 9, "[reviewer-1] Unsent bug", "p2")];
+    failed_round(&mut s, "h2", &stalled);
     s.suite(CARD, 0);
     assert!(s.card(CARD).triage.is_some());
 
@@ -846,16 +868,17 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
     s.settle_actions();
     assert!(s.card(CARD).triage.is_none());
     let rev = s.card(&rc).review.unwrap();
-    assert_eq!(rev.open_findings().count(), 0);
-    assert!(rev.raised[0].resolved && rev.raised[0].withdrawn);
-    assert!(s.journal.iter().any(|(_, k, _, d)| k == "review.findings.withdrawn" && d["findings"] == json!([1])));
+    assert_eq!(rev.open_findings().count(), 1, "the finding its builder already holds stays open");
+    assert!(rev.raised[1].resolved && rev.raised[1].withdrawn);
+    assert!(s.journal.iter().any(|(_, k, _, d)| k == "review.findings.withdrawn" && d["findings"] == json!([2])));
     assert!(s.state.agents[&AgentKey::new(format!("{rc}/reviewer-1"))].retiring.is_none());
 
     let mut recap = reply("brief-ready", "New plan");
     recap["hand"]["message"] = json!("- where: src\n---\nNew plan.");
     s.recap(CARD, recap);
     s.settle_actions();
-    s.built(CARD, "h2", "base1");
+    s.operator(json!({"resolve": {"card": rc, "n": 1}})).unwrap();
+    s.built(CARD, "h3", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
     s.round_asked(CARD);
@@ -863,10 +886,10 @@ fn reopen_brief_withdraws_unsent_pending_triage_findings_and_unblocks_next_revie
     assert_eq!(s.card(&rc).review.unwrap().rounds.last().unwrap().verdict, Some(Verdict::Passed));
 }
 
-fn start_visual_approved(sv: &mut Sim, self_sustained: bool) {
+fn start_visual_approved(sv: &mut Sim) {
     sv.config.mork.vite = Some("vite".into());
     sv.board(CARD, "web");
-    let start = json!({"card": CARD, "visual": true, "self-sustained": self_sustained, "difficulty": "3.5"});
+    let start = json!({"card": CARD, "visual": true, "difficulty": "3.5"});
     sv.operator(json!({"start": start})).unwrap();
     sv.settle_actions();
     let clone = sv.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
@@ -884,7 +907,7 @@ fn overview_reopening_mock_during_fix_moves_builder_back_to_build() {
     use mork_types::view::{OverviewStageAt, OverviewStageKind};
 
     let mut s = Sim::new();
-    start_visual_approved(&mut s, false);
+    start_visual_approved(&mut s);
     s.built(CARD, "h1", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);
@@ -943,7 +966,7 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     use mork_types::AgentKey;
 
     let mut sv = Sim::new();
-    start_visual_approved(&mut sv, true);
+    start_visual_approved(&mut sv);
 
     sv.built(CARD, "h1", "base1");
     sv.checks(CARD, 0, &[]);
@@ -963,7 +986,7 @@ fn reopen_mock_withdraws_unsent_pending_triage_findings_and_keeps_sent_ones() {
     sv.round_ends(CARD, &[], &[f("src/a.rs", 3, "[reviewer-1] Sent round-1 bug", "p1")]);
     sv.proofs_copied();
     sv.suite(CARD, 0);
-    assert!(sv.card(CARD).triage.is_none(), "self-sustained round 1 dispatches directly");
+    assert!(sv.card(CARD).triage.is_none(), "round 1 dispatches directly");
     let overview = place(&sv.state, CARD, Some(100), &timeline_outside(&sv), sv.ctx()).overview.unwrap();
     assert!(overview_labels(&overview).ends_with(&["Verify · Round 1", "Fix"]));
     assert_eq!(overview.stages.last().unwrap().at, mork_types::view::OverviewStageAt::Current);
@@ -1026,8 +1049,7 @@ fn pending_proofs_stores_positions_only_when_duplicates_compacted_named() {
     s.apply(Event::Started);
     s.proofs_copied();
     s.suite(CARD, 0);
-    assert_eq!(s.card(CARD).triage.unwrap().items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 2, n: 2 }]);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1", "2"]}})).unwrap();
+    assert!(s.card(CARD).triage.is_none(), "round 1 dispatches directly");
     s.imported(CARD);
 
     s.built(CARD, "h2", "base1");
@@ -1040,12 +1062,14 @@ fn pending_proofs_stores_positions_only_when_duplicates_compacted_named() {
         &[
             f("src/a.rs", 5, "[reviewer-1] #1 First", "p1"),
             f("src/a.rs", 8, "[reviewer-2] #1 Repeat", "p1b"),
+            f("src/b.rs", 9, "[reviewer-2] #2 Second again", "p2b"),
             f("src/c.rs", 4, "[reviewer-1] Third", "p3"),
         ],
     );
     let r2_proofs = s.card(&rc).review.unwrap().rounds[1].proofs.clone();
-    assert_eq!(r2_proofs, Some(Proofs::Pending { said: String::new(), named: vec![1, 1, 3] }));
+    assert_eq!(r2_proofs, Some(Proofs::Pending { said: String::new(), named: vec![1, 1, 2, 3] }));
     s.proofs_copied();
     s.suite(CARD, 0);
-    assert_eq!(s.card(CARD).triage.unwrap().items, vec![TriageItem { pos: 1, n: 1 }, TriageItem { pos: 3, n: 3 }]);
+    let items = [TriageItem { pos: 1, n: 1 }, TriageItem { pos: 3, n: 2 }, TriageItem { pos: 4, n: 3 }];
+    assert_eq!(s.card(CARD).triage.unwrap().items, items);
 }

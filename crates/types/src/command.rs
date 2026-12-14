@@ -158,13 +158,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         visual: Option<bool>,
         difficulty: String,
-        /// At most one of `off`, `delegated` and `self-sustained`: the level named overrides the last run's and auto.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        off: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        delegated: Option<bool>,
-        #[serde(rename = "self-sustained", default, skip_serializing_if = "Option::is_none")]
-        self_sustained: Option<bool>,
         /// The cards the run carries with it (fac-563), sharing its room, clone, branch and merge.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         carries: Vec<CardId>,
@@ -409,27 +402,10 @@ pub enum Command {
     /// The operator asks the ask's orchestrator for advice in its own chat, leaving the ask his (fac-239).
     #[serde(rename = "opinion")]
     Opinion { ask: crate::AskId },
-    /// The operator sets a card's delegation level, or ends it with `off` (fac-474).
-    #[serde(rename = "delegate")]
-    Delegate {
-        card: crate::CardId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        off: Option<bool>,
-        #[serde(rename = "self-sustained", default, skip_serializing_if = "Option::is_none")]
-        self_sustained: Option<bool>,
-    },
     /// The operator turns a live full card's visual mode on, or with `off` off (fac-258).
     #[serde(rename = "visual")]
     Visual {
         card: crate::CardId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        off: Option<bool>,
-    },
-    /// The operator turns a project's auto on, or with `off` ends it (fac-381): cards that start in the project
-    /// from then on start self-sustained.
-    #[serde(rename = "auto")]
-    Auto {
-        project: crate::ProjectId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         off: Option<bool>,
     },

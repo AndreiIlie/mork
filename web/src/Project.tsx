@@ -10,7 +10,6 @@ import { List, Row } from "./ui/List";
 import { PageHeader, PageScroll } from "./ui/Page";
 import { ProgressBar } from "./ui/ProgressBar";
 import { SectionHead } from "./ui/Section";
-import { Segmented } from "./ui/Segmented";
 const ID = "min-w-[76px] max-w-[220px] shrink-0 truncate font-mono text-label-13 font-medium text-gray-1000";
 const MONO = "font-mono text-label-12 tabular-nums";
 const READ_LABEL: Record<LookbackRead, string> = { dream: "Dream", pulse: "Pulse", "deep-sweep": "Deep sweep" };
@@ -170,17 +169,6 @@ function AreaRows({ group, startable, start, live }: { group: BoardGroup; starta
   );
 }
 
-export function AutoDelegation({ project, auto, live, offers, compact }: {
-  project: string; auto: boolean | undefined; live: boolean; offers: ReturnType<typeof useHandOffers>; compact?: boolean;
-}) {
-  return <Segmented compact={compact} options={["Off", "On"] as const} value={auto ? "On" : "Off"}
-    disabled={() => !live || auto === undefined || !!offers.pending[project]}
-    onChange={v => {
-      const on = v === "On";
-      if (on !== auto) offers.press(project, { label: "Auto delegation", command: { auto: { project, off: !on } } });
-    }} />;
-}
-
 export function Project({ board, lookback, views, nowMs, live }: {
   board: BoardView;
   lookback: ProjectView | undefined;
@@ -189,7 +177,6 @@ export function Project({ board, lookback, views, nowMs, live }: {
   live: boolean;
 }) {
   const [creating, setCreating] = useState(false);
-  const autoOffers = useHandOffers();
   const [starting, setStarting] = useState<string | null>(null);
   const backlog = board.areas.reduce((n, g) => n + g.count, 0);
   const groups = [...board.areas, board.done].filter((g) => g.count > 0);
@@ -201,16 +188,12 @@ export function Project({ board, lookback, views, nowMs, live }: {
         title={board.project}
         right={
           <>
-            <span className="flex items-center gap-2">
-              <span className="text-label-12 text-gray-700">Auto delegation</span>
-              <AutoDelegation project={board.project} auto={board.auto} live={live} offers={autoOffers} />
-            </span>
             <Button tier="primary" size="md" disabled={!live} pressed={creating} onClick={() => setCreating((v) => !v)}>New card</Button>
           </>
         }
+        description={board.unnotified ? "Automatic notifications are off. The orchestrator must check Mork manually." : undefined}
       />
       <PageScroll>
-        <RefusalLine refusal={autoOffers.refusals[board.project] ?? null} className="mb-2" />
         {creating && <NewCard live={live} project={board.project} onDone={() => setCreating(false)} />}
         <MergeQueueSection queue={board.merge} nowMs={nowMs} />
         {lookback !== undefined && lookback.rows.length > 0 && <LookBack project={board.project} rows={lookback.rows} nowMs={nowMs} live={live} />}

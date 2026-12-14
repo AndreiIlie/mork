@@ -371,12 +371,12 @@ pub fn withdraws(state: &State, card: &Card, who: &Who, from: &Sender, intent: O
         || (given_plan_holder(state, from, card) && !answering_request(state, card, who, from, intent))
 }
 
-/// Whether `a` is an open `approve-brief` ask of `card` currently given to an orchestrator.
+/// Whether `a` is an open `approve-brief` ask of `card`: its project's orchestrator's while the card isn't visual.
 pub(crate) fn is_given_plan(a: &mork_types::ask::Ask, card: &CardId) -> bool {
-    a.open && a.given && a.kind == AskKind::ApproveBrief && a.card.as_ref() == Some(card)
+    a.open && a.kind == AskKind::ApproveBrief && a.card.as_ref() == Some(card)
 }
 
-/// Whether `from` is `card`'s project's orchestrator holding an open, given `approve-brief` ask for `card`.
+/// Whether `from` is `card`'s project's orchestrator and `card`, not visual, has an open `approve-brief` ask.
 pub(crate) fn given_plan_holder(state: &State, from: &Sender, card: &Card) -> bool {
     matches!(from, Sender::Orchestrator(p) if *p == card.project)
         && !card.visual

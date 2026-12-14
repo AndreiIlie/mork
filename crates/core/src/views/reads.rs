@@ -101,8 +101,6 @@ pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
         "board": run.map_or_else(Vec::new, |c| c.whiteboard.ordered().layers),
         "deliverables": deliverables(run),
         "seats": seats,
-        "delegated": run.is_some_and(|c| c.delegated),
-        "self_sustained": run.is_some_and(|c| c.delegated && c.self_sustained),
         "visual": run.is_some_and(|c| c.visual),
     });
     Decision::ok(json!({"card.show": if full { show } else { compact(show) }}))
@@ -183,7 +181,6 @@ pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
             let prefix = state.world.board_prefixes.get(name).cloned().or_else(|| {
                 state.board.values().find(|b| &b.project == name && !b.prefix.is_empty()).map(|b| b.prefix.clone())
             });
-            let auto = json!({"on": crate::messages::auto::on(state, name)});
             let live = crate::lifecycle::lookback::live(state, name);
             let passes = mork_types::lookback::Read::ALL.map(|read| {
                 let config = p.passes.get(&read).cloned().unwrap_or_default();
@@ -197,7 +194,7 @@ pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
                 json!({"read": read, "mode": config.mode, "landings": config.landings, "edits": config.edits,
                     "notes": config.notes, "days": config.days, "last": last, "running": running})
             });
-            json!({"passes": passes, "name": name, "base": p.base, "prefix": prefix, "local": !p.forge.hosted(), "forge": p.forge.project_view(), "auto": auto})
+            json!({"passes": passes, "name": name, "base": p.base, "prefix": prefix, "local": !p.forge.hosted(), "forge": p.forge.project_view()})
         })
         .collect();
     Decision::ok(json!({"projects": {"projects": list}}))

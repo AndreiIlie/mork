@@ -78,15 +78,8 @@ pub(super) fn give(state: &State, id: &AskId, mork: Option<&ProjectId>, now: i64
     if a.given {
         return Decision::refused(format!("`{id}` is already given to its orchestrator"));
     }
-    if !givable(a) {
-        return Decision::refused(format!(
-            "`{id}` waits for the operator's own `approve`, at a mock step: it is never given"
-        ));
-    }
-    if visual_plan(state, a) {
-        return Decision::refused(format!(
-            "`{id}` approves a visual card's plan, its mock included: that approve is the operator's alone, so it is never given"
-        ));
+    if let Some(why) = kept(state, a) {
+        return Decision::refused(format!("`{id}` {why}: it is never given"));
     }
     let Some(project) = ask_project(state, &[], a, mork) else {
         return Decision::refused(format!("`{id}` belongs to no project, so no orchestrator can take it"));
@@ -104,6 +97,9 @@ pub(super) fn opinion(state: &State, id: &AskId, mork: Option<&ProjectId>, now: 
     };
     if a.given {
         return Decision::refused(format!("`{id}` is already given to its orchestrator"));
+    }
+    if let Some(why) = kept(state, a) {
+        return Decision::refused(format!("`{id}` {why}: no opinion is asked on it"));
     }
     let Some(project) = ask_project(state, &[], a, mork) else {
         return Decision::refused(format!(
@@ -170,14 +166,14 @@ fn review_text(section: ReviewSection, target: &str) -> String {
     }
 }
 
-/// Whether an ask may be given to an orchestrator: all but a mock step's, the operator's alone (fac-258).
-pub(super) fn givable(a: &Ask) -> bool {
-    a.kind != AskKind::Mock
-}
-
-// A visual card's plan is approved by the operator alone, whatever its delegation (fac-636).
-fn visual_plan(state: &State, a: &Ask) -> bool {
-    a.kind == AskKind::ApproveBrief && a.card.as_ref().and_then(|c| state.cards.get(c)).is_some_and(|c| c.visual)
+// Why a reserved ask stays the operator's alone (fac-258, fac-636, fac-982), or none for one `give` and `opinion` take.
+fn kept(state: &State, a: &Ask) -> Option<&'static str> {
+    let card = a.card.as_ref().and_then(|c| state.cards.get(c));
+    super::delegate::reserved(a, card).then_some(match a.kind {
+        AskKind::Mock => "waits for the operator's own `approve`, at a mock step",
+        AskKind::ApproveBrief => "approves a visual card's plan, its mock included, which is the operator's alone",
+        _ => "waits for an action that is the operator's alone",
+    })
 }
 
 /// An open ask given to its orchestrator: its `given` line, numbered `seq`, on `project`'s stream, and the

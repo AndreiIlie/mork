@@ -26,20 +26,11 @@ fn f(file: &str, line: u32, summary: &str, proof: &str) -> Value {
     json!({"file": file, "line": line, "summary": summary, "proof": proof})
 }
 
-// A self-sustained card's outline ask is given, so its project's orchestrator approves it.
-fn start_self_sustained_build(s: &mut Sim) {
-    start_build(s, json!({"self-sustained": true}), Sender::Orchestrator("web".into()));
-}
-
-fn start_build(s: &mut Sim, extra: Value, approver: Sender) {
+// A non-visual card's outline ask is its project's orchestrator's, which approves it.
+fn start_build(s: &mut Sim) {
     s.config.mork.notifications = true;
     s.board(CARD, "web");
-    let mut start = json!({"card": CARD, "difficulty": "3.5"});
-    if let (Some(dst), Some(src)) = (start.as_object_mut(), extra.as_object()) {
-        for (k, v) in src {
-            dst.insert(k.clone(), v.clone());
-        }
-    }
+    let start = json!({"card": CARD, "difficulty": "3.5"});
     s.operator(json!({"start": start})).unwrap();
     s.settle_actions();
     let clone = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
@@ -47,7 +38,7 @@ fn start_build(s: &mut Sim, extra: Value, approver: Sender) {
     s.settle_actions();
     s.outline(CARD);
     s.turn(&format!("{CARD}/builder"), common::outline_recap());
-    s.cmd(approver, json!({"approve": {"card": CARD}})).unwrap();
+    s.cmd(Sender::Orchestrator("web".into()), json!({"approve": {"card": CARD}})).unwrap();
     let mut recap = reply("brief-ready", "The plan");
     recap["hand"]["message"] = json!("- where: src\n---\nThe plan.");
     s.recap(CARD, recap);
@@ -107,67 +98,47 @@ fn assert_stalemate_journal(s: &Sim) {
 }
 
 #[test]
-fn delegated_and_self_sustained_escalate_on_repeated_unresolved_findings_and_self_sustained_gives_it() {
+fn repeated_unresolved_findings_escalate_to_a_red_triage_given_to_the_orchestrator() {
     let bug = f("src/a.rs", 3, "Missing null guard", "proof 1");
     let orchestrator = Sender::Orchestrator("web".into());
-    for (extra, given) in [(json!({"delegated": true}), false), (json!({"self-sustained": true}), true)] {
-        let mut s = Sim::new();
-        start_build(&mut s, extra.clone(), if given { orchestrator.clone() } else { Sender::Operator });
+    let mut s = Sim::new();
+    start_build(&mut s);
 
-        run_failed_round(&mut s, "h1", std::slice::from_ref(&bug), 0);
-        assert!(s.card(CARD).triage.is_none(), "{extra}: round 1 must dispatch directly");
-        s.imported(CARD);
+    run_failed_round(&mut s, "h1", std::slice::from_ref(&bug), 0);
+    assert!(s.card(CARD).triage.is_none(), "round 1 must dispatch directly");
+    s.imported(CARD);
 
-        let reqs_before =
-            s.engine_to(CARD, "builder").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count();
-        let d = run_failed_round(&mut s, "h2", &[f("src/a.rs", 5, "#1 Missing null guard", "proof 1b")], 0);
-        let pending = s.card(CARD).triage.expect("round 2 repeat must open stalemate triage");
-        assert!(pending.stalemate && pending.round == 2);
-        assert_stalemate_journal(&s);
-        let ask = open_triage(&s).clone();
-        assert_eq!(ask.color, Color::Red);
-        let routed = (ask.given, ask.notice, notifies(&d, ask.id.as_str()));
-        assert_eq!(routed, (given, !given, !given), "{extra}: a stalemate is given on a self-sustained card alone");
-        assert_eq!(given_events(&d).len(), usize::from(given));
-        assert!(ask.text.contains("stalled") && ask.text.contains("round 1"), "{}", ask.text);
-        assert!(!s.owed(&format!("{CARD}/builder")));
-        assert_eq!(
-            s.engine_to(CARD, "builder").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count(),
-            reqs_before
-        );
+    let requests = |s: &Sim| s.engine_to(CARD, "builder").iter().filter(|m| m.kind == MessageKind::Request).count();
+    let reqs_before = requests(&s);
+    let d = run_failed_round(&mut s, "h2", &[f("src/a.rs", 5, "#1 Missing null guard", "proof 1b")], 0);
+    let pending = s.card(CARD).triage.expect("round 2 repeat must open stalemate triage");
+    assert!(pending.stalemate && pending.round == 2);
+    assert_stalemate_journal(&s);
+    let ask = open_triage(&s).clone();
+    assert_eq!(ask.color, Color::Red);
+    assert!(ask.given && !ask.notice && !notifies(&d, ask.id.as_str()), "a stalemate is the orchestrator's");
+    assert_eq!(given_events(&d).len(), 1);
+    assert!(ask.text.contains("stalled") && ask.text.contains("round 1"), "{}", ask.text);
+    assert!(!s.owed(&format!("{CARD}/builder")));
+    assert_eq!(requests(&s), reqs_before);
 
-        assert_stalemate_views(&s, &ask, if given { "orchestrator" } else { "you" });
+    assert_stalemate_views(&s, &ask, "orchestrator");
 
-        // Its own level again, off, then delegated: the stalemate stays open and as given as it was.
-        let own = if given { json!({"card": CARD, "self-sustained": true}) } else { json!({"card": CARD}) };
-        for delegate in [own, json!({"card": CARD, "off": true}), json!({"card": CARD})] {
-            s.operator(json!({"delegate": delegate.clone()})).unwrap();
-            let kept = &s.state.asks[&ask.id];
-            assert!(kept.open && kept.given == given && s.card(CARD).triage.is_some(), "{extra}: {delegate}");
-        }
-
-        // Only the seat holding the ask declines the finding -> verification restarts without waking the builder.
-        let decline = json!({"triage": {"card": CARD, "decline": ["1"]}});
-        if given {
-            s.cmd(orchestrator.clone(), decline).unwrap();
-        } else {
-            assert_eq!(s.cmd(orchestrator.clone(), decline.clone()).unwrap_err().code, ErrorCode::Buzz);
-            s.operator(decline).unwrap();
-        }
-        assert!(s.card(CARD).triage.is_none());
-        assert_eq!(
-            s.engine_to(CARD, "builder").iter().filter(|m| m.kind == mork_types::state::MessageKind::Request).count(),
-            reqs_before
-        );
-        assert_eq!(s.stage(CARD), Stage::Merging);
-    }
+    // Another project's orchestrator is refused; the card's own declines the finding, and verification restarts
+    // without waking the builder.
+    let decline = json!({"triage": {"card": CARD, "decline": ["1"]}});
+    assert_eq!(s.cmd(Sender::Orchestrator("ex".into()), decline.clone()).unwrap_err().code, ErrorCode::Buzz);
+    s.cmd(orchestrator, decline).unwrap();
+    assert!(s.card(CARD).triage.is_none());
+    assert_eq!(requests(&s), reqs_before);
+    assert_eq!(s.stage(CARD), Stage::Merging);
 }
 
 #[test]
 fn zero_progress_with_new_finding_stalls_while_partial_progress_continues() {
     // Zero progress + new finding (#1 -> #1, #2) still fires stalemate on round 2.
     let mut s = Sim::new();
-    start_self_sustained_build(&mut s);
+    start_build(&mut s);
     run_failed_round(&mut s, "h1", &[f("src/a.rs", 3, "Bug 1", "p1")], 0);
     s.imported(CARD);
     run_failed_round(&mut s, "h2", &[f("src/a.rs", 3, "#1 Bug 1", "p1"), f("src/b.rs", 7, "Bug 2", "p2")], 0);
@@ -188,7 +159,7 @@ fn zero_progress_with_new_finding_stalls_while_partial_progress_continues() {
 
     // Partial progress (#1, #2 -> #2 after #1 resolved) continues on round 2, then stalls on round 3 if #2 repeats.
     let mut p = Sim::new();
-    start_self_sustained_build(&mut p);
+    start_build(&mut p);
     run_failed_round(&mut p, "h1", &[f("src/a.rs", 3, "Bug 1", "p1"), f("src/b.rs", 9, "Bug 2", "p2")], 0);
     p.imported(CARD);
     let rc = p.review_card(CARD);
@@ -207,7 +178,7 @@ fn zero_progress_with_new_finding_stalls_while_partial_progress_continues() {
 #[test]
 fn superseded_rounds_keep_stalemate_and_brief_resets_it() {
     let mut s = Sim::new();
-    start_self_sustained_build(&mut s);
+    start_build(&mut s);
     run_failed_round(&mut s, "h1", &[f("src/a.rs", 3, "Bug 1", "p1")], 0);
     s.imported(CARD);
 
@@ -245,7 +216,7 @@ fn superseded_rounds_keep_stalemate_and_brief_resets_it() {
 #[test]
 fn stalemate_carries_suite_failure_re_escalates_and_covers_direct_path() {
     let mut s = Sim::new();
-    start_self_sustained_build(&mut s);
+    start_build(&mut s);
     run_failed_round(&mut s, "h1", &[f("src/a.rs", 3, "Bug 1", "p1")], 0);
     s.imported(CARD);
 
@@ -267,7 +238,7 @@ fn stalemate_carries_suite_failure_re_escalates_and_covers_direct_path() {
 
     // Non-verification direct path in from_verdict also escalates on stalemate.
     let mut d = Sim::new();
-    start_self_sustained_build(&mut d);
+    start_build(&mut d);
     run_failed_round(&mut d, "h1", &[f("src/a.rs", 3, "Bug 1", "p1")], 0);
     d.imported(CARD);
     d.built(CARD, "h2", "base1");
@@ -291,48 +262,16 @@ fn journal_row(s: &Sim, kind: &str) -> Option<Value> {
     s.journal.iter().rev().find(|(_, k, _, _)| k == kind).map(|(_, _, _, v)| v.clone())
 }
 
-#[test]
-fn sixth_failed_round_in_a_row_turns_the_operators_triage_red() {
-    let mut s = Sim::new();
-    start_build(&mut s, json!({}), Sender::Operator);
-    for n in 1..=6u32 {
-        run_failed_round(&mut s, &format!("h{n}"), &[bug(n)], 0);
-        let pending = s.card(CARD).triage.expect("delegation off holds every failed round");
-        let ask = open_triage(&s).clone();
-        assert_eq!((pending.not_converging, pending.stalemate), (n == 6, false), "round {n}");
-        assert_eq!(ask.color, if n == 6 { Color::Red } else { Color::Yellow }, "round {n}");
-        assert!(!ask.given && ask.notice, "round {n}: delegation off keeps it the operator's");
-        if n < 6 {
-            assert!(journal_row(&s, "review.not_converging").is_none());
-            s.operator(json!({"triage": {"card": CARD, "builder": [n.to_string()]}})).unwrap();
-            s.imported(CARD);
-        }
-    }
-    let ask = open_triage(&s);
-    assert!(ask.text.contains("6 failed rounds in a row since its plan's approval, not converging"), "{}", ask.text);
-    let row = journal_row(&s, "review.not_converging").unwrap();
-    assert_eq!((row["round"].clone(), row["failed"].clone()), (json!(6), json!(6)));
-    let notice = s.messages(CARD).into_iter().rfind(|m| m.headline.contains("not converging")).unwrap();
-    assert_eq!(notice.headline, "review loop not converging: 6th failed round in a row waits for triage");
-    assert!(notice.text.starts_with("Review round 6 failed: 6 failed rounds in a row"), "{}", notice.text);
-    let pv = place(&s.state, CARD, None, &Outside::default(), s.ctx());
-    assert_eq!(pv.card.as_ref().unwrap().pipeline[2].sub.as_deref(), Some("not converging · 1 finding waits for you"));
-    assert_eq!(pv.overview.as_ref().unwrap().stages.last().unwrap().summary, "not converging · 1 to triage");
-}
-
-// A card at an enabled level whose rounds 1 to 5 fail with new findings, straight to the builder, and round 6 is held.
-fn until_not_converging(s: &mut Sim, extra: Value, approver: Sender) -> Decision {
-    start_build(s, extra, approver);
+// A card whose rounds 1 to 5 fail with new findings, straight to the builder, and round 6 is held.
+fn until_not_converging(s: &mut Sim) -> Decision {
+    start_build(s);
     for n in 1..=5u32 {
         run_failed_round(s, &format!("h{n}"), &[bug(n)], 0);
         assert!(s.card(CARD).triage.is_none(), "round {n} goes straight to the builder");
+        assert!(journal_row(s, "review.not_converging").is_none());
         s.imported(CARD);
     }
     run_failed_round(s, "h6", &[bug(6)], 0)
-}
-
-fn self_sustained_until_not_converging(s: &mut Sim) -> Decision {
-    until_not_converging(s, json!({"self-sustained": true}), Sender::Orchestrator("web".into()))
 }
 
 fn orchestrator_triages(s: &mut Sim, n: u32) {
@@ -341,26 +280,26 @@ fn orchestrator_triages(s: &mut Sim, n: u32) {
 }
 
 #[test]
-fn delegated_loop_not_converging_is_red_and_stays_the_operators_with_its_notice() {
+fn sixth_failed_round_in_a_row_opens_a_red_triage_with_its_words() {
     let mut s = Sim::new();
-    let d = until_not_converging(&mut s, json!({"delegated": true}), Sender::Operator);
-    let pending = s.card(CARD).triage.expect("the 6th failed round in a row is held");
-    assert!(pending.not_converging && !pending.stalemate);
-    let ask = open_triage(&s).clone();
-    assert_eq!(ask.color, Color::Red);
-    assert!(!ask.given && ask.notice && notifies(&d, ask.id.as_str()));
-    assert!(given_events(&d).is_empty());
-    assert!(!s.owed(&format!("{CARD}/builder")));
-    let triage = json!({"triage": {"card": CARD, "builder": ["6"]}});
-    assert_eq!(s.cmd(Sender::Orchestrator("web".into()), triage.clone()).unwrap_err().code, ErrorCode::Buzz);
-    s.operator(triage).unwrap();
-    assert!(s.card(CARD).triage.is_none());
+    until_not_converging(&mut s);
+    let ask = open_triage(&s);
+    assert!(ask.text.contains("6 failed rounds in a row since its plan's approval, not converging"), "{}", ask.text);
+    let row = journal_row(&s, "review.not_converging").unwrap();
+    assert_eq!((row["round"].clone(), row["failed"].clone()), (json!(6), json!(6)));
+    let notice = s.messages(CARD).into_iter().rfind(|m| m.headline.contains("not converging")).unwrap();
+    assert_eq!(notice.headline, "review loop not converging: 6th failed round in a row waits for triage");
+    assert!(notice.text.starts_with("Review round 6 failed: 6 failed rounds in a row"), "{}", notice.text);
+    let pv = place(&s.state, CARD, None, &Outside::default(), s.ctx());
+    let sub = pv.card.as_ref().unwrap().pipeline[2].sub.as_deref();
+    assert_eq!(sub, Some("not converging · 1 finding waits for orchestrator"));
+    assert_eq!(pv.overview.as_ref().unwrap().stages.last().unwrap().summary, "not converging · 1 to triage");
 }
 
 #[test]
-fn self_sustained_loop_not_converging_is_held_given_and_reset_by_a_passed_round() {
+fn a_loop_not_converging_is_held_given_and_reset_by_a_passed_round() {
     let mut s = Sim::new();
-    let d = self_sustained_until_not_converging(&mut s);
+    let d = until_not_converging(&mut s);
     let pending = s.card(CARD).triage.expect("the 6th failed round in a row is held");
     assert!(pending.not_converging && !pending.stalemate);
     let ask = open_triage(&s).clone();
@@ -392,7 +331,7 @@ fn self_sustained_loop_not_converging_is_held_given_and_reset_by_a_passed_round(
 #[test]
 fn the_cards_project_orchestrator_sends_it_back_to_brief_and_the_new_plan_counts_afresh() {
     let mut s = Sim::new();
-    self_sustained_until_not_converging(&mut s);
+    until_not_converging(&mut s);
     for sender in [Sender::Orchestrator("ex".into()), Sender::Agent("ex-1/builder".into())] {
         let err = s.cmd(sender.clone(), json!({"brief": {"card": CARD}})).unwrap_err();
         assert_eq!(err.code, ErrorCode::Buzz, "{sender:?}");
@@ -417,7 +356,7 @@ fn the_cards_project_orchestrator_sends_it_back_to_brief_and_the_new_plan_counts
 #[test]
 fn our_branch_round_says_the_engine_flags_a_loop_not_converging() {
     let mut s = Sim::new();
-    start_build(&mut s, json!({}), Sender::Operator);
+    start_build(&mut s);
     s.built(CARD, "h1", "base1");
     s.checks(CARD, 0, &[]);
     s.candidate(CARD);

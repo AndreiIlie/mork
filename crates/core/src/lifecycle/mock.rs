@@ -299,7 +299,7 @@ fn at_brief_rule(c: &Card) -> String {
          deliverable's or run's mock included, render and inspect each page the card changes, and then {screens}. \
          Only raise a design ask for a real tradeoff or proposed departure in \
          direction, hierarchy or concrete changes, with that page's screenshot. Settle it before changing the page. \
-         On a self-sustained card, say it needs the operator's own answer. \
+         Say in that ask that it needs the operator's own answer. \
          Follow the `visual-mocks` skill and the project's written rules for its look. Confine mock \
          edits to `{FOLDER}/` and leave tracked files untouched before approval. Record answered decisions \
          and render the mock from its link in the wall's headless Chromium before each recap. The operator approves \

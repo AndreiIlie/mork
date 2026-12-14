@@ -1,18 +1,16 @@
 use super::*;
 use crate::lifecycle::fixes::ordinal;
 
-// What holds a round red: a delegated or self-sustained card's stalemate (its prior round and repeated findings) or a
-// loop not converging. Its ask is given on a self-sustained card alone.
+// What holds a round red: a stalemate (its prior round and repeated findings) or a loop not converging. Its ask is
+// given to the card's project's orchestrator.
 pub(super) enum Flag {
     Stalemate(u32, BTreeSet<u32>),
     NotConverging(u32),
 }
 
-// A stalemate flags a delegated or self-sustained card's round alone: an Off card's every failed round is held already.
-// A loop not converging flags any card's (fac-694, fac-877).
-pub(super) fn flag(rc: &Card, held: &PendingTriage, delegated: bool) -> Option<Flag> {
-    let stalled = delegated.then(|| stalemate_prev(rc, held)).flatten();
-    let stalled = stalled.map(|(prev, repeated)| Flag::Stalemate(prev, repeated));
+// A stalemate or a loop not converging flags any card's round (fac-694, fac-877, fac-982).
+pub(super) fn flag(rc: &Card, held: &PendingTriage) -> Option<Flag> {
+    let stalled = stalemate_prev(rc, held).map(|(prev, repeated)| Flag::Stalemate(prev, repeated));
     stalled.or_else(|| not_converging(rc, held).map(Flag::NotConverging))
 }
 
@@ -22,12 +20,12 @@ pub(super) fn mark(
     id: &CardId,
     rc: &Card,
     pending: &mut PendingTriage,
-    flag: Option<Flag>,
+    flag: Flag,
 ) -> (String, String) {
     let count = pending.items.len();
     let round = pending.round;
     match flag {
-        Some(Flag::Stalemate(prev, repeated)) => {
+        Flag::Stalemate(prev, repeated) => {
             let data = json!({"review": rc.id, "round": round, "findings": repeated});
             p.journal("review.stalemate", Some(id.as_str()), data);
             pending.stalemate = true;
@@ -36,7 +34,7 @@ pub(super) fn mark(
                 format!("stalled: {}", stalemate_summary(prev, repeated.len(), count)),
             )
         }
-        Some(Flag::NotConverging(failed)) => {
+        Flag::NotConverging(failed) => {
             let data = json!({"review": rc.id, "round": round, "failed": failed});
             p.journal("review.not_converging", Some(id.as_str()), data);
             pending.not_converging = true;
@@ -44,10 +42,6 @@ pub(super) fn mark(
                 format!("review loop not converging: {} failed round in a row waits for triage", ordinal(failed)),
                 format!("failed: {}", not_converging_summary(failed, count)),
             )
-        }
-        None => {
-            let word = if count == 1 { "finding waits" } else { "findings wait" };
-            ("findings wait for triage".to_owned(), format!("failed: {count} {word} for triage."))
         }
     }
 }

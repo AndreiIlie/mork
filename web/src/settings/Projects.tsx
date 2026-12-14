@@ -1,8 +1,7 @@
 import { useEffect } from "react";
 import { replaceRoute, settingsProjectPath } from "../route";
 import { type Editor, useConfig, useConfigSection } from "../config";
-import { AutoDelegation } from "../Project";
-import { RefusalLine, useHandOffers } from "../offers";
+import { RefusalLine } from "../offers";
 import type { ConfigSection, Screen } from "../types";
 import { Row } from "../ui/List";
 import { Segmented } from "../ui/Segmented";
@@ -10,7 +9,7 @@ import { SettingsPage } from "./Page";
 import { type Config, ConfigState, locked } from "./ConfigTabs";
 import { Entries, Field, Group, Labelled, SaveBar, Setting, Withheld } from "./Fields";
 
-const description = "Save writes these to mork.toml and applies them to the running engine. Auto delegation changes at once.";
+const description = "Save writes these to mork.toml and applies them to the running engine.";
 
 const passes = [
   ["pulse", "Pulse", "Reads what landed and the cards that ended since its last run."],
@@ -39,10 +38,9 @@ function Pass({ editor, read, title, words }: { editor: Editor; read: string; ti
   </div>;
 }
 
-function ProjectPage({ section, config, auto, live }: { section: ConfigSection; config: Config; auto: boolean | undefined; live: boolean }) {
+function ProjectPage({ section, config, live }: { section: ConfigSection; config: Config; live: boolean }) {
   const editor = useConfigSection(section, config.refresh);
   const project = section.project!;
-  const autoOffers = useHandOffers();
   // The heading sits outside the body's fieldset, so its Save and Discard take the same lock.
   const readOnly = locked(config, live);
   return (
@@ -52,10 +50,6 @@ function ProjectPage({ section, config, auto, live }: { section: ConfigSection; 
         <ConfigState config={config} live={live} />
         <RefusalLine refusal={editor.refusal || null} className="mb-4" />
         <Group title="Cards">
-          <Setting title="Auto delegation" words="Each card that starts in this project starts self-sustained. Changes at once, without Save.">
-            <AutoDelegation project={project} auto={auto} live={live} offers={autoOffers} compact />
-          </Setting>
-          <RefusalLine refusal={autoOffers.refusals[project] ?? null} />
           <Setting title="Colleague review" words="Standard keeps the lighter rules for colleagues' work. Full reviews it as our own.">
             <Switch editor={editor} name="colleague_review" label="Colleague review" options={["standard", "full"]} /></Setting>
           <Setting title="Test slots" words="Test and check runs this project may hold at one time.">
@@ -77,7 +71,7 @@ function ProjectPage({ section, config, auto, live }: { section: ConfigSection; 
   );
 }
 
-export function Projects({ project, screen, live }: { project?: string; screen: Screen; live: boolean }) {
+export function Projects({ project, live }: { project?: string; screen: Screen; live: boolean }) {
   const config = useConfig(live);
   const sections = config.view?.sections;
   const first = sections?.find(s => s.section === "project")?.project;
@@ -86,8 +80,7 @@ export function Projects({ project, screen, live }: { project?: string; screen: 
   }, [project, first]);
 
   const section = sections?.find(s => s.section === "project" && s.project === project);
-  if (section) return <ProjectPage key={project} section={section} config={config} live={live}
-    auto={screen.boards.find(b => b.project === project)?.auto} />;
+  if (section) return <ProjectPage key={project} section={section} config={config} live={live} />;
   return <SettingsPage crumb="Projects" title={project ?? "Projects"} words={description}>
     <ConfigState config={config} live={live} />
     {config.view && project !== undefined && <p className="text-label-13 text-gray-700">No project {project} in mork.toml.</p>}

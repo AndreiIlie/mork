@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Its project, branch and base, its pull request, its current run's cost and delegation level.
+/// Its project, branch and base, its pull request, and its current run's cost.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardAbout {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -31,12 +31,6 @@ pub struct CardAbout {
     /// Current-run sums from the journal, including seats whose sessions have ended (fac-526).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seat_costs: Vec<SeatCost>,
-    /// Its failed review rounds go straight to its builder; its asks stay the operator's unless `self_sustained`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub delegated: bool,
-    /// Its seat questions, non-visual plans and red triage asks are given to its project's orchestrator.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub self_sustained: bool,
     /// The Card section's switches (fac-258), in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub switches: Vec<Switch>,
@@ -86,8 +80,6 @@ pub struct PreviewControl {
 /// Defaults and mode availability for a board card's next run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartDefaults {
-    pub level: u8,
-    pub from: String,
     pub visual: bool,
     pub carries: Vec<crate::CardId>,
     pub modes: StartModes,

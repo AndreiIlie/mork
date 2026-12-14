@@ -180,12 +180,6 @@ pub struct Card {
     /// A review card's review: what it reviews, its rounds, and what they approved (fac-95).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Box<crate::review::Review>>,
-    /// Failed review rounds go straight to the builder; asks stay the operator's unless `self_sustained` (fac-962).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub delegated: bool,
-    /// Seat questions, non-visual plans and red triage asks are given to the project's orchestrator (fac-669, fac-962).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub self_sustained: bool,
     /// The operator turned its preview on (fac-222): it runs, an app's start bringing it back, until he
     /// stops it or the card ends.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -220,8 +214,8 @@ pub struct Card {
     /// reason other than the nudged seat's own turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<u64>,
-    /// A failed review round waiting for triage before waking the foreman, when delegation is off or on an enabled
-    /// level's stalemate or loop not converging (fac-680, fac-689, fac-694, fac-877).
+    /// A failed review round waiting for triage before waking the builder, on a stalemate or a loop not converging
+    /// (fac-680, fac-689, fac-694, fac-877).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triage: Option<crate::review::PendingTriage>,
 }
@@ -454,26 +448,6 @@ impl Stage {
 }
 
 impl Card {
-    /// The current delegation level: off, delegated or self-sustained.
-    pub fn delegation(&self) -> &'static str {
-        match (self.delegated, self.self_sustained) {
-            (false, _) => "off",
-            (true, false) => "delegated",
-            (true, true) => "self-sustained",
-        }
-    }
-
-    /// Whether its seat questions, non-visual plans and red triage asks are given to its project's orchestrator.
-    pub fn gives_asks(&self) -> bool {
-        self.delegated && self.self_sustained
-    }
-
-    /// Whether a full card's builder leads its design and tells the operator its defaults: at Delegated and
-    /// Self-sustained, never with delegation off.
-    pub fn leads_design(&self) -> bool {
-        self.mode == Mode::Full && self.delegated
-    }
-
     /// A run of a card, `starting`, with nothing made yet.
     pub fn new(id: crate::ids::CardId, project: &str, title: &str, mode: Mode, run: u32, now: i64) -> Self {
         Self {

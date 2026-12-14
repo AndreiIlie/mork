@@ -337,10 +337,6 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
         }
         "note" | "note-last" => notes::load(s, kind, data)?,
         "pass" => s.passes.push(serde_json::from_str(data)?),
-        "auto" => {
-            let a: mork_types::orchestrator::Auto = serde_json::from_str(data)?;
-            s.autos.insert(a.project.clone(), a);
-        }
         "lookback" | "pass-baseline" | "landings" => lookback::load(s, kind, data)?,
         "forge-token" => {
             let (project, why) = serde_json::from_str(data)?;
@@ -461,7 +457,6 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
             let id = format!("{}@{}@{}", p.project, p.tree, p.command.join(" "));
             put_entity(tx, "pass", &id, &serde_json::to_string(p)?)?;
         }
-        Change::PutAuto(a) => put_entity(tx, "auto", a.project.as_str(), &serde_json::to_string(a)?)?,
         Change::PutLookback(_) | Change::PutLandings { .. } | Change::PutBaseline(_) => lookback::write(tx, c)?,
         Change::PutOwedWork(w) => put_entity(tx, "owed-work", &w.key(), &serde_json::to_string(w)?)?,
         Change::RemoveOwedWork { key } => {

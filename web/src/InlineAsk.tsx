@@ -18,7 +18,7 @@ export function AskLabel({ hand, nowMs }: { hand: HandView; nowMs: number }) {
     <>
       <span className={`flex h-5 items-center px-2 text-label-12 font-medium text-background-100 ${pill}`}>Raised Hand</span>
       {hand.design && <span className="text-label-13 text-gray-900">design</span>}
-      {hand.given && <span className="text-label-13 text-gray-900">sent to orchestrator</span>}
+      {hand.given && <span className="text-label-13 text-gray-900">Waiting for orchestrator</span>}
       {cold !== null && <Cold minutes={cold} />}
       <span className="font-mono text-label-12 tabular-nums text-gray-700">{ago(nowMs - hand.raised_ms)}</span>
     </>
@@ -58,8 +58,8 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
       {options.length > 0 && (
         <div className="my-3 flex flex-col gap-2">
           {options.map((o) => (
-            <label key={o.n} className="flex w-fit max-w-full cursor-pointer items-start gap-3 text-label-14 text-gray-1000">
-              <Button
+            <label key={o.n} className={`flex w-fit max-w-full items-start gap-3 text-label-14 text-gray-1000 ${hand.given ? "" : "cursor-pointer"}`}>
+              {hand.given ? <span className="flex h-7 w-7 shrink-0 items-center justify-center font-mono text-label-13 tabular-nums text-gray-900">{o.n}</span> : <Button
                 tier="secondary"
                 square
                 size="sm"
@@ -68,7 +68,7 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
                 onClick={() => choose(o.n)}
               >
                 {o.n}
-              </Button>
+              </Button>}
               <span className="min-w-0 flex-1 py-1">
                 {o.text}
                 {o.n === pick && (
@@ -82,6 +82,7 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
         </div>
       )}
       {hand.kind === "door" && hand.door !== undefined && hand.door.argv.length > 0 && <DoorCommandBlock door={hand.door} />}
+      {hand.given && hand.unnotified && <p className="mt-2 text-label-13 text-gray-900">Automatic notifications are off. The orchestrator must check Mork manually.</p>}
       <OfferButtons offers={hand.offers} pending={busy} live={live && answering === null}
         onPress={(offer) => press(hand.ask, offer)} className="mt-2 flex flex-wrap items-center gap-2" />
       <RefusalLine refusal={answerError ?? refusal} className="mt-2" />

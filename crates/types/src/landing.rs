@@ -57,7 +57,7 @@ pub enum Landing {
 pub enum HeldRound {
     /// A failed round with no findings: its fix request text goes straight to the foreman.
     Text { text: String },
-    /// A failed round with findings: held until the suite ends, then triaged or sent straight to the foreman when delegated.
+    /// A failed round with findings: held until the suite ends, then sent straight to the builder, or triaged when flagged.
     Triage(crate::review::PendingTriage),
 }
 

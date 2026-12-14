@@ -328,7 +328,7 @@ A project's orchestrator's stream: what reaches the operator or `orchestrator` a
 Each configured project has its own orchestrator, `orchestrator:<project>` (`orchestrator:example.com`), and only it sends its project's hook, with `mork ctl --as orchestrator:<project> hook`, on `mork.sock`: the hook's project is the sender's.
 `--as orchestrator:<project>` makes any command count as that orchestrator's, never as the operator's; it is refused on an agent's socket and for a project not configured.
 An orchestrator may send what the operator may, on any project's cards, except what a command's own reference keeps for him alone.
-What it does shows as `orchestrator:<project>`; its messages answer only asks given to it (`give`, or asks given automatically on a self-sustained card).
+What it does shows as `orchestrator:<project>`; its messages answer only asks given to it (those the engine gives as they open, as `give` says, or the operator's `give`).
 
 Answers `{"hook": {"project": <project>, "from": <seq>}}`, then one line per event of that project's stream, `{"event": {"orchestrator": {"seq": ..., "time": ..., "project": ..., "event": ...}}}`, in order: `seq` is one numbering shared by every project's stream, so a project's lines skip the others'.
 A line goes on the stream of its card's own project, a review card's included, whichever section the window groups it in: a message in a card's room or a DM of it, and every ask of the card.
@@ -344,7 +344,7 @@ The command line prints every line, reconnects when Mork restarts, and stops whe
 
 A project with waking enabled has a line Mork writes for each of these:
 
-- each ask given to the orchestrators (`ask given to you (self-sustained): ex-550/answer/2` on a self-sustained card, or `ask given to you: ex-550/answer/2` for an ask the operator gives on a card with delegation off or at the first level);
+- each ask given to the orchestrators (`ask given to you: ex-550/answer/2`), by the engine as it opens or by the operator's `give`;
 - each `opinion` (its whole text, ending `Ask in <place>.`);
 - each `review` of its stream, a section the operator sent to review (its whole text);
 - each request a seat or the engine sends `orchestrator` (`request from ex-550/builder in ex-550`: who and where, never its text; an update or a response wakes nobody);
@@ -544,7 +544,6 @@ Project passes, checks, slots, colleague review, wall reach and system limits ap
 A head that passed checks keeps its pass.
 Existing walls keep their reach.
 Job resources apply at the next reload.
-Auto delegation uses the existing `auto` command.
 A tunnel section is named `tunnel.<name>` and has a null project.
 It exposes `name`, `alias`, `port`, `remote_port`, `url` and `auto_open` as text fields.
 Settings compares each edited tunnel field with the value shown when that edit began.
@@ -708,7 +707,7 @@ Example: `mork ctl stance codex save --until-reset`
 
 The configured projects, in the order their tables appear in `mork.toml`.
 
-Each entry in `projects.projects` has `name`, `base`, `prefix` (the board's card ID prefix), `local`, `forge` and `auto.on`.
+Each entry in `projects.projects` has `name`, `base`, `prefix` (the board's card ID prefix), `local` and `forge`.
 The `passes` rows give each read's mode, last completion and running card.
 Scheduled rows include thresholds.
 Auto Pulse and Dream rows give the live `score` parts and `total`, and the current `bar`.
@@ -877,12 +876,10 @@ In main, an orchestrator's `to` (or leading `@name`) `orchestrator:<project>`, a
 The message is posted once in main with that `to`, wakes no seat, and goes on each recipient's stream, whose line wakes each recipient with waking enabled whatever the message's `kind`, a `request` as a request (Waking, under `hook`); it answers `{"say": {"seq", "to"}}`.
 Its own `orchestrator:<project>`, a project not configured, a bare `orchestrator`, `orchestrators` with no other project configured, a `choice` and any `delivery` are refused, nothing posted, as these names are from the operator or from an orchestrator anywhere but main; a seat reaches only its own card's orchestrator.
 An agent reaches the operator only by raising its hand: its plain words in main, and a `to` or `@name` of `operator`, `room`, `runner` or `mork`, are refused, saying so.
-The one exception is a default update: `--to operator --kind update` from a full card's builder, in its own card's room, while the card is at brief and delegated or self-sustained.
-It is posted in that room to the operator, wakes nobody, raises no ask and sends no desktop notice, and answers `{"say": {"seq", "to": "operator"}}`; the same words with delegation off, after the brief, from a DM, a child or a foreman, with another `kind`, or with `operator` only as a leading `@name`, are refused like any other.
 The message is a request: the agent is owed a turn, an error, cut or stopped agent is retried, and a paused card's agents wait for its `resume`.
 Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `images` must be: each is copied as you send the message, which carries that copy whatever the folder holds later, and one that can't be copied refuses it.
 An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
-From the operator, it answers the agent's open `answer`, `blocked` and `error` asks; from an orchestrator, only those given to it (`give`, or auto-given on a self-sustained card), whatever the message's `kind`, except that a response (`--kind response` or no `--kind`) without `--choice` answering the addressed seat's unanswered mechanical request leaves its open given `answer` asks open: any other ask stays open.
+From the operator, it answers the agent's open `answer`, `blocked` and `error` asks; from an orchestrator, only those given to it (by the engine as they open, or by `give`), whatever the message's `kind`, except that a response (`--kind response` or no `--kind`) without `--choice` answering the addressed seat's unanswered mechanical request leaves its open given `answer` asks open: any other ask stays open.
 From the operator, in its own room, a recap waiting from the agent holding the specification is withdrawn.
 From the card's own project's orchestrator, in the specification holder's own room while that card's open outline ask (`approve-brief`) is given to it and it is not answering the holder's unanswered mechanical request, its message withdraws the waiting recap, closes the outline ask and is marked as answering it on the operator's delegation.
 Any other orchestrator message leaves a standing recap as it was.
@@ -1009,16 +1006,10 @@ Starts a run of a board card: `full` (the default) or `report`.
 Use `--fixes <card>` for a regression in a landed full card of this project.
 The link identifies its landed run and feeds Quality's run outcomes with one failure on the builder and passing reviewers the landing evidence identifies.
 
-`--off` starts the run with delegation off; `--delegated` at the first delegation level; `--self-sustained` at the second.
-Each overrides the previous run's level and project auto, a lower level included, in full or report mode.
-More than one together is refused.
-With none, an enabled level from the previous run is kept; otherwise project auto starts it at the second level when on.
-These flags are the operator's or an orchestrator's alone: any other seat's start selecting a level is buzzed.
-
 Its earlier run's agents go; the card is fetched, cloned, installed, and its board status set to started.
 Its first run's clone is on a new branch, the base's tip beside it as `origin/<base>` and the local `<base>`, which every import of the base moves too (a review round's clone has only `origin/<branch>`, and no local base beside a branch named like the base); a later run goes on with the card's branch at its head, its published head and PR kept, or from the base once an earlier run landed.
 A full card's start seats its builder in the card room (`<card>/builder`).
-It agrees the specification and records the decisions under the card's delegation.
+It agrees the specification and records the decisions.
 On a visual card its first turn, “Agree the specification”, opens the mock for it, served at its link.
 Its first session is the card's Spec: the builder records the outline and recaps it with `brief-ready`, planning no deliverable, its checkout read-only.
 That recap carries `next_difficulty`, the first deliverable's builder ratings per topic, and `handoff`, what its session must know, with `review` null (one without them is refused for one correction).
@@ -1062,18 +1053,17 @@ The card stays at brief, its checkout read-only, and a visual card's mock stays 
 On a non-visual card, each deliverable's fresh session draws its standalone plan on its board and ends `brief-ready`: the engine records that plan as approved under the outline's approval, releases its researchers, moves the card to build and asks the same session to build, with no further `approve` (including after rollovers and `brief`).
 On a visual card, each deliverable's plan and mock wait for the operator's `approve`, which records the plan, ends the mock, releases its researchers and moves the card from brief to build in the same session, its checkout writable.
 Approval settles in-scope defaults that follow established practice and are stated in the recap, its sketch or a plan's node.
-On a delegated or self-sustained card the room shows the outline recap's message without its sketch, and a deliverable plan's approval as one line naming who approved it; the sketch and the plan stay recorded on the card.
+The room shows the outline recap's message without its sketch, and a deliverable plan's approval as one line naming who approved it; the sketch and the plan stay recorded on the card.
 A proposed departure from the card or a standing decision requires a separate ask before the recap.
 An approval button carries its displayed ask ID in `--ask`; a superseded offer is refused.
 A typed `approve <card>` approves the current offer.
 The builder publishes its tasks and builds the deliverable.
 A changed cut withdraws an outstanding recap.
 
-No outline or visual plan approves itself: once offered, its `approve-brief` ask opens (the outline's lists its ordered deliverables under "Approve the outline" with a Build button) and, on a self-sustained non-visual card, the engine gives the outline's ask to the card's project's orchestrator automatically without a desktop notice.
-Setting the card to self-sustained with `delegate` while one waits gives that open ask without approving it.
-A visual card's outline or deliverable plan, its mock included, is excepted at every level: it waits for the operator's own approve, its `approve-brief` ask showing the outline's deliverable list or pointing at the deliverable plan's board, then the mock's link, never given, and an `approve` of it from anyone else is refused.
+No outline or visual plan approves itself: once offered, its `approve-brief` ask opens (the outline's lists its ordered deliverables under "Approve the outline" with a Build button) and, on a non-visual card, the engine gives the outline's ask to the card's project's orchestrator as it opens, without a desktop notice.
+A visual card's outline or deliverable plan, its mock included, is excepted: it waits for the operator's own approve, its `approve-brief` ask showing the outline's deliverable list or pointing at the deliverable plan's board, then the mock's link, never given, and an `approve` of it from anyone else is refused.
 Only the operator, or the card's own project's orchestrator while a non-visual outline's open `approve-brief` ask is given to it, may send `approve`.
-The operator may also give the outline ask of a non-visual card with delegation off or at the first level with `give`, and may still approve any given outline himself.
+The operator may still approve any given outline himself.
 Approvals stay recorded under their sender, and an approved deliverable plan, the text generated from its board at `brief-ready`, is announced whole in the card's rooms and DMs, naming the operator or `orchestrator:<project>` on his delegation; an approved outline is told to the builder's fresh session alone.
 Words in the room never approve, a plain yes included.
 On a reopened mock (`mock`), `approve` is the operator's alone, his approval of the mock the builder offered: its mock asks close, then the builder is asked to continue the build, naming the decisions recorded since the reopen; only a `built` from a turn that read that request submits.
@@ -1125,7 +1115,6 @@ The builder's open asks stay open, answered or withdrawn as at any time.
 The builder's session is replaced: it agrees the replacement outline in a fresh session, started at its next turn, once any running turn ends.
 That session recaps the replacement outline in the card room as a Spec session does, with its first deliverable's `next_difficulty` and `handoff`, its checkout read-only; on a visual card the shared mock opens again.
 Only a recap from a turn that read that request counts.
-The recap is offered under the card's delegation level.
 Its approval starts the fresh session that plans the first deliverable, as `approve` says.
 When that plan moves to build (immediately on `brief-ready` on a non-visual card, or on the operator's approve on a visual card), the engine asks the builder to continue the build from the new plan and the decisions recorded since, and only a `built` from a turn that read that request submits.
 The card's review card reads the whole change again against the new plan, and each returning reviewer receives the replacement specification when it next works on the review.
@@ -1424,9 +1413,9 @@ Example: `mork ctl findings ex-550`, or `mork ctl findings pr-web-42 --full`
 ### triage
 
 Answers an open findings `triage` ask for `card`, assigning every finding of the failed review round to `--fix`, `--decline` or `--builder`.
-A `triage` ask opens when delegation is off, or as a red stalemate escalation on a delegated or self-sustained card when two consecutive completed non-superseded rounds under the current plan both fail with findings, none of the prior round's unresolved findings were resolved and every one repeats unresolved; otherwise on delegated and self-sustained cards, failed-round findings go straight to the builder as Builder decides.
-A failed round with findings that is the 6th or later failed one in a row among the completed non-superseded rounds under the current plan (a passed round ends the run; a failed round with no findings counts in it but still goes straight to the builder) flags its review loop as not converging: with delegation off its `triage` ask is red, and on a delegated or self-sustained card it opens a red `triage` ask instead of going straight to the builder, the stalemate's wording taking precedence when both apply.
-On a self-sustained card a red `triage` ask is given to the card's project's orchestrator automatically, without a desktop notice, and on a delegated card it stays the operator's with its notice; `brief` also withdraws it.
+A `triage` ask opens only as a red escalation: at a stalemate, when two consecutive completed non-superseded rounds under the current plan both fail with findings, none of the prior round's unresolved findings were resolved and every one repeats unresolved; otherwise failed-round findings go straight to the builder as Builder decides.
+A failed round with findings that is the 6th or later failed one in a row among the completed non-superseded rounds under the current plan (a passed round ends the run; a failed round with no findings counts in it but still goes straight to the builder) flags its review loop as not converging: it opens a red `triage` ask instead of going straight to the builder, the stalemate's wording taking precedence when both apply.
+A red `triage` ask is given to the card's project's orchestrator as it opens, without a desktop notice, and that orchestrator or the operator answers it with `triage`; `brief` also withdraws it.
 
 Each list holds finding numbers `#n` on the card's linked review card (comma-separated or a JSON array of strings).
 Every finding of the triage ask must appear in exactly one list; a missing, doubled, unknown or non-numeric entry is refused with nothing applied, as is a paused card or a card with no open triage.
@@ -1450,7 +1439,7 @@ Marks finding `n` of a review card verified fixed, or with `--declined` ruled ou
 The raiser verifies and resolves its own finding.
 For the branch foreman's exception, see `--dropped` below.
 The operator or an orchestrator may resolve any finding at any time.
-The builder of the card a linked review card reviews may resolve any of its findings with `--declined` only, at any time, when the finding reached it marked Builder decides (from triage or directly on a delegated or self-sustained card) or on the operator's word or the project's orchestrator's delegated answer.
+The builder of the card a linked review card reviews may resolve any of its findings with `--declined` only, at any time, when the finding reached it marked Builder decides (from triage or directly) or on the operator's word or the project's orchestrator's delegated answer.
 Anyone else is buzzed.
 An agent's resolve counts in a turn of the round under way, one begun after the round was asked, on its commit: between rounds, or from a turn begun before the round was asked, it is refused, and the finding stays open; the operator's, an orchestrator's, and the reviewed card's builder's `--declined` on a linked review card count at any time.
 A finding posted on its PR has its comment's thread resolved by the review bot, at once or as soon as its comment is posted; a finding resolved `--declined` first gets the review bot's reply "This finding was declined.", and `--dropped` posts its reviewer’s own words before resolving the thread if needed.
@@ -1554,7 +1543,7 @@ Other modes take plain names and retain the task lists and progress for matching
 Comma-joined entries in a single string are refused.
 Commas may appear inside a full card’s title or intent.
 For a single plain name containing a comma, give it in a JSON array.
-Its message is posted in the card's room; on a delegated or self-sustained full card the builder's own is addressed to the builder, so the room folds it to one line.
+Its message is posted in the card's room; on a full card the builder's own is addressed to the builder, so the room folds it to one line.
 Answers `{"deliverables": {"card", "deliverables", "seq"}}`.
 
 Example: `mork ctl deliverables ex-550 'Invoice entry | Enter and save an invoice' 'Totals | Show totals from saved invoices'`
@@ -1625,11 +1614,11 @@ Example: `mork ctl board.delete ex-550 Service 'Totals query'`, or `mork ctl boa
 A card whole: its board file's text, notes and acceptance, its run, its open asks, its brief, its board, its deliverables and its live seats.
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
-Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "board", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current", "board"}], "seats": [{"name", "role", "place"}], "delegated", "self_sustained", "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
+Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "run", "carries": [{"card", "title"}], "asks", "brief", "board", "deliverables": [{"n", "name", "intent", "approved", "tasks", "task", "current", "board"}], "seats": [{"name", "role", "place"}], "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
 With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.
 Each deliverable's `approved` carries approval metadata.
 An approval ask's `text` keeps its label and any mock link, with the outline's sketch or the plan's text, generated from its board, in `brief.message`.
-`carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, its `board`, the layers its row shows (its own on a card cut into several, the card's on a card with one), and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `board` is the card's own board as `board.write` drew it, its layers in order, each a `name` and its `nodes`, each node a `name` with its `links` and `url` when it has them and, with `--full`, its `text`, an empty list when nothing is drawn; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; `delegated` and `self_sustained` its delegation level as `delegate` describes, and `visual` its visual switch.
+`carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, its `board`, the layers its row shows (its own on a card cut into several, the card's on a card with one), and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `board` is the card's own board as `board.write` drew it, its layers in order, each a `name` and its `nodes`, each node a `name` with its `links` and `url` when it has them and, with `--full`, its `text`, an empty list when nothing is drawn; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; and `visual` its visual switch.
 A read.
 
 Example: `mork ctl card.show ex-120`, or `mork ctl card.show ex-120 --full`
@@ -1848,14 +1837,24 @@ Example: `mork ctl door.help staging`
 
 ### give
 
-Gives an open ask to its project's orchestrator to answer for the operator, on any ask but a mock's or a visual card's plan's, which are the operator's alone, a specification's included, including a design question marked by the card's builder or foreman.
+Gives an open ask to its project's orchestrator to answer for the operator.
+
+The engine gives these itself as they open, on every card, without a desktop notice (journaling `give`): each seat `answer` ask (design-tagged asks included), each `blocked` ask, each non-visual card's outline ask (`approve-brief`) and each red `triage` ask.
+A seat names in such an ask's text when an answer would depart from the card's words, reverse an earlier decision of the operator's or need his own words, and the orchestrator leaves that ask open for the operator and brings it to him.
+Seats never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room, and direct request messages to the orchestrator are for mechanical needs only.
+A visual card's plan, a mock, a merge, a PR approval, a door call and a held action are the operator's alone, never given, and keep their desktop notices.
+Every other engine ask, error, cut, stuck, checks or alarm, stays the operator's with its notice unless he gives it with this command.
+For each of those newly opened on a card, the engine also posts a waking request to its project's orchestrator in the card's room with the ask's words and answer commands; the ask stays open, the operator's, and a command that answers it closes it.
+Held merge or door actions get no request.
 
 The stream of the ask's card's project gets a `given` line for it, as the ask's `ask-opened` line has it: at once while that orchestrator is hooked, else with its next hook's catch-up.
-The ask shows "sent to orchestrator" until it closes; the operator may still answer it himself, and the click answers and approves nothing.
+The ask shows "Waiting for orchestrator" until it closes, with a line saying so when the project has no orchestrator wake configured; the operator may still answer it himself, and the click answers and approves nothing.
 While an open outline ask (`approve-brief`) is given, that project's orchestrator may approve it with `approve`.
 The operator may still approve it himself.
+When the card's project's orchestrator writes to the specification holder in its room while that outline ask is open (and is not answering the holder's unanswered mechanical request), the waiting recap is withdrawn, the ask closes and the message is marked as on the operator's delegation.
+An ask stays given until it closes.
 Answers `{"give": {"ask"}}`.
-Refused for an ask that isn't open, already given, a visual card's plan ask, a mock step's (which wait for the operator's own `approve`), or an ask that belongs to no project when `[mork] project` is unset.
+Refused for an ask that isn't open, already given (one the engine gave included), one of the operator's alone above, or an ask that belongs to no project when `[mork] project` is unset.
 The operator's alone (buzz).
 
 Example: `mork ctl give ex-550/answer/1`
@@ -1869,56 +1868,10 @@ It arrives live while hooked, else at its next hook; on its first hook ever it a
 Nothing is posted in any place or saved on the ask: it stays open, the operator's, unchanged.
 It may be sent again.
 Answers `{"opinion": {"ask"}}`, journals `opinion`.
-Refused for an ask that isn't open, is already given, or belongs to no project when `[mork] project` is unset.
+Refused for an ask that isn't open, is already given, is one `give` refuses as the operator's alone, or belongs to no project when `[mork] project` is unset.
 The operator's alone (buzz): the orchestrators and every agent are refused.
 
 Example: `mork ctl opinion ex-550/answer/1`
-
-### delegate
-
-Sets a card's delegation level: `delegate <card>` selects delegated, `--self-sustained` selects the second level, and `--off` ends delegation.
-This command is the operator's alone; an orchestrator names a level only as it starts a card, with `start --off`, `start --delegated` or `start --self-sustained`.
-The window has one three-position control, off, delegated, self-sustained.
-
-When the level changes on a live card, the engine posts an update to the card's builder or foreman.
-The seat reads it in its next turn's news.
-An unchanged level or an ended card posts no update.
-
-At brief, the builder puts convention-following defaults in the recap, its sketch or the plan's node they concern.
-A specification question is a real tradeoff of two defensible options (narrowed at a delegated or self-sustained brief, as the next line says), a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.
-At such a brief a full card's builder leads the design: it still asks every proposed departure and every factual claim about existing code or behavior the repository refutes, but of two defensible options it asks only a genuine choice that is expensive to undo, foundational to later decisions or something the operator could reasonably be expected to explain and defend professionally, and settles every other implementation detail itself.
-At that brief it tells the operator each relevant default as it settles it with `say <card> --to operator --kind update`, which wakes nobody, raises no ask and settles nothing, and which the engine refuses once the brief is over.
-The second level works as the first at brief, the orchestrator answering its given asks in the operator's place.
-With delegation off, a full card's builder first spars the design with the operator, one ask per layer the card touches that holds a real fork, a layer with none going on the board in one line with no ask, as step 3 of the `agreeing-a-specification` skill says.
-At every level, seats never decide specification questions alone and never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room.
-With delegation off and at the first level (`delegated`), the engine leaves those asks and the outline and visual plan approval asks with the operator and sends desktop notices.
-At the first and the second level, seats never raise an ask to weigh failed review findings: failed review rounds with findings skip triage and go straight to the card's builder as Builder decides (waiting for any candidate suite run so both results travel in one request), except that a consecutive-round stalemate where none of the prior round's unresolved findings were resolved and all repeat, or the 6th or later failed round in a row under the current plan, opens a red `triage` ask instead of looping, the operator's with its desktop notice at the first level.
-At the second level (`self-sustained`), the engine gives each seat `answer` ask (design-tagged asks included), each non-visual `approve-brief` ask and each red `triage` ask to the card's project's orchestrator automatically without a desktop notice, and the wake line carries the level (`(self-sustained)`).
-There the seat names in the ask's text when an answer would depart from the card's words, reverse an earlier decision of the operator's or need his own words, and the orchestrator leaves that ask open for the operator and brings it to him.
-No level lets the orchestrator answer such an ask.
-Our card's branch review card starts at its card's level.
-
-No outline or visual plan approves itself: once offered, its `approve-brief` ask opens and, on a self-sustained non-visual card, the engine gives the outline's Build gate ask to the card's project's orchestrator automatically without a desktop notice, so the orchestrator or the operator approves it with `approve`.
-On a non-visual card, once the outline is approved, each deliverable's `brief-ready` records its board plan under that approval and starts the build without another `approve-brief` ask.
-When the card's project's orchestrator writes to the specification holder in its room while that outline ask is given (and is not answering the holder's unanswered mechanical request), the waiting recap is withdrawn, the ask closes and the message is marked as on the operator's delegation.
-Turning delegation on from off, to either level, closes an open ungiven `triage` ask that is not red, sending its findings straight to the card's builder as Builder decides.
-Reaching `self-sustained` gives the card's open ungiven `answer` asks, non-visual outline ask (`approve-brief`) and red `triage` ask (journaling `give`).
-Asks already given stay given until they close, even after the level drops, and are not given again; an already-given `triage` ask stays with the orchestrator.
-
-A `blocked` ask, a visual card's plan, a mock, a merge, a PR approval, a door call and every engine ask but a self-sustained card's red `triage` ask are never auto-given and keep their desktop notices.
-Direct request messages to the orchestrator are for mechanical needs only.
-For each newly opened actionable engine ask on a self-sustained card, error, cut, stuck, checks, held or alarm, the engine posts a waking request to its project's orchestrator in the card's room with the ask's words and answer commands.
-The ask stays open, the operator's, never marked sent to orchestrator; a command that answers it closes it.
-Held merge or door actions get no request.
-The explicit `give` and `opinion` buttons remain as they are.
-
-Kept on the card across restarts and later runs unless `start` names a level.
-`card.show` reports `delegated` and `self_sustained`: both false is off, only `delegated` true is the first level, both true is the second.
-Answers `{"delegate": {"card", "delegated", "self_sustained"}}` and journals `delegate` with those fields.
-Refused for a card not in the state, turning on a card that has ended, or both `--off` and `--self-sustained`.
-The operator's alone (buzz).
-
-Example: `mork ctl delegate ex-550`, `mork ctl delegate ex-550 --self-sustained`, `mork ctl delegate ex-550 --off`
 
 ### visual
 
@@ -1948,7 +1901,7 @@ The builder edits the mock folder at brief, writing only it and `.git/mork/hando
 The tracked checkout is read-only before approval.
 The holder renders and inspects every page the card changes, those the folder already held included, then drafts the design the card specifies.
 An open tradeoff about the direction, hierarchy or concrete changes, or a proposed departure, needs an answer before those pages are changed.
-The operator answers that design ask at every level: on a self-sustained card, where the engine gives it, the holder says in it that it needs his own answer.
+The operator answers that design ask: the engine gives it as any `answer` ask, so the holder says in it that it needs his own answer.
 The holder records answered decisions and renders the mock from its link before each recap.
 It leaves the mock untouched while a recap waits for approve, editing it only once the operator's comment withdrew the recap.
 A visual recap comes with the mock: the outline's with its rough screens, a deliverable's plan with the screens it changes.
@@ -1958,7 +1911,7 @@ The shared mock opens again for the next deliverable’s plan once a rollover re
 Turning visual mode on at brief withdraws any outstanding approval offer and opens the mock, asking the builder with “The mock is open”.
 An approved mock opens on its existing port.
 The builder updates the shared mock and recaps from a turn that received the request.
-Turned off at brief, the mock is skipped, and a self-sustained card's waiting outline or plan is re-offered without the mock link so its ask is given automatically to the orchestrator.
+Turned off at brief, the mock is skipped, and the card's waiting outline or plan is re-offered without the mock link so its ask is given automatically to the orchestrator.
 The `visual-mocks` skill has how the mock runs.
 
 The operator's `mock` reopens an approved mock in the same run until the final landing starts, withdrawing the submission and holding the build until its new approve.
@@ -1994,23 +1947,6 @@ Refused for a card not in the state, a card that is not full, and a card that ha
 The operator's alone (buzz): an orchestrator sets it only as it starts a card, with `start --visual`.
 
 Example: `mork ctl visual ex-550`, `mork ctl visual ex-550 --off`
-
-### auto
-
-Turns a project's auto on, or with `--off` ends it: each new card that starts in the project begins at the second delegation level, self-sustained, unless `start` names a level.
-Cards already running keep their setting; turning auto off changes no card, and auto starts no card and caps none.
-
-Each card's own delegation level governs whether seat `answer` asks and non-visual `approve-brief` asks are given automatically to the project's orchestrator without desktop notices, as `delegate` describes.
-Mechanical needs go to the orchestrator as direct requests, and actionable engine asks on self-sustained cards remain the operator's while the engine requests the orchestrator's help with a message.
-A non-visual outline ask given to that project's orchestrator lets it approve with `approve`, and the operator may approve it himself.
-A new run keeps an enabled level (delegated included) unless `start` names its level; with none enabled, project auto starts it at the second level when on.
-Kept across restarts.
-`projects` gives each project's `auto`: `on`.
-Answers `{"auto": {"project", "on"}}`.
-Refused for a project not configured.
-The operator's alone (buzz).
-
-Example: `mork ctl auto example.com`, `mork ctl auto example.com --off`
 
 ### memory.read
 

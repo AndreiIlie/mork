@@ -1,5 +1,5 @@
-//! A self-sustained card gives seat questions, non-visual outline approvals and flagged triage asks to its project's
-//! orchestrator; actionable engine asks stay the operator's and request mechanical help. Given asks stay given.
+//! Every card gives its seats' questions and blockers, its non-visual outline approval and its red triage ask to its
+//! project's orchestrator (fac-982); actionable engine asks stay the operator's and request mechanical help.
 
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::ask::{Ask, AskKind};
@@ -10,68 +10,30 @@ use mork_types::state::{Message, MessageKind, Sender};
 use mork_types::{CardId, Command, ProjectId};
 use serde_json::json;
 
-use crate::decide::{Ctx, Decision};
-use crate::post::Poster;
+use crate::decide::Decision;
 use crate::state::{Change, State};
 
-/// Sets the card's delegation level, kept across restarts and later runs.
-pub(super) fn toggle(state: &State, card: &CardId, on: bool, self_sustained: bool, ctx: Ctx<'_>) -> Decision {
-    if !on && self_sustained {
-        return Decision::refused("choose either --off or --self-sustained");
-    }
-    let id = CardId::new(card.as_str().to_lowercase());
-    let Some(c) = state.cards.get(&id) else {
-        return Decision::refused(format!("no card `{card}` in the state: a started card is delegated"));
-    };
-    if on && !c.stage.is_live() {
-        return Decision::refused(format!("{id} has ended: its specification is no longer delegated"));
-    }
-    let data = json!({"card": id, "delegated": on, "self_sustained": self_sustained});
-    let mut d = Decision::ok(json!({"delegate": data}));
-    d.journal("delegate", Some(id.as_str()), data);
-    let mut p = Poster::for_ctx(state, ctx);
-    let next = Card { delegated: on, self_sustained, ..c.clone() };
-    if c.stage.is_live() && c.delegation() != next.delegation() {
-        let text = format!(
-            "The operator set {id}'s delegation level to {}.\n{}",
-            next.delegation(),
-            crate::agents::prompt::delegation_rule(&next)
-        );
-        let seat = super::requests::primary(&p, &id);
-        super::requests::tell_agent(&mut p, &id, seat, "Delegation changed", &text);
-    }
-    if on {
-        crate::reviews::triage::release_on_delegate(&mut p, next.clone(), ctx);
-    } else {
-        p.put_card(next.clone());
-    }
-    p.finish(&mut d);
-    if next.gives_asks() {
-        give_existing(state, &next, &mut d, ctx);
-    }
-    d
-}
-
-// Seat questions, non-visual outline approvals and the triage ask a stalemate or a loop not converging holds are
-// auto-given on self-sustained cards (fac-669, fac-689, fac-877).
-fn auto_givable(a: &Ask, card: &Card) -> bool {
-    let flagged = || card.triage.as_ref().is_some_and(|t| t.ask == a.id && t.flagged());
-    a.kind == AskKind::Answer
-        || (a.kind == AskKind::ApproveBrief && !card.visual)
-        || (a.kind == AskKind::Triage && flagged())
-}
-
-// A card reaching self-sustained gives its open ungiven auto-givable asks; one already given is not said again.
-fn give_existing(state: &State, c: &Card, d: &mut Decision, ctx: Ctx<'_>) {
-    let ungiven = |a: &&Ask| a.open && !a.given && a.card.as_ref() == Some(&c.id) && auto_givable(a, c);
-    for (seq, a) in (next_stream(state, &d.changes)..).zip(state.asks.values().filter(ungiven)) {
-        d.journal("give", Some(c.id.as_str()), json!({"ask": a.id.as_str()}));
-        d.changes.extend(super::streams::given(a, seq, ctx.now, c.project.clone(), |k| state.agents.get(k)));
+/// Whether `a` is its card's project's orchestrator's to answer (fac-982): a seat's question or blocker, a non-visual
+/// card's outline or plan approval, and a red triage ask. It reads the ask's kind and the card, never a stored mark.
+pub(crate) fn routed(a: &Ask, card: &Card) -> bool {
+    match a.kind {
+        AskKind::Answer | AskKind::Blocked => true,
+        AskKind::ApproveBrief => !card.visual,
+        AskKind::Triage => card.triage.as_ref().is_some_and(|t| t.ask == a.id && t.flagged()),
+        _ => false,
     }
 }
 
-/// Automatically gives newly opened seat, non-visual outline and flagged triage asks on self-sustained cards, without
-/// desktop notices.
+/// Whether `a` is the operator's alone, never given and never an orchestrator's (fac-258, fac-636, fac-982).
+pub(crate) fn reserved(a: &Ask, card: Option<&Card>) -> bool {
+    match a.kind {
+        AskKind::Mock | AskKind::Merge | AskKind::ApprovePr | AskKind::Door | AskKind::Held => true,
+        AskKind::ApproveBrief => card.is_some_and(|c| c.visual),
+        _ => false,
+    }
+}
+
+/// Gives each newly opened routed ask to its card's project's orchestrator, without a desktop notice.
 pub fn give_opened(state: &State, d: &mut Decision, now: i64) {
     let mut to_give = Vec::new();
     for c in &d.changes {
@@ -82,10 +44,8 @@ pub fn give_opened(state: &State, d: &mut Decision, now: i64) {
             continue;
         };
         let Some(a) = last_put(&d.changes, opened).filter(|a| a.open && !a.given) else { continue };
-        let Some(card) = a.card.as_ref().and_then(|id| card(state, &d.changes, id)).filter(|c| c.gives_asks()) else {
-            continue;
-        };
-        if auto_givable(a, card) {
+        let Some(card) = a.card.as_ref().and_then(|id| card(state, &d.changes, id)) else { continue };
+        if routed(a, card) {
             to_give.push((project.clone(), Ask { notice: false, ..a.clone() }));
         }
     }
@@ -104,7 +64,7 @@ fn next_stream(state: &State, changes: &[Change]) -> u64 {
         .fold(state.orchestrator_next, u64::max)
 }
 
-/// Posts a waking request for each actionable engine ask opened on a self-sustained card, after its stream line.
+/// Posts a waking request for each actionable engine ask a card opens, after its stream line.
 pub fn request_opened(state: &State, d: &mut Decision, now: i64) {
     let next_message = d
         .changes
@@ -137,9 +97,7 @@ fn requests(state: &State, changes: &[Change], now: i64) -> Vec<(ProjectId, Mess
             continue;
         };
         let Some(a) = last_put(changes, opened).filter(|a| a.open && !a.given) else { continue };
-        let Some(card) = a.card.as_ref().and_then(|id| card(state, changes, id)).filter(|c| c.gives_asks()) else {
-            continue;
-        };
+        let Some(card) = a.card.as_ref().and_then(|id| card(state, changes, id)) else { continue };
         let commands = answers(state, changes, a, opened, card);
         if commands.is_empty() {
             continue;

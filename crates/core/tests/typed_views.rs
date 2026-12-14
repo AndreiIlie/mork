@@ -110,11 +110,7 @@ fn an_outlines_typed_sketch_stays_on_the_card_while_the_build_gate_shows_only_de
         .find(|m| m.hand.is_some() && m.text.contains("The long outline."))
         .expect("the recap's hand");
     assert_eq!(ask.seq, Some(posted.seq));
-    assert_eq!(
-        posted.text,
-        format!("{sketch}\n\nThe long outline."),
-        "the room record keeps the sketch with the outline"
-    );
+    assert_eq!(posted.text, "The long outline.", "the room repeats no sketch: the card keeps it");
     let sc = screen(&s.state, &Outside::default(), s.ctx());
     let hand = sc.hands.iter().find(|h| h.ask == ask.id).expect("the outline gate hand");
     assert!(hand.decisions.is_empty(), "the outline Build gate omits the decisions list");
@@ -186,13 +182,43 @@ fn an_answers_choice_is_kept_and_one_the_ask_lacks_is_refused() {
 }
 
 #[test]
-fn an_orchestrators_choice_needs_the_ask_given_to_it() {
+fn an_orchestrators_choice_needs_the_ask_to_be_its_own_projects() {
     let mut s = start_at_brief();
     s.turn(BUILDER, asking(1));
     let said = json!({"say": {"place": CARD, "text": "1", "choice": 1}});
-    let refused = s.cmd(Sender::Orchestrator("web".into()), said);
-    assert!(refused.is_err(), "the ask isn't given to the orchestrator: {refused:?}");
+    let refused = s.cmd(Sender::Orchestrator("ex".into()), said.clone());
+    assert!(refused.is_err(), "the ask is another project's: {refused:?}");
     assert!(s.messages(CARD).iter().all(|m| m.choice.is_none()), "no choice is kept");
+    s.cmd(Sender::Orchestrator("web".into()), said).expect("the card's project's orchestrator answers it");
+    assert_eq!(s.messages(CARD).pop().unwrap().choice, Some(1));
+}
+
+// fac-982: a routed hand offers the operator nothing, and says so when its project has no orchestrator wake configured.
+#[test]
+fn a_routed_hand_waits_for_the_orchestrator_and_says_when_no_wake_is_configured() {
+    let mut s = start_at_brief();
+    s.turn(BUILDER, asking(1));
+    let views = |s: &Sim| {
+        let sc = screen(&s.state, &Outside::default(), s.ctx());
+        let hand = sc.hands.iter().find(|h| h.kind == AskKind::Answer).expect("the routed hand").clone();
+        let board = sc.boards.iter().find(|b| b.project == "web").expect("the project's board");
+        (hand, board.unnotified)
+    };
+    let (hand, board) = views(&s);
+    assert!(hand.given && hand.offers.is_empty(), "no ack, give or opinion: {:?}", hand.offers);
+    assert!(hand.unnotified && board, "neither wake setting is configured");
+    let project = |s: &mut Sim| s.config.projects.get_mut("web").expect("the project").clone();
+    for wake in ["waits", "session"] {
+        let mut p = project(&mut s);
+        (p.orchestrator_waits, p.orchestrator_session) = (wake == "waits", (wake == "session").then(|| "s".into()));
+        s.config.projects.insert("web".into(), p);
+        let (hand, board) = views(&s);
+        assert!(hand.given && !hand.unnotified && !board, "{wake}: a configured wake shows no line");
+    }
+    let shown = s.operator(json!({"card.show": {"card": CARD}})).expect("card.show");
+    assert!(shown["card.show"].get("delegated").is_none() && shown["card.show"].get("self_sustained").is_none());
+    let header = room(&s, CARD).card.expect("the card's header");
+    assert!(header.about.switches.iter().all(|sw| sw.name != "delegation"));
 }
 
 fn room(s: &Sim, id: &str) -> mork_types::view::PlaceView {
@@ -304,13 +330,10 @@ fn first_run_and_restart_offer_only_the_modes_and_defaults_the_engine_applies() 
     use mork_core::state::unloaded::{Records, wanted};
     use mork_types::card::{Card, Carried, Mode};
     let mut s = board_with_cards(&["web-2"]);
-    s.operator(json!({"auto":{"project":"web"}})).unwrap();
     let fresh = room(&s, CARD);
     assert!(fresh.card.is_none());
     let start = fresh.start.unwrap();
-    assert_eq!((start.level, start.from.as_str()), (2, "project"));
     assert!(start.modes.full && start.modes.report);
-    assert!(screen(&s.state, &Outside::default(), s.ctx()).boards.iter().any(|b| b.project == "web" && b.auto));
 
     let id = mork_types::CardId::new(CARD);
     let mut prior = Card::new(id.clone(), "web", "Earlier run", Mode::Full, 1, s.now);
@@ -318,14 +341,11 @@ fn first_run_and_restart_offer_only_the_modes_and_defaults_the_engine_applies() 
     prior.carries.push(Carried { id: "web-2".into(), ..Default::default() });
     s.state.cards.insert(id.clone(), prior.clone());
     let start = room(&s, CARD).start.unwrap();
-    assert_eq!((start.level, start.from.as_str()), (2, "project"));
     assert_eq!(start.carries, [mork_types::CardId::new("web-2")]);
     assert!(start.modes.full && start.modes.report);
 
     s.state.cards.remove(&id);
     prior.head = Some("commit".into());
-    prior.delegated = true;
-    prior.self_sustained = true;
     prior.visual = true;
     s.state.unloaded.cards.insert(id.clone(), Some(prior.project.clone()));
     let cmd = serde_json::from_value(json!({"watch":{"places":["screen",CARD],"full":true}})).unwrap();
@@ -333,7 +353,6 @@ fn first_run_and_restart_offer_only_the_modes_and_defaults_the_engine_applies() 
     s.state.absorb(&id, Records { card: Some(prior), ..Default::default() });
     assert!(room(&s, "web-2").start.is_none());
     let start = room(&s, CARD).start.unwrap();
-    assert_eq!((start.level, start.from.as_str()), (2, "run"));
     assert!(start.visual && start.modes.full && !start.modes.report);
     assert_eq!(start.carries, [mork_types::CardId::new("web-2")]);
 }

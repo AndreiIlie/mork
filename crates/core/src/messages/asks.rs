@@ -2,6 +2,7 @@
 //! raises two, claimed for one desktop notice, closed by what answers them.
 
 use mork_types::ask::{Ask, AskKind, Color};
+use mork_types::card::Card;
 use mork_types::state::Sender;
 use mork_types::{AgentKey, CardId, ProjectId};
 use serde_json::json;
@@ -190,21 +191,24 @@ pub(super) fn ack(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
 }
 
 /// Whether `from` (`None` for internal replacement) may act on `a`, resolving card asks without falling back to `mork`.
+/// A project's orchestrator owns its cards' routed asks, and an ask the operator gave it that isn't reserved.
 pub(crate) fn owns_ask(
     state: &State,
-    card_project: impl FnOnce(&CardId) -> Option<ProjectId>,
+    card: impl FnOnce(&CardId) -> Option<Card>,
     mork: Option<&ProjectId>,
     a: &Ask,
     from: Option<&Sender>,
 ) -> bool {
     match from {
         Some(Sender::Orchestrator(p)) => {
-            let project = if let Some(id) = a.card.clone().or_else(|| super::places::card_of(state, &a.place)) {
-                card_project(&id)
-            } else {
-                mork.cloned()
+            let card = a.card.clone().or_else(|| super::places::card_of(state, &a.place)).map(|id| card(&id));
+            let project = match &card {
+                Some(c) => c.as_ref().map(|c| &c.project),
+                None => mork,
             };
-            a.given && project.as_ref() == Some(p)
+            let c = card.as_ref().and_then(Option::as_ref);
+            project == Some(p)
+                && (c.is_some_and(|c| super::delegate::routed(a, c)) || (a.given && !super::delegate::reserved(a, c)))
         }
         Some(Sender::Operator) | None => true,
         Some(_) => false,

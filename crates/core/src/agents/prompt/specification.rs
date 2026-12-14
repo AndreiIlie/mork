@@ -9,36 +9,16 @@ use super::card_of;
 use super::held::Sections;
 use crate::state::State;
 
-const SPECIFICATION: &str = "You hold this card's specification. Raise open questions in your flagged hand under the card's delegation and record every settled decision.";
+const SPECIFICATION: &str = "You hold this card's specification. Raise open questions in your flagged hand, which reaches the project's orchestrator, and record every settled decision.";
 const SPEC_RECAP: &str = "This is Spec: settle the card's rough outline and plan no deliverable. Cut the card into ordered deliverables with `deliverables`, one by default, then end `brief-ready` with the outline's recap and sketch, the first deliverable's difficulty per builder topic in `next_difficulty` and what its fresh session must know in `handoff`.";
 const RECAP: &str = "Read the base, or the finished deliverables' committed diff and handoffs, settle the current deliverable’s questions and write its plan as its board with `board.write`: one node for each choice the operator could correct, using one lane per storage technology (such as MySQL, Redis, DuckDB, Local disk / object storage) and terse node text (no essay prose: a Markdown `Column | Type | Key / Notes` table for a DB table, a `Key | Value | TTL` table for Redis, short lines otherwise) holding the mechanism, what it removes, its proof and its risk. The outline is settled: `deliverables` is refused now, and only `brief` sends the card back to cut it again.";
-const SPAR: &str = "Delegation is off: before any recap, spar the design with the operator as step 3 of the `agreeing-a-specification` skill says.";
-const LAYERS: &str = "choosing them from the suggested list (UI for the visual part alone, UI controller for frontend work that is not visual, Route / Network, Validation, Service, Concurrency, one lane per storage technology such as MySQL, Redis, DuckDB or Local disk / object storage, Third party) and adding another when the operator asks for one";
-const SPEC_WALK: &str = "This is Spec: take the layers the card touches bottom-up, one flagged hand per layer that holds a real fork, at the card's level (what each holds and how they connect, leaving exact names and proof to the deliverables)";
-const WALK: &str = "Take the layers the current deliverable touches bottom-up, one flagged hand per layer that holds a real fork, in exact names, sparring again a layer the card already settles only where this plan changes it";
-const PLAN_TAIL: &str = "Do not spar test verification or ask the operator what tests to write: tests and proof belong to you under the repository's `AGENTS.md`, written directly into each node's plan text. Spar production validation after the layers, the same way with a flagged hand, only when this deliverable introduces a production outcome check, rollout verification, or monitoring surface.";
-const METHOD: &str = "A touched layer with no real fork (fixed by a standard, a repository convention or plain plumbing) gets no ask and no decision note: write it on the board as one node of one line naming what fixes it, with its proof too in a deliverable's plan, and raise your hand at the next layer that holds a fork. Open a layer's ask with the existing code, config or schema lines its question is about, in a code block of 5 to 15 lines with the file and line numbers on the line above it, then at most 2 sentences, one of them the open question asking for his design of that layer, with no design, recommendation or leaning of yours and with `options` empty, `pick` 0 and `reason` empty: a layer ask keeps this open form whatever the output style says of questions. Every other ask at this brief whose question is about existing code, config or schema opens with its lines the same way and keeps the decision form. Only the card's problem is his words: what the card proposes for a layer is the card's proposal, never his attempt, so open that layer with the lines, your judgement of the proposal on its merit and the question, and say the card proposes it, never that he asked for it. Review his attempt for real faults (races, locking, query paths, partial failures, a simpler design, canonical terms), each stated as the concrete case that breaks it, with no flattery and no objection you do not hold. When he answers `propose`, draft that layer yourself and put the draft to him for correction. Record each sparred layer as a decision when it settles, and draw it with `board.write` (the board keeps layers top-down while sparring stays bottom-up, with terse nodes: Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise), which lands on the board of the row the card is in. On a visual card, spar the layers below the screens first, reproduce today's pages in the mock, open the UI layer with their screenshots and change the mock only from his attempt or his `propose`. Name tables, columns, modules, routes and functions by their exact names, and answer a why about the design with your own engineering opinion first.";
-const SPEC_END: &str = "Once every touched layer that holds a fork and the split are settled, record the ordered outline with `deliverables` and end `brief-ready` with the outline's recap and sketch, the first deliverable's difficulty per builder topic in `next_difficulty` and what its fresh session must know in `handoff`, repeating the settled layers and the no-fork layers' lines and adding nothing.";
 const END: &str = "Once every touched layer is settled or, holding no fork, written on the board, and its nodes hold the plan whole, each with its proof, end `brief-ready` with a short note in `message` and `changes` and `code_shape` empty. The engine generates the plan's text from the board. Nothing outside a node reaches it.";
-/// What a brief asks of the builder that leads its design, at Delegated and Self-sustained: when to ask, and the
-/// defaults it tells the operator as it settles them.
-pub(crate) const LEADS: &str = "At this level you lead the design. Ask only a genuine choice between defensible options that is expensive to undo (persisted data or its format, a public interface, money, permissions or security), foundational to later decisions, or one the operator could reasonably be expected to explain and defend professionally (a storage or schema choice, what users see on conflicting edits; rarely an internal mechanism such as how browser tabs coordinate), a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior the repository refutes. Settle every other implementation detail yourself. The moment you settle a default that sets aside a defensible alternative or a behaviour he might expect, tell him in one or two sentences (the choice, its why and the alternative set aside) with `mork ctl say <card> --to operator --kind update`: it wakes nobody and settles nothing, so never word it as options, never end a turn for it and record no decision note; a default a standard, a repository convention or plain plumbing fixes is not told. Record each default told in the outline's sketch or in the plan node it concerns, and keep the outline recap's `message` to a sentence or two on what the card will do, repeating no default told and no recorded decision.";
-/// What Spec asks of the builder at every delegation level: the operator's explicit scope changes are carried into
+/// What a brief asks of the builder, which leads its design: when to ask, and where its defaults are recorded.
+pub(crate) const LEADS: &str = "You lead the design. Ask only a genuine choice between defensible options that is expensive to undo (persisted data or its format, a public interface, money, permissions or security), foundational to later decisions, or one the operator could reasonably be expected to explain and defend professionally (a storage or schema choice, what users see on conflicting edits; rarely an internal mechanism such as how browser tabs coordinate), a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior the repository refutes. Settle every other implementation detail yourself. Record each default that sets aside a defensible alternative in the outline's sketch or in the plan node it concerns, and keep the outline recap's `message` to a sentence or two on what the card will do, repeating no recorded decision.";
+/// What Spec asks of the builder: the operator's explicit scope changes are carried into
 /// the deliverables, and the outline's approval binds the agreed scope.
 pub(crate) const SPEC_SCOPE: &str = "In Spec the initial card is a starting point: when the operator explicitly changes or widens the scope in his own words, record it with `card.change --decision`, naming its departure from the initial card, and carry it into the deliverables, never asking again only because it goes beyond the card's original wording and never sending him to another card. Challenge a concrete consequence and raise each choice his words leave open one ask at a time. His question or reaction still settles nothing, a widening you or an orchestrator propose is still his to decide, and the outline's approval binds the agreed scope for the build.";
 const NAMES: &str = "Name tables, columns, modules, routes and functions by their exact names in every ask and answer, and answer a why about the design with your own engineering opinion first. Open an ask whose question is about existing code, config or schema with those lines in a code block of 5 to 15 lines, the file and line numbers on the line above it, then at most 2 sentences, the question one of them. Say of a solution detail in the card that the card proposes it, never that the operator asked for it.";
-
-/// Whether `a` spars a card's design with the operator: a full card's builder in the card's own room, its card
-/// agreeing its plan with delegation off.
-pub(super) fn sparring(state: &State, a: &Agent) -> bool {
-    card_of(state, a).is_some_and(|c| {
-        c.mode == Mode::Full
-            && a.role == Role::Builder
-            && a.place.as_str() == c.id.as_str()
-            && crate::lifecycle::facts::agreeing(c)
-            && !c.delegated
-    })
-}
 
 pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
     let Some(c) = card_of(state, a).filter(|c| c.mode == Mode::Full && a.role == Role::Builder) else { return };
@@ -64,7 +44,7 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     if !crate::lifecycle::facts::agreeing(c) {
         return;
     }
-    let recap = walk(sparring(state, a), planned, c.visual);
+    let recap = walk(planned, c.visual);
     if s.sends("recap", &recap) {
         let _ = writeln!(out, "\n{recap}");
     }
@@ -83,15 +63,9 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
 }
 
 // What a brief asks of its session (fac-964, fac-974): the outline in Spec, the current deliverable's plan once the
-// outline is approved, sparred layer by layer with delegation off and led by the builder at the other levels.
-fn walk(sparring: bool, planned: bool, visual: bool) -> String {
-    let instructions = if !sparring {
-        format!("{} {LEADS} {NAMES}", if planned { RECAP } else { SPEC_RECAP })
-    } else if planned {
-        format!("{SPAR} {WALK}, {LAYERS}. {PLAN_TAIL} {METHOD}")
-    } else {
-        format!("{SPAR} {SPEC_WALK}, {LAYERS}; then, sparred the same way, the deliverable split. {METHOD} {SPEC_END}")
-    };
+// outline is approved, led by the builder.
+fn walk(planned: bool, visual: bool) -> String {
+    let instructions = format!("{} {LEADS} {NAMES}", if planned { RECAP } else { SPEC_RECAP });
     if !planned {
         return format!("{instructions} {SPEC_SCOPE}");
     }

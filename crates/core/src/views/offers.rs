@@ -33,9 +33,6 @@ pub fn actions(state: &State, place: &str, ctx: Ctx<'_>) -> Vec<Offer> {
         }
         return out;
     }
-    if place == MAIN {
-        out.extend(crate::messages::auto::offers(state, ctx));
-    }
     for a in state.agents.values().filter(|a| a.place == place) {
         for (label, cmd) in [
             ("stop", Command::Stop { card: None, agent: Some(a.key.clone()) }),
@@ -78,34 +75,19 @@ fn card_actions(state: &State, card: &CardId, ctx: Ctx<'_>) -> Vec<Offer> {
         .collect()
 }
 
-/// The card's active, delegation and visual controls, with only commands the engine would accept now.
+/// The card's active and visual controls, with only commands the engine would accept now.
 pub fn switches(state: &State, card: &Card, ctx: Ctx<'_>) -> Vec<Switch> {
     let (id, active) = (Some(card.id.clone()), card.stage.is_live() && !card.paused);
-    let level = usize::from(card.delegated) + usize::from(card.delegated && card.self_sustained);
-    let delegate = |off, self_sustained| Command::Delegate { card: card.id.clone(), off, self_sustained };
-    let mut out = vec![
-        control(
-            state,
-            "active",
-            usize::from(active),
-            vec![
-                ("off", Command::Stop { card: id.clone(), agent: None }),
-                ("on", Command::Resume { card: id, agent: None }),
-            ],
-            ctx,
-        ),
-        control(
-            state,
-            "delegation",
-            level,
-            vec![
-                ("off", delegate(Some(true), None)),
-                ("delegated", delegate(None, None)),
-                ("self-sustained", delegate(None, Some(true))),
-            ],
-            ctx,
-        ),
-    ];
+    let mut out = vec![control(
+        state,
+        "active",
+        usize::from(active),
+        vec![
+            ("off", Command::Stop { card: id.clone(), agent: None }),
+            ("on", Command::Resume { card: id, agent: None }),
+        ],
+        ctx,
+    )];
     if card.mode == Mode::Full {
         out.push(control(
             state,
@@ -150,9 +132,14 @@ fn for_ask(state: &State, ask: &str, ctx: Ctx<'_>) -> Vec<Offer> {
         .collect()
 }
 
-/// What an open ask's hand offers: its answers, then delegation and advice until given (fac-239).
+/// What an open ask's hand offers: its answers, then giving and advice until given (fac-239). A routed ask's hand
+/// offers no `ack`: it waits for its orchestrator (fac-982).
 pub fn on_hand(state: &State, ask: &str, ctx: Ctx<'_>) -> Vec<Offer> {
     let mut out = for_ask(state, ask, ctx);
+    let card = |a: &Ask| a.card.as_ref().and_then(|c| state.cards.get(c));
+    if state.asks.get(ask).is_some_and(|a| card(a).is_some_and(|c| crate::messages::delegate::routed(a, c))) {
+        out.retain(|o| !matches!(o.command, Command::Ack { .. }));
+    }
     for (label, command) in [
         ("Orchestrator answers", Command::Give { ask: ask.into() }),
         ("Opinion from orchestrator", Command::Opinion { ask: ask.into() }),
@@ -212,7 +199,7 @@ fn session_missing<'s, 'a>(agent: impl Fn(&AgentKey) -> Option<&'s Agent>, ask: 
 
 pub(super) fn start_defaults(state: &State, place: &str, ctx: Ctx<'_>) -> Option<mork_types::about::StartDefaults> {
     let id = CardId::new(place);
-    let board = state.board.get(&id)?;
+    state.board.get(&id)?;
     let prior = state.cards.get(&id);
     if prior.is_some_and(|c| c.stage.is_live()) {
         return None;
@@ -220,10 +207,7 @@ pub(super) fn start_defaults(state: &State, place: &str, ctx: Ctx<'_>) -> Option
     let carries = restart_carries(state, &id, ctx);
     let takes = |mode, members| crate::lifecycle::start::eligible(state, &id, mode, members, ctx);
     let modes = mork_types::about::StartModes { full: takes(Mode::Full, &carries), report: takes(Mode::Report, &[]) };
-    let (delegated, self_sustained) = crate::messages::auto::inherited(state, &board.project, prior);
     (modes.full || modes.report).then(|| mork_types::about::StartDefaults {
-        level: u8::from(delegated) + u8::from(self_sustained),
-        from: if prior.is_some_and(|c| c.delegated) { "run" } else { "project" }.into(),
         visual: crate::lifecycle::visual::inherited(Mode::Full, prior),
         carries,
         modes,

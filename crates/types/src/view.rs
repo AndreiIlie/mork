@@ -154,9 +154,12 @@ pub struct HandView {
     pub raised_ms: i64,
     /// The commands the engine would take for it now (1.5.2).
     pub offers: Vec<Offer>,
-    /// The operator gave it to an orchestrator (fac-119): it shows so in its orchestrator button's place.
+    /// It is with its project's orchestrator, routed or given by the operator (fac-119, fac-982).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub given: bool,
+    /// It is given and its project has no orchestrator wake configured (fac-982).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unnotified: bool,
     /// A design question (fac-233): it shows a `design` tag.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub design: bool,
@@ -216,8 +219,9 @@ pub struct Offer {
 /// One project's board in the screen view.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardView {
-    #[serde(default)]
-    pub auto: bool,
+    /// Its project has no orchestrator wake configured (fac-982): a setting read, never proof of a delivery.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unnotified: bool,
     pub project: crate::ProjectId,
     /// Its live cards, in the order they started.
     pub live: BoardGroup,

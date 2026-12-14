@@ -5,11 +5,9 @@ import type { CardHeader, Color, Command } from "./types";
 import { Button } from "./ui/Button";
 import { Dot } from "./ui/Dot";
 import { Menu } from "./ui/Menu";
-import { Segmented } from "./ui/Segmented";
 import { TextInput } from "./ui/TextInput";
 import { TextLink } from "./ui/TextLink";
 
-const LEVELS = ["Off", "Delegated", "Self-sustained"] as const;
 
 export function CardControls({ card, status, live, titleRef, onDetail, layers, onLayers }: {
   /** Whether the Layers band shows, or undefined while the selected row has no board. */
@@ -33,9 +31,6 @@ export function CardControls({ card, status, live, titleRef, onDetail, layers, o
   const control = (name: string) => card.about.switches?.find((s) => s.name === name);
   const active = control("active");
   const visual = control("visual");
-  const delegation = control("delegation");
-  const currentLevel = LEVELS[delegation?.position ?? 0];
-  const levelCommand = (level: (typeof LEVELS)[number]) => delegation?.positions[LEVELS.indexOf(level)]?.command;
   const preview = card.about.preview;
   const pause = active?.positions[active.position === 1 ? 0 : 1]?.command;
   const flipVisual = visual?.positions[visual.position === 1 ? 0 : 1]?.command;
@@ -69,16 +64,6 @@ export function CardControls({ card, status, live, titleRef, onDetail, layers, o
             {stageWords}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <span className="text-label-12 text-gray-700">Delegation</span>
-            <Segmented
-              options={LEVELS}
-              value={currentLevel}
-              disabled={(level) => disabled || !delegation || (level !== currentLevel && !levelCommand(level))}
-              onChange={(level) => {
-                const command = levelCommand(level);
-                if (command) send("Delegation", command);
-              }}
-            />
             <Button tier="secondary" disabled={layers === undefined} pressed={layers === true} onClick={onLayers}>Layers</Button>
             <Button tier="secondary" disabled={disabled || !brief || !flipVisual} pressed={visual?.position === 1} onClick={() => send("Visual", flipVisual)}>Visual</Button>
             {preview?.on && <a href={preview.url} target="_blank" rel="noreferrer" className="font-mono text-label-12 text-gray-900 underline">{preview.url.replace(/^http:\/\//, "").replace(/\/$/, "")}</a>}

@@ -136,7 +136,7 @@ fn visual_toggle_at_brief_keeps_switch_on_waiting_recap() {
 #[test]
 fn visual_toggle_at_brief_keeps_switch_through_redraft_and_new_offer() {
     let mut s = Sim::new();
-    start_brief(&mut s, json!({"visual": true, "self-sustained": true}));
+    start_brief(&mut s, json!({"visual": true}));
     s.recap(CARD, recap_reply());
     s.operator(json!({"approve": {"card": CARD}})).unwrap();
     assert_eq!(s.card(CARD).mock.unwrap().step, MockStep::Approved);
@@ -184,7 +184,7 @@ fn nonvisual_build_waits_for_the_room_builders_open_answer() {
     let builder = format!("{CARD}/builder");
     for visual in [false, true] {
         let mut s = Sim::new();
-        start_brief(&mut s, json!({"visual": visual, "self-sustained": true}));
+        start_brief(&mut s, json!({"visual": visual}));
         s.outline_approved(CARD);
         let mut question = reply("working", "Question");
         question["hand"]["ask"] = json!(true);
@@ -217,4 +217,19 @@ fn nonvisual_build_waits_for_the_room_builders_open_answer() {
         assert_eq!(s.stage(CARD), Stage::Build);
         assert!(open_approve_asks(&s).is_empty());
     }
+}
+
+// fac-982: a report card's foreman reads the same routing rule as a builder, with no level.
+#[test]
+fn a_foremans_prompt_carries_the_routing_rule_without_a_level() {
+    let mut s = Sim::new();
+    s.board(CARD, "web");
+    s.operator(json!({"start": {"card": CARD, "mode": "report", "difficulty": "2.5"}})).unwrap();
+    s.settle_actions();
+    let id = s.open_jobs(|p| matches!(p, Purpose::Clone { card: c, .. } if c.as_str() == CARD))[0].clone();
+    s.end_job(&id, json!({}));
+    s.settle_actions();
+    let (_, _, prompt) = s.turn_planned(&format!("{CARD}/foreman"), &["x"]);
+    assert!(prompt.contains("the engine gives each ask to the project's orchestrator"), "{prompt}");
+    assert!(!prompt.contains("Current level:"), "{prompt}");
 }

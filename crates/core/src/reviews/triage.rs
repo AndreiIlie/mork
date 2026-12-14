@@ -1,5 +1,5 @@
-//! Engine-native failed-round findings triage (fac-680, fac-689, fac-694, fac-877): holds an Off card's failed round, or
-//! a delegated or self-sustained card's stalemate or loop not converging, behind a triage ask, else sends findings directly.
+//! Engine-native failed-round findings triage (fac-680, fac-689, fac-694, fac-877, fac-982): holds a stalemate or a
+//! loop not converging behind a red triage ask, else sends findings directly to the builder.
 
 mod stalemate;
 use stalemate::{Flag, flag, mark};
@@ -27,8 +27,8 @@ enum Choice {
     Builder,
 }
 
-/// Holds a failed review round with findings for triage when delegation is off or on a delegated or self-sustained
-/// card's stalemate or loop not converging, else sends them straight to the builder as builder-decides.
+/// Holds a failed review round with findings for triage on a stalemate or a loop not converging, else sends them
+/// straight to the builder as builder-decides.
 pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, named: &[u32], ctx: Ctx<'_>) {
     if !c.stage.is_live() || c.landing == Some(Landing::HandMerged) {
         return;
@@ -61,65 +61,38 @@ pub(super) fn from_verdict(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round
         let held = PendingTriage { from_verification: true, ..held };
         return leave_for_triage(p, c, held, &why, ctx);
     }
-    let flag = flag(rc, &held, c.delegated);
-    if c.delegated && flag.is_none() {
-        return dispatch_direct(p, c, &held, None, ctx);
+    match flag(rc, &held) {
+        Some(flag) => open(p, c, rc, held, flag),
+        None => dispatch_direct(p, c, &held, None, ctx),
     }
-    open(p, c, rc, held, flag);
 }
 
-/// Leaves verification for triage when delegation is off or a delegated or self-sustained card's round stalled or
-/// isn't converging, else sends findings straight to the builder as builder-decides.
+/// Leaves verification for triage when the round stalled or isn't converging, else sends findings straight to the
+/// builder as builder-decides.
 pub(crate) fn leave_for_triage(p: &mut Poster<'_>, mut c: Card, mut held: PendingTriage, why: &str, ctx: Ctx<'_>) {
     let project = c.project.clone();
     let tip = crate::queue::members::exit_verification(p, &mut c, why);
     if held.tip.is_none() {
         held.tip = tip;
     }
-    if c.delegated {
-        if let Some(rc) = p.card(&held.review)
-            && let Some(flag) = flag(&rc, &held, true)
-        {
-            open(p, c, &rc, held, Some(flag));
-        } else {
-            p.put_card(c.clone());
-            dispatch_direct(p, c, &held, Some(why), ctx);
-        }
-    } else if let Some(rc) = p.card(&held.review) {
-        let flag = flag(&rc, &held, false);
+    if let Some(rc) = p.card(&held.review)
+        && let Some(flag) = flag(&rc, &held)
+    {
         open(p, c, &rc, held, flag);
     } else {
-        p.put_card(c);
+        p.put_card(c.clone());
+        dispatch_direct(p, c, &held, Some(why), ctx);
     }
     crate::queue::train::maintain(p, project.as_str(), ctx);
 }
 
-/// Saves `c`, closing any open ungiven unflagged triage ask and sending its findings straight to the builder as
-/// builder-decides when the card reaches delegated or self-sustained (fac-689, fac-694, fac-877).
-pub(crate) fn release_on_delegate(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
-    let pending = c
-        .triage
-        .as_ref()
-        .filter(|t| !t.flagged() && p.get_ask(t.ask.as_str()).is_some_and(|a| a.open && !a.given))
-        .map(|t| t.ask.clone())
-        .and_then(|ask| {
-            asks::close_one(p, ask.as_str());
-            c.triage.take()
-        });
-    p.put_card(c.clone());
-    if let Some(pending) = pending {
-        dispatch_direct(p, c, &pending, None, ctx);
-    }
-}
-
-fn open(p: &mut Poster<'_>, mut c: Card, rc: &Card, mut pending: PendingTriage, flag: Option<Flag>) {
+fn open(p: &mut Poster<'_>, mut c: Card, rc: &Card, mut pending: PendingTriage, flag: Flag) {
     let id = c.id.clone();
     asks::close(p, id.as_str(), &[AskKind::Triage]);
     let (headline, lead) = mark(p, &id, rc, &mut pending, flag);
-    let color = if pending.flagged() { Color::Red } else { Color::Yellow };
     let text = ask_text(&c, rc, &pending, &lead);
     let notice = format!("Review round {} {lead}", pending.round);
-    let mut raise = Raise::new(id.as_str(), AskKind::Triage, color, text);
+    let mut raise = Raise::new(id.as_str(), AskKind::Triage, Color::Red, text);
     raise.seq = Some(crate::queue::members::say(p, &id, &headline, &notice));
     pending.ask = asks::raise(p, raise);
     c.triage = Some(pending);

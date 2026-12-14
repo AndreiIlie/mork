@@ -3,7 +3,6 @@
 
 pub mod announce;
 pub mod asks;
-pub mod auto;
 pub mod delegate;
 pub mod images;
 pub mod interrupts;
@@ -25,7 +24,7 @@ use crate::decide::{Ctx, Decision};
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// Routes message commands, explicit ask assignments, advice and review requests, or delegation levels (fac-474).
+/// Routes message commands, explicit ask assignments, advice and review requests.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     if matches!(cmd, Command::Say { .. }) {
         say::say(state, from, cmd, ctx)
@@ -33,14 +32,10 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         interrupts::posted(state, place, *seq, ctx)
     } else if let Command::Ack { ask } = cmd {
         asks::ack(state, ask, ctx)
-    } else if let Command::Auto { project, off } = cmd {
-        auto::toggle(project, off.unwrap_or(false), ctx)
     } else if let Command::Give { ask } = cmd {
         streams::give(state, ask, ctx.config.mork.project.as_ref(), ctx.now)
     } else if let Command::Opinion { ask } = cmd {
         streams::opinion(state, ask, ctx.config.mork.project.as_ref(), ctx.now)
-    } else if let Command::Delegate { card, off, self_sustained } = cmd {
-        delegate::toggle(state, card, !off.unwrap_or(false), self_sustained.unwrap_or(false), ctx)
     } else if let Command::OrchestratorReview { section, target } = cmd {
         streams::review(state, *section, target, ctx)
     } else {

@@ -32,7 +32,6 @@ fn finish_round_one_and_move_base(s: &mut Sim) {
     s.round_ends(CARD, &[], &[finding]);
     s.proofs_copied();
     s.suite(CARD, 0);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.settle_actions();
     s.imported(CARD);
     s.tip = "base2";
@@ -101,7 +100,6 @@ fn moved_base_projection_labels_files_changed_only_through_the_merge() {
     s.round_ends(CARD, &[], &[finding]);
     s.proofs_copied();
     s.suite(CARD, 0);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.settle_actions();
     s.imported(CARD);
     s.tip = "base2";
@@ -167,7 +165,6 @@ fn moved_base_projection_survives_install() {
     s.round_ends(CARD, &[], &[finding]);
     s.proofs_copied();
     s.suite(CARD, 0);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.settle_actions();
     s.imported(CARD);
     s.tip = "base2";
@@ -202,7 +199,6 @@ fn stale_join_wakeup_is_suppressed_once_submitted_head_contains_tip_in_verificat
     s.round_ends(CARD, &[], &[finding]);
     s.proofs_copied();
     s.suite(CARD, 0);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.settle_actions();
     s.imported(CARD);
 
@@ -258,7 +254,6 @@ fn branch_review_paths_include_files_reverted_to_base_in_round_two() {
     s.round_ends(CARD, &[], &[finding]);
     s.proofs_copied();
     s.suite(CARD, 0);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.settle_actions();
     s.imported(CARD);
 

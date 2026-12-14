@@ -138,7 +138,7 @@ export type BoardRow = {
 };
 
 export type BoardView = {
-  auto: boolean;
+  unnotified?: boolean;
   project: ProjectId;
   live: BoardGroup;
   merge: MergeQueue;
@@ -184,8 +184,6 @@ export type CardAbout = {
   run_cost_cents?: number;
   run_cost_unknown?: boolean;
   seat_costs?: Array<SeatCost>;
-  delegated?: boolean;
-  self_sustained?: boolean;
   switches?: Array<Switch>;
 };
 
@@ -348,9 +346,6 @@ export type Command =
       mode?: Mode;
       visual?: boolean;
       difficulty: string;
-      off?: boolean;
-      delegated?: boolean;
-      "self-sustained"?: boolean;
       carries?: Array<CardId>;
       fixes?: CardId;
     } }
@@ -551,17 +546,8 @@ export type Command =
   | { opinion: {
       ask: AskId;
     } }
-  | { delegate: {
-      card: CardId;
-      off?: boolean;
-      "self-sustained"?: boolean;
-    } }
   | { visual: {
       card: CardId;
-      off?: boolean;
-    } }
-  | { auto: {
-      project: ProjectId;
       off?: boolean;
     } }
   | { "memory.read": {
@@ -874,6 +860,7 @@ export type HandView = {
   raised_ms: number;
   offers: Array<Offer>;
   given?: boolean;
+  unnotified?: boolean;
   design?: boolean;
   cold_at_ms?: number;
   decisions?: Array<string>;
@@ -1556,8 +1543,6 @@ export type Stance =
   | "skip";
 
 export type StartDefaults = {
-  level: number;
-  from: string;
   visual: boolean;
   carries: Array<CardId>;
   modes: StartModes;

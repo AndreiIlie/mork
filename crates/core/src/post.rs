@@ -328,13 +328,7 @@ impl<'a> Poster<'a> {
 
     // An orchestrator's message closes only asks given to its own project's orchestrator.
     fn closes_ask(&self, a: &Ask, from: Option<&Sender>) -> bool {
-        crate::messages::asks::owns_ask(
-            self.state,
-            |id| self.card(id).map(|c| c.project),
-            self.mork_project.as_ref(),
-            a,
-            from,
-        )
+        crate::messages::asks::owns_ask(self.state, |id| self.card(id), self.mork_project.as_ref(), a, from)
     }
 
     // A card that ended in this decision drops the turns still owed to its seats (fac-146), one that left build

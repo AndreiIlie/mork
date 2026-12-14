@@ -10,11 +10,11 @@ use mork_types::state::ORCHESTRATOR;
 
 use crate::state::State;
 
-/// The line for `what`, in engine text alone, or none: an ask given to the orchestrators (with its card's level when
-/// self-sustained), an `opinion`, a review, a request (fac-474) and any other message from an orchestrator (fac-668).
-pub fn line(state: &State, what: &OrchestratorWhat) -> Option<String> {
+/// The line for `what`, in engine text alone, or none: an ask given to the orchestrators, an `opinion`, a review,
+/// a request (fac-474) and any other message from an orchestrator (fac-668).
+pub fn line(what: &OrchestratorWhat) -> Option<String> {
     Some(match what {
-        OrchestratorWhat::Given(a) => given_line(state, a),
+        OrchestratorWhat::Given(a) => format!("ask given to you: {}", a.ask),
         OrchestratorWhat::Opinion { ask, text } => format!("{} Ask in {}.", one_line(text), ask.place),
         OrchestratorWhat::Review { text, .. } => one_line(text),
         OrchestratorWhat::Message { from, place, request: true, .. } => format!("request from {from} in {place}"),
@@ -26,13 +26,6 @@ pub fn line(state: &State, what: &OrchestratorWhat) -> Option<String> {
             return None;
         }
     })
-}
-
-fn given_line(state: &State, a: &mork_types::orchestrator::OrchestratorAsk) -> String {
-    match a.card.as_ref().and_then(|id| state.cards.get(id)).filter(|c| c.gives_asks()) {
-        Some(c) => format!("ask given to you ({}): {}", c.delegation(), a.ask),
-        None => format!("ask given to you: {}", a.ask),
-    }
 }
 
 /// Whether a card that ended has settled (fac-287): its seats' closing turns ended and its clone,

@@ -74,7 +74,6 @@ pub(super) fn start(
     let prior = p.card(&id);
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), project, &pr.title, Mode::Review, run, p.now);
-    (c.delegated, c.self_sustained) = crate::messages::auto::inherited(p.state, &c.project, prior.as_ref());
     let mut review = match prior.and_then(|c| c.review) {
         Some(r) => Review { merge: review.merge || r.merge, auto: review.auto, dest: review.dest, ..carried(*r) },
         None => review,
@@ -176,7 +175,6 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
     }
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), project, &format!("Branch {branch}"), Mode::Review, run, ctx.now);
-    (c.delegated, c.self_sustained) = crate::messages::auto::inherited(p.state, &c.project, prior.as_ref());
     c.description = format!("Branch {branch} (→ {})", cfg.base);
     c.branch = Some(branch.to_owned());
     c.first_seq = p.state.next_seq;
@@ -220,7 +218,6 @@ fn carried(mut r: Review) -> Review {
 /// clone; its rounds, findings and raisers carried, its kept seats resumed.
 pub(super) fn reopen(p: &mut Poster<'_>, prior: Card, base: &Sha, commit: &Sha, ctx: Ctx<'_>) -> Card {
     let mut c = Card::new(prior.id.clone(), prior.project.as_str(), &prior.title, Mode::Review, prior.run + 1, ctx.now);
-    (c.delegated, c.self_sustained) = crate::messages::auto::inherited(p.state, &c.project, Some(&prior));
     c.description = prior.description;
     c.branch = prior.branch;
     c.pr = prior.pr;

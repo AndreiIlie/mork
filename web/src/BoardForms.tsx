@@ -47,20 +47,11 @@ export function NewCard({ project, live, onDone }: { project: string; live: bool
   );
 }
 
-const LEVELS = ["Off", "Delegated", "Self-sustained"] as const;
 const STEPS = ["1", "2", "3", "4", "5"] as const;
-
-// The level flag a start sends: none when the chosen level is the one the card takes anyway, its last run's enabled
-// level or else its project's auto; Off is named like the others, since either can put the card above it.
-export function levelFlags(level: number, inherited: number): { off?: true; delegated?: true; "self-sustained"?: true } {
-  if (level === inherited) return {};
-  return level === 0 ? { off: true } : level === 1 ? { delegated: true } : { "self-sustained": true };
-}
 
 function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults: StartDefaults; live: boolean; onDone: () => void }) {
   const [mode, setMode] = useState<"Full" | "Report">(defaults.modes.full ? "Full" : "Report");
   const [visual, setVisual] = useState(defaults.visual);
-  const [level, setLevel] = useState<number>(defaults.level);
   const full = mode === "Full";
   const [step, setStep] = useState<(typeof STEPS)[number] | "">("");
   const { pending, refusals, press } = useHandOffers();
@@ -73,19 +64,14 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
       mode: full ? "full" : "report",
       visual: full && visual && !defaults.visual || undefined,
       carries: full ? defaults.carries : undefined,
-      ...levelFlags(level, defaults.level),
     } as const;
     press("start", { label: "Start", command: { start: command } }, onDone);
   };
   const kept = [
-    defaults.from === "run" && defaults.level > 0 ? LEVELS[defaults.level] : null,
     full && defaults.visual ? "Visual" : null,
     full && defaults.carries.length > 0 ? `carrying ${defaults.carries.join(" ")}` : null,
   ].filter(Boolean);
-  const inherited = [
-    kept.length > 0 ? `From its last run: ${kept.join(", ")}` : null,
-    defaults.from === "project" && defaults.level > 0 ? "Self-sustained by the project's Auto delegation" : null,
-  ].filter(Boolean);
+  const inherited = kept.length > 0 ? [`From its last run: ${kept.join(", ")}`] : [];
   const modeOff = (m: "Full" | "Report") => !(m === "Full" ? defaults.modes.full : defaults.modes.report);
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-3 bg-background-200 py-3 pl-[calc(var(--spacing-edge)+24px)] pr-edge">
@@ -102,14 +88,6 @@ function StartForm({ card, defaults, live, onDone }: { card: BoardRow; defaults:
         <Button tier="secondary" pressed={full && visual} disabled={!full || defaults.visual} onClick={() => setVisual((v) => !v)} title={full && defaults.visual ? "Its last run was visual: this one is too" : undefined}>
           Visual
         </Button>
-      </span>
-      <span className="flex items-center gap-2">
-        <span className={FIELD}>Delegation</span>
-        <Segmented
-          options={LEVELS}
-          value={LEVELS[level]}
-          onChange={(name) => setLevel(LEVELS.indexOf(name))}
-        />
       </span>
       <span className="flex items-center gap-2">
         <span className={FIELD}>Difficulty</span>

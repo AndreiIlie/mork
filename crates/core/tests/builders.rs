@@ -564,7 +564,7 @@ fn last_built() -> Sim {
     s
 }
 
-// `last_built`'s round 1 failed with one finding rated `ui=4.4`, its suite ending with `suite_exit`, held for triage.
+// `last_built`'s round 1 failed with one finding rated `ui=4.4`, its suite ending with `suite_exit`.
 fn round_failed(suite_exit: i32) -> Sim {
     let mut s = last_built();
     s.checks(CARD, 0, &[]);
@@ -586,7 +586,19 @@ fn a_non_review_fix_on_the_last_deliverable_rates_the_builder_at_its_deliverable
 
 #[test]
 fn a_triage_declining_every_finding_ends_its_rating_before_a_suite_only_fix() {
-    let mut s = round_failed(1);
+    // Round 2 repeats the finding unresolved, so the review stalls and its red triage holds the fix request.
+    let mut s = round_failed(0);
+    s.imported(CARD);
+    s.built(CARD, "h4", "base1");
+    s.checks(CARD, 0, &[]);
+    s.candidate(CARD);
+    s.round_asked(CARD);
+    let mut again = engine_finding();
+    again["summary"] = json!(format!("#1 {}", again["summary"].as_str().unwrap()));
+    s.round_rated(CARD, &[], &[again], json!("ui=4.4"));
+    s.proofs_copied();
+    s.suite(CARD, 1);
+    assert!(s.card(CARD).triage.is_some_and(|t| t.stalemate));
     s.operator(json!({"triage": {"card": CARD, "decline": ["1"]}})).unwrap();
     s.imported(CARD);
     assert_eq!(s.engine_to(CARD, "builder").pop().unwrap().headline, "Returned from verification");
@@ -597,7 +609,6 @@ fn a_triage_declining_every_finding_ends_its_rating_before_a_suite_only_fix() {
 #[test]
 fn a_failed_rounds_fix_rating_rates_the_builder_until_its_next_submission() {
     let mut s = round_failed(0);
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.imported(CARD);
     assert_eq!(s.engine_to(CARD, "builder").pop().unwrap().headline, "Returned from verification");
     assert_eq!(rated(&s), builder_rating("ui=4.4"));
@@ -846,12 +857,12 @@ fn approve_by(ask: &Ask) -> Value {
     json!({"approve": {"card": CARD, "ask": ask.id}})
 }
 
-// A self-sustained card in Spec cut into Engine and Window, visual with its shared mock open or not.
+// A card in Spec cut into Engine and Window, visual with its shared mock open or not.
 fn self_sustained_at_brief(visual: bool) -> Sim {
     let mut s = Sim::new();
     start(&mut s);
     let c = s.state.cards.get_mut(CARD).unwrap();
-    (c.visual, c.delegated, c.self_sustained) = (visual, true, true);
+    c.visual = visual;
     c.mock = visual.then(|| Mock { step: MockStep::Open, port: Some(4401), ..Mock::default() });
     cut(&mut s, &["Engine", "Window"]);
     s
@@ -1125,9 +1136,9 @@ fn a_held_fix_whose_join_import_failed_still_runs() {
     s.apply(Event::JobEnded { id: ids[0].clone(), end: JobEnd::Failed { words: "disk full".into() } });
     s.settle_actions();
     // The held fix request goes anyway (fac-144) and, unlike a failed head capture, a failed import doesn't hold it.
-    let engine_request =
-        |m: &&mork_types::state::Message| m.from == Sender::Engine && m.kind == mork_types::state::MessageKind::Request;
-    let last = s.messages(CARD).iter().rfind(engine_request).cloned().unwrap();
+    // The failed import's engine ask also posts the orchestrator its own request, after the builder's.
+    let request = |m: &mork_types::state::Message| m.kind == mork_types::state::MessageKind::Request;
+    let last = s.engine_to(CARD, "builder").into_iter().rfind(request).unwrap();
     assert!(last.text.contains("couldn't be brought into its clone"), "{}", last.text);
     assert!(s.owed(BUILDER));
 }
@@ -1153,7 +1164,6 @@ fn last_deliverable_keeps_its_recorded_pick_after_post_verify_fix_rerates_builde
     let seat = before.sessions.iter().find(|r| r.agent.as_str() == BUILDER).unwrap();
     let last_pick =
         SessionPick { label: seat.label.clone(), effort: seat.effort.clone(), difficulty: seat.difficulty.clone() };
-    s.operator(json!({"triage": {"card": CARD, "fix": ["1"]}})).unwrap();
     s.imported(CARD);
     let _fix_job = s.turn_started(BUILDER);
 
@@ -1199,4 +1209,20 @@ fn closed_mid_work_marks_unfinished_spec_build_and_report_neutrally() {
     let (r_stages, r_pipeline) = rail(&at_report);
     assert_eq!((r_stages[0].at, r_stages[0].summary.as_str()), (Closed, "closed"));
     assert_eq!(r_pipeline[0].at, StageAt::ToCome);
+}
+
+// fac-982: a builder's prompt carries the one routing rule, and its Spec no sparring and no default update.
+#[test]
+fn a_builders_spec_prompt_routes_its_asks_to_the_orchestrator_and_spars_nothing() {
+    let mut s = Sim::new();
+    start(&mut s);
+    let (_, _, prompt) = s.turn_planned(BUILDER, &["x"]);
+    let rule = "## Your asks\n\nRaise open specification questions and blockers in your flagged hand: the engine gives each ask to the project's orchestrator";
+    assert_eq!(prompt.matches(rule).count(), 1, "{prompt}");
+    assert!(prompt.contains("You lead the design."), "{prompt}");
+    // Words only the removed level, sparring and default-update prompt texts held: no manual or role has them.
+    let told = "never word it as options, never end a turn for it";
+    for gone in ["Current level:", "Delegation is off: before any recap", "gets no ask and no decision note", told] {
+        assert!(!prompt.contains(gone), "{gone}: {prompt}");
+    }
 }

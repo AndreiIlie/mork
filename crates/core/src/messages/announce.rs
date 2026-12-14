@@ -251,7 +251,7 @@ pub(crate) fn brief_approved(p: &mut Poster<'_>, card: &CardId, brief: &str) {
     let whole = format!("{lead}{APPROVED_NOW}\n\n{}", brief.trim());
     let headline = format!("{card}{APPROVED_HEADLINE}");
     for place in card_places(p, card) {
-        let text = if c.leads_design() && place == card.as_str() { &lead } else { &whole };
+        let text = if c.mode == mork_types::card::Mode::Full && place == card.as_str() { &lead } else { &whole };
         post(p, &place, None, &headline, text);
     }
 }

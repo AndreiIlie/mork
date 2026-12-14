@@ -97,12 +97,18 @@ fn reviewer_can_supply_findings_or_confirm_an_empty_failure_before_reporting() {
     }
 }
 
-fn resubmit_after_triage(sim: &mut Sim, card: &str, head: &str, fix: &[&str], decline: &[&str]) {
+fn resubmit_after_triage(sim: &mut Sim, card: &str, head: &str, decline: &[&str]) {
     sim.proofs_copied();
     sim.suite(card, 0);
-    sim.operator(json!({"triage": {"card": card, "fix": fix, "decline": decline, "builder": []}})).unwrap();
     sim.settle_actions();
     sim.imported(card);
+    // An ordinary failed round reaches the builder directly, which declines what it won't fix.
+    let rc = sim.review_card(card);
+    for n in decline {
+        let n: u32 = n.parse().unwrap();
+        let declined = json!({"resolve": {"card": rc, "n": n, "declined": true}});
+        sim.cmd(Sender::Agent(format!("{card}/builder").into()), declined).unwrap();
+    }
     sim.built(card, head, "base1");
     sim.checks(card, 0, &[]);
     sim.candidate(card);
@@ -164,7 +170,7 @@ fn run_round_one_with_three_reviewers(sim: &mut Sim, card: &str) -> String {
             finding("src/b.rs", 22, "[reviewer-2] Reworded null check issue"),
         ],
     );
-    resubmit_after_triage(sim, card, "h2", &["2"], &["1"]);
+    resubmit_after_triage(sim, card, "h2", &["1"]);
     rc
 }
 
@@ -250,7 +256,7 @@ fn returning_reviewer_sees_verdict_reported_and_kept_findings_and_foreman_sees_k
     // Re-raising #2 in round 2 shows passed verdicts in round 3's foreman request and survives `fresh`.
     let r2 = format!("{rc}/reviewer-2");
     sim.round_ends("web-1", &[], &[finding("src/b.rs", 22, "[reviewer-2] #2 Still broken in round 2")]);
-    resubmit_after_triage(&mut sim, "web-1", "h3", &["2"], &[]);
+    resubmit_after_triage(&mut sim, "web-1", "h3", &[]);
     let round3_req = sim.engine_to(&rc, "foreman").pop().unwrap().text;
     let r1_passed = format!(
         "reviewer-1 (correctness and tests): last reviewed round 2 (commit `{}`, base `{}`): passed",
@@ -496,7 +502,7 @@ fn reviewer_reads_the_replacement_plan_when_it_returns_after_skipping_a_round() 
         &mork_core::agents::turns::plan(&s.state, &foreman.clone().into(), s.ctx(), false).unwrap().prompt,
     );
     s.round_ends(card, &[], &[finding("src/a.rs", 5, "round two")]);
-    resubmit_after_triage(&mut s, card, "h3", &["5"], &[]);
+    resubmit_after_triage(&mut s, card, "h3", &[]);
     s.turn_sending(&foreman, &[say_cmd(&rc, "reviewer-1", "Check the latest change")], reply("working", "Tasked"));
     let (job, prompt) = s.turn_started_with_argv(&format!("{rc}/reviewer-1"), &["codex"]);
     assert!(!s.state.jobs[&job].opening);
@@ -590,7 +596,6 @@ fn setup_drop_round_two(sim: &mut Sim, card: &str) -> String {
     );
     sim.proofs_copied();
     sim.suite(card, 0);
-    sim.operator(json!({"triage": {"card": card, "builder": ["1", "2", "3"]}})).unwrap();
     sim.imported(card);
 
     assert!(
@@ -1214,7 +1219,7 @@ fn setup_other_prior_kept_round_two(sim: &mut Sim, card: &str) -> String {
             finding("src/e.rs", 50, "[reviewer-1] Withdrawn parser finding"),
         ],
     );
-    resubmit_after_triage(sim, card, "h2", &["1", "2", "4", "5"], &["3"]);
+    resubmit_after_triage(sim, card, "h2", &["3"]);
 
     // Seed a withdrawal without a replan so the plan cutoff cannot hide it.
     let mut review_card = sim.card(&rc);
@@ -1241,7 +1246,7 @@ fn assert_round_three_and_afresh_other_kept(sim: &mut Sim, card: &str, rc: &str)
     let foreman = format!("{rc}/foreman");
     let r2 = format!("{rc}/reviewer-2");
     sim.round_ends(card, &[], &[finding("src/b.rs", 20, "#2 Cap ONNX intra-op thread count")]);
-    resubmit_after_triage(sim, card, "h3", &["2"], &[]);
+    resubmit_after_triage(sim, card, "h3", &[]);
     sim.turn_sending(&foreman, &[say_cmd(rc, "reviewer-2", "Check round 3")], reply("working", "Tasked round 3"));
     let p2_r3 = run_turn(sim, &r2, &[], verdict_reply("review-pass", "Clean", vec![]));
     assert_contains_all(
@@ -1264,7 +1269,7 @@ fn assert_round_three_and_afresh_other_kept(sim: &mut Sim, card: &str, rc: &str)
     assert!(!p2_r4.contains("## Other prior-round kept findings"), "pre-afresh findings leaked: {p2_r4}");
 
     sim.round_ends(card, &[], &[finding("src/b.rs", 21, "#2 Still open after replan")]);
-    resubmit_after_triage(sim, card, "h5", &["2"], &[]);
+    resubmit_after_triage(sim, card, "h5", &[]);
     sim.turn_sending(&foreman, &[say_cmd(rc, "reviewer-2", "Check round 5")], reply("working", "Tasked"));
     let p2_r5 = run_turn(sim, &r2, &[], verdict_reply("review-pass", "Clean", vec![]));
     assert_contains_all(

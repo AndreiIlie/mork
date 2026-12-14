@@ -257,9 +257,7 @@ fn a_failed_round_goes_back_to_the_builder() {
     assert_eq!(s.stage(LOCAL), Stage::Merging, "the round's failure waits for the suite");
     s.suite(LOCAL, 0);
     assert_eq!(s.stage(LOCAL), Stage::Build);
-    assert!(!s.owed(&format!("{LOCAL}/builder")), "failed round with findings must wait for triage");
-    assert!(s.card(LOCAL).triage.is_some());
-    s.operator(json!({"triage": {"card": LOCAL, "fix": ["1", "2"]}})).unwrap();
+    assert!(s.card(LOCAL).triage.is_none(), "an ordinary failed round opens no triage");
     assert!(!s.owed(&format!("{LOCAL}/builder")), "the fix request didn't wait for the base's import");
     s.imported(LOCAL);
     seat_asked(&s, LOCAL, "src/a.rs is wrong");

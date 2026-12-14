@@ -99,14 +99,6 @@ fn start_in(
             crate::lifecycle::branches::rebuild(p, &mut c, ctx);
         }
     }
-    if options.off {
-        (c.delegated, c.self_sustained) = (false, false);
-    } else if options.delegated || options.self_sustained {
-        c.delegated = true;
-        c.self_sustained = options.self_sustained;
-    } else {
-        (c.delegated, c.self_sustained) = crate::messages::auto::inherited(p.state, &c.project, prior.as_ref());
-    }
     c.visual = visual;
     c.first_seq = p.state.next_seq;
     p.put_card(c.clone());
@@ -181,17 +173,14 @@ fn continued(c: &mut Card, prior: &Card) {
     }
 }
 
-/// A named delegation level overrides the prior run and project auto.
+/// What a `start` names beside its card, mode and difficulty.
 pub struct Options {
     pub visual: bool,
-    pub off: bool,
-    pub delegated: bool,
-    pub self_sustained: bool,
     pub carries: Vec<CardId>,
     pub fixes: Option<CardId>,
 }
 
-/// Starts a run at its own seat's difficulty with optional mode, visual mode and delegation level.
+/// Starts a run at its own seat's difficulty with optional mode and visual mode.
 pub fn start(
     state: &State,
     card: &str,
@@ -200,9 +189,6 @@ pub fn start(
     difficulty: &str,
     ctx: Ctx<'_>,
 ) -> Decision {
-    if [options.off, options.delegated, options.self_sustained].into_iter().filter(|named| *named).count() > 1 {
-        return Decision::refused("choose one of --off, --delegated or --self-sustained");
-    }
     let m = match mode(asked) {
         Ok(m) => m,
         Err(e) => return Decision::refused(e),
@@ -370,9 +356,6 @@ fn report_request(id: &CardId) -> String {
     )
 }
 
-/// The scope of a specification ask in the builder's first request with delegation off.
-pub(crate) const BRIEF_ASKS: &str = "Put in-scope defaults that follow established practice in the recap for `approve`. Raise a specification ask only for two defensible options with a material tradeoff, a proposed departure from the card or a standing decision, or a factual claim about existing code or behavior refuted by the repository.";
-
 /// The first specification request to the builder.
 pub(super) fn first(card: &Card) -> String {
     let id = &card.id;
@@ -381,21 +364,13 @@ pub(super) fn first(card: &Card) -> String {
     } else {
         "Write, edit and commit nothing in Spec."
     };
-    // The builder that leads the design told its defaults as they settled, so its recap repeats none of them.
-    let (asks, message) = if card.leads_design() {
-        (crate::agents::prompt::LEADS, "a sentence or two on what the card will do in its `message`")
-    } else {
-        (BRIEF_ASKS, "the outline in its `message`")
-    };
+    let asks = crate::agents::prompt::LEADS;
     let scope = crate::agents::prompt::SPEC_SCOPE;
     format!(
         "You hold {id}'s specification, and this session is its Spec: agree the card's rough outline as the \
          `agreeing-a-specification` skill says and plan no deliverable. Scout first: read the card and what it names, \
-         and give researcher seats the other questions the outline depends on. {writes} {asks} With delegation \
-         off, the skill's sparring comes first: each layer the card touches that holds a real fork is its own ask at \
-         the card's level, with the existing code's lines and no design of yours, and a layer with no fork goes on \
-         the board in one line with no ask, before any recap. Raise these asks in your flagged hand \
-         (on a self-sustained card the engine gives it to the project's orchestrator automatically; \
+         and give researcher seats the other questions the outline depends on. {writes} {asks} Raise these asks in your flagged hand \
+         (the engine gives each to the project's orchestrator; \
          never send a specification question as a message to the orchestrator). Direct request messages to the \
          orchestrator are for mechanical needs only. A question or a reaction of his settles nothing: answer a \
          question alone in your flagged hand message, appending nothing, never as a decision nor in a recap, and \
@@ -403,12 +378,12 @@ pub(super) fn first(card: &Card) -> String {
          {scope} Cut the card into ordered deliverables, one \
          by default, and record their titles and intents with `deliverables`. Once the outline's questions are \
          settled, recap it asking nothing, with its \
-         sketch in the hand's `changes` and `code_shape`, one plain sentence each, {message}, the \
+         sketch in the hand's `changes` and `code_shape`, one plain sentence each, a sentence or two on what the card \
+         will do in its `message`, the \
          first deliverable's difficulty per builder topic in `next_difficulty` and what its session must know in \
          `handoff`, and end `brief-ready`. The offered outline raises an `approve-brief` \
-         ask (given to the project's orchestrator automatically on a self-sustained non-visual card) and waits for \
-         `approve` from the operator, or from the project's orchestrator while that ask is given to it; a visual card's \
-         waits for the operator's own. At that approval your brief researchers are released and a fresh session of \
+         ask and waits for `approve`: on a non-visual card the ask is given to the project's orchestrator, which \
+         approves it, as the operator may; a visual card's waits for the operator's own. At that approval your brief researchers are released and a fresh session of \
          yours, rated as you rated it, plans and builds the first deliverable, its checkout writable once its own plan \
          is approved; each later deliverable starts in a fresh session after the previous one's `built`."
     )

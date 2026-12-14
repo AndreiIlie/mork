@@ -36,8 +36,8 @@ pub enum AskKind {
     Door,
     /// A visual card's mock step waits for the operator's `approve` of the mock (fac-258): his alone.
     Mock,
-    /// A failed review round waits for the operator's triage when delegation is off, and on a stalemate or a loop not
-    /// converging at an enabled level: his on a delegated card, given to the orchestrator on a self-sustained one.
+    /// A failed review round's stalemate or loop not converging waits for triage, given to the card's project's
+    /// orchestrator (fac-982).
     Triage,
 }
 
@@ -63,10 +63,10 @@ pub struct Ask {
     /// Its desktop notice was claimed in the transaction that raised it (2.6.1).
     pub notice: bool,
     pub answered_ms: Option<i64>,
-    /// Given to the project's orchestrator, explicitly or on a self-sustained card (fac-119, fac-669): marked until closed.
+    /// Given to the project's orchestrator, by the operator or as a routed ask (fac-119, fac-982): marked until closed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub given: bool,
-    /// Marked as a design question (fac-233): shown tagged; auto-given like any `answer` ask when self-sustained.
+    /// Marked as a design question (fac-233): shown tagged; given like any `answer` ask.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub design: bool,
     /// Its hand's options and pick (fac-696); `text` holds them composed for readers of words.

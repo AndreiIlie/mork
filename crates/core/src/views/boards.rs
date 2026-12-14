@@ -37,7 +37,7 @@ fn board(state: &State, project: &ProjectId, outside: &Outside, ctx: Ctx<'_>) ->
     let any = state.board.values().find(|b| b.project == *project);
     let done_name = any.map_or_else(|| "Done".to_owned(), |b| b.done_status.clone());
     BoardView {
-        auto: crate::messages::auto::on(state, project),
+        unnotified: unnotified(ctx.config, Some(project)),
         project: project.clone(),
         live: group("Live".to_owned(), live.iter().map(|c| with_carried(state, c, row(&c.id))).collect()),
         merge: merge_queue(state, project, outside, ctx),
@@ -172,4 +172,10 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
         status: None,
         carried: Vec::new(),
     }
+}
+
+/// Whether a project has no orchestrator wake configured (fac-982): a setting read, never proof of a delivery.
+pub(super) fn unnotified(config: &mork_types::config::Config, project: Option<&ProjectId>) -> bool {
+    let project = project.and_then(|p| config.projects.get(p));
+    project.is_some_and(|p| p.orchestrator_session.is_none() && !p.orchestrator_waits)
 }

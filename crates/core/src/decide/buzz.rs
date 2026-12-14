@@ -118,8 +118,8 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| findings_triage_buzz(state, from, cmd))
 }
 
-// A project's stream is its orchestrator's (fac-119, fac-244): nobody else hooks it; only the operator gives an ask,
-// changes a started card's delegation level (fac-474), a project's auto, or sends a section to review (fac-230).
+// A project's stream is its orchestrator's (fac-119, fac-244): nobody else hooks it; only the operator gives an ask
+// or sends a section to review (fac-230).
 fn orchestrator_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let words = if let (Command::Hook {}, false) = (cmd, matches!(from, Sender::Orchestrator(_))) {
         "`hook` is a project's orchestrator's stream: it hooks with `mork ctl --as orchestrator:<project> hook`, nobody else.".to_owned()
@@ -131,12 +131,6 @@ fn orchestrator_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
         format!(
             "Asking an orchestrator for an opinion on {ask} is the operator's: his button requests advice, nobody else does."
         )
-    } else if let (Command::Delegate { card, .. }, false) = (cmd, *from == Sender::Operator) {
-        format!(
-            "Setting {card}'s delegation level is the operator's: his control in {card}'s room sets whether its failed review rounds go straight to its builder and whether its asks and non-visual outline approval are given to its project's orchestrator. An orchestrator names a level only as it starts a card (`start --off`, `start --delegated` or `start --self-sustained`)."
-        )
-    } else if let (Command::Auto { project, .. }, false) = (cmd, *from == Sender::Operator) {
-        format!("Turning {project}'s auto on or off is the operator's: his toggle does it, nobody else does.")
     } else if let (Command::Lookback { project, .. }, false) = (cmd, *from == Sender::Operator) {
         format!("Starting {project}'s look-back is the operator's: no seat or orchestrator starts one.")
     } else if let (Command::OrchestratorReview { .. }, false) = (cmd, *from == Sender::Operator) {
@@ -264,7 +258,7 @@ fn preview_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     ))
 }
 
-// An orchestrator sets visual mode or delegation only at start; later changes remain the operator's (fac-504).
+// An orchestrator sets visual mode only at start; later changes remain the operator's (fac-504).
 fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let words = if let (Command::Visual { card, .. }, false) = (cmd, *from == Sender::Operator) {
         format!(
@@ -277,12 +271,6 @@ fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     } else if let (Command::Start { card, visual: Some(true), .. }, Sender::Agent(_)) = (cmd, from) {
         format!(
             "Starting {card} in visual mode is the operator's, or an orchestrator's: start it without `--visual` and suggest it by raising a hand."
-        )
-    } else if let (Command::Start { card, off, delegated, self_sustained, .. }, Sender::Agent(_)) = (cmd, from)
-        && [off, delegated, self_sustained].into_iter().any(|named| named.unwrap_or(false))
-    {
-        format!(
-            "Starting {card} at a named delegation level is the operator's, or an orchestrator's: start it without `--off`, `--delegated` or `--self-sustained` and suggest a level by raising a hand."
         )
     } else {
         return None;
@@ -306,22 +294,22 @@ fn rebrief_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-// Triaging failed review findings is the operator's, or the card's project's orchestrator's while given (fac-680).
+// Triaging a red triage ask is the operator's or the card's project's orchestrator's (fac-680, fac-982).
 fn findings_triage_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Triage { card, .. } = cmd else { return None };
     if *from == Sender::Operator {
         return None;
     }
     let id = CardId::new(card.as_str().to_lowercase());
-    let given = state.cards.get(&id).is_some_and(|c| {
+    let routed = state.cards.get(&id).is_some_and(|c| {
         matches!(from, Sender::Orchestrator(p) if p == &c.project)
-            && c.triage.as_ref().and_then(|t| state.asks.get(&t.ask)).is_some_and(|a| a.open && a.given)
+            && c.triage.as_ref().is_some_and(|t| t.flagged() && state.asks.get(&t.ask).is_some_and(|a| a.open))
     });
-    if given {
+    if routed {
         return None;
     }
     let words = format!(
-        "Triaging {card}'s failed review findings is the operator's, or its project's orchestrator's while {card}'s open triage ask is given to it."
+        "Triaging {card}'s failed review findings is the operator's, or its project's orchestrator's while {card}'s red triage ask is open."
     );
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
@@ -432,7 +420,7 @@ fn merge_buzz(
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-// Only the card's project's orchestrator can approve a given non-visual outline ask.
+// The card's project's orchestrator approves a non-visual card's open outline ask (fac-982).
 fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Approve { card, .. } = cmd else { return None };
     if *from == Sender::Operator {
@@ -449,7 +437,7 @@ fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
     }
     let words = if visual {
         format!(
-            "{card} is a visual card: its plan, its mock included, is approved by the operator alone, whatever its delegation. Neither an agent nor an orchestrator approves it, and its approve ask is never given. He approves it with /approve or the approve button; words in {card}'s room don't."
+            "{card} is a visual card: its plan, its mock included, is approved by the operator alone. Neither an agent nor an orchestrator approves it, and its approve ask is never given. He approves it with /approve or the approve button; words in {card}'s room don't."
         )
     } else if c.is_some_and(crate::lifecycle::mock::open) {
         format!(
@@ -457,7 +445,7 @@ fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
         )
     } else {
         format!(
-            "The /approve command is the operator's, or its project's orchestrator's while {card}'s open approve-brief ask is given to it (given automatically on a self-sustained non-visual card; no outline or visual plan approves itself). The operator may still approve a given outline himself. Use /approve or its button; words in the room never approve."
+            "The /approve command is the operator's, or its project's orchestrator's while a non-visual {card}'s approve-brief ask is open (no outline or visual plan approves itself). The operator may still approve that outline himself. Use /approve or its button; words in the room never approve."
         )
     };
     Some(ErrorBody::new(ErrorCode::Buzz, words))
