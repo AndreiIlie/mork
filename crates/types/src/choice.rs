@@ -412,13 +412,15 @@ impl Scores {
         self.fixed.get(&kind).copied()
     }
 
-    /// Elo a dollar must buy at `r`: its step's value, slid toward the next step's by its decimal; step 5 its own.
+    /// Elo per weekly quota point at `r`, interpolated between steps and flat from step 5.
     pub fn demand(&self, seat: &str, topic: Option<Topic>, r: Rating) -> f64 {
         let (seat, topic) = folded(seat, topic);
         let Some(d) = self.demand.get(&key_of(seat, topic)).or_else(|| self.demand.get("default")) else { return 0.0 };
         let step = usize::from(r.step());
         let (Some(at), next) = (d.get(step.saturating_sub(1)), d.get(step)) else { return 0.0 };
-        next.filter(|_| step < 5).map_or(*at, |next| at + r.lean() * (next - at))
+        let demand = next.filter(|_| step < 5).map_or(*at, |next| at + r.lean() * (next - at));
+        // Preserve the table's calibration at $100/month, where one weekly point cost 3/13 of a dollar.
+        demand * (3.0 / 13.0)
     }
 }
 

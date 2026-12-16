@@ -37,7 +37,7 @@ fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
         .filter_map(|(key, account)| {
             let pool = pools::pool(key.cli, &key.model, account);
             match eligible(state, ctx, "foreman", None, key, account, &pool, &reserved, None) {
-                Eligible::Runs { quote, .. } => Some(Headroom { pool, spare: quote.spare }),
+                Eligible::Runs { quote } => Some(Headroom { pool, spare: quote.spare }),
                 Eligible::Barred | Eligible::Unpriced | Eligible::Closed | Eligible::FiveHourClosed => None,
             }
         })

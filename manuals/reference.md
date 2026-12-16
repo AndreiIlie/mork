@@ -248,7 +248,7 @@ Omit the field or give it an empty list to allow every Claude model.
 A Claude usage-credit rejection closes that model on its launch pool until the reported reset or a credential change, whichever comes first.
 If Claude supplies no reset, the pair waits for a credential change.
 Other models on the same pool can still run, and the closure survives a restart.
-The engine's choice weighs a pair's price in that pool's dollars (see `pick`), and a pool with no `monthly` never runs an engine choice; the operator's own `pick` needs none.
+Setting `monthly` opts a pool into engine choices (see `pick`). The amount never affects scoring, and the operator's own `pick` needs no `monthly`.
 `init` writes none.
 The score table the engine chooses from, its Elo and API dollars per task for each seat, topic and pair, its demand, caps and fixed difficulties, ships in Mork's code and changes only with a release.
 
@@ -608,7 +608,7 @@ A five-hour reading past its reset counts as a fresh window, nothing used and fi
 An unread week counts as 1, and no quota left counts as 4.
 A fresh, unreached Codex or agy week at 0% without an upcoming provider reset keeps 50 spare points in the normal stance.
 Its pace is 1 unless a Codex prediction, manual or announced, supplies the deadline.
-Its quota factor, which weighs its price in the engine's choice (see `pick`), is that pace adjusted for stance: `burn` sets it to a fixed 0.2 ignoring pace, and `save` doubles pace.
+Its quota factor, which weights its estimated quota use in the engine's choice (see `pick`), is that pace adjusted for stance: `burn` sets it to a fixed 0.2 ignoring pace, and `save` doubles pace.
 Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, and against the five-hour window by its five-hour points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
 `stance` is present while a stance is in force on the pool, and `until_ms` gives the deadline captured when an Until reset stance was set.
 `reset_ms` is the earliest of the pool’s upcoming weekly reset, its manual prediction and its announced reset.
@@ -690,7 +690,7 @@ Each Claude pool holds its own stance, and one whose sign-in is not ready can ho
 
 Normal clears the stance.
 Burn sets the pool's quota factor to a fixed 0.2 (ignoring its windows' pace), sets its weekly spare to 100 before the five-hour cap for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
-Save doubles the pool's quota factor, so its price weighs double, and counts the pool's weekly spare as 0 for auto passes, while leaving the pool open.
+Save doubles the pool's quota factor, so its estimated quota use weighs double, and counts the pool's weekly spare as 0 for auto passes, while leaving the pool open.
 Skip closes the pool: the engine chooses no pair on it, and an operator's `pick` on it waits.
 No stance lifts a reached window, a five-hour share above 88% or a Claude pool whose sign-in is not ready.
 It applies from the engine's next choice or auto pass evaluation: running turns keep their launched pair.
@@ -1248,8 +1248,8 @@ A Claude row is a candidate on each configured Claude pool where that model is a
 Of two tied pools the earlier in `mork.toml` runs.
 An exclusion or credit rejection on an engine-chosen pair makes the engine choose again at the same rating.
 Each scores its Elo less its penalty and less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
-Demand is the Elo a dollar must buy at the rating: the table's value for its step, slid toward the next step's by its decimal.
-Price is the row's API dollars per task, times its pool's weekly quota points per API dollar, times one point's cost, the pool's monthly price times 12 over 52, over 100.
+Demand is the Elo a weekly quota point must buy. The engine interpolates the table's value toward the next step by the rating's decimal, stays flat from step 5 and multiplies by 3/13 for every pool.
+Price is the estimated weekly quota points per task, the row's API dollars per task times the pool's weekly points per API dollar. Claude Fable uses its own weekly rate.
 The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring its windows' pace) and doubled by `save`.
 The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*` or `gemini-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
 A CLI whose provider refused one of a child's turns for a content policy is left out of that seat's engine choices from then on.

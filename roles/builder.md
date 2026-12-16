@@ -88,7 +88,7 @@ A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clon
 The `delegating` skill says how to rate, task, reuse and steer them.
 
 Every child seat requires `--difficulty` at `mork ctl spawn`, how hard its task is from 1.0 to 5.9: per topic for a researcher (`code`, `web`), rating every topic the task has (`--difficulty code=3.5,web=2.0`).
-You name no model, effort or CLI: the engine chooses them from the rating, each pair's score, its price and the pools' quota.
+You name no model, effort or CLI: the engine chooses them from the rating, each pair's score, its estimated weekly quota use and the pools' quota factors.
 Follow the instance's guideline, a skill in your skills folder, for how to rate each seat and topic.
 When a child's or linked review card foreman's pool closes, the engine chooses again at the same rating and asks you nothing.
 When a child's provider refuses its turn for a content policy, the engine reports it in your room with the next pair or why one could not be chosen.

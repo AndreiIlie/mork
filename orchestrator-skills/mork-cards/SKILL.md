@@ -89,7 +89,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   That session rates every deliverable in `deliverables`.
   A report foreman takes one number.
   Follow the instance's guideline skill inside the folder configured under `[mork] skills` in `mork.toml` for how to rate.
-  The engine chooses the model and effort from the rating, each pair's score, its price and the pools' quota, and refuses the command when no pair is open, saying why.
+  The engine chooses the model and effort from the rating, each pair's score, its estimated weekly quota use and the pools' quota factors, and refuses the command when no pair is open, saying why.
   Engine-started passes and PR reviews run at fixed difficulties and ask you nothing; when a pool closes under a seat, the engine chooses again and asks you nothing.
   Auto-lookback foremen and researchers wait when their triggering pool closes.
   That pool supplies their engine choices.

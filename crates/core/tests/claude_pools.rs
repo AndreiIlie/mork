@@ -71,7 +71,7 @@ fn rated_builder(s: &Sim, words: &str) -> Agent {
 }
 
 #[test]
-fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations() {
+fn concurrent_claude_pools_score_by_rates_order_stances_and_reservations() {
     let mut s = two_claude_sim();
     s.through_brief(CARD, "web");
     s.through_brief("web-2", "web");
@@ -96,25 +96,21 @@ fn concurrent_claude_pools_score_by_price_rates_order_stances_and_reservations()
     assert_eq!(chosen.record["chosen"]["pool"], "claude team");
     assert_eq!(chosen.record["chosen"]["account"], "team");
 
-    // Equal rates and prices break ties by `pool_order`.
+    // Equal quota costs break ties by `pool_order`.
     s.scores = claude_scores(&[("builder.backend", "claude", OPUS, "high", 1200.0, 2.0)]);
     s.config.pools.get_mut("max").unwrap().points_per_dollar = Some(0.05);
     s.config.pools.get_mut("team").unwrap().points_per_dollar = Some(0.05);
     assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.account.as_deref(), Some("max"));
     s.config.pool_order = vec!["codex".into(), "team".into(), "max".into()];
-    assert_eq!(
-        choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.account.as_deref(),
-        Some("team")
-    );
+    let tied = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
+    assert_eq!(tied.choice.account.as_deref(), Some("team"));
 
-    // A cheaper monthly price routes to its own pool against file order.
+    // Changing only monthly must preserve both candidate scores and the file-order tie.
     s.config.pools.get_mut("max").unwrap().monthly = Some(50);
-    assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.account.as_deref(), Some("max"));
-    s.config.pools.get_mut("max").unwrap().monthly = Some(200);
+    assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().record, tied.record);
 
     // A live seat's $1,300 reservation on `team` leaves it 15% of its week: its pace, 1.38, clears the floor of 1 that
     // both pools hold, raising only `team`'s factor and routing the next seat to `max`.
-    s.config.pool_order = vec!["codex".into(), "team".into(), "max".into()];
     let other = s.state.agents.get_mut("web-2/builder").unwrap();
     other.choice = Some(Choice {
         cli: Cli::Claude,
@@ -200,8 +196,8 @@ fn claude_seat_is_sticky_until_limit_then_switches_account_with_fresh_session() 
     a.session_started = true;
     a.owed = Some(Owed::Wake);
 
-    // Even if `team` becomes much cheaper and `max` crosses the 5h ceiling (unreached), the launched seat stays on `max`.
-    s.config.pools.get_mut("team").unwrap().monthly = Some(50);
+    // Even if `team` uses fewer points and `max` crosses the 5h ceiling (unreached), the launched seat stays on `max`.
+    s.config.pools.get_mut("team").unwrap().points_per_dollar = Some(0.01);
     let short = Limit {
         cli: Cli::Claude,
         account: Some(Account { id: "max".into(), plan: "max".into() }),

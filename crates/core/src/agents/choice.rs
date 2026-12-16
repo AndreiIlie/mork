@@ -1,5 +1,5 @@
 //! The engine's choice of a seat's model and effort (fac-835): each open, priced pair scored for the seat's deciding
-//! topic scores its Elo less a reviewer's same-maker penalty and demand times price times quota factor; the best runs.
+//! topic loses its reviewer's same-maker penalty and demand times weekly points times quota factor.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -140,7 +140,6 @@ pub(crate) enum Eligible {
     Closed,
     FiveHourClosed,
     Runs {
-        monthly: u32,
         quote: pools::Quote,
     },
 }
@@ -165,12 +164,14 @@ pub(crate) fn eligible(
     if !offered || !key.cli.takes(&key.model, key.effort) || !walled {
         return Eligible::Barred;
     }
-    let Some(monthly) = ctx.config.pool_monthly(pool) else { return Eligible::Unpriced };
+    if ctx.config.pool_monthly(pool).is_none() {
+        return Eligible::Unpriced;
+    }
     let quote = pools::quote(state, ctx, account, key.cli, &key.model, reserved, retry);
     if quote.closed_only_on_five_hour {
         return Eligible::FiveHourClosed;
     }
-    if quote.open { Eligible::Runs { monthly, quote } } else { Eligible::Closed }
+    if quote.open { Eligible::Runs { quote } } else { Eligible::Closed }
 }
 
 // What the live seats, as the decision has them, hold against their pools.
@@ -209,12 +210,8 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
                 Eligible::Unpriced => {
                     field.unpriced.insert(pool);
                 }
-                Eligible::Runs { monthly, quote } if allowed => {
-                    // Elo less penalty and demand times the price in the operator's dollars, a quota point being a
-                    // hundredth of the pool's week, times the pool's quota factor.
-                    let price = row.price
-                        * pools::points_per_dollar(ctx.config, key.cli, account, &key.model)
-                        * (f64::from(monthly) * 12.0 / 52.0 / 100.0);
+                Eligible::Runs { quote } if allowed => {
+                    let price = row.price * pools::points_per_dollar(ctx.config, key.cli, account, &key.model);
                     let factor = quote.factor;
                     let score = row.elo - penalty - demand * price * factor;
                     field.open.push(Candidate { key, account, pool, pool_order, row, price, factor, penalty, score });
@@ -340,7 +337,7 @@ fn record(
     }
     json!({"agent": a.key.as_str(), "why": why.as_str(), "ratings": difficulty.to_string(),
            "topic": d.topic.map(Topic::as_str), "given": d.given, "capped": d.capped, "demand": demand,
-           "candidates": candidates, "chosen": picked})
+           "price_unit": "weekly_quota_points", "candidates": candidates, "chosen": picked})
 }
 
 /// Chooses for `a` and queues the pair for its next turn, journaling `seat.choice` on its card.

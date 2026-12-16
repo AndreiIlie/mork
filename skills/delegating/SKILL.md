@@ -14,7 +14,7 @@ Use the least work that answers the task.
   Rate how hard the task is, from 1.0 to 5.9: the whole number one of five steps, the decimal how far it leans toward the next.
   Rate a researcher (`code`, `web`) or a reviewer (`correctness`, `design`, `integrity`, `performance`) per topic, every topic its task has (`--difficulty code=4.3,web=2.5`).
   Follow the instance's guideline, a skill in your skills folder, for how to rate each seat and topic.
-  Name no model, effort or CLI: the engine chooses the pair from your rating, each pair's score, its price and the pools' quota, and `spawn` refuses `--model`, `--effort` and `--cli`.
+  Name no model, effort or CLI: the engine chooses the pair from your rating, each pair's score, its estimated weekly quota use and the pools' quota factors, and `spawn` refuses `--model`, `--effort` and `--cli`.
   `spawn` refuses a missing or malformed rating, or one for which no pair is open, saying why.
   An auto-lookback researcher whose otherwise eligible pair is held by the triggering pool's five-hour window is seated with its task owed and waits for that pool to reopen.
   Whoever spawns a researcher rates it.

@@ -1,4 +1,4 @@
-// fac-835: the engine chooses a seat's model and effort from its rating, the score table, the pools' prices and quota.
+// fac-835: the engine chooses a seat's model and effort from its rating, the score table, the pools' quota rates and pace.
 
 // why: test code: a failed unwrap is the test failing.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -114,8 +114,8 @@ fn the_highest_score_runs_and_a_tie_goes_to_the_earlier_row_of_the_file() {
     let rows = [("builder.backend", SOL, 1000.0, 1.0), ("builder.backend", terra, 990.0, 0.1)];
     s.scores = table(&rows, json!({}));
     assert_eq!(chosen(&record(&s, &a)), named(SOL));
-    // At ten times the demand, the dearer pair's price outweighs its ten Elo.
-    s.scores = table(&rows, json!({"demand": {"default": [1000, 1000, 1000, 1000, 1000]}}));
+    // At twenty times the demand, the dearer pair's price outweighs its ten Elo.
+    s.scores = table(&rows, json!({"demand": {"default": [2000, 2000, 2000, 2000, 2000]}}));
     assert_eq!(chosen(&record(&s, &a)), named(terra));
 
     let high = ("codex", "gpt-6.2-sol", "high");
@@ -123,6 +123,51 @@ fn the_highest_score_runs_and_a_tie_goes_to_the_earlier_row_of_the_file() {
     assert_eq!(chosen(&record(&s, &a)), named(SOL));
     s.scores = table(&[("builder.backend", high, 1000.0, 1.0), ("builder.backend", SOL, 1000.0, 1.0)], json!({}));
     assert_eq!(chosen(&record(&s, &a)), named(high));
+}
+
+#[test]
+fn weekly_points_and_pace_decide_across_pools_regardless_of_monthly_price() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let a = rated(&s, "backend=3.6");
+    let astra = ("codex", "gpt-6.3-astra", "medium");
+    let neon = ("agy", "gemini-4-neon", "medium");
+    let rows = [("builder.backend", astra, 1302.0, 1.05), ("builder.backend", neon, 1298.0, 2.02)];
+    s.scores = table(&rows, json!({"demand": {"default": [2000, 1300, 700, 300, 60]}}));
+    s.price_pool("codex", 100);
+    s.price_pool("agy gemini", 200);
+    s.config.pools.get_mut("codex").unwrap().points_per_dollar = Some(0.21);
+    s.config.pools.get_mut("agy gemini").unwrap().points_per_dollar = Some(0.11);
+    s.state.stances.clear();
+    let now = s.now;
+    for cli in [Cli::Codex, Cli::Agy] {
+        put(&mut s, reading(cli, "week", 50, now + 7 * DAY_MS / 2, false, now));
+    }
+    assert_eq!(chosen(&record(&s, &a)), named(astra));
+
+    // At 60% used with this much time left, the weekly pace rounds to 1.607.
+    put(&mut s, reading(Cli::Codex, "week", 60, now + 313_535_000, false, now));
+    let r = record(&s, &a);
+    assert_eq!(r["price_unit"], "weekly_quota_points");
+    let demand = 460.0 * 3.0 / 13.0;
+    assert!(near(r["demand"].as_f64().unwrap(), demand));
+    for (pair, elo, points, pace) in [(astra, 1302.0, 0.2205, 1.607), (neon, 1298.0, 0.2222, 1.0)] {
+        let c = candidate(&r, pair);
+        let factor = c["factor"].as_f64().unwrap();
+        assert!((factor - pace).abs() < 0.00001, "{c}");
+        assert!(near(c["price"].as_f64().unwrap(), points));
+        assert!(near(c["score"].as_f64().unwrap(), elo - demand * points * factor));
+    }
+    assert_eq!(chosen(&r), named(neon));
+    s.price_pool("codex", 200);
+    s.price_pool("agy gemini", 100);
+    assert_eq!(record(&s, &a), r);
+
+    // Twice the API estimate at half the weekly rate consumes the same quota before pace.
+    s.scores = table(&[rows[0], ("builder.backend", neon, 1302.0, 2.10)], json!({}));
+    s.config.pools.get_mut("agy gemini").unwrap().points_per_dollar = Some(0.105);
+    let r = record(&s, &a);
+    assert_eq!(candidate(&r, astra)["price"], candidate(&r, neon)["price"]);
 }
 
 #[test]
@@ -154,12 +199,12 @@ fn each_topic_is_capped_first_and_demand_slides_toward_the_next_step() {
 
     let r = record(&s, &rated(&s, "text=4.5,ui=3.5"));
     assert_eq!((r["topic"].clone(), r["given"].clone(), r["capped"].clone()), (json!("ui"), json!(3.5), json!(3.5)));
-    assert_eq!(r["demand"], json!(35.0));
+    assert!(near(r["demand"].as_f64().unwrap(), 35.0 * 3.0 / 13.0));
     let r = record(&s, &rated(&s, "text=4.5"));
     assert_eq!((r["topic"].clone(), r["given"].clone(), r["capped"].clone()), (json!("text"), json!(4.5), json!(3.0)));
-    assert_eq!(r["demand"], json!(300.0));
-    assert_eq!(record(&s, &rated(&s, "text=2.5"))["demand"], json!(250.0));
-    assert_eq!(record(&s, &rated(&s, "ui=5.5"))["demand"], json!(50.0));
+    assert!(near(r["demand"].as_f64().unwrap(), 300.0 * 3.0 / 13.0));
+    assert!(near(record(&s, &rated(&s, "text=2.5"))["demand"].as_f64().unwrap(), 250.0 * 3.0 / 13.0));
+    assert!(near(record(&s, &rated(&s, "ui=5.5"))["demand"].as_f64().unwrap(), 50.0 * 3.0 / 13.0));
 }
 
 #[test]
