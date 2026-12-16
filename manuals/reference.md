@@ -248,7 +248,8 @@ Omit the field or give it an empty list to allow every Claude model.
 A Claude usage-credit rejection closes that model on its launch pool until the reported reset or a credential change, whichever comes first.
 If Claude supplies no reset, the pair waits for a credential change.
 Other models on the same pool can still run, and the closure survives a restart.
-Setting `monthly` opts a pool into engine choices (see `pick`). The amount never affects scoring, and the operator's own `pick` needs no `monthly`.
+Setting `monthly` opts a pool into engine choices (see `pick`).
+The amount never affects scoring, and the operator's own `pick` needs no `monthly`.
 `init` writes none.
 The score table the engine chooses from, its Elo and API dollars per task for each seat, topic and pair, its demand, caps and fixed difficulties, ships in Mork's code and changes only with a release.
 
@@ -1248,8 +1249,10 @@ A Claude row is a candidate on each configured Claude pool where that model is a
 Of two tied pools the earlier in `mork.toml` runs.
 An exclusion or credit rejection on an engine-chosen pair makes the engine choose again at the same rating.
 Each scores its Elo less its penalty and less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
-Demand is the Elo a weekly quota point must buy. The engine interpolates the table's value toward the next step by the rating's decimal, stays flat from step 5 and multiplies by 3/13 for every pool.
-Price is the estimated weekly quota points per task, the row's API dollars per task times the pool's weekly points per API dollar. Claude Fable uses its own weekly rate.
+Demand is the Elo a weekly quota point must buy.
+The engine interpolates the table's value toward the next step by the rating's decimal, stays flat from step 5 and multiplies by 3/13 for every pool.
+Price is the estimated weekly quota points per task, the row's API dollars per task times the pool's weekly points per API dollar.
+Claude Fable uses its own weekly rate.
 The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring its windows' pace) and doubled by `save`.
 The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*` or `gemini-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
 A CLI whose provider refused one of a child's turns for a content policy is left out of that seat's engine choices from then on.
