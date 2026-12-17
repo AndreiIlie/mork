@@ -411,7 +411,10 @@ fn candidate_secret_scan_runs_before_any_fill_and_opt_out_stays_direct() {
     let extra = format!("copy = [\"secret.env\"]\n{checks_cfg}");
     configure_with(&rig, NPM_CI, &extra, &[]);
     let _train_dir = train_checkout(&rig, &repo, "ex-sec", &leaked);
-    let sec_card = train_card(&rig, "ex-sec", &first, &leaked);
+    let mut sec_card = train_card(&rig, "ex-sec", &first, &leaked);
+    // A review entry holds on a secret hit without queuing a return bundle or waking an unscripted builder turn.
+    sec_card.mode = Mode::Review;
+    sec_card.review = Some(Box::new(mork_types::review::Review::default()));
     let sec_checks = Purpose::TrainRun {
         card: sec_card.id.clone(),
         commit: mork_types::Sha::new(&leaked),
@@ -430,6 +433,9 @@ fn candidate_secret_scan_runs_before_any_fill_and_opt_out_stays_direct() {
     assert_eq!(sec_job.settled, Some(Settlement::Applied));
     assert!(sec_job.spec.argv.is_empty(), "secret scan ended the train run before launching bwrap");
     assert!(fills_now(&rig).is_empty(), "no snapshot fill started before the secret scan passed");
+    let state = rig.state();
+    assert!(state.owed_work.is_empty(), "secret hit held the entry without queuing follow-up work");
+    assert_eq!(state.jobs.len(), 1, "only the train job ran for the secret hit");
     rig.term();
 
     // Without [projects.<name>.npm_ci], installs run `sh -c <install>` directly with no snapshot jobs.
@@ -448,5 +454,5 @@ fn candidate_secret_scan_runs_before_any_fill_and_opt_out_stays_direct() {
     assert!(!output(&rig, &plain_job).contains("snapshot "));
     assert!(rig.fhome().join("clones/ex-plain/.git/plain-ran").exists());
     assert!(fills_now(&rig).is_empty());
-    // No term here: the rig's drop first lets the bundle of ex-sec's return to its builder end.
+    rig.term();
 }
