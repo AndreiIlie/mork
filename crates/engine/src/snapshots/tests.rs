@@ -61,7 +61,7 @@ fn settings_enter_the_key_as_a_digest_alone() {
     assert_ne!(digest, key::settings(&env("another")));
     let mut other = env("dummy-secret-value");
     other.insert("OTHER".into(), "y".into());
-    assert_eq!(digest, key::settings(&other));
+    assert_ne!(digest, key::settings(&other));
     let manifest = Manifest { key: "k".into(), files: files(&[]), size: tree::Size::default() };
     let kept: Vec<String> = serde_json::to_value(&manifest).unwrap().as_object().unwrap().keys().cloned().collect();
     assert_eq!(kept, ["files", "key", "size"]);

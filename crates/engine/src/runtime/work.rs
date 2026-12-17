@@ -113,11 +113,12 @@ impl Engine {
         if let Some(end) = self.dirty_checks(purpose) {
             return self.work_ends_at_once(purpose, end, now);
         }
+        // A candidate's secret scan comes first: a fill runs its committed scripts (fac-986).
+        if super::work_threads::prepares(purpose) && !self.pipe.work.scanned(purpose) {
+            return self.prepare_work(purpose);
+        }
         if self.wait_for_snapshot(purpose) {
             return;
-        }
-        if super::work_threads::prepares(purpose) {
-            return self.prepare_work(purpose);
         }
         let plan = match self.plan_work(purpose) {
             Ok(p) => p,
@@ -310,9 +311,11 @@ fn job_of_plan(
     } else {
         ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?
     };
-    // A snapshot's fill sees no card's clone: its tree may depend on its keyed files alone (fac-986).
+    // A snapshot's fill sees no card's clone and no telemetry credential: its tree may depend on its keyed files
+    // and the configured environment alone (fac-986).
     if matches!(purpose, Purpose::Snapshot { .. }) {
         places.peer_clones.clear();
+        env.retain(|name, _| !ctx.telemetry.contains_key(name) || ctx.config.mork.env.contains_key(name));
     }
     // Queued host runs keep their isolation if the configured project changes before launch.
     let home = if plan.unwalled { Some(ctx.home.own_home()) } else { card_home };
@@ -392,6 +395,34 @@ pub(super) fn done() -> JobEnd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // fac-986: a fill's tree is reused by every checkout, so no telemetry credential reaches its job.
+    #[test]
+    fn a_snapshot_fill_gets_no_telemetry_credential() -> Result<(), String> {
+        let config = crate::config::parse(
+            "[mork]\nenv={KEPT='configured'}\n[git]\nauthor='Test <test@example.invalid>'\n\
+             [projects.web]\nrepo='/repo'\ntest='true'\nboard={kind='markdown',path='/board'}\nports=[8080]",
+        )?;
+        let telemetry = BTreeMap::from([
+            ("OTEL_HEADERS".to_owned(), "dummy-credential".to_owned()),
+            ("KEPT".to_owned(), "telemetry".to_owned()),
+        ]);
+        let mut ctx = Context::new(crate::paths::Home::new("/test-home"), config, "/bin/mork".into(), telemetry);
+        ctx.mode = WallMode::None;
+        let job = |purpose: Purpose| {
+            let plan = plan(&purpose, JobKind::Install, Vec::new(), "/work", "web");
+            job_of_plan(&ctx, &purpose, plan, None, &JobId::new("test-job"), Path::new("/job/io"), 0)
+        };
+        let install = job(Purpose::Install { card: "web-1".into(), cloned: None })?;
+        let fill = job(Purpose::Snapshot { project: "web".into(), key: "k".into() })?;
+        assert_eq!(install.spec.env["OTEL_HEADERS"], "dummy-credential");
+        assert!(!fill.spec.env.contains_key("OTEL_HEADERS"));
+        assert_eq!(fill.spec.env["KEPT"], "configured");
+        // The fill reaches the network as the project's install does: by its ports.
+        assert_eq!((&fill.spec.ports, &fill.spec.net), (&install.spec.ports, &install.spec.net));
+        assert!(fill.spec.ports.as_ref().is_some_and(|ports| ports.contains(&8080)));
+        Ok(())
+    }
 
     #[test]
     fn unwalled_work_uses_own_home_without_a_configured_project() -> Result<(), String> {

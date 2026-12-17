@@ -129,11 +129,10 @@ pub fn toolchain(path_var: &str) -> Option<String> {
     Some(format!("node {}\nnpm {} {}", stamp(&node)?, stamp(&npm)?, npm_package(&npm)?))
 }
 
-/// A digest of the `npm_config_*` variables every job gets, which npm reads as settings: their values may be
-/// credentials, so nothing but this digest leaves the configuration.
+/// A digest of the configured variables every job gets, npm's `npm_config_*` settings among them: their values may
+/// be credentials, so nothing but this digest leaves the configuration.
 pub fn settings(env: &BTreeMap<String, String>) -> String {
-    let npm: Vec<_> = env.iter().filter(|(name, _)| name.to_lowercase().starts_with("npm_config_")).collect();
-    crate::files::sha256_hex(serde_json::json!(npm).to_string().as_bytes())
+    crate::files::sha256_hex(serde_json::json!(env).to_string().as_bytes())
 }
 
 /// The key of a project's snapshot: 32 hex digits over everything the installed tree may depend on, `host` the

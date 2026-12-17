@@ -15,6 +15,8 @@ pub(super) struct Workers {
     pub settling: BTreeMap<JobId, CardId>,
     waiting: Vec<Purpose>,
     removals: BTreeSet<ActionId>,
+    // Owed checks runs whose commits' secret scan passed: planned and launched without another.
+    scanned: BTreeSet<String>,
 }
 
 #[derive(Debug)]
@@ -64,6 +66,10 @@ pub(super) fn prepares(purpose: &Purpose) -> bool {
 }
 
 impl Workers {
+    pub(super) fn scanned(&self, purpose: &Purpose) -> bool {
+        self.scanned.contains(&purpose.key())
+    }
+
     /// Keeps `purpose` for the next tick to start again.
     pub(super) fn wait(&mut self, purpose: &Purpose) {
         if !self.waiting.contains(purpose) {
@@ -139,6 +145,11 @@ impl Engine {
         }
         let now = crate::clock::now_ms();
         match result {
+            // Planned again once any snapshot it waits for is there (fac-986).
+            Ok(_) if checks_range(&purpose).is_some() => {
+                self.pipe.work.scanned.insert(purpose.key());
+                self.start_work(&purpose);
+            }
             Ok(plan) => {
                 if !self.launch_work(&purpose, plan, now) {
                     self.drop_bundles(&exports);
@@ -161,6 +172,7 @@ impl Engine {
                 }
                 self.pipe.work.waiting.retain(|w| w.key() != *key);
                 self.pipe.snapshots.forget(key);
+                self.pipe.work.scanned.remove(key);
             }
         }
     }

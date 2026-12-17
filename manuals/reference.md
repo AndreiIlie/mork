@@ -227,9 +227,11 @@ inputs = [".puppeteerrc.cjs", "scripts/prepare.cjs"]
 after = "node scripts/prepare.cjs && bower install && npm run assets"
 ```
 
-A tree is keyed by the project, `command`, the committed `package.json`, `package-lock.json`, root `.npmrc` and each `inputs` file or its absence, the `node` and `npm` on the job's PATH, a digest of the `npm_config_*` variables in `[mork] env`, and the platform.
+A tree is keyed by the project, `command`, the committed `package.json`, `package-lock.json`, root `.npmrc` and each `inputs` file or its absence, the `node` and `npm` on the job's PATH, a digest of `[mork] env`, and the platform.
 `node` counts by its resolved path, size and time, and `npm` by its own package's version and its `package.json`'s size and time, so an upgrade in place makes a new key.
-On a miss the engine runs `command` in a job of its own, owned by `<project>/snapshot`, in a private folder that holds only those committed files, with a fresh HOME and the project's domains, and with no card's clone and no shared cache.
+On a miss the engine runs `command` in a job of its own, owned by `<project>/snapshot`, in a private folder that holds only those committed files, with a fresh HOME and with no card's clone, no shared cache and no telemetry credential.
+Its network is the project's `install` job's: the ports in `[mork] ports` and the project's `ports`, never a seat's domain proxy, so a download `install` reaches, a browser's included, is reached the same way.
+A candidate's commits pass the secret scan before a fill for its checks starts.
 Root lifecycle scripts run there without `.git` and without the rest of the sources: declare what they read in `inputs` and repeat per-checkout steps, Git hooks among them, in `after`.
 When it exits 0 the engine publishes its `node_modules` by one rename; the installs waiting for it then each copy the tree.
 A card's clone, a review round's clone and each walled train run copy the tree into their own `node_modules`, replacing what was there, and run `after`.
