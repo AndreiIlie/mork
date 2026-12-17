@@ -133,6 +133,11 @@ pub fn contents_at(home: &Home, mirror: &Path, commit: &str, paths: &[&str]) -> 
     Ok(out)
 }
 
+/// A blob's bytes, as committed.
+pub fn blob(home: &Home, mirror: &Path, id: &str) -> Result<Vec<u8>, GitError> {
+    super::run(Some(home), mirror, &["cat-file", "blob", id], FETCH, &[])
+}
+
 /// Points `refs/mork/<name>` at a commit and writes it as a bundle: what a wall job takes
 /// into a clone (4.2.2, 4.2.4). The ref's name is what the job fetches.
 pub fn bundle_out(home: &Home, mirror: &Path, name: &str, commit: &str, out: &Path) -> Result<String, GitError> {

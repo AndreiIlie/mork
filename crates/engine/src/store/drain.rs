@@ -132,11 +132,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_drained_version_75_state_opens_at_76_with_its_completed_records() {
+    fn a_drained_version_75_state_opens_at_the_newest_with_its_completed_records() {
         let db = old_state(|_| {});
         assert_eq!(super::undrained(&db).unwrap(), None);
         let store = Store::open(&db, "test").unwrap();
-        assert_eq!((store.version, schema::DRAINED), (76, 76));
+        assert_eq!((store.version, schema::DRAINED), (schema::NEWEST, 76));
         store.load().unwrap();
         let (_, records) = store.cards_records(&[mork_types::CardId::new("web-1")].into()).unwrap().remove(0);
         assert_eq!(records.card.unwrap().gates.rollover.as_deref(), Some("h"));
@@ -145,7 +145,7 @@ pub(crate) mod tests {
         put(&store, "card", "web-2", &json!({"stage": "build"}));
         drop(store);
         assert_eq!(super::undrained(&db).unwrap(), None);
-        assert_eq!(Store::open(&db, "test").unwrap().version, 76);
+        assert_eq!(Store::open(&db, "test").unwrap().version, schema::NEWEST);
         std::fs::remove_dir_all(db.parent().unwrap()).unwrap();
     }
 }

@@ -70,6 +70,8 @@ pub enum Purpose {
     Suite { card: CardId, head: Sha },
     /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22).
     Build { commit: Sha },
+    /// A project's `npm ci` snapshot `key` filled in a staging folder of its own, for no card (fac-986).
+    Snapshot { project: crate::ids::ProjectId, key: String },
 }
 
 impl Purpose {
@@ -91,7 +93,7 @@ impl Purpose {
             | Self::TrainRun { card, .. }
             | Self::WallTests { card, .. }
             | Self::Suite { card, .. } => Some(card),
-            Self::Build { .. } => None,
+            Self::Build { .. } | Self::Snapshot { .. } => None,
         }
     }
 }

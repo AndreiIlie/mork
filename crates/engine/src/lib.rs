@@ -34,6 +34,7 @@ pub mod runtime;
 pub mod seat_homes;
 pub mod secrets;
 pub mod settings;
+pub mod snapshots;
 pub mod sockets;
 pub mod store;
 mod tickets;

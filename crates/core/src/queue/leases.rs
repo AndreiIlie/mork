@@ -364,6 +364,7 @@ pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
         | Purpose::JoinTest { .. }
         | Purpose::Incorporate { .. }
         | Purpose::Final { .. }
+        | Purpose::Snapshot { .. }
         | Purpose::WallTests { .. } => return,
         Purpose::Check { card, .. } => (card.clone(), Some(LeaseKind::Checks)),
         // A PR's train checks take no slot, so its round starts while suites hold them (fac-356).

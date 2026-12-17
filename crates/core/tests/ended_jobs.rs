@@ -208,3 +208,30 @@ fn ending_card_with_running_train_job_stops_once_and_releases_train_clone() {
     ));
     assert_eq!(s.stage("web-1"), Stage::Closed);
 }
+
+// fac-986: a snapshot's fill is no card's job, so however it ends it moves no card, owes no work and asks nothing.
+#[test]
+fn a_snapshot_fill_ending_changes_no_card() {
+    let mut s = Sim::new();
+    s.board("web-30", "web");
+    s.operator(json!({"start": {"card": "web-30", "mode": "report", "difficulty": "3.5"}})).unwrap();
+    s.settle_actions();
+    let ends = [
+        JobEnd::Finished { reply: Ok(json!({"published": true})), session: SessionSeen::default() },
+        JobEnd::Finished { reply: Ok(json!({"published": false})), session: SessionSeen::default() },
+        JobEnd::Failed { words: "boom".into() },
+        JobEnd::Cut { session: SessionSeen::default() },
+        JobEnd::Stopped,
+    ];
+    for end in ends {
+        let fill = Purpose::Snapshot { project: "web".into(), key: "k".into() };
+        s.intents.push(Intent::StartJob { purpose: fill });
+        let job = s.open_jobs(|p| matches!(p, Purpose::Snapshot { .. }))[0].clone();
+        let (cards, owed, asks) = (s.state.cards.clone(), s.state.owed_work.clone(), s.state.asks.clone());
+        s.intents.clear();
+        s.apply(Event::JobEnded { id: job.clone(), end });
+        assert!(s.state.jobs[&job].settled.is_some());
+        assert_eq!(s.intents, []);
+        assert!(s.state.cards == cards && s.state.owed_work == owed && s.state.asks == asks);
+    }
+}

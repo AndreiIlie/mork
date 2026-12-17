@@ -28,6 +28,7 @@ fn train_plan(
     argv: Vec<String>,
     dir: String,
     home: &crate::paths::Home,
+    restore: Option<crate::jobs::restore::Restore>,
 ) -> Result<Plan, String> {
     let (name, p) = project;
     let Purpose::TrainRun { commit, on, checks, test, unwalled, cargo_target, .. } = purpose else {
@@ -45,8 +46,12 @@ fn train_plan(
         // A run outside every wall runs the recorded wall tests alone, whatever the config says now; Mork's `own`
         // suite otherwise runs walled; any other suite has no phase.
         phase: if *unwalled { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) },
+        restore: restore.clone(),
     };
     let mut pl = plan(purpose, JobKind::Check, argv, &dir, name).rw(dir);
+    if let Some(restore) = restore {
+        pl = pl.ro(restore.entry);
+    }
     pl.unwalled = *unwalled;
     if let Some(target) = target {
         std::fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
@@ -136,7 +141,8 @@ impl Engine {
         }
         let dir = self.train_dir(card, *clone).display().to_string();
         let own = self.ctx.config.mork.project.as_ref() == Some(&c.project);
-        train_plan(purpose, (c.project.as_str(), &p), own, self.work_argv(), dir, &self.opts.home)
+        let restore = self.snapshot_restore(purpose);
+        train_plan(purpose, (c.project.as_str(), &p), own, self.work_argv(), dir, &self.opts.home, restore)
     }
 
     pub(super) fn train_result(
@@ -302,7 +308,16 @@ mod tests {
                 cargo_target,
             };
 
-            let plan = train_plan(&purpose, ("test", &config), true, Vec::new(), cwd.clone(), &home).unwrap();
+            // fac-986: a walled run with an entry is told it and sees it read-only.
+            let restore = (!unwalled).then(|| crate::jobs::restore::Restore {
+                key: "k".into(),
+                entry: "/entries/k".into(),
+                files: BTreeMap::new(),
+                after: "true".into(),
+            });
+            let plan =
+                train_plan(&purpose, ("test", &config), true, Vec::new(), cwd.clone(), &home, restore.clone()).unwrap();
+            assert_eq!(plan.read_only.contains(&"/entries/k".to_owned()), !unwalled);
             assert_eq!(plan.cwd, cwd);
             assert_eq!(plan.unwalled, unwalled);
             assert_eq!(plan.cargo_target.as_ref(), warm.then_some(&target));
@@ -313,7 +328,8 @@ mod tests {
             assert_eq!(plan.read_write, writable);
             let order: Order = serde_json::from_str(&plan.files["work.json"]).unwrap();
             let inputs = CargoInputs { target: target.display().to_string(), copies: config.copy.clone() };
-            assert!(matches!(order, Order::Final { cargo, .. } if cargo == warm.then_some(inputs)));
+            assert!(matches!(order, Order::Final { cargo, restore: told, .. }
+                if cargo == warm.then_some(inputs) && told == restore));
             assert_eq!(target.is_dir(), warm);
             assert!(!target.starts_with(home.trains()));
         }

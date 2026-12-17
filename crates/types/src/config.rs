@@ -5,12 +5,14 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub mod bench;
+mod npm_ci;
 mod pools;
 mod seats;
 pub mod view;
 
 pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
+pub use npm_ci::{NpmCi, Toolchain};
 pub use pools::{BUILT_IN_POOLS, PoolConfig};
 pub use seats::{
     AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES,
@@ -42,17 +44,6 @@ pub struct Config {
     /// The pools in the file's order, for tie-breaking and lists; empty, their names' order.
     #[serde(skip)]
     pub pool_order: Vec<String>,
-}
-
-/// A toolchain bound read-only into every wall; `bin`, a folder inside it, joins `PATH`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Toolchain {
-    pub path: String,
-    #[serde(default)]
-    pub bin: Option<String>,
-    #[serde(default)]
-    pub hide: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -392,6 +383,9 @@ pub struct ProjectConfig {
     pub copy: Vec<String>,
     #[serde(default)]
     pub install: Option<String>,
+    /// Reuses `node_modules` snapshots in place of `install` (fac-986); none, every checkout installs.
+    #[serde(default)]
+    pub npm_ci: Option<NpmCi>,
     /// A long-lived shell command each full card's clone serves its preview with (fac-196), run
     /// after `install` in a wall of its own, `MORK_PORT` its card's port; none, no preview.
     #[serde(default)]

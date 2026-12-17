@@ -64,6 +64,13 @@ pub(super) fn prepares(purpose: &Purpose) -> bool {
 }
 
 impl Workers {
+    /// Keeps `purpose` for the next tick to start again.
+    pub(super) fn wait(&mut self, purpose: &Purpose) {
+        if !self.waiting.contains(purpose) {
+            self.waiting.push(purpose.clone());
+        }
+    }
+
     pub(super) fn uses(&self, card: &CardId) -> bool {
         self.preparing.values().any(|p| p.purpose.card() == Some(card)) || self.settling.values().any(|c| c == card)
     }
@@ -84,9 +91,7 @@ impl Engine {
         if !preparing && !removing {
             return false;
         }
-        if !workers.waiting.contains(purpose) {
-            workers.waiting.push(purpose.clone());
-        }
+        workers.wait(purpose);
         true
     }
 
@@ -155,6 +160,7 @@ impl Engine {
                     p.cancelled = true;
                 }
                 self.pipe.work.waiting.retain(|w| w.key() != *key);
+                self.pipe.snapshots.forget(key);
             }
         }
     }

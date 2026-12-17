@@ -207,6 +207,43 @@ Mork keeps the shared copies under its own `caches/` folder.
 A missing entry starts empty.
 For Cargo and npm, use `caches = [".cargo/registry", ".npm/_cacache"]` and `cache_files = [".cargo/.package-cache", ".cargo/.package-cache-mutate"]` so Cargo processes use the same locks.
 
+### npm_ci
+
+`[projects.<name>.npm_ci]` reuses one `node_modules` tree across a project's checkouts in place of running `npm ci` in each.
+A project without the table installs as before.
+`command` is the `npm ci` line with its flags and must begin with `npm ci`.
+`inputs` lists further committed files the installation reads, such as a Puppeteer settings file or a script that `prepare` runs.
+`after` is the command each checkout runs once its copy is in place, where `install` would have run.
+`keep` is how many trees the project keeps, three by default; the least recently used go first.
+The table needs the project's `install`, which still runs whenever no snapshot can be used.
+
+```toml
+[projects.shop]
+install = "npm ci --no-audit --no-fund && bower install && npm run assets"
+
+[projects.shop.npm_ci]
+command = "npm ci --no-audit --no-fund"
+inputs = [".puppeteerrc.cjs", "scripts/prepare.cjs"]
+after = "node scripts/prepare.cjs && bower install && npm run assets"
+```
+
+A tree is keyed by the project, `command`, the committed `package.json`, `package-lock.json`, root `.npmrc` and each `inputs` file or its absence, the `node` and `npm` on the job's PATH, a digest of the `npm_config_*` variables in `[mork] env`, and the platform.
+`node` counts by its resolved path, size and time, and `npm` by its own package's version and its `package.json`'s size and time, so an upgrade in place makes a new key.
+On a miss the engine runs `command` in a job of its own, owned by `<project>/snapshot`, in a private folder that holds only those committed files, with a fresh HOME and the project's domains, and with no card's clone and no shared cache.
+Root lifecycle scripts run there without `.git` and without the rest of the sources: declare what they read in `inputs` and repeat per-checkout steps, Git hooks among them, in `after`.
+When it exits 0 the engine publishes its `node_modules` by one rename; the installs waiting for it then each copy the tree.
+A card's clone, a review round's clone and each walled train run copy the tree into their own `node_modules`, replacing what was there, and run `after`.
+No checkout writes a tree another restores.
+
+The project's `install` runs instead when the commit has `workspaces`, a dependency linked to a local folder, a `file:` dependency that is no `inputs` entry, a committed `npm-shrinkwrap.json`, or no `package.json` or `package-lock.json`.
+It also runs when the checkout's own keyed files differ from the committed ones, an untracked `npm-shrinkwrap.json` included, when `npm`'s package can't be found behind the `npm` on the PATH, when the copy fails or its entry goes meanwhile, on a host without a wall and in a train's run outside the wall.
+A failed fill publishes nothing: the installs waiting for it run `install`, and the key is filled again by the first install that needs it ten minutes later.
+A machine-wide npm configuration is not in the key: remove `<Mork home>/snapshots/<project>` after changing one, and the next install fills it again.
+
+A job that had an entry prints `snapshot <key>: restored` or `snapshot <key>: fell back to the install: <why>` first in its output, in the job's folder under `<Mork home>/jobs/`; `mork ctl status --jobs --all --card <card>` gives the job's id.
+The fill job's output ends with `snapshot <key>: published` or `snapshot <key>: not published: <why>`.
+The app log says why a checkout had no key.
+
 ### skills
 
 In `mork.toml`, `[mork] skills` names an optional absolute folder path (with no `.` or `..` component) whose regular files are merged with the built-in skills at startup into the same content-named folder mounted in every wall.

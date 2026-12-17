@@ -87,7 +87,12 @@ pub enum Order {
         phase: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cargo: Option<super::runner::CargoInputs>,
+        /// The snapshot copied in place of the install (fac-986); none, or one that can't be used, runs `install`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore: Option<super::restore::Restore>,
     },
+    /// A clone's install on a project with snapshots (fac-986): `restore`, or `install` when it can't be used.
+    Install { install: String, restore: super::restore::Restore },
 }
 
 /// What stopped a work order, printed by `mork work` (1.12.4).
@@ -150,7 +155,7 @@ pub(super) fn write(io: &Path, name: &str, v: &serde_json::Value) -> Result<(), 
 }
 
 /// Runs the order at `order_path`; the folder it works in is the current one.
-pub fn run(order_path: &Path) -> Result<(), WorkError> {
+pub fn run(order_path: &Path) -> Result<i32, WorkError> {
     let text = std::fs::read_to_string(order_path).map_err(io_err(order_path.display().to_string()))?;
     let order: Order =
         serde_json::from_str(&text).map_err(|source| WorkError::Json { what: "the order".into(), source })?;
@@ -173,7 +178,9 @@ pub fn run(order_path: &Path) -> Result<(), WorkError> {
         }
         Order::Candidate { .. } => super::runner::candidate(&here, &io, &order),
         Order::Final { .. } => super::runner::final_run(&here, &io, &order),
+        Order::Install { install, restore } => return super::restore::install(&here, &install, &restore),
     }
+    .map(|()| 0)
 }
 
 pub(super) fn fetch_in(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {

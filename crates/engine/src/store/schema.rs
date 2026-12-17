@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 76 holds only work begun with every card's asks routed to its orchestrator (fac-982).
-pub const NEWEST: u32 = 76;
+/// Version 77 may hold a snapshot fill's job, whose `Purpose::Snapshot` no older build reads (fac-986).
+pub const NEWEST: u32 = 77;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;

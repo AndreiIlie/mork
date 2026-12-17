@@ -52,6 +52,7 @@ impl Engine {
     }
 
     pub(super) fn finish_work(&mut self, job: &Job, end: JobEnd) {
+        self.snapshot_ended(job, &end);
         self.pipe.review_threads.remove(&job.id);
         self.apply(&Event::JobEnded { id: job.id.clone(), end });
         self.live.remove(&job.id);
@@ -93,6 +94,7 @@ impl Engine {
             Purpose::Check { card, head, .. } => {
                 return self.check_result(card, head, io, (code, words), job.checks_at.as_deref());
             }
+            Purpose::Snapshot { project, .. } => return self.snapshot_filled(job, project.as_str(), code),
             _ if !ok_exit => return failed(words.to_owned()),
             Purpose::Clone { card, at, .. } => self.cloned(card, at.as_str(), io),
             // The operator may resolve a finding while the install runs (fac-298).

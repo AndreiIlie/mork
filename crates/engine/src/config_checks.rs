@@ -13,6 +13,13 @@ pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> 
     for (name, project) in &config.projects {
         let table = ["projects", name.as_str()];
         check_domains(text, &table, &project.domains)?;
+        let npm_ci = project.npm_ci.as_ref();
+        if let Some((key, why)) = npm_ci.and_then(|n| crate::snapshots::key::refused(n, project.install.is_some())) {
+            return Err(ConfigError::Value {
+                line: key_line(text, &["projects", name.as_str(), "npm_ci"], key),
+                message: format!("project `{name}` {why}"),
+            });
+        }
         if let Some(range) = project.host_ports.iter().find(|r| r.from < 1024) {
             return Err(ConfigError::Value {
                 line: key_line(text, &table, "host_ports"),

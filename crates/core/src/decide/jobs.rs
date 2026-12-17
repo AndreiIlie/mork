@@ -40,6 +40,7 @@ fn what(purpose: &Purpose) -> String {
         }
         Purpose::Build { commit } => format!("the build of {}", commit.short()),
         Purpose::WallTests { card, .. } => format!("the wall tests in {card}"),
+        Purpose::Snapshot { project, .. } => format!("the npm ci snapshot of {project}"),
     }
 }
 
@@ -202,7 +203,7 @@ fn finished(
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
         // A build settles as `BuildEnded` (1.8), never here; wall tests settle above.
-        Purpose::Build { .. } | Purpose::WallTests { .. } => {}
+        Purpose::Build { .. } | Purpose::WallTests { .. } | Purpose::Snapshot { .. } => {}
     }
     Settlement::Applied
 }

@@ -39,6 +39,7 @@ mod say_images;
 mod search;
 mod settings;
 mod slots;
+mod snapshot_work;
 mod startup;
 mod suite_logs;
 mod suite_watch;

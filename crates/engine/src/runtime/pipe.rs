@@ -48,6 +48,7 @@ pub struct Pipe {
     /// Clone jobs whose thread reads have not returned yet (fac-448).
     pub review_threads: std::collections::BTreeSet<mork_types::JobId>,
     pub(super) work: super::work_threads::Workers,
+    pub(super) snapshots: super::snapshot_work::Snapshots,
 }
 
 /// Reads every board's cards (4.18): `tasks/`, `completed/`, `archive/`; and each board's id

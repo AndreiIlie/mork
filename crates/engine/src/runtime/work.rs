@@ -35,6 +35,8 @@ pub(super) struct Plan {
     pub unwalled: bool,
     /// The card clone it works in, which a wall shows where its project's walls do (fac-875).
     pub clone: Option<String>,
+    /// A home of its own, in place of its card's or the shared one: a snapshot fill's (fac-986).
+    pub home: Option<PathBuf>,
 }
 
 impl Engine {
@@ -70,6 +72,7 @@ impl Engine {
             | Purpose::TrainRun { .. }
             | Purpose::WallTests { .. }
             | Purpose::Suite { .. }
+            | Purpose::Snapshot { .. }
             | Purpose::Build { .. } => return None,
         };
         let (folder_commit, dirty) = self.checks_folder(card);
@@ -110,6 +113,9 @@ impl Engine {
         if let Some(end) = self.dirty_checks(purpose) {
             return self.work_ends_at_once(purpose, end, now);
         }
+        if self.wait_for_snapshot(purpose) {
+            return;
+        }
         if super::work_threads::prepares(purpose) {
             return self.prepare_work(purpose);
         }
@@ -124,6 +130,7 @@ impl Engine {
         let Some(id) = self.work_id(now, &plan.owner) else { return false };
         let io = self.opts.home.job(id.as_str()).join("io");
         let card_home = purpose.card().and_then(|card| self.state.cards.get(card)).and_then(|c| self.card_job_home(c));
+        let card_home = plan.home.clone().or(card_home);
         let mut job = match job_of_plan(&self.ctx, purpose, plan, card_home, &id, &io, now) {
             Ok(job) => job,
             Err(e) => {
@@ -187,9 +194,17 @@ impl Engine {
                 let c = self.card(card)?;
                 let install = self.project(&c.project)?.install.ok_or("the project has no install")?;
                 let dir = self.clone_dir(card.as_str()).display().to_string();
-                let argv = vec!["sh".into(), "-c".into(), install];
-                Ok(plan(purpose, JobKind::Install, argv, &dir, &c.project).rw(dir.clone()).in_clone(dir))
+                let Some(restore) = self.snapshot_restore(purpose) else {
+                    let argv = vec!["sh".into(), "-c".into(), install];
+                    return Ok(plan(purpose, JobKind::Install, argv, &dir, &c.project).rw(dir.clone()).in_clone(dir));
+                };
+                let entry = restore.entry.clone();
+                let order = json_of(&Order::Install { install, restore })?;
+                let mut pl = plan(purpose, JobKind::Install, self.work_argv(), &dir, &c.project).rw(dir.clone());
+                pl.files.insert("work.json".into(), order);
+                Ok(pl.ro(entry).in_clone(dir))
             }
+            Purpose::Snapshot { .. } => Err("a snapshot's fill is started by the install that misses it".into()),
             Purpose::Check { card, fork, .. } => self.plan_check(card, fork.as_str()),
             Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {
                 Err("an older build's run: the merge train runs none now (fac-68)".into())
@@ -245,6 +260,7 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::Suite { card, .. } => (card.as_str().to_owned(), "suite"),
         Purpose::Build { .. } => ("mork".to_owned(), "build"),
         Purpose::WallTests { card, .. } => (card.as_str().to_owned(), "walls"),
+        Purpose::Snapshot { project, .. } => (project.as_str().to_owned(), "snapshot"),
     };
     AgentKey::new(format!("{who}/{what}"))
 }
@@ -294,6 +310,10 @@ fn job_of_plan(
     } else {
         ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?
     };
+    // A snapshot's fill sees no card's clone: its tree may depend on its keyed files alone (fac-986).
+    if matches!(purpose, Purpose::Snapshot { .. }) {
+        places.peer_clones.clear();
+    }
     // Queued host runs keep their isolation if the configured project changes before launch.
     let home = if plan.unwalled { Some(ctx.home.own_home()) } else { card_home };
     set_job_home(home, &mut env, &mut places);
@@ -325,6 +345,7 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         unwalled: false,
         cargo_target: None,
         clone: None,
+        home: None,
     }
 }
 

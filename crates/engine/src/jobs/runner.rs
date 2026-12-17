@@ -166,7 +166,7 @@ fn tail(io: &Path) -> String {
 
 /// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after.
 pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
-    let Order::Final { expect, install, checks, test, phase, cargo } = order else {
+    let Order::Final { expect, install, checks, test, phase, cargo, restore } = order else {
         return Err(WorkError::Order("not a train's run".into()));
     };
     let phase = phase.as_deref();
@@ -179,6 +179,7 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), Work
     let mut checks_output = String::new();
     // The project's install first, in a clone just made: its failure is told as its own, no suite having run.
     if let Some(i) = install.as_deref().filter(|_| ready) {
+        let i = restore.as_ref().map_or(i, |r| super::restore::command(dir, i, r));
         let (code, words) = suite(dir, io, i, None)?;
         if code != Some(0) {
             let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": false,
@@ -263,6 +264,61 @@ mod tests {
         let noise = "x".repeat(2 * usize::try_from(TAIL_WINDOW).unwrap());
         fs::write(temp.join("suite.out"), format!("{noise}\n{}", lines(1..=100))).unwrap();
         assert_eq!(tail(&temp), last.trim_end());
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    // fac-986: a train run copies its snapshot where its install ran, and the install's failure path is the copy's.
+    #[test]
+    fn a_final_run_restores_its_snapshot_in_place_of_the_install() {
+        use crate::snapshots::{Manifest, Store, tree};
+        let temp = std::env::temp_dir().join(format!("final-restore-{}", crate::random::uuid().unwrap()));
+        let (dir, io) = (temp.join("clone"), temp.join("io"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir(&io).unwrap();
+        git(&dir, &["init", "-q"]).unwrap();
+        fs::write(dir.join("package.json"), "{}").unwrap();
+        fs::write(dir.join(".gitignore"), "node_modules\n").unwrap();
+        git(&dir, &["add", "."]).unwrap();
+        git(&dir, &["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "c"]).unwrap();
+        let head = git(&dir, &["rev-parse", "HEAD"]).unwrap();
+        let blob = git(&dir, &["rev-parse", "HEAD:package.json"]).unwrap();
+        let files: crate::snapshots::key::Files = [("package.json".to_owned(), Some(format!("100644 {blob}")))].into();
+        let store = Store::new(&crate::paths::Home::new(temp.join("home")), "p");
+        let manifest = Manifest { key: "k".into(), files: files.clone(), size: tree::Size::default() };
+        let staging = store.stage("fill", &[], &manifest).unwrap();
+        fs::create_dir_all(staging.join("work/node_modules")).unwrap();
+        fs::write(staging.join("work/node_modules/dep.js"), "dep").unwrap();
+        assert_eq!(store.publish(&staging), Ok(true));
+        let entry = store.entry("k").display().to_string();
+        let order = |after: &str, key: &str| Order::Final {
+            expect: head.clone(),
+            install: Some("echo installed > .git/installed".into()),
+            checks: None,
+            test: Some("test -f node_modules/dep.js && ! test -e node_modules/junk".into()),
+            phase: None,
+            cargo: None,
+            restore: Some(super::super::restore::Restore {
+                key: key.into(),
+                entry: entry.clone(),
+                files: files.clone(),
+                after: after.into(),
+            }),
+        };
+        let report = || serde_json::from_str::<Value>(&fs::read_to_string(io.join("final.json")).unwrap()).unwrap();
+
+        // An earlier run's tree is replaced, the per-checkout command runs, and the install doesn't.
+        fs::create_dir(dir.join("node_modules")).unwrap();
+        fs::write(dir.join("node_modules/junk"), "junk").unwrap();
+        final_run(&dir, &io, &order("echo after > .git/after", "k")).unwrap();
+        assert_eq!((&report()["ran"], &report()["exit"]), (&json!(true), &json!(0)), "{}", report());
+        assert!(dir.join(".git/after").exists() && !dir.join(".git/installed").exists());
+        // The per-checkout command's failure is told as the install's is, no suite having run.
+        final_run(&dir, &io, &order("echo broken; exit 3", "k")).unwrap();
+        assert_eq!((&report()["ran"], &report()["install"]["exit"]), (&json!(false), &json!(3)), "{}", report());
+        // An entry that can't be used leaves the install to run and decide.
+        final_run(&dir, &io, &order("exit 3", "another")).unwrap();
+        assert_eq!((&report()["ran"], &report()["install"]), (&json!(true), &Value::Null), "{}", report());
+        assert!(dir.join(".git/installed").exists());
         fs::remove_dir_all(temp).unwrap();
     }
 

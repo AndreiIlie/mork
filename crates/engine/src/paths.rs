@@ -140,6 +140,10 @@ impl Home {
     pub(crate) fn train_target(&self, project: &mork_types::ProjectId) -> PathBuf {
         self.root.join("train-targets").join(project.as_str())
     }
+    /// The `npm ci` snapshots, a folder per project (fac-986): in no wall but one entry, read-only, for its restore.
+    pub fn snapshots(&self) -> PathBuf {
+        self.root.join("snapshots")
+    }
     /// A review card's handoff, set aside while its clone is made again (fac-287).
     pub fn handoffs(&self) -> PathBuf {
         self.root.join("handoffs")
