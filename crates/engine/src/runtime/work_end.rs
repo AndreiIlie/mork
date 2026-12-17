@@ -1,7 +1,7 @@
 // What a job of no agent's turn found (section 4), read from its `io/` when it ended: a clone's copy files put in,
 // a bundle's status, the checks' report with its findings located.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mork_core::decide::{Event, JobEnd};
 use mork_types::job::ExitRecord;
@@ -28,7 +28,13 @@ impl Engine {
         if self.pipe.review_threads.contains(&job.id) && !job.stop_requested {
             return;
         }
+        if self.pipe.snapshots.settling.contains(&job.id) {
+            return;
+        }
         let Some(purpose) = job.purpose.clone() else { return };
+        if self.settle_snapshot(job, exit) {
+            return;
+        }
         let dir = self.job_dir(&job.id);
         let end = if job.stop_requested || exit.is_some_and(|e| e.stopped) {
             JobEnd::Stopped
@@ -52,13 +58,12 @@ impl Engine {
     }
 
     pub(super) fn finish_work(&mut self, job: &Job, end: JobEnd) {
-        self.snapshot_ended(job, &end);
         self.pipe.review_threads.remove(&job.id);
         self.apply(&Event::JobEnded { id: job.id.clone(), end });
         self.live.remove(&job.id);
     }
 
-    fn words(&self, dir: &crate::jobs::folder::JobDir) -> String {
+    pub(super) fn words(&self, dir: &crate::jobs::folder::JobDir) -> String {
         let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
         let tail: Vec<&str> = err.lines().rev().take(12).collect();
         let w = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
@@ -77,12 +82,7 @@ impl Engine {
         if !matches!(purpose, Purpose::Install { .. }) || code == 0 {
             return self.words(dir);
         }
-        let last = |p: PathBuf| {
-            let text = std::fs::read_to_string(p).unwrap_or_default();
-            let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-            lines[lines.len().saturating_sub(3)..].join(" / ")
-        };
-        let tail = Some(last(dir.out())).filter(|t| !t.is_empty()).unwrap_or_else(|| last(dir.err()));
+        let tail = install_failure_tail(&dir.out(), &dir.err());
         let tail = if tail.is_empty() { self.words(dir) } else { tail };
         format!("{}{code}): {tail}", mork_core::decide::jobs::EXIT_MARK)
     }
@@ -94,7 +94,7 @@ impl Engine {
             Purpose::Check { card, head, .. } => {
                 return self.check_result(card, head, io, (code, words), job.checks_at.as_deref());
             }
-            Purpose::Snapshot { project, .. } => return self.snapshot_filled(job, project.as_str(), code),
+            Purpose::Snapshot { .. } => return failed("a snapshot fill settles on its worker".into()),
             _ if !ok_exit => return failed(words.to_owned()),
             Purpose::Clone { card, at, .. } => self.cloned(card, at.as_str(), io),
             // The operator may resolve a finding while the install runs (fac-298).
@@ -193,6 +193,24 @@ impl Engine {
     }
 }
 
+fn is_snapshot_status(line: &str) -> bool {
+    line.starts_with("snapshot ") && (line.ends_with(": restored") || line.contains(": fell back to the install: "))
+}
+
+fn install_failure_tail(out: &Path, err: &Path) -> String {
+    let last = |p: &Path, skip_snapshot: bool| {
+        let text = std::fs::read_to_string(p).unwrap_or_default();
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty()).peekable();
+        if skip_snapshot && lines.peek().is_some_and(|l| is_snapshot_status(l)) {
+            lines.next();
+        }
+        let lines: Vec<&str> = lines.collect();
+        lines[lines.len().saturating_sub(3)..].join(" / ")
+    };
+    let stdout = last(out, true);
+    if stdout.is_empty() { last(err, false) } else { stdout }
+}
+
 // A plain file, read and written without following a symlink, under folders that are folders, never
 // links the clone's commits planted (R9).
 pub(super) fn copy_in(src: &Path, clone: &Path, rel: &str) -> std::io::Result<()> {
@@ -235,5 +253,22 @@ mod tests {
         std::fs::remove_dir_all(&io).unwrap();
         assert_eq!(result, Some(json!({"status": 0})));
         assert!(linked.is_none());
+    }
+
+    #[test]
+    fn install_failure_tail_reads_stderr_when_stdout_only_has_snapshot_status() {
+        let dir = std::env::temp_dir().join(format!("install-tail-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let (out, err) = (dir.join("out.jsonl"), dir.join("err.log"));
+        std::fs::write(&out, "snapshot abc123: restored\n").unwrap();
+        std::fs::write(&err, "npm error code EUSAGE\n").unwrap();
+        assert_eq!(install_failure_tail(&out, &err), "npm error code EUSAGE");
+
+        std::fs::write(&out, "snapshot abc123: fell back to the install: gone\n").unwrap();
+        assert_eq!(install_failure_tail(&out, &err), "npm error code EUSAGE");
+
+        std::fs::write(&out, "snapshot abc123: restored\nafter failed on stdout\n").unwrap();
+        assert_eq!(install_failure_tail(&out, &err), "after failed on stdout");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

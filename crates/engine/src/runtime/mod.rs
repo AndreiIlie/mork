@@ -261,6 +261,7 @@ pub enum Input {
         job: JobId,
         end: Box<mork_core::decide::JobEnd>,
     },
+    SnapshotSettled(Box<snapshot_work::SnapshotSettled>),
     /// The poller asked Bitbucket who the token is, whatever it answered (3.7.2).
     TokenAsked(mork_types::ProjectId),
     /// The views' reads of the world, made on their thread.
@@ -432,6 +433,7 @@ impl Engine {
                 Ok(Input::ReviewThreads { job, end }) => self.review_threads_read(&job, *end),
                 Ok(Input::WorkPrepared(p)) => self.work_prepared(*p),
                 Ok(Input::CandidateRead { job, end }) => self.candidate_read(&job, *end),
+                Ok(Input::SnapshotSettled(s)) => self.snapshot_settled(*s),
                 Ok(Input::TokenAsked(project)) => self.token_asked(project),
                 Ok(Input::Routing(result)) => self.routing_read(result),
                 Ok(Input::Outside(r)) => self.outside_read(*r),

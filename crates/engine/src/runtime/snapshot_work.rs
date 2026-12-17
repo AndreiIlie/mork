@@ -6,17 +6,17 @@ use std::path::{Path, PathBuf};
 
 use mork_core::decide::JobEnd;
 use mork_types::config::NpmCi;
-use mork_types::job::{JobKind, WallMode};
+use mork_types::job::{ExitRecord, JobKind, WallMode};
 use mork_types::state::Job;
 use mork_types::work::Purpose;
-use mork_types::{CardId, Sha};
+use mork_types::{CardId, JobId, Sha};
 use serde_json::json;
 
-use super::Engine;
-use super::work::{finished, plan};
+use super::work::{failed, finished, plan};
+use super::{Engine, Input};
 use crate::git::mirror;
 use crate::jobs::restore::Restore;
-use crate::snapshots::{Input, Manifest, Store, key};
+use crate::snapshots::{Input as SnapshotInput, Manifest, Store, key};
 
 // How long a key whose fill failed runs the ordinary install before it is filled again.
 const BACKOFF_MS: i64 = 10 * 60 * 1000;
@@ -28,18 +28,111 @@ struct Resolved {
     manifest: Manifest,
 }
 
+pub struct SnapshotSettled {
+    pub job: JobId,
+    pub end: JobEnd,
+    pub line: String,
+    pub backoff: bool,
+}
+
+enum SettleKind {
+    Exited(i32),
+    Stopped,
+    Cut,
+    Failed(String),
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Snapshots {
     // By owed purpose, read once: none where its checkout has no snapshot.
     resolved: BTreeMap<String, Option<Resolved>>,
+    // By snapshot key, owed purposes waiting for that key's fill to settle.
+    waiting: BTreeMap<String, Vec<Purpose>>,
     // By key, when its fill last failed.
     failed: BTreeMap<String, i64>,
+    // Fill jobs settling on a worker thread (publish, staging removal, eviction).
+    pub(super) settling: BTreeSet<JobId>,
+    // Per-project lock for store mutations (publish, eviction, startup sweep).
+    locks: super::actions::Locks,
 }
 
 impl Snapshots {
     pub(super) fn forget(&mut self, purpose: &str) {
         self.resolved.remove(purpose);
+        for list in self.waiting.values_mut() {
+            list.retain(|p| p.key() != purpose);
+        }
+        self.waiting.retain(|_, list| !list.is_empty());
     }
+
+    pub(super) fn is_waiting(&self, purpose: &str) -> bool {
+        self.waiting.values().any(|list| list.iter().any(|p| p.key() == purpose))
+    }
+
+    fn wait(&mut self, key: &str, purpose: &Purpose) {
+        let list = self.waiting.entry(key.to_owned()).or_default();
+        if !list.contains(purpose) {
+            list.push(purpose.clone());
+        }
+    }
+
+    fn take_waiting(&mut self, key: &str) -> Vec<Purpose> {
+        self.waiting.remove(key).unwrap_or_default()
+    }
+}
+
+fn publish_outcome(store: &Store, key: &str, staging: Option<&Path>, kind: SettleKind) -> (JobEnd, String, bool) {
+    match kind {
+        SettleKind::Exited(0) => match staging {
+            Some(dir) => match store.publish(dir) {
+                Ok(_) => {
+                    (finished(json!({"published": true, "why": null})), format!("snapshot {key}: published"), false)
+                }
+                Err(why) => (
+                    finished(json!({"published": false, "why": why})),
+                    format!("snapshot {key}: not published: {why}"),
+                    true,
+                ),
+            },
+            None => (
+                finished(json!({"published": false, "why": "it has no staging folder"})),
+                format!("snapshot {key}: not published: it has no staging folder"),
+                true,
+            ),
+        },
+        SettleKind::Exited(code) => {
+            let why = format!("its command exited with {code}");
+            (finished(json!({"published": false, "why": why})), format!("snapshot {key}: not published: {why}"), true)
+        }
+        // A cut or stopped fill never backs off: the next install fills again immediately.
+        SettleKind::Cut => (
+            JobEnd::Cut { session: mork_core::decide::SessionSeen::default() },
+            format!("snapshot {key}: not published: its job ended early"),
+            false,
+        ),
+        SettleKind::Stopped => (JobEnd::Stopped, format!("snapshot {key}: not published: its job ended early"), false),
+        SettleKind::Failed(words) => {
+            (failed(words), format!("snapshot {key}: not published: its job ended early"), true)
+        }
+    }
+}
+
+fn run_settlement(
+    store: &Store,
+    key: &str,
+    staging: Option<&Path>,
+    out_path: &Path,
+    keep: usize,
+    kind: SettleKind,
+) -> (JobEnd, String, bool) {
+    let (end, line, backoff) = publish_outcome(store, key, staging, kind);
+    let out = std::fs::OpenOptions::new().append(true).open(out_path);
+    let _ = out.and_then(|mut f| std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()));
+    if let Some(dir) = staging {
+        store.remove_staging(dir);
+    }
+    store.evict(keep);
+    (end, line, backoff)
 }
 
 fn staging_of(job: &Job) -> Option<PathBuf> {
@@ -119,7 +212,7 @@ impl Engine {
                 return false;
             }
         }
-        self.pipe.work.wait(purpose);
+        self.pipe.snapshots.wait(key, purpose);
         true
     }
 
@@ -131,7 +224,7 @@ impl Engine {
         let mut inputs = Vec::new();
         for (path, entry) in r.manifest.files.iter().filter_map(|(p, e)| Some((p, e.as_ref()?))) {
             let bytes = mirror::blob(home, &m, key::blob(entry))?;
-            inputs.push(Input { path: path.clone(), executable: entry.starts_with("100755"), bytes });
+            inputs.push(SnapshotInput { path: path.clone(), executable: entry.starts_with("100755"), bytes });
         }
         let store = Store::new(home, &r.project);
         let name = crate::random::uuid().map_err(|e| e.to_string())?;
@@ -165,40 +258,48 @@ impl Engine {
         })
     }
 
-    /// A fill ended with `code`: its tree published, only now that nothing of it runs. Its result says whether its
-    /// key has an entry.
-    pub(super) fn snapshot_filled(&self, job: &Job, project: &str, code: i32) -> JobEnd {
-        let published = match staging_of(job) {
-            Some(staging) if code == 0 => Store::new(&self.opts.home, project).publish(&staging).map(|_| ()),
-            Some(_) => Err(format!("its command exited with {code}")),
-            None => Err("it has no staging folder".into()),
+    /// Offloads a fill job's publish, staging removal and eviction onto a worker thread so the loop stays responsive.
+    pub(super) fn settle_snapshot(&mut self, job: &Job, exit: Option<&ExitRecord>) -> bool {
+        let Some(Purpose::Snapshot { project, key }) = &job.purpose else { return false };
+        let dir = self.job_dir(&job.id);
+        let kind = if job.stop_requested || exit.is_some_and(|e| e.stopped) {
+            SettleKind::Stopped
+        } else {
+            match (exit, exit.and_then(|e| e.code)) {
+                (_, Some(code)) => SettleKind::Exited(code),
+                (None, None) => SettleKind::Cut,
+                (Some(e), None) => SettleKind::Failed(e.error.clone().unwrap_or_else(|| self.words(&dir))),
+            }
         };
-        finished(json!({"published": published.is_ok(), "why": published.err()}))
+        let keep = self.ctx.config.projects.get(project).and_then(|p| p.npm_ci.as_ref()).map(|n| n.keep);
+        let keep = keep.and_then(|k| usize::try_from(k).ok()).unwrap_or(0);
+        let store = Store::new(&self.opts.home, project.as_str());
+        let lock = self.pipe.snapshots.locks.of(project);
+        let staging = staging_of(job);
+        let (job_id, key, out, tx) = (job.id.clone(), key.clone(), dir.out(), self.tx.clone());
+        self.pipe.snapshots.settling.insert(job_id.clone());
+        std::thread::spawn(move || {
+            let _held = lock.lock();
+            let (end, line, backoff) = run_settlement(&store, &key, staging.as_deref(), &out, keep, kind);
+            let _ = tx.send(Input::SnapshotSettled(Box::new(SnapshotSettled { job: job_id, end, line, backoff })));
+        });
+        true
     }
 
-    /// A fill's job ended, however: a key left without an entry backs off, and its staging folder goes.
-    pub(super) fn snapshot_ended(&mut self, job: &Job, end: &JobEnd) {
-        let Some(Purpose::Snapshot { project, key }) = &job.purpose else { return };
-        let reply = match end {
-            JobEnd::Finished { reply: Ok(v), .. } => Some(v),
-            _ => None,
-        };
-        let line = if reply.is_some_and(|v| v["published"] == true) {
-            format!("snapshot {key}: published")
-        } else {
-            self.pipe.snapshots.failed.insert(key.clone(), crate::clock::now_ms());
-            let why = reply.and_then(|v| v["why"].as_str()).unwrap_or("its job ended early");
-            format!("snapshot {key}: not published: {why}")
-        };
-        self.log(&format!("{project}: {line}"));
-        let out = std::fs::OpenOptions::new().append(true).open(self.job_dir(&job.id).out());
-        let _ = out.and_then(|mut f| std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()));
-        let store = Store::new(&self.opts.home, project.as_str());
-        if let Some(staging) = staging_of(job) {
-            store.remove_staging(&staging);
+    /// Applies the background settlement of a fill job, recording backoff when failed and waking waiting installs.
+    pub(super) fn snapshot_settled(&mut self, settled: SnapshotSettled) {
+        self.pipe.snapshots.settling.remove(&settled.job);
+        let Some(job) = self.state.jobs.get(&settled.job).filter(|j| j.settled.is_none()).cloned() else { return };
+        if let Some(Purpose::Snapshot { project, key }) = &job.purpose {
+            if settled.backoff && !job.stop_requested {
+                self.pipe.snapshots.failed.insert(key.clone(), crate::clock::now_ms());
+            }
+            self.log(&format!("{project}: {}", settled.line));
+            for purpose in self.pipe.snapshots.take_waiting(key) {
+                self.pipe.work.wait(&purpose);
+            }
         }
-        let keep = self.ctx.config.projects.get(project).and_then(|p| p.npm_ci.as_ref()).map(|n| n.keep);
-        store.evict(keep.and_then(|k| usize::try_from(k).ok()).unwrap_or(0));
+        self.finish_work(&job, if job.stop_requested { JobEnd::Stopped } else { settled.end });
     }
 
     /// At start: staging folders of no running fill, entries beyond each bound and stores no project keeps go.
@@ -207,9 +308,76 @@ impl Engine {
         let live: BTreeSet<PathBuf> =
             fills.filter(|j| matches!(j.purpose, Some(Purpose::Snapshot { .. }))).filter_map(staging_of).collect();
         let keep = |n: &NpmCi| usize::try_from(n.keep).unwrap_or(usize::MAX);
-        let keeps = (self.ctx.config.projects.iter())
+        let keeps: BTreeMap<String, usize> = (self.ctx.config.projects.iter())
             .filter_map(|(name, p)| Some((name.as_str().to_owned(), keep(p.npm_ci.as_ref()?))))
             .collect();
-        crate::snapshots::sweep(&self.opts.home, &keeps, &live);
+        let Ok(read) = std::fs::read_dir(self.opts.home.snapshots()) else { return };
+        for project in read.filter_map(Result::ok) {
+            let name = project.file_name().to_string_lossy().into_owned();
+            let lock = self.pipe.snapshots.locks.of(&name);
+            let _held = lock.lock();
+            crate::snapshots::sweep_project(&self.opts.home, &name, keeps.get(&name).copied().unwrap_or(0), &live);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // why: a failed fixture or assertion must fail the test.
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::paths::Home;
+
+    #[test]
+    fn cut_and_stopped_fills_never_back_off_while_failed_fills_do() {
+        let temp = std::env::temp_dir().join(format!("snapshot-settle-{}", crate::random::uuid().unwrap()));
+        std::fs::create_dir_all(&temp).unwrap();
+        let store = Store::new(&Home::new(&temp), "p");
+        let manifest = Manifest { key: "k".into(), files: BTreeMap::new(), size: Default::default() };
+
+        let cut_staging = store.stage("cut", &[], &manifest).unwrap();
+        let out = temp.join("cut.out");
+        std::fs::write(&out, "").unwrap();
+        let (end, line, backoff) = run_settlement(&store, "k", Some(&cut_staging), &out, 3, SettleKind::Cut);
+        assert!(matches!(end, JobEnd::Cut { .. }));
+        assert!(!backoff, "a cut fill must not back off");
+        assert!(line.contains("not published"));
+        assert!(!cut_staging.exists());
+
+        let stopped_staging = store.stage("stopped", &[], &manifest).unwrap();
+        let (end, _, backoff) = run_settlement(&store, "k", Some(&stopped_staging), &out, 3, SettleKind::Stopped);
+        assert!(matches!(end, JobEnd::Stopped));
+        assert!(!backoff);
+        assert!(!stopped_staging.exists());
+
+        let failed_staging = store.stage("failed", &[], &manifest).unwrap();
+        let (_, _, backoff) = run_settlement(&store, "k", Some(&failed_staging), &out, 3, SettleKind::Exited(1));
+        assert!(backoff);
+        assert!(!failed_staging.exists());
+
+        let ok_staging = store.stage("ok", &[], &manifest).unwrap();
+        std::fs::create_dir_all(ok_staging.join("work/node_modules/dep")).unwrap();
+        std::fs::write(ok_staging.join("work/node_modules/dep/index.js"), "x").unwrap();
+        let (_, line, backoff) = run_settlement(&store, "k", Some(&ok_staging), &out, 3, SettleKind::Exited(0));
+        assert!(!backoff);
+        assert!(line.ends_with(": published"), "{line}");
+        assert!(store.has("k") && !ok_staging.exists());
+        std::fs::remove_dir_all(&temp).unwrap();
+    }
+
+    #[test]
+    fn waiting_purposes_track_by_key_and_clear_on_forget() {
+        let mut s = Snapshots::default();
+        let p1 = Purpose::Install { card: "ex-1".into(), cloned: None };
+        let p2 = Purpose::Install { card: "ex-2".into(), cloned: None };
+        s.wait("k", &p1);
+        s.wait("k", &p1);
+        s.wait("k", &p2);
+        assert!(s.is_waiting(&p1.key()) && s.is_waiting(&p2.key()));
+        s.forget(&p1.key());
+        assert!(!s.is_waiting(&p1.key()) && s.is_waiting(&p2.key()));
+        assert_eq!(s.take_waiting("k"), vec![p2.clone()]);
+        assert!(!s.is_waiting(&p2.key()));
     }
 }

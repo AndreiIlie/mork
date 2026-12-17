@@ -50,7 +50,7 @@ fn train_plan(
     };
     let mut pl = plan(purpose, JobKind::Check, argv, &dir, name).rw(dir);
     if let Some(restore) = restore {
-        pl = pl.ro(restore.entry);
+        pl = pl.ro_try(restore.entry);
     }
     pl.unwalled = *unwalled;
     if let Some(target) = target {
@@ -317,7 +317,7 @@ mod tests {
             });
             let plan =
                 train_plan(&purpose, ("test", &config), true, Vec::new(), cwd.clone(), &home, restore.clone()).unwrap();
-            assert_eq!(plan.read_only.contains(&"/entries/k".to_owned()), !unwalled);
+            assert_eq!(plan.read_only_try.contains(&"/entries/k".to_owned()), !unwalled);
             assert_eq!(plan.cwd, cwd);
             assert_eq!(plan.unwalled, unwalled);
             assert_eq!(plan.cargo_target.as_ref(), warm.then_some(&target));

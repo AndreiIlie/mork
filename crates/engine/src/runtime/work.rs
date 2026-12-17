@@ -26,6 +26,7 @@ pub(super) struct Plan {
     pub argv: Vec<String>,
     pub cwd: String,
     pub read_only: Vec<String>,
+    pub read_only_try: Vec<String>,
     pub read_write: Vec<String>,
     pub files: BTreeMap<String, String>,
     pub copies: BTreeMap<String, String>,
@@ -99,7 +100,7 @@ impl Engine {
         if !self.state.owed_work.contains_key(&purpose.key()) {
             return;
         }
-        if self.wait_for_work(purpose) {
+        if self.wait_for_work(purpose) || self.pipe.snapshots.is_waiting(&purpose.key()) {
             return;
         }
         let now = clock::now_ms();
@@ -203,7 +204,7 @@ impl Engine {
                 let order = json_of(&Order::Install { install, restore })?;
                 let mut pl = plan(purpose, JobKind::Install, self.work_argv(), &dir, &c.project).rw(dir.clone());
                 pl.files.insert("work.json".into(), order);
-                Ok(pl.ro(entry).in_clone(dir))
+                Ok(pl.ro_try(entry).in_clone(dir))
             }
             Purpose::Snapshot { .. } => Err("a snapshot's fill is started by the install that misses it".into()),
             Purpose::Check { card, fork, .. } => self.plan_check(card, fork.as_str()),
@@ -311,11 +312,12 @@ fn job_of_plan(
     } else {
         ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?
     };
+    places.read_only_try = plan.read_only_try;
     // A snapshot's fill sees no card's clone and no telemetry credential: its tree may depend on its keyed files
-    // and the configured environment alone (fac-986).
+    // and the configured non-telemetry environment alone (fac-986).
     if matches!(purpose, Purpose::Snapshot { .. }) {
         places.peer_clones.clear();
-        env.retain(|name, _| !ctx.telemetry.contains_key(name) || ctx.config.mork.env.contains_key(name));
+        env.retain(|name, _| !ctx.telemetry.contains_key(name) && !crate::settings::is_telemetry(name));
     }
     // Queued host runs keep their isolation if the configured project changes before launch.
     let home = if plan.unwalled { Some(ctx.home.own_home()) } else { card_home };
@@ -341,6 +343,7 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         argv,
         cwd: cwd.to_owned(),
         read_only: Vec::new(),
+        read_only_try: Vec::new(),
         read_write: Vec::new(),
         files: BTreeMap::new(),
         copies: BTreeMap::new(),
@@ -359,6 +362,10 @@ impl Plan {
     }
     pub(super) fn ro(mut self, p: String) -> Self {
         self.read_only.push(p);
+        self
+    }
+    pub(super) fn ro_try(mut self, p: String) -> Self {
+        self.read_only_try.push(p);
         self
     }
     pub(super) fn in_clone(mut self, clone: String) -> Self {
@@ -400,27 +407,34 @@ mod tests {
     #[test]
     fn a_snapshot_fill_gets_no_telemetry_credential() -> Result<(), String> {
         let config = crate::config::parse(
-            "[mork]\nenv={KEPT='configured'}\n[git]\nauthor='Test <test@example.invalid>'\n\
+            "[mork]\nenv={KEPT='configured',OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer dummy',\
+             CLAUDE_CODE_ENABLE_TELEMETRY='1'}\n[git]\nauthor='Test <test@example.invalid>'\n\
              [projects.web]\nrepo='/repo'\ntest='true'\nboard={kind='markdown',path='/board'}\nports=[8080]",
         )?;
-        let telemetry = BTreeMap::from([
-            ("OTEL_HEADERS".to_owned(), "dummy-credential".to_owned()),
-            ("KEPT".to_owned(), "telemetry".to_owned()),
-        ]);
+        let telemetry = BTreeMap::from([("OTEL_HEADERS".to_owned(), "dummy-credential".to_owned())]);
         let mut ctx = Context::new(crate::paths::Home::new("/test-home"), config, "/bin/mork".into(), telemetry);
         ctx.mode = WallMode::None;
-        let job = |purpose: Purpose| {
-            let plan = plan(&purpose, JobKind::Install, Vec::new(), "/work", "web");
+        let job = |purpose: Purpose, entry: Option<&str>| {
+            let mut plan = plan(&purpose, JobKind::Install, Vec::new(), "/work", "web");
+            if let Some(entry) = entry {
+                plan = plan.ro_try(entry.to_owned());
+            }
             job_of_plan(&ctx, &purpose, plan, None, &JobId::new("test-job"), Path::new("/job/io"), 0)
         };
-        let install = job(Purpose::Install { card: "web-1".into(), cloned: None })?;
-        let fill = job(Purpose::Snapshot { project: "web".into(), key: "k".into() })?;
+        let install = job(Purpose::Install { card: "web-1".into(), cloned: None }, Some("/entries/k"))?;
+        let fill = job(Purpose::Snapshot { project: "web".into(), key: "k".into() }, None)?;
         assert_eq!(install.spec.env["OTEL_HEADERS"], "dummy-credential");
+        assert_eq!(install.spec.env["OTEL_EXPORTER_OTLP_HEADERS"], "Authorization=Bearer dummy");
         assert!(!fill.spec.env.contains_key("OTEL_HEADERS"));
+        assert!(!fill.spec.env.contains_key("OTEL_EXPORTER_OTLP_HEADERS"));
+        assert!(!fill.spec.env.contains_key("CLAUDE_CODE_ENABLE_TELEMETRY"));
         assert_eq!(fill.spec.env["KEPT"], "configured");
         // The fill reaches the network as the project's install does: by its ports.
         assert_eq!((&fill.spec.ports, &fill.spec.net), (&install.spec.ports, &install.spec.net));
         assert!(fill.spec.ports.as_ref().is_some_and(|ports| ports.contains(&8080)));
+        // Snapshot entries mount with RoTry so eviction before bwrap startup falls back instead of crashing.
+        assert!(install.spec.mounts.contains(&mork_types::job::Mount::RoTry { path: "/entries/k".into() }));
+        assert!(!install.spec.mounts.contains(&mork_types::job::Mount::Ro { path: "/entries/k".into() }));
         Ok(())
     }
 

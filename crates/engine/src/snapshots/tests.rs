@@ -62,6 +62,11 @@ fn settings_enter_the_key_as_a_digest_alone() {
     let mut other = env("dummy-secret-value");
     other.insert("OTHER".into(), "y".into());
     assert_ne!(digest, key::settings(&other));
+    // Telemetry variables are withheld from the fill and never alter its key.
+    let mut with_otel = env("dummy-secret-value");
+    with_otel.insert("OTEL_EXPORTER_OTLP_HEADERS".into(), "Authorization=Bearer dummy".into());
+    with_otel.insert("CLAUDE_CODE_ENABLE_TELEMETRY".into(), "1".into());
+    assert_eq!(digest, key::settings(&with_otel));
     let manifest = Manifest { key: "k".into(), files: files(&[]), size: tree::Size::default() };
     let kept: Vec<String> = serde_json::to_value(&manifest).unwrap().as_object().unwrap().keys().cloned().collect();
     assert_eq!(kept, ["files", "key", "size"]);
@@ -159,6 +164,44 @@ fn the_table_is_refused_unless_it_is_npm_ci_on_files_inside_the_repository() {
     assert_eq!(key(table("npm ci", "a", "true", 1), false), Some("command"));
 }
 
+#[test]
+fn config_parse_accepts_valid_npm_ci_table_and_refuses_each_invalid_field() {
+    let base = |install: &str, npm_ci: &str| {
+        format!(
+            "[mork]\n[git]\nauthor = 'Test <test@example.invalid>'\n\
+             [projects.web]\nrepo = '/repo'\ntest = 'true'\nboard = {{ kind = 'markdown', path = '/board' }}\n\
+             {install}\n[projects.web.npm_ci]\n{npm_ci}\n"
+        )
+    };
+    let ok = crate::config::parse(&base(
+        "install = 'npm ci'",
+        "command = 'npm ci --no-audit'\ninputs = ['.puppeteerrc.cjs']\nafter = 'node prep.cjs'",
+    ))
+    .unwrap();
+    let cfg = ok.projects["web"].npm_ci.as_ref().unwrap();
+    assert_eq!(cfg.keep, 3);
+    assert_eq!(cfg.inputs, [".puppeteerrc.cjs"]);
+
+    let custom =
+        crate::config::parse(&base("install = 'npm ci'", "command = 'npm ci'\nafter = 'true'\nkeep = 5")).unwrap();
+    assert_eq!(custom.projects["web"].npm_ci.as_ref().unwrap().keep, 5);
+
+    let refused = [
+        ("install = 'npm ci'", "command = 'npm install'\nafter = 'true'", "npm ci"),
+        ("install = 'npm ci'", "command = 'npm ci'\ninputs = ['../escape']\nafter = 'true'", "inputs"),
+        ("install = 'npm ci'", "command = 'npm ci'\ninputs = ['/abs']\nafter = 'true'", "inputs"),
+        ("install = 'npm ci'", "command = 'npm ci'\ninputs = ['./dot']\nafter = 'true'", "inputs"),
+        ("install = 'npm ci'", "command = 'npm ci'\ninputs = ['dir/']\nafter = 'true'", "inputs"),
+        ("install = 'npm ci'", "command = 'npm ci'\nafter = '   '", "after"),
+        ("install = 'npm ci'", "command = 'npm ci'\nafter = 'true'\nkeep = 0", "keep"),
+        ("", "command = 'npm ci'\nafter = 'true'", "install"),
+    ];
+    for (install, npm_ci, expected) in refused {
+        let err = crate::config::parse(&base(install, npm_ci)).unwrap_err().to_string();
+        assert!(err.contains(expected), "{npm_ci} -> {err}");
+    }
+}
+
 // A tree as npm leaves one: a dotfile, an executable, a read-only folder and a link in `.bin`.
 fn modules(root: &Path) {
     fs::create_dir_all(root.join("dep/sealed")).unwrap();
@@ -169,10 +212,6 @@ fn modules(root: &Path) {
     fs::write(root.join("dep/sealed/data"), "data").unwrap();
     fs::set_permissions(root.join("dep/sealed"), fs::Permissions::from_mode(0o555)).unwrap();
     symlink("../dep/cli.js", root.join(".bin/dep")).unwrap();
-}
-
-fn unseal(root: &Path) {
-    let _ = fs::set_permissions(root.join("dep/sealed"), fs::Permissions::from_mode(0o755));
 }
 
 #[test]
@@ -200,8 +239,7 @@ fn only_a_tree_that_stays_inside_itself_may_be_published() {
     assert!(tree::check(&root).is_ok());
     symlink(&root, dir.join("linked")).unwrap();
     assert!(tree::check(&dir.join("linked")).is_err());
-    unseal(&root);
-    fs::remove_dir_all(dir).unwrap();
+    tree::remove(&dir).unwrap();
 }
 
 #[test]
@@ -228,9 +266,10 @@ fn a_copy_is_whole_and_shares_nothing_with_its_source() {
     tree::remove(&dir.join("planted")).unwrap();
     assert!(from.join("dep/cli.js").exists());
     tree::remove(&dir.join("missing")).unwrap();
-    unseal(&from);
-    unseal(&to);
-    fs::remove_dir_all(dir).unwrap();
+    // Read-only directories preserved by copy are removed cleanly without EACCES.
+    tree::remove(&to).unwrap();
+    assert!(!to.exists());
+    tree::remove(&dir).unwrap();
 }
 
 fn staged(store: &Store, name: &str, key: &str) -> PathBuf {
@@ -275,7 +314,45 @@ fn the_first_publish_wins_and_a_broken_entry_makes_way() {
     assert!(store.publish(&failed).is_err());
     assert!(!store.has("k3") && !store.has("k4"));
     assert!(!store.entry("k3").exists() && !store.entry("k4").exists());
-    fs::remove_dir_all(dir).unwrap();
+
+    // A stray file at the entry path makes way; an unrecoverable rename error returns Err, never Ok(false).
+    fs::write(store.entry("k5"), "stray").unwrap();
+    assert_eq!(store.publish(&staged(&store, "over-file", "k5")), Ok(true));
+    let blocked = staged(&store, "blocked", "k6");
+    fs::set_permissions(store.entries(), fs::Permissions::from_mode(0o555)).unwrap();
+    let err = store.publish(&blocked);
+    fs::set_permissions(store.entries(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(err.is_err(), "{err:?}");
+    assert!(!store.has("k6"));
+    tree::remove(&dir).unwrap();
+}
+
+#[test]
+fn read_only_folders_clear_on_broken_publish_eviction_staging_and_sweep() {
+    let dir = temp("snapshot-readonly");
+    let home = Home::new(&dir);
+    let store = Store::new(&home, "p");
+    let make_ro = |name: &str, key: &str| {
+        let manifest = Manifest { key: key.into(), files: files(&[]), size: tree::Size::default() };
+        let staging = store.stage(name, &[], &manifest).unwrap();
+        modules(&staging.join("work/node_modules"));
+        staging
+    };
+    let s1 = make_ro("s1", "k1");
+    assert_eq!(store.publish(&s1), Ok(true));
+    store.remove_staging(&s1);
+    assert!(!s1.exists());
+    // A broken entry with a 0o555 folder makes way for a new publish.
+    fs::remove_file(store.entry("k1").join("manifest.json")).unwrap();
+    let s2 = make_ro("s2", "k1");
+    assert_eq!(store.publish(&s2), Ok(true));
+    store.remove_staging(&s2);
+    // Eviction and sweep clear 0o555 trees in entries and stale staging folders.
+    let stale = make_ro("stale", "k2");
+    sweep(&home, &BTreeMap::from([("p".to_owned(), 0)]), &BTreeSet::new());
+    assert!(!store.entry("k1").exists());
+    assert!(!stale.exists());
+    tree::remove(&dir).unwrap();
 }
 
 #[test]

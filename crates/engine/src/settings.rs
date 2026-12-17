@@ -4,12 +4,17 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Whether an environment variable is a Claude telemetry setting (`OTEL_*` or `CLAUDE_CODE_ENABLE_TELEMETRY`).
+pub fn is_telemetry(name: &str) -> bool {
+    name.starts_with("OTEL_") || name == "CLAUDE_CODE_ENABLE_TELEMETRY"
+}
+
 /// The telemetry variables of a settings file: `OTEL_*` and `CLAUDE_CODE_ENABLE_TELEMETRY`.
 pub fn telemetry(text: &str) -> BTreeMap<String, String> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else { return BTreeMap::new() };
     let Some(env) = v.get("env").and_then(|e| e.as_object()) else { return BTreeMap::new() };
     env.iter()
-        .filter(|(k, _)| k.starts_with("OTEL_") || *k == "CLAUDE_CODE_ENABLE_TELEMETRY")
+        .filter(|(k, _)| is_telemetry(k))
         .filter_map(|(k, v)| {
             let val = match v {
                 serde_json::Value::String(s) => s.clone(),

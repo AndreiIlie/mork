@@ -17,9 +17,9 @@ impl Engine {
         if clock::instant() < at {
             return;
         }
-        // Outward work under way gets up to 10 s to finish and be applied; what still runs then
-        // is left to recovery (1.8.6.3, M5.17).
-        if !self.pipe.in_flight.is_empty() && clock::instant() < at + std::time::Duration::from_secs(10) {
+        // Outward work and snapshot settlement under way get up to 10 s to finish; the rest is left to recovery.
+        let busy = !self.pipe.in_flight.is_empty() || !self.pipe.snapshots.settling.is_empty();
+        if busy && clock::instant() < at + std::time::Duration::from_secs(10) {
             return;
         }
         let next = PinNext { target: target.clone(), id: id.clone(), from: self.opts.commit.clone(), who };

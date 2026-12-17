@@ -51,7 +51,7 @@ pub fn manifest(entry: &Path) -> Option<Manifest> {
 
 fn remove_entry(entry: &Path) {
     let _ = fs::remove_file(entry.join(MANIFEST));
-    let _ = fs::remove_dir_all(entry);
+    let _ = tree::remove(entry);
 }
 
 impl Store {
@@ -116,10 +116,18 @@ impl Store {
         if self.has(&manifest.key) {
             return Ok(false);
         }
-        // What an interrupted eviction left of an older entry makes way.
+        match fs::rename(&entry, &to) {
+            Ok(()) => return Ok(true),
+            Err(_) if self.has(&manifest.key) => return Ok(false),
+            Err(_) => {}
+        }
+        // What an interrupted eviction or a stray file left makes way, then one rename publishes atomically.
         remove_entry(&to);
-        // A rename onto an entry published meanwhile fails, since no entry is ever empty.
-        Ok(fs::rename(&entry, &to).is_ok())
+        match fs::rename(&entry, &to) {
+            Ok(()) => Ok(true),
+            Err(_) if self.has(&manifest.key) => Ok(false),
+            Err(e) => Err(format!("{}: {e}", to.display())),
+        }
     }
 
     /// Removes the least recently used entries beyond `keep`, and before them every entry that is not whole.
@@ -141,8 +149,18 @@ impl Store {
 
     pub fn remove_staging(&self, staging: &Path) {
         if staging.parent() == Some(self.staging().as_path()) {
-            let _ = fs::remove_dir_all(staging);
+            let _ = tree::remove(staging);
         }
+    }
+}
+
+/// Removes one project's entries beyond `keep` and every staging folder not in `live`.
+pub fn sweep_project(home: &Home, name: &str, keep: usize, live: &BTreeSet<PathBuf>) {
+    let store = Store::new(home, name);
+    store.evict(keep);
+    let staged = fs::read_dir(store.staging()).into_iter().flatten().filter_map(Result::ok);
+    for staging in staged.map(|s| s.path()).filter(|s| !live.contains(s)) {
+        let _ = tree::remove(&staging);
     }
 }
 
@@ -152,11 +170,6 @@ pub fn sweep(home: &Home, keeps: &std::collections::BTreeMap<String, usize>, liv
     let Ok(read) = fs::read_dir(home.snapshots()) else { return };
     for project in read.filter_map(Result::ok) {
         let name = project.file_name().to_string_lossy().into_owned();
-        let store = Store::new(home, &name);
-        store.evict(keeps.get(&name).copied().unwrap_or(0));
-        let staged = fs::read_dir(store.staging()).into_iter().flatten().filter_map(Result::ok);
-        for staging in staged.map(|s| s.path()).filter(|s| !live.contains(s)) {
-            let _ = fs::remove_dir_all(staging);
-        }
+        sweep_project(home, &name, keeps.get(&name).copied().unwrap_or(0), live);
     }
 }

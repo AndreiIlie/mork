@@ -54,7 +54,7 @@ pub(super) fn restore(dir: &Path, r: &Restore) -> Result<(), String> {
 /// The command a checkout runs for its dependencies: the entry's `after` once restored, else `install`. The line it
 /// prints is how a hit is told from a fallback.
 pub(super) fn command<'a>(dir: &Path, install: &'a str, r: &'a Restore) -> &'a str {
-    match restore(dir, r) {
+    let cmd = match restore(dir, r) {
         Ok(()) => {
             println!("snapshot {}: restored", r.key);
             &r.after
@@ -63,7 +63,9 @@ pub(super) fn command<'a>(dir: &Path, install: &'a str, r: &'a Restore) -> &'a s
             println!("snapshot {}: fell back to the install: {why}", r.key);
             install
         }
-    }
+    };
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    cmd
 }
 
 /// A clone's install: the restore's command or the install, its output the job's own and its exit the job's.
