@@ -448,5 +448,5 @@ fn candidate_secret_scan_runs_before_any_fill_and_opt_out_stays_direct() {
     assert!(!output(&rig, &plain_job).contains("snapshot "));
     assert!(rig.fhome().join("clones/ex-plain/.git/plain-ran").exists());
     assert!(fills_now(&rig).is_empty());
-    rig.term();
+    // No term here: the rig's drop first lets the bundle of ex-sec's return to its builder end.
 }
