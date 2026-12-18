@@ -184,6 +184,9 @@ console.log("app-v2:" + dep.version);
 EOF
 img3="$(BUILDKIT_PROGRESS=plain "$MORK_BIN" image build "$tmp/recipe.toml")"
 assert_eq "$img3" "$img2" "source-only edit must reuse the exact image"
+read -r ver3 run3 < <(read_marker "$img3")
+assert_eq "$run3" "$run1" "source-only edit must reuse cached npm ci layer"
+assert_eq "$ver3" "1.0.0" "source-only edit keeps dependency version"
 
 echo "==> 4. Lockfile change reruns npm ci"
 write_manifests "1.0.1"

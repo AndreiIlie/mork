@@ -20,6 +20,7 @@ pub struct StagedContext {
     root: PathBuf,
     context_dir: PathBuf,
     iid_file: PathBuf,
+    metadata_file: PathBuf,
     dockerfile: String,
     fingerprint: String,
 }
@@ -33,6 +34,11 @@ impl StagedContext {
     /// Path to the sibling `--iidfile` outside the build context, inside the private temp root.
     pub fn iid_file(&self) -> &Path {
         &self.iid_file
+    }
+
+    /// Path to the sibling `--metadata-file` outside the build context, inside the private temp root.
+    pub fn metadata_file(&self) -> &Path {
+        &self.metadata_file
     }
 
     /// Rendered Dockerfile written into `context_dir()/Dockerfile`.
@@ -88,6 +94,7 @@ pub fn stage(recipe: &Recipe, recipe_dir: &Path) -> Result<StagedContext, String
     let mut staged = StagedContext {
         context_dir: root.join("context"),
         iid_file: root.join("image.id"),
+        metadata_file: root.join("image.json"),
         root,
         dockerfile: String::new(),
         fingerprint: String::new(),

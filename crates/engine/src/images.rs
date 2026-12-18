@@ -13,5 +13,5 @@ pub fn build(recipe_path: &Path) -> Result<BuiltImage, String> {
     let (recipe, recipe_dir) = recipe::load(recipe_path)?;
     let target = docker::check_local_daemon()?;
     let staged = stage::stage(&recipe, &recipe_dir)?;
-    docker::build_and_tag(target, staged.context_dir(), staged.iid_file(), &recipe.project)
+    docker::build_and_tag(target, staged.context_dir(), staged.metadata_file(), staged.iid_file(), &recipe.project)
 }

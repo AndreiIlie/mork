@@ -120,6 +120,35 @@ pub fn parse_image_id(raw: &str) -> Result<String, String> {
     Ok(format!("sha256:{}", hex.to_ascii_lowercase()))
 }
 
+/// Extracts and validates `containerimage.digest` from a Buildx `--metadata-file` JSON payload.
+pub fn parse_metadata_digest(raw: &str) -> Result<Option<String>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("docker build produced invalid metadata JSON: {e}"))?;
+    let Some(digest) = value.get("containerimage.digest").and_then(serde_json::Value::as_str) else {
+        return Ok(None);
+    };
+    if digest.trim().is_empty() {
+        return Ok(None);
+    }
+    parse_image_id(digest).map(Some)
+}
+
+/// Resolves candidate local image IDs in preference order: Buildx `containerimage.digest` (containerd
+/// store), then `--iidfile` config digest (classic store), deduplicated.
+pub fn candidate_image_ids(metadata_raw: Option<&str>, iid_raw: &str) -> Result<Vec<String>, String> {
+    let mut ids = Vec::new();
+    if let Some(meta) = metadata_raw
+        && let Some(digest) = parse_metadata_digest(meta)?
+    {
+        ids.push(digest);
+    }
+    let iid = parse_image_id(iid_raw)?;
+    if !ids.contains(&iid) {
+        ids.push(iid);
+    }
+    Ok(ids)
+}
+
 /// Derives an immutable local tag `mork-agent-<project>:<id16>` from the built image ID.
 pub fn tag_for_image_id(project: &str, image_id: &str) -> Result<String, String> {
     let id = parse_image_id(image_id)?;
@@ -187,10 +216,11 @@ pub fn check_local_daemon() -> Result<LocalTarget, String> {
     Ok(target)
 }
 
-/// Builds the staged context locally with Buildx `default`, reads the immutable image ID and tags it.
+/// Builds the staged context locally with Buildx `default`, resolves the immutable image ID and tags it.
 pub fn build_and_tag(
     target: LocalTarget,
     context_dir: &Path,
+    metadata_file: &Path,
     iid_file: &Path,
     project: &str,
 ) -> Result<BuiltImage, String> {
@@ -205,16 +235,23 @@ pub fn build_and_tag(
         return Err(format_build_error(status.code()));
     }
 
-    let raw_id = read_iid_file(iid_file)?;
-    let image_id = parse_image_id(&raw_id)?;
-    let tag = tag_for_image_id(project, &image_id)?;
+    let metadata_raw = read_optional_regular_text(metadata_file)?;
+    let iid_raw = read_regular_text(iid_file, "built image ID")?;
+    let candidates = candidate_image_ids(metadata_raw.as_deref(), &iid_raw)?;
+    tag_first_addressable(target, &candidates, project)
+}
 
-    let tagged = run_capture(target, &["image", "tag", &image_id, &tag])?;
-    if !tagged.status.success() {
-        let err = String::from_utf8_lossy(&tagged.stderr);
-        return Err(format!("cannot tag built image: {}", err.trim()));
+fn tag_first_addressable(target: LocalTarget, candidates: &[String], project: &str) -> Result<BuiltImage, String> {
+    let mut last_err = String::new();
+    for image_id in candidates {
+        let tag = tag_for_image_id(project, image_id)?;
+        let tagged = run_capture(target, &["image", "tag", image_id, &tag])?;
+        if tagged.status.success() {
+            return Ok(BuiltImage { image_id: image_id.clone(), tag });
+        }
+        last_err = String::from_utf8_lossy(&tagged.stderr).trim().to_owned();
     }
-    Ok(BuiltImage { image_id, tag })
+    Err(format!("cannot tag built image: {last_err}"))
 }
 
 fn collect_docker_env() -> Vec<(&'static str, String)> {
@@ -224,7 +261,21 @@ fn collect_docker_env() -> Vec<(&'static str, String)> {
 }
 
 fn build_args() -> &'static [&'static str] {
-    &["buildx", "build", "--builder", "default", "--load", "--iidfile", "../image.id", "-f", "Dockerfile", "."]
+    &[
+        "buildx",
+        "build",
+        "--builder",
+        "default",
+        "--load",
+        "--provenance=false",
+        "--metadata-file",
+        "../image.json",
+        "--iidfile",
+        "../image.id",
+        "-f",
+        "Dockerfile",
+        ".",
+    ]
 }
 
 fn docker_command(target: LocalTarget) -> Command {
@@ -264,13 +315,26 @@ fn forward_to_stderr(mut reader: impl Read) {
     let _ = stderr.flush();
 }
 
-fn read_iid_file(path: &Path) -> Result<String, String> {
+fn read_regular_text(path: &Path, label: &str) -> Result<String, String> {
     let mut file = mork_sys::open_no_follow(path)
         .and_then(files::require_regular)
-        .map_err(|e| format!("cannot read built image ID: {e}"))?;
+        .map_err(|e| format!("cannot read {label}: {e}"))?;
     let mut text = String::new();
-    file.read_to_string(&mut text).map_err(|e| format!("cannot read built image ID: {e}"))?;
+    file.read_to_string(&mut text).map_err(|e| format!("cannot read {label}: {e}"))?;
     Ok(text)
+}
+
+fn read_optional_regular_text(path: &Path) -> Result<Option<String>, String> {
+    match mork_sys::open_no_follow(path) {
+        Ok(file) => {
+            let mut file = files::require_regular(file).map_err(|e| format!("cannot read build metadata: {e}"))?;
+            let mut text = String::new();
+            file.read_to_string(&mut text).map_err(|e| format!("cannot read build metadata: {e}"))?;
+            Ok(Some(text))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read build metadata: {e}")),
+    }
 }
 
 #[cfg(test)]
@@ -390,6 +454,23 @@ mod tests {
         let bargs = build_args();
         assert!(bargs.windows(2).any(|w| w == ["--builder", "default"]));
         assert!(bargs.contains(&"--load"));
+        assert!(bargs.contains(&"--provenance=false"));
+        assert!(bargs.windows(2).any(|w| w == ["--metadata-file", "../image.json"]));
+        assert!(bargs.windows(2).any(|w| w == ["--iidfile", "../image.id"]));
         assert!(!bargs.contains(&"--push"));
+    }
+
+    #[test]
+    fn metadata_digest_takes_precedence_with_iid_fallback() {
+        let digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let config = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let meta = format!(r#"{{"containerimage.digest":"{digest}"}}"#);
+        assert_eq!(parse_metadata_digest(&meta).unwrap(), Some(digest.into()));
+        assert_eq!(candidate_image_ids(Some(&meta), config).unwrap(), vec![digest, config]);
+        assert_eq!(candidate_image_ids(Some(&meta), digest).unwrap(), vec![digest]);
+        assert_eq!(candidate_image_ids(Some("{}"), config).unwrap(), vec![config]);
+        assert_eq!(candidate_image_ids(None, config).unwrap(), vec![config]);
+        assert!(parse_metadata_digest("not json").is_err());
+        assert!(parse_metadata_digest(r#"{"containerimage.digest":"bad"}"#).is_err());
     }
 }

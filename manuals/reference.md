@@ -2210,8 +2210,8 @@ It never discovers a recipe or Dockerfile from an untrusted checkout and never p
 
 The command targets only the local Docker daemon and local `default` Buildx builder.
 It refuses a non-local `DOCKER_HOST` (only a `unix:///` socket path is accepted), a non-default `DOCKER_CONTEXT` or `BUILDX_BUILDER`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` and `DOCKER_BUILDKIT=0`.
-When `DOCKER_HOST` is unset it passes `--context default` and `DOCKER_CONTEXT=default`, inspects the `default` context endpoint to verify it is local, and always passes `--builder default`, `BUILDX_BUILDER=default` and `--load` after verifying `buildx inspect default` reports the `docker` driver on a local endpoint.
-A selected nonlocal context or remote Buildx builder therefore cannot receive CLI payloads.
+When `DOCKER_HOST` is unset it passes `--context default` and `DOCKER_CONTEXT=default`, inspects the `default` context endpoint to verify it is local, and always passes `--builder default`, `BUILDX_BUILDER=default`, `--load` and `--provenance=false` after verifying `buildx inspect default` reports the `docker` driver on a local endpoint.
+A selected nonlocal context or remote Buildx builder therefore cannot receive CLI payloads, and disabling provenance attestations keeps repeated cached builds on the same digest.
 
 The recipe is a standalone TOML file rejecting unknown keys:
 
@@ -2255,7 +2255,7 @@ binary = "/home/operator/.local/lib/node_modules/@openai/codex/node_modules/@ope
 binary = "/home/operator/.local/share/agy/agy-bin"
 ```
 
-Docker's build output streams to stderr, and on success `mork image build <recipe>` tags the built image locally as `mork-agent-<project>:<first-16-hex-of-image-id>` (logged to stderr) and prints the immutable built image ID (`sha256:<64-hex>`) on stdout.
+Docker's build output streams to stderr, and on success `mork image build <recipe>` resolves the built image's local `sha256:<64-hex>` digest (from Buildx's metadata `containerimage.digest`, falling back to `--iidfile` on classic storage), tags it locally as `mork-agent-<project>:<first-16-hex-of-image-id>` (logged to stderr) and prints that immutable digest on stdout.
 To rebuild safely after updating a CLI, a lockfile or even a mutable `base_image` tag, run `mork image build <recipe>` again: any change produces a new image ID and a new local tag without moving or deleting earlier tags, so running containers stay on their existing image.
 Invalid arguments exit with code 2, and a missing `docker` binary, unreachable daemon, refused remote target, missing or invalid input or failed build prints a plain error on stderr and exits with code 1.
 
