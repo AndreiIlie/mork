@@ -83,7 +83,7 @@ pub fn load(path: &Path) -> Result<(Recipe, PathBuf), String> {
 pub fn parse(text: &str) -> Result<Recipe, String> {
     // Never include TOML snippets or serde type-mismatch values, which can contain host paths.
     let recipe: Recipe = toml::from_str(text).map_err(|e| {
-        let line = e.span().map(|r| text[..r.start].bytes().filter(|&b| b == b'\n').count() + 1);
+        let line = e.span().map(|r| crate::config::line_of(text, r.start));
         match line {
             Some(n) => format!("invalid recipe TOML at line {n}: check syntax, field names and value types"),
             None => "invalid recipe TOML: check syntax, field names and value types".to_owned(),

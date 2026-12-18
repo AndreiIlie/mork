@@ -85,7 +85,7 @@ pub(crate) fn read_text(path: &Path) -> Result<(String, Config), ConfigError> {
     Ok((text, cfg))
 }
 
-fn line_of(text: &str, offset: usize) -> usize {
+pub(crate) fn line_of(text: &str, offset: usize) -> usize {
     text.get(..offset).map_or(1, |s| s.matches('\n').count() + 1)
 }
 
