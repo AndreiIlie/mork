@@ -91,7 +91,7 @@ impl<'a> ScopedContainer<'a> {
 
     /// Explicitly force-removes the container and surfaces any daemon cleanup error.
     pub fn remove(mut self) -> Result<(), AttachError> {
-        self.client.remove_container(&self.id, true)?;
+        self.client.remove_container(&self.id)?;
         self.removed = true;
         Ok(())
     }
@@ -100,7 +100,7 @@ impl<'a> ScopedContainer<'a> {
 impl Drop for ScopedContainer<'_> {
     fn drop(&mut self) {
         if !self.removed {
-            let _ = self.client.remove_container(&self.id, true);
+            let _ = self.client.remove_container(&self.id);
             self.removed = true;
         }
     }

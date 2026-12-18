@@ -9,14 +9,13 @@ pub mod smoke;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 
 pub use client::{ContainerCreateConfig, ContainerExit, ContainerInspect, ContainerState, DockerClient};
 pub use frame::StreamKind;
 pub use session::{AttachEnd, AttachEvent, AttachOptions, AttachReader, AttachSession, AttachWriter, GapReason};
 pub use smoke::{DEFAULT_SMOKE_IMAGE, SmokeReport, run_smoke};
 
-use super::{docker, launch};
+use super::docker;
 
 /// Default local Docker daemon Unix socket path when neither `DOCKER_HOST` nor `default` context overrides it.
 pub const DEFAULT_DOCKER_SOCKET: &str = "/var/run/docker.sock";
@@ -75,77 +74,22 @@ pub fn unix_socket_path(endpoint: &str) -> Result<PathBuf, AttachError> {
 
 /// Validates inherited Docker environment variables for attach, refusing remote daemons and TLS overrides.
 pub fn validate_attach_env(env: &[(&str, &str)]) -> Result<Option<PathBuf>, AttachError> {
-    let mut socket = None;
-    for &(key, value) in env {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match key {
-            "DOCKER_HOST" => {
-                let path = unix_socket_path(trimmed).map_err(|_| {
-                    AttachError::Env(
-                        "refusing non-local DOCKER_HOST; mork container only targets a local Unix socket".into(),
-                    )
-                })?;
-                socket = Some(path);
-            }
-            "DOCKER_CONTEXT" if trimmed != "default" => {
-                return Err(AttachError::Env(
-                    "refusing non-local DOCKER_CONTEXT; mork container only uses the default context".into(),
-                ));
-            }
-            "DOCKER_TLS_VERIFY" => {
-                return Err(AttachError::Env(
-                    "refusing DOCKER_TLS_VERIFY; mork container only targets a local Docker daemon".into(),
-                ));
-            }
-            "DOCKER_CERT_PATH" => {
-                return Err(AttachError::Env(
-                    "refusing DOCKER_CERT_PATH; mork container only targets a local Docker daemon".into(),
-                ));
-            }
-            _ => {}
-        }
-    }
-    Ok(socket)
+    docker::validate_daemon_env("mork container", env).map_err(AttachError::Env)?;
+    let host = env.iter().rev().find(|(k, v)| *k == "DOCKER_HOST" && !v.trim().is_empty());
+    host.map(|(_, v)| unix_socket_path(v.trim())).transpose()
 }
 
 /// Resolves and validates the local Docker Unix socket path from environment and the `default` context.
 pub fn resolve_local_socket() -> Result<PathBuf, AttachError> {
-    const KEYS: [&str; 4] = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"];
-    let vars: Vec<(&str, String)> = KEYS.into_iter().filter_map(|k| std::env::var(k).ok().map(|v| (k, v))).collect();
+    let vars = docker::collect_docker_env();
     let refs: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
     if let Some(path) = validate_attach_env(&refs)? {
         return Ok(path);
     }
-    inspect_default_context_socket()
-}
-
-fn inspect_default_context_socket() -> Result<PathBuf, AttachError> {
-    let mut cmd = Command::new("docker");
-    launch::without_git_env(&mut cmd);
-    cmd.env_remove("DOCKER_HOST")
-        .env_remove("DOCKER_TLS_VERIFY")
-        .env_remove("DOCKER_CERT_PATH")
-        .env("DOCKER_CONTEXT", "default")
-        .args(["--context", "default", "context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let output = match cmd.output() {
-        Ok(out) => out,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(PathBuf::from(DEFAULT_DOCKER_SOCKET)),
-        Err(e) => return Err(AttachError::Io(e)),
-    };
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        return Err(AttachError::Env(format!("cannot inspect Docker `default` context: {}", err.trim())));
+    match docker::default_context_endpoint().map_err(AttachError::Env)? {
+        Some(endpoint) if !endpoint.is_empty() => unix_socket_path(&endpoint),
+        _ => Ok(PathBuf::from(DEFAULT_DOCKER_SOCKET)),
     }
-    let endpoint = String::from_utf8_lossy(&output.stdout);
-    let trimmed = endpoint.trim();
-    docker::validate_context_endpoint(trimmed).map_err(AttachError::Env)?;
-    if trimmed.is_empty() { Ok(PathBuf::from(DEFAULT_DOCKER_SOCKET)) } else { unix_socket_path(trimmed) }
 }
 
 #[cfg(test)]

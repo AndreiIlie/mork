@@ -7,27 +7,7 @@ set -euo pipefail
 MORK_BIN="${MORK_BIN:-mork}"
 BASE_IMAGE="${BASE_IMAGE:-node:24-bookworm-slim}"
 
-# Refuse remote Docker environment variables before running any docker command.
-if [ -n "${DOCKER_HOST:-}" ]; then
-    if [[ ! "$DOCKER_HOST" =~ ^unix:///[^[:space:]]+$ ]] \
-        || [[ "${DOCKER_HOST#unix:///}" == *//* ]] \
-        || [[ "$DOCKER_HOST" == */ ]] \
-        || [[ "$DOCKER_HOST" == */./* ]] \
-        || [[ "$DOCKER_HOST" == */../* ]] \
-        || [[ "$DOCKER_HOST" == */. ]] \
-        || [[ "$DOCKER_HOST" == */.. ]]; then
-        echo "error: refusing non-local DOCKER_HOST; only a local unix:/// socket is allowed" >&2
-        exit 1
-    fi
-fi
-if [ -n "${DOCKER_CONTEXT:-}" ] && [ "$DOCKER_CONTEXT" != "default" ]; then
-    echo "error: refusing non-local DOCKER_CONTEXT ($DOCKER_CONTEXT)" >&2
-    exit 1
-fi
-if [ -n "${DOCKER_TLS_VERIFY:-}" ] || [ -n "${DOCKER_CERT_PATH:-}" ]; then
-    echo "error: refusing remote Docker TLS environment variables" >&2
-    exit 1
-fi
+. "$(dirname "$0")/docker-local-guard.sh"
 
 docker_local() {
     if [ -n "${DOCKER_HOST:-}" ]; then
@@ -91,7 +71,7 @@ if docker_local container inspect "$smoke_cid" >/dev/null 2>&1; then
 fi
 
 echo "==> 2. Verify mork container attach --logs --json drains final live frames on stdin EOF and reports exit code"
-attach_cid="$(docker_local create -i --network none "$BASE_IMAGE" /bin/sh -c '
+attach_cid="$(docker_local run -id --network none "$BASE_IMAGE" /bin/sh -c '
     printf "PRIOR_OUT\n"
     printf "PRIOR_ERR\n" >&2
     while IFS= read -r line; do
@@ -104,7 +84,6 @@ attach_cid="$(docker_local create -i --network none "$BASE_IMAGE" /bin/sh -c '
         esac
     done
 ')"
-docker_local start "$attach_cid" >/dev/null
 
 for _ in $(seq 1 50); do
     if docker_local logs "$attach_cid" 2>&1 | grep -q 'PRIOR_OUT'; then

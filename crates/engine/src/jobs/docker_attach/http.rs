@@ -35,15 +35,7 @@ impl Response {
 /// Upgraded hijacked Docker attach stream plus any bytes buffered past `\r\n\r\n`.
 pub struct Upgraded {
     pub stream: UnixStream,
-    pub headers: Vec<(String, String)>,
     pub trailing: Vec<u8>,
-}
-
-impl Upgraded {
-    /// Returns the first header value matching `name` ASCII case-insensitively.
-    pub fn header(&self, name: &str) -> Option<&str> {
-        find_header(&self.headers, name)
-    }
 }
 
 /// Sends one HTTP/1.1 request over the local Unix socket and reads its framed response body.
@@ -85,7 +77,7 @@ pub fn upgrade_tcp(socket: &Path, method: &str, target: &str) -> Result<Upgraded
     }
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
-    Ok(Upgraded { stream, headers: head.headers, trailing: head.extra })
+    Ok(Upgraded { stream, trailing: head.extra })
 }
 
 /// Extracts a readable Docker Engine error message from an HTTP error response body.

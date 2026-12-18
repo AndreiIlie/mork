@@ -92,11 +92,6 @@ impl DockerClient {
         Ok(Self { socket, api_prefix })
     }
 
-    /// Returns the validated local Unix socket path.
-    pub fn socket_path(&self) -> &Path {
-        &self.socket
-    }
-
     /// Returns the negotiated API version path prefix (e.g. `"/v1.48"` or `""`).
     pub fn api_prefix(&self) -> &str {
         &self.api_prefix
@@ -262,10 +257,10 @@ impl DockerClient {
         }
     }
 
-    /// Removes one container by exact ID (`DELETE /containers/{id}?force=1|0`); treats 404 as already removed.
-    pub fn remove_container(&self, id: &str, force: bool) -> Result<(), AttachError> {
+    /// Force-removes one container by exact ID (`DELETE /containers/{id}?force=1`); treats 404 as already removed.
+    pub fn remove_container(&self, id: &str) -> Result<(), AttachError> {
         let id = validate_container_id(id)?;
-        let target = self.path(&format!("/containers/{id}?force={}", usize::from(force)));
+        let target = self.path(&format!("/containers/{id}?force=1"));
         let resp = request(&self.socket, "DELETE", &target, None, MAX_JSON_BODY, Some(CONTROL_TIMEOUT))?;
         if matches!(resp.status, 200 | 204 | 404) { Ok(()) } else { Err(docker_http_error(resp.status, &resp.body)) }
     }

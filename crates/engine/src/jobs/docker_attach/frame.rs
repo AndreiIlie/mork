@@ -2,8 +2,6 @@
 
 use std::io::{self, Cursor, Read};
 
-use serde::Serialize;
-
 use super::AttachError;
 
 /// Byte length of every Docker non-TTY multiplexed stream frame header.
@@ -12,8 +10,7 @@ pub const HEADER_LEN: usize = 8;
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
 
 /// Output stream channel carried by a Docker non-TTY multiplexed frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamKind {
     Stdout,
     Stderr,

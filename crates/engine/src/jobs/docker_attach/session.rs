@@ -8,8 +8,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use serde::Serialize;
-
 use super::AttachError;
 use super::client::DockerClient;
 use super::frame::{FrameReader, PrefixedReader, StreamKind};
@@ -22,8 +20,7 @@ pub struct AttachOptions {
 }
 
 /// Explains why a disconnect/reconnect gap notice is emitted ahead of live frames.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GapReason {
     LiveOnly,
     RetainedCatchUp,
@@ -97,20 +94,6 @@ impl AttachSession {
         (self.writer, self.reader)
     }
 
-    /// Borrows the stdin writer half.
-    pub fn writer(&mut self) -> &mut AttachWriter {
-        &mut self.writer
-    }
-
-    /// Borrows the output reader half.
-    pub fn reader(&mut self) -> &mut AttachReader {
-        &mut self.reader
-    }
-
-    /// Detaches the client socket without stopping the container or closing container stdin.
-    pub fn detach(&self) {
-        self.writer.detach();
-    }
 }
 
 impl AttachWriter {
@@ -147,13 +130,7 @@ impl AttachWriter {
 
     /// Closes only the local attach socket, unblocking any reader without touching container stdin or state.
     pub fn detach(&self) {
-        self.detached.store(true, Ordering::SeqCst);
-        let _ = self.stream.shutdown(Shutdown::Both);
-    }
-
-    /// Reports whether `detach()` has been called on this session.
-    pub fn is_detached(&self) -> bool {
-        self.detached.load(Ordering::SeqCst)
+        detach_stream(&self.stream, &self.detached);
     }
 }
 
@@ -180,25 +157,14 @@ impl AttachReader {
         poll: Duration,
         should_stop: impl Fn() -> bool,
     ) -> Result<Option<AttachEvent>, AttachError> {
-        if let Some(ev) = self.pending.pop_front() {
-            return Ok(Some(ev));
-        }
         self.frames.get_ref().get_ref().set_read_timeout(Some(poll))?;
         loop {
-            if self.is_detached() {
-                return Ok(None);
-            }
             if should_stop() {
-                self.detached.store(true, Ordering::SeqCst);
-                let _ = self.frames.get_ref().get_ref().shutdown(Shutdown::Both);
-                return Ok(None);
+                detach_stream(self.frames.get_ref().get_ref(), &self.detached);
             }
-            match self.frames.next_frame() {
-                Ok(Some(frame)) => return Ok(Some(AttachEvent::Live { stream: frame.stream, data: frame.payload })),
-                Ok(None) => return Ok(None),
+            match self.next_event() {
                 Err(AttachError::Io(e)) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
-                Err(_) if self.is_detached() => return Ok(None),
-                Err(err) => return Err(err),
+                result => return result,
             }
         }
     }
@@ -212,6 +178,11 @@ impl AttachReader {
     pub fn end(&self) -> AttachEnd {
         if self.is_detached() { AttachEnd::Detached } else { AttachEnd::StreamEof }
     }
+}
+
+fn detach_stream(stream: &UnixStream, detached: &AtomicBool) {
+    detached.store(true, Ordering::SeqCst);
+    let _ = stream.shutdown(Shutdown::Both);
 }
 
 fn build_catch_up_events(
