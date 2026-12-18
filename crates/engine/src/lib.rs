@@ -23,6 +23,7 @@ pub mod files;
 mod forge;
 pub mod git;
 mod github;
+pub mod images;
 pub mod init;
 pub mod jobs;
 mod lock;

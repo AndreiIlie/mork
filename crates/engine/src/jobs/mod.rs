@@ -2,6 +2,7 @@
 
 pub mod bounded;
 pub mod context;
+pub mod docker;
 pub mod door_dispatch;
 pub mod door_files;
 pub mod door_http;

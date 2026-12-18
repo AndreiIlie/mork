@@ -2201,6 +2201,71 @@ Add a `[pools.<name>]` entry with `cli = "claude"` for each Claude subscription,
 Invalid arguments exit with code 2.
 A refused registration prints its reason and exits with code 1.
 
+### mork image
+
+`mork image build <recipe>` builds a local Docker agent image from a standalone trusted TOML recipe, placing project dependencies in cached layers below the agent CLI payloads.
+Only a trusted operator may invoke this command, using trusted recipes and local CLI payloads, and no agent seat or container is ever given access to the Docker socket.
+The command needs no running engine, no Mork home and no `mork.toml` change, and is refused inside a wall.
+It never discovers a recipe or Dockerfile from an untrusted checkout and never pushes an image.
+
+The command targets only the local Docker daemon and local `default` Buildx builder.
+It refuses a non-local `DOCKER_HOST` (only a `unix:///` socket path is accepted), a non-default `DOCKER_CONTEXT` or `BUILDX_BUILDER`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` and `DOCKER_BUILDKIT=0`.
+When `DOCKER_HOST` is unset it passes `--context default` and `DOCKER_CONTEXT=default`, inspects the `default` context endpoint to verify it is local, and always passes `--builder default`, `BUILDX_BUILDER=default` and `--load` after verifying `buildx inspect default` reports the `docker` driver on a local endpoint.
+A selected nonlocal context or remote Buildx builder therefore cannot receive CLI payloads.
+
+The recipe is a standalone TOML file rejecting unknown keys:
+
+- `project`: project name (1 to 64 ASCII letters, digits, `.`, `_` or `-`, starting and ending with a letter or digit, no consecutive separators), used for `/work/<project>` and the lowercased tag prefix `mork-agent-<project>`.
+- `base_image`: single image reference for `FROM` with no whitespace or quotes.
+- `project_dockerfile`: optional project-specific Dockerfile lines placed after `FROM` and before dependency installation; `FROM`, `ARG`, `COPY` and `ADD` instructions are refused so lower layers never depend on build arguments or CLI payloads.
+- `source_dir`: operator-chosen source directory (resolved relative to the recipe file if relative) from which only `inputs` are staged; symlinks are refused.
+- `inputs`: non-empty list of relative file paths inside `source_dir` (normal path components only, no duplicates or parent/child collisions).
+- `deps_command`: single-line shell command run in `/work/<project>` to install dependencies.
+- `deps_dir`: relative path inside `/work/<project>` (such as `node_modules`) verified to exist after `deps_command`.
+- `[clis.<name>]`: at least one of `claude`, `codex` and `agy`, each naming its standalone regular executable in `binary` and any companion files one by one in `companions = [{ source = "...", dest = "..." }]` with normalized absolute container paths outside `/work/<project>`.
+
+Staging creates a private `0700` temporary folder removed on exit, opens `inputs` beneath `source_dir` and CLI payloads without following symlinks, refuses symlinks and special files, stream-copies files while normalizing modes (`0644` or `0755`), and embeds no host path, state or credential in the context, Dockerfile, tag or output.
+When an installed CLI path on the host is a symlink to a versioned executable, pass the resolved file path (for example from `readlink -f`).
+For Codex, point `binary` at the native executable inside the package rather than its Node wrapper script.
+
+The generated Dockerfile uses a fixed order with no `ARG` instructions: `FROM <base_image>`, optional `project_dockerfile`, `WORKDIR /work/<project>`, `COPY ["inputs/", "/work/<project>/"]`, `RUN ( <deps_command> ) && test -d '/work/<project>/<deps_dir>'`, and last one `COPY` per CLI binary (to `/usr/local/bin/<name>`) and companion in `claude`, `codex`, `agy` order.
+Because nothing below the CLI copies reads a CLI file or build argument and no undeclared source file is staged, updating only a CLI reuses the dependency layer, editing only an undeclared source file reuses every layer, and changing a lockfile or declared input reruns `deps_command`.
+
+Example recipe for a Node project using `npm ci` (a browser download configured under `node_modules` stays cached with the same layer, and `chown -R 1000:1000 node_modules` in the same `RUN` lets a UID 1000 builder write to its private copy):
+
+```toml
+project = "shop"
+base_image = "node:24-bookworm-slim"
+project_dockerfile = """
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+ENV PLAYWRIGHT_BROWSERS_PATH=/work/shop/node_modules/.browsers
+"""
+source_dir = "/home/operator/checkouts/shop"
+inputs = ["package.json", "package-lock.json", ".npmrc"]
+deps_command = "npm ci --no-audit --no-fund && chown -R 1000:1000 node_modules"
+deps_dir = "node_modules"
+
+[clis.claude]
+binary = "/home/operator/.local/share/claude/versions/2.1.0"
+
+[clis.codex]
+binary = "/home/operator/.local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/codex/codex"
+
+[clis.agy]
+binary = "/home/operator/.local/share/agy/agy-bin"
+```
+
+Docker's build output streams to stderr, and on success `mork image build <recipe>` tags the built image locally as `mork-agent-<project>:<first-16-hex-of-image-id>` (logged to stderr) and prints the immutable built image ID (`sha256:<64-hex>`) on stdout.
+To rebuild safely after updating a CLI, a lockfile or even a mutable `base_image` tag, run `mork image build <recipe>` again: any change produces a new image ID and a new local tag without moving or deleting earlier tags, so running containers stay on their existing image.
+Invalid arguments exit with code 2, and a missing `docker` binary, unreachable daemon, refused remote target, missing or invalid input or failed build prints a plain error on stderr and exits with code 1.
+
+Dependencies live at `/work/<project>/<deps_dir>`, the path where a container mounts the checkout.
+So a read-only checkout bind mount does not hide the installed dependencies, reviewers share one fresh, initially empty, read-only named volume per immutable image mounted at `/work/<project>/<deps_dir>` over a read-only checkout that holds an empty mount point; Docker populates the volume from the image once and refuses writes.
+Create a new named volume for every new image and never reuse a stale volume after a dependency change.
+A builder that needs writes uses a private writable checkout copy and a private writable copy or volume of `<deps_dir>`.
+Docker's experimental `type=image` mount is an optional alternative on hosts that support it, never a requirement.
+Run `docs/docker-image-demo.sh` on a Docker host to verify cache reuse, lockfile invalidation, source-only invariance, mutable base tag immutability, remote-target refusals and the reviewer/builder mount layout with safe offline fixtures.
+
 ### mork login
 
 `mork login claude <pool>|codex|agy` starts the CLI's sign-in in an interactive wall with `login-home/` as its home and working folder.

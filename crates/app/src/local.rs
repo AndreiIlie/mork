@@ -455,3 +455,29 @@ fn init_usage() -> i32 {
     eprintln!("mork init [<repo>] [--name <project>] [--prefix <letters>] [--test <command>]");
     2
 }
+
+/// `mork image build <recipe>`: builds a local Docker agent image from a standalone trusted recipe.
+pub fn image(rest: &[String]) -> i32 {
+    if inside_wall() {
+        return fail("mork image is refused inside a wall");
+    }
+    let Some(sub) = rest.first().map(String::as_str) else {
+        return image_usage();
+    };
+    if sub != "build" || rest.len() != 2 || rest[1].is_empty() || rest[1].starts_with('-') {
+        return image_usage();
+    }
+    match mork_engine::images::build(Path::new(&rest[1])) {
+        Ok(built) => {
+            eprintln!("mork image build: tagged {}", built.tag);
+            println!("{}", built.image_id);
+            0
+        }
+        Err(error) => fail(&format!("mork image build: {error}")),
+    }
+}
+
+fn image_usage() -> i32 {
+    eprintln!("mork image build <recipe>");
+    2
+}
