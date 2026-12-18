@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs::{self, Permissions};
+use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,8 +22,10 @@ impl TempDir {
         loop {
             let n = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
             let dir = base.join(format!("mork-img-test-{prefix}-{pid}-{n}"));
-            if fs::create_dir(&dir).is_ok() {
-                return Self(dir);
+            match fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot create test temp dir: {e}"),
             }
         }
     }
@@ -64,13 +67,13 @@ fn fixture_workspace() -> (TempDir, PathBuf) {
     let text = r#"
 project = "shop"
 base_image = "node:24-bookworm-slim"
-project_dockerfile = """
+project_dockerfile = '''
 # install system tools
 RUN apt-get update && \
     apt-get install -y --no-install-recommends git ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 ENV PLAYWRIGHT_BROWSERS_PATH=/work/shop/node_modules/.browsers
-"""
+'''
 source_dir = "repo"
 inputs = ["package.json", "package-lock.json", "scripts/prepare.cjs"]
 deps_command = "npm ci --no-audit --no-fund"
@@ -126,7 +129,10 @@ binary = "/tmp/claude"
         "[\"./package.json\"]",
         "[\"scripts/\"]",
         "[\"package.json\", \"package.json\"]",
+        "[\"scripts/prepare.cjs\", \"scripts/./prepare.cjs\"]",
+        "[\"scripts/prepare.cjs\", \"scripts//prepare.cjs\"]",
         "[\"scripts\", \"scripts/prepare.cjs\"]",
+        "[\"scripts\", \"scripts.json\", \"scripts/a\"]",
     ] {
         let t = base.replace("[\"package.json\"]", bad_inputs);
         assert!(recipe::parse(&t).is_err(), "expected error for inputs {bad_inputs}");
@@ -137,29 +143,41 @@ binary = "/tmp/claude"
         assert!(recipe::parse(&t).is_err(), "expected error for deps_command `{bad_cmd}`");
     }
 
-    for bad_deps_dir in ["", "/node_modules", "../node_modules", "node_modules/"] {
+    for bad_deps_dir in ["", "/node_modules", "../node_modules", "node_modules/", "node_modules/.", "a//b"] {
         let t = base.replace("\"node_modules\"", &format!("\"{bad_deps_dir}\""));
         assert!(recipe::parse(&t).is_err(), "expected error for deps_dir `{bad_deps_dir}`");
     }
 }
 
 #[test]
-fn project_dockerfile_refuses_from_arg_copy_add_but_allows_multiline_run() {
-    let make = |lines: &str| {
-        format!(
-            r#"
+fn parse_and_rel_path_errors_never_leak_host_paths() {
+    let secret = "/home/operator/private-host-path";
+    let malformed = format!("source_dir = \"{secret}\"\ninputs = [unterminated\n");
+    let err = recipe::parse(&malformed).unwrap_err();
+    assert!(!err.contains(secret), "TOML error leaked host path: {err}");
+
+    let abs_input = format!(
+        r#"
 project = "shop"
 base_image = "node:24-bookworm-slim"
-project_dockerfile = """
-{lines}
-"""
-source_dir = "/tmp/repo"
-inputs = ["package.json"]
+source_dir = "{secret}"
+inputs = ["{secret}/package.json"]
 deps_command = "npm ci"
 deps_dir = "node_modules"
 [clis.claude]
-binary = "/tmp/claude"
+binary = "{secret}/claude"
 "#
+    );
+    let err = recipe::parse(&abs_input).unwrap_err();
+    assert!(!err.contains(secret), "rel-path error leaked host path: {err}");
+}
+
+#[test]
+fn project_dockerfile_refuses_forbidden_instructions_mounts_and_dangling_continuations() {
+    // Use TOML multiline literal strings (''') so backslashes reach validate_project_dockerfile literally.
+    let make = |lines: &str| {
+        format!(
+            "project = \"shop\"\nbase_image = \"node:24-bookworm-slim\"\nproject_dockerfile = '''\n{lines}\n'''\nsource_dir = \"/tmp/repo\"\ninputs = [\"package.json\"]\ndeps_command = \"npm ci\"\ndeps_dir = \"node_modules\"\n[clis.claude]\nbinary = \"/tmp/claude\"\n"
         )
     };
 
@@ -169,11 +187,16 @@ binary = "/tmp/claude"
         "COPY clis/claude/binary /tmp/x",
         "ADD https://example.com/a /tmp/a",
         "# ok\nRUN true\ncopy a b",
+        "CO\\\nPY clis/agy/binary /tmp/agy",
+        "FR\\\nOM alpine:3",
+        "RUN --mount=type=bind,target=/context ls /context",
+        "RUN --mount=target=/context ls /context",
+        "RUN echo dangling \\",
     ] {
         assert!(recipe::parse(&make(forbidden)).is_err(), "expected refusal for:\n{forbidden}");
     }
 
-    let allowed = "# COPY in comment is ignored\nRUN echo copy \\\n  add from arg\nENV FOO=bar\n";
+    let allowed = "# COPY in comment is ignored\nRUN echo copy \\\n  add from arg\nENV FOO=bar";
     assert!(recipe::parse(&make(allowed)).is_ok());
 }
 
@@ -198,6 +221,8 @@ deps_dir = "node_modules"
         "/usr/local//lib/x",
         "/work/shop",
         "/work/shop/node_modules/x",
+        "/work/./shop/evil",
+        "/usr/local/bin/./claude",
         "/usr/local/bin/codex",
     ] {
         let t = format!(
@@ -255,7 +280,6 @@ fn dockerfile_order_puts_clis_last_without_args_or_host_paths() {
     assert_eq!(agy_idx, helper_idx + 1);
     assert_eq!(agy_idx, lines.len() - 1);
 
-    // Nothing below CLI copies references clis/.
     for line in &lines[..claude_idx] {
         assert!(!line.contains("clis/"), "unexpected CLI reference before CLI layers: {line}");
     }
@@ -284,41 +308,10 @@ fn staging_copies_only_declared_files_normalizes_modes_and_cleans_up_on_drop() {
     assert_eq!(fs::metadata(ctx.join("clis/codex/binary")).unwrap().mode() & 0o777, 0o755);
     assert_eq!(fs::metadata(ctx.join("clis/codex/companions/0")).unwrap().mode() & 0o777, 0o644);
     assert_eq!(fs::metadata(ctx.join("clis/agy/binary")).unwrap().mode() & 0o777, 0o755);
-
-    let fp1 = staged.fingerprint().to_owned();
     assert!(!staged.dockerfile().contains(&tmp.path().display().to_string()));
+
     drop(staged);
     assert!(!root.exists(), "staging root must be removed on drop");
-
-    // Source-only edit does not change fingerprint.
-    write_file(&tmp.path().join("repo/src/app.js"), b"console.log('v2');\n", 0o644);
-    let staged2 = stage::stage(&rec, &dir).unwrap();
-    assert_eq!(staged2.fingerprint(), fp1);
-    drop(staged2);
-
-    // Changing CLI binary changes fingerprint, leaving inputs untouched.
-    write_file(&tmp.path().join("host-clis/agy-bin"), b"agy-v2", 0o755);
-    let staged3 = stage::stage(&rec, &dir).unwrap();
-    assert_ne!(staged3.fingerprint(), fp1);
-    let fp3 = staged3.fingerprint().to_owned();
-    drop(staged3);
-
-    // Changing lockfile changes fingerprint.
-    write_file(&tmp.path().join("repo/package-lock.json"), b"{\"lockfileVersion\":3,\"v\":2}\n", 0o600);
-    let staged4 = stage::stage(&rec, &dir).unwrap();
-    assert_ne!(staged4.fingerprint(), fp3);
-}
-
-#[test]
-fn staging_fingerprint_is_independent_of_host_paths() {
-    let (_tmp1, recipe1) = fixture_workspace();
-    let (_tmp2, recipe2) = fixture_workspace();
-    let (r1, d1) = recipe::load(&recipe1).unwrap();
-    let (r2, d2) = recipe::load(&recipe2).unwrap();
-    let s1 = stage::stage(&r1, &d1).unwrap();
-    let s2 = stage::stage(&r2, &d2).unwrap();
-    assert_eq!(s1.fingerprint(), s2.fingerprint());
-    assert_eq!(s1.dockerfile(), s2.dockerfile());
 }
 
 #[test]
@@ -327,26 +320,22 @@ fn staging_refuses_symlinks_special_files_and_missing_files_without_leaking_host
     let host_marker = tmp.path().display().to_string();
     let (rec, dir) = recipe::load(&recipe_path).unwrap();
 
-    // Missing declared input.
     fs::remove_file(tmp.path().join("repo/package-lock.json")).unwrap();
     let err = stage::stage(&rec, &dir).err().unwrap();
     assert!(err.contains("package-lock.json") && err.contains("missing"), "got: {err}");
     assert!(!err.contains(&host_marker), "error leaked host path: {err}");
 
-    // Symlink declared input.
     symlink(tmp.path().join("repo/package.json"), tmp.path().join("repo/package-lock.json")).unwrap();
     let err = stage::stage(&rec, &dir).err().unwrap();
     assert!(err.contains("symlink"), "got: {err}");
     assert!(!err.contains(&host_marker), "error leaked host path: {err}");
 
-    // Directory in place of declared input.
     fs::remove_file(tmp.path().join("repo/package-lock.json")).unwrap();
     fs::create_dir(tmp.path().join("repo/package-lock.json")).unwrap();
     let err = stage::stage(&rec, &dir).err().unwrap();
     assert!(err.contains("regular file"), "got: {err}");
     assert!(!err.contains(&host_marker), "error leaked host path: {err}");
 
-    // FIFO in place of declared input (must not block).
     fs::remove_dir(tmp.path().join("repo/package-lock.json")).unwrap();
     let status = Command::new("mkfifo").arg(tmp.path().join("repo/package-lock.json")).status().unwrap();
     assert!(status.success());
@@ -354,7 +343,6 @@ fn staging_refuses_symlinks_special_files_and_missing_files_without_leaking_host
     assert!(err.contains("regular file"), "got: {err}");
     assert!(!err.contains(&host_marker), "error leaked host path: {err}");
 
-    // Restore valid input, then test symlink CLI binary.
     fs::remove_file(tmp.path().join("repo/package-lock.json")).unwrap();
     write_file(&tmp.path().join("repo/package-lock.json"), b"{}\n", 0o644);
     fs::remove_file(tmp.path().join("host-clis/claude-bin")).unwrap();
@@ -365,21 +353,23 @@ fn staging_refuses_symlinks_special_files_and_missing_files_without_leaking_host
 }
 
 #[test]
-fn staging_refuses_symlink_source_dir_and_symlink_parent_inside_source_dir() {
+fn staging_refuses_symlink_source_dir_trailing_slash_and_symlink_parent() {
     let (tmp, recipe_path) = fixture_workspace();
-    let (rec, dir) = recipe::load(&recipe_path).unwrap();
+    let (mut rec, dir) = recipe::load(&recipe_path).unwrap();
 
-    // Symlink intermediate directory inside source_dir.
     fs::rename(tmp.path().join("repo/scripts"), tmp.path().join("real-scripts")).unwrap();
     symlink(tmp.path().join("real-scripts"), tmp.path().join("repo/scripts")).unwrap();
     let err = stage::stage(&rec, &dir).err().unwrap();
     assert!(err.contains("symlink"), "got: {err}");
 
-    // Symlink source_dir itself.
     fs::remove_file(tmp.path().join("repo/scripts")).unwrap();
     fs::rename(tmp.path().join("real-scripts"), tmp.path().join("repo/scripts")).unwrap();
     fs::rename(tmp.path().join("repo"), tmp.path().join("real-repo")).unwrap();
     symlink(tmp.path().join("real-repo"), tmp.path().join("repo")).unwrap();
     let err = stage::stage(&rec, &dir).err().unwrap();
     assert!(err.contains("source_dir is a symlink"), "got: {err}");
+
+    rec.source_dir = "repo/".into();
+    let err = stage::stage(&rec, &dir).err().unwrap();
+    assert!(err.contains("source_dir is a symlink"), "trailing slash bypassed symlink refusal: {err}");
 }

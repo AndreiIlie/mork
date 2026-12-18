@@ -169,7 +169,7 @@ pub fn link_whole(path: &Path, target: &Path) -> io::Result<()> {
     result
 }
 
-fn temporary<T>(
+pub(crate) fn temporary<T>(
     dir: &Path,
     name: &str,
     create: impl Fn(&Path) -> io::Result<T>,

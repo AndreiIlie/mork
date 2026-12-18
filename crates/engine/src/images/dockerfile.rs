@@ -2,7 +2,8 @@
 
 use std::fmt::Write as _;
 
-use super::recipe::Recipe;
+use super::recipe::{Clis, Recipe};
+use crate::jobs::door_ssh;
 
 /// Renders the Dockerfile for a validated recipe with no `ARG`s and no host paths.
 pub fn render(recipe: &Recipe) -> String {
@@ -18,11 +19,10 @@ pub fn render(recipe: &Recipe) -> String {
     }
     let _ = writeln!(out, "WORKDIR {work_dir}");
     let _ = writeln!(out, "{}", copy_instruction("inputs/", &format!("{work_dir}/")));
-    let _ = writeln!(out, "RUN ( {} ) && test -d {}", recipe.deps_command.trim(), shell_quote(&deps_path));
+    let _ = writeln!(out, "RUN ( {} ) && test -d {}", recipe.deps_command.trim(), door_ssh::quoted(&deps_path));
 
     for (name, payload) in recipe.clis.entries() {
-        let _ =
-            writeln!(out, "{}", copy_instruction(&format!("clis/{name}/binary"), &format!("/usr/local/bin/{name}")));
+        let _ = writeln!(out, "{}", copy_instruction(&format!("clis/{name}/binary"), &Clis::binary_dest(name)));
         for (idx, comp) in payload.companions.iter().enumerate() {
             let _ = writeln!(out, "{}", copy_instruction(&format!("clis/{name}/companions/{idx}"), &comp.dest));
         }
@@ -39,8 +39,4 @@ fn copy_instruction(src: &str, dst: &str) -> String {
     let src_json = serde_json::to_string(src).unwrap_or_else(|_| format!("\"{src}\""));
     let dst_json = serde_json::to_string(dst).unwrap_or_else(|_| format!("\"{dst}\""));
     format!("COPY [{src_json}, {dst_json}]")
-}
-
-fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
 }

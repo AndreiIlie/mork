@@ -1,7 +1,7 @@
 //! Standalone trusted image recipes: TOML parsing and strict path/instruction validation.
 
 use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -63,6 +63,11 @@ impl Clis {
         }
         out
     }
+
+    /// Container installation path for one agent CLI binary.
+    pub fn binary_dest(name: &str) -> String {
+        format!("/usr/local/bin/{name}")
+    }
 }
 
 /// Reads and validates a standalone recipe file, returning it with its parent directory.
@@ -76,7 +81,8 @@ pub fn load(path: &Path) -> Result<(Recipe, PathBuf), String> {
 
 /// Parses and validates a recipe TOML string.
 pub fn parse(text: &str) -> Result<Recipe, String> {
-    let recipe: Recipe = toml::from_str(text).map_err(|e| format!("invalid recipe TOML: {e}"))?;
+    // Use `e.message()` rather than Display so TOML snippets never echo host paths onto stderr.
+    let recipe: Recipe = toml::from_str(text).map_err(|e| format!("invalid recipe TOML: {}", e.message()))?;
     validate(&recipe)?;
     Ok(recipe)
 }
@@ -137,35 +143,45 @@ fn validate_project_dockerfile(text: &str) -> Result<(), String> {
     }
     let normalized = text.replace("\r\n", "\n");
     let mut current = String::new();
+    let mut continuing = false;
     for line in normalized.lines() {
         let trimmed = line.trim();
-        if current.is_empty() && (trimmed.is_empty() || trimmed.starts_with('#')) {
+        if trimmed.starts_with('#') || (!continuing && trimmed.is_empty()) {
             continue;
         }
-        if !current.is_empty() && trimmed.starts_with('#') {
+        let right = line.trim_end();
+        if let Some(prefix) = right.strip_suffix('\\') {
+            // BuildKit concatenates continued lines directly without inserting a space.
+            current.push_str(if current.is_empty() { prefix.trim_start() } else { prefix });
+            continuing = true;
             continue;
         }
-        if let Some(prefix) = trimmed.strip_suffix('\\') {
-            current.push_str(prefix);
-            current.push(' ');
-            continue;
-        }
-        current.push_str(trimmed);
+        current.push_str(if current.is_empty() { trimmed } else { right });
+        continuing = false;
         check_dockerfile_instruction(&current)?;
         current.clear();
     }
-    if !current.is_empty() {
-        check_dockerfile_instruction(&current)?;
+    if continuing {
+        return Err("`project_dockerfile` must not end with a trailing line continuation `\\`".into());
     }
     Ok(())
 }
 
 fn check_dockerfile_instruction(instruction: &str) -> Result<(), String> {
-    let keyword = instruction.split_whitespace().next().unwrap_or_default().to_ascii_uppercase();
+    let mut tokens = instruction.split_whitespace();
+    let keyword = tokens.next().unwrap_or_default().to_ascii_uppercase();
     if matches!(keyword.as_str(), "FROM" | "ARG" | "COPY" | "ADD") {
         return Err(format!(
             "`project_dockerfile` must not contain `{keyword}` instructions; use `base_image` and `inputs` instead"
         ));
+    }
+    if keyword == "RUN" {
+        for flag in tokens.take_while(|t| t.starts_with("--")) {
+            let lower = flag.to_ascii_lowercase();
+            if lower == "--mount" || lower.starts_with("--mount=") {
+                return Err("`project_dockerfile` must not use `RUN --mount`".into());
+            }
+        }
     }
     Ok(())
 }
@@ -177,14 +193,18 @@ fn validate_host_path(value: &str, field: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn has_normalized_segments(rel: &str) -> bool {
+    !rel.is_empty()
+        && !rel.contains('\\')
+        && !rel.chars().any(char::is_control)
+        && rel.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
 fn validate_rel_path(path: &str, field: &str) -> Result<(), String> {
-    if path.is_empty()
-        || path.ends_with('/')
-        || path.contains('\\')
-        || path.chars().any(char::is_control)
-        || !Path::new(path).components().all(|c| matches!(c, Component::Normal(_)))
-    {
-        return Err(format!("`{field}` entry `{path}` must be a relative path with normal components only"));
+    if !has_normalized_segments(path) {
+        return Err(format!(
+            "`{field}` contains an invalid relative path; use normal segments without leading/trailing `/` or `.`/`..`"
+        ));
     }
     Ok(())
 }
@@ -200,10 +220,13 @@ fn validate_inputs(inputs: &[String]) -> Result<(), String> {
             return Err(format!("duplicate `inputs` entry `{input}`"));
         }
     }
-    let ordered: Vec<&str> = seen.into_iter().collect();
-    for pair in ordered.windows(2) {
-        if pair[1].starts_with(&format!("{}/", pair[0])) {
-            return Err(format!("`inputs` entry `{}` collides with `{}`", pair[0], pair[1]));
+    for input in &seen {
+        let mut prefix = *input;
+        while let Some((parent, _)) = prefix.rsplit_once('/') {
+            if seen.contains(parent) {
+                return Err(format!("`inputs` entry `{parent}` collides with `{input}`"));
+            }
+            prefix = parent;
         }
     }
     Ok(())
@@ -222,7 +245,7 @@ fn validate_clis(clis: &Clis, project: &str) -> Result<(), String> {
         return Err("`clis` must configure at least one of `claude`, `codex` or `agy`".into());
     }
     let work_prefix = format!("/work/{project}");
-    let mut dests: BTreeSet<String> = entries.iter().map(|(name, _)| format!("/usr/local/bin/{name}")).collect();
+    let mut dests: BTreeSet<String> = entries.iter().map(|(name, _)| Clis::binary_dest(name)).collect();
     for (name, payload) in entries {
         validate_host_path(&payload.binary, &format!("clis.{name}.binary"))?;
         for comp in &payload.companions {
@@ -237,18 +260,11 @@ fn validate_clis(clis: &Clis, project: &str) -> Result<(), String> {
 }
 
 fn validate_container_dest(dest: &str, work_prefix: &str) -> Result<(), String> {
-    if !dest.starts_with('/')
-        || dest == "/"
-        || dest.ends_with('/')
-        || dest.contains("//")
-        || dest.contains('\\')
-        || dest.chars().any(char::is_control)
-    {
+    let Some(rel) = dest.strip_prefix('/') else {
         return Err(format!("companion `dest` `{dest}` must be a normalized absolute container file path"));
-    }
-    let rel = &dest[1..];
-    if !Path::new(rel).components().all(|c| matches!(c, Component::Normal(_))) {
-        return Err(format!("companion `dest` `{dest}` must not contain `.` or `..` components"));
+    };
+    if !has_normalized_segments(rel) {
+        return Err(format!("companion `dest` `{dest}` must be a normalized absolute container file path"));
     }
     if dest == work_prefix || dest.starts_with(&format!("{work_prefix}/")) {
         return Err(format!("companion `dest` `{dest}` must not target `{work_prefix}`"));

@@ -67,7 +67,7 @@ pub fn validate_local_endpoint(endpoint: &str) -> Result<(), String> {
     if path.is_empty()
         || path.contains('\\')
         || path.chars().any(|c| c.is_ascii_whitespace() || c.is_control())
-        || !Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+        || !path.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
     {
         return Err("Docker unix:/// socket path is invalid".into());
     }
@@ -225,7 +225,10 @@ pub fn build_and_tag(
     project: &str,
 ) -> Result<BuiltImage, String> {
     let mut cmd = docker_command(target);
-    cmd.args(build_args()).current_dir(context_dir).stdout(Stdio::piped()).stderr(Stdio::inherit());
+    cmd.args(build_args(context_dir, metadata_file, iid_file))
+        .current_dir(context_dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
     let mut child = cmd.spawn().map_err(|e| format_spawn_error(e.kind(), &e.to_string()))?;
     if let Some(stdout) = child.stdout.take() {
         forward_to_stderr(stdout);
@@ -260,22 +263,34 @@ fn collect_docker_env() -> Vec<(&'static str, String)> {
     KEYS.into_iter().filter_map(|k| std::env::var(k).ok().map(|v| (k, v))).collect()
 }
 
-fn build_args() -> &'static [&'static str] {
-    &[
-        "buildx",
-        "build",
-        "--builder",
-        "default",
-        "--load",
-        "--provenance=false",
-        "--metadata-file",
-        "../image.json",
-        "--iidfile",
-        "../image.id",
-        "-f",
-        "Dockerfile",
-        ".",
+fn build_args(context_dir: &Path, metadata_file: &Path, iid_file: &Path) -> Vec<std::ffi::OsString> {
+    let meta_arg = sibling_relative(context_dir, metadata_file);
+    let iid_arg = sibling_relative(context_dir, iid_file);
+    vec![
+        "buildx".into(),
+        "build".into(),
+        "--builder".into(),
+        "default".into(),
+        "--load".into(),
+        "--provenance=false".into(),
+        "--metadata-file".into(),
+        meta_arg,
+        "--iidfile".into(),
+        iid_arg,
+        "-f".into(),
+        "Dockerfile".into(),
+        ".".into(),
     ]
+}
+
+// Expresses a file beside `context_dir` as `../<name>` so host temp paths stay out of docker argv.
+fn sibling_relative(context_dir: &Path, file: &Path) -> std::ffi::OsString {
+    if let (Some(ctx_parent), Some(file_parent), Some(name)) = (context_dir.parent(), file.parent(), file.file_name())
+        && ctx_parent == file_parent
+    {
+        return Path::new("..").join(name).into_os_string();
+    }
+    file.as_os_str().to_os_string()
 }
 
 fn docker_command(target: LocalTarget) -> Command {
@@ -361,6 +376,8 @@ mod tests {
             ("DOCKER_HOST", "ssh://operator@remote"),
             ("DOCKER_HOST", "https://remote.example:2376"),
             ("DOCKER_HOST", "unix:///var/run/../docker.sock"),
+            ("DOCKER_HOST", "unix:///var/run/./docker.sock"),
+            ("DOCKER_HOST", "unix:///var/run//docker.sock"),
             ("DOCKER_CONTEXT", "prod-remote"),
             ("BUILDX_BUILDER", "cloud-builder"),
             ("DOCKER_TLS_VERIFY", "1"),
@@ -451,13 +468,20 @@ mod tests {
         assert_eq!(unix_envs.get("BUILDX_BUILDER").cloned(), Some(Some("default".into())));
         assert!(!unix_envs.contains_key("DOCKER_HOST"));
 
-        let bargs = build_args();
+        let bargs: Vec<String> = build_args(
+            Path::new("/tmp/stage/context"),
+            Path::new("/tmp/stage/meta.json"),
+            Path::new("/tmp/stage/out.id"),
+        )
+        .into_iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
         assert!(bargs.windows(2).any(|w| w == ["--builder", "default"]));
-        assert!(bargs.contains(&"--load"));
-        assert!(bargs.contains(&"--provenance=false"));
-        assert!(bargs.windows(2).any(|w| w == ["--metadata-file", "../image.json"]));
-        assert!(bargs.windows(2).any(|w| w == ["--iidfile", "../image.id"]));
-        assert!(!bargs.contains(&"--push"));
+        assert!(bargs.contains(&"--load".to_owned()));
+        assert!(bargs.contains(&"--provenance=false".to_owned()));
+        assert!(bargs.windows(2).any(|w| w == ["--metadata-file", "../meta.json"]));
+        assert!(bargs.windows(2).any(|w| w == ["--iidfile", "../out.id"]));
+        assert!(!bargs.contains(&"--push".to_owned()));
     }
 
     #[test]

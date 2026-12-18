@@ -1,17 +1,43 @@
 #!/usr/bin/env bash
 # Reproducible Docker-host demonstration for `mork image build`:
-# verifies CLI-only cache reuse, source-only invariance, lockfile invalidation,
+# verifies CLI-only cache reuse, source-only invariance, lockfile-only invalidation,
 # mutable base-tag immutability, remote-target refusal and shared RO / private RW mounts.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
 BASE_IMAGE="${BASE_IMAGE:-node:24-bookworm-slim}"
 
+# Refuse remote Docker/Buildx environment variables before running any docker command.
+if [ -n "${DOCKER_HOST:-}" ]; then
+    if [[ ! "$DOCKER_HOST" =~ ^unix:///[^[:space:]]+$ ]] \
+        || [[ "${DOCKER_HOST#unix:///}" == *//* ]] \
+        || [[ "$DOCKER_HOST" == */ ]] \
+        || [[ "$DOCKER_HOST" == */./* ]] \
+        || [[ "$DOCKER_HOST" == */../* ]] \
+        || [[ "$DOCKER_HOST" == */. ]] \
+        || [[ "$DOCKER_HOST" == */.. ]]; then
+        echo "error: refusing non-local DOCKER_HOST; only a local unix:/// socket is allowed" >&2
+        exit 1
+    fi
+fi
+if [ -n "${DOCKER_CONTEXT:-}" ] && [ "$DOCKER_CONTEXT" != "default" ]; then
+    echo "error: refusing non-local DOCKER_CONTEXT ($DOCKER_CONTEXT)" >&2
+    exit 1
+fi
+if [ -n "${BUILDX_BUILDER:-}" ] && [ "$BUILDX_BUILDER" != "default" ]; then
+    echo "error: refusing non-local BUILDX_BUILDER ($BUILDX_BUILDER)" >&2
+    exit 1
+fi
+if [ -n "${DOCKER_TLS_VERIFY:-}" ] || [ -n "${DOCKER_CERT_PATH:-}" ]; then
+    echo "error: refusing remote Docker TLS environment variables" >&2
+    exit 1
+fi
+
 docker_local() {
     if [ -n "${DOCKER_HOST:-}" ]; then
-        docker "$@"
+        DOCKER_CONTEXT= BUILDX_BUILDER=default docker "$@"
     else
-        docker --context default "$@"
+        DOCKER_CONTEXT=default BUILDX_BUILDER=default docker --context default "$@"
     fi
 }
 
@@ -25,32 +51,50 @@ if ! docker_local version >/dev/null 2>&1; then
 fi
 
 tmp="$(mktemp -d)"
-mutable_base="mork-demo-base:mutable-$$"
-vol_rev_a="mork-demo-rev-a-$$"
-vol_builder="mork-demo-builder-$$"
-vol_rev_b="mork-demo-rev-b-$$"
+run_id="$(basename "$tmp" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')-$$"
+mutable_base="mork-demo-base:mutable-${run_id}"
+vol_rev_a="mork-demo-rev-a-${run_id}"
+vol_builder="mork-demo-builder-${run_id}"
+vol_rev_b="mork-demo-rev-b-${run_id}"
+created_base=""
+created_volumes=()
 
 cleanup() {
-    docker_local volume rm -f "$vol_rev_a" "$vol_builder" "$vol_rev_b" >/dev/null 2>&1 || true
-    docker_local image rm -f "$mutable_base" >/dev/null 2>&1 || true
+    if [ "${#created_volumes[@]}" -gt 0 ]; then
+        docker_local volume rm -f "${created_volumes[@]}" >/dev/null 2>&1 || true
+    fi
+    if [ -n "$created_base" ]; then
+        docker_local image rm -f "$created_base" >/dev/null 2>&1 || true
+    fi
     rm -rf "$tmp"
 }
 trap cleanup EXIT
 
+create_fresh_volume() {
+    local name="$1"
+    if docker_local volume inspect "$name" >/dev/null 2>&1; then
+        echo "FAIL: volume '$name' already exists; refusing to reuse a stale volume" >&2
+        exit 1
+    fi
+    docker_local volume create "$name" >/dev/null
+    created_volumes+=("$name")
+}
+
 mkdir -p "$tmp/checkout/scripts" "$tmp/checkout/src" "$tmp/checkout/node_modules" "$tmp/clis"
 
-write_manifests() {
-    local version="$1"
-    cat > "$tmp/checkout/package.json" <<EOF
+cat > "$tmp/checkout/package.json" <<'EOF'
 {
   "name": "mork-image-demo",
-  "version": "$version",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/install-marker.cjs"
   }
 }
 EOF
+
+write_lockfile() {
+    local version="$1"
     cat > "$tmp/checkout/package-lock.json" <<EOF
 {
   "name": "mork-image-demo",
@@ -85,7 +129,7 @@ const dep = require("../node_modules/.demo-dep");
 console.log("app-v1:" + dep.version);
 EOF
 
-write_manifests "1.0.0"
+write_lockfile "1.0.0"
 
 for cli in claude codex agy; do
     cat > "$tmp/clis/$cli" <<EOF
@@ -95,8 +139,13 @@ EOF
     chmod 0755 "$tmp/clis/$cli"
 done
 
-# Use a local mutable tag pointing at BASE_IMAGE so we can also prove immutable output when a base tag moves.
+# Use a fresh local mutable tag pointing at BASE_IMAGE to prove immutable output when a base tag moves.
+if docker_local image inspect "$mutable_base" >/dev/null 2>&1; then
+    echo "FAIL: temporary base tag '$mutable_base' already exists" >&2
+    exit 1
+fi
 docker_local image tag "$BASE_IMAGE" "$mutable_base"
+created_base="$mutable_base"
 
 cat > "$tmp/recipe.toml" <<EOF
 project = "demo"
@@ -188,8 +237,8 @@ read -r ver3 run3 < <(read_marker "$img3")
 assert_eq "$run3" "$run1" "source-only edit must reuse cached npm ci layer"
 assert_eq "$ver3" "1.0.0" "source-only edit keeps dependency version"
 
-echo "==> 4. Lockfile change reruns npm ci"
-write_manifests "1.0.1"
+echo "==> 4. Lockfile-only change reruns npm ci (package.json untouched)"
+write_lockfile "1.0.1"
 img4="$(BUILDKIT_PROGRESS=plain "$MORK_BIN" image build "$tmp/recipe.toml")"
 assert_ne "$img4" "$img2" "lockfile change must produce a new image ID"
 tag4="mork-agent-demo:${img4:7:16}"
@@ -199,7 +248,7 @@ assert_ne "$run4" "$run1" "lockfile change must rerun npm ci"
 assert_eq "$ver4" "1.0.1" "lockfile change installs new version"
 
 echo "==> 5. Moving a mutable base tag produces a new immutable image ID and keeps earlier tags"
-docker_local buildx build --builder default --load -t "$mutable_base" - <<EOF
+docker_local buildx build --builder default --load --provenance=false -t "$mutable_base" - <<EOF
 FROM $BASE_IMAGE
 LABEL mork.demo.mutable=v2
 EOF
@@ -211,7 +260,7 @@ assert_eq "$(docker_local image inspect "$tag5" --format '{{.Id}}')" "$img5" "ta
 
 echo "==> 6. Shared RO reviewer volume, private RW builder copy, and fresh volume per image"
 chmod -R a+rX "$tmp/checkout"
-docker_local volume create "$vol_rev_a" >/dev/null
+create_fresh_volume "$vol_rev_a"
 
 for reviewer in reviewer-1 reviewer-2; do
     out="$(docker_local run --rm --user 1000:1000 -e HOME=/home/node \
@@ -229,7 +278,7 @@ done
 
 cp -a "$tmp/checkout" "$tmp/builder-checkout"
 chmod -R a+rwX "$tmp/builder-checkout"
-docker_local volume create "$vol_builder" >/dev/null
+create_fresh_volume "$vol_builder"
 
 builder_out="$(docker_local run --rm --user 1000:1000 -e HOME=/home/node \
     --mount "type=bind,src=$tmp/builder-checkout,dst=/work/demo" \
@@ -249,7 +298,7 @@ docker_local run --rm --user 1000:1000 -e HOME=/home/node \
     "$img2" sh -c 'test ! -e /work/demo/node_modules/builder-probe'
 
 # Fresh named volume for the lockfile-updated image (never reuse vol_rev_a).
-docker_local volume create "$vol_rev_b" >/dev/null
+create_fresh_volume "$vol_rev_b"
 out_new="$(docker_local run --rm --user 1000:1000 -e HOME=/home/node \
     --mount "type=bind,src=$tmp/checkout,dst=/work/demo,readonly" \
     --mount "type=volume,src=$vol_rev_b,dst=/work/demo/node_modules,readonly" \

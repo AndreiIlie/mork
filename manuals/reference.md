@@ -2217,9 +2217,9 @@ The recipe is a standalone TOML file rejecting unknown keys:
 
 - `project`: project name (1 to 64 ASCII letters, digits, `.`, `_` or `-`, starting and ending with a letter or digit, no consecutive separators), used for `/work/<project>` and the lowercased tag prefix `mork-agent-<project>`.
 - `base_image`: single image reference for `FROM` with no whitespace or quotes.
-- `project_dockerfile`: optional project-specific Dockerfile lines placed after `FROM` and before dependency installation; `FROM`, `ARG`, `COPY` and `ADD` instructions are refused so lower layers never depend on build arguments or CLI payloads.
+- `project_dockerfile`: optional project-specific Dockerfile lines placed after `FROM` and before dependency installation; `FROM`, `ARG`, `COPY`, `ADD` and `RUN --mount` instructions are refused, and a trailing `\` line continuation is refused, so lower layers never depend on build arguments or CLI payloads.
 - `source_dir`: operator-chosen source directory (resolved relative to the recipe file if relative) from which only `inputs` are staged; symlinks are refused.
-- `inputs`: non-empty list of relative file paths inside `source_dir` (normal path components only, no duplicates or parent/child collisions).
+- `inputs`: non-empty list of relative file paths inside `source_dir` (normal path components only, no duplicates or parent/child collisions); declare only credential-free files and never stage a `.npmrc` or other file containing registry tokens, logins or secrets into the build context or image.
 - `deps_command`: single-line shell command run in `/work/<project>` to install dependencies.
 - `deps_dir`: relative path inside `/work/<project>` (such as `node_modules`) verified to exist after `deps_command`.
 - `[clis.<name>]`: at least one of `claude`, `codex` and `agy`, each naming its standalone regular executable in `binary` and any companion files one by one in `companions = [{ source = "...", dest = "..." }]` with normalized absolute container paths outside `/work/<project>`.
@@ -2241,7 +2241,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 ENV PLAYWRIGHT_BROWSERS_PATH=/work/shop/node_modules/.browsers
 """
 source_dir = "/home/operator/checkouts/shop"
-inputs = ["package.json", "package-lock.json", ".npmrc"]
+inputs = ["package.json", "package-lock.json"]
 deps_command = "npm ci --no-audit --no-fund && chown -R 1000:1000 node_modules"
 deps_dir = "node_modules"
 
