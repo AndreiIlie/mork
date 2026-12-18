@@ -95,6 +95,7 @@ impl Secrets {
             }
         }
         s.add_agent_logins(&home.logins(), &home.login_home());
+        s.add_agy_copies(&home.homes(), &home.login_home());
         if let Ok(key) = crate::web::key::read(&home.web_key()) {
             s.add("the web bridge key", &key);
         }
@@ -128,6 +129,10 @@ impl Secrets {
         for v in json_values(shared(login_files::CODEX), &codex) {
             self.add("the Codex login", &v);
         }
+        self.add_agy(shared(login_files::AGY));
+    }
+
+    fn add_agy(&mut self, file: io::Result<File>) {
         // Metadata fields like auth_method can match ordinary text; only OAuth token values are secrets (fac-679).
         let agy = [
             "/token/access_token",
@@ -137,8 +142,17 @@ impl Secrets {
             "/refresh_token",
             "/id_token",
         ];
-        for v in json_values(shared(login_files::AGY), &agy) {
+        for v in json_values(file, &agy) {
             self.add("the agy login", &v);
+        }
+    }
+
+    // A seat's own renewal differs from the shared login, so each real home's expected token file is read too.
+    fn add_agy_copies(&mut self, homes: &Path, login_home: &Path) {
+        let token = Path::new(crate::cli::agy::TOKEN);
+        self.add_agy(login_files::regular(login_home, token));
+        for dir in files::child_dirs(homes).unwrap_or_default() {
+            self.add_agy(login_files::regular(&dir, token));
         }
     }
 
@@ -366,6 +380,38 @@ mod tests {
         let mut s = Secrets::default();
         s.add_agent_logins(&dir, &dir);
         assert_eq!(s.hit("SENTINEL-linked-token-51"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // fac-990: a seat's own agy renewal and the login home's copy are masked; links and other files are not read.
+    #[test]
+    fn fac990_agy_copies_in_real_homes_are_masked() {
+        let dir = temp_home("agy-copies");
+        let (homes, token) = (dir.join("homes"), Path::new(crate::cli::agy::TOKEN));
+        let plant = |home: &Path, name: &str| {
+            std::fs::create_dir_all(home.join(token).parent().unwrap()).unwrap();
+            let copy = json!({"token": {"access_token": format!("SENTINEL-{name}-access"), "token_type": "Bearer"},
+                "refresh_token": format!("SENTINEL-{name}-refresh"), "auth_method": "personal-method"});
+            std::fs::write(home.join(token), copy.to_string()).unwrap();
+        };
+        for name in ["seat-a", "seat-b", "outside", "linked-token"] {
+            plant(&homes.join(name), name);
+        }
+        plant(&dir.join("login-home"), "login-home");
+        std::fs::rename(homes.join("outside"), dir.join("outside")).unwrap();
+        std::os::unix::fs::symlink(dir.join("outside"), homes.join("linked-home")).unwrap();
+        std::fs::rename(homes.join("linked-token").join(token), dir.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere"), homes.join("linked-token").join(token)).unwrap();
+        std::fs::write(homes.join("seat-a/notes.json"), json!({"access_token": "SENTINEL-other-file"}).to_string())
+            .unwrap();
+        let mut s = Secrets::default();
+        s.add_agy_copies(&homes, &dir.join("login-home"));
+        for name in ["seat-a", "seat-b", "login-home"] {
+            assert_eq!(s.hit(&format!("leak SENTINEL-{name}-access")), Some("the agy login"), "{name}");
+            assert_eq!(s.hit(&format!("leak SENTINEL-{name}-refresh")), Some("the agy login"), "{name}");
+        }
+        let unread = "SENTINEL-outside-access SENTINEL-linked-token-refresh SENTINEL-other-file personal-method Bearer";
+        assert_eq!(s.hit(unread), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

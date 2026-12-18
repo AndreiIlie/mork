@@ -8,7 +8,7 @@ use mork_types::config::{Cli, MorkConfig};
 use serde_json::Value;
 
 use crate::jobs::wall::WallPlaces;
-use crate::{login_files, paths::Home};
+use crate::{agy_login, login_files, paths::Home};
 
 const STYLE_PLUGIN: &str = ".gemini/config/plugins/operator-style";
 
@@ -44,8 +44,8 @@ pub fn env(home: &Home, dir: &Path, account: Option<&str>, vars: &mut BTreeMap<S
     }
 }
 
-/// Prepares the private CLI home and binds only the job's own CLI login folder read-write: a Claude job's is its
-/// pool's, and other pools' and CLIs' logins stay out of its wall.
+/// Prepares the private CLI home and binds only a Codex or Claude job's own login folder read-write, a Claude job's
+/// its pool's. An agy seat gets a private copy of the shared login, and no wall holds agy's login folder.
 pub fn login_places(
     home: &Home,
     dir: &Path,
@@ -61,8 +61,7 @@ pub fn login_places(
     }
     let links: &[(&str, &str)] = match cli {
         Cli::Codex => &[(".codex/auth.json", login_files::CODEX), (".codex/auth.lock", "codex/auth.lock")],
-        Cli::Agy => &[(crate::cli::agy::TOKEN, login_files::AGY)],
-        Cli::Claude => &[],
+        Cli::Agy | Cli::Claude => &[],
     };
     for (local, shared) in links {
         let rel = Path::new(local);
@@ -74,15 +73,29 @@ pub fn login_places(
         }
         mork_sys::link_beneath(dir, rel, &logins.join(shared))?;
     }
+    // The login home's copy is seeded by the trusted run that holds the agy lock.
+    if cli == Cli::Agy && dir != home.login_home() {
+        agy_login::seed(home, dir)?;
+    }
     places.agent_home = dir.display().to_string();
     let own = match (cli, account) {
         (Cli::Claude, Some(name)) => Some(login_files::claude_dir(name)),
-        (Cli::Claude, None) => None,
-        (Cli::Codex | Cli::Agy, _) => Some(PathBuf::from(cli.as_str())),
+        (Cli::Claude | Cli::Agy, _) => None,
+        (Cli::Codex, _) => Some(PathBuf::from(cli.as_str())),
     };
     if let Some(rel) = own {
         mkdir(&logins, &rel)?;
         places.read_write.push(logins.join(rel).display().to_string());
+    }
+    let state = Path::new(agy_login::STATE);
+    // A sign-in can start beside a running Codex read, so the login home's folder is there to hide beforehand.
+    if cli != Cli::Agy && dir == home.login_home() {
+        mkdir(dir, state)?;
+    }
+    // Another CLI's job reads its home, so a token copy agy left or holds there is shown empty.
+    if cli != Cli::Agy && mork_sys::open_beneath(dir, state).and_then(|f| f.metadata()).is_ok_and(|m| m.is_dir()) {
+        let path = std::fs::canonicalize(dir)?.join(state);
+        places.masked.push(crate::files::HiddenPath { path, directory: true });
     }
     Ok(())
 }
@@ -186,6 +199,32 @@ mod tests {
         let codex = root.join("codex");
         prepare(&home, &codex, (Cli::Codex, None), "A <a@example.org>", Some("Be brief."), &mut places)?;
         assert!(!codex.join(".gemini").exists());
+        std::fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn agy_state_is_hidden_from_other_clis_and_no_wall_holds_its_login() -> io::Result<()> {
+        let root = std::env::temp_dir().join(crate::random::uuid().unwrap());
+        let home = Home::new(root.join("mork"));
+        std::fs::create_dir_all(home.logins().join("agy"))?;
+        std::fs::write(home.logins().join(login_files::AGY), b"{}")?;
+        let (seat, state) = (root.join("seat"), Path::new(agy_login::STATE));
+        let masks = |cli, dir: &Path| -> io::Result<Vec<PathBuf>> {
+            let mut places = WallPlaces::default();
+            login_places(&home, dir, cli, None, &mut places)?;
+            assert!(!places.read_write.iter().any(|p| p.contains("logins/agy")), "{:?}", places.read_write);
+            Ok(places.masked.into_iter().map(|m| m.path).collect())
+        };
+        assert!(masks(Cli::Codex, &seat)?.is_empty() && !seat.join(".gemini").exists());
+        assert!(masks(Cli::Agy, &seat)?.is_empty());
+        assert_eq!(std::fs::read(seat.join(crate::cli::agy::TOKEN))?, b"{}");
+        for cli in [Cli::Codex, Cli::Claude] {
+            assert_eq!(masks(cli, &seat)?, [std::fs::canonicalize(&seat)?.join(state)]);
+        }
+        // A fresh login home hides the folder before any sign-in makes it, and an agy job there seeds nothing.
+        let login = home.login_home();
+        assert_eq!(masks(Cli::Codex, &login)?, [std::fs::canonicalize(&login)?.join(state)]);
+        assert!(masks(Cli::Agy, &login)?.is_empty() && !login.join(crate::cli::agy::TOKEN).exists());
         std::fs::remove_dir_all(root)
     }
 

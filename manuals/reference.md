@@ -2277,9 +2277,15 @@ For seat turns, logins and limits reads, Mork sets `HOME` and clears `CLAUDE_CON
 A Claude turn's `CLAUDE_SECURESTORAGE_CONFIG_DIR` is then its pool's folder, and a Claude sign-in's two folders are set as above.
 For a personal Google subscription, run `mork login agy`, open the printed sign-in link and paste the code or landing URL into the terminal.
 The wall has its own `/run`.
-The agy token is stored in `logins/agy/antigravity-oauth-token` under Mork home.
+The agy token is stored in `logins/agy/antigravity-oauth-token` under Mork home, which no wall shows.
+`mork login agy` and the agy usage read each hold the lock `logins/agy/token.lock` for their whole run; the sign-in waits for it, and a usage read that finds it taken skips that minute.
+Each starts by replacing whatever `login-home/` holds at `.gemini/antigravity-cli/antigravity-oauth-token` with a copy of the shared token, or by removing it when there is none, so a token left there by an earlier run or an older build is discarded, never published.
+When agy ends, the copy replaces the shared token only if the run succeeded (the sign-in exited with code 0, or the usage answer parsed), the copy changed, the shared token is still what the run started from, and the copy is a JSON object with non-empty `access_token` and `refresh_token` strings, both at the top level or both under `token`; the copy is then removed.
+A sign-in that exits with code 0 without leaving such a credential exits with code 1 and leaves the shared token unchanged.
+Each agy turn starts with a fresh copy of the shared token in its seat's home, whether agy left a link or a file there; a seat's own renewal stays in its home until its next turn and is never published.
+A job of another CLI sees `.gemini/antigravity-cli` in its home empty and read-only.
 Codex uses `logins/codex/auth.json`.
-A job's wall holds its own CLI's login folder writable, a Claude job's its pool's folder alone, so renewals reach the other seats on it.
+A Codex or Claude job's wall holds its own CLI's login folder writable, a Claude job's its pool's folder alone, so renewals reach the other seats on it.
 
 ### mork
 

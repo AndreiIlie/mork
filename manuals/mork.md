@@ -104,7 +104,9 @@ A listed folder's `hide` names are shown empty and read-only wherever that folde
 Every wall masks every project's configured forge and tickets token files wherever its folder is shown.
 Each seat has a writable home of its own for its lifetime.
 A walled seat sees only its own home.
-Each seat's wall holds only its own CLI's login read-write, a Claude seat only its pool's, so renewals reach the seats on that login.
+A Codex or Claude seat's wall holds only its own CLI's login read-write, a Claude seat only its pool's, so renewals reach the seats on that login.
+An agy seat starts each turn with a private copy of the shared agy login in its home: its renewals stay its own, it never reaches the shared login, and no wall shows `logins/agy/`.
+Another CLI's job in a home that holds agy's `.gemini/antigravity-cli` sees that folder empty and read-only.
 The folders in `[mork] caches` and files in `[mork] cache_files` appear read-write at the same relative paths in every seat's wall.
 A cached source may have been changed by another seat.
 A card's builder or foreman and its researchers share `work/<card>/` under Mork home.

@@ -124,6 +124,8 @@ pub struct Live {
     pub stamps: crate::jobs::stamps::Stamps,
     /// Its processes were asked to end once its report was read (fac-321).
     pub ended: bool,
+    /// An agy turn's token copy as its masks last covered it: a renewal changes it.
+    pub agy_copy: Option<crate::agy_login::Stamp>,
 }
 
 /// What the views show of an agent's latest turn, kept in memory (1.4.7.2).

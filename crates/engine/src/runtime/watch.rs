@@ -56,6 +56,7 @@ impl Engine {
                 replayed_to,
                 stamps: Stamps::watching(dir.stamps(), held),
                 ended: false,
+                agy_copy: None,
             }
         })
     }
@@ -111,9 +112,25 @@ impl Engine {
         }
     }
 
+    pub(super) fn agy_copy(&self, id: &JobId) -> Option<crate::agy_login::Stamp> {
+        let home = self.state.jobs.get(id)?.spec.env.get("HOME")?;
+        (cli_of(&self.state, id) == Some(Cli::Agy)).then(|| crate::agy_login::stamp(std::path::Path::new(home)))?
+    }
+
+    // A renewed agy token is in no earlier gather, so the stream's masks are read again before its new output.
+    fn renew_agy_masks(&mut self, id: &JobId) {
+        let copy = self.agy_copy(id);
+        if self.live_of(id).agy_copy != copy {
+            let masks = self.reread_secrets();
+            let live = self.live_of(id);
+            (live.agy_copy, live.stream.masks) = (copy, masks);
+        }
+    }
+
     // Only complete lines are read: at the end, a last line without its newline is logged and ignored (1.4.7.4).
     // Only an agent's turn has a stream to read: other jobs settle from their files.
     fn read_lines(&mut self, id: &JobId, dir: &JobDir, at_end: bool) {
+        self.renew_agy_masks(id);
         let Live { offset, cli: Some(_), .. } = *self.live_of(id) else { return };
         let Ok(mut f) = std::fs::File::open(dir.out()) else { return };
         if f.seek(SeekFrom::Start(offset)).is_err() {

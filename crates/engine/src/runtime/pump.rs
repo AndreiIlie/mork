@@ -402,6 +402,7 @@ impl Engine {
             replayed_to: 0,
             stamps,
             ended: false,
+            agy_copy: self.agy_copy(id),
         };
         self.live.insert(id.clone(), live);
     }

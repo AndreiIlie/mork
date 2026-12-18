@@ -13,6 +13,7 @@ use mork_types::config::Cli;
 use mork_types::job::WallMode;
 
 use super::{Engine, Phase};
+use crate::agy_login::Trusted;
 use crate::jobs::launch::{self, Answer};
 use crate::{cli, clock, random};
 
@@ -28,9 +29,12 @@ pub const CUT: Duration = Duration::from_secs(20);
 /// Reads are a minute apart, on the engine's clock.
 pub const EVERY_MS: i64 = 60_000;
 
+// A read's answer, and what publishing agy's renewed login said.
+type Read = (std::io::Result<String>, std::io::Result<()>);
+
 #[derive(Debug, Default)]
 struct Slot {
-    running: Option<Receiver<std::io::Result<String>>>,
+    running: Option<Receiver<Read>>,
     last_ms: Option<i64>,
     group: Arc<AtomicI32>,
 }
@@ -64,7 +68,10 @@ impl Engine {
                 Err(TryRecvError::Empty) => return,
             };
             slot.running = None;
-            if let Some(result) = answered {
+            if let Some((result, published)) = answered {
+                if let Err(e) = published {
+                    self.log(&format!("agy limits: its renewed login was not published: {e}"));
+                }
                 self.limits_answered(cli, result);
             }
             return;
@@ -81,6 +88,12 @@ impl Engine {
         if cli == Cli::Agy && (self.ctx.mode == WallMode::None || !self.agy_signed_in()) {
             return;
         }
+        // The agy read renews the login in a copy of its own; a sign-in holding the lock has this minute skipped.
+        let trusted = match (cli == Cli::Agy).then(|| Trusted::try_begin(&self.opts.home)).transpose() {
+            Ok(Some(None)) => return,
+            Ok(trusted) => trusted.flatten(),
+            Err(e) => return self.log(&format!("agy limits: {e}")),
+        };
         let spec = match self.limits_spec(cli, now) {
             Ok(spec) => spec,
             Err(e) => return self.log(&format!("{} limits: {e}", cli.as_str())),
@@ -90,7 +103,10 @@ impl Engine {
         let group = Arc::clone(&self.limits_read.slot(cli).group);
         let answer = if cli == Cli::Agy { Answer::AtExit } else { Answer::Rpc(&LINES) };
         std::thread::spawn(move || {
-            let _ = tx.send(launch::walled_read(&spec, &root, answer, CUT, &group));
+            let result = launch::walled_read(&spec, &root, answer, CUT, &group);
+            let parsed = result.as_ref().is_ok_and(|text| cli::limits::agy_read(text).is_ok());
+            let published = trusted.map_or(Ok(()), |run| run.finish(parsed).map(drop));
+            let _ = tx.send((result, published));
         });
         self.limits_read.slot(cli).running = Some(rx);
     }

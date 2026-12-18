@@ -1473,7 +1473,7 @@ exit:
     }
 
     // fac-657: agy's sign-in runs as the others do, with no session bus by address or socket, so agy keeps its token
-    // as a file there.
+    // as a file there. fac-990: it signs in to a copy, published only when usable, whichever way agy writes it.
     #[test]
     fn t1_53_mork_login_agy() {
         if common::wall_test("T1.53, agy") {
@@ -1484,12 +1484,21 @@ exit:
         let _bus = std::os::unix::net::UnixListener::bind(&bus).unwrap();
         rig.set_env("DBUS_SESSION_BUS_ADDRESS", &format!("unix:path={}", bus.display()));
         let token = ".gemini/antigravity-cli/antigravity-oauth-token";
-        rig.scenario(json!([{"fake": "agy", "steps": [
-            {"do": "show-env"}, {"do": "probe", "spec": {"unix": [bus]}},
-            {"do": "sh", "script": format!("mkdir -p $(dirname {token}) && echo signed > {token}")}]}]));
-        let cmdline = format!("{} login agy", common::exe().display());
-        let mut script = rig.command_at("script", &["-qec", &cmdline, "/dev/null"]);
-        let status = script.stdin(std::process::Stdio::null()).output().unwrap();
+        let fake =
+            |name: &str| format!(r#"{{"access_token":"fake-{name}-access","refresh_token":"fake-{name}-refresh"}}"#);
+        // A token agy 1.6 renamed over the old link is a leftover: it is never published.
+        let (copy, shared) =
+            (rig.fhome().join("login-home").join(token), rig.fhome().join("logins/agy/antigravity-oauth-token"));
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(&copy, fake("leftover")).unwrap();
+        let login = |rig: &Rig, script: String| {
+            rig.scenario(json!([{"fake": "agy", "steps": [
+                {"do": "show-env"}, {"do": "probe", "spec": {"unix": [bus]}}, {"do": "sh", "script": script}]}]));
+            let cmdline = format!("{} login agy", common::exe().display());
+            let mut script = rig.command_at("script", &["-qec", &cmdline, "/dev/null"]);
+            script.stdin(std::process::Stdio::null()).output().unwrap()
+        };
+        let status = login(&rig, format!("test ! -e {token} && printf '%s' '{}' > {token}", fake("first")));
         assert!(status.status.success(), "{status:?}");
         let shown = String::from_utf8_lossy(&status.stdout);
         let line = |kind: &str| {
@@ -1510,10 +1519,26 @@ exit:
         let runs = rig.runs("agy");
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0]["argv"], json!(["agy", "acp", "--login"]), "{runs:?}");
-        let login: Vec<_> = rig.processes().into_iter().filter(|p| p["kind"] == "login").collect();
-        assert!(!login.is_empty() && login.iter().all(|p| p["walled"] == true), "{login:?}");
-        assert!(rig.fhome().join("logins/agy/antigravity-oauth-token").exists(), "the shared token is missing");
-        assert!(!rig.t.home().join(token).exists());
+        let processes: Vec<_> = rig.processes().into_iter().filter(|p| p["kind"] == "login").collect();
+        assert!(!processes.is_empty() && processes.iter().all(|p| p["walled"] == true), "{processes:?}");
+        assert_eq!(std::fs::read_to_string(&shared).unwrap(), fake("first"), "the shared token is missing");
+        assert!(!rig.t.home().join(token).exists() && !copy.exists());
+        // A second sign-in starts from the shared login and replaces its token by rename, as agy 1.6 does.
+        let renamed = format!(
+            "grep -q fake-first-access {token} && printf '%s' '{}' > {token}.tmp && mv {token}.tmp {token}",
+            fake("second")
+        );
+        let status = login(&rig, renamed);
+        assert!(status.status.success(), "{status:?}");
+        assert_eq!(std::fs::read_to_string(&shared).unwrap(), fake("second"));
+        assert!(!copy.exists());
+        // A partial credential publishes nothing and is no sign-in, though agy exits 0.
+        let status = login(&rig, format!("printf '%s' '{{\"access_token\":' > {token}.tmp && mv {token}.tmp {token}"));
+        assert!(!status.status.success(), "{status:?}");
+        let shown = String::from_utf8_lossy(&status.stdout);
+        assert!(shown.contains("no usable sign-in") && !shown.contains("fake-second"), "{shown}");
+        assert_eq!(std::fs::read_to_string(&shared).unwrap(), fake("second"));
+        assert!(!copy.exists());
     }
 
     // fac-657: an agy seat's wall: Mork's skills read-only where agy reads them, its state folders writable, and
@@ -1533,9 +1558,27 @@ exit:
         let skills = std::path::PathBuf::from("$HOME/.agents/skills");
         let skill = skills.join("testing-in-a-slot/SKILL.md");
         let old_skill = gemini.join("config/skills/testing-in-a-slot/SKILL.md");
-        let spec = json!({"exists": [skill, old_skill], "writable": [skills, state], "unix": [bus],
-            "exec": [["mkdir", "-p", gemini.join("config/write-probe")]]});
-        let r = probe_on(&mut rig, "agy", spec);
+        let logins = rig.fhome().join("logins/agy");
+        let signed = r#"{"access_token":"fake-seat-access","refresh_token":"fake-seat-refresh"}"#;
+        std::fs::create_dir_all(&logins).unwrap();
+        std::fs::write(logins.join("antigravity-oauth-token"), signed).unwrap();
+        // fac-990: the seat holds a private regular copy; its own renewal, by rename, reaches nothing shared.
+        let copy = r#"t="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; test -f "$t" && test ! -L "$t" &&
+            test "$(stat -c %a "$t")" = 600 && grep -q fake-seat-access "$t" &&
+            printf '{"access_token":"fake-own-access","refresh_token":"fake-own-refresh"}' > "$t.tmp" && mv "$t.tmp" "$t""#;
+        let spec = json!({"exists": [skill, old_skill, logins], "writable": [skills, state], "unix": [bus],
+            "exec": [["mkdir", "-p", gemini.join("config/write-probe")], ["sh", "-c", copy]]});
+        let r = probe_on(&mut rig, "agy", spec.clone());
+        assert_eq!(r["exists"][logins.display().to_string()], false, "an agy seat sees the shared login: {r}");
+        assert_eq!(r["exec"][1]["code"], 0, "the seat's copy is not a private regular file: {r}");
+        assert_eq!(std::fs::read_to_string(logins.join("antigravity-oauth-token")).unwrap(), signed);
+        let home = std::path::PathBuf::from(&rig.jobs("main/echo").pop().unwrap().spec.env["HOME"]);
+        let own = std::fs::read_to_string(home.join(".gemini/antigravity-cli/antigravity-oauth-token")).unwrap();
+        assert!(own.contains("fake-own-access"), "the seat's renewal is gone before its next turn");
+        // The next turn replaces the renamed file with the shared login again: no EEXIST, no cleanup.
+        let again = probe_on(&mut rig, "agy", spec);
+        assert_eq!(again["exec"][1]["code"], 0, "the second turn was not seeded: {again}");
+        assert_eq!(std::fs::read_to_string(logins.join("antigravity-oauth-token")).unwrap(), signed);
         assert!(!rig.runs("agy").is_empty(), "no agy turn ran: {r}");
         assert_eq!(r["exists"][skill.display().to_string()], true, "agy finds no skills: {r}");
         assert_eq!(r["exists"][old_skill.display().to_string()], false, "{r}");
@@ -1544,6 +1587,28 @@ exit:
         assert_eq!(r["exec"][0]["code"], 0, "agy cannot write its config: {r}");
         assert!(!r["unix"][bus.display().to_string()].as_str().unwrap().starts_with("CONNECTED"), "{r}");
         assert!(!r["env_keys"].as_array().unwrap().iter().any(|k| k == "DBUS_SESSION_BUS_ADDRESS"), "{r}");
+    }
+
+    // fac-990: a home agy used holds its token copy; another CLI's job there sees agy's state folder empty.
+    #[test]
+    fn another_clis_wall_shows_agy_state_empty() {
+        if common::wall_test("agy state in another CLI's wall") {
+            return;
+        }
+        let mut rig = Rig::new();
+        let state = "$HOME/.gemini/antigravity-cli";
+        let empty = format!(r#"test -d "{state}" && test -z "$(ls -A "{state}")""#);
+        let spec = json!({"writable": [state], "exec": [["sh", "-c", empty]]});
+        let first = probe(&mut rig, spec.clone());
+        assert_ne!(first["exec"][0]["code"], 0, "the home held agy state before any was put there: {first}");
+        let home = std::path::PathBuf::from(&rig.jobs("main/echo").pop().unwrap().spec.env["HOME"]);
+        let token = home.join(".gemini/antigravity-cli/antigravity-oauth-token");
+        std::fs::create_dir_all(token.parent().unwrap()).unwrap();
+        std::fs::write(&token, r#"{"access_token":"fake-left-access","refresh_token":"fake-left-refresh"}"#).unwrap();
+        let r = probe(&mut rig, spec);
+        assert_eq!(r["exec"][0]["code"], 0, "another CLI's job sees agy's state: {r}");
+        assert_eq!(r["writable"][state], "EROFS", "{r}");
+        assert!(token.is_file());
     }
 
     // fac-657: a turn whose wall is off never runs agy, whatever chose its seat: it fails naming the rule. No wall

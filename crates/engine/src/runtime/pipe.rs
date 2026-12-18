@@ -89,16 +89,17 @@ impl Engine {
     /// The secrets the app's log and its turns' shell steps mask, read again once the last read is
     /// a minute old (3.8.3).
     pub(super) fn known_secrets(&self) -> std::sync::Arc<crate::secrets::Secrets> {
-        let mut cache = self.pipe.masks.lock();
-        match cache.as_ref() {
-            Some((at, s)) if clock::elapsed(*at) <= Duration::from_secs(60) => std::sync::Arc::clone(s),
-            _ => {
-                let s = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
-                let s = std::sync::Arc::new(s);
-                *cache = Some((clock::instant(), std::sync::Arc::clone(&s)));
-                s
-            }
-        }
+        let fresh = |(at, _): &&(Instant, _)| clock::elapsed(*at) <= Duration::from_secs(60);
+        let cached = self.pipe.masks.lock().as_ref().filter(fresh).map(|(_, s)| std::sync::Arc::clone(s));
+        cached.unwrap_or_else(|| self.reread_secrets())
+    }
+
+    /// Reads the secrets now, for the cache too: a value written since the last read must be masked at once.
+    pub(super) fn reread_secrets(&self) -> std::sync::Arc<crate::secrets::Secrets> {
+        let s = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
+        let s = std::sync::Arc::new(s);
+        *self.pipe.masks.lock() = Some((clock::instant(), std::sync::Arc::clone(&s)));
+        s
     }
 
     /// Carries out what earlier decisions asked, in order.

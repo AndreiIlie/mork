@@ -246,11 +246,21 @@ pub fn login(home: &Home, rest: &[String]) -> i32 {
     for d in [home.login_home(), home.run_dir(), home.builds()] {
         let _ = std::fs::create_dir_all(d);
     }
+    // agy signs in to a copy of the shared login, published only when the sign-in succeeds.
+    let trusted = match (cli == Cli::Agy).then(|| mork_engine::agy_login::Trusted::begin(home)).transpose() {
+        Ok(trusted) => trusted,
+        Err(e) => return fail(&e.to_string()),
+    };
     let spec = match login_spec(home, &ctx, cli, pool.as_deref(), argv) {
         Ok(spec) => spec,
         Err(e) => return fail(&e),
     };
     let code = launch::interactive_wall(&spec, home.root()).unwrap_or_else(|e| fail(&e.to_string()));
+    match trusted.map(|run| run.finish(code == 0)) {
+        Some(Err(e)) => return fail(&e.to_string()),
+        Some(Ok(false)) if code == 0 => return fail("agy left no usable sign-in: the shared agy login is unchanged"),
+        _ => {}
+    }
     if code == 0
         && cli == Cli::Codex
         && let Err(e) = mork_engine::login_files::publish_codex(home)
