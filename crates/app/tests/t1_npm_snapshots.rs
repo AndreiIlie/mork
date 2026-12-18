@@ -454,5 +454,5 @@ fn candidate_secret_scan_runs_before_any_fill_and_opt_out_stays_direct() {
     assert!(!output(&rig, &plain_job).contains("snapshot "));
     assert!(rig.fhome().join("clones/ex-plain/.git/plain-ran").exists());
     assert!(fills_now(&rig).is_empty());
-    rig.term();
+    // Let Rig::drop drain the base import that can still be running after the install settles.
 }

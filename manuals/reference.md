@@ -2266,6 +2266,33 @@ A builder that needs writes uses a private writable checkout copy and a private 
 Docker's experimental `type=image` mount is an optional alternative on hosts that support it, never a requirement.
 Run `docs/docker-image-demo.sh` on a Docker host to verify cache reuse, lockfile invalidation, source-only invariance, mutable base tag immutability, remote-target refusals and the reviewer/builder mount layout with safe offline fixtures.
 
+### mork container
+
+`mork container attach <container> [--logs] [--since <ts>] [--json]` and `mork container smoke [--image <local-image>]` provide trusted-operator access to Mork's local Docker Engine attach transport over the local Unix socket.
+Only a trusted operator may invoke these commands, no agent seat or container is ever given access to the Docker socket, and both commands are refused inside a wall.
+They need no running engine, no Mork home and no `mork.toml` change, and never pull images or expose generic container create or remove subcommands.
+
+The transport targets only the local Docker Unix socket over HTTP/1.1 with API version negotiation via `GET /_ping`.
+It refuses a non-local `DOCKER_HOST` (only a normalized `unix:///` socket path is accepted), a non-default `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`.
+When `DOCKER_HOST` is unset and the `docker` binary is on `PATH`, it inspects the `default` context endpoint to verify it is local and locate rootless sockets, falling back to `/var/run/docker.sock` when empty or when `docker` is absent.
+
+Before upgrading to the hijacked attach stream, the transport inspects `GET /containers/{id}/json` and requires `Tty=false`, `OpenStdin=true` and `StdinOnce=false`.
+Live stdout and stderr travel over Docker's 8-byte non-TTY multiplexed frame stream on a cloned Unix socket so raw stdin writes and demultiplexed reads run concurrently without deadlocking.
+Detaching closes only the local attach socket without stopping the container, closing container stdin or sending any synthetic exit command, and reconnecting never replays previously sent input.
+Because disconnect never closes container stdin, it cannot signal end-of-input for today's EOF-dependent agent turns until a later job-runner cutover defines an explicit finish strategy.
+
+Live `/attach` alone cannot guarantee durable delivery across disconnects.
+With `--logs` (or `--since <ts>`, which implies `--logs`), `mork container attach` opens the live `/attach` stream first and then fetches retained container output separately via `GET /containers/{id}/logs`.
+Output events distinguish retained frames from live traffic and always surface an explicit gap notice (`live_only`, `retained_catch_up` noting possible overlap or log-driver truncation, or `retained_unavailable` when the daemon's log driver returns HTTP 501 or another read error).
+With `--json`, events print as newline-delimited JSON objects (`retained`, `gap`, `live`, `detached`, `exit`) on stdout instead of raw stdout and stderr streams.
+When host stdin reaches EOF, `mork container attach` stops writing without closing the attach socket so final live frames drain until the container stream ends, then waits via `POST /containers/{id}/wait?condition=not-running` and exits with the container's real exit status.
+Pressing Ctrl-C or sending `SIGTERM` detaches cleanly with exit code 0 while leaving the container running with stdin open.
+Invalid arguments exit with code 2, and a refused environment, inside-wall invocation, unreachable daemon, incompatible container or transport failure prints a plain error on stderr and exits with code 1.
+
+`mork container smoke [--image <local-image>]` exercises the same reusable transport end to end against a harmless POSIX `/bin/sh` fixture container on a preloaded local image (default `node:24-bookworm-slim`, never pulled), with networking disabled, no host binds and an RAII drop guard that force-removes only the container ID it created.
+It verifies attach-before-start startup output, initial and follow-up input, fragmented writes, concurrent I/O, stdout/stderr separation, disconnect without restart or stdin EOF, output while disconnected, live-only gap and retained log catch-up reconnects, continued input, drained final live frames, real exit status and container cleanup.
+Run `docs/docker-attach-demo.sh` on a Docker host to verify remote-target refusals, inside-wall refusals, `mork container smoke` and `mork container attach` end to end.
+
 ### mork login
 
 `mork login claude <pool>|codex|agy` starts the CLI's sign-in in an interactive wall with `login-home/` as its home and working folder.

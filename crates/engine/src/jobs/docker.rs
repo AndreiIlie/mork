@@ -23,6 +23,26 @@ pub struct BuiltImage {
 
 /// Validates inherited Docker/Buildx environment variables, refusing remote daemons or builders.
 pub fn validate_local_env(env: &[(&str, &str)]) -> Result<LocalTarget, String> {
+    let target = validate_daemon_env("mork image build", env)?;
+    for &(key, value) in env {
+        let trimmed = value.trim();
+        match key {
+            "BUILDX_BUILDER" if !trimmed.is_empty() && trimmed != "default" => {
+                return Err("refusing non-local BUILDX_BUILDER; mork image build only uses the default builder".into());
+            }
+            "DOCKER_BUILDKIT" if trimmed == "0" || trimmed.eq_ignore_ascii_case("false") => {
+                return Err(
+                    "refusing DOCKER_BUILDKIT=0; mork image build requires BuildKit on the local builder".into()
+                );
+            }
+            _ => {}
+        }
+    }
+    Ok(target)
+}
+
+/// Validates the daemon variables every local-only command shares, naming `command` in refusals; ignores Buildx.
+pub fn validate_daemon_env(command: &str, env: &[(&str, &str)]) -> Result<LocalTarget, String> {
     let mut target = LocalTarget::DefaultContext;
     for &(key, value) in env {
         let trimmed = value.trim();
@@ -32,26 +52,15 @@ pub fn validate_local_env(env: &[(&str, &str)]) -> Result<LocalTarget, String> {
         match key {
             "DOCKER_HOST" => {
                 validate_local_endpoint(trimmed).map_err(|_| {
-                    "refusing non-local DOCKER_HOST; mork image build only targets a local Unix socket".to_owned()
+                    format!("refusing non-local DOCKER_HOST; {command} only targets a local Unix socket")
                 })?;
                 target = LocalTarget::UnixSocket;
             }
             "DOCKER_CONTEXT" if trimmed != "default" => {
-                return Err("refusing non-local DOCKER_CONTEXT; mork image build only uses the default context".into());
+                return Err(format!("refusing non-local DOCKER_CONTEXT; {command} only uses the default context"));
             }
-            "BUILDX_BUILDER" if trimmed != "default" => {
-                return Err("refusing non-local BUILDX_BUILDER; mork image build only uses the default builder".into());
-            }
-            "DOCKER_TLS_VERIFY" => {
-                return Err("refusing DOCKER_TLS_VERIFY; mork image build only targets a local Docker daemon".into());
-            }
-            "DOCKER_CERT_PATH" => {
-                return Err("refusing DOCKER_CERT_PATH; mork image build only targets a local Docker daemon".into());
-            }
-            "DOCKER_BUILDKIT" if trimmed == "0" || trimmed.eq_ignore_ascii_case("false") => {
-                return Err(
-                    "refusing DOCKER_BUILDKIT=0; mork image build requires BuildKit on the local builder".into()
-                );
+            "DOCKER_TLS_VERIFY" | "DOCKER_CERT_PATH" => {
+                return Err(format!("refusing {key}; {command} only targets a local Docker daemon"));
             }
             _ => {}
         }
@@ -195,12 +204,7 @@ pub fn check_local_daemon() -> Result<LocalTarget, String> {
     }
 
     if target == LocalTarget::DefaultContext {
-        let ctx = run_capture(target, &["context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}"])?;
-        if !ctx.status.success() {
-            let err = String::from_utf8_lossy(&ctx.stderr);
-            return Err(format!("cannot inspect Docker `default` context: {}", err.trim()));
-        }
-        validate_context_endpoint(&String::from_utf8_lossy(&ctx.stdout))?;
+        default_context_endpoint()?;
     }
 
     let inspect = run_capture(target, &["buildx", "inspect", "default"])?;
@@ -253,7 +257,25 @@ fn tag_first_addressable(target: LocalTarget, candidates: &[String], project: &s
     Err(format!("cannot tag built image: {last_err}"))
 }
 
-fn collect_docker_env() -> Vec<(&'static str, String)> {
+/// Reads the `default` context's validated endpoint, empty for the compiled-in socket; `None` when docker is absent.
+pub fn default_context_endpoint() -> Result<Option<String>, String> {
+    let args = ["context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}"];
+    let ctx = match docker_command(LocalTarget::DefaultContext).args(args).output() {
+        Ok(out) => out,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format_spawn_error(e.kind(), &e.to_string())),
+    };
+    if !ctx.status.success() {
+        let err = String::from_utf8_lossy(&ctx.stderr);
+        return Err(format!("cannot inspect Docker `default` context: {}", err.trim()));
+    }
+    let endpoint = String::from_utf8_lossy(&ctx.stdout).trim().to_owned();
+    validate_context_endpoint(&endpoint)?;
+    Ok(Some(endpoint))
+}
+
+/// Collects the inherited Docker and Buildx variables the local-only validators read.
+pub fn collect_docker_env() -> Vec<(&'static str, String)> {
     const KEYS: [&str; 6] =
         ["DOCKER_HOST", "DOCKER_CONTEXT", "BUILDX_BUILDER", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_BUILDKIT"];
     KEYS.into_iter().filter_map(|k| std::env::var(k).ok().map(|v| (k, v))).collect()
