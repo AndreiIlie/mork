@@ -81,8 +81,14 @@ pub fn load(path: &Path) -> Result<(Recipe, PathBuf), String> {
 
 /// Parses and validates a recipe TOML string.
 pub fn parse(text: &str) -> Result<Recipe, String> {
-    // Use `e.message()` rather than Display so TOML snippets never echo host paths onto stderr.
-    let recipe: Recipe = toml::from_str(text).map_err(|e| format!("invalid recipe TOML: {}", e.message()))?;
+    // Never include TOML snippets or serde type-mismatch values, which can contain host paths.
+    let recipe: Recipe = toml::from_str(text).map_err(|e| {
+        let line = e.span().map(|r| text[..r.start].bytes().filter(|&b| b == b'\n').count() + 1);
+        match line {
+            Some(n) => format!("invalid recipe TOML at line {n}: check syntax, field names and value types"),
+            None => "invalid recipe TOML: check syntax, field names and value types".to_owned(),
+        }
+    })?;
     validate(&recipe)?;
     Ok(recipe)
 }
@@ -146,7 +152,7 @@ fn validate_project_dockerfile(text: &str) -> Result<(), String> {
     let mut continuing = false;
     for line in normalized.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with('#') || (!continuing && trimmed.is_empty()) {
+        if trimmed.starts_with('#') || trimmed.is_empty() {
             continue;
         }
         let right = line.trim_end();
@@ -193,7 +199,8 @@ fn validate_host_path(value: &str, field: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn has_normalized_segments(rel: &str) -> bool {
+/// Whether `rel` is a non-empty `/`-separated path with no control chars, backslashes, `.` or `..`.
+pub(crate) fn has_normalized_segments(rel: &str) -> bool {
     !rel.is_empty()
         && !rel.contains('\\')
         && !rel.chars().any(char::is_control)

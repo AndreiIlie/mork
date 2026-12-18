@@ -64,11 +64,7 @@ pub fn validate_local_endpoint(endpoint: &str) -> Result<(), String> {
     let Some(path) = endpoint.strip_prefix("unix:///") else {
         return Err("Docker endpoint is not a local unix:/// socket".into());
     };
-    if path.is_empty()
-        || path.contains('\\')
-        || path.chars().any(|c| c.is_ascii_whitespace() || c.is_control())
-        || !path.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
-    {
+    if path.chars().any(|c| c.is_ascii_whitespace()) || !crate::images::recipe::has_normalized_segments(path) {
         return Err("Docker unix:/// socket path is invalid".into());
     }
     Ok(())

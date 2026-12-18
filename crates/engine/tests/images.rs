@@ -152,9 +152,24 @@ binary = "/tmp/claude"
 #[test]
 fn parse_and_rel_path_errors_never_leak_host_paths() {
     let secret = "/home/operator/private-host-path";
-    let malformed = format!("source_dir = \"{secret}\"\ninputs = [unterminated\n");
+    let malformed = format!("source_dir = \"{secret}\" [unterminated\n");
     let err = recipe::parse(&malformed).unwrap_err();
-    assert!(!err.contains(secret), "TOML error leaked host path: {err}");
+    assert!(!err.contains(secret), "TOML syntax error leaked host path: {err}");
+
+    let type_mismatch = format!(
+        r#"
+project = "shop"
+base_image = "node:24-bookworm-slim"
+source_dir = "{secret}"
+inputs = "{secret}/package.json"
+deps_command = "npm ci"
+deps_dir = "node_modules"
+[clis.claude]
+binary = "{secret}/claude"
+"#
+    );
+    let err = recipe::parse(&type_mismatch).unwrap_err();
+    assert!(!err.contains(secret), "TOML type-mismatch error leaked host path: {err}");
 
     let abs_input = format!(
         r#"
@@ -188,10 +203,13 @@ fn project_dockerfile_refuses_forbidden_instructions_mounts_and_dangling_continu
         "ADD https://example.com/a /tmp/a",
         "# ok\nRUN true\ncopy a b",
         "CO\\\nPY clis/agy/binary /tmp/agy",
+        "CO\\\n\nPY clis/agy/binary /tmp/agy",
         "FR\\\nOM alpine:3",
         "RUN --mount=type=bind,target=/context ls /context",
+        "RUN \\\n\n--mount=type=bind,target=/context ls /context",
         "RUN --mount=target=/context ls /context",
         "RUN echo dangling \\",
+        "RUN echo dangling \\\n\n",
     ] {
         assert!(recipe::parse(&make(forbidden)).is_err(), "expected refusal for:\n{forbidden}");
     }
