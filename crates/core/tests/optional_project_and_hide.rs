@@ -210,10 +210,16 @@ fn internals_hide_off_allows_provenance_but_still_refuses_home_paths() {
         "path /f/x",
         "Carbon (Gemini 4)",
         "Hydrogen (Gemini 4)",
+        "Helium (Gemini)",
     ] {
         assert!(internals(&on, "/f", blocked).is_some(), "hide=true should block: {blocked}");
     }
-    for sample in ["plain commit message", "Preserve carbon copy recipients", "Fix hydrogen sensor fixture"] {
+    for sample in [
+        "plain commit message",
+        "Preserve carbon copy recipients",
+        "Fix hydrogen sensor fixture",
+        "Check helium leak fixture",
+    ] {
         assert_eq!(internals(&on, "/f", sample), None, "hide=true should allow: {sample}");
     }
 }

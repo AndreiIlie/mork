@@ -270,6 +270,28 @@ fn room_model_labels_follow_the_model_across_picks_and_picker_options() {
 }
 
 #[test]
+fn gemini_helium_pick_aliases_label_and_effort_limits() {
+    let mut s = start_at_brief();
+    let builder = |s: &Sim| room(s, CARD).sessions.into_iter().find(|a| a.agent == BUILDER).unwrap();
+
+    s.operator(json!({"pick": {"agent": BUILDER, "model": "helium", "effort": "xhigh"}})).unwrap();
+    let row = builder(&s);
+    assert_eq!(row.choices.iter().find(|c| c.model == "gemini-helium").unwrap().label, "Helium (Gemini)");
+    assert_eq!(row.pending.as_ref().unwrap().model.label, "Helium (Gemini)");
+    assert_eq!(s.state.agents[BUILDER].pending.as_ref().unwrap().model, "gemini-helium");
+
+    s.operator(json!({"pick": {"agent": BUILDER, "model": "gemini"}})).unwrap();
+    assert_eq!(s.state.agents[BUILDER].pending.as_ref().unwrap().model, "gemini-4-neon");
+
+    s.operator(json!({"pick": {"agent": BUILDER, "model": "gemini-helium", "effort": "low"}})).unwrap();
+    assert_eq!(s.state.agents[BUILDER].pending.as_ref().unwrap().model, "gemini-helium");
+
+    let err = s.operator(json!({"pick": {"agent": BUILDER, "model": "gemini-helium", "effort": "max"}})).unwrap_err();
+    assert!(err.message.contains("max"), "{}", err.message);
+    assert_eq!(mork_types::config::Effort::parse("minimal"), None);
+}
+
+#[test]
 fn room_controls_parent_and_standing_decisions_follow_the_card() {
     let mut s = start_at_brief();
     s.config.projects.get_mut("web").unwrap().preview = Some("serve".into());

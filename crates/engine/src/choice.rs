@@ -43,4 +43,90 @@ mod tests {
         let bare = mork_types::choice::Scores::parse(&table(&row.replace("builder.ui", "builder"))).unwrap_err();
         assert!(bare.contains("`builder` isn't a seat key"), "{bare}");
     }
+
+    fn agy_limit(bucket: &str, window: &str, resets_at: Option<i64>, now: i64) -> mork_types::usage::Limit {
+        mork_types::usage::Limit {
+            cli: Cli::Agy,
+            account: None,
+            bucket: bucket.into(),
+            window: window.into(),
+            percent: Some(0),
+            resets_at,
+            reached: false,
+            seen_ms: now,
+        }
+    }
+
+    #[test]
+    fn shipped_table_picks_gemini_helium_and_shares_agy_gemini_quota_without_3p() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use mork_core::agents::choice::{Why, choose};
+        use mork_core::agents::pools::{Reservations, quote};
+        use mork_core::decide::Ctx;
+        use mork_core::messages::places::Who;
+        use mork_core::state::State;
+        use mork_types::choice::Difficulty;
+        use mork_types::config::OPUS;
+        use mork_types::reply::Role;
+
+        let scores = super::shipped().unwrap();
+        let cfg = crate::config::parse(
+            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.\"agy gemini\"]\nmonthly = 20\n[pools.\"agy 3p\"]\nmonthly = 20\n",
+        )
+        .unwrap();
+        let now = 1_800_000_000_000;
+        let five_h = Some(now / 1000 + 4 * 3600);
+        let mut state = State::default();
+        for (bucket, window, resets) in
+            [("account", "week", None), ("account", "5h", five_h), ("3p", "week", None), ("3p", "5h", five_h)]
+        {
+            let lim = agy_limit(bucket, window, resets, now);
+            state.limits.insert(lim.key(), lim);
+        }
+        let (ports, accounts) = (BTreeSet::new(), BTreeMap::new());
+        let ctx = Ctx {
+            now,
+            config: &cfg,
+            unavailable_ports: &ports,
+            claude_accounts: &accounts,
+            reservation_costs: None,
+            scores: &scores,
+            faults: false,
+            skip_stall_nudges: true,
+        };
+
+        let mut builder = mork_core::post::new_agent(&Who {
+            key: "f-1/builder".into(),
+            seat: "builder".into(),
+            role: Role::Builder,
+            place: "f-1".into(),
+        });
+        builder.difficulty =
+            Some(Difficulty::Topics(BTreeMap::from([(Topic::Backend, Rating::of_tenths(20).unwrap())])));
+        let picked = choose(&state, ctx, &builder, Why::Start, None).unwrap();
+        assert_eq!(
+            (picked.choice.cli, picked.choice.model.as_str(), picked.choice.effort),
+            (Cli::Agy, "gemini-helium", Effort::Xhigh)
+        );
+
+        // Reservations on gemini-helium affect gemini-4-neon identically and leave agy 3p untouched.
+        let empty = Reservations::default();
+        let neon_before = quote(&state, ctx, None, Cli::Agy, "gemini-4-neon", &empty, None);
+        let p3_before = quote(&state, ctx, None, Cli::Agy, OPUS, &empty, None);
+        let held =
+            Reservations(BTreeMap::from([("f-2/builder".into(), (Cli::Agy, None, "gemini-helium".into(), 150.0))]));
+        let neon_after = quote(&state, ctx, None, Cli::Agy, "gemini-4-neon", &held, None);
+        let helium_after = quote(&state, ctx, None, Cli::Agy, "gemini-helium", &held, None);
+        let p3_after = quote(&state, ctx, None, Cli::Agy, OPUS, &held, None);
+        assert!(neon_after.spare < neon_before.spare && neon_after.spare == helium_after.spare);
+        assert_eq!((p3_after.spare, p3_after.factor), (p3_before.spare, p3_before.factor));
+
+        // Closing the shared agy gemini bucket closes Helium while agy 3p stays open.
+        state.limits.get_mut("agy/account/5h").unwrap().reached = true;
+        assert!(!quote(&state, ctx, None, Cli::Agy, "gemini-helium", &empty, None).open);
+        assert!(quote(&state, ctx, None, Cli::Agy, OPUS, &empty, None).open);
+        let fallback = choose(&state, ctx, &builder, Why::PoolClosed, None).unwrap();
+        assert_ne!(fallback.choice.model, "gemini-helium");
+    }
 }

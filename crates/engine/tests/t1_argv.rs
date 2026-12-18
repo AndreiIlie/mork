@@ -356,3 +356,32 @@ fn fac_946_a_home_also_listed_read_only_is_bound_read_only() {
     places.read_only.push(home.clone());
     assert_eq!(of(&places), [Mount::Ro { path: home.clone() }], "a wall that writes nothing");
 }
+
+#[test]
+fn gemini_helium_argv_selection_and_limit_window() {
+    use mork_types::cost::Selection;
+
+    let cfg = config("");
+    for (effort, suffix) in
+        [(Effort::Low, "low"), (Effort::Medium, "medium"), (Effort::High, "high"), (Effort::Xhigh, "xhigh")]
+    {
+        let seat = cfg.seat("builder", Cli::Agy, "gemini-helium".into(), "Helium (Gemini)".into(), effort);
+        let argv = agy::argv(&seat, None, "/io");
+        let model_arg = &argv[argv.iter().position(|a| a == "--model").unwrap() + 1];
+        assert_eq!(model_arg, &format!("gemini-helium-{suffix}"));
+        assert_eq!(
+            Selection::from_argv(&argv),
+            Some(Selection { cli: Cli::Agy, model: "gemini-helium".into(), effort })
+        );
+    }
+
+    let bad: Vec<String> = ["agy", "--model", "gemini-helium-minimal"].into_iter().map(str::to_owned).collect();
+    assert_eq!(Selection::from_argv(&bad), None);
+
+    let argv: Vec<String> = ["agy", "--model", "gemini-helium-xhigh"].into_iter().map(str::to_owned).collect();
+    let stderr = r#"AGY_ERROR {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED"}}"#;
+    let mut st = StreamState::default();
+    agy::settle(&argv, &mut st, stderr);
+    let w = agy::limit_window(&argv, &st).unwrap();
+    assert_eq!((w.bucket.as_str(), w.reached), ("account", true));
+}
