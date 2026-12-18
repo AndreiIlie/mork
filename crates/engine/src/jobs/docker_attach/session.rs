@@ -93,7 +93,6 @@ impl AttachSession {
     pub fn split(self) -> (AttachWriter, AttachReader) {
         (self.writer, self.reader)
     }
-
 }
 
 impl AttachWriter {
