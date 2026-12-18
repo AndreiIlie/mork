@@ -1,4 +1,4 @@
-//! Trusted-operator `mork container` subcommands (`attach` and `smoke`), refused inside walls.
+// Trusted-operator `mork container` subcommands (`attach` and `smoke`), refused inside walls.
 
 use std::io::{self, Read, Write};
 use std::time::Duration;

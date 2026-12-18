@@ -59,9 +59,9 @@ pub fn request(
     stream.set_write_timeout(Some(CONTROL_TIMEOUT))?;
     stream.set_read_timeout(timeout)?;
     write_request(&mut stream, method, target, body, false)?;
-    let (status, headers, extra) = read_response_head(&mut stream, timeout)?;
-    let body = read_response_body(stream, status, &headers, extra, max_body)?;
-    Ok(Response { status, headers, body })
+    let head = read_response_head(&mut stream, timeout)?;
+    let body = read_response_body(stream, head.status, &head.headers, head.extra, max_body)?;
+    Ok(Response { status: head.status, headers: head.headers, body })
 }
 
 /// Sends an HTTP/1.1 `Connection: Upgrade` (`Upgrade: tcp`) request and returns the hijacked stream.
@@ -70,12 +70,13 @@ pub fn upgrade_tcp(socket: &Path, method: &str, target: &str) -> Result<Upgraded
     stream.set_write_timeout(Some(CONTROL_TIMEOUT))?;
     stream.set_read_timeout(Some(CONTROL_TIMEOUT))?;
     write_request(&mut stream, method, target, None, true)?;
-    let (status, headers, extra) = read_response_head(&mut stream, Some(CONTROL_TIMEOUT))?;
-    if status != 101 {
-        let err_body = read_response_body(stream, status, &headers, extra, 64 * 1024).unwrap_or_default();
-        return Err(docker_http_error(status, &err_body));
+    let head = read_response_head(&mut stream, Some(CONTROL_TIMEOUT))?;
+    if head.status != 101 {
+        let err_body =
+            read_response_body(stream, head.status, &head.headers, head.extra, 64 * 1024).unwrap_or_default();
+        return Err(docker_http_error(head.status, &err_body));
     }
-    if find_header(&headers, "content-type")
+    if find_header(&head.headers, "content-type")
         .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/vnd.docker.raw-stream"))
     {
         return Err(AttachError::UnsupportedContainer(
@@ -84,7 +85,7 @@ pub fn upgrade_tcp(socket: &Path, method: &str, target: &str) -> Result<Upgraded
     }
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
-    Ok(Upgraded { stream, headers, trailing: extra })
+    Ok(Upgraded { stream, headers: head.headers, trailing: head.extra })
 }
 
 /// Extracts a readable Docker Engine error message from an HTTP error response body.
@@ -140,10 +141,13 @@ fn write_request(
     stream.flush()
 }
 
-fn read_response_head(
-    stream: &mut UnixStream,
-    timeout: Option<Duration>,
-) -> Result<(u16, Vec<(String, String)>, Vec<u8>), AttachError> {
+struct ResponseHead {
+    status: u16,
+    headers: Vec<(String, String)>,
+    extra: Vec<u8>,
+}
+
+fn read_response_head(stream: &mut UnixStream, timeout: Option<Duration>) -> Result<ResponseHead, AttachError> {
     let start = crate::clock::instant();
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 2048];
@@ -178,7 +182,7 @@ fn read_response_head(
     parse_response_head(&buf, extra)
 }
 
-fn parse_response_head(bytes: &[u8], extra: Vec<u8>) -> Result<(u16, Vec<(String, String)>, Vec<u8>), AttachError> {
+fn parse_response_head(bytes: &[u8], extra: Vec<u8>) -> Result<ResponseHead, AttachError> {
     let mut raw = [httparse::EMPTY_HEADER; 64];
     let mut res = httparse::Response::new(&mut raw);
     match res.parse(bytes) {
@@ -194,7 +198,7 @@ fn parse_response_head(bytes: &[u8], extra: Vec<u8>) -> Result<(u16, Vec<(String
             .to_owned();
         headers.push((h.name.to_owned(), value));
     }
-    Ok((status, headers, extra))
+    Ok(ResponseHead { status, headers, extra })
 }
 
 fn read_response_body<R: Read>(

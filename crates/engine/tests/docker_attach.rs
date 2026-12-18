@@ -1,4 +1,4 @@
-//! Deterministic offline tests for the local Docker Engine attach transport and smoke path.
+// Deterministic offline tests for the local Docker Engine attach transport and smoke path.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
