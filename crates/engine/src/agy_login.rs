@@ -92,9 +92,8 @@ impl Trusted {
         Ok(run)
     }
 
-    /// Publishes the copy when the run succeeded, changed it into a usable credential and the shared login still
-    /// holds what was seeded; the copy is removed either way. `true` when the shared login now holds the run's
-    /// usable copy, published or unchanged.
+    /// Publishes a usable copy the successful run changed while the shared login still holds what was seeded, and
+    /// removes the copy; `true` when the shared login now holds the run's usable copy, published or unchanged.
     pub fn finish(self, succeeded: bool) -> io::Result<bool> {
         if !succeeded {
             return Ok(false);

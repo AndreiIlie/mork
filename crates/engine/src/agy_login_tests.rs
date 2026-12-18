@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 use super::*;
@@ -57,16 +58,21 @@ impl Drop for Rig {
 }
 
 #[test]
-fn seed_replaces_a_link_a_file_a_fifo_and_a_hard_link() {
+fn seed_replaces_a_link_a_file_a_socket_and_a_hard_link() {
     let rig = Rig::new(Some(OLD));
-    for kind in ["link", "file", "fifo", "hard"] {
+    for kind in ["link", "file", "socket", "hard"] {
         let dir = rig.seat(kind);
         let token = dir.join(cli::agy::TOKEN);
         let other = dir.join("other");
         match kind {
             "link" => symlink(rig.shared(), &token).unwrap(),
             "file" => fs::write(&token, b"stale").unwrap(),
-            "fifo" => assert!(std::process::Command::new("mkfifo").arg(&token).status().unwrap().success()),
+            "socket" => {
+                // Bound through the folder's descriptor: the whole path can exceed a socket address.
+                let state = fs::File::open(dir.join(STATE)).unwrap();
+                let short = format!("/proc/self/fd/{}/antigravity-oauth-token", state.as_raw_fd());
+                drop(std::os::unix::net::UnixListener::bind(short).unwrap());
+            }
             _ => {
                 fs::write(&other, b"planted").unwrap();
                 fs::hard_link(&other, &token).unwrap();
