@@ -7,7 +7,7 @@ use mork_engine::paths::Home;
 use mork_engine::runtime::{self, Options};
 use mork_engine::{clock, config, faults, jobs};
 
-use crate::{ctl, launcher, local};
+use crate::{container, ctl, launcher, local};
 
 /// The commit this binary reports: `MORK_TEST_COMMIT` in a test build, else its own.
 pub fn commit() -> String {
@@ -49,6 +49,7 @@ pub fn run(args: &[String]) -> i32 {
         }
         Some("version") => local::version(rest),
         Some("image") => local::image(rest),
+        Some("container") => container::run(rest),
         Some("--check-config") => local::check_config(),
         Some("work") => match rest.first() {
             Some(order) => match jobs::work::run(Path::new(order)) {

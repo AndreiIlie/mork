@@ -415,7 +415,7 @@ fn web_port(home: &Home) -> Result<u16, String> {
     }
 }
 
-fn inside_wall() -> bool {
+pub(crate) fn inside_wall() -> bool {
     ["MORK_JOB", "MORK_AGENT_SOCK"].iter().any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
 }
 
