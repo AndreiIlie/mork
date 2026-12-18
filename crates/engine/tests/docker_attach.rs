@@ -1,4 +1,6 @@
 // Deterministic offline tests for the local Docker Engine attach transport and smoke path.
+// why: test code: a failed unwrap is the test failing, which 1.12.4 leaves to tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
@@ -569,7 +571,7 @@ fn read_http_request(stream: &mut UnixStream) -> io::Result<(String, String, Vec
 
 fn strip_api_version(path: &str) -> &str {
     if let Some(rest) = path.strip_prefix("/v")
-        && let Some((ver, tail)) = rest.split_once('/')
+        && let Some((ver, _)) = rest.split_once('/')
         && !ver.is_empty()
         && ver.bytes().all(|b| b.is_ascii_digit() || b == b'.')
     {
