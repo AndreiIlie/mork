@@ -405,3 +405,37 @@ fn a_lost_agy_conversation_offers_fresh_and_recovers_in_a_new_session() {
     assert!(s.state.jobs[&job].opening);
     assert!(prompt.contains("This session is fresh: it replaces session `conv-1`"), "{prompt}");
 }
+
+#[test]
+fn gemini_helium_token_cost_and_benchmark_ladder() {
+    use mork_types::config::{Effort, bench};
+
+    assert_eq!(bench::benchmark("gemini-helium", Effort::Low), Some(25.11));
+    assert_eq!(bench::benchmark("gemini-helium", Effort::Medium), Some(39.92));
+    assert_eq!(bench::benchmark("gemini-helium", Effort::High), Some(49.81));
+    assert_eq!(bench::benchmark("gemini-helium", Effort::Xhigh), Some(54.76));
+    assert_eq!(bench::benchmark("gemini-helium", Effort::Max), None);
+
+    let mut s = start_agy_card();
+    s.operator(json!({"pick": {"agent": BUILDER, "cli": "agy", "model": "gemini-helium", "effort": "high"}})).unwrap();
+    // 1M input ($1.50) + 2M cache_read ($0.15) + 1M cache_write ($0) + 1M output+thinking ($7.50) = $9.15 = 9_150_000 micros.
+    let tokens =
+        mork_types::cost::Tokens { input: 1_000_000, cache_read: 2_000_000, cache_write: 1_000_000, output: 1_000_000 };
+    let totals = std::collections::BTreeMap::from([("conv-h".to_owned(), tokens)]);
+    let session = SessionSeen {
+        selection: Some(mork_types::cost::Selection {
+            cli: Cli::Agy,
+            model: "gemini-helium".into(),
+            effort: Effort::High,
+        }),
+        token_totals: totals,
+        ..agy_session("conv-h")
+    };
+    let argv = ["agy", "--model", "gemini-helium-high"];
+    let (id, _) = s.turn_started_with_argv(BUILDER, &argv);
+    s.apply(Event::JobEnded { id, end: JobEnd::Finished { reply: Ok(reply("working", "Ok")), session } });
+
+    let cost = &s.journal.iter().rev().find(|(_, k, _, _)| k == "cost").unwrap().3;
+    assert_eq!(cost["model"], "gemini-helium");
+    assert_eq!(cost["delta"], 9_150_000);
+}

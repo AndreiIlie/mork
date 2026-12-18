@@ -147,6 +147,7 @@ pub(super) const ASTRA: &str = "gpt-6.2-astra";
 pub const NEON: &str = "gemini-4-neon";
 pub(super) const CARBON: &str = "gemini-4-carbon";
 pub(super) const HYDROGEN: &str = "gemini-4-hydrogen";
+pub(super) const HELIUM: &str = "gemini-helium";
 /// agy's third-party quota bucket (fac-661); its Gemini Models bucket stays `account`.
 pub const AGY_3P_BUCKET: &str = "3p";
 
@@ -171,6 +172,7 @@ pub const AGY_PRICES: &[(&str, [u64; 4])] = &[
     (NEON, [3000, 150, 0, 15000]),
     (CARBON, [4000, 200, 0, 20000]),
     (HYDROGEN, [1500, 75, 0, 7500]),
+    (HELIUM, [1500, 75, 0, 7500]),
     (OPUS, [4000, 200, 0, 20000]),
     (SONNET, [2000, 100, 0, 10000]),
 ];
@@ -207,6 +209,7 @@ pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
     (Cli::Agy, NEON, "Gemini 4 Neon"),
     (Cli::Agy, CARBON, "Carbon (Gemini 4)"),
     (Cli::Agy, HYDROGEN, "Hydrogen (Gemini 4)"),
+    (Cli::Agy, HELIUM, "Helium (Gemini)"),
     (Cli::Agy, OPUS, "opus 5.5"),
     (Cli::Agy, SONNET, "sonnet"),
     (Cli::Claude, "claude-fable-5-2", "fable 5.2"),

@@ -1,7 +1,7 @@
 //! Cold-start estimates from the Artificial Analysis Intelligence Index (v5.0.2, November 2026),
-//! updated for GPT-6.3 Astra in December 2026.
+//! updated for GPT-6.3 Astra (December 2026) and Gemini Helium (v5.1).
 
-use super::seats::{ASTRA, ASTRA_63, CARBON, HYDROGEN, NEON, SONNET};
+use super::seats::{ASTRA, ASTRA_63, CARBON, HELIUM, HYDROGEN, NEON, SONNET};
 use super::{Cli, Effort, OPUS, SOL};
 
 pub const FAMILY_PRECISION: f64 = 1.75;
@@ -50,6 +50,7 @@ pub fn benchmark(model: &str, effort: Effort) -> Option<f64> {
         NEON => &[44.08, 54.91, 59.82, 61.55],
         CARBON => &[54.17, 58.36, 60.13],
         HYDROGEN => &[26.89, 41.13, 50.99, 54.07],
+        HELIUM => &[25.11, 39.92, 49.81, 54.76],
         _ => return None,
     };
     ladder.get(Effort::ALL.iter().position(|e| *e == effort)?).copied()
