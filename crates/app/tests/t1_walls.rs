@@ -1491,6 +1491,11 @@ exit:
             (rig.fhome().join("login-home").join(token), rig.fhome().join("logins/agy/antigravity-oauth-token"));
         std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
         std::fs::write(&copy, fake("leftover")).unwrap();
+        agy_echo(&rig);
+        let before =
+            probe_on(&mut rig, "agy", json!({"exists": ["$HOME/.gemini/antigravity-cli/antigravity-oauth-token"]}));
+        assert_eq!(before["exists"]["$HOME/.gemini/antigravity-cli/antigravity-oauth-token"], false);
+        let seat_home = rig.jobs("main/echo").pop().unwrap().spec.env["HOME"].clone();
         let login = |rig: &Rig, script: String| {
             rig.scenario(json!([{"fake": "agy", "steps": [
                 {"do": "show-env"}, {"do": "probe", "spec": {"unix": [bus]}}, {"do": "sh", "script": script}]}]));
@@ -1516,7 +1521,8 @@ exit:
         assert!(env["env"].get("DBUS_SESSION_BUS_ADDRESS").is_none(), "{env}");
         assert_eq!(env["env"]["AGY_CLI_DISABLE_AUTO_UPDATE"], "true", "{env}");
         assert!(env["stdin"].as_str().unwrap().starts_with("/dev/pts/"), "no terminal attached: {env}");
-        let runs = rig.runs("agy");
+        let runs: Vec<_> =
+            rig.runs("agy").into_iter().filter(|r| r["argv"] == json!(["agy", "acp", "--login"])).collect();
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0]["argv"], json!(["agy", "acp", "--login"]), "{runs:?}");
         let processes: Vec<_> = rig.processes().into_iter().filter(|p| p["kind"] == "login").collect();
@@ -1532,6 +1538,10 @@ exit:
         assert!(status.status.success(), "{status:?}");
         assert_eq!(std::fs::read_to_string(&shared).unwrap(), fake("second"));
         assert!(!copy.exists());
+        let check = r#"grep -q fake-second-access "$HOME/.gemini/antigravity-cli/antigravity-oauth-token""#;
+        let seen = probe_on(&mut rig, "agy", json!({"exec": [["sh", "-c", check]]}));
+        assert_eq!(seen["exec"][0]["code"], 0, "existing seat missed the sign-in: {seen}");
+        assert_eq!(rig.jobs("main/echo").pop().unwrap().spec.env["HOME"], seat_home);
         // A partial credential publishes nothing and is no sign-in, though agy exits 0.
         let status = login(&rig, format!("printf '%s' '{{\"access_token\":' > {token}.tmp && mv {token}.tmp {token}"));
         assert!(!status.status.success(), "{status:?}");
@@ -1576,8 +1586,10 @@ exit:
         let own = std::fs::read_to_string(home.join(".gemini/antigravity-cli/antigravity-oauth-token")).unwrap();
         assert!(own.contains("fake-own-access"), "the seat's renewal is gone before its next turn");
         // The next turn replaces the renamed file with the shared login again: no EEXIST, no cleanup.
-        let again = probe_on(&mut rig, "agy", spec);
-        assert_eq!(again["exec"][1]["code"], 0, "the second turn was not seeded: {again}");
+        let inplace = r#"t="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; grep -q fake-seat-access "$t" &&
+            printf '{"access_token":"fake-own-access","refresh_token":"fake-own-refresh"}' > "$t""#;
+        let again = probe_on(&mut rig, "agy", json!({"exec": [["sh", "-c", inplace]]}));
+        assert_eq!(again["exec"][0]["code"], 0, "the second turn was not seeded: {again}");
         assert_eq!(std::fs::read_to_string(logins.join("antigravity-oauth-token")).unwrap(), signed);
         assert!(!rig.runs("agy").is_empty(), "no agy turn ran: {r}");
         assert_eq!(r["exists"][skill.display().to_string()], true, "agy finds no skills: {r}");

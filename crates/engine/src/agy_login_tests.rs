@@ -58,15 +58,16 @@ impl Drop for Rig {
 }
 
 #[test]
-fn seed_replaces_a_link_a_file_a_socket_and_a_hard_link() {
+fn seed_replaces_a_link_a_file_a_fifo_a_socket_and_a_hard_link() {
     let rig = Rig::new(Some(OLD));
-    for kind in ["link", "file", "socket", "hard"] {
+    for kind in ["link", "file", "fifo", "socket", "hard"] {
         let dir = rig.seat(kind);
         let token = dir.join(cli::agy::TOKEN);
         let other = dir.join("other");
         match kind {
             "link" => symlink(rig.shared(), &token).unwrap(),
             "file" => fs::write(&token, b"stale").unwrap(),
+            "fifo" => assert!(std::process::Command::new("mkfifo").arg(&token).status().unwrap().success()),
             "socket" => {
                 // Bound through the folder's descriptor: the whole path can exceed a socket address.
                 let state = fs::File::open(dir.join(STATE)).unwrap();
@@ -124,6 +125,19 @@ fn seed_without_a_shared_login_removes_the_copy() {
     assert_eq!(seed(&rig.home, &seat).unwrap(), None);
     assert!(!seat.join(cli::agy::TOKEN).exists() && seat.join(STATE).is_dir());
     assert!(!rig.shared().exists());
+}
+
+#[test]
+fn one_seats_renewal_never_seeds_another_seat() {
+    let rig = Rig::new(Some(OLD));
+    let first = rig.seat("first");
+    let second = rig.seat("second");
+    seed(&rig.home, &first).unwrap();
+    fs::write(first.join(cli::agy::TOKEN), NEW).unwrap();
+    seed(&rig.home, &second).unwrap();
+    assert_eq!(fs::read(first.join(cli::agy::TOKEN)).unwrap(), NEW);
+    assert_eq!(fs::read(second.join(cli::agy::TOKEN)).unwrap(), OLD);
+    assert_eq!(fs::read(rig.shared()).unwrap(), OLD);
 }
 
 #[test]

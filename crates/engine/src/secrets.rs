@@ -402,6 +402,9 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("outside"), homes.join("linked-home")).unwrap();
         std::fs::rename(homes.join("linked-token").join(token), dir.join("elsewhere")).unwrap();
         std::os::unix::fs::symlink(dir.join("elsewhere"), homes.join("linked-token").join(token)).unwrap();
+        let fifo = homes.join("fifo").join(token);
+        std::fs::create_dir_all(fifo.parent().unwrap()).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
         std::fs::write(homes.join("seat-a/notes.json"), json!({"access_token": "SENTINEL-other-file"}).to_string())
             .unwrap();
         let mut s = Secrets::default();

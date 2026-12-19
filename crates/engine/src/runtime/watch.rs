@@ -239,6 +239,9 @@ impl Engine {
         let mut buf = Vec::new();
         f.read_to_end(&mut buf).ok()?;
         let mut st = self.stream_for(id);
+        if cli == Cli::Agy {
+            st.masks = self.reread_secrets();
+        }
         let stamps = Stamps::load(self.job_dir(id).stamps());
         let mut end = from;
         // A start cut mid-line is a line that reads as none.
