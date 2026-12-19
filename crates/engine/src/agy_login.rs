@@ -132,5 +132,10 @@ fn lock_file(home: &Home) -> io::Result<File> {
 }
 
 #[cfg(test)]
-#[path = "agy_login_tests.rs"]
-mod tests;
+mod tests {
+    fn fifo(path: &std::path::Path) {
+        assert!(std::process::Command::new("mkfifo").arg(path).status().unwrap().success());
+    }
+
+    include!("agy_login_tests.rs");
+}

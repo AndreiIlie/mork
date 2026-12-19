@@ -67,7 +67,7 @@ fn seed_replaces_a_link_a_file_a_fifo_a_socket_and_a_hard_link() {
         match kind {
             "link" => symlink(rig.shared(), &token).unwrap(),
             "file" => fs::write(&token, b"stale").unwrap(),
-            "fifo" => assert!(std::process::Command::new("mkfifo").arg(&token).status().unwrap().success()),
+            "fifo" => fifo(&token),
             "socket" => {
                 // Bound through the folder's descriptor: the whole path can exceed a socket address.
                 let state = fs::File::open(dir.join(STATE)).unwrap();
