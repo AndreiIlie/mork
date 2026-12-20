@@ -425,4 +425,91 @@ mod tests {
         assert!(!operator_peer_allowed(peer(1001), 1000));
         assert!(!operator_peer_allowed(None, 1000));
     }
+
+    fn conn_for(origin: Origin, peer: Option<mork_sys::PeerCred>) -> (Arc<Conn>, UnixStream) {
+        let (a, b) = UnixStream::pair().unwrap();
+        let conn = Conn::new(1, origin, peer, a).unwrap();
+        (conn, b)
+    }
+
+    fn write_job(
+        jobs_dir: &Path,
+        id: &str,
+        owner: &str,
+        wall: mork_types::job::WallMode,
+    ) -> crate::jobs::folder::JobDir {
+        let dir = crate::jobs::folder::JobDir::new(jobs_dir.join(id));
+        std::fs::create_dir_all(&dir.dir).unwrap();
+        let spec = mork_types::job::JobSpec {
+            format: mork_types::job::JOB_FORMAT,
+            id: mork_types::JobId::new(id),
+            kind: mork_types::job::JobKind::Turn,
+            owner: mork_types::AgentKey::new(owner),
+            argv: vec!["agent".into()],
+            cwd: "/work/demo".into(),
+            host_cwd: None,
+            mounts: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+            ports: None,
+            net: None,
+            wall,
+            mork_bin: "/usr/bin/mork".into(),
+            bwrap: "/usr/bin/bwrap".into(),
+            created_ms: 1,
+            launch: mork_types::job::Launch::Plain,
+            live: None,
+        };
+        crate::files::write_json(&dir.spec_path(), &spec).unwrap();
+        dir
+    }
+
+    #[test]
+    fn identify_preserves_operator_fallback_unwalled_attribution_and_agent_denial() {
+        let jobs = scratch("identify");
+        let me = mork_sys::PeerCred { pid: mork_sys::getpid(), uid: mork_sys::effective_uid() };
+
+        let (op_conn, _op_peer) = conn_for(Origin::Operator, Some(me));
+        let (ag_conn, _ag_peer) = conn_for(Origin::Agent, Some(me));
+        assert_eq!(identify(&op_conn, &jobs), Some((Sender::Operator, None)));
+        assert_eq!(identify(&ag_conn, &jobs), None);
+
+        // A stale previous-boot walled record never authenticates an agent peer or falls back to operator.
+        let stale = write_job(&jobs, "job-stale", "alpha/builder", mork_types::job::WallMode::Full);
+        let stale_claim = mork_types::job::Claim { pid: me.pid, start_time: 1, boot_id: "boot-previous".into() };
+        crate::files::write_json(&stale.claim_path(), &stale_claim).unwrap();
+        let stale_run = mork_types::job::RunInfo {
+            bwrap_pid: me.pid,
+            bwrap_start: 1,
+            init_pid: me.pid,
+            init_start: 1,
+            pidns: crate::jobs::procs::pidns(me.pid).unwrap_or_default(),
+            pgid: None,
+        };
+        crate::files::write_json(&stale.run_path(), &stale_run).unwrap();
+        assert_eq!(identify(&ag_conn, &jobs), None);
+        assert_eq!(identify(&op_conn, &jobs), Some((Sender::Operator, None)));
+
+        // An unwalled job claiming this process attributes both sockets to that agent.
+        let unwalled = write_job(&jobs, "job-unwalled", "beta/builder", mork_types::job::WallMode::None);
+        let claim = mork_types::job::Claim {
+            pid: me.pid,
+            start_time: crate::jobs::procs::start_time(me.pid).unwrap(),
+            boot_id: crate::jobs::procs::boot_id(),
+        };
+        crate::files::write_json(&unwalled.claim_path(), &claim).unwrap();
+        let expected = Some((
+            Sender::Agent(mork_types::AgentKey::new("beta/builder")),
+            Some(mork_types::JobId::new("job-unwalled")),
+        ));
+        assert_eq!(identify(&op_conn, &jobs), expected);
+        assert_eq!(identify(&ag_conn, &jobs), expected);
+
+        // Missing peer credentials deny on either socket.
+        let (op_none, _p1) = conn_for(Origin::Operator, None);
+        let (ag_none, _p2) = conn_for(Origin::Agent, None);
+        assert_eq!(identify(&op_none, &jobs), None);
+        assert_eq!(identify(&ag_none, &jobs), None);
+
+        let _ = std::fs::remove_dir_all(&jobs);
+    }
 }

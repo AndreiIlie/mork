@@ -6,6 +6,44 @@ use std::time::Duration;
 
 use crate::clock;
 
+/// Single-read snapshot of `/proc/<pid>/stat` fields needed to verify process liveness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcStat {
+    pub state: char,
+    pub ppid: i32,
+    pub start_time: u64,
+}
+
+impl ProcStat {
+    /// Whether the process has not exited (excludes zombie and dead states).
+    pub fn is_alive(self) -> bool {
+        !matches!(self.state, 'Z' | 'X' | 'x')
+    }
+}
+
+/// Reads `/proc/<pid>/stat` once and returns its state, parent pid, and start time.
+pub fn stat(pid: i32) -> Option<ProcStat> {
+    if pid <= 0 {
+        return None;
+    }
+    let raw = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parse_stat(&raw)
+}
+
+fn parse_stat(raw: &str) -> Option<ProcStat> {
+    let (_, rest) = raw.rsplit_once(')')?;
+    let mut fields = rest.split_whitespace();
+    let mut state_chars = fields.next()?.chars();
+    let state = state_chars.next()?;
+    if state_chars.next().is_some() {
+        return None;
+    }
+    let ppid = fields.next()?.parse().ok()?;
+    // Field 22 (`starttime`) is 18 fields after field 4 (`ppid`), so skip 17.
+    let start_time = fields.nth(17)?.parse().ok()?;
+    Some(ProcStat { state, ppid, start_time })
+}
+
 /// A process's start time, in clock ticks since boot (`/proc/<pid>/stat`, field 22).
 pub fn start_time(pid: i32) -> Option<u64> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -153,4 +191,53 @@ pub mod libc_sig {
 
 pub fn ctx(e: io::Error, what: &str) -> io::Error {
     io::Error::new(e.kind(), format!("{what}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stat_line(pid: i32, comm: &str, state: &str, ppid: i32, start_time: u64) -> String {
+        format!(
+            "{pid} ({comm}) {state} {ppid} 10 10 0 -1 4194304 1 0 0 0 0 0 0 0 20 0 1 0 {start_time} 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0"
+        )
+    }
+
+    #[test]
+    fn parse_stat_handles_normal_and_tricky_comm_names() {
+        let normal = parse_stat(&stat_line(42, "worker", "S", 7, 123456)).unwrap();
+        assert_eq!(normal, ProcStat { state: 'S', ppid: 7, start_time: 123456 });
+        assert!(normal.is_alive());
+
+        let tricky = parse_stat(&stat_line(99, "odd (name) with ) spaces", "R", 12, 987654)).unwrap();
+        assert_eq!(tricky, ProcStat { state: 'R', ppid: 12, start_time: 987654 });
+        assert!(tricky.is_alive());
+    }
+
+    #[test]
+    fn parse_stat_marks_zombie_and_dead_states_not_alive() {
+        for state in ["Z", "X", "x"] {
+            let parsed = parse_stat(&stat_line(50, "gone", state, 1, 555)).unwrap();
+            assert!(!parsed.is_alive(), "state {state} must not be alive");
+        }
+    }
+
+    #[test]
+    fn parse_stat_rejects_malformed_lines_and_stat_rejects_non_positive_pids() {
+        assert!(parse_stat("").is_none());
+        assert!(parse_stat("42 no-parens S 1 0 0").is_none());
+        assert!(parse_stat(&stat_line(42, "bad-state", "RS", 1, 100)).is_none());
+        assert!(parse_stat("42 (short) S 1 2 3").is_none());
+        assert!(stat(0).is_none());
+        assert!(stat(-1).is_none());
+    }
+
+    #[test]
+    fn stat_matches_live_self_process_start_time() {
+        let me = mork_sys::getpid();
+        let snapshot = stat(me).unwrap();
+        assert!(snapshot.is_alive());
+        assert_eq!(Some(snapshot.start_time), start_time(me));
+        assert!(snapshot.start_time > 0);
+    }
 }
