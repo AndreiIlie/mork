@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 78 adds `Cli::Vibe`, a persisted enum variant older builds cannot read.
-pub const NEWEST: u32 = 78;
+/// Version 79 adds `Cli::Vibe` and `Live::Vibe`, persisted enum variants older builds cannot read.
+pub const NEWEST: u32 = 79;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;

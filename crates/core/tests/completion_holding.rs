@@ -325,6 +325,7 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
         interrupted: false,
         corrects: None,
         retry_of: None,
+        entity_not_found_retried: false,
         continues: None,
         opening: false,
         io_copies: BTreeMap::new(),

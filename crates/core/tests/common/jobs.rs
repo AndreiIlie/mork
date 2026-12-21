@@ -51,6 +51,7 @@ impl Sim {
             interrupted: false,
             corrects: None,
             retry_of: None,
+            entity_not_found_retried: false,
             continues: None,
             opening: false,
             io_copies: BTreeMap::new(),
@@ -218,6 +219,8 @@ impl Sim {
         spec.argv = argv.iter().map(|s| (*s).to_owned()).collect();
         let mut job = Self::job(spec, plan.prompt.clone());
         job.corrects = plan.corrects.clone();
+        job.retry_of = plan.retry_of.clone();
+        job.entity_not_found_retried = plan.entity_not_found_retried;
         job.opening = plan.corrects.is_none() && !plan.resume;
         job.staged = plan.staged.clone();
         job.specification_bytes = plan.specification_bytes;

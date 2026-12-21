@@ -89,6 +89,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         interrupted: false,
         corrects: None,
         retry_of: None,
+        entity_not_found_retried: false,
         continues: None,
         opening: false,
         io_copies: BTreeMap::new(),
@@ -219,11 +220,10 @@ impl Engine {
         // Each try of an opening request in the session it began, short or whole, names its first and runs one.
         job.continues = plan.short.as_ref().and(plan.request.clone());
         job.opening = plan.corrects.is_none() && (!plan.resume || job.continues.is_some());
-        job.specification_bytes = plan.specification_bytes;
-        job.corrects = plan.corrects.clone();
-        job.retry_of = plan.retry_of.clone();
-        job.io_copies = copies;
-        job.staged = staged;
+        (job.specification_bytes, job.entity_not_found_retried) =
+            (plan.specification_bytes, plan.entity_not_found_retried);
+        (job.corrects, job.retry_of) = (plan.corrects.clone(), plan.retry_of.clone());
+        (job.io_copies, job.staged) = (copies, staged);
         Ok((job, session))
     }
 

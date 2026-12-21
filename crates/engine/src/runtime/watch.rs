@@ -373,6 +373,7 @@ impl Engine {
             credit_rejected: stream.credit_rejected,
             auth_expired: stream.auth_expired,
             policy_refused: stream.policy_refused,
+            entity_not_found: stream.entity_not_found,
             cost_micros: stream.cost_usd.map(cli::micros),
             selection: mork_types::cost::Selection::from_spec(&job.spec),
             token_totals: stream.token_totals.clone(),
