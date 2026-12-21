@@ -2,7 +2,6 @@
 
 use std::fs::File;
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -52,12 +51,11 @@ pub fn usable(bytes: &[u8]) -> bool {
 }
 
 /// A token copy's inode, size and modification time.
-pub type Stamp = (u64, u64, i64, i64);
+pub type Stamp = login_files::Stamp;
 
 /// The identity of a home's token copy: it changes when agy rewrites the copy or renames a new one over it.
 pub fn stamp(dir: &Path) -> Option<Stamp> {
-    let meta = login_files::regular(dir, Path::new(cli::agy::TOKEN)).ok()?.metadata().ok()?;
-    Some((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec()))
+    login_files::stamp(dir, Path::new(cli::agy::TOKEN))
 }
 
 /// A sign-in or usage read in the login home, holding the agy lock from its seed to the removal of its copy.

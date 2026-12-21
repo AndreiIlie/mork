@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::cli::{bin, commit, dirty};
 use crate::ctl;
 
-fn fail(e: &(impl std::fmt::Display + ?Sized)) -> i32 {
+pub(crate) fn fail(e: &(impl std::fmt::Display + ?Sized)) -> i32 {
     eprintln!("{e}");
     1
 }
@@ -55,7 +55,7 @@ pub fn version(rest: &[String]) -> i32 {
     0
 }
 
-fn context(home: &Home) -> Result<Context, String> {
+pub(crate) fn context(home: &Home) -> Result<Context, String> {
     let path = config::path().ok_or("no config path")?;
     let config = config::read(&path)?;
     let telemetry =
@@ -220,118 +220,6 @@ pub fn doctor(home: &Home) -> i32 {
         println!("{f}");
     }
     i32::from(!found.is_empty())
-}
-
-/// `mork login claude <pool>|codex|agy` (1.7.2): an interactive wall in the login home. A Claude pool signs in to
-/// its own folder, which alone of the logins its wall holds.
-pub fn login(home: &Home, rest: &[String]) -> i32 {
-    use mork_types::config::Cli;
-    let Some(cli) = rest.first().and_then(|name| Cli::parse(name)) else {
-        return fail("mork login claude <pool>|codex|agy|vibe");
-    };
-    let ctx = match context(home) {
-        Ok(c) => c,
-        Err(e) => return fail(&e),
-    };
-    let pool = match claude_pool(&ctx.config, cli, rest.get(1)) {
-        Ok(pool) => pool,
-        Err(e) => return fail(&e),
-    };
-    let argv = match cli {
-        Cli::Claude => vec!["claude".into(), "auth".into(), "login".into()],
-        Cli::Codex => vec!["codex".into(), "login".into()],
-        // agy's pasted code needs neither a callback port nor a session bus.
-        Cli::Agy => vec!["agy".into(), "acp".into(), "--login".into()],
-        Cli::Vibe => return fail("mork login vibe is not yet wired"),
-    };
-    for d in [home.login_home(), home.run_dir(), home.builds()] {
-        let _ = std::fs::create_dir_all(d);
-    }
-    // agy signs in to a copy of the shared login, published only when the sign-in succeeds.
-    let trusted = match (cli == Cli::Agy).then(|| mork_engine::agy_login::Trusted::begin(home)).transpose() {
-        Ok(trusted) => trusted,
-        Err(e) => return fail(&e.to_string()),
-    };
-    let spec = match login_spec(home, &ctx, cli, pool.as_deref(), argv) {
-        Ok(spec) => spec,
-        Err(e) => return fail(&e),
-    };
-    let code = launch::interactive_wall(&spec, home.root()).unwrap_or_else(|e| fail(&e.to_string()));
-    match trusted.map(|run| run.finish(code == 0)) {
-        Some(Err(e)) => return fail(&e.to_string()),
-        Some(Ok(false)) if code == 0 => return fail("agy left no usable sign-in: the shared agy login is unchanged"),
-        _ => {}
-    }
-    if code == 0
-        && cli == Cli::Codex
-        && let Err(e) = mork_engine::login_files::publish_codex(home)
-    {
-        return fail(&e.to_string());
-    }
-    let pools: Vec<String> = ctx.config.claude_pools().map(|(name, _)| name.to_owned()).collect();
-    if code == 0
-        && let Some(name) = &pool
-        && let Some(other) = mork_engine::claude_accounts::duplicate_of(&home.logins(), &pools, name)
-    {
-        return fail(&format!(
-            "Claude pool `{name}` signed in to the account pool `{other}` uses: run `mork login claude {name}` \
-             again with another account"
-        ));
-    }
-    code
-}
-
-// The configured Claude pool a Claude login names; codex and agy name none.
-fn claude_pool(
-    config: &mork_types::config::Config,
-    cli: mork_types::config::Cli,
-    named: Option<&String>,
-) -> Result<Option<String>, String> {
-    if cli != mork_types::config::Cli::Claude {
-        return Ok(None);
-    }
-    if let Some(name) = named.filter(|name| config.claude_pool(name).is_some()) {
-        return Ok(Some(name.clone()));
-    }
-    let pools: Vec<&str> = config.claude_pools().map(|(name, _)| name).collect();
-    let pools = if pools.is_empty() { "none".to_owned() } else { pools.join(", ") };
-    Err(format!("mork login claude <pool>: the configured Claude pools are {pools}"))
-}
-
-// The login's job: the login home its folder, a Claude pool's own folder its configuration and credentials.
-fn login_spec(
-    home: &Home,
-    ctx: &Context,
-    cli: mork_types::config::Cli,
-    pool: Option<&str>,
-    argv: Vec<String>,
-) -> Result<mork_types::job::JobSpec, String> {
-    let owner = mork_types::AgentKey::new("login");
-    let id = mork_types::JobId::new("login");
-    let ah = home.login_home();
-    let mut places = ctx.places(&ah, Vec::new(), Vec::new(), None, &[])?;
-    let mut env = ctx.env(&id, &owner, None, &[], &home.job(id.as_str()).join("io"));
-    mork_engine::seat_homes::env(home, &ah, pool, &mut env);
-    if let Some(name) = pool {
-        env.insert("CLAUDE_CONFIG_DIR".into(), home.claude_login(name).display().to_string());
-    }
-    mork_engine::seat_homes::login_places(home, &ah, cli, pool, &mut places).map_err(|e| e.to_string())?;
-    env.insert("TERM".into(), std::env::var("TERM").unwrap_or_else(|_| "xterm-256color".into()));
-    // Its binary is read-only in the wall, as at a turn.
-    if cli == mork_types::config::Cli::Agy {
-        env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
-    }
-    Ok(ctx.spec(
-        &id,
-        mork_types::job::JobKind::Turn,
-        &owner,
-        argv,
-        &ah.display().to_string(),
-        &places,
-        env,
-        Some(ctx.config.mork.ports.clone()),
-        clock::now_ms(),
-    ))
 }
 
 /// Installs the desktop entry through the terminal shortcut, or updates just the shortcut with `--path`.

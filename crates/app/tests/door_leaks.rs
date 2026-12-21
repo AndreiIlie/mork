@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 const CLAUDE_TOKENS: [&str; 2] = ["SENTINEL-max-claude-token-23", "SENTINEL-team-claude-token-37"];
 const AGY_TOKENS: [&str; 2] = ["SENTINEL-agy-access-token-31", "SENTINEL-agy-refresh-token-29"];
+const VIBE_TOKENS: [&str; 3] =
+    ["SENTINEL-vibe-access-token-41", "SENTINEL-vibe-refresh-token-43", "SENTINEL-vibe-id-token-47"];
 
 // The project's repo lets its fetches pass.
 fn run_calls(rig: &mut Rig, calls: &[Vec<String>]) -> Vec<Value> {
@@ -89,6 +91,26 @@ fn plant_agy_login(home: &std::path::Path) -> std::path::PathBuf {
     file
 }
 
+fn plant_vibe_login(home: &std::path::Path) -> std::path::PathBuf {
+    let vibe = home.join("vibe");
+    std::fs::create_dir_all(&vibe).unwrap();
+    let inner = json!({
+        "version": 1,
+        "issuer": "https://auth.mistral.ai",
+        "client_id": "829da7e7-628f-4795-829a-8cca609c76d4",
+        "audience": "https://api.mistral.ai",
+        "subject": "user-vibe-1",
+        "access_token": VIBE_TOKENS[0],
+        "refresh_token": VIBE_TOKENS[1],
+        "id_token": VIBE_TOKENS[2],
+        "expires_at": 1_900_000_000.0
+    });
+    let file = vibe.join("oidc_tokens.json");
+    std::fs::write(&file, json!({"version": 1, "entries": {"cli-oidc:v1:tokens": inner.to_string()}}).to_string())
+        .unwrap();
+    file
+}
+
 #[test]
 fn fac1_no_credential_leaks_anywhere() {
     let mut rig = Rig::new();
@@ -101,6 +123,7 @@ fn fac1_no_credential_leaks_anywhere() {
         std::fs::write(claude.join(pool).join(".credentials.json"), login.to_string()).unwrap();
     }
     let agy_token = plant_agy_login(&rig.fhome().join("logins"));
+    let vibe_token = plant_vibe_login(&rig.fhome().join("logins"));
     let mut world = rig.door_world_now();
     world["mysql"] = json!([
         {"match": "'out'", "password": "out"},
@@ -109,8 +132,14 @@ fn fac1_no_credential_leaks_anywhere() {
     world["mongoexport"] = json!([{"password": "out"}]);
     rig.door_fake(world);
     let log = format!(
-        "personal note with {REMOTE_PW} and {} and {} and {} and {}\n",
-        CLAUDE_TOKENS[0], CLAUDE_TOKENS[1], AGY_TOKENS[0], AGY_TOKENS[1]
+        "personal note with {REMOTE_PW} and {} and {} and {} and {} and {} and {} and {}\n",
+        CLAUDE_TOKENS[0],
+        CLAUDE_TOKENS[1],
+        AGY_TOKENS[0],
+        AGY_TOKENS[1],
+        VIBE_TOKENS[0],
+        VIBE_TOKENS[1],
+        VIBE_TOKENS[2]
     );
     std::fs::write(rig.remote().join("app.log"), log).unwrap();
     let calls = [
@@ -131,15 +160,16 @@ fn fac1_no_credential_leaks_anywhere() {
     assert_eq!(a[2]["door"]["status"], "done", "{}", a[2]);
     assert_eq!(a[3]["door"]["status"], "failed");
     assert_eq!(a[5]["door"]["text"], "connected with ‹secret›");
-    let masked = "personal note with ‹secret› and ‹secret› and ‹secret› and ‹secret› and ‹secret›";
+    let masked = "personal note with ‹secret› and ‹secret› and ‹secret› and ‹secret› and ‹secret› and ‹secret› and ‹secret› and ‹secret›";
     assert_eq!(a[6]["door"]["text"], masked, "{}", a[6]);
     assert!(std::fs::read_dir(rig.fhome().join("door/receipts")).unwrap().count() >= 4, "local receipts kept");
     rig.term();
     // Planted where the CLIs keep them, those files alone may hold them.
     std::fs::remove_file(agy_token).unwrap();
+    std::fs::remove_file(vibe_token).unwrap();
     std::fs::remove_dir_all(claude).unwrap();
     let seen = everything(&rig);
-    for s in SENTINELS.into_iter().chain(AGY_TOKENS).chain(CLAUDE_TOKENS) {
+    for s in SENTINELS.into_iter().chain(AGY_TOKENS).chain(CLAUDE_TOKENS).chain(VIBE_TOKENS) {
         assert!(!all.contains(s), "{s} in an answer: {all}");
         assert!(!seen.contains(s), "{s} in a job folder, record, log or the state");
     }

@@ -49,6 +49,10 @@ pub enum Step {
     Sh {
         script: String,
     },
+    /// Runs a shell script with inherited stdin/stdout (for stdio JSON-RPC server fixtures).
+    StdioSh {
+        script: String,
+    },
     /// Makes `link` a symlink to `target` (`{io}` and the others in `link` as in `Reply`).
     Symlink {
         link: String,

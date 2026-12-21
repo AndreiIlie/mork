@@ -89,7 +89,7 @@ fn with_home(sub: Option<&str>, args: &[String], rest: &[String]) -> i32 {
         Some("pin") => local::pin(&home, rest),
         Some("status") => local::status(&home),
         Some("doctor") => local::doctor(&home),
-        Some("login") => local::login(&home, rest),
+        Some("login") => crate::login::run(&home, rest),
         Some("init") => local::init(&home, rest),
         Some("install") => local::install(rest),
         Some("web") => local::web(&home),

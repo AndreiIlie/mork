@@ -22,6 +22,8 @@ const STEPS_EVERY: Duration = Duration::from_millis(250);
 #[derive(Debug, Default)]
 pub struct Cache {
     pub(crate) claude_accounts: crate::claude_accounts::Accounts,
+    pub(crate) vibe_status: mork_types::usage::VibePoolStatus,
+    vibe_checked: Option<Instant>,
     pub tz_offset_min: i32,
     pub master: Master,
     /// Mork repo's master tip, as the operator's checkout has it, when git can say.
@@ -56,6 +58,7 @@ impl Engine {
         if self.views_cache.claude_accounts.refresh(&self.opts.home.logins()) {
             self.publish_screen();
         }
+        self.refresh_vibe_login();
         if self.views_cache.busy || self.views_cache.read.is_some_and(|t| clock::elapsed(t) < EVERY) {
             return;
         }
@@ -86,6 +89,60 @@ impl Engine {
             };
             let _ = tx.send(super::Input::Outside(Box::new(r)));
         });
+    }
+
+    fn refresh_vibe_login(&mut self) {
+        use mork_types::usage::{VibeAuth, VibePoolStatus};
+        if self.views_cache.vibe_checked.is_some_and(|at| clock::elapsed(at) < Duration::from_secs(1)) {
+            return;
+        }
+        self.views_cache.vibe_checked = Some(clock::instant());
+        let logins = self.opts.home.logins();
+        let stamp = crate::vibe_login::shared_stamp(&logins);
+        let cur = &self.views_cache.vibe_status;
+        if stamp.is_none() {
+            if cur.auth != VibeAuth::Missing || cur.identity.is_some() || cur.stamp.is_some() {
+                self.views_cache.vibe_status = VibePoolStatus {
+                    auth: VibeAuth::Missing,
+                    identity: None,
+                    stamp: None,
+                    detail: Some("run `mork login vibe`".into()),
+                };
+                self.publish_screen();
+            }
+            return;
+        }
+        if stamp == cur.stamp {
+            return;
+        }
+        let bytes = crate::vibe_login::shared(&logins).ok().flatten();
+        let Some(bytes) = bytes.filter(|b| crate::vibe_login::usable(b)) else {
+            self.views_cache.vibe_status = VibePoolStatus {
+                auth: VibeAuth::Unavailable,
+                identity: None,
+                stamp,
+                detail: Some("shared Vibe OIDC token file is unusable; run `mork login vibe`".into()),
+            };
+            self.publish_screen();
+            return;
+        };
+        if let Some(id) = &cur.identity
+            && !crate::vibe_login::matches_identity(&bytes, id)
+        {
+            self.views_cache.vibe_status = VibePoolStatus {
+                auth: VibeAuth::IdentityChanged,
+                identity: None,
+                stamp,
+                detail: Some("Vibe login changed; awaiting billing check".into()),
+            };
+            self.limits_read.reset_vibe_timer();
+            self.publish_screen();
+            return;
+        }
+        self.views_cache.vibe_status.stamp = stamp;
+        if !self.limits_read.vibe_running() {
+            self.limits_read.reset_vibe_timer();
+        }
     }
 
     /// The views again for the steps that moved, at most every quarter second.

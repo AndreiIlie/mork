@@ -124,8 +124,8 @@ pub struct Live {
     pub stamps: crate::jobs::stamps::Stamps,
     /// Its processes were asked to end once its report was read (fac-321).
     pub ended: bool,
-    /// An agy turn's token copy as its masks last covered it: a renewal changes it.
-    pub agy_copy: Option<crate::agy_login::Stamp>,
+    /// An agy or Vibe turn's token copy as its masks last covered it: a renewal changes it.
+    pub token_copy: Option<crate::login_files::Stamp>,
 }
 
 /// What the views show of an agent's latest turn, kept in memory (1.4.7.2).
@@ -327,12 +327,6 @@ impl Engine {
 
     pub(super) fn decision_ctx(&self, now: i64) -> Ctx<'_> {
         static NO_UNAVAILABLE_PORTS: BTreeSet<u16> = BTreeSet::new();
-        static MISSING_VIBE: mork_types::usage::VibePoolStatus = mork_types::usage::VibePoolStatus {
-            auth: mork_types::usage::VibeAuth::Missing,
-            identity: None,
-            stamp: None,
-            detail: None,
-        };
         Ctx {
             now,
             config: &self.ctx.config,
@@ -342,7 +336,7 @@ impl Engine {
             faults: self.faults(),
             skip_stall_nudges: faults::test_env("MORK_TEST_SKIP_STALL_NUDGES").is_some(),
             claude_accounts: &self.views_cache.claude_accounts.statuses,
-            vibe_status: &MISSING_VIBE,
+            vibe_status: &self.views_cache.vibe_status,
         }
     }
 

@@ -22,6 +22,8 @@ pub const FAKE_LINKS: &[(&str, &str)] = &[
     ("claude", "fake-claude"),
     ("codex", "fake-codex"),
     ("agy", "fake-agy"),
+    ("vibe", "fake-vibe"),
+    ("vibe-app-server", "fake-vibe-app-server"),
     ("cargo", "fake-cargo"),
     ("notify-send", "fake-notify-send"),
     ("fake-checks", "fake-checks"),

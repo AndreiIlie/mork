@@ -14,6 +14,17 @@ pub const CLAUDE_CREDENTIALS: &str = ".credentials.json";
 pub const CLAUDE_CONFIG: &str = ".claude.json";
 pub const CODEX: &str = "codex/auth.json";
 pub const AGY: &str = "agy/antigravity-oauth-token";
+pub const VIBE: &str = "vibe/oidc_tokens.json";
+
+/// A token copy's inode, size and modification time.
+pub type Stamp = (u64, u64, i64, i64);
+
+/// The identity of a regular login file beneath `root`: changes on rewrite or atomic rename.
+pub fn stamp(root: &Path, rel: &Path) -> Option<Stamp> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = regular(root, rel).ok()?.metadata().ok()?;
+    Some((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec()))
+}
 
 /// A configured Claude pool's login folder, relative to the logins root.
 pub fn claude_dir(name: &str) -> PathBuf {

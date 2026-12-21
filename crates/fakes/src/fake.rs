@@ -169,6 +169,9 @@ fn play_one(ctx: &RunCtx, step: &Step) -> Option<i32> {
             let _ = std::fs::write(with_io(path), text);
         }
         Step::Sh { script } => sh(&with_io(script)),
+        Step::StdioSh { script } => {
+            let _ = Command::new("sh").args(["-c", &with_io(script)]).status();
+        }
         Step::Symlink { link, target } => {
             let _ = std::os::unix::fs::symlink(target, with_io(link));
         }

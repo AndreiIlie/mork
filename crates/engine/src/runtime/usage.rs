@@ -20,9 +20,11 @@ pub(super) struct Claude<'a> {
 
 impl super::Engine {
     pub(super) fn claude_pools(&self) -> Claude<'_> {
-        static MISSING_VIBE: mork_types::usage::VibePoolStatus =
-            mork_types::usage::VibePoolStatus { auth: VibeAuth::Missing, identity: None, stamp: None, detail: None };
-        Claude { config: &self.ctx.config, accounts: &self.views_cache.claude_accounts, vibe: &MISSING_VIBE }
+        Claude {
+            config: &self.ctx.config,
+            accounts: &self.views_cache.claude_accounts,
+            vibe: &self.views_cache.vibe_status,
+        }
     }
 }
 

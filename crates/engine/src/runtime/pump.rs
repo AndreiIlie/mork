@@ -198,6 +198,9 @@ impl Engine {
         let mut places = self.turn_places(&io, &mut place, &seat, a)?;
         let mut env = self.ctx.env(&id, &a.key, Some(&seat), &place.toolchains, &io.seat);
         crate::seat_homes::env(&self.opts.home, &io.home, claude_account(&seat), &mut env);
+        if seat.cli == Cli::Vibe {
+            crate::seat_homes::vibe_env(&mut env);
+        }
         env.extend(std::mem::take(&mut place.env));
         places.blanked = self.blanked(&id, live.as_ref(), &env);
         // A retry in its request's seat folder finds its images where that request's text names them (fac-654).
@@ -403,7 +406,7 @@ impl Engine {
             replayed_to: 0,
             stamps,
             ended: false,
-            agy_copy: None,
+            token_copy: None,
         };
         self.live.insert(id.clone(), live);
     }

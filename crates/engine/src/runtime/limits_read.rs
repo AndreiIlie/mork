@@ -1,5 +1,5 @@
-// Codex's usage limits (1.4.8, Codex 7) and agy's while its token exists (fac-657): each CLI's read walled with the
-// login home, one at a time, cut at 20 s, on a thread of its own so the engine never waits on it.
+// Codex's usage limits (1.4.8, Codex 7), agy's while its token exists (fac-657), and Vibe's Pro/PAYG billing check
+// (fac-992): each CLI's read walled with the login home, one at a time, cut at 20 s, on a thread of its own.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -10,12 +10,14 @@ use std::time::Duration;
 use mork_core::decide::Event;
 use mork_types::AgentKey;
 use mork_types::config::Cli;
-use mork_types::job::WallMode;
+use mork_types::job::{JobSpec, WallMode};
+use mork_types::usage::{VibeAuth, VibePoolStatus};
 
 use super::{Engine, Phase};
 use crate::agy_login::Trusted;
 use crate::jobs::launch::{self, Answer};
-use crate::{cli, clock, random};
+use crate::vibe_billing::{self, BillingOutcome};
+use crate::{cli, clock, random, vibe_login};
 
 /// The exchange, as F-X5 records it.
 pub const LINES: [&str; 3] = [
@@ -31,23 +33,39 @@ pub const EVERY_MS: i64 = 60_000;
 
 // A read's answer, and what publishing agy's renewed login said.
 type Read = (std::io::Result<String>, std::io::Result<()>);
+type VibeRead = (BillingOutcome, Option<String>);
 
-#[derive(Debug, Default)]
-struct Slot {
-    running: Option<Receiver<Read>>,
+#[derive(Debug)]
+struct Slot<T> {
+    running: Option<Receiver<T>>,
     last_ms: Option<i64>,
     group: Arc<AtomicI32>,
 }
 
+impl<T> Default for Slot<T> {
+    fn default() -> Self {
+        Self { running: None, last_ms: None, group: Arc::default() }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Reader {
-    codex: Slot,
-    agy: Slot,
+    codex: Slot<Read>,
+    agy: Slot<Read>,
+    vibe: Slot<VibeRead>,
 }
 
 impl Reader {
-    fn slot(&mut self, cli: Cli) -> &mut Slot {
+    fn slot(&mut self, cli: Cli) -> &mut Slot<Read> {
         if cli == Cli::Agy { &mut self.agy } else { &mut self.codex }
+    }
+
+    pub(super) fn reset_vibe_timer(&mut self) {
+        self.vibe.last_ms = None;
+    }
+
+    pub(super) fn vibe_running(&self) -> bool {
+        self.vibe.running.is_some()
     }
 }
 
@@ -57,6 +75,7 @@ impl Engine {
         for cli in [Cli::Codex, Cli::Agy] {
             self.read_limits_of(cli);
         }
+        self.read_vibe_limits();
     }
 
     fn read_limits_of(&mut self, cli: Cli) {
@@ -111,15 +130,123 @@ impl Engine {
         self.limits_read.slot(cli).running = Some(rx);
     }
 
+    fn read_vibe_limits(&mut self) {
+        if let Some(rx) = &self.limits_read.vibe.running {
+            let answered = match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(TryRecvError::Disconnected) => None,
+                Err(TryRecvError::Empty) => return,
+            };
+            self.limits_read.vibe.running = None;
+            if let Some((outcome, post_stamp)) = answered {
+                self.vibe_limits_answered(outcome, post_stamp);
+            }
+            return;
+        }
+        let now = clock::now_ms();
+        if self.limits_read.vibe.last_ms.is_some_and(|t| now - t < EVERY_MS)
+            || !matches!(self.phase, Phase::Ready)
+            || super::super::jobs::context::wall_unavailable(self.ctx.mode, &self.ctx.bwrap).is_some()
+        {
+            return;
+        }
+        if !self.vibe_signed_in() {
+            return;
+        }
+        self.limits_read.vibe.last_ms = Some(now);
+        if self.ctx.mode == WallMode::None {
+            self.set_vibe_status(VibePoolStatus {
+                auth: VibeAuth::Unavailable,
+                identity: None,
+                stamp: vibe_login::shared_stamp(&self.opts.home.logins()),
+                detail: Some("Vibe runs walled alone".into()),
+            });
+            return;
+        }
+        let Some(trusted) = (match vibe_login::Trusted::try_begin(&self.opts.home) {
+            Ok(trusted) => trusted,
+            Err(e) => return self.log(&format!("vibe limits: {e}")),
+        }) else {
+            return;
+        };
+        let (spec, session_id) = match (self.limits_spec(Cli::Vibe, now), random::uuid()) {
+            (Ok(spec), Ok(id)) => (spec, id),
+            (Err(e), _) => return self.log(&format!("vibe limits: {e}")),
+            (_, Err(e)) => return self.log(&format!("vibe limits: {e}")),
+        };
+        let (root, logins) = (self.opts.home.root().to_path_buf(), self.opts.home.logins());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let group = Arc::clone(&self.limits_read.vibe.group);
+        std::thread::spawn(move || {
+            let res = run_vibe_poll(&spec, &root, &logins, &session_id, trusted, &group);
+            let _ = tx.send(res);
+        });
+        self.limits_read.vibe.running = Some(rx);
+    }
+
+    fn vibe_limits_answered(&mut self, outcome: BillingOutcome, post_stamp: Option<String>) {
+        let current_stamp = vibe_login::shared_stamp(&self.opts.home.logins());
+        if current_stamp.is_none() {
+            self.set_vibe_status(VibePoolStatus {
+                auth: VibeAuth::Missing,
+                identity: None,
+                stamp: None,
+                detail: Some("run `mork login vibe`".into()),
+            });
+            return;
+        }
+        match outcome {
+            BillingOutcome::Ready { identity, window } if current_stamp == post_stamp => {
+                self.views_cache.vibe_status = VibePoolStatus::ready_with(identity, current_stamp.unwrap_or_default());
+                let limits = super::limits_of(Cli::Vibe, &[window], clock::now_ms());
+                self.apply(&Event::LimitsSeen { limits, at: None, whole: Some(Cli::Vibe) });
+                self.publish_screen();
+            }
+            BillingOutcome::Ready { .. } => {
+                self.set_vibe_status(VibePoolStatus {
+                    auth: VibeAuth::IdentityChanged,
+                    identity: None,
+                    stamp: current_stamp,
+                    detail: Some("Vibe login changed; awaiting billing check".into()),
+                });
+                self.limits_read.reset_vibe_timer();
+            }
+            BillingOutcome::Failed { auth, detail } => {
+                self.log(&format!("vibe limits: {detail}"));
+                self.set_vibe_status(VibePoolStatus {
+                    auth,
+                    identity: None,
+                    stamp: current_stamp,
+                    detail: Some(detail),
+                });
+                if auth == VibeAuth::IdentityChanged {
+                    self.limits_read.reset_vibe_timer();
+                }
+            }
+        }
+    }
+
+    fn set_vibe_status(&mut self, status: VibePoolStatus) {
+        if self.views_cache.vibe_status != status {
+            self.views_cache.vibe_status = status;
+            self.publish_screen();
+        }
+    }
+
     /// A clean shutdown ends the reads in flight: no process of them is left (T1.24).
     pub(super) fn end_limits_read(&mut self) {
         launch::end_group(&self.limits_read.codex.group);
         launch::end_group(&self.limits_read.agy.group);
+        launch::end_group(&self.limits_read.vibe.group);
     }
 
     // A seat can replace the token, so check its type through the logins root.
     fn agy_signed_in(&self) -> bool {
         crate::login_files::regular(&self.opts.home.logins(), Path::new(crate::login_files::AGY)).is_ok()
+    }
+
+    fn vibe_signed_in(&self) -> bool {
+        crate::login_files::regular(&self.opts.home.logins(), Path::new(crate::login_files::VIBE)).is_ok()
     }
 
     fn limits_answered(&mut self, cli: Cli, result: std::io::Result<String>) {
@@ -134,7 +261,7 @@ impl Engine {
     }
 
     // Limits reads need the shared login outside any seat's home.
-    fn limits_spec(&self, cli: Cli, now: i64) -> Result<mork_types::job::JobSpec, String> {
+    fn limits_spec(&self, cli: Cli, now: i64) -> Result<JobSpec, String> {
         let owner = AgentKey::new(format!("limits/{}", cli.as_str()));
         let id = random::job_id(now, &owner, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
         let home = self.opts.home.login_home();
@@ -144,10 +271,13 @@ impl Engine {
                 env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
                 ["agy", "usage", "--json"].map(str::to_owned).to_vec()
             }
-            Cli::Vibe => return Err("vibe billing poller is not yet wired".into()),
+            Cli::Vibe => ["vibe-app-server", "--disable-external-monitoring"].map(str::to_owned).to_vec(),
             _ => vec!["codex".into(), "app-server".into()],
         };
         crate::seat_homes::env(&self.opts.home, &home, None, &mut env);
+        if cli == Cli::Vibe {
+            crate::seat_homes::vibe_env(&mut env);
+        }
         let mut places = self.ctx.places(&home, Vec::new(), Vec::new(), None, &[])?;
         crate::seat_homes::login_places(&self.opts.home, &home, cli, None, &mut places).map_err(|e| e.to_string())?;
         Ok(self.ctx.spec(
@@ -162,4 +292,44 @@ impl Engine {
             now,
         ))
     }
+}
+
+fn run_vibe_poll(
+    spec: &JobSpec,
+    root: &Path,
+    logins: &Path,
+    session_id: &str,
+    trusted: vibe_login::Trusted,
+    group: &AtomicI32,
+) -> VibeRead {
+    let fail = |auth, detail: String| (BillingOutcome::Failed { auth, detail }, None);
+    let raw = match launch::walled_vibe_account(spec, root, session_id, &spec.cwd, CUT, group) {
+        Ok(val) => val,
+        Err(e) => return fail(VibeAuth::Unavailable, e.to_string()),
+    };
+    let account = match vibe_billing::parse_account_read(&raw) {
+        Ok(acc) => acc,
+        Err((auth, detail)) => return fail(auth, detail),
+    };
+    let copy = match trusted.read_copy() {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return fail(VibeAuth::Missing, "Vibe login copy disappeared during account/read".into()),
+        Err(e) => return fail(VibeAuth::Unavailable, e.to_string()),
+    };
+    let Some(bundle) = vibe_login::parse_bundle(&copy) else {
+        return fail(VibeAuth::Unavailable, "Vibe OIDC token store is unusable after account/read".into());
+    };
+    let identity = match vibe_billing::check_identity(&bundle, &account) {
+        Ok(id) => id,
+        Err((auth, detail)) => return fail(auth, detail),
+    };
+    // Publish a valid OIDC token refresh immediately so transient billing errors never drop a rotated refresh token.
+    match trusted.finish(true) {
+        Ok(true) => {}
+        Ok(false) => return fail(VibeAuth::IdentityChanged, "Vibe login changed during billing check".into()),
+        Err(e) => return fail(VibeAuth::Unavailable, format!("Vibe refreshed login was not published: {e}")),
+    }
+    let post_stamp = vibe_login::shared_stamp(logins);
+    let outcome = vibe_billing::fetch(&bundle, &account, &identity, clock::now_ms());
+    (outcome, post_stamp)
 }

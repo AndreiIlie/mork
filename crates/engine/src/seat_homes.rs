@@ -8,7 +8,7 @@ use mork_types::config::{Cli, MorkConfig};
 use serde_json::Value;
 
 use crate::jobs::wall::WallPlaces;
-use crate::{agy_login, login_files, paths::Home};
+use crate::{agy_login, login_files, paths::Home, vibe_login};
 
 const STYLE_PLUGIN: &str = ".gemini/config/plugins/operator-style";
 
@@ -38,10 +38,22 @@ pub fn env(home: &Home, dir: &Path, account: Option<&str>, vars: &mut BTreeMap<S
     vars.remove("CODEX_HOME");
     vars.remove("CLAUDE_CONFIG_DIR");
     vars.remove("CLAUDE_SECURESTORAGE_CONFIG_DIR");
+    vars.retain(|k, _| !k.eq_ignore_ascii_case("VIBE_HOME"));
     vars.insert("HOME".into(), dir.display().to_string());
     if let Some(name) = account {
         vars.insert("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), home.claude_login(name).display().to_string());
     }
+}
+
+/// Strips API-key and `VIBE_*` overrides case-insensitively and pins Vibe to isolated OIDC file storage.
+pub fn vibe_env(vars: &mut BTreeMap<String, String>) {
+    vars.retain(|k, _| {
+        !k.eq_ignore_ascii_case("MISTRAL_API_KEY")
+            && !k.get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case("VIBE_"))
+    });
+    vars.insert("VIBE_TOKEN_STORE".into(), "file".into());
+    vars.insert("VIBE_CLI_OIDC_ENABLED".into(), "1".into());
+    vars.insert("VIBE_DISABLE_EXTERNAL_MONITORING".into(), "1".into());
 }
 
 /// Prepares the private CLI home and binds only a Codex or Claude job's own login folder read-write, a Claude job's
@@ -56,7 +68,7 @@ pub fn login_places(
     std::fs::create_dir_all(dir)?;
     let logins = home.logins();
     std::fs::create_dir_all(&logins)?;
-    for name in ["claude", "codex", "agy"] {
+    for name in ["claude", "codex", "agy", "vibe"] {
         mork_sys::mkdir_beneath(&logins, Path::new(name))?;
     }
     let links: &[(&str, &str)] = match cli {
@@ -73,9 +85,13 @@ pub fn login_places(
         }
         mork_sys::link_beneath(dir, rel, &logins.join(shared))?;
     }
-    // The login home's copy is seeded by the trusted run that holds the agy lock.
-    if cli == Cli::Agy && dir != home.login_home() {
-        agy_login::seed(home, dir)?;
+    // The login home's copy is seeded by the trusted run holding that CLI's lock.
+    if dir != home.login_home() {
+        if cli == Cli::Agy {
+            agy_login::seed(home, dir)?;
+        } else if cli == Cli::Vibe {
+            vibe_login::seed(home, dir)?;
+        }
     }
     places.agent_home = dir.display().to_string();
     let own = match (cli, account) {
@@ -87,13 +103,27 @@ pub fn login_places(
         mkdir(&logins, &rel)?;
         places.read_write.push(logins.join(rel).display().to_string());
     }
-    let state = Path::new(agy_login::STATE);
-    // A sign-in can start beside a running Codex read, so the login home's folder is there to hide beforehand.
-    if cli != Cli::Agy && dir == home.login_home() {
+    mask_state_folder(cli, dir, &home.login_home(), Cli::Agy, Path::new(agy_login::STATE), places)?;
+    mask_state_folder(cli, dir, &home.login_home(), Cli::Vibe, Path::new(vibe_login::STATE), places)?;
+    Ok(())
+}
+
+fn mask_state_folder(
+    cli: Cli,
+    dir: &Path,
+    login_home: &Path,
+    owner: Cli,
+    state: &Path,
+    places: &mut WallPlaces,
+) -> io::Result<()> {
+    if cli == owner {
+        return Ok(());
+    }
+    // A sign-in can start beside another CLI's read, so login_home's folder exists to hide beforehand.
+    if dir == login_home {
         mkdir(dir, state)?;
     }
-    // Another CLI's job reads its home, so a token copy agy left or holds there is shown empty.
-    if cli != Cli::Agy && mork_sys::open_beneath(dir, state).and_then(|f| f.metadata()).is_ok_and(|m| m.is_dir()) {
+    if mork_sys::open_beneath(dir, state).and_then(|f| f.metadata()).is_ok_and(|m| m.is_dir()) {
         let path = std::fs::canonicalize(dir)?.join(state);
         places.masked.push(crate::files::HiddenPath { path, directory: true });
     }
@@ -221,10 +251,58 @@ mod tests {
         for cli in [Cli::Codex, Cli::Claude] {
             assert_eq!(masks(cli, &seat)?, [std::fs::canonicalize(&seat)?.join(state)]);
         }
-        // A fresh login home hides the folder before any sign-in makes it, and an agy job there seeds nothing.
+        // A fresh login home hides both private state folders before any sign-in makes them.
         let login = home.login_home();
-        assert_eq!(masks(Cli::Codex, &login)?, [std::fs::canonicalize(&login)?.join(state)]);
-        assert!(masks(Cli::Agy, &login)?.is_empty() && !login.join(crate::cli::agy::TOKEN).exists());
+        assert_eq!(
+            masks(Cli::Codex, &login)?,
+            [std::fs::canonicalize(&login)?.join(state), std::fs::canonicalize(&login)?.join(vibe_login::STATE)]
+        );
+        assert_eq!(masks(Cli::Agy, &login)?, [std::fs::canonicalize(&login)?.join(vibe_login::STATE)]);
+        assert!(!login.join(crate::cli::agy::TOKEN).exists());
+        std::fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn vibe_state_is_hidden_from_other_clis_and_env_strips_api_key_and_vibe_overrides() -> io::Result<()> {
+        let root = std::env::temp_dir().join(crate::random::uuid().unwrap());
+        let home = Home::new(root.join("mork"));
+        std::fs::create_dir_all(home.logins().join("vibe"))?;
+        std::fs::write(home.logins().join(login_files::VIBE), b"{}")?;
+        let (seat, state) = (root.join("seat"), Path::new(vibe_login::STATE));
+        let masks = |cli, dir: &Path| -> io::Result<Vec<PathBuf>> {
+            let mut places = WallPlaces::default();
+            login_places(&home, dir, cli, None, &mut places)?;
+            assert!(!places.read_write.iter().any(|p| p.contains("logins/vibe")), "{:?}", places.read_write);
+            Ok(places.masked.into_iter().map(|m| m.path).collect())
+        };
+        assert!(masks(Cli::Codex, &seat)?.is_empty() && !seat.join(state).exists());
+        assert!(masks(Cli::Vibe, &seat)?.is_empty());
+        assert_eq!(std::fs::read(seat.join(vibe_login::TOKEN))?, b"{}");
+        for cli in [Cli::Codex, Cli::Claude, Cli::Agy] {
+            assert!(masks(cli, &seat)?.contains(&std::fs::canonicalize(&seat)?.join(state)));
+        }
+        let login = home.login_home();
+        assert_eq!(masks(Cli::Vibe, &login)?, [std::fs::canonicalize(&login)?.join(agy_login::STATE)]);
+        assert!(!login.join(vibe_login::TOKEN).exists());
+
+        let mut vars = BTreeMap::from([
+            ("mistral_api_key".into(), "bad".into()),
+            ("MISTRAL_API_KEY".into(), "bad2".into()),
+            ("vibe_home".into(), "/elsewhere".into()),
+            ("VIBE_AUTH_MECHANISM".into(), "api_key".into()),
+            ("VIBE_TOKEN_STORE".into(), "keyring".into()),
+            ("vibe_cli_oidc_issuer".into(), "https://evil.invalid".into()),
+            ("KEEP_ME".into(), "ok".into()),
+        ]);
+        env(&home, &seat, None, &mut vars);
+        assert!(!vars.contains_key("vibe_home"));
+        vibe_env(&mut vars);
+        assert_eq!(vars.get("VIBE_TOKEN_STORE").map(String::as_str), Some("file"));
+        assert_eq!(vars.get("VIBE_CLI_OIDC_ENABLED").map(String::as_str), Some("1"));
+        assert_eq!(vars.get("VIBE_DISABLE_EXTERNAL_MONITORING").map(String::as_str), Some("1"));
+        assert_eq!(vars.get("KEEP_ME").map(String::as_str), Some("ok"));
+        assert!(!vars.keys().any(|k| k.eq_ignore_ascii_case("MISTRAL_API_KEY")));
+        assert!(!vars.contains_key("VIBE_AUTH_MECHANISM") && !vars.contains_key("vibe_cli_oidc_issuer"));
         std::fs::remove_dir_all(root)
     }
 

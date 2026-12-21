@@ -41,4 +41,6 @@ pub mod sockets;
 pub mod store;
 mod tickets;
 mod update_check;
+pub mod vibe_billing;
+pub mod vibe_login;
 pub mod web;

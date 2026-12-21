@@ -1623,6 +1623,269 @@ exit:
         assert!(token.is_file());
     }
 
+    // fac-992: a home Vibe used holds its token copy; another CLI's job there sees .vibe empty and read-only.
+    #[test]
+    fn another_clis_wall_shows_vibe_state_empty() {
+        if common::wall_test("vibe state in another CLI's wall") {
+            return;
+        }
+        let mut rig = Rig::new();
+        let state = "$HOME/.vibe";
+        let empty = format!(r#"test -d "{state}" && test -z "$(ls -A "{state}")""#);
+        let spec = json!({"writable": [state], "exec": [["sh", "-c", empty]]});
+        let first = probe(&mut rig, spec.clone());
+        assert_ne!(first["exec"][0]["code"], 0, "the home held vibe state before any was put there: {first}");
+        let home = std::path::PathBuf::from(&rig.jobs("main/echo").pop().unwrap().spec.env["HOME"]);
+        let token = home.join(".vibe/oidc_tokens.json");
+        std::fs::create_dir_all(token.parent().unwrap()).unwrap();
+        std::fs::write(&token, r#"{"version":1,"entries":{}}"#).unwrap();
+        let r = probe(&mut rig, spec);
+        assert_eq!(r["exec"][0]["code"], 0, "another CLI's job sees vibe's state: {r}");
+        assert_eq!(r["writable"][state], "EROFS", "{r}");
+        assert!(token.is_file());
+    }
+
+    // fac-992: mork login vibe runs vibe --setup walled with OIDC device flow, strips MISTRAL_API_KEY,
+    // discards leftovers, publishes only usable OIDC bundles, and cleans login_home before unlocking.
+    #[test]
+    fn t1_54_mork_login_vibe() {
+        if common::wall_test("T1.54, vibe login") {
+            return;
+        }
+        let mut rig = Rig::new();
+        let bus = rig.t.xdg().join("bus");
+        let _bus = std::os::unix::net::UnixListener::bind(&bus).unwrap();
+        rig.set_env("DBUS_SESSION_BUS_ADDRESS", &format!("unix:path={}", bus.display()));
+        let cfg = rig.config("").replace(
+            "env = { ",
+            "env = { MISTRAL_API_KEY = \"host-key-must-be-stripped\", VIBE_AUTH_MECHANISM = \"api_key\", ",
+        );
+        rig.write_config(&cfg);
+        let token = ".vibe/oidc_tokens.json";
+        let fake = |suffix: &str| {
+            let inner = json!({
+                "version": 1,
+                "issuer": "https://auth.mistral.ai",
+                "client_id": "829da7e7-628f-4795-829a-8cca609c76d4",
+                "audience": "https://api.mistral.ai",
+                "subject": format!("user-{suffix}"),
+                "access_token": format!("fake-vibe-access-{suffix}"),
+                "refresh_token": format!("fake-vibe-refresh-{suffix}"),
+                "id_token": format!("fake-vibe-id-{suffix}"),
+                "expires_at": 1_900_000_000.0
+            });
+            json!({"version": 1, "entries": {"cli-oidc:v1:tokens": inner.to_string()}}).to_string()
+        };
+        let copy = rig.fhome().join("login-home").join(token);
+        let dotenv = rig.fhome().join("login-home/.vibe/.env");
+        let shared = rig.fhome().join("logins/vibe/oidc_tokens.json");
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(&copy, fake("leftover")).unwrap();
+        std::fs::write(&dotenv, "MISTRAL_API_KEY=leftover-key\n").unwrap();
+        let login = |rig: &Rig, script: String| {
+            rig.scenario(json!([{"fake": "vibe", "steps": [
+                {"do": "show-env"}, {"do": "probe", "spec": {"unix": [bus]}}, {"do": "sh", "script": script}]}]));
+            let cmdline = format!("{} login vibe", common::exe().display());
+            let mut script = rig.command_at("script", &["-qec", &cmdline, "/dev/null"]);
+            script.stdin(std::process::Stdio::null()).output().unwrap()
+        };
+        let first = fake("first");
+        let status = login(
+            &rig,
+            format!(
+                "test ! -e {token} && test ! -e .vibe/.env && printf '%s' '{}' > {token}",
+                first.replace('\'', "'\\''")
+            ),
+        );
+        assert!(status.status.success(), "{status:?}");
+        let shown = String::from_utf8_lossy(&status.stdout);
+        let line = |kind: &str| {
+            shown
+                .lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l.trim()).ok())
+                .find(|v| v["type"] == kind)
+                .unwrap_or_else(|| panic!("no {kind} line: {shown}"))
+        };
+        let env = line("fake-env");
+        let probe = line("probe");
+        let reached = probe["unix"][bus.display().to_string()].as_str().unwrap_or_else(|| panic!("{probe}"));
+        assert!(!reached.starts_with("CONNECTED"), "the login wall reached the host bus: {probe}");
+        assert_eq!(env["env"]["HOME"], rig.fhome().join("login-home").display().to_string(), "{env}");
+        assert!(env["env"].get("DBUS_SESSION_BUS_ADDRESS").is_none(), "{env}");
+        assert!(env["env"].get("MISTRAL_API_KEY").is_none(), "{env}");
+        assert!(env["env"].get("VIBE_AUTH_MECHANISM").is_none(), "{env}");
+        assert_eq!(env["env"]["VIBE_TOKEN_STORE"], "file", "{env}");
+        assert_eq!(env["env"]["VIBE_CLI_OIDC_ENABLED"], "1", "{env}");
+        assert_eq!(env["env"]["VIBE_CLI_OIDC_FLOW"], "device", "{env}");
+        assert_eq!(env["env"]["VIBE_DISABLE_EXTERNAL_MONITORING"], "1", "{env}");
+        assert!(env["stdin"].as_str().unwrap().starts_with("/dev/pts/"), "no terminal attached: {env}");
+        let runs: Vec<_> = rig.runs("vibe").into_iter().filter(|r| r["argv"] == json!(["vibe", "--setup"])).collect();
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(std::fs::read_to_string(&shared).unwrap(), first);
+        assert!(!copy.exists() && !dotenv.exists());
+
+        // Atomic rename replacement publishes the second sign-in; API-key-only or broken output publishes nothing.
+        let second = fake("second");
+        let status = login(
+            &rig,
+            format!(
+                "grep -q fake-vibe-access-first {token} && printf '%s' '{}' > {token}.tmp && mv {token}.tmp {token}",
+                second.replace('\'', "'\\''")
+            ),
+        );
+        assert!(status.status.success(), "{status:?}");
+        assert_eq!(std::fs::read_to_string(&shared).unwrap(), second);
+        assert!(!copy.exists());
+
+        let status = login(&rig, format!("rm -f {token} && printf 'MISTRAL_API_KEY=nope\\n' > .vibe/.env"));
+        assert!(!status.status.success(), "{status:?}");
+        let out = String::from_utf8_lossy(&status.stdout);
+        assert!(out.contains("no usable OIDC sign-in") && !out.contains("fake-vibe-"), "{out}");
+        assert_eq!(std::fs::read_to_string(&shared).unwrap(), second);
+        assert!(!copy.exists() && !dotenv.exists());
+    }
+
+    // fac-992: walled vibe-app-server account/read refreshes OIDC tokens and pairs with allowlisted billing GETs;
+    // identity changes invalidate old readings and PAYG-on fails closed without leaking tokens.
+    #[test]
+    fn t1_55_vibe_billing_poller_end_to_end() {
+        if common::wall_test("T1.55, vibe billing poller") {
+            return;
+        }
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        let mut rig = Rig::new();
+        let make_bundle = |user: &str, suffix: &str, tenant: Option<(&str, &str)>| {
+            let mut inner = json!({
+                "version": 1,
+                "issuer": "https://auth.mistral.ai",
+                "client_id": "829da7e7-628f-4795-829a-8cca609c76d4",
+                "audience": "https://api.mistral.ai",
+                "subject": user,
+                "access_token": format!("SENTINEL-vibe-access-{suffix}"),
+                "refresh_token": format!("SENTINEL-vibe-refresh-{suffix}"),
+                "id_token": format!("SENTINEL-vibe-id-{suffix}"),
+                "expires_at": 1_900_000_000.0
+            });
+            if let Some((org, ws)) = tenant {
+                inner["tenant"] = json!({"selection": "", "organization_id": org, "workspace_id": ws});
+            }
+            json!({"version": 1, "entries": {"cli-oidc:v1:tokens": inner.to_string()}}).to_string()
+        };
+        let shared = rig.fhome().join("logins/vibe/oidc_tokens.json");
+        std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
+        let initial = make_bundle("user-1", "poll1", None);
+        let refreshed = make_bundle("user-1", "poll2", Some(("org-1", "ws-1")));
+        std::fs::write(&shared, &initial).unwrap();
+
+        let payg_mode = Arc::new(Mutex::new(false));
+        let stop_srv = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let billing_base = format!("http://{}", listener.local_addr().unwrap());
+        let payg_srv = Arc::clone(&payg_mode);
+        let stop_flag = Arc::clone(&stop_srv);
+        let server = std::thread::spawn(move || {
+            while !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let payg = *payg_srv.lock().unwrap();
+                let body = if req.starts_with("GET /v1/billing/subscription ") {
+                    json!({"plan_name": "INDIVIDUAL", "vibe_payg_enabled": payg}).to_string()
+                } else if req.starts_with("GET /v1/billing/budget ") {
+                    json!({
+                        "vibe_budget": {
+                            "usage_percentage": 28.0,
+                            "initial_budget": 100.0,
+                            "reset_at": "2027-02-01T00:00:00Z",
+                            "payg_enabled": payg
+                        }
+                    })
+                    .to_string()
+                } else {
+                    "{}".to_owned()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
+        let rpc_script = format!(
+            r#"read -r l1
+test "$VIBE_TOKEN_STORE" = "file" && test "$VIBE_CLI_OIDC_ENABLED" = "1" && test "$VIBE_DISABLE_EXTERNAL_MONITORING" = "1" && test -z "$MISTRAL_API_KEY" && test ! -e "{shared}"
+printf '{{"jsonrpc":"2.0","id":1,"result":{{"serverInfo":{{"name":"vibe","version":"3.2.7"}},"cliAuthMechanism":"oidc"}}}}\n'
+read -r l2
+read -r l3
+sid=$(printf '%s' "$l3" | sed -n 's/.*"sessionId":"\([^"]*\)".*/\1/p')
+printf '{{"jsonrpc":"2.0","id":2,"result":{{"state":{{"format":"vibe.public-session-state/v1","eventId":0,"session":{{"id":"%s","status":"idle","createdAt":0,"updatedAt":0}}}}}}}}\n' "$sid"
+read -r l4
+if grep -q user-1 "$HOME/.vibe/oidc_tokens.json"; then
+  printf '%s' '{refreshed}' > "$HOME/.vibe/oidc_tokens.json.tmp" && mv "$HOME/.vibe/oidc_tokens.json.tmp" "$HOME/.vibe/oidc_tokens.json"
+fi
+printf '{{"jsonrpc":"2.0","id":3,"result":{{"account":{{"status":"ready","plan":{{"kind":"chat","name":"INDIVIDUAL","title":"Pro"}},"organizationId":"org-1","workspaceId":"ws-1","budget":{{"usagePercentage":28.0,"resetAt":"2027-02-01T00:00:00Z","paygEnabled":false}}}}}}}}\n'"#,
+            shared = shared.display(),
+            refreshed = refreshed.replace('\'', "'\\''"),
+        );
+        rig.set_env("MORK_TEST_VIBE_BILLING_BASE", &billing_base);
+        rig.write_config(&rig.config("\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n"));
+        rig.scenario(json!([
+            {"fake": "vibe-app-server", "run": 1, "steps": [{"do": "stdio-sh", "script": rpc_script}]},
+            {"fake": "vibe-app-server", "run": 2, "steps": [{"do": "stdio-sh", "script": rpc_script}]}
+        ]));
+        rig.start();
+
+        let vibe_pool = |rig: &Rig| -> Option<(String, Option<u64>)> {
+            let u = rig.send(json!({"usage": {}}));
+            let usage = &u["ok"]["usage"];
+            let pool = usage["pools"].as_array()?.iter().find(|p| p["id"] == "vibe")?;
+            let auth = pool["vibe_auth"].as_str()?.to_owned();
+            let pct = usage["limits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|l| l["cli"] == "vibe" && l["window"] == "month")
+                .and_then(|l| l["percent"].as_u64());
+            Some((auth, pct))
+        };
+        wait_until("vibe billing poller ready", LONG, || vibe_pool(&rig) == Some(("ready".into(), Some(28))));
+        assert_eq!(std::fs::read_to_string(&shared).unwrap(), refreshed, "refreshed OIDC token was not published");
+        assert!(!rig.fhome().join("login-home/.vibe/oidc_tokens.json").exists(), "login_home copy survived");
+
+        // Enable PAYG and swap to a second account: immediate re-poll must fail closed with PaygBlocked.
+        *payg_mode.lock().unwrap() = true;
+        let user2 = make_bundle("user-2", "poll3", Some(("org-1", "ws-1")));
+        let tmp = shared.with_extension("swap");
+        std::fs::write(&tmp, &user2).unwrap();
+        std::fs::rename(&tmp, &shared).unwrap();
+        wait_until("vibe PAYG block after login swap", LONG, || {
+            vibe_pool(&rig).is_some_and(|(auth, _)| auth == "payg-blocked")
+        });
+
+        rig.term();
+        stop_srv.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = server.join();
+        let app_log = rig.app_log();
+        for secret in [
+            "SENTINEL-vibe-access-poll1",
+            "SENTINEL-vibe-refresh-poll2",
+            "SENTINEL-vibe-id-poll2",
+            "SENTINEL-vibe-id-poll3",
+        ] {
+            assert!(!app_log.contains(secret), "Vibe secret leaked to app.log: {secret}");
+        }
+    }
+
     // fac-657: a turn whose wall is off never runs agy, whatever chose its seat: it fails naming the rule. No wall
     // starts, so it runs in either phase.
     #[test]

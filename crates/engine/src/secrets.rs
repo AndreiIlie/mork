@@ -96,6 +96,7 @@ impl Secrets {
         }
         s.add_agent_logins(&home.logins(), &home.login_home());
         s.add_agy_copies(&home.homes(), &home.login_home());
+        s.add_vibe_copies(&home.homes(), &home.login_home());
         if let Ok(key) = crate::web::key::read(&home.web_key()) {
             s.add("the web bridge key", &key);
         }
@@ -130,6 +131,27 @@ impl Secrets {
             self.add("the Codex login", &v);
         }
         self.add_agy(shared(login_files::AGY));
+        self.add_vibe(shared(login_files::VIBE));
+    }
+
+    fn add_vibe(&mut self, file: io::Result<File>) {
+        use std::io::Read;
+        let Ok(mut file) = file else { return };
+        let mut bytes = Vec::new();
+        if file.read_to_end(&mut bytes).is_err() {
+            return;
+        }
+        for v in crate::vibe_login::secret_tokens(&bytes) {
+            self.add("the Vibe login", &v);
+        }
+    }
+
+    fn add_vibe_copies(&mut self, homes: &Path, login_home: &Path) {
+        let token = Path::new(crate::vibe_login::TOKEN);
+        self.add_vibe(login_files::regular(login_home, token));
+        for dir in files::child_dirs(homes).unwrap_or_default() {
+            self.add_vibe(login_files::regular(&dir, token));
+        }
     }
 
     fn add_agy(&mut self, file: io::Result<File>) {
@@ -418,7 +440,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // Every Claude pool's login is masked, and a file another layout left beside them.
+    #[test]
+    fn vibe_shared_and_seat_copies_mask_only_secret_tokens_and_ignore_symlinks() {
+        let dir = temp_home("vibe-copies");
+        let (logins, homes, login_home) = (dir.join("logins"), dir.join("homes"), dir.join("login-home"));
+        let token = Path::new(crate::vibe_login::TOKEN);
+        let payload = |name: &str| {
+            let inner = json!({
+                "version": 1,
+                "issuer": "https://auth.mistral.ai",
+                "client_id": "client-id-metadata",
+                "audience": "https://api.mistral.ai",
+                "subject": "user-subject-metadata",
+                "access_token": format!("SENTINEL-vibe-{name}-access"),
+                "refresh_token": format!("SENTINEL-vibe-{name}-refresh"),
+                "id_token": format!("SENTINEL-vibe-{name}-id"),
+                "tenant": {"selection": "", "organization_id": "org-meta-1", "workspace_id": "ws-meta-1"}
+            });
+            json!({"version": 1, "entries": {"cli-oidc:v1:tokens": inner.to_string()}}).to_string()
+        };
+        std::fs::create_dir_all(logins.join("vibe")).unwrap();
+        std::fs::write(logins.join(login_files::VIBE), payload("shared")).unwrap();
+        for (base, name) in
+            [(homes.join("seat-a"), "seat-a"), (login_home.clone(), "login-home"), (dir.join("outside"), "outside")]
+        {
+            std::fs::create_dir_all(base.join(token).parent().unwrap()).unwrap();
+            std::fs::write(base.join(token), payload(name)).unwrap();
+        }
+        std::os::unix::fs::symlink(dir.join("outside"), homes.join("linked-home")).unwrap();
+        let linked = homes.join("linked-token").join(token);
+        std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(dir.join("outside").join(token), &linked).unwrap();
+        let fifo = homes.join("fifo").join(token);
+        std::fs::create_dir_all(fifo.parent().unwrap()).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+
+        let mut s = Secrets::default();
+        s.add_agent_logins(&logins, &login_home);
+        s.add_vibe_copies(&homes, &login_home);
+        for name in ["shared", "seat-a", "login-home"] {
+            for field in ["access", "refresh", "id"] {
+                assert_eq!(s.hit(&format!("leak SENTINEL-vibe-{name}-{field}")), Some("the Vibe login"));
+            }
+        }
+        let non_secrets = "SENTINEL-vibe-outside-access client-id-metadata user-subject-metadata org-meta-1 ws-meta-1";
+        assert_eq!(s.hit(non_secrets), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn every_claude_pool_login_is_masked() {
         let dir = temp_home("claude-pools");
