@@ -671,9 +671,8 @@ mod tests {
             )
             .unwrap();
             let mut sent3 = Vec::new();
-            let err = account_exchange(&mut sent3, &rx3, sid, "/tmp/login", Duration::from_secs(2))
-                .unwrap_err()
-                .to_string();
+            let err =
+                account_exchange(&mut sent3, &rx3, sid, "/tmp/login", Duration::from_secs(2)).unwrap_err().to_string();
             assert_eq!(err, format!("vibe-app-server RPC {fail_at} failed (Some(-32000))"));
             assert!(!err.contains("raw-account-payload"));
         }
