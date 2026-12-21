@@ -487,8 +487,9 @@ fn wait_rpc(
         if v.get("id").and_then(Value::as_u64) != Some(expected_id) {
             continue;
         }
-        if let Some(err) = rpc_error(&v) {
-            return Err(io::Error::other(format!("vibe-app-server RPC {expected_id} failed: {err}")));
+        if v.get("error").is_some_and(|e| !e.is_null()) {
+            let code = v.pointer("/error/code").and_then(Value::as_i64);
+            return Err(io::Error::other(format!("vibe-app-server RPC {expected_id} failed ({code:?})")));
         }
         return Ok(v);
     }
@@ -647,5 +648,34 @@ mod tests {
         let mut sent2 = Vec::new();
         assert!(account_exchange(&mut sent2, &rx2, sid, "/tmp/login", Duration::from_secs(2)).is_err());
         assert!(!String::from_utf8(sent2).unwrap().contains("account/read"));
+
+        // RPC errors on billing handshakes retain only the numeric code, never raw error.message text.
+        for (fail_at, prior) in [
+            (INIT_ID, vec![]),
+            (OPEN_ID, vec![json!({"id": INIT_ID, "result": {"cliAuthMechanism": "oidc"}})]),
+            (
+                TURN_ID,
+                vec![
+                    json!({"id": INIT_ID, "result": {"cliAuthMechanism": "oidc"}}),
+                    json!({"id": OPEN_ID, "result": {"state": {"session": {"id": sid}}}}),
+                ],
+            ),
+        ] {
+            let (tx3, rx3) = std::sync::mpsc::channel();
+            for msg in prior {
+                tx3.send(msg.to_string()).unwrap();
+            }
+            tx3.send(
+                json!({"id": fail_at, "error": {"code": -32000, "message": "raw-account-payload@example.invalid"}})
+                    .to_string(),
+            )
+            .unwrap();
+            let mut sent3 = Vec::new();
+            let err = account_exchange(&mut sent3, &rx3, sid, "/tmp/login", Duration::from_secs(2))
+                .unwrap_err()
+                .to_string();
+            assert_eq!(err, format!("vibe-app-server RPC {fail_at} failed (Some(-32000))"));
+            assert!(!err.contains("raw-account-payload"));
+        }
     }
 }

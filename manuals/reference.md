@@ -521,7 +521,7 @@ These kinds locate the recorded facts; their data records changes, not a reconst
   When usage was reported, `tokens` holds the turn's disjoint `input` (uncached), `cache_read`, `cache_write` and `output` shares; output includes reasoning.
   Claude includes subagents.
   Codex app-server includes every reported thread, children priced at the turn's own model; `codex exec` reports only its parent thread.
-  Codex and agy dollars estimate standard API list prices.
+  Codex, agy and Vibe dollars estimate standard API list prices.
   Subscription quota is reported separately.
   Older lines retain their dollars and contribute no tokens; a running session first seen by this accounting contributes its whole token total on that next line.
 - `action`, `action.started`, `action.done` and `action.dropped`: outward work requested, started, completed or dropped; `card.stage`: stage and pause changes, checks included.
