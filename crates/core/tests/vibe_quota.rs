@@ -18,7 +18,9 @@ use mork_types::choice::{Difficulty, Scores};
 use mork_types::config::{Cli, Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH, Wall, cli_of_model};
 use mork_types::cost::Tokens;
 use mork_types::state::{Agent, AgentStatus, Choice, Owed, Retiring};
-use mork_types::usage::{Account, Held, LIMIT_WINDOW, Limit, Stance, VibeAuth, VibeIdentity, VibePoolStatus};
+use mork_types::usage::{
+    Account, Held, LIMIT_WINDOW, Limit, Stance, VibeAuth, VibeBudget, VibeIdentity, VibePoolStatus,
+};
 use serde_json::{Value, json};
 
 const CARD: &str = "web-1";
@@ -65,14 +67,17 @@ fn vibe_table(rows: &[ScoreRow<'_>]) -> Scores {
     Scores::parse(&table.to_string()).unwrap()
 }
 
-fn setup_vibe(monthly_rate: Option<f64>) -> (Sim, VibeIdentity) {
+fn budget(amount: f64, currency: Option<&str>, reset_ms: i64, seen_ms: i64) -> VibeBudget {
+    VibeBudget { amount, currency: currency.map(str::to_owned), reset_ms, seen_ms }
+}
+
+fn setup_vibe(amount: f64, currency: Option<&str>) -> (Sim, VibeIdentity) {
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     s.price_pool("vibe", 15);
-    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = monthly_rate;
     let id = identity("1");
-    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "vibe-stamp-1");
     let reset = s.now + 15 * DAY_MS;
+    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "vibe-stamp-1", budget(amount, currency, reset, s.now));
     let lim = vibe_month(&id, Some(20), Some(reset), s.now, false);
     s.state.limits.insert(lim.key(), lim);
     (s, id)
@@ -88,42 +93,66 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
 }
 
-// Synthetic conversion fixture (not a live rate): 0.30 monthly pts/USD with a USD 2 estimate
-// reserves 0.60 monthly points and ranks at 2.60 weekly-equivalent points before demand and pace.
+// Card synthetic examples: USD 300 and EUR 255 yield 1/3 monthly pt/USD; $0.67 costs ~0.223333 monthly and
+// ~0.967778 weekly-equivalent; USD 150 doubles both; 50% usage leaves the rate unchanged; mid-period updates apply at once.
 #[test]
-fn synthetic_monthly_rate_reserves_monthly_points_and_ranks_once_by_13_over_3() {
-    let (mut s, id) = setup_vibe(Some(0.30));
-    // Exact 30-day period halfway elapsed with 50% used keeps neutral pace (1.0) before reservations.
+fn synthetic_allowance_rate_examples_reservations_and_ranking_once_by_13_over_3() {
+    assert_eq!(mork_types::config::vibe_units_per_usd("USD"), Some(1.0));
+    assert_eq!(mork_types::config::vibe_units_per_usd("EUR"), Some(0.85));
+    assert_eq!(mork_types::config::vibe_units_per_usd("GBP"), None);
+    assert_eq!(mork_types::config::vibe_units_per_usd("JPY"), None);
+    assert_eq!(mork_types::config::vibe_units_per_usd(""), None);
+
+    let (mut s, id) = setup_vibe(300.0, Some("USD"));
     let reset = s.now + 15 * DAY_MS;
     let start = mork_types::usage::prev_month_ms(reset).unwrap();
     let length = reset - start;
     s.now = start + length / 2;
+    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "vibe-stamp-1", budget(300.0, Some("USD"), reset, s.now));
     let lim = vibe_month(&id, Some(50), Some(reset), s.now, false);
     s.state.limits.insert(lim.key(), lim);
-    s.scores = vibe_table(&[("builder.backend", FLASH, 1200.0, 2.0)]);
+    s.scores = vibe_table(&[("builder.backend", FLASH, 1200.0, 0.67)]);
+
+    let usd_rate = mork_core::agents::vibe_quota::rate(&s.vibe_status, s.now).unwrap();
+    assert!(near(usd_rate, 1.0 / 3.0), "got {usd_rate}");
+    assert!(near(0.67 * usd_rate, 0.22333333333333333), "monthly {}", 0.67 * usd_rate);
+    assert!((0.67 * usd_rate * (13.0 / 3.0) - 0.967778).abs() < 1e-6);
+
+    // EUR 255 gives the exact same rate, and legacy points_per_dollar cannot override it.
+    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = Some(99.0);
+    let eur_status = VibePoolStatus::ready_with(id.clone(), "vibe-stamp-1", budget(255.0, Some("EUR"), reset, s.now));
+    let eur_rate = mork_core::agents::vibe_quota::rate(&eur_status, s.now).unwrap();
+    assert!(near(eur_rate, 1.0 / 3.0), "got {eur_rate}");
+    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = None;
 
     let a = rated_builder(&s, "backend=3.0");
     let picked = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
     let cand = &picked.record["candidates"][0];
-    assert!(near(cand["price"].as_f64().unwrap(), 2.60), "{cand}");
+    assert!(near(cand["price"].as_f64().unwrap(), 0.67 / 3.0 * (13.0 / 3.0)), "{cand}");
     assert!(near(cand["factor"].as_f64().unwrap(), 1.0), "{cand}");
     assert_eq!(picked.record["price_unit"], "weekly_quota_points");
 
-    // A live $2 reservation holds 0.60 monthly points, reducing remaining quota from 50.0% to 49.4%.
-    let res = Reservations(BTreeMap::from([("other/builder".into(), (Cli::Vibe, None, MISTRAL_5_FLASH.into(), 2.0))]));
-    let q = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &res, None);
-    assert!(q.open);
-    assert!(near(q.factor, 0.5 / 0.494), "got factor {}", q.factor);
-    let big =
-        Reservations(BTreeMap::from([("other/builder".into(), (Cli::Vibe, None, MISTRAL_5_FLASH.into(), 100.0))]));
-    let q_big = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &big, None);
-    // 100 USD * 0.30 monthly pts/USD = 30.0 held; quota left = 100 - 50 - 30 = 20%, so factor = 0.5 / 0.2 = 2.5.
-    assert!(near(q_big.factor, 2.5), "got factor {}", q_big.factor);
+    // Existing $30 reservation holds 10.0 monthly points at USD 300 (quota left 40% => factor 0.5/0.4 = 1.25).
+    let res = Reservations(BTreeMap::from([("other/builder".into(), (Cli::Vibe, None, MISTRAL_5_FLASH.into(), 30.0))]));
+    let q_300 = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &res, None);
+    assert!(q_300.open && near(q_300.factor, 1.25), "got factor {}", q_300.factor);
+
+    // Mid-period allowance cut to USD 150 doubles rate, ranking price, and existing reservation immediately.
+    s.vibe_status = VibePoolStatus::ready_with(id, "vibe-stamp-1", budget(150.0, Some("USD"), reset, s.now));
+    let rate_150 = mork_core::agents::vibe_quota::rate(&s.vibe_status, s.now).unwrap();
+    assert!(near(rate_150, 2.0 / 3.0), "got {rate_150}");
+    let picked_150 = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap();
+    let cand_150 = &picked_150.record["candidates"][0];
+    assert!(near(cand_150["price"].as_f64().unwrap(), cand["price"].as_f64().unwrap() * 2.0), "{cand_150}");
+    // $30 reservation now holds 20.0 monthly points (quota left 30% => factor 0.5/0.3 = 5/3).
+    let q_150 = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &res, None);
+    assert!(q_150.open && near(q_150.factor, 5.0 / 3.0), "got factor {}", q_150.factor);
 }
 
 #[test]
 fn vibe_fails_closed_for_auth_billing_staleness_and_burn_never_waives_it() {
-    let (mut s, id) = setup_vibe(Some(0.30));
+    let (mut s, id) = setup_vibe(300.0, Some("USD"));
+    let reset = s.now + 15 * DAY_MS;
     s.scores = vibe_table(&[("builder.backend", FLASH, 1500.0, 0.5), ("builder.backend", SOL, 1000.0, 1.0)]);
     s.state.stances.insert("vibe".into(), Held { pool: "vibe".into(), stance: Stance::Burn, until_ms: None });
     let a = rated_builder(&s, "backend=3.0");
@@ -137,22 +166,62 @@ fn vibe_fails_closed_for_auth_billing_staleness_and_burn_never_waives_it() {
         VibeAuth::PaygBlocked,
         VibeAuth::IdentityChanged,
     ] {
-        s.vibe_status = VibePoolStatus { auth, identity: Some(id.clone()), stamp: Some("s".into()), detail: None };
+        s.vibe_status = VibePoolStatus {
+            auth,
+            identity: Some(id.clone()),
+            stamp: Some("s".into()),
+            detail: None,
+            budget: Some(budget(300.0, Some("USD"), reset, s.now)),
+        };
         let q = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &empty, None);
         assert!(!q.open && q.auth_blocked, "{auth:?} must fail closed even under Burn");
         assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.cli, Cli::Codex);
     }
 
     // Ready status with blank or missing identity still fails closed.
-    s.vibe_status = VibePoolStatus { auth: VibeAuth::Ready, identity: None, stamp: Some("s".into()), detail: None };
+    s.vibe_status = VibePoolStatus {
+        auth: VibeAuth::Ready,
+        identity: None,
+        stamp: Some("s".into()),
+        detail: None,
+        budget: Some(budget(300.0, Some("USD"), reset, s.now)),
+    };
     assert!(!pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &empty, None).open);
 
     // Restoring Ready with wrong-identity reading fails closed; fresh matching reading opens.
     let other = identity("2");
-    s.vibe_status = VibePoolStatus::ready_with(other, "s2");
+    s.vibe_status = VibePoolStatus::ready_with(other, "s2", budget(300.0, Some("USD"), reset, s.now));
     assert!(!pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &empty, None).open);
-    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "s1");
+    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "s1", budget(300.0, Some("USD"), reset, s.now));
     assert!(pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &empty, None).open);
+
+    // Missing/stale/expired budget or missing/unsupported currency fail auto-selection even under Burn and old config.
+    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = Some(0.30);
+    for (bad_budget, needle) in [
+        (None, "allowance is missing"),
+        (Some(budget(300.0, None, reset, s.now)), "currency is missing"),
+        (Some(budget(300.0, Some("JPY"), reset, s.now)), "currency JPY is unsupported"),
+        (Some(budget(300.0, Some("bad"), reset, s.now)), "currency BAD is unsupported"),
+        (Some(budget(300.0, Some("BAD-X"), reset, s.now)), "currency is missing"),
+        (Some(budget(300.0, Some("USD"), reset, s.now - 10 * 60_000 - 1)), "stale"),
+        (Some(budget(300.0, Some("USD"), s.now, s.now)), "reset_at has passed"),
+    ] {
+        s.vibe_status = VibePoolStatus {
+            auth: VibeAuth::Ready,
+            identity: Some(id.clone()),
+            stamp: Some("s1".into()),
+            detail: None,
+            budget: bad_budget,
+        };
+        assert_eq!(choice::choose(&s.state, s.ctx(), &a, Why::Start, None).unwrap().choice.cli, Cli::Codex);
+        let vibe_only = vibe_table(&[("builder.backend", FLASH, 1500.0, 0.5)]);
+        let orig = std::mem::replace(&mut s.scores, vibe_only);
+        let err = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).err().unwrap();
+        s.scores = orig;
+        assert!(err.contains(needle), "expected {needle:?} in {err:?}");
+    }
+    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = None;
+    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "s1", budget(300.0, Some("USD"), reset, s.now));
 
     // Stale (>10m), missing percent, missing reset, and expired reset all fail closed under Burn.
     let reset = s.now + 15 * DAY_MS;
@@ -193,18 +262,26 @@ fn vibe_fails_closed_for_auth_billing_staleness_and_burn_never_waives_it() {
 }
 
 #[test]
-fn fresh_zero_percent_month_gives_no_untouched_spare_and_uncalibrated_reports_missing_rate() {
-    let (mut s, id) = setup_vibe(None);
+fn fresh_zero_percent_month_gives_no_untouched_spare_and_missing_monthly_takes_priority() {
+    let (mut s, id) = setup_vibe(300.0, None);
     s.scores = vibe_table(&[("builder.backend", FLASH, 1500.0, 0.5)]);
     let a = rated_builder(&s, "backend=3.0");
+    // Missing [pools.vibe].monthly reports the missing monthly price without adding a Vibe rate note.
+    s.config.pools.remove("vibe");
+    let err_unpriced = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).err().unwrap();
+    assert!(err_unpriced.contains("[pools] has no monthly price for vibe"), "{err_unpriced}");
+    assert!(!err_unpriced.contains("currency is missing"), "{err_unpriced}");
+
+    // With monthly set and currency missing, choice fails with the currency reason.
+    s.price_pool("vibe", 15);
     let err = choice::choose(&s.state, s.ctx(), &a, Why::Start, None).err().unwrap();
-    assert!(err.contains("[pools.vibe] has no points_per_dollar calibration"), "{err}");
+    assert!(err.contains("Vibe billing currency is missing"), "{err}");
 
     // At the exact start of a fresh month (elapsed == 0), spare is 0 (never 50) while remaining open.
-    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = Some(0.30);
     let reset = s.now + 31 * DAY_MS;
     let start = mork_types::usage::prev_month_ms(reset).unwrap();
     s.now = start;
+    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "vibe-stamp-1", budget(300.0, Some("USD"), reset, s.now));
     let fresh = vibe_month(&id, Some(0), Some(reset), s.now, false);
     s.state.limits.insert(fresh.key(), fresh);
     let q = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &Reservations::default(), None);
@@ -213,7 +290,8 @@ fn fresh_zero_percent_month_gives_no_untouched_spare_and_uncalibrated_reports_mi
 
 #[test]
 fn launched_and_manual_vibe_seats_hold_when_eligibility_breaks_and_discard_old_identity() {
-    let (mut s, id) = setup_vibe(Some(0.30));
+    let (mut s, id) = setup_vibe(300.0, Some("USD"));
+    let reset = s.now + 15 * DAY_MS;
     s.scores = vibe_table(&[("builder.backend", FLASH, 1500.0, 0.5), ("builder.backend", SOL, 1000.0, 1.0)]);
     let b = s.state.agents.get_mut(BUILDER).unwrap();
     b.difficulty = Some(Difficulty::parse("backend=3.0").unwrap());
@@ -233,11 +311,12 @@ fn launched_and_manual_vibe_seats_hold_when_eligibility_breaks_and_discard_old_i
     s.vibe_status.auth = VibeAuth::PaygBlocked;
     assert!(choice::held(&s.state, &s.state.agents[BUILDER], s.ctx()));
 
-    // Manual pick also cannot launch when monthly billing becomes stale.
-    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "s1");
+    // Manual pick still runs when Ready with missing/unsupported currency, and stops when monthly billing is stale.
+    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "s1", budget(300.0, None, reset, s.now));
     let b = s.state.agents.get_mut(BUILDER).unwrap();
     b.choice.as_mut().unwrap().by = "operator".into();
-    let stale = vibe_month(&id, Some(20), Some(s.now + 15 * DAY_MS), s.now - 11 * 60_000, false);
+    assert!(mork_core::agents::turns::due(&s.state, s.ctx()).contains(&BUILDER.into()));
+    let stale = vibe_month(&id, Some(20), Some(reset), s.now - 11 * 60_000, false);
     s.state.limits.insert(stale.key(), stale);
     assert!(!mork_core::agents::turns::due(&s.state, s.ctx()).contains(&BUILDER.into()));
 
@@ -252,7 +331,7 @@ fn launched_and_manual_vibe_seats_hold_when_eligibility_breaks_and_discard_old_i
 
 #[test]
 fn stance_until_reset_uses_month_early_reset_stays_refused_and_switches_start_fresh() {
-    let (mut s, id) = setup_vibe(Some(0.30));
+    let (mut s, id) = setup_vibe(300.0, Some("USD"));
     let reset = s.now + 12 * DAY_MS;
     let lim = vibe_month(&id, Some(10), Some(reset), s.now, false);
     s.state.limits.insert(lim.key(), lim);
@@ -358,11 +437,8 @@ fn vibe_auth_expired_falls_back_or_waits_and_wakes_on_ready() {
     s.through_brief(CARD, "web");
     s.scores = vibe_table(&[("builder.reasoning", FLASH, 1158.0, 0.23)]);
     s.config.pools.clear();
-    s.config.pools.insert(
-        "vibe".into(),
-        mork_types::config::PoolConfig { monthly: Some(15), points_per_dollar: Some(0.30), ..Default::default() },
-    );
-    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1");
+    s.config.pools.insert("vibe".into(), mork_types::config::PoolConfig { monthly: Some(15), ..Default::default() });
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1", budget(300.0, Some("USD"), now + 10 * DAY_MS, now));
     s.apply(Event::LimitsSeen {
         limits: vec![vibe_month(&identity("a"), Some(10), Some(now + 10 * DAY_MS), now, false)],
         at: None,
@@ -393,6 +469,7 @@ fn vibe_auth_expired_falls_back_or_waits_and_wakes_on_ready() {
         identity: Some(identity("a")),
         stamp: Some("s1".into()),
         detail: None,
+        budget: None,
     };
     let expired = SessionSeen {
         started: true,
@@ -413,7 +490,7 @@ fn vibe_auth_expired_falls_back_or_waits_and_wakes_on_ready() {
     assert_eq!(agent.not_before, Some(i64::MAX));
 
     // Re-authenticating Vibe wakes the waiting seat on Tick.
-    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s2");
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s2", budget(300.0, Some("USD"), now + 10 * DAY_MS, now));
     s.apply(Event::Tick);
     let agent = &s.state.agents[&mork_types::AgentKey::new(BUILDER)];
     assert_eq!(agent.status, AgentStatus::Idle);
@@ -460,18 +537,16 @@ fn vibe_selection_from_spec_prices_vibe_app_server_jobs() {
 }
 
 #[test]
-fn removing_vibe_calibration_holds_launched_engine_seat_and_moves_it_off_vibe() {
+fn unusable_vibe_rate_holds_launched_engine_seat_and_moves_it_off_vibe() {
     let mut s = Sim::new();
     let now = s.now;
+    let reset = now + 15 * DAY_MS;
     s.through_brief(CARD, "web");
     s.scores = vibe_table(&[("builder.ui", FLASH, 1672.0, 0.29), ("builder.ui", SOL, 1200.0, 0.50)]);
-    s.config.pools.insert(
-        "vibe".into(),
-        mork_types::config::PoolConfig { monthly: Some(15), points_per_dollar: Some(0.30), ..Default::default() },
-    );
-    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1");
+    s.config.pools.insert("vibe".into(), mork_types::config::PoolConfig { monthly: Some(15), ..Default::default() });
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1", budget(300.0, Some("USD"), reset, now));
     s.apply(Event::LimitsSeen {
-        limits: vec![vibe_month(&identity("a"), Some(10), Some(now + 15 * DAY_MS), now, false)],
+        limits: vec![vibe_month(&identity("a"), Some(10), Some(reset), now, false)],
         at: None,
         whole: None,
     });
@@ -490,8 +565,9 @@ fn removing_vibe_calibration_holds_launched_engine_seat_and_moves_it_off_vibe() 
     }
     assert!(!choice::held(&s.state, &s.state.agents[&key], s.ctx()));
 
-    // Removing [pools.vibe].points_per_dollar holds the already-launched engine-chosen Vibe seat.
-    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = None;
+    // Unsupported currency holds the already-launched engine-chosen Vibe seat even with legacy points_per_dollar.
+    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = Some(0.30);
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1", budget(300.0, Some("GBP"), reset, now));
     assert!(choice::held(&s.state, &s.state.agents[&key], s.ctx()));
 
     // On Tick, rechoose moves the held seat off Vibe onto Codex instead of running with 0 reserved monthly points.
@@ -505,13 +581,11 @@ fn removing_vibe_calibration_holds_launched_engine_seat_and_moves_it_off_vibe() 
 fn vibe_monthly_reservations_cap_spare_in_normal_and_burn_stances() {
     let mut s = Sim::new();
     let now = s.now;
-    s.config.pools.insert(
-        "vibe".into(),
-        mork_types::config::PoolConfig { monthly: Some(15), points_per_dollar: Some(1.0), ..Default::default() },
-    );
-    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1");
+    s.config.pools.insert("vibe".into(), mork_types::config::PoolConfig { monthly: Some(15), ..Default::default() });
     // 80% through a 30-day month (6 days left) with 8% used => projected 10%, unreserved spare = 72.
     let reset = now + 6 * DAY_MS;
+    // USD 100 allowance gives 1.0 monthly point per estimated USD.
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1", budget(100.0, Some("USD"), reset, now));
     s.state.limits.insert("vibe/account/month".into(), vibe_month(&identity("a"), Some(8), Some(reset), now, false));
 
     let q0 = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &Reservations::default(), None);
@@ -538,8 +612,8 @@ fn in_flight_vibe_poll_cannot_lift_newer_quota_stop() {
     let mut s = Sim::new();
     let now = s.now;
     let id = identity("a");
-    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "s1");
     let reset = now + 15 * DAY_MS;
+    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "s1", budget(300.0, Some("USD"), reset, now));
 
     // Initial fresh monthly reading opens Vibe.
     s.apply(Event::LimitsSeen {

@@ -183,10 +183,11 @@ fn pool_labels_rates_and_built_in_rules_are_validated() {
     }
     let vibe = parse_with("[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.3\n").unwrap();
     assert_eq!(vibe.pool_monthly("vibe"), Some(15));
-    assert_eq!(vibe.pool_points_per_dollar(mork_types::config::Cli::Vibe, "account", None), Some(0.3));
+    // Old [pools.vibe].points_per_dollar stays parseable and validated, but has no effect.
+    assert_eq!(vibe.pool_points_per_dollar(mork_types::config::Cli::Vibe, "account", None), None);
     assert_eq!(vibe.pool_five_hour_points_per_dollar(mork_types::config::Cli::Vibe, "account", None), None);
-    let vibe_uncal = parse_with("[pools.vibe]\nmonthly = 15\n").unwrap();
-    assert_eq!(vibe_uncal.pool_points_per_dollar(mork_types::config::Cli::Vibe, "account", None), None);
+    let vibe_only_monthly = parse_with("[pools.vibe]\nmonthly = 15\n").unwrap();
+    assert_eq!(vibe_only_monthly.pool_points_per_dollar(mork_types::config::Cli::Vibe, "account", None), None);
     // Preserves file order for tie-breaking.
     let ordered = parse_with("[pools.zeta]\ncli = \"claude\"\n[pools.alpha]\ncli = \"claude\"\n").unwrap();
     assert_eq!(ordered.pool_order, vec!["zeta", "alpha"]);

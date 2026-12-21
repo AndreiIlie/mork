@@ -160,6 +160,7 @@ impl Engine {
                 identity: None,
                 stamp: vibe_login::shared_stamp(&self.opts.home.logins()),
                 detail: Some("Vibe runs walled alone".into()),
+                budget: None,
             });
             return;
         }
@@ -192,13 +193,15 @@ impl Engine {
                 identity: None,
                 stamp: None,
                 detail: Some("run `mork login vibe`".into()),
+                budget: None,
             });
             return;
         }
         match outcome {
-            BillingOutcome::Ready { identity, window } if current_stamp == post_stamp => {
-                self.views_cache.vibe_status = VibePoolStatus::ready_with(identity, current_stamp.unwrap_or_default());
-                let limits = super::limits_of(Cli::Vibe, &[window], clock::now_ms());
+            BillingOutcome::Ready { identity, window, budget } if current_stamp == post_stamp => {
+                self.views_cache.vibe_status =
+                    VibePoolStatus::ready_with(identity, current_stamp.unwrap_or_default(), budget);
+                let limits = super::limits_of(Cli::Vibe, &[*window], clock::now_ms());
                 self.apply(&Event::LimitsSeen { limits, at: None, whole: Some(Cli::Vibe) });
                 self.publish_screen();
             }
@@ -208,6 +211,7 @@ impl Engine {
                     identity: None,
                     stamp: current_stamp,
                     detail: Some("Vibe login changed; awaiting billing check".into()),
+                    budget: None,
                 });
                 self.limits_read.reset_vibe_timer();
             }
@@ -218,6 +222,7 @@ impl Engine {
                     identity: None,
                     stamp: current_stamp,
                     detail: Some(detail),
+                    budget: None,
                 });
                 if auth == VibeAuth::IdentityChanged {
                     self.limits_read.reset_vibe_timer();

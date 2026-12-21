@@ -85,8 +85,12 @@ impl Config {
         }
     }
 
-    /// Quota percentage points burned per API dollar for `(cli, bucket, account)`, falling back to `bench` (none for uncalibrated Vibe).
+    /// Quota percentage points burned per API dollar for `(cli, bucket, account)`, falling back to `bench`; always
+    /// `None` for Vibe, whose monthly rate comes from verified billing rather than config.
     pub fn pool_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> Option<f64> {
+        if cli == Cli::Vibe {
+            return None;
+        }
         let configured = self.quota_pool(cli, bucket, account).and_then(|pool| {
             if cli == Cli::Claude && bucket == "fable" { pool.fable_points_per_dollar } else { pool.points_per_dollar }
         });

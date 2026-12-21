@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod vibe;
+pub use vibe::{VibeBudget, VibeBudgetView};
+
 /// A window's display name: the 5h, week, month and Fable pools, or the vendor's other window name.
 pub fn short_name(window: &str) -> String {
     match window {
@@ -150,8 +153,8 @@ pub enum VibeAuth {
     IdentityChanged,
 }
 
-/// Live readiness, identity binding, and credential stamp for the Vibe pool.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Live readiness, identity binding, credential stamp, and verified allowance for the Vibe pool.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct VibePoolStatus {
     pub auth: VibeAuth,
     /// Current account, organization, and workspace bound to verified reads and launches.
@@ -163,12 +166,21 @@ pub struct VibePoolStatus {
     /// Short non-secret reason when `auth != Ready`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Verified `vibe_budget` allowance from the same billing read as `identity`; never persisted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<VibeBudget>,
 }
 
 impl VibePoolStatus {
-    /// A ready Vibe pool bound to `identity` and credential fingerprint `stamp`.
-    pub fn ready_with(identity: VibeIdentity, stamp: impl Into<String>) -> Self {
-        Self { auth: VibeAuth::Ready, identity: Some(identity), stamp: Some(stamp.into()), detail: None }
+    /// A ready Vibe pool bound to `identity`, credential fingerprint `stamp`, and verified `budget`.
+    pub fn ready_with(identity: VibeIdentity, stamp: impl Into<String>, budget: VibeBudget) -> Self {
+        Self {
+            auth: VibeAuth::Ready,
+            identity: Some(identity),
+            stamp: Some(stamp.into()),
+            detail: None,
+            budget: Some(budget),
+        }
     }
 }
 
@@ -443,7 +455,7 @@ pub struct Share {
 }
 
 /// One quota pool as Usage names it, with the stance held on it (fac-794).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PoolView {
     pub id: String,
     /// `claude max`, `codex`, `agy gemini`, `agy 3p`.
@@ -475,9 +487,12 @@ pub struct PoolView {
     /// The Vibe pool's sign-in and Pro/PAYG eligibility; none for another CLI's pool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vibe_auth: Option<VibeAuth>,
-    /// True when the pool lacks a required configured calibration rate (`points_per_dollar`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub uncalibrated: bool,
+    /// Verified Vibe allowance and derived monthly rate; absent without a fresh ready reading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibe_budget: Option<VibeBudgetView>,
+    /// Reason Vibe has no usable monthly rate for automatic selection; absent when usable or for other pools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibe_issue: Option<String>,
 }
 
 #[cfg(test)]

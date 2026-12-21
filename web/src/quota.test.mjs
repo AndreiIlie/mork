@@ -30,16 +30,22 @@ test("month quota readings and sidebar closestQuotas use server-computed length_
   assert.equal(elapsedPercent({ ...share, length_ms: undefined }, nowMs), null);
 });
 
-test("poolStatusWords reports Vibe auth and calibration recovery actions", () => {
-  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "missing", uncalibrated: true }),
-    "not signed in: mork login vibe · uncalibrated: set [pools.vibe].points_per_dollar");
-  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "expired", uncalibrated: false }),
+test("poolStatusWords reports Vibe auth and billing issue only for ready or unavailable", () => {
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "missing", vibeIssue: "ignored" }),
+    "not signed in: mork login vibe");
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "expired", vibeIssue: "ignored" }),
     "sign-in expired: mork login vibe");
-  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "not-pro", uncalibrated: false }),
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "not-pro", vibeIssue: "ignored" }),
     "not on Vibe Pro");
-  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "payg-blocked", uncalibrated: false }),
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "payg-blocked", vibeIssue: "ignored" }),
     "PAYG on or unverified (turn PAYG off)");
-  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "ready", uncalibrated: true }),
-    "uncalibrated: set [pools.vibe].points_per_dollar");
-  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "ready", uncalibrated: false }), null);
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "identity-changed", vibeIssue: "ignored" }),
+    "Vibe account changed; re-verifying");
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "unavailable", vibeIssue: undefined }),
+    "Vibe billing unavailable");
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "unavailable", vibeIssue: "invalid Vibe initial_budget" }),
+    "Vibe billing unavailable · invalid Vibe initial_budget");
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "ready", vibeIssue: "Vibe billing currency is missing" }),
+    "Vibe billing currency is missing");
+  assert.equal(poolStatusWords({ id: "vibe", auth: undefined, vibeAuth: "ready", vibeIssue: undefined }), null);
 });

@@ -161,9 +161,9 @@ struct Held {
 impl Reservations {
     // The points held against a pair's account week and five-hour window, all its pool's seats at the pool's rate for
     // each, and against Claude Fable's own week, its Fable seats on that same account at the account's Fable rate.
-    fn points(&self, config: &Config, cli: Cli, account: Option<&str>, model: &str) -> Held {
+    fn points(&self, ctx: Ctx<'_>, cli: Cli, account: Option<&str>, model: &str) -> Held {
         let bucket = bucket(cli, model);
-        let period = config.pool_points_per_dollar(cli, bucket, account).unwrap_or(0.0);
+        let period = super::vibe_quota::period_rate(ctx, cli, bucket, account).unwrap_or(0.0);
         let mut total = 0.0;
         let mut fable = 0.0;
         for (vendor, acc, m, amount) in self.0.values() {
@@ -175,11 +175,11 @@ impl Reservations {
             }
         }
         let special = if cli == Cli::Claude && model.contains("fable") {
-            fable * config.pool_points_per_dollar(cli, "fable", account).unwrap_or(0.0)
+            fable * ctx.config.pool_points_per_dollar(cli, "fable", account).unwrap_or(0.0)
         } else {
             0.0
         };
-        let five_hour = total * config.pool_five_hour_points_per_dollar(cli, bucket, account).unwrap_or(0.0);
+        let five_hour = total * ctx.config.pool_five_hour_points_per_dollar(cli, bucket, account).unwrap_or(0.0);
         Held { account: total * period, fable: special, five_hour }
     }
 }
@@ -192,10 +192,10 @@ pub(crate) fn pool(cli: Cli, model: &str, account: Option<&str>) -> String {
     pool_key(cli, bucket(cli, model), account)
 }
 
-/// Quota points a pair burns per API dollar: Claude Fable at its own week's rate; none for uncalibrated Vibe.
-pub(crate) fn points_per_dollar(config: &Config, cli: Cli, account: Option<&str>, model: &str) -> Option<f64> {
+/// Quota points a pair burns per API dollar: Claude Fable at its own week's rate; Vibe from verified billing.
+pub(crate) fn points_per_dollar(ctx: Ctx<'_>, cli: Cli, account: Option<&str>, model: &str) -> Option<f64> {
     let bucket = if cli == Cli::Claude && model.contains("fable") { "fable" } else { bucket(cli, model) };
-    config.pool_points_per_dollar(cli, bucket, account)
+    super::vibe_quota::period_rate(ctx, cli, bucket, account)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -223,7 +223,7 @@ pub fn quote(
     reservations: &Reservations,
     retry: Option<i64>,
 ) -> Quote {
-    let held = reservations.points(ctx.config, cli, account, model);
+    let held = reservations.points(ctx, cli, account, model);
     let key = pool(cli, model, account);
     let prediction = resets::predicted(state, &key, ctx.now);
     let retry = retry.max(resets::claude_cutoff(state, &key, ctx.now));

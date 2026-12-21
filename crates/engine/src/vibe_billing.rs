@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use mork_types::usage::{Account, VibeAuth, VibeIdentity};
+use mork_types::config::VIBE_CURRENCY_UNITS_PER_USD;
+use mork_types::usage::{Account, VibeAuth, VibeBudget, VibeIdentity};
 use serde_json::Value;
 
 use crate::cli::limits::{ACCOUNT, Window};
@@ -25,9 +26,9 @@ pub struct AccountRead {
 }
 
 /// Outcome of one fail-closed Vibe billing verification pass.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum BillingOutcome {
-    Ready { identity: VibeIdentity, window: Window },
+    Ready { identity: VibeIdentity, window: Box<Window>, budget: VibeBudget },
     Failed { auth: VibeAuth, detail: String },
 }
 
@@ -47,6 +48,39 @@ fn opt_bool(obj: &serde_json::Map<String, Value>, key: &str) -> Result<Option<bo
         Some(Value::Bool(b)) => Ok(Some(*b)),
         Some(_) => Err(()),
     }
+}
+
+fn is_plain_decimal(s: &str) -> bool {
+    let (int, frac) = match s.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (s, None),
+    };
+    !int.is_empty()
+        && int.bytes().all(|b| b.is_ascii_digit())
+        && frac.is_none_or(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn parse_decimal(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) => n.as_f64().filter(|v| v.is_finite()),
+        // Reject signs, whitespace, exponents, NaN, and infinity before f64 parsing.
+        Value::String(s) if is_plain_decimal(s) => s.parse::<f64>().ok().filter(|v| v.is_finite()),
+        _ => None,
+    }
+}
+
+// Keep only well-formed three-letter ASCII currency codes so malformed text never surfaces in UI or logs.
+fn parse_currency(value: Option<&Value>) -> Option<String> {
+    let trimmed = value.and_then(Value::as_str).map(str::trim)?;
+    (trimmed.len() == 3 && trimmed.bytes().all(|b| b.is_ascii_alphabetic())).then(|| trimmed.to_ascii_uppercase())
+}
+
+fn parse_initial_budget(value: Option<&Value>) -> Option<f64> {
+    let amount = value.and_then(parse_decimal)?;
+    VIBE_CURRENCY_UNITS_PER_USD
+        .iter()
+        .all(|(_, ratio)| mork_core::agents::vibe_quota::usable_rate(amount, *ratio).is_some())
+        .then_some(amount)
 }
 
 fn is_pro_plan_name(name: &str) -> bool {
@@ -219,13 +253,14 @@ pub(crate) fn evaluate(
     if parsed.sub_payg.is_none() && parsed.bud_payg.is_none() {
         return BillingOutcome::failed(VibeAuth::Unavailable, "Mistral billing responses omitted PAYG status");
     }
-    BillingOutcome::Ready { identity: identity.clone(), window: parsed.window }
+    BillingOutcome::Ready { identity: identity.clone(), window: Box::new(parsed.window), budget: parsed.budget }
 }
 
 struct ParsedBilling {
     sub_payg: Option<bool>,
     bud_payg: Option<bool>,
     window: Window,
+    budget: VibeBudget,
 }
 
 fn parse_billing(
@@ -255,16 +290,13 @@ fn parse_billing(
         .get("vibe_budget")
         .and_then(Value::as_object)
         .ok_or_else(|| (VibeAuth::Unavailable, "Mistral budget omitted vibe_budget".into()))?;
-    let initial = detail
-        .get("initial_budget")
-        .and_then(Value::as_f64)
-        .filter(|v| v.is_finite() && *v > 0.0)
+    let initial = parse_initial_budget(detail.get("initial_budget"))
         .ok_or_else(|| (VibeAuth::Unavailable, "invalid Vibe initial_budget".into()))?;
-    let _ = initial;
+    let currency = parse_currency(detail.get("currency"));
     let used = detail
         .get("usage_percentage")
-        .and_then(Value::as_f64)
-        .filter(|v| v.is_finite() && *v >= 0.0 && *v < f64::from(u32::MAX))
+        .and_then(parse_decimal)
+        .filter(|v| *v >= 0.0 && *v < f64::from(u32::MAX))
         .ok_or_else(|| (VibeAuth::Unavailable, "invalid Vibe usage_percentage".into()))?;
     let reset_ms = non_empty(detail, "reset_at")
         .and_then(mork_core::state::names::rfc3339_ms)
@@ -285,7 +317,8 @@ fn parse_billing(
         resets_at: Some(reset_ms.div_euclid(1000)),
         reached,
     };
-    Ok(ParsedBilling { sub_payg, bud_payg, window })
+    let budget = VibeBudget { amount: initial, currency, reset_ms, seen_ms: now_ms };
+    Ok(ParsedBilling { sub_payg, bud_payg, window, budget })
 }
 
 #[cfg(test)]
@@ -408,11 +441,12 @@ mod tests {
             let sub = json!({"plan_name": "INDIVIDUAL", "vibe_payg_enabled": sub_p}).to_string();
             let bud = json!({
                 "vibe_budget": {
-                    "usage_percentage": 34.6, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": bud_p
+                    "usage_percentage": 34.6, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": bud_p
                 }
             })
             .to_string();
-            let BillingOutcome::Ready { identity, window } = evaluate(&acc, &id, 200, &sub, 200, &bud, NOW) else {
+            let BillingOutcome::Ready { identity, window, budget } = evaluate(&acc, &id, 200, &sub, 200, &bud, NOW)
+            else {
                 panic!("expected Ready for {sub_p}/{bud_p}");
             };
             assert_eq!(identity, id);
@@ -420,14 +454,93 @@ mod tests {
             assert_eq!(window.resets_at, Some(reset_secs));
             assert!(!window.reached);
             assert_eq!(window.account.as_ref().map(|a| a.id.as_str()), Some(id.key().as_str()));
+            assert_eq!(budget.amount, 100.0);
+            assert_eq!(budget.currency.as_deref(), Some("USD"));
+            assert_eq!(budget.reset_ms, mork_core::state::names::rfc3339_ms(RESET_ISO).unwrap());
+            assert_eq!(budget.seen_ms, NOW);
+        }
+
+        // Plain decimal strings work for both initial_budget and usage_percentage; valid 3-letter currencies normalize.
+        let sub_ok = json!({"plan_name": "INDIVIDUAL", "vibe_payg_enabled": false}).to_string();
+        for (raw_cur, expected_cur) in [
+            (json!("USD"), Some("USD")),
+            (json!(" eur "), Some("EUR")),
+            (json!("jpy"), Some("JPY")),
+            (json!(null), None),
+            (json!(""), None),
+            (json!("US"), None),
+            (json!("USDD"), None),
+            (json!("US1"), None),
+            (json!("BAD-SECRET"), None),
+            (json!(123), None),
+        ] {
+            let bud_str = json!({
+                "vibe_budget": {
+                    "usage_percentage": "25.4", "initial_budget": "255.00", "currency": raw_cur, "reset_at": RESET_ISO, "payg_enabled": false
+                }
+            })
+            .to_string();
+            let BillingOutcome::Ready { window, budget, .. } = evaluate(&acc, &id, 200, &sub_ok, 200, &bud_str, NOW)
+            else {
+                panic!("expected Ready for currency {raw_cur}");
+            };
+            assert_eq!(window.percent, Some(25));
+            assert_eq!(budget.amount, 255.0);
+            assert_eq!(budget.currency.as_deref(), expected_cur);
+        }
+
+        // Malformed decimal strings, signs, exponents, NaN, inf, subnormal, and rate-overflow budgets fail closed.
+        for bad_amt in [
+            json!("+100"),
+            json!("-10"),
+            json!(" 100"),
+            json!("1e2"),
+            json!("NaN"),
+            json!("inf"),
+            json!("Infinity"),
+            json!(".5"),
+            json!("5."),
+            json!("0"),
+            json!(0.0),
+            json!(-1.0),
+            json!(1e-307),
+            json!(1e-310),
+        ] {
+            let bud_bad = json!({
+                "vibe_budget": {
+                    "usage_percentage": 10.0, "initial_budget": bad_amt, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false
+                }
+            })
+            .to_string();
+            assert!(
+                matches!(
+                    evaluate(&acc, &id, 200, &sub_ok, 200, &bud_bad, NOW),
+                    BillingOutcome::Failed { auth: VibeAuth::Unavailable, .. }
+                ),
+                "expected Unavailable for initial_budget {bad_amt}"
+            );
+        }
+        for bad_pct in [json!("+10"), json!("-1"), json!(" 10"), json!("1e1"), json!("NaN"), json!("inf")] {
+            let bud_bad = json!({
+                "vibe_budget": {
+                    "usage_percentage": bad_pct, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false
+                }
+            })
+            .to_string();
+            assert!(
+                matches!(
+                    evaluate(&acc, &id, 200, &sub_ok, 200, &bud_bad, NOW),
+                    BillingOutcome::Failed { auth: VibeAuth::Unavailable, .. }
+                ),
+                "expected Unavailable for usage_percentage {bad_pct}"
+            );
         }
 
         // Sub-100% fractional usage must never round up to 100% or report exhaustion prematurely.
-        let sub_ok = json!({"plan_name": "INDIVIDUAL", "vibe_payg_enabled": false}).to_string();
         for near_full in [99.5, 99.9] {
             let bud_near = json!({
                 "vibe_budget": {
-                    "usage_percentage": near_full, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": false
+                    "usage_percentage": near_full, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false
                 }
             })
             .to_string();
@@ -440,7 +553,7 @@ mod tests {
 
         // Exhausted (>= 100%) still returns Ready with reached = true so core closes quota cleanly.
         let bud_full = json!({
-            "vibe_budget": {"usage_percentage": 100.0, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": false}
+            "vibe_budget": {"usage_percentage": 100.0, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false}
         })
         .to_string();
         let BillingOutcome::Ready { window, .. } = evaluate(&acc, &id, 200, &sub_ok, 200, &bud_full, NOW) else {
@@ -452,7 +565,7 @@ mod tests {
         for (sub_p, bud_p) in [(json!(true), json!(false)), (json!(false), json!(true)), (json!(true), json!(null))] {
             let sub = json!({"plan_name": "INDIVIDUAL", "vibe_payg_enabled": sub_p}).to_string();
             let bud = json!({
-                "vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": bud_p}
+                "vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": bud_p}
             })
             .to_string();
             assert!(matches!(
@@ -465,38 +578,38 @@ mod tests {
         let cases = [
             (
                 json!({"plan_name": "INDIVIDUAL"}).to_string(),
-                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "reset_at": RESET_ISO}})
+                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO}})
                     .to_string(),
                 VibeAuth::Unavailable,
             ),
             (
                 json!({"plan_name": "INDIVIDUAL", "vibe_payg_enabled": "false"}).to_string(),
-                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
+                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
                 VibeAuth::Unavailable,
             ),
             (
                 sub_ok.clone(),
-                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 0.0, "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
+                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 0.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
                 VibeAuth::Unavailable,
             ),
             (
                 sub_ok.clone(),
-                json!({"vibe_budget": {"usage_percentage": -1.0, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
+                json!({"vibe_budget": {"usage_percentage": -1.0, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
                 VibeAuth::Unavailable,
             ),
             (
                 sub_ok.clone(),
-                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "reset_at": "2020-01-01T00:00:00Z", "payg_enabled": false}}).to_string(),
+                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "currency": "USD", "reset_at": "2020-01-01T00:00:00Z", "payg_enabled": false}}).to_string(),
                 VibeAuth::Unavailable,
             ),
             (
                 json!({"plan_name": "FREE", "vibe_payg_enabled": false}).to_string(),
-                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
+                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
                 VibeAuth::NotPro,
             ),
             (
                 json!({"plan_name": "TEAM", "vibe_payg_enabled": false}).to_string(),
-                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
+                json!({"vibe_budget": {"usage_percentage": 10.0, "initial_budget": 100.0, "currency": "USD", "reset_at": RESET_ISO, "payg_enabled": false}}).to_string(),
                 VibeAuth::NotPro,
             ),
         ];

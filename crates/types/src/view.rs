@@ -19,7 +19,7 @@ use crate::reply::Role;
 use crate::{AgentKey, CardId, Command, PlaceId};
 
 /// The whole screen but the place shown: the top line, the rooms, the hands, the boards.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Screen {
     pub revision: u64,
     /// The engine's time when it was made, and the local time's offset from UTC (5.12).
@@ -45,7 +45,7 @@ pub struct Screen {
 }
 
 /// The top line (5.5).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TopLine {
     pub pin: PinLine,
     pub usage: Vec<Share>,

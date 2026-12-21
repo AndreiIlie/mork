@@ -190,6 +190,15 @@ pub const AGY_PRICES: &[(&str, [u64; 4])] = &[
 pub const VIBE_PRICES: &[(&str, [u64; 4])] =
     &[(MISTRAL_5_FLASH, [210, 25, 0, 600]), (MISTRAL_5_0_FLASH, [210, 25, 0, 600])];
 
+/// Published Mistral 5 Flash list-price units per USD (`https://docs.mistral.ai/inference/pricing?region=eu`,
+/// 2026-12-22; USD/EUR per M: input 0.21/0.1785, cached 0.025/0.02125, output 0.60/0.51; all 0.85).
+pub const VIBE_CURRENCY_UNITS_PER_USD: &[(&str, f64)] = &[("USD", 1.0), ("EUR", 0.85)];
+
+/// Published Mistral 5 Flash list-price ratio in `currency` units per USD; `None` for unsupported currencies.
+pub fn vibe_units_per_usd(currency: &str) -> Option<f64> {
+    VIBE_CURRENCY_UNITS_PER_USD.iter().find(|(code, _)| *code == currency).map(|(_, ratio)| *ratio)
+}
+
 /// Whether a review is linked to our work or reviews outside work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewKind {

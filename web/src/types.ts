@@ -1207,7 +1207,8 @@ export type PoolView = {
   unread: boolean;
   auth?: ClaudeAuth;
   vibe_auth?: VibeAuth;
-  uncalibrated?: boolean;
+  vibe_budget?: VibeBudgetView;
+  vibe_issue?: string;
 };
 
 export type Precision = {
@@ -1701,6 +1702,12 @@ export type VibeAuth =
   | "not-pro"
   | "payg-blocked"
   | "identity-changed";
+
+export type VibeBudgetView = {
+  amount: number;
+  currency?: string;
+  points_per_dollar?: number;
+};
 
 export type WatchEvent =
   | { screen: Screen }

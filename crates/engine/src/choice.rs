@@ -306,7 +306,15 @@ mod tests {
             seen_ms: now,
         };
         state.limits.insert(lim.key(), lim);
-        let ready = VibePoolStatus::ready_with(id, "stamp-1");
+        let budget = |amount, currency: Option<&str>| mork_types::usage::VibeBudget {
+            amount,
+            currency: currency.map(str::to_owned),
+            reset_ms: reset,
+            seen_ms: now,
+        };
+        let ready = VibePoolStatus::ready_with(id.clone(), "stamp-1", budget(300.0, Some("USD")));
+        let missing_currency = VibePoolStatus::ready_with(id.clone(), "stamp-1", budget(300.0, None));
+        let dear = VibePoolStatus::ready_with(id, "stamp-1", budget(0.2, Some("USD")));
         let (ports, accounts) = (BTreeSet::new(), BTreeMap::new());
         let mut builder = mork_core::post::new_agent(&Who {
             key: "f-1/builder".into(),
@@ -316,38 +324,38 @@ mod tests {
         });
         builder.difficulty = Some(Difficulty::Topics(BTreeMap::from([(Topic::Ui, Rating::of_tenths(30).unwrap())])));
 
-        // Without calibration, Vibe is excluded; with a competitive synthetic rate, Vibe wins builder.ui.
-        let uncal =
-            crate::config::parse("[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\n")
-                .unwrap();
-        let ctx_uncal = Ctx {
+        // Missing currency excludes Vibe even with old points_per_dollar; monthly alone with USD 300 wins builder.ui.
+        let legacy_cfg = crate::config::parse(
+            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n",
+        )
+        .unwrap();
+        let ctx_missing = Ctx {
             now,
-            config: &uncal,
+            config: &legacy_cfg,
             unavailable_ports: &ports,
             claude_accounts: &accounts,
-            vibe_status: &ready,
+            vibe_status: &missing_currency,
             reservation_costs: None,
             scores: &scores,
             faults: false,
             skip_stall_nudges: true,
         };
-        let err = choose(&state, ctx_uncal, &builder, Why::Start, None).err().unwrap();
-        assert!(err.contains("points_per_dollar calibration"), "{err}");
+        let err = choose(&state, ctx_missing, &builder, Why::Start, None).err().unwrap();
+        assert!(err.contains("Vibe billing currency is missing"), "{err}");
 
-        let cal = crate::config::parse(
-            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n",
-        )
-        .unwrap();
-        let ctx_cal = Ctx { config: &cal, ..ctx_uncal };
-        let picked = choose(&state, ctx_cal, &builder, Why::Start, None).unwrap();
+        let monthly_only =
+            crate::config::parse("[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\n")
+                .unwrap();
+        let ctx_ready = Ctx { config: &monthly_only, vibe_status: &ready, ..ctx_missing };
+        let picked = choose(&state, ctx_ready, &builder, Why::Start, None).unwrap();
         assert_eq!(
             (picked.choice.cli, picked.choice.model.as_str(), picked.choice.effort),
             (Cli::Vibe, MISTRAL_5_FLASH, Effort::Max)
         );
 
-        // High synthetic rate makes Vibe uncompetitive, and PaygBlocked excludes it even when cheap.
-        let dear = crate::config::parse(
-            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 500.0\n[pools.codex]\nmonthly = 200\n",
+        // Tiny allowance yields a 500 pts/USD rate making Vibe uncompetitive; PaygBlocked excludes it even when cheap.
+        let with_codex = crate::config::parse(
+            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\n[pools.codex]\nmonthly = 200\n",
         )
         .unwrap();
         let mut state_both = state.clone();
@@ -362,10 +370,10 @@ mod tests {
             seen_ms: now,
         };
         state_both.limits.insert(codex.key(), codex);
-        let ctx_dear = Ctx { config: &dear, ..ctx_cal };
+        let ctx_dear = Ctx { config: &with_codex, vibe_status: &dear, ..ctx_ready };
         assert_ne!(choose(&state_both, ctx_dear, &builder, Why::Start, None).unwrap().choice.cli, Cli::Vibe);
         let payg = VibePoolStatus { auth: mork_types::usage::VibeAuth::PaygBlocked, ..ready.clone() };
-        let ctx_payg = Ctx { vibe_status: &payg, ..ctx_cal };
+        let ctx_payg = Ctx { vibe_status: &payg, ..ctx_ready };
         assert!(choose(&state, ctx_payg, &builder, Why::Start, None).is_err());
     }
 }

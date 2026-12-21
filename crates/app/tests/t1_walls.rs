@@ -1805,6 +1805,7 @@ exit:
                         "vibe_budget": {
                             "usage_percentage": 28.0,
                             "initial_budget": 100.0,
+                            "currency": "USD",
                             "reset_at": "2027-02-01T00:00:00Z",
                             "payg_enabled": payg
                         }
@@ -1845,7 +1846,7 @@ printf '{{"jsonrpc":"2.0","id":3,"result":{{"account":{{"status":"ready","plan":
             refreshed = refreshed.replace('\'', "'\\''"),
         );
         rig.set_env("MORK_TEST_VIBE_BILLING_BASE", &billing_base);
-        rig.write_config(&rig.config("\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n"));
+        rig.write_config(&rig.config("\n[pools.vibe]\nmonthly = 15\n"));
         rig.scenario(json!([
             {"fake": "vibe-app-server", "run": 1, "steps": [{"do": "stdio-sh", "script": rpc_script}]},
             {"fake": "vibe-app-server", "run": 2, "steps": [{"do": "stdio-sh", "script": rpc_script}]}
@@ -1866,6 +1867,12 @@ printf '{{"jsonrpc":"2.0","id":3,"result":{{"account":{{"status":"ready","plan":
             Some((auth, pct))
         };
         wait_until("vibe billing poller ready", LONG, || vibe_pool(&rig) == Some(("ready".into(), Some(28))));
+        let usage = rig.send(json!({"usage": {}}));
+        let pool = usage["ok"]["usage"]["pools"].as_array().unwrap().iter().find(|p| p["id"] == "vibe").unwrap();
+        assert_eq!(pool["vibe_budget"]["amount"], json!(100.0));
+        assert_eq!(pool["vibe_budget"]["currency"], json!("USD"));
+        assert_eq!(pool["vibe_budget"]["points_per_dollar"], json!(1.0));
+        assert!(pool.get("vibe_issue").is_none(), "{pool}");
         assert_eq!(std::fs::read_to_string(&shared).unwrap(), refreshed, "refreshed OIDC token was not published");
         assert!(!rig.fhome().join("login-home/.vibe/oidc_tokens.json").exists(), "login_home copy survived");
 
@@ -1953,7 +1960,7 @@ printf '{{"jsonrpc":"2.0","id":3,"result":{{"account":{{"status":"ready","plan":
                 let body = if path == "/v1/billing/subscription" {
                     r#"{"plan_name":"INDIVIDUAL","vibe_payg_enabled":false}"#
                 } else {
-                    r#"{"vibe_budget":{"initial_budget":1000,"usage_percentage":12,"reset_at":"2030-06-01T00:00:00Z","payg_enabled":false}}"#
+                    r#"{"vibe_budget":{"initial_budget":1000,"currency":"USD","usage_percentage":12,"reset_at":"2030-06-01T00:00:00Z","payg_enabled":false}}"#
                 };
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -2070,7 +2077,7 @@ for line in sys.stdin:
         };
 
         let cfg = rig
-            .config("\n[seats.echo]\nwall = \"full\"\n\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n")
+            .config("\n[seats.echo]\nwall = \"full\"\n\n[pools.vibe]\nmonthly = 15\n")
             .replace("env = { ", "env = { MISTRAL_API_KEY = \"must-be-stripped\", ");
         rig.write_config(&cfg);
         // Run 1 is the billing poller (limits/vibe); runs 2..5 are main/echo turns (fresh, resumed, cancel, mismatch).
@@ -2150,7 +2157,7 @@ for line in sys.stdin:
         let mut rig = Rig::new();
         let (_billing_base, stop_srv, server, _poll_rpc) = setup_vibe_billing(&mut rig);
         vibe_echo(&rig);
-        rig.write_config(&rig.config("\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n"));
+        rig.write_config(&rig.config("\n[pools.vibe]\nmonthly = 15\n"));
         rig.set_env("MORK_UNWALLED", "1");
         rig.start();
         wait_until("unwalled vibe pool unavailable", LONG, || {

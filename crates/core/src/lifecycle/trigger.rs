@@ -40,7 +40,7 @@ fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
                 Eligible::Runs { quote } => Some(Headroom { pool, spare: quote.spare }),
                 Eligible::Barred
                 | Eligible::Unpriced
-                | Eligible::Uncalibrated
+                | Eligible::NoVibeRate(_)
                 | Eligible::Closed
                 | Eligible::FiveHourClosed => None,
             }

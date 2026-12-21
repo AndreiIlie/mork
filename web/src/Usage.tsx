@@ -127,11 +127,11 @@ interface PoolGroup {
   readAgo: string | null;
   auth: ClaudeAuth | undefined;
   vibeAuth: VibeAuth | undefined;
-  uncalibrated: boolean;
+  vibeIssue: string | undefined;
   windows: Share[];
 }
 
-// Pool sign-in and calibration status from PoolView (Claude auth or Vibe auth/calibration).
+// Pool sign-in and Vibe billing status from PoolView.
 function groupPools(shares: Share[], views: PoolView[]): PoolGroup[] {
   const groups = new Map<string, PoolGroup>();
   const viewOf = (id: string) => views.find((v) => v.id === id);
@@ -147,7 +147,7 @@ function groupPools(shares: Share[], views: PoolView[]): PoolGroup[] {
         readAgo: null,
         auth: v?.auth,
         vibeAuth: v?.vibe_auth,
-        uncalibrated: v?.uncalibrated === true,
+        vibeIssue: v?.vibe_issue,
         windows: [share],
       });
     }
@@ -163,7 +163,7 @@ function groupPools(shares: Share[], views: PoolView[]): PoolGroup[] {
         readAgo: null,
         auth: pool.auth,
         vibeAuth: pool.vibe_auth,
-        uncalibrated: pool.uncalibrated === true,
+        vibeIssue: pool.vibe_issue,
         windows: [],
       });
     }
@@ -175,8 +175,8 @@ function authOff(g: PoolGroup): boolean {
   return (g.auth !== undefined && g.auth !== "ready") || (g.vibeAuth !== undefined && g.vibeAuth !== "ready");
 }
 
-// What a Claude or Vibe pool's sign-in or calibration needs, naming the command or setting that fixes it.
-export function poolStatusWords(g: Pick<PoolGroup, "id" | "auth" | "vibeAuth" | "uncalibrated">): string | null {
+// What a Claude or Vibe pool's sign-in or billing needs, naming the command or reason.
+export function poolStatusWords(g: Pick<PoolGroup, "id" | "auth" | "vibeAuth" | "vibeIssue">): string | null {
   const parts: string[] = [];
   if (g.auth !== undefined) {
     const login = `mork login claude ${g.id.replace(/^claude /, "")}`;
@@ -190,9 +190,13 @@ export function poolStatusWords(g: Pick<PoolGroup, "id" | "auth" | "vibeAuth" | 
     else if (g.vibeAuth === "not-pro") parts.push("not on Vibe Pro");
     else if (g.vibeAuth === "payg-blocked") parts.push("PAYG on or unverified (turn PAYG off)");
     else if (g.vibeAuth === "identity-changed") parts.push("Vibe account changed; re-verifying");
-    else if (g.vibeAuth === "unavailable") parts.push("Vibe billing unavailable");
+    else if (g.vibeAuth === "unavailable") {
+      parts.push("Vibe billing unavailable");
+      if (g.vibeIssue !== undefined) parts.push(g.vibeIssue);
+    } else if (g.vibeAuth === "ready" && g.vibeIssue !== undefined) {
+      parts.push(g.vibeIssue);
+    }
   }
-  if (g.uncalibrated) parts.push("uncalibrated: set [pools.vibe].points_per_dollar");
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 

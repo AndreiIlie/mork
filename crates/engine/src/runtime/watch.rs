@@ -347,6 +347,7 @@ impl Engine {
         }
         if stream.auth_expired && self.views_cache.vibe_status.auth == mork_types::usage::VibeAuth::Ready {
             self.views_cache.vibe_status.auth = mork_types::usage::VibeAuth::Expired;
+            self.views_cache.vibe_status.budget = None;
             self.views_cache.vibe_status.detail = Some("Vibe sign-in expired; run `mork login vibe`".into());
             self.limits_read.reset_vibe_timer();
             self.publish_screen();

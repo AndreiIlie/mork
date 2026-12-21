@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::config::{Cli, Config};
-use mork_types::usage::{LIMIT_WINDOW, Limit, VibeAuth, VibePoolStatus, short_name};
+use mork_types::config::{Cli, vibe_units_per_usd};
+use mork_types::usage::{LIMIT_WINDOW, Limit, VibeAuth, VibeBudgetView, VibePoolStatus, short_name};
 
 use super::pools::{Burn, POLLED_MAX_AGE, period_pace};
+use crate::decide::Ctx;
 use crate::state::State;
 
 /// Stable average weeks per month (52 / 12 = 13 / 3), applied once when ranking Vibe against weekly pools.
@@ -25,9 +26,77 @@ pub(crate) fn auth_ok(status: &VibePoolStatus) -> bool {
     status.auth == VibeAuth::Ready && status.identity.as_ref().is_some_and(mork_types::usage::VibeIdentity::is_valid)
 }
 
-/// Whether `cli` is Vibe without a configured `[pools.vibe].points_per_dollar` calibration rate.
-pub(crate) fn uncalibrated(config: &Config, cli: Cli, account: Option<&str>) -> bool {
-    cli == Cli::Vibe && config.pool_points_per_dollar(cli, "account", account).is_none()
+fn currency_code(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    (trimmed.len() == 3 && trimmed.bytes().all(|b| b.is_ascii_alphabetic())).then(|| trimmed.to_ascii_uppercase())
+}
+
+/// Computes `100 * units_per_usd / amount`, accepting only finite positive non-subnormal inputs and output.
+pub fn usable_rate(amount: f64, units_per_usd: f64) -> Option<f64> {
+    if !amount.is_finite() || amount <= 0.0 || amount.is_subnormal() {
+        return None;
+    }
+    if !units_per_usd.is_finite() || units_per_usd <= 0.0 || units_per_usd.is_subnormal() {
+        return None;
+    }
+    let rate = 100.0 * units_per_usd / amount;
+    (rate.is_finite() && rate > 0.0 && !rate.is_subnormal()).then_some(rate)
+}
+
+/// Derives Vibe's monthly percentage points per estimated USD from verified billing, or explains why none is usable.
+pub fn rate(status: &VibePoolStatus, now: i64) -> Result<f64, String> {
+    if !auth_ok(status) {
+        return Err(status
+            .detail
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| "Vibe billing is not verified".into()));
+    }
+    let Some(budget) = &status.budget else {
+        return Err("Vibe budget allowance is missing; awaiting billing check".into());
+    };
+    if budget.reset_ms <= now {
+        return Err("Vibe budget reset_at has passed; awaiting billing check".into());
+    }
+    if now.saturating_sub(budget.seen_ms) > POLLED_MAX_AGE {
+        return Err("Vibe billing reading is stale; awaiting billing check".into());
+    }
+    let Some(currency) = budget.currency.as_deref().and_then(currency_code) else {
+        return Err("Vibe billing currency is missing".into());
+    };
+    let Some(units) = vibe_units_per_usd(&currency) else {
+        return Err(format!("Vibe billing currency {currency} is unsupported"));
+    };
+    usable_rate(budget.amount, units).ok_or_else(|| "Vibe initial_budget yields an unusable rate".into())
+}
+
+/// Monthly Vibe rate from verified billing when `cli == Cli::Vibe`, otherwise `Config::pool_points_per_dollar`.
+pub(crate) fn period_rate(ctx: Ctx<'_>, cli: Cli, bucket: &str, account: Option<&str>) -> Option<f64> {
+    if cli == Cli::Vibe {
+        rate(ctx.vibe_status, ctx.now).ok()
+    } else {
+        ctx.config.pool_points_per_dollar(cli, bucket, account)
+    }
+}
+
+pub(crate) fn check_cli(ctx: Ctx<'_>, cli: Cli) -> Result<(), String> {
+    if cli == Cli::Vibe { rate(ctx.vibe_status, ctx.now).map(drop) } else { Ok(()) }
+}
+
+/// Builds the `usage` view's Vibe allowance snapshot (while Ready, fresh, and unexpired) and any unusable-rate reason.
+pub fn usage_view(status: &VibePoolStatus, now: i64) -> (Option<VibeBudgetView>, Option<String>) {
+    let derived = rate(status, now);
+    let budget = status
+        .budget
+        .as_ref()
+        .filter(|b| auth_ok(status) && b.reset_ms > now && now.saturating_sub(b.seen_ms) <= POLLED_MAX_AGE)
+        .map(|b| VibeBudgetView {
+            amount: b.amount,
+            currency: b.currency.as_deref().and_then(currency_code),
+            points_per_dollar: derived.as_ref().ok().copied(),
+        });
+    (budget, derived.err())
 }
 
 /// Converts a task's raw USD estimate into ranking points, scaling Vibe's monthly rate once by `13/3`.
@@ -108,18 +177,15 @@ pub(crate) fn stale_identity_keys(state: &State, limits: &[Limit]) -> Vec<String
         .collect()
 }
 
-/// Formats `none_open` suffixes for pools missing a monthly price or Vibe calibration rate.
-pub(super) fn missing_pool_notes(
-    unpriced: &std::collections::BTreeSet<String>,
-    uncalibrated: &std::collections::BTreeSet<String>,
-) -> String {
+/// Formats `none_open` suffixes for pools missing a monthly price or a usable Vibe rate.
+pub(super) fn missing_pool_notes(unpriced: &std::collections::BTreeSet<String>, vibe_issue: Option<&str>) -> String {
     let mut out = String::new();
     if !unpriced.is_empty() {
         let names: Vec<&str> = unpriced.iter().map(String::as_str).collect();
         out.push_str(&format!("; [pools] has no monthly price for {}", names.join(", ")));
     }
-    if !uncalibrated.is_empty() {
-        out.push_str("; [pools.vibe] has no points_per_dollar calibration");
+    if let Some(issue) = vibe_issue {
+        out.push_str(&format!("; {issue}"));
     }
     out
 }

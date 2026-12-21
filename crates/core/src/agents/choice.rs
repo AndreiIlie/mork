@@ -67,7 +67,7 @@ struct Candidate<'a> {
 struct Field<'a> {
     scored: usize,
     unpriced: BTreeSet<String>,
-    uncalibrated: BTreeSet<String>,
+    vibe_issue: Option<String>,
     open: Vec<Candidate<'a>>,
     wait_for_five_hour: bool,
 }
@@ -109,7 +109,7 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
         _ => Some(c),
     });
     let best = best.ok_or_else(|| Unavailable {
-        message: none_open(a, &d, field.scored, &field.unpriced, &field.uncalibrated),
+        message: none_open(a, &d, field.scored, &field.unpriced, field.vibe_issue.as_deref()),
         wait_for_five_hour: field.wait_for_five_hour,
     })?;
     let choice = Choice {
@@ -136,7 +136,7 @@ fn pinned_pool(card: &Card) -> Option<&str> {
 pub(crate) enum Eligible {
     Barred,
     Unpriced,
-    Uncalibrated,
+    NoVibeRate(String),
     Closed,
     FiveHourClosed,
     Runs { quote: pools::Quote },
@@ -162,11 +162,11 @@ pub(crate) fn eligible(
     if !offered || !key.cli.takes(&key.model, key.effort) || !walled {
         return Eligible::Barred;
     }
-    if super::vibe_quota::uncalibrated(ctx.config, key.cli, account) {
-        return Eligible::Uncalibrated;
-    }
     if ctx.config.pool_monthly(pool).is_none() {
         return Eligible::Unpriced;
+    }
+    if let Err(why) = super::vibe_quota::check_cli(ctx, key.cli) {
+        return Eligible::NoVibeRate(why);
     }
     let quote = pools::quote(state, ctx, account, key.cli, &key.model, reserved, retry);
     if quote.closed_only_on_five_hour {
@@ -211,11 +211,11 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
                 Eligible::Unpriced => {
                     field.unpriced.insert(pool);
                 }
-                Eligible::Uncalibrated => {
-                    field.uncalibrated.insert(pool);
+                Eligible::NoVibeRate(why) => {
+                    field.vibe_issue = Some(why);
                 }
                 Eligible::Runs { quote } if allowed => {
-                    let Some(rate) = pools::points_per_dollar(ctx.config, key.cli, account, &key.model) else {
+                    let Some(rate) = pools::points_per_dollar(ctx, key.cli, account, &key.model) else {
                         continue;
                     };
                     let price = super::vibe_quota::ranking_price(key.cli, row.price, rate);
@@ -299,14 +299,14 @@ fn reviewers(
     out
 }
 
-fn none_open(a: &Agent, d: &Deciding, scored: usize, unpriced: &BTreeSet<String>, uncal: &BTreeSet<String>) -> String {
+fn none_open(a: &Agent, d: &Deciding, scored: usize, unpriced: &BTreeSet<String>, vibe_issue: Option<&str>) -> String {
     let at = d.topic.map_or_else(|| d.capped.to_string(), |t| format!("{} {}", t.as_str(), d.capped));
     let why = if scored == 0 {
         "no model and effort has a score for it".to_owned()
     } else {
         format!("none of its {scored} scored pairs is on an open, priced pool")
     };
-    let tail = super::vibe_quota::missing_pool_notes(unpriced, uncal);
+    let tail = super::vibe_quota::missing_pool_notes(unpriced, vibe_issue);
     format!("the engine can't choose a model and effort for `{}` at {at}: {why}{tail}", a.key)
 }
 
@@ -393,8 +393,8 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
         return (!key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }))).then_some(Why::PoolClosed);
     }
     let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
-    let uncal = super::vibe_quota::uncalibrated(ctx.config, c.cli, c.account.as_deref());
-    (q.reached || q.auth_blocked || q.pair_blocked || uncal || !q.open && card.and_then(pinned_pool).is_some())
+    let no_rate = super::vibe_quota::check_cli(ctx, c.cli).is_err();
+    (q.reached || q.auth_blocked || q.pair_blocked || no_rate || !q.open && card.and_then(pinned_pool).is_some())
         .then_some(Why::PoolClosed)
 }
 

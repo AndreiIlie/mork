@@ -24,7 +24,7 @@ pub mod stalled;
 pub mod stance;
 pub mod turns;
 pub mod usage;
-pub(crate) mod vibe_quota;
+pub mod vibe_quota;
 
 use mork_types::Command;
 use mork_types::state::Sender;

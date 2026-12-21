@@ -201,14 +201,19 @@ pub(super) fn pools(state: &State, now: i64, claude: Claude<'_>) -> Vec<PoolView
         .map(|p| {
             let held = held(&p.key);
             let reset_ms = mork_core::agents::stance::weekly_reset(state, &p.key, now);
+            let (vibe_budget, vibe_issue) = if p.key == "vibe" {
+                mork_core::agents::vibe_quota::usage_view(claude.vibe, now)
+            } else {
+                (None, None)
+            };
             PoolView {
                 early_reset_ms: resets::manual(state, &p.key, now),
                 feed_reset: resets::feed(state, &p.key, now).cloned(),
                 can_reset: resets::supported(&p.key),
                 auth: p.claude.map(|name| claude.auth(state, &name)),
                 vibe_auth: (p.key == "vibe").then_some(claude.vibe.auth),
-                uncalibrated: p.key == "vibe"
-                    && claude.config.pool_points_per_dollar(Cli::Vibe, ACCOUNT, None).is_none(),
+                vibe_budget,
+                vibe_issue,
                 id: p.key,
                 name: p.name,
                 stance: held.map(|h| h.stance),
@@ -334,8 +339,13 @@ fn line(r: &Reading<'_>, now: i64) -> String {
 mod tests {
     use super::*;
 
-    const MISSING_VIBE: mork_types::usage::VibePoolStatus =
-        mork_types::usage::VibePoolStatus { auth: VibeAuth::Missing, identity: None, stamp: None, detail: None };
+    const MISSING_VIBE: mork_types::usage::VibePoolStatus = mork_types::usage::VibePoolStatus {
+        auth: VibeAuth::Missing,
+        identity: None,
+        stamp: None,
+        detail: None,
+        budget: None,
+    };
 
     fn config(pools: &str) -> Config {
         crate::config::parse(&format!("[mork]\n[git]\nauthor='Example'\n{pools}")).unwrap()
@@ -519,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn vibe_pool_view_surfaces_auth_calibration_and_month_window() {
+    fn vibe_pool_view_surfaces_auth_budget_issue_and_month_window() {
         let now = 1_800_000_000_000_i64;
         let reset = now + 15 * 86_400_000;
         let cfg = config("[pools.vibe]\nmonthly = 15\n");
@@ -543,16 +553,101 @@ mod tests {
         state.limits.insert(month.key(), month);
         let unready = Claude { config: &cfg, accounts: &accounts, vibe: &MISSING_VIBE };
         let pv = pools(&state, now, unready).into_iter().find(|p| p.id == "vibe").unwrap();
-        assert_eq!((pv.vibe_auth, pv.uncalibrated, pv.can_reset), (Some(VibeAuth::Missing), true, false));
+        assert_eq!((pv.vibe_auth, pv.vibe_budget, pv.can_reset), (Some(VibeAuth::Missing), None, false));
+        assert!(pv.vibe_issue.is_some());
         assert!(shares(&state, now, unready).iter().find(|s| s.pool_id == "vibe").unwrap().signed_out);
-        let ready_status = mork_types::usage::VibePoolStatus::ready_with(id, "stamp");
-        let cal_config = config("[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n");
-        let ready = Claude { config: &cal_config, accounts: &accounts, vibe: &ready_status };
-        let pv_ready = pools(&state, now, ready).into_iter().find(|p| p.id == "vibe").unwrap();
-        assert_eq!((pv_ready.vibe_auth, pv_ready.uncalibrated), (Some(VibeAuth::Ready), false));
-        assert!(!shares(&state, now, ready).iter().find(|s| s.pool_id == "vibe").unwrap().signed_out);
-        let (lines, raw) = answer(&state, now, ready, &[pv_ready]);
+
+        let budget = |amount, currency: Option<&str>, reset_ms, seen_ms| mork_types::usage::VibeBudget {
+            amount,
+            currency: currency.map(str::to_owned),
+            reset_ms,
+            seen_ms,
+        };
+        let ready_usd =
+            mork_types::usage::VibePoolStatus::ready_with(id.clone(), "stamp", budget(300.0, Some("USD"), reset, now));
+        let pv_usd = pools(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &ready_usd })
+            .into_iter()
+            .find(|p| p.id == "vibe")
+            .unwrap();
+        assert_eq!(pv_usd.vibe_auth, Some(VibeAuth::Ready));
+        assert_eq!(pv_usd.vibe_issue, None);
+        let vb = pv_usd.vibe_budget.as_ref().unwrap();
+        assert_eq!((vb.amount, vb.currency.as_deref()), (300.0, Some("USD")));
+        assert!((vb.points_per_dollar.unwrap() - 1.0 / 3.0).abs() < 1e-12);
+        assert!(
+            !shares(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &ready_usd })
+                .iter()
+                .find(|s| s.pool_id == "vibe")
+                .unwrap()
+                .signed_out
+        );
+        let (lines, raw) =
+            answer(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &ready_usd }, &[pv_usd]);
         assert!(lines.iter().any(|l| l.starts_with("vibe month: 25% used")), "{lines:?}");
         assert!(raw[0].length_ms.is_some());
+
+        // EUR 255 matches USD 300; unsupported/missing currency keep amount without rate; stale/expired/PAYG drop budget.
+        let ready_eur =
+            mork_types::usage::VibePoolStatus::ready_with(id.clone(), "stamp", budget(255.0, Some("EUR"), reset, now));
+        let pv_eur = pools(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &ready_eur })
+            .into_iter()
+            .find(|p| p.id == "vibe")
+            .unwrap();
+        assert!((pv_eur.vibe_budget.unwrap().points_per_dollar.unwrap() - 1.0 / 3.0).abs() < 1e-12);
+        assert_eq!(pv_eur.vibe_issue, None);
+
+        let ready_gbp =
+            mork_types::usage::VibePoolStatus::ready_with(id.clone(), "stamp", budget(300.0, Some("GBP"), reset, now));
+        let pv_gbp = pools(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &ready_gbp })
+            .into_iter()
+            .find(|p| p.id == "vibe")
+            .unwrap();
+        assert_eq!(
+            pv_gbp.vibe_budget.as_ref().map(|b| (b.amount, b.currency.as_deref(), b.points_per_dollar)),
+            Some((300.0, Some("GBP"), None))
+        );
+        assert_eq!(pv_gbp.vibe_issue.as_deref(), Some("Vibe billing currency GBP is unsupported"));
+
+        let ready_none =
+            mork_types::usage::VibePoolStatus::ready_with(id.clone(), "stamp", budget(300.0, None, reset, now));
+        let pv_none = pools(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &ready_none })
+            .into_iter()
+            .find(|p| p.id == "vibe")
+            .unwrap();
+        assert_eq!(
+            pv_none.vibe_budget.as_ref().map(|b| (b.amount, b.currency.as_deref(), b.points_per_dollar)),
+            Some((300.0, None, None))
+        );
+        assert_eq!(pv_none.vibe_issue.as_deref(), Some("Vibe billing currency is missing"));
+
+        let stale = mork_types::usage::VibePoolStatus::ready_with(
+            id.clone(),
+            "stamp",
+            budget(300.0, Some("USD"), reset, now - 10 * 60_000 - 1),
+        );
+        let pv_stale = pools(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &stale })
+            .into_iter()
+            .find(|p| p.id == "vibe")
+            .unwrap();
+        assert!(pv_stale.vibe_budget.is_none() && pv_stale.vibe_issue.as_deref().unwrap().contains("stale"));
+
+        let expired =
+            mork_types::usage::VibePoolStatus::ready_with(id.clone(), "stamp", budget(300.0, Some("USD"), now, now));
+        let pv_exp = pools(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &expired })
+            .into_iter()
+            .find(|p| p.id == "vibe")
+            .unwrap();
+        assert!(pv_exp.vibe_budget.is_none() && pv_exp.vibe_issue.as_deref().unwrap().contains("reset_at"));
+
+        let payg = mork_types::usage::VibePoolStatus {
+            auth: VibeAuth::PaygBlocked,
+            detail: Some("Mistral Vibe PAYG is enabled; disable PAYG to use Pro quota".into()),
+            ..ready_usd
+        };
+        let pv_payg = pools(&state, now, Claude { config: &cfg, accounts: &accounts, vibe: &payg })
+            .into_iter()
+            .find(|p| p.id == "vibe")
+            .unwrap();
+        assert!(pv_payg.vibe_budget.is_none() && pv_payg.vibe_issue.as_deref().unwrap().contains("PAYG"));
     }
 }

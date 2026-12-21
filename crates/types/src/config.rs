@@ -16,8 +16,8 @@ pub use npm_ci::{NpmCi, Toolchain};
 pub use pools::{BUILT_IN_POOLS, PoolConfig};
 pub use seats::{
     AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH,
-    MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES, SOL, Seat, SeatOverride, VIBE_PRICES, Wall, agy_bucket, cli_of_model,
-    foreman_seat, offered,
+    MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES, SOL, Seat, SeatOverride, VIBE_CURRENCY_UNITS_PER_USD, VIBE_PRICES,
+    Wall, agy_bucket, cli_of_model, foreman_seat, offered, vibe_units_per_usd,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

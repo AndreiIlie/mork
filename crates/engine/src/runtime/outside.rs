@@ -107,6 +107,7 @@ impl Engine {
                     identity: None,
                     stamp: None,
                     detail: Some("run `mork login vibe`".into()),
+                    budget: None,
                 };
                 self.publish_screen();
             }
@@ -122,6 +123,7 @@ impl Engine {
                 identity: None,
                 stamp,
                 detail: Some("shared Vibe OIDC token file is unusable; run `mork login vibe`".into()),
+                budget: None,
             };
             self.publish_screen();
             return;
@@ -134,6 +136,7 @@ impl Engine {
                 identity: None,
                 stamp,
                 detail: Some("Vibe login changed; awaiting billing check".into()),
+                budget: None,
             };
             self.limits_read.reset_vibe_timer();
             self.publish_screen();
