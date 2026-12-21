@@ -389,3 +389,14 @@ fn train_run_walled_before_the_project_was_unset_owes_no_run_outside_the_wall() 
     let remembered = |p: &mork_types::lease::Pass| p.project == "mork" && p.tree == tree && p.command == ["npm test"];
     assert!(s.state.passes.iter().any(remembered), "its pass is remembered under the command alone");
 }
+
+#[test]
+fn internals_hide_retains_bare_sonnet_default_and_preserves_custom_words() {
+    let on: Internals = serde_json::from_value(json!({"hide": true})).unwrap();
+    for blocked in ["Built with Sonnet", "Sonnet 5.5", "Sonnet 5.6", "Opus 5.5", "Opus 5.6"] {
+        assert!(internals(&on, "/f", blocked).is_some(), "default hide=true should block: {blocked}");
+    }
+    let custom: Internals = serde_json::from_value(json!({"hide": true, "words": ["custom"]})).unwrap();
+    assert_eq!(internals(&custom, "/f", "custom marker"), Some("`custom`".to_owned()));
+    assert_eq!(internals(&custom, "/f", "Built with Sonnet"), None);
+}

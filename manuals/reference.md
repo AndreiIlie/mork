@@ -1263,7 +1263,7 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 Only the operator may send it, by his own `mork ctl pick` or his window's picker: every agent and orchestrator is refused.
 `agent` is named as `fresh` names it.
 The picker offers the catalog's models that can run on the seat, including each Claude model allowed by at least one configured pool.
-The catalog lists Claude Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, and agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5.
+The catalog lists Claude Sonnet 5.6, Opus 5.6, Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, and agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5 (only Claude Code offers Opus 5.6 and Sonnet 5.6; agy keeps 5.5).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon, Hydrogen and Gemini Helium offer `low`, `medium`, `high` and `xhigh`.
 Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.
@@ -1318,8 +1318,8 @@ A pick waits as pending across restarts and applies on its next turn.
 `[seats.<name>]` configures only `tools`, `web`, `credentials`, `env`, `advisor` (used on Claude sessions alone) and `wall`.
 It carries no CLI, model, effort or routing defaults; a retired `[seats.planner]` table is ignored once it decodes, so one holding a key no seat takes, such as `model`, is a config error like any seat's.
 
-`model` is a full id, or the first word of a listed label (`sol` or `opus`, in any case) when no id matches it; a refusal names the ids when several models share that word.
-`cli`, `claude`, `codex` or `agy`, goes with `model`: when the same model text occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` / `opus` stays Claude), and `--cli` is required to pick another CLI (such as `--cli agy` for agy's Opus 5.5) or when the model has no default CLI.
+`model` is a full id, or the first word of a listed label (`sol`, in any case) when no id matches it; a refusal names each applicable full id once when several models share that word (bare `opus` and `sonnet` are refused when both 5.6 and 5.5 are offered, while `--cli agy` still picks agy's 5.5 model by first word).
+`cli`, `claude`, `codex` or `agy`, goes with `model`: when the same model text occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` stays Claude), and `--cli` is required to pick another CLI (such as `--cli agy` for agy's Opus 5.5) or when the model has no default CLI.
 Picking a card's builder or foreman whose DM is open also populates the DM when it had no pair of its own.
 Picking what the session already runs records its picker on the launched selection and drops a pending pick.
 A change of CLI or of Claude pool starts an ordinary fresh session on the next turn: the new session reads the card first, the room gets one line, and the earlier conversation stays.
@@ -2231,6 +2231,7 @@ For Codex, point `binary` at the native executable inside the package rather tha
 The generated Dockerfile uses a fixed order with no `ARG` instructions: `FROM <base_image>`, optional `project_dockerfile`, `WORKDIR /work/<project>`, `COPY ["inputs/", "/work/<project>/"]`, `RUN ( <deps_command> ) && test -d '/work/<project>/<deps_dir>'`, and last one `COPY` per CLI binary (to `/usr/local/bin/<name>`) and companion in `claude`, `codex`, `agy` order.
 Because nothing below the CLI copies reads a CLI file or build argument and no undeclared source file is staged, updating only a CLI reuses the dependency layer, editing only an undeclared source file reuses every layer, and changing a lockfile or declared input reruns `deps_command`.
 
+The recipe accepts an operator-supplied Claude Code binary payload with no pinned worker version (the `2.1.0` path below is illustrative); Claude Code `2.1.354` is the tested host version supporting `claude-opus-5-6` and `claude-sonnet-5-6` across all five efforts.
 Example recipe for a Node project using `npm ci` (a browser download configured under `node_modules` stays cached with the same layer, and `chown -R 1000:1000 node_modules` in the same `RUN` lets a UID 1000 builder write to its private copy):
 
 ```toml

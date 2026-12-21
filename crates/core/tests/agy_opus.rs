@@ -42,7 +42,7 @@ fn agy_opus_picks_at_high_refuses_xhigh_and_unnamed_cli_stays_claude() {
     let mut s = Sim::new();
     s.board(CARD, "web");
     s.operator(json!({"start": {"card": CARD, "difficulty": "3.5"}})).unwrap();
-    s.operator(json!({"pick": {"agent": BUILDER, "model": "opus", "effort": "high"}})).unwrap();
+    s.operator(json!({"pick": {"agent": BUILDER, "model": "claude-opus-5-5", "effort": "high"}})).unwrap();
     let picked = s.state.agents[BUILDER].pending.as_ref().expect("builder pick pending");
     assert_eq!((picked.cli, picked.model.as_str(), picked.effort), (Cli::Claude, OPUS, Effort::High));
 
@@ -106,4 +106,38 @@ fn effort_only_pick_keeps_the_explicit_report_cli_and_model() {
     s.operator(json!({"pick": {"agent": FOREMAN, "effort": "medium"}})).unwrap();
     let next = mork_core::agents::models::launching(&s.state, &s.config, &s.state.agents[FOREMAN]).unwrap();
     assert_eq!((next.cli, next.model.as_str(), next.effort), (Cli::Agy, OPUS, Effort::Medium));
+}
+
+#[test]
+fn claude_56_is_not_offered_on_agy_while_55_remains_capped_at_high() {
+    use mork_core::messages::places::Who;
+    use mork_types::config::offered;
+    use mork_types::reply::Role;
+
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    for model in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+        assert!(!offered(Cli::Agy, model), "{model}");
+        assert!(offered(Cli::Claude, model), "{model}");
+        assert!(
+            s.operator(json!({"pick": {"agent": BUILDER, "cli": "agy", "model": model, "effort": "high"}})).is_err()
+        );
+    }
+    for model in [OPUS, "claude-sonnet-5-5"] {
+        assert!(offered(Cli::Agy, model), "{model}");
+        assert!(offered(Cli::Claude, model), "{model}");
+        s.operator(json!({"pick": {"agent": BUILDER, "cli": "agy", "model": model, "effort": "high"}})).unwrap();
+        let err = s
+            .operator(json!({"pick": {"agent": BUILDER, "cli": "agy", "model": model, "effort": "xhigh"}}))
+            .unwrap_err();
+        assert!(err.message.contains("takes no `xhigh`"), "{model}: {}", err.message);
+    }
+    assert!(offered(Cli::Claude, "claude-haiku-5-5"));
+    let echo = mork_core::post::new_agent(&Who {
+        key: "echo".into(),
+        seat: "echo".into(),
+        role: Role::Echo,
+        place: "main".into(),
+    });
+    assert_eq!(echo.choice.as_ref().map(|c| c.model.as_str()), Some("claude-sonnet-5-5"));
 }

@@ -129,4 +129,110 @@ mod tests {
         let fallback = choose(&state, ctx, &builder, Why::PoolClosed, None).unwrap();
         assert_ne!(fallback.choice.model, "gemini-helium");
     }
+
+    #[test]
+    fn shipped_table_scores_and_chooses_claude_56_across_all_efforts() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use mork_core::agents::choice::{Why, choose};
+        use mork_core::decide::Ctx;
+        use mork_core::messages::places::Who;
+        use mork_core::state::State;
+        use mork_types::choice::{Difficulty, Scores};
+        use mork_types::reply::Role;
+        use mork_types::usage::{Account, ClaudeAccountStatus, Limit};
+
+        let raw: serde_json::Value = serde_json::from_str(super::SHIPPED).unwrap();
+        let all_rows = raw["scores"].as_array().unwrap();
+        let added: Vec<_> = all_rows
+            .iter()
+            .filter(|r| matches!(r["model"].as_str(), Some("claude-opus-5-6" | "claude-sonnet-5-6")))
+            .collect();
+        assert_eq!(added.len(), 120);
+        let mut prev_by_seat = BTreeMap::<&str, f64>::new();
+        for row in all_rows {
+            let (seat, elo) = (row["seat"].as_str().unwrap(), row["elo"].as_f64().unwrap());
+            if let Some(prev) = prev_by_seat.insert(seat, elo) {
+                assert!(prev >= elo, "{seat}: {prev} < {elo}");
+            }
+        }
+
+        let cfg = crate::config::parse(
+            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.max]\ncli = \"claude\"\nmonthly = 200\n",
+        )
+        .unwrap();
+        let now = 1_800_000_000_000;
+        let mut state = State::default();
+        for (window, resets) in [("week", Some(now / 1000 + 3 * 86_400)), ("5h", Some(now / 1000 + 4 * 3600))] {
+            let lim = Limit {
+                cli: Cli::Claude,
+                account: Some(Account { id: "max".into(), plan: "max".into() }),
+                bucket: "account".into(),
+                window: window.into(),
+                percent: Some(0),
+                resets_at: resets,
+                reached: false,
+                seen_ms: now,
+            };
+            state.limits.insert(lim.key(), lim);
+        }
+        let (ports, accounts) =
+            (BTreeSet::new(), BTreeMap::from([("max".into(), ClaudeAccountStatus::ready_with("stamp"))]));
+        let mut builder = mork_core::post::new_agent(&Who {
+            key: "f-1/builder".into(),
+            seat: "builder".into(),
+            role: Role::Builder,
+            place: "f-1".into(),
+        });
+        builder.difficulty =
+            Some(Difficulty::Topics(BTreeMap::from([(Topic::Backend, Rating::of_tenths(30).unwrap())])));
+
+        // Each shipped 5.6 backend row is eligible and chosen on its own.
+        for model in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+            for effort in Effort::ALL {
+                let mut filtered = raw.clone();
+                let keep: Vec<_> = all_rows
+                    .iter()
+                    .filter(|r| r["seat"] == "builder.backend" && r["model"] == model && r["effort"] == effort.as_str())
+                    .cloned()
+                    .collect();
+                assert_eq!(keep.len(), 1, "{model} {effort:?}");
+                filtered["scores"] = serde_json::Value::Array(keep);
+                let scores = Scores::parse(&filtered.to_string()).unwrap();
+                let ctx = Ctx {
+                    now,
+                    config: &cfg,
+                    unavailable_ports: &ports,
+                    claude_accounts: &accounts,
+                    reservation_costs: None,
+                    scores: &scores,
+                    faults: false,
+                    skip_stall_nudges: true,
+                };
+                let picked = choose(&state, ctx, &builder, Why::Start, None).unwrap();
+                assert_eq!(
+                    (picked.choice.cli, picked.choice.model.as_str(), picked.choice.effort),
+                    (Cli::Claude, model, effort)
+                );
+            }
+        }
+
+        // Excluding both 5.6 models on the sole pool prevents choosing either from the full shipped table.
+        let mut excl_cfg = cfg;
+        excl_cfg.pools.get_mut("max").unwrap().exclude_models =
+            Some(vec!["claude-opus-5-6".into(), "claude-sonnet-5-6".into()]);
+        let scores = super::shipped().unwrap();
+        let ctx = Ctx {
+            now,
+            config: &excl_cfg,
+            unavailable_ports: &ports,
+            claude_accounts: &accounts,
+            reservation_costs: None,
+            scores: &scores,
+            faults: false,
+            skip_stall_nudges: true,
+        };
+        let picked = choose(&state, ctx, &builder, Why::Start, None).unwrap();
+        assert!(!matches!(picked.choice.model.as_str(), "claude-opus-5-6" | "claude-sonnet-5-6"));
+    }
 }
