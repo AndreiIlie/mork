@@ -288,10 +288,13 @@ impl Engine {
         if session.started || session.thread.is_some() || session.compacted || session.tool_counts.is_some() {
             self.apply(&Event::SessionSeen { id: id.clone(), session: session.clone() });
         }
-        // Every other seat skips the bucket an agy quota stop closed before the turn's end chooses again (fac-835).
+        // Every other seat skips the bucket an agy or Vibe quota stop closed before the turn's end chooses again (fac-835).
         if let Some(w) = cli::agy::limit_window(&job.spec.argv, &stream) {
             let limits = super::limits_of(Cli::Agy, &[w], clock::now_ms());
             self.apply(&Event::LimitsSeen { limits, at: None, whole: None });
+        }
+        if cli_of(&self.state, id) == Some(Cli::Vibe) {
+            self.settle_vibe_flags(&stream);
         }
         let exit_facts = exit.as_ref().map(|e| (e.stopped, e.error.clone()));
         let mut end =
@@ -322,6 +325,34 @@ impl Engine {
         self.live.remove(id);
     }
 
+    fn settle_vibe_flags(&mut self, stream: &cli::StreamState) {
+        if let Some(reset) = stream.limit_rejected {
+            let account = self
+                .views_cache
+                .vibe_status
+                .identity
+                .as_ref()
+                .map(|id| mork_types::usage::Account { id: id.key(), plan: "pro".into() });
+            let w = cli::limits::Window {
+                account,
+                seen_ms: None,
+                bucket: "account".into(),
+                window: mork_types::usage::LIMIT_WINDOW.into(),
+                percent: None,
+                resets_at: reset,
+                reached: true,
+            };
+            let limits = super::limits_of(Cli::Vibe, &[w], clock::now_ms());
+            self.apply(&Event::LimitsSeen { limits, at: None, whole: None });
+        }
+        if stream.auth_expired && self.views_cache.vibe_status.auth == mork_types::usage::VibeAuth::Ready {
+            self.views_cache.vibe_status.auth = mork_types::usage::VibeAuth::Expired;
+            self.views_cache.vibe_status.detail = Some("Vibe sign-in expired; run `mork login vibe`".into());
+            self.limits_read.reset_vibe_timer();
+            self.publish_screen();
+        }
+    }
+
     fn read_session(&mut self, job: &mork_types::state::Job, dir: &JobDir) -> (cli::StreamState, SessionSeen) {
         self.read_lines(&job.id, dir, true);
         let mut stream = self.live.get(&job.id).map(|l| l.stream.clone()).unwrap_or_default();
@@ -343,7 +374,7 @@ impl Engine {
             auth_expired: stream.auth_expired,
             policy_refused: stream.policy_refused,
             cost_micros: stream.cost_usd.map(cli::micros),
-            selection: mork_types::cost::Selection::from_argv(&job.spec.argv),
+            selection: mork_types::cost::Selection::from_spec(&job.spec),
             token_totals: stream.token_totals.clone(),
             window: cli::window_of(&stream),
             context: stream.context.as_ref().map(|c| c.used),

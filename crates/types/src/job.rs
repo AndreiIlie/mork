@@ -141,6 +141,20 @@ pub enum Live {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<crate::config::Effort>,
     },
+    /// Vibe's app-server: `session` resumed, else a new session under `new_session`.
+    Vibe {
+        session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        new_session: Option<String>,
+        cwd: String,
+        images: Vec<String>,
+        model: String,
+        effort: crate::config::Effort,
+        #[serde(default)]
+        web: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<String>,
+    },
 }
 
 /// How a job's process is started, outside its wall (fac-143).

@@ -51,6 +51,14 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// Reads the selection from a saved job spec, reading `Live::Vibe` when `argv` holds no model flags.
+    pub fn from_spec(spec: &crate::job::JobSpec) -> Option<Self> {
+        if let Some(crate::job::Live::Vibe { model, effort, .. }) = &spec.live {
+            return Some(Self { cli: Cli::Vibe, model: model.clone(), effort: *effort });
+        }
+        Self::from_argv(&spec.argv)
+    }
+
     /// Reads the selection from a saved CLI command, independent of later picks or configuration.
     pub fn from_argv(argv: &[String]) -> Option<Self> {
         let cli = Cli::parse(argv.first()?)?;

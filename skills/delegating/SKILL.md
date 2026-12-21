@@ -28,7 +28,7 @@ Use the least work that answers the task.
   Read the card and what it names yourself.
   Send the rest as bounded questions the plan depends on, with no fixed roster or count.
   You may skip scouting when the card already names the place.
-  A CLI's own subagent tool is never a scout: Mork blocks Claude's Agent tool and turns Codex's off, and an agy seat never calls `invoke_subagent` or `manage_subagents`.
+  A CLI's own subagent tool is never a scout: Mork blocks Claude's Agent tool, turns Codex's off and disables Vibe's `task` and session-spawning tools, and an agy seat never calls `invoke_subagent` or `manage_subagents`.
   Delegate only with `mork ctl spawn`, whose children Mork shows, rates and counts against quota, and never wait on hidden work.
 - **A seat's model and effort are never yours.**
   Never name or change one: `pick` is the operator's alone, and the engine refuses it from any agent or orchestrator.

@@ -74,10 +74,11 @@ jobs/<job-id>/
   └── exit.json         # final exit code and status
 ```
 
-A non-blocking feed (`crates/engine/src/jobs/feed.rs`) watches `input/` and translates messages through a thin per-CLI driver (`crates/engine/src/cli/live.rs`, `claude.rs`, `codex.rs`, `agy.rs`):
+A non-blocking feed (`crates/engine/src/jobs/feed.rs`) watches `input/` and translates messages through a thin per-CLI driver (`crates/engine/src/cli/live.rs`, `claude.rs`, `codex.rs`, `agy.rs`, `vibe.rs`):
 - **Claude Code:** stages mid-turn messages on live `stream-json` stdin with `shouldQuery: false`, fail-closed `PreToolUse` hooks (`onFailure: "block"`), and `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME=1`.
 - **Codex:** steers active turns over the Codex app-server JSON-RPC stream.
 - **Antigravity (`agy`):** queues messages for the next turn while parsing the structured event stream.
+- **Mistral Vibe (`vibe`):** drives isolated walled `vibe-app-server` turns over stdio JSON-RPC with pre-turn OIDC, session, model and explicit `max` reasoning verification, live `turn/steer` and `turn/interrupt`, and JSON Patch stream projection (`crates/engine/src/cli/vibe_stream.rs`).
 
 This single file boundary provides two guarantees:
 1. Adding a new CLI vendor requires one small adapter and stream parser in `crates/engine/src/cli/`.
@@ -86,7 +87,7 @@ This single file boundary provides two guarantees:
 ## 5. Sandbox Wall, Per-Seat Homes, Symlink Defense & Unix-Socket Door
 
 - **Wall (`crates/engine/src/jobs/wall.rs`, `wall_exec.rs`, `crates/sys/src/{landlock,seccomp}.rs`):** Each walled agent turn launches inside Bubblewrap (`--unshare-net`, `--unshare-user/pid/ipc`, `--cap-drop ALL`, `--clearenv`, read-only host root, tmpfs over host `$HOME`), uses a supervised host proxy for listed network destinations, applies Landlock scoping, and installs a seccomp-bpf filter denying x32 ABI, `io_uring_setup`, `userfaultfd`, and `ptrace` before exec. If Landlock or seccomp setup fails, production builds fail closed.
-- **Private per-seat homes (`crates/engine/src/seat_homes.rs`, `login_files.rs`, `agy_login.rs`):** Every seat receives its own writable `HOME` under `homes/<hash>`, pruned with its `io/` folder, so a builder cannot plant instructions, hooks, or history read by a later blind reviewer. Shared CLI credentials sit in an engine-owned `logins/` root; an agy seat gets a private copy of the shared token each turn, and only a locked `mork login agy` or usage read publishes a renewed one (`agy_login.rs`). Only explicitly configured `caches` / `cache_files` are mounted read-write across seats.
+- **Private per-seat homes (`crates/engine/src/seat_homes.rs`, `login_files.rs`, `agy_login.rs`, `vibe_login.rs`):** Every seat receives its own writable `HOME` under `homes/<hash>`, pruned with its `io/` folder, so a builder cannot plant instructions, hooks, or history read by a later blind reviewer. Shared CLI credentials sit in an engine-owned `logins/` root; agy and Vibe seats get private copies of their shared tokens each turn (identity-checked on Vibe), and only a locked `mork login` or usage/billing read publishes a renewed token (`agy_login.rs`, `vibe_login.rs`, `vibe_billing.rs`). Only explicitly configured `caches` / `cache_files` are mounted read-write across seats.
 - **Symlink-safe I/O (`crates/sys/`):** Because a seat controls its git clone and its own seat home, the engine never runs `git` with an agent clone as its own repo and performs host writes through `openat`-rooted `mkdir_beneath`, `write_beneath`, `append_beneath`, `link_beneath`, and `move_dir_beneath` helpers.
 - **Door (`crates/engine/src/door/`):** External database, log, and SSH operations run outside the wall via a per-turn authenticated Unix socket (`mork ctl door`). Read ops check `targets.toml` allowlists; `misc.run` holds for operator approval; credentials stay outside the wall and outputs pass through `door/redact.rs`.
 - **Why a Unix-socket CLI instead of MCP inside the wall?** A CLI with on-demand `--target <t> --help` and `mork ctl search <query>` avoids injecting large tool schemas into every turn's prompt, keeps prompt-cache hit rates high (92% to 97%), authenticates turn identity through the socket, and works identically across every vendor CLI.

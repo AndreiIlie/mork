@@ -22,11 +22,26 @@ export interface QuotaReading {
   resetLeft: string | null;
 }
 
-// The provider's window start, from its reset and nominal length, and the effective reset the window runs to.
+// Matches crates/types/src/usage.rs prev_month_ms: one UTC calendar month before `resetMs`, clamping end-of-month days.
+export function prevMonthMs(resetMs: number): number {
+  const d = new Date(resetMs);
+  const year = d.getUTCMonth() === 0 ? d.getUTCFullYear() - 1 : d.getUTCFullYear();
+  const month = d.getUTCMonth() === 0 ? 11 : d.getUTCMonth() - 1;
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(d.getUTCDate(), daysInMonth);
+  return Date.UTC(year, month, day, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds());
+}
+
+// The provider's window start, from its reset and calendar or nominal length, and the effective reset it runs to.
 function effectiveWindow(w: Share, nowMs: number): { start: number; end: number } | null {
-  const length = WINDOW_MS[w.window];
-  if (length === undefined || w.reset_ms == null) return null;
-  return { start: w.reset_ms - length, end: effectiveReset(w, nowMs) ?? w.reset_ms };
+  if (w.reset_ms == null) return null;
+  const start = w.window === "month"
+    ? prevMonthMs(w.reset_ms)
+    : WINDOW_MS[w.window] !== undefined
+      ? w.reset_ms - WINDOW_MS[w.window]
+      : null;
+  if (start === null) return null;
+  return { start, end: effectiveReset(w, nowMs) ?? w.reset_ms };
 }
 
 /** The share gone of the window from the provider's start to the effective reset: live with the clock. */
@@ -62,7 +77,7 @@ export function quotaReading(w: Share, nowMs: number, signedOut = w.signed_out =
   return { stale, reached, percent, ends, hot, words, barPercent, tone, tick, resetLeft };
 }
 
-const WINDOW_WORDS: Record<string, string> = { "5h": "5h", week: "wk", fable: "fable" };
+const WINDOW_WORDS: Record<string, string> = { "5h": "5h", week: "wk", fable: "fable", month: "mo" };
 
 // A Claude pool goes by its whole label (`Claude max`), since several can run at once; others by their last word.
 function poolLabel(w: Share): string {

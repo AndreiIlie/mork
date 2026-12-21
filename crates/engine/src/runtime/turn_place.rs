@@ -2,6 +2,23 @@ use super::*;
 use crate::jobs::wall::WallPlaces;
 
 impl Engine {
+    pub(super) fn turn_env(
+        &self,
+        id: &JobId,
+        a: &mork_types::state::Agent,
+        seat: &Seat,
+        io: &TurnIo,
+        place: &mut TurnPlace,
+    ) -> BTreeMap<String, String> {
+        let mut env = self.ctx.env(id, &a.key, Some(seat), &place.toolchains, &io.seat);
+        crate::seat_homes::env(&self.opts.home, &io.home, claude_account(seat), &mut env);
+        if seat.cli == Cli::Vibe {
+            crate::seat_homes::vibe_env(&mut env);
+        }
+        env.extend(std::mem::take(&mut place.env));
+        env
+    }
+
     pub(super) fn turn_place(&self, a: &mork_types::state::Agent) -> Result<TurnPlace, String> {
         use mork_types::reply::Role;
         let card = mork_core::messages::places::card_of(&self.state, &a.place);

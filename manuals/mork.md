@@ -9,7 +9,7 @@ Your opening prompt carries the sections for your role.
 Read the complete shared manual with `mork manual mork`.
 Your role's manual follows it, then who you are and the context of your work.
 Procedures live in the skills, one `SKILL.md` each, versioned with the running build and read-only in your wall.
-Codex and agy find them in `~/.agents/skills`.
+Codex, agy and Vibe find them in `~/.agents/skills`.
 Claude loads the build's own copy as a plugin through its Skill tool, named `mork:<name>`.
 Your CLI shows their names and loads one when its description fits the work in hand, and you may load one yourself.
 Find a command with `mork ctl search <query>` for its syntax and a short help passage.
@@ -60,7 +60,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 
 Each agent is a seat in one role at one place, with a session of its own, and reads only its own place's messages.
 No agent or orchestrator names a model, an effort or a CLI.
-A seat delegates only with `mork ctl spawn`, never through its CLI's own subagent tool: Mork blocks Claude's `Agent` tool and turns Codex's off, and an agy seat never calls its `invoke_subagent` or `manage_subagents`.
+A seat delegates only with `mork ctl spawn`, never through its CLI's own subagent tool: Mork blocks Claude's `Agent` tool, turns Codex's off and disables Vibe's `task` and session-spawning tools, and an agy seat never calls its `invoke_subagent` or `manage_subagents`.
 Whoever starts or submits a seat rates how hard its task is (`--difficulty`, from 1.0 to 5.9), per topic for a builder, researcher or reviewer (a full card's start may give its builder one number, its `reasoning` topic's) and as one number for any other seat, and the engine chooses the model and effort from that rating, each pair's score, its estimated weekly quota use and the pools' quota factors.
 Whoever starts a card rates its builder or foreman, and a review card's foreman rates its reviewers and researchers; look-back passes and automatic PR reviews run at fixed difficulties.
 A full card's `start` rates its first session, Spec.
@@ -70,7 +70,7 @@ A linked review card's foreman rates the builder's fix on each `review-fail` tha
 Every parent rates following the instance's guideline, a skill in the operator's configured skills folder.
 The operator alone may override the engine with any model and effort (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
 A change of CLI, or of Claude pool, starts a fresh session on the next turn.
-A change of model or effort on the same CLI and pool resumes the session.
+A change of model or effort on the same CLI and pool resumes the session, except on Vibe where any model or effort change starts a fresh session.
 
 ## Places
 
@@ -105,8 +105,8 @@ Every wall masks every project's configured forge and tickets token files wherev
 Each seat has a writable home of its own for its lifetime.
 A walled seat sees only its own home.
 A Codex or Claude seat's wall holds only its own CLI's login read-write, a Claude seat only its pool's, so renewals reach the seats on that login.
-An agy seat starts each turn with a private copy of the shared agy login in its home: its renewals stay its own, it never reaches the shared login, and no wall shows `logins/agy/`.
-Another CLI's job in a home that holds agy's `.gemini/antigravity-cli` sees that folder empty and read-only.
+An agy or Vibe seat starts each turn with a private copy of its shared login in its home: its renewals stay its own, it never reaches the shared login, and no wall shows `logins/agy/` or `logins/vibe/`.
+Another CLI's job in a home that holds agy's `.gemini/antigravity-cli` or Vibe's `.vibe` sees that folder empty and read-only.
 The folders in `[mork] caches` and files in `[mork] cache_files` appear read-write at the same relative paths in every seat's wall.
 A cached source may have been changed by another seat.
 A card's builder or foreman and its researchers share `work/<card>/` under Mork home.

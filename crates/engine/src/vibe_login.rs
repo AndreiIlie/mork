@@ -22,6 +22,8 @@ pub const TOKEN: &str = ".vibe/oidc_tokens.json";
 pub const AUTH_MECHANISM: &str = ".vibe/auth_mechanism.json";
 /// Vibe's dotenv file inside a home, removed on seed and trusted drop so API keys never hijack OIDC.
 pub const DOTENV: &str = ".vibe/.env";
+/// Minimal per-seat Vibe config disabling MCP/connectors and applying `context_cap`.
+pub const CONFIG: &str = ".vibe/config.toml";
 
 /// Persisted organization and workspace recorded inside Vibe's OIDC token bundle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,6 +183,14 @@ pub fn seed(home: &Home, dir: &Path) -> io::Result<Option<Vec<u8>>> {
     let bytes = shared(&home.logins())?;
     write_home_copy(dir, bytes.as_deref())?;
     Ok(bytes)
+}
+
+/// Writes a minimal `.vibe/config.toml` inside `dir` disabling MCP/connectors and setting `auto_compact_threshold`.
+pub fn write_seat_config(dir: &Path, context_cap: Option<u64>) -> io::Result<()> {
+    seat_homes::mkdir(dir, Path::new(STATE))?;
+    let toml = crate::cli::vibe::seat_config_toml(context_cap);
+    login_files::Destination::new(dir, Path::new(CONFIG))?.stage(toml.as_bytes(), None)?.commit()?;
+    Ok(())
 }
 
 /// Seeds `dir` only if the shared Vibe login exists and matches `expected`; fails closed without writing otherwise.

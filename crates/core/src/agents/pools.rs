@@ -133,6 +133,7 @@ pub(crate) fn clear_refreshed_auth(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             p.put_agent(a);
         }
     }
+    super::vibe_quota::wake_auth_waiters(p, ctx);
 }
 
 pub(super) const POLLED_MAX_AGE: i64 = 10 * 60_000;

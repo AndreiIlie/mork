@@ -259,15 +259,23 @@ fn waits(
     }
     // A refused sign-in waits for new credentials as a reached limit waits for its reset.
     if session.auth_expired {
-        let account = job.account.as_deref()?;
-        match super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref()) {
-            Some(pool) => super::pools::wait_for_sign_in(a, pool, ctx.now),
-            None => {
-                a.status = AgentStatus::Idle;
-                a.not_before = None;
+        if let Some(account) = job.account.as_deref() {
+            match super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref()) {
+                Some(pool) => super::pools::wait_for_sign_in(a, pool, ctx.now),
+                None => {
+                    a.status = AgentStatus::Idle;
+                    a.not_before = None;
+                }
             }
+            return Some(Settlement::Failed { words: words.to_owned() });
         }
-        return Some(Settlement::Failed { words: words.to_owned() });
+        let vibe =
+            mork_types::cost::Selection::from_spec(&job.spec).is_some_and(|s| s.cli == mork_types::config::Cli::Vibe);
+        if vibe {
+            super::pools::wait_for_sign_in(a, "vibe".into(), ctx.now);
+            return Some(Settlement::Failed { words: words.to_owned() });
+        }
+        return None;
     }
     let until = super::usage::limit_reset(p.state, a, session, ctx)?;
     super::usage::wait(a, session, until, ctx);

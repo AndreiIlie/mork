@@ -3,7 +3,7 @@ import { countdown, dollars, plural } from "./format";
 import { RefusalLine, useHandOffers } from "./offers";
 import { EarlyReset } from "./EarlyReset";
 import { effectiveReset, quotaReading } from "./quota";
-import type { ClaudeAuth, DayBurn, PoolView, RecentBurn, ResetEntry, Screen, Share, Stance } from "./types";
+import type { ClaudeAuth, DayBurn, PoolView, RecentBurn, ResetEntry, Screen, Share, Stance, VibeAuth } from "./types";
 import { Button } from "./ui/Button";
 import { ChartLayout } from "./ui/ChartLayout";
 import { type Kpi, KpiStrip } from "./ui/Kpi";
@@ -126,19 +126,30 @@ interface PoolGroup {
   name: string;
   readAgo: string | null;
   auth: ClaudeAuth | undefined;
+  vibeAuth: VibeAuth | undefined;
+  uncalibrated: boolean;
   windows: Share[];
 }
 
-// A Claude pool's sign-in from its PoolView; Codex and agy pools have none.
+// Pool sign-in and calibration status from PoolView (Claude auth or Vibe auth/calibration).
 function groupPools(shares: Share[], views: PoolView[]): PoolGroup[] {
   const groups = new Map<string, PoolGroup>();
-  const auth = (id: string) => views.find((v) => v.id === id)?.auth;
+  const viewOf = (id: string) => views.find((v) => v.id === id);
   for (const share of shares) {
     const pool = groups.get(share.pool_id);
     if (pool !== undefined) {
       pool.windows.push(share);
     } else {
-      groups.set(share.pool_id, { id: share.pool_id, name: share.cli, readAgo: null, auth: auth(share.pool_id), windows: [share] });
+      const v = viewOf(share.pool_id);
+      groups.set(share.pool_id, {
+        id: share.pool_id,
+        name: share.cli,
+        readAgo: null,
+        auth: v?.auth,
+        vibeAuth: v?.vibe_auth,
+        uncalibrated: v?.uncalibrated === true,
+        windows: [share],
+      });
     }
   }
   for (const g of groups.values()) {
@@ -146,23 +157,43 @@ function groupPools(shares: Share[], views: PoolView[]): PoolGroup[] {
   }
   for (const pool of views.filter((v) => v.unread)) {
     if (!groups.has(pool.id)) {
-      groups.set(pool.id, { id: pool.id, name: pool.name, readAgo: null, auth: pool.auth, windows: [] });
+      groups.set(pool.id, {
+        id: pool.id,
+        name: pool.name,
+        readAgo: null,
+        auth: pool.auth,
+        vibeAuth: pool.vibe_auth,
+        uncalibrated: pool.uncalibrated === true,
+        windows: [],
+      });
     }
   }
   return [...groups.values()];
 }
 
 function authOff(g: PoolGroup): boolean {
-  return g.auth !== undefined && g.auth !== "ready";
+  return (g.auth !== undefined && g.auth !== "ready") || (g.vibeAuth !== undefined && g.vibeAuth !== "ready");
 }
 
-// What a Claude pool's sign-in needs, naming the command that signs it in.
-function authWords(g: PoolGroup): string | null {
-  const login = `mork login claude ${g.id.replace(/^claude /, "")}`;
-  if (g.auth === "missing") return `not signed in: ${login}`;
-  if (g.auth === "expired") return `sign-in expired: ${login}`;
-  if (g.auth === "duplicate") return "same account as another pool";
-  return null;
+// What a Claude or Vibe pool's sign-in or calibration needs, naming the command or setting that fixes it.
+export function poolStatusWords(g: Pick<PoolGroup, "id" | "auth" | "vibeAuth" | "uncalibrated">): string | null {
+  const parts: string[] = [];
+  if (g.auth !== undefined) {
+    const login = `mork login claude ${g.id.replace(/^claude /, "")}`;
+    if (g.auth === "missing") parts.push(`not signed in: ${login}`);
+    else if (g.auth === "expired") parts.push(`sign-in expired: ${login}`);
+    else if (g.auth === "duplicate") parts.push("same account as another pool");
+  }
+  if (g.vibeAuth !== undefined) {
+    if (g.vibeAuth === "missing") parts.push("not signed in: mork login vibe");
+    else if (g.vibeAuth === "expired") parts.push("sign-in expired: mork login vibe");
+    else if (g.vibeAuth === "not-pro") parts.push("not on Vibe Pro");
+    else if (g.vibeAuth === "payg-blocked") parts.push("PAYG on or unverified (turn PAYG off)");
+    else if (g.vibeAuth === "identity-changed") parts.push("Vibe account changed; re-verifying");
+    else if (g.vibeAuth === "unavailable") parts.push("Vibe billing unavailable");
+  }
+  if (g.uncalibrated) parts.push("uncalibrated: set [pools.vibe].points_per_dollar");
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 const STANCE_WORDS = ["Burn", "Normal", "Save", "Skip"] as const;
@@ -255,7 +286,7 @@ function StanceRow({ held, resetKnown, untilOn, off, onPick, onUntil }: {
           size="sm"
           pressed={untilOn}
           disabled={off || !resetKnown}
-          title={resetKnown ? "End the stance at the pool's weekly reset" : "No weekly reset is known for this pool"}
+          title={resetKnown ? "End the stance at the pool's reset" : "No reset is known for this pool"}
           onClick={onUntil}
         >
           Until reset
@@ -295,7 +326,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
             // Until reset counts only while a reset is ahead, so no pick sends one the engine would refuse.
             const untilOn = resetKnown && (stance !== null ? stance.untilMs !== null : untilPref[p.id] === true);
             const off = authOff(p);
-            const auth = authWords(p);
+            const auth = poolStatusWords(p);
             return (
               <div key={p.id} className="divide-y divide-gray-400">
                 <Row
@@ -347,7 +378,7 @@ function AccountQuotas({ shares, pools: held, nowMs, live }: { shares: Share[]; 
         <p className="mt-3 text-label-12 text-gray-700">
           Burn sets the pool&apos;s price weight to 0.2 (ignoring pace) and counts the pool as full for auto passes. Save doubles the pool&apos;s price weight and counts
           the pool as having no spare for auto passes. Skip closes the pool. Burn can open a Codex or agy pool without a weekly reading, subject to
-          the other pool limits; a signed-in, priced Claude pool opens without one at normal pace.
+          the other pool limits; a signed-in, priced Claude pool opens without one at normal pace. Vibe never opens without a verified, fresh Pro and PAYG-off monthly reading.
         </p>
       )}
     </div>

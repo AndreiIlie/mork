@@ -153,9 +153,9 @@ An `Origin` header, when present, must be `http://` on `localhost`, `127.0.0.1` 
 
 ### context_cap
 
-In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude, Codex and agy seats, defaulting to `200000`.
+In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude, Codex, agy and Vibe seats, defaulting to `200000`.
 Valid values are `0` (omits the compaction overrides) or `100000` through `1000000` inclusive.
-When active, the cap is passed to Claude via `--autocompact` and to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`.
+When active, the cap is passed to Claude via `--autocompact`, to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and to Vibe as `auto_compact_threshold` in the seat's `.vibe/config.toml` (for models without a catalog threshold of their own).
 For both Codex launch paths, it sets `model_auto_compact_token_limit` on the full active context (`model_auto_compact_token_limit_scope` set to `total`).
 The raw `model_context_window` is the cap multiplied by `10/9` and rounded up because Codex limits the compaction threshold to 90% of the raw window.
 Codex still enforces each model's maximum window.
@@ -168,11 +168,11 @@ A seat starts a fresh session at a boundary when its stored usage exceeds that p
 A boundary is a full card’s builder taking a fix or “Join the base” request, a review card's foreman taking its first turn of a round after the first, or a returning reviewer taking its first turn of such a round.
 At 70% of 200,000 tokens, 140,000 keeps the current session and 140,001 starts a fresh one.
 Zero disables the percentage trigger.
-Reported compaction independently triggers a fresh session at the next boundary, even after intervening turns, as does a prompt cache already cold there (Claude 60 minutes, Codex 30, agy 20 after the session's last turn; a session with no recorded last turn counts as cold).
+Reported compaction independently triggers a fresh session at the next boundary, even after intervening turns, as does a prompt cache already cold there (Claude 60 minutes, Codex 30, agy 20 after the session's last turn; Vibe treats its prompt cache as cold until measured, and a session with no recorded last turn counts as cold).
 On a card of several deliverables, the builder's session also starts fresh at its first fix or join; a warm session past one keeps its later ones.
 A `built` that finishes a deliverable another follows starts one whatever the percentage, as `start` says, and so do the outline's approve and `brief`.
-Claude, agy and Codex's app-server support the percentage check when both usage and window are known; `codex exec` reports no usage.
-Claude, agy and walled Codex report compaction.
+Claude, agy, Vibe and Codex's app-server support the percentage check when both usage and window are known; `codex exec` reports no usage.
+Claude, agy, Vibe and walled Codex report compaction.
 
 ### codex_resets_url
 
@@ -274,12 +274,12 @@ Under either bar, step 3 of the `reviewing-a-topic` skill says what is a finding
 ### pools
 
 In `mork.toml`, each `[pools.<name>]` entry configures one quota pool.
-The built-in pools are `codex`, `"agy gemini"` and `"agy 3p"`, quoted when the name has a space: each takes `monthly`, its subscription price in whole dollars a month, and an optional `points_per_dollar` and `five_hour_points_per_dollar`.
+The built-in pools are `codex`, `"agy gemini"`, `"agy 3p"` and `vibe`, quoted when the name has a space: each takes `monthly`, its subscription price in whole dollars a month, and an optional `points_per_dollar` (and `five_hour_points_per_dollar` on every built-in pool except `vibe`, which has no five-hour window and refuses it).
 Any other name is a Claude subscription, set with `cli = "claude"`, taking an optional `label`, `monthly`, `exclude_models`, `points_per_dollar`, `fable_points_per_dollar` and `five_hour_points_per_dollar`.
 Its name uses `[A-Za-z0-9._-]`, not `.` or `..`, and its pool ID, as `mork ctl usage` lists it in `pools`, is `claude <name>`.
 Its label, `claude <name>` by default, names it in Settings Usage, the sidebar and the dock's model picker: non-empty, unique, and neither a built-in pool's name nor another Claude pool's name or ID.
-`points_per_dollar` is the pool's weekly quota points per API dollar, and `fable_points_per_dollar` its Fable week's: each a positive number, the shipped estimate when omitted.
-`five_hour_points_per_dollar` is its five-hour window's, a positive number; when omitted, its weekly rate times a shipped multiple: 3.6 for Claude and Codex, 3.2 for `agy gemini` and 2.0 for `agy 3p`.
+`points_per_dollar` is the pool's weekly quota points per API dollar (`fable_points_per_dollar` its Fable week's), except on `vibe`, where it is monthly Vibe percentage points per API-equivalent USD with no built-in default (used directly for monthly reservations and spare, and scaled once by `13/3` in weekly-basis ranking); omitting `points_per_dollar` on `vibe` keeps Vibe out of automatic selection until calibrated.
+`five_hour_points_per_dollar` is its five-hour window's, a positive number; when omitted, its weekly rate times a shipped multiple: 3.6 for Claude and Codex, 3.2 for `agy gemini` and 2.0 for `agy 3p` (not applicable to `vibe`).
 Every configured Claude pool runs at once, each with its own login (see `mork login`), price, rates, limits, stance and reservations.
 Use `exclude_models = ["claude-fable-5-2"]` to bar that model on one Claude pool.
 Use distinct full Claude model IDs.
@@ -628,12 +628,13 @@ The latest 20 historical `route` entries in Recent Router Picks give the past re
 
 Every CLI's usage-limit windows, each agent's context use, and the rolling 7-day burn summary.
 
-Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "feed_reset": {"at_ms", "note", "url"}, "can_reset", "unread", "auth"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "window", "cards"}}}}`.
+Answers `{"usage": {"by_pool": ["codex week: 73% used, 85% of the week gone: ends near 86%"], "pools": [{"id", "name", "stance", "until_ms", "reset_ms", "early_reset_ms", "feed_reset": {"at_ms", "note", "url"}, "can_reset", "unread", "auth", "vibe_auth", "uncalibrated"}], "limits": [{"cli", "account", "bucket", "window", "name", "percent", "resets_at", "reached", "seen_ms", "length_ms", "source", "age_ms", "unknown"}], "contexts": [{"agent", "used", "window", "model"}], "recent_burn": {"since_ms", "total_cents", "unknown", "roles": [{"role", "cents", "unknown"}], "ended_cards", "average_cents", "cache_by_model": [{"cli", "model", "cache_hit_percent"}], "cards_left": {"pool_id", "pool", "window", "cards"}}}}`.
 `unknown` says why a window has no share.
 A `by_pool` line's elapsed share and projected use run at the reading's time, from the provider's window start to the earliest of its reset, the manual prediction and the announced reset; Settings Usage and the sidebar move their elapsed tick along the same window with the clock.
 `pools` lists every pool Usage shows, then the configured Claude pools in `mork.toml` order and each catalog pool for other CLIs that gave no reading, flagged `unread`.
 A Claude pool's `auth` is its sign-in: `ready`, `missing` (no usable login in its folder), `expired` (a turn's sign-in was refused, until its credentials change) or `duplicate` (the account an earlier pool in `mork.toml` holds).
-A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, or it is a Claude pool whose `auth` is not `ready`.
+Vibe's `vibe_auth` is `ready`, `missing`, `expired`, `unavailable`, `not-pro`, `payg-blocked` or `identity-changed`, and `uncalibrated` is true while `[pools.vibe].points_per_dollar` is unset.
+A pool is closed when its current window is reached, its five-hour use exceeds 88%, its stance is `skip`, it lacks a usable weekly reading without a `burn` stance, it is a Claude pool whose `auth` is not `ready`, or it is `vibe` without a verified `ready` Pro and PAYG-off status and a fresh unexpired monthly reading (which `burn` never waives).
 A signed-in Claude pool with a price treats an unread week or a missing Fable row as pace 1 with no spare for auto passes.
 A recorded Fable row supplies the Fable week's quota gate and pace.
 An agy turn stopped by its quota leaves a reached `limit` row for its bucket, closing that pool for every seat until the reset it reported; overlapping stops keep the latest reset, and one that reported no reset is lifted at the next poll.
@@ -655,7 +656,7 @@ Reserved points multiply each live seat's expected unspent whole-seat dollars by
 Any of them can supply the deadline alone.
 While the manual prediction is active, `early_reset_ms` identifies it even when another deadline comes first.
 While the announced reset from `codex_resets_url` is active, `feed_reset` gives its deadline in `at_ms`, the feed's `note` and its source `url` when the feed gave one.
-`can_reset` is true for the Claude and Codex pools `pool.reset` accepts, false for agy's.
+`can_reset` is true for the Claude and Codex pools `pool.reset` accepts, false for agy's and Vibe's.
 The weekly pace calculation gives each applicable week, Claude’s Fable week included, its own deadline: the earliest of that window's reported reset, the manual prediction and the announced reset.
 A Claude `account` holds its `id`, the pool's name in `[pools]`, and plan (`team` or `max`, empty when unknown).
 It is null for Codex and agy.
@@ -1263,12 +1264,13 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 Only the operator may send it, by his own `mork ctl pick` or his window's picker: every agent and orchestrator is refused.
 `agent` is named as `fresh` names it.
 The picker offers the catalog's models that can run on the seat, including each Claude model allowed by at least one configured pool.
-The catalog lists Claude Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, and agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5.
+The catalog lists Claude Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5, and Vibe Mistral 5 Flash (`mistral-5-flash`, Max effort only).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon, Hydrogen and Gemini Helium offer `low`, `medium`, `high` and `xhigh`.
 Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.
+On Vibe, Mistral 5 Flash offers `max` alone.
 A pair on a closed pool is accepted, and its turn waits for that pool.
-The wall constraint still applies: `agy` requires a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
+The wall constraint still applies: `agy` and `vibe` require a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
 `account` names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool; it is refused with another CLI's model.
 Without it, a Claude pick keeps the seat's configured Claude pool if it allows the selected model.
@@ -1293,7 +1295,7 @@ The engine interpolates the table's value toward the next step by the rating's d
 Price is the estimated weekly quota points per task, the row's API dollars per task times the pool's weekly points per API dollar.
 Claude Fable uses its own weekly rate.
 The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring its windows' pace) and doubled by `save`.
-The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*` or `gemini-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
+The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*`, `gemini-*` or `mistral-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
 A CLI whose provider refused one of a child's turns for a content policy is left out of that seat's engine choices from then on.
 The engine tries to choose again at the same rating.
 If no eligible CLI is open, a requested retry waits and the engine chooses once one opens.
@@ -1319,7 +1321,7 @@ A pick waits as pending across restarts and applies on its next turn.
 It carries no CLI, model, effort or routing defaults; a retired `[seats.planner]` table is ignored once it decodes, so one holding a key no seat takes, such as `model`, is a config error like any seat's.
 
 `model` is a full id, or the first word of a listed label (`sol` or `opus`, in any case) when no id matches it; a refusal names the ids when several models share that word.
-`cli`, `claude`, `codex` or `agy`, goes with `model`: when the same model text occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` / `opus` stays Claude), and `--cli` is required to pick another CLI (such as `--cli agy` for agy's Opus 5.5) or when the model has no default CLI.
+`cli`, `claude`, `codex`, `agy` or `vibe`, goes with `model`: when the same model text occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` / `opus` stays Claude), and `--cli` is required to pick another CLI (such as `--cli agy` for agy's Opus 5.5) or when the model has no default CLI.
 Picking a card's builder or foreman whose DM is open also populates the DM when it had no pair of its own.
 Picking what the session already runs records its picker on the launched selection and drops a pending pick.
 A change of CLI or of Claude pool starts an ordinary fresh session on the next turn: the new session reads the card first, the room gets one line, and the earlier conversation stays.
@@ -2295,7 +2297,7 @@ Run `docs/docker-attach-demo.sh` on a Docker host to verify remote-target refusa
 
 ### mork login
 
-`mork login claude <pool>|codex|agy` starts the CLI's sign-in in an interactive wall with `login-home/` as its home and working folder.
+`mork login claude <pool>|codex|agy|vibe` starts the CLI's sign-in in an interactive wall with `login-home/` as its home and working folder.
 `<pool>` is a `[pools.<pool>]` entry with `cli = "claude"`; any other name is refused, listing the configured Claude pools.
 The Claude sign-in runs `claude auth login` with `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` set to `logins/claude/<pool>/` under Mork home, which keeps the pool's `.credentials.json` and `.claude.json`.
 A sign-in to the account another configured Claude pool already holds exits with code 1, naming that pool.
@@ -2311,6 +2313,11 @@ When agy ends, the copy replaces the shared token only if the run succeeded (the
 A sign-in that exits with code 0 without leaving such a credential exits with code 1 and leaves the shared token unchanged.
 Each agy turn starts with a fresh copy of the shared token in its seat's home, whether agy left a link or a file there; a seat's own renewal stays in its home until its next turn and is never published.
 A job of another CLI sees `.gemini/antigravity-cli` in its home empty and read-only.
+For a Mistral Vibe Pro subscription, run `mork login vibe`, which runs `vibe --setup` in an interactive wall with file-mode OIDC (`VIBE_TOKEN_STORE=file`, `VIBE_CLI_OIDC_ENABLED=1`, `VIBE_CLI_OIDC_FLOW=device`), stripped `MISTRAL_API_KEY` and `VIBE_*` overrides, and lock `logins/vibe/token.lock`.
+Its shared OIDC bundle lives at `logins/vibe/oidc_tokens.json`, which no wall shows.
+While it exists, Mork polls Pro eligibility, explicit PAYG-off status and monthly allowance by running locked walled `vibe-app-server` (`account/read`) to refresh OIDC tokens and verify tenant identity, then issuing two fixed HTTPS GETs to `api.mistral.ai` (`/v1/billing/subscription` and `/v1/billing/budget`) with redirects disabled.
+Each Vibe turn runs isolated walled `vibe-app-server` over stdio JSON-RPC against a private identity-checked copy at `.vibe/oidc_tokens.json` with `.vibe/auth_mechanism.json` pinned to OIDC and `.vibe/.env` removed, verifying session ID, `mistral-5-flash`/`mistral-5-0-flash` model and explicit `reasoningEffort == "max"` before `turn/start`.
+A job of another CLI sees `.vibe` in its home empty and read-only.
 Codex uses `logins/codex/auth.json`.
 A Codex or Claude job's wall holds its own CLI's login folder writable, a Claude job's its pool's folder alone, so renewals reach the other seats on it.
 

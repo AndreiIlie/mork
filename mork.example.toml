@@ -37,12 +37,19 @@ author = "Your Name <you@example.com>"
 cli = "claude"
 monthly = 200
 
-# Built-in pools: codex, "agy gemini" (Gemini models) and "agy 3p" (Claude and GPT models through Antigravity).
+# Built-in pools: codex, "agy gemini" (Gemini models), "agy 3p" (Claude and GPT models through Antigravity) and vibe (Mistral Vibe Pro).
 [pools.codex]
 monthly = 200
 
 [pools."agy gemini"]
 monthly = 20
+
+# Optional Mistral Vibe Pro pool: sign in with `mork login vibe`, verify Pro with PAYG off,
+# and set calibrated monthly percentage points per API-equivalent USD before automatic selection.
+# Add "api.mistral.ai", "auth.mistral.ai", "console.mistral.ai", "chat.mistral.ai" to [mork] domains.
+# [pools.vibe]
+# monthly = 15
+# points_per_dollar = 0.30
 
 [projects.my-app]
 repo = "/path/to/my-app"

@@ -12,6 +12,8 @@ pub mod limits;
 pub mod live;
 pub mod turn;
 mod usage;
+pub mod vibe;
+pub mod vibe_stream;
 
 use serde_json::Value;
 
@@ -94,6 +96,7 @@ pub struct StreamState {
     pub compacted: bool,
     /// The known secrets a shell step's label and command are masked with; none by default.
     pub masks: std::sync::Arc<crate::secrets::Secrets>,
+    pub(super) vibe: vibe_stream::VibeState,
 }
 
 /// One step, in words.
@@ -138,6 +141,11 @@ impl StreamState {
     pub fn for_folder(folder: &str, home: &str) -> Self {
         Self { folder: folder.to_owned(), home: home.to_owned(), ..Self::default() }
     }
+
+    /// Sets the expected session identity, model, and effort verified on Vibe `session/start` and `session/resume`.
+    pub fn set_vibe_expected(&mut self, session: &str, model: &str, effort: mork_types::config::Effort) {
+        self.vibe.expected = Some(vibe::Expected { session: session.to_owned(), model: model.to_owned(), effort });
+    }
 }
 
 /// Whether a job's stream is Codex's app-server's: a live Codex turn's (fac-389).
@@ -152,7 +160,7 @@ pub fn read_line(cli: mork_types::config::Cli, app_server: bool, st: &mut Stream
         mork_types::config::Cli::Codex if app_server => appserver::read_line(st, line, end),
         mork_types::config::Cli::Codex => codex::read_line(st, line),
         mork_types::config::Cli::Agy => agy::read_line(st, line),
-        mork_types::config::Cli::Vibe => {}
+        mork_types::config::Cli::Vibe => vibe_stream::read_line(st, line, end),
     }
 }
 

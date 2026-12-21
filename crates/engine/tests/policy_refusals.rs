@@ -2,7 +2,7 @@
 // why: test code: a failed unwrap is the test failing, which 1.12.4 leaves to tests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use mork_engine::cli::{StreamState, agy, appserver, claude, codex};
+use mork_engine::cli::{StreamState, agy, appserver, claude, codex, vibe_stream};
 use serde_json::{Value, json};
 
 // The provider's wording in the fac-848 incident, and Codex's own when the provider sends no message.
@@ -116,4 +116,42 @@ fn agy_flags_its_content_filter_words() {
     assert!(st.result.as_ref().is_some_and(Result::is_err));
     let st = read(agy::read_line, &[agy_result("conversation \"c\" not found")]);
     assert!(!st.policy_refused && st.result.as_ref().is_some_and(Result::is_err));
+}
+
+#[test]
+fn vibe_flags_refusal_code_and_no_other_failure() {
+    let sid = "11111111-1111-4111-8111-111111111111";
+    let run = |events: &[Value]| {
+        let mut st = StreamState::default();
+        st.set_vibe_expected(sid, mork_types::config::MISTRAL_5_FLASH, mork_types::config::Effort::Max);
+        let mut end = 0;
+        for e in events {
+            let line = e.to_string();
+            end += line.len() as u64 + 1;
+            vibe_stream::read_line(&mut st, &line, end);
+        }
+        st
+    };
+    let open = [
+        json!({"id": 1, "result": {"cliAuthMechanism": "oidc"}}),
+        json!({"id": 2, "result": {"state": {"session": {
+            "id": sid, "model": mork_types::config::MISTRAL_5_FLASH, "reasoningEffort": "max", "status": {"type": "idle"}
+        }}}}),
+    ];
+    let refused = run(&[
+        open[0].clone(),
+        open[1].clone(),
+        json!({"method": "turn/completed", "params": {"sessionId": sid, "turn": {
+            "id": "t1", "status": "failed", "error": {"code": "refusal", "message": "blocked"}
+        }}}),
+    ]);
+    assert!(refused.policy_refused && refused.result == Some(Err("blocked".into())));
+    let other = run(&[
+        open[0].clone(),
+        open[1].clone(),
+        json!({"method": "turn/completed", "params": {"sessionId": sid, "turn": {
+            "id": "t1", "status": "failed", "error": {"code": "backend_error", "message": "502"}
+        }}}),
+    ]);
+    assert!(!other.policy_refused && other.result.as_ref().is_some_and(Result::is_err));
 }

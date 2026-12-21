@@ -207,11 +207,16 @@ fn failed_or_waits(
         a.not_before = None;
         return Settlement::Failed { words: words.to_owned() };
     }
-    if session.auth_expired
-        && let Some(account) = job.account.as_deref()
-    {
-        wait_for_auth(p, a, job, account, ctx);
-        return Settlement::Failed { words: words.to_owned() };
+    if session.auth_expired {
+        if let Some(account) = job.account.as_deref() {
+            wait_for_auth(p, a, job, account, ctx);
+            return Settlement::Failed { words: words.to_owned() };
+        }
+        if launched_cli(a, session) == Some(mork_types::config::Cli::Vibe) {
+            a.owed = Some(retry_of(p.state, a, job, false));
+            super::vibe_quota::wait_for_auth(p, a, ctx);
+            return Settlement::Failed { words: words.to_owned() };
+        }
     }
     // A stored limit alone cannot explain a turn that reported a policy refusal.
     if !session.limit_reached
@@ -228,10 +233,13 @@ fn failed_or_waits(
     failed(p, a, words)
 }
 
+fn launched_cli(a: &Agent, session: &SessionSeen) -> Option<mork_types::config::Cli> {
+    session.selection.as_ref().map(|s| s.cli).or_else(|| a.choice.as_ref().map(|c| c.cli))
+}
+
 // A child's policy refusal goes to its parent, never to an error ask (fac-827): the CLI its turn launched on.
 fn refusing_cli(a: &Agent, session: &SessionSeen) -> Option<mork_types::config::Cli> {
-    let launched = session.selection.as_ref().map(|s| s.cli).or_else(|| a.choice.as_ref().map(|c| c.cli));
-    launched.filter(|_| session.policy_refused && super::children::is_child(a))
+    launched_cli(a, session).filter(|_| session.policy_refused && super::children::is_child(a))
 }
 
 fn in_error(a: &mut Agent, words: &str) {

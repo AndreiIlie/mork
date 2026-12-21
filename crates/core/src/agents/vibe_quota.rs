@@ -152,3 +152,34 @@ pub(crate) fn reached_reset(state: &State, now: i64) -> Option<i64> {
     let reset = reached.iter().filter_map(|l| l.reset_ms()).filter(|r| *r > now).max();
     Some(reset.unwrap_or(now + 60_000).max(now))
 }
+
+/// Moves a seat off Vibe on mid-turn OIDC auth expiry, or parks it waiting on `mork login vibe`.
+pub(crate) fn wait_for_auth(
+    p: &mut crate::post::Poster<'_>,
+    a: &mut mork_types::state::Agent,
+    ctx: crate::decide::Ctx<'_>,
+) {
+    let moved = super::models::turn_elsewhere(p.state, a, ctx, "vibe") || super::choice::after_limit(p, a, ctx, true);
+    if a.retiring.is_some() || !moved {
+        super::pools::wait_for_sign_in(a, "vibe".into(), ctx.now);
+    } else {
+        a.status = mork_types::state::AgentStatus::Idle;
+        a.not_before = None;
+    }
+}
+
+/// Wakes seats parked on Vibe sign-in once Vibe returns to `VibeAuth::Ready` with a valid identity.
+pub(crate) fn wake_auth_waiters(p: &mut crate::post::Poster<'_>, ctx: crate::decide::Ctx<'_>) {
+    if !auth_ok(ctx.vibe_status) {
+        return;
+    }
+    let waiting = p.agents_where(|a| {
+        a.not_before == Some(super::pools::AUTH_WAIT)
+            && matches!(&a.status, mork_types::state::AgentStatus::Waiting { pool: Some(w), .. } if w.pool == "vibe")
+    });
+    for mut a in waiting {
+        a.status = mork_types::state::AgentStatus::Idle;
+        a.not_before = None;
+        p.put_agent(a);
+    }
+}

@@ -165,6 +165,7 @@ impl Engine {
         let a = &plan.agent;
         let seat = self.seat_of(&a.key)?;
         cli::agy::walled(&seat, self.ctx.wall_of(&seat))?;
+        cli::vibe::walled(&seat, self.ctx.wall_of(&seat))?;
         let now = clock::now_ms();
         let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
         let io = TurnIo::new(&self.opts.home, a.io.as_deref(), &id);
@@ -174,7 +175,7 @@ impl Engine {
         let (copies, shown, carried) = self.turn_images(plan, &id, &io.seat);
         let image_dir = (!copies.is_empty()).then(|| io.seat.join("images").display().to_string());
         let skills = self.ctx.skills.as_ref().map(|d| d.display().to_string());
-        let (argv, live, session) = match seat.cli {
+        let (argv, mut live, session) = match seat.cli {
             Cli::Claude => {
                 let session = match &plan.session {
                     Some(id) => id.to_string(),
@@ -192,16 +193,17 @@ impl Engine {
                 (argv, live, None)
             }
             Cli::Agy => (cli::agy::argv(&seat, plan.session.as_deref().filter(|_| plan.resume), &job_io), None, None),
-            Cli::Vibe => return Err("vibe turn driver is not yet wired".into()),
+            Cli::Vibe => {
+                let (argv, live) = self.vibe_turn(plan, &seat, &shown)?;
+                (argv, Some(live), None)
+            }
         };
         // Its wall first, which moves a walled turn's folder and `MORK_CLONE` with its clone.
         let mut places = self.turn_places(&io, &mut place, &seat, a)?;
-        let mut env = self.ctx.env(&id, &a.key, Some(&seat), &place.toolchains, &io.seat);
-        crate::seat_homes::env(&self.opts.home, &io.home, claude_account(&seat), &mut env);
-        if seat.cli == Cli::Vibe {
-            crate::seat_homes::vibe_env(&mut env);
+        if let Some(mork_types::job::Live::Vibe { cwd, .. }) = &mut live {
+            cwd.clone_from(&place.cwd);
         }
-        env.extend(std::mem::take(&mut place.env));
+        let env = self.turn_env(&id, a, &seat, &io, &mut place);
         places.blanked = self.blanked(&id, live.as_ref(), &env);
         // A retry in its request's seat folder finds its images where that request's text names them (fac-654).
         let moved = if carried.as_deref() == Some(io.seat.as_path()) { &[][..] } else { shown.as_slice() };
@@ -268,8 +270,15 @@ impl Engine {
         // Claude and Codex take the style in their argv; agy reads it from a plugin rule in its home.
         let style = (seat.cli == Cli::Agy).then(|| self.style(agent)).flatten();
         let cli = (seat.cli, claude_account(seat));
+        let vibe_identity = (seat.cli == Cli::Vibe).then(|| self.verified_vibe_identity()).transpose()?;
         crate::seat_homes::prepare(&self.opts.home, &io.home, cli, author, style.as_deref(), &mut places)
             .map_err(|e| format!("seat home: {e}"))?;
+        if let Some(identity) = vibe_identity {
+            crate::vibe_login::seed_for_identity(&self.opts.home, &io.home, &identity)
+                .map_err(|e| format!("vibe seat login: {e}"))?;
+            crate::vibe_login::write_seat_config(&io.home, self.ctx.config.mork.context_cap())
+                .map_err(|e| format!("vibe seat config: {e}"))?;
+        }
         if walled {
             crate::seat_homes::caches(&self.opts.home.caches(), &io.home, &self.ctx.config.mork, &mut places)
                 .map_err(|e| format!("shared caches: {e}"))?;
@@ -287,6 +296,38 @@ impl Engine {
             place::show_clone(&self.ctx, &mut places, place)?;
         }
         Ok(places)
+    }
+
+    fn verified_vibe_identity(&self) -> Result<mork_types::usage::VibeIdentity, String> {
+        let st = &self.views_cache.vibe_status;
+        if st.auth != mork_types::usage::VibeAuth::Ready {
+            return Err(format!("vibe pool is not ready for launch ({:?})", st.auth));
+        }
+        st.identity
+            .clone()
+            .filter(mork_types::usage::VibeIdentity::is_valid)
+            .ok_or_else(|| "vibe pool has no verified account identity".to_owned())
+    }
+
+    fn vibe_turn(
+        &self,
+        plan: &TurnPlan,
+        seat: &Seat,
+        shown: &[String],
+    ) -> Result<(Vec<String>, mork_types::job::Live), String> {
+        let resume = plan.resume.then_some(plan.session.as_deref()).flatten().map(str::to_owned);
+        let new_session = if resume.is_some() { None } else { Some(random::uuid().map_err(|e| e.to_string())?) };
+        let live = mork_types::job::Live::Vibe {
+            session: resume,
+            new_session,
+            cwd: String::new(),
+            images: shown.to_vec(),
+            model: seat.model.clone(),
+            effort: seat.effort,
+            web: seat.web,
+            style: self.style(&plan.agent),
+        };
+        Ok((cli::vibe::argv(), live))
     }
 
     // Walled, Codex runs its app-server, which messages steer; unwalled, `exec`, which they wait for (fac-389).
@@ -388,9 +429,9 @@ impl Engine {
         let mut stream = self.stream_for(id);
         if let Some(job) = self.state.jobs.get(id) {
             // A resumed session's planner keeps its list: its open steps carry into the turn (fac-128).
-            if job.spec.argv.iter().any(|a| a == "--resume")
-                && let Some(list) = self.seen.get(&job.owner).and_then(|s| s.list.as_ref())
-            {
+            let resumed = job.spec.argv.iter().any(|a| a == "--resume")
+                || matches!(job.spec.live, Some(mork_types::job::Live::Vibe { session: Some(_), .. }));
+            if resumed && let Some(list) = self.seen.get(&job.owner).and_then(|s| s.list.as_ref()) {
                 let open = list.steps.iter().filter(|s| s.status != mork_types::seen::StepStatus::Completed);
                 stream.list = open.cloned().collect();
             }
@@ -431,6 +472,11 @@ impl Engine {
             self.state.jobs.get(id).and_then(|j| self.state.agents.get(&j.owner)?.window.clone())
         {
             st.windows.insert(model, window);
+        }
+        if let Some(mork_types::job::Live::Vibe { session, new_session, model, effort, .. }) =
+            self.state.jobs.get(id).and_then(|j| j.spec.live.as_ref())
+        {
+            st.set_vibe_expected(session.as_deref().or(new_session.as_deref()).unwrap_or(""), model, *effort);
         }
         st
     }

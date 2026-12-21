@@ -67,20 +67,7 @@ fn own(job: &JobDir) -> io::Result<()> {
     if let Some(f) = feed.as_mut() {
         f.attach(child.stdin.take());
     }
-    let mut stopped = false;
-    let status = loop {
-        if let Some(st) = child.try_wait()? {
-            break st;
-        }
-        if let Some(f) = feed.as_mut() {
-            f.step(job);
-        }
-        if mork_sys::term_requested() && !stopped {
-            stopped = true;
-            end(&spec, &run);
-        }
-        clock::sleep(Duration::from_millis(25));
-    };
+    let (status, stopped) = watch_child(job, &spec, &run, &mut child, &mut feed)?;
     let left = finish(&spec, &run);
     use std::os::unix::process::ExitStatusExt;
     let exit = ExitRecord {
@@ -93,6 +80,43 @@ fn own(job: &JobDir) -> io::Result<()> {
     };
     drop(_proxy);
     files::write_json(&job.exit_path(), &exit)
+}
+
+fn watch_child(
+    job: &JobDir,
+    spec: &JobSpec,
+    run: &RunInfo,
+    child: &mut Child,
+    feed: &mut Option<feed::Feed>,
+) -> io::Result<(std::process::ExitStatus, bool)> {
+    let mut stopped = false;
+    let mut interrupt_at: Option<std::time::Instant> = None;
+    loop {
+        if let Some(st) = child.try_wait()? {
+            return Ok((st, stopped));
+        }
+        if let Some(f) = feed.as_mut() {
+            f.step(job);
+        }
+        if mork_sys::term_requested() && !stopped {
+            stopped = true;
+            if feed.as_mut().is_some_and(feed::Feed::interrupt) {
+                interrupt_at = Some(clock::instant());
+                if let Some(f) = feed.as_mut() {
+                    f.step(job);
+                }
+            } else {
+                end(spec, run);
+            }
+        }
+        if let Some(at) = interrupt_at
+            && (feed.as_ref().is_none_or(feed::Feed::done) || clock::elapsed(at) >= Duration::from_secs(2))
+        {
+            interrupt_at = None;
+            end(spec, run);
+        }
+        clock::sleep(Duration::from_millis(25));
+    }
 }
 
 fn claim(job: &JobDir) -> io::Result<bool> {

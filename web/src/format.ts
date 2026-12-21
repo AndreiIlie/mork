@@ -86,6 +86,7 @@ export function settingWords(s: Setting): string {
 
 // The room receives a union of efforts. Filter it to the selected model as `Cli::efforts` does.
 export function modelTakesEffort(cli: string, model: string, effort: string): boolean {
+  if (cli === "vibe") return effort === "max";
   if (cli !== "agy") return true;
   const throughHigh = ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-carbon"].includes(model);
   return throughHigh ? ["low", "medium", "high"].includes(effort) : effort !== "max";

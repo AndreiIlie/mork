@@ -42,7 +42,7 @@ pub(super) fn note(a: &mut Agent, s: &SessionSeen, job: &Job, now: i64, replied:
     }
     let session = a.session.as_ref().map_or_else(|| "?".to_owned(), ToString::to_string);
     let before = a.costs.get(&session).copied().unwrap_or(0);
-    let selection = s.selection.clone().or_else(|| Selection::from_argv(&job.spec.argv));
+    let selection = s.selection.clone().or_else(|| Selection::from_spec(&job.spec));
     let tokens = token_share(a, &s.token_totals);
     let delta = s.cost_micros.map(|total| total.saturating_sub(before)).or_else(|| {
         let model = selection.as_ref()?;

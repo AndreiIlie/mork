@@ -350,3 +350,111 @@ fn burn_cards_left_reads_full_month_while_keeping_seven_day_totals() {
     let left = out.cards_left.unwrap();
     assert_eq!((left.pool_id.as_str(), left.window.as_str(), left.cards), ("vibe", "month", 6));
 }
+
+#[test]
+fn vibe_auth_expired_falls_back_or_waits_and_wakes_on_ready() {
+    let mut s = Sim::new();
+    let now = s.now;
+    s.through_brief(CARD, "web");
+    s.scores = vibe_table(&[("builder.reasoning", FLASH, 1158.0, 0.23)]);
+    s.config.pools.clear();
+    s.config.pools.insert(
+        "vibe".into(),
+        mork_types::config::PoolConfig { monthly: Some(15), points_per_dollar: Some(0.30), ..Default::default() },
+    );
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1");
+    s.apply(Event::LimitsSeen {
+        limits: vec![vibe_month(&identity("a"), Some(10), Some(now + 10 * DAY_MS), now, false)],
+        at: None,
+        whole: None,
+    });
+    s.state.agents.get_mut(&mork_types::AgentKey::new(BUILDER)).unwrap().choice = Some(Choice {
+        cli: Cli::Vibe,
+        account: None,
+        model: MISTRAL_5_FLASH.into(),
+        effort: Effort::Max,
+        by: "engine".into(),
+    });
+
+    let (job_id, _) = s.turn_started_with_argv(BUILDER, &["vibe-app-server", "--disable-external-monitoring"]);
+    s.state.jobs.get_mut(&job_id).unwrap().spec.live = Some(mork_types::job::Live::Vibe {
+        session: None,
+        new_session: Some("11111111-1111-4111-8111-111111111111".into()),
+        cwd: "/work/web".into(),
+        images: vec![],
+        model: MISTRAL_5_FLASH.into(),
+        effort: Effort::Max,
+        web: false,
+        style: None,
+    });
+    // Mid-turn auth expiry with no other open pool parks the seat waiting on "vibe" sign-in.
+    s.vibe_status = VibePoolStatus {
+        auth: VibeAuth::Expired,
+        identity: Some(identity("a")),
+        stamp: Some("s1".into()),
+        detail: None,
+    };
+    let expired = SessionSeen {
+        started: true,
+        auth_expired: true,
+        selection: mork_types::cost::Selection::from_spec(&s.state.jobs[&job_id].spec),
+        ..SessionSeen::default()
+    };
+    s.apply(Event::JobEnded {
+        id: job_id,
+        end: JobEnd::Finished { reply: Err("sign_in_expired".into()), session: expired },
+    });
+    let agent = &s.state.agents[&mork_types::AgentKey::new(BUILDER)];
+    assert!(
+        matches!(&agent.status, AgentStatus::Waiting { pool: Some(w), .. } if w.pool == "vibe"),
+        "{:?}",
+        agent.status
+    );
+    assert_eq!(agent.not_before, Some(i64::MAX));
+
+    // Re-authenticating Vibe wakes the waiting seat on Tick.
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s2");
+    s.apply(Event::Tick);
+    let agent = &s.state.agents[&mork_types::AgentKey::new(BUILDER)];
+    assert_eq!(agent.status, AgentStatus::Idle);
+    assert_eq!(agent.not_before, None);
+}
+
+#[test]
+fn vibe_selection_from_spec_prices_vibe_app_server_jobs() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let (job_id, _) = s.turn_started_with_argv(BUILDER, &["vibe-app-server", "--disable-external-monitoring"]);
+    s.state.jobs.get_mut(&job_id).unwrap().spec.live = Some(mork_types::job::Live::Vibe {
+        session: None,
+        new_session: Some("22222222-2222-4222-8222-222222222222".into()),
+        cwd: "/work/web".into(),
+        images: vec![],
+        model: MISTRAL_5_FLASH.into(),
+        effort: Effort::Max,
+        web: false,
+        style: None,
+    });
+    let selection = mork_types::cost::Selection::from_spec(&s.state.jobs[&job_id].spec);
+    assert_eq!(
+        selection,
+        Some(mork_types::cost::Selection { cli: Cli::Vibe, model: MISTRAL_5_FLASH.into(), effort: Effort::Max })
+    );
+    let tokens = Tokens { input: 1_000_000, cache_read: 0, cache_write: 0, output: 1_000_000 };
+    let b = s.state.agents.get_mut(BUILDER).unwrap();
+    b.retiring = Some(Retiring { remove: false, asked: false, resumed: false });
+    b.status = AgentStatus::Idle;
+    let session = SessionSeen {
+        started: true,
+        answered: true,
+        selection,
+        token_totals: BTreeMap::from([("s1".into(), tokens)]),
+        ..SessionSeen::default()
+    };
+    s.apply(Event::JobEnded { id: job_id.clone(), end: JobEnd::Finished { reply: Ok(json!({})), session } });
+    // $0.21 + $0.60 = $0.81 = 810_000 micro-dollars.
+    let cost = s.journal.iter().find(|(_, k, _, d)| k == "cost" && d["job"] == job_id.as_str()).unwrap();
+    assert_eq!(cost.3["delta"], 810_000);
+    assert_eq!(cost.3["cli"], "vibe");
+    assert_eq!(cost.3["model"], MISTRAL_5_FLASH);
+}

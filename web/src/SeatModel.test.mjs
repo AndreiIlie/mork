@@ -3,6 +3,7 @@ import test from "node:test";
 import { importWebModule } from "../test-import.mjs";
 
 const { draftAccount, eligibleAccounts, visibleModels } = await importWebModule(new URL("./SeatModel.tsx", import.meta.url));
+const { modelTakesEffort } = await importWebModule(new URL("./format.ts", import.meta.url));
 
 const fable = { cli: "claude", model: "claude-fable-5-2", label: "Fable 5.2" };
 const max = { name: "max", label: "Claude Max", exclude_models: [] };
@@ -28,4 +29,13 @@ test("switching from an excluded account waits for an explicit account choice", 
   assert.equal(draftAccount({ ...draft, account: team.name }, { account: max }, accounts), null);
   assert.equal(draftAccount(draft, { account: max }, accounts), max.name);
   assert.equal(draftAccount(draft, undefined, accounts), max.name);
+});
+
+test("Vibe offers Mistral 5 Flash with max effort alone", () => {
+  const vibe = { cli: "vibe", model: "mistral-5-flash", label: "Mistral 5 Flash" };
+  assert.deepEqual(visibleModels({ choices: [vibe] }, []), [vibe]);
+  assert.deepEqual(eligibleAccounts(vibe, accounts), []);
+  assert.equal(modelTakesEffort("vibe", "mistral-5-flash", "max"), true);
+  assert.equal(modelTakesEffort("vibe", "mistral-5-flash", "high"), false);
+  assert.equal(modelTakesEffort("vibe", "mistral-5-flash", "low"), false);
 });

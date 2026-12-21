@@ -8,7 +8,7 @@ use mork_types::job::Live;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::appserver;
+use super::{appserver, vibe};
 
 /// A message delivered into a running turn: `input/<seq>.json` in its folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,11 +37,12 @@ pub fn seq_of(job: &str, uuid: &str) -> Option<u64> {
     u64::from_str_radix(tail, 16).ok()
 }
 
-/// Drives a live turn's stdin until Claude's result or Codex's turn end.
+/// Drives a live turn's stdin until Claude's result or Codex's/Vibe's turn end.
 #[derive(Debug)]
 pub enum Driver {
     Claude { session: String, done: bool },
     Codex(Codex),
+    Vibe(Box<vibe::Vibe>),
 }
 
 /// Opens the thread and turn before sending the messages waiting for it.
@@ -91,6 +92,20 @@ impl Driver {
                 let lines = codex.start(thread.as_deref());
                 (Self::Codex(codex), lines)
             }
+            Live::Vibe { session, new_session, cwd, images, model, effort, web, style } => {
+                let params = vibe::StartParams {
+                    session: session.as_deref(),
+                    new_session: new_session.as_deref(),
+                    cwd,
+                    images,
+                    model,
+                    effort: *effort,
+                    web: *web,
+                    style: style.as_deref(),
+                };
+                let (vibe, lines) = vibe::Vibe::start(params, prompt, schema);
+                (Self::Vibe(Box::new(vibe)), lines)
+            }
         }
     }
 
@@ -106,6 +121,7 @@ impl Driver {
                 Vec::new()
             }
             Self::Codex(c) => c.output(&ev),
+            Self::Vibe(v) => v.output(&ev),
         }
     }
 
@@ -125,22 +141,40 @@ impl Driver {
                 c.waiting.push_back(d);
                 Vec::new()
             }
+            Self::Vibe(v) => {
+                v.deliver(d);
+                Vec::new()
+            }
         }
     }
 
     /// Whether a queued steer can begin writing to the turn now.
     pub fn can_steer(&self) -> bool {
-        matches!(self, Self::Codex(c) if c.thread.is_some() && c.turn.is_some() && !c.done && !c.retrying)
+        match self {
+            Self::Claude { .. } => false,
+            Self::Codex(c) => c.thread.is_some() && c.turn.is_some() && !c.done && !c.retrying,
+            Self::Vibe(v) => v.can_steer(),
+        }
     }
 
     /// The next steer, if the turn is taking them.
     pub fn steer(&mut self) -> Option<String> {
-        if self.can_steer()
-            && let Self::Codex(c) = self
-        {
-            return c.steer();
+        if !self.can_steer() {
+            return None;
         }
-        None
+        match self {
+            Self::Claude { .. } => None,
+            Self::Codex(c) => c.steer(),
+            Self::Vibe(v) => v.steer(),
+        }
+    }
+
+    /// Optional clean interrupt request before tearing down the job's wall.
+    pub fn interrupt(&mut self) -> Option<String> {
+        match self {
+            Self::Vibe(v) => v.interrupt(),
+            Self::Claude { .. } | Self::Codex(_) => None,
+        }
     }
 
     /// Nothing more is written: its stdin is closed.
@@ -148,6 +182,7 @@ impl Driver {
         match self {
             Self::Claude { done, .. } => *done,
             Self::Codex(c) => c.done,
+            Self::Vibe(v) => v.done(),
         }
     }
 }

@@ -34,7 +34,7 @@ pub(crate) fn snapshot_of<'a, 'c>(
         }
         let picked = job
             .and_then(|j| {
-                Selection::from_argv(&j.spec.argv)
+                Selection::from_spec(&j.spec)
                     .map(|s| (Arm { cli: s.cli, model: s.model, effort: s.effort }, j.account.clone()))
             })
             .or_else(|| {

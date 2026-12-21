@@ -115,6 +115,18 @@ impl Feed {
         }
     }
 
+    /// Queues a clean interrupt request if the live driver supports one and returns true when queued.
+    pub fn interrupt(&mut self) -> bool {
+        let Some(line) = self.driver.interrupt() else { return false };
+        self.pending.push(line);
+        true
+    }
+
+    /// Whether the live driver has finished speaking to stdin.
+    pub fn done(&self) -> bool {
+        self.driver.done()
+    }
+
     fn queue(&mut self, lines: Vec<String>) {
         for line in lines {
             self.pending.push(line);
@@ -265,5 +277,57 @@ mod tests {
         feed.write(&mut wire).unwrap();
         assert!(wire.is_empty());
         assert!(feed.driver.done());
+    }
+
+    #[test]
+    fn vibe_feed_steers_and_emits_turn_interrupt_on_stop() {
+        let sid = "11111111-1111-4111-8111-111111111111";
+        let live = Live::Vibe {
+            session: None,
+            new_session: Some(sid.into()),
+            cwd: "/work/factory".into(),
+            images: vec![],
+            model: mork_types::config::MISTRAL_5_FLASH.into(),
+            effort: mork_types::config::Effort::Max,
+            web: false,
+            style: None,
+        };
+        let (driver, open) = Driver::start(&live, "Prompt", None);
+        assert_eq!(open.len(), 1);
+        let mut feed = Feed {
+            driver,
+            pipe: None,
+            pending: Pending::default(),
+            steer: Pending::default(),
+            read_at: 0,
+            partial: Vec::new(),
+            sent: BTreeSet::new(),
+        };
+        output(&mut feed, json!({"id": 1, "result": {"cliAuthMechanism": "oidc"}}));
+        output(
+            &mut feed,
+            json!({"id": 2, "result": {"state": {"session": {
+                "id": sid, "model": mork_types::config::MISTRAL_5_FLASH, "reasoningEffort": "max", "status": {"type": "idle"}
+            }}}}),
+        );
+        output(&mut feed, json!({"id": 3, "result": {"turn": {"id": "turn-1"}}}));
+        let mut wire = Vec::new();
+        feed.write(&mut wire).unwrap();
+        wire.clear();
+
+        deliver(&mut feed, "steer-1");
+        feed.write(&mut wire).unwrap();
+        let sent: Value = serde_json::from_slice(&wire).unwrap();
+        assert_eq!(sent["method"], "turn/steer");
+        assert_eq!(sent["params"]["deliveryId"], "steer-1");
+
+        wire.clear();
+        assert!(feed.interrupt());
+        assert!(!feed.interrupt(), "interrupt is sent at most once");
+        feed.write(&mut wire).unwrap();
+        let intr: Value = serde_json::from_slice(&wire).unwrap();
+        assert_eq!(intr["method"], "turn/interrupt");
+        assert_eq!(intr["params"]["sessionId"], sid);
+        assert_eq!(intr["params"]["expectedTurnId"], "turn-1");
     }
 }

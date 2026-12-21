@@ -1886,6 +1886,270 @@ printf '{{"jsonrpc":"2.0","id":3,"result":{{"account":{{"status":"ready","plan":
         }
     }
 
+    fn vibe_echo(rig: &Rig) {
+        let who = mork_core::messages::places::Who {
+            key: "main/echo".into(),
+            seat: "echo".into(),
+            role: mork_types::reply::Role::Echo,
+            place: "main".into(),
+        };
+        let mut echo = mork_core::post::new_agent(&who);
+        echo.choice = Some(mork_types::state::Choice {
+            cli: mork_types::config::Cli::Vibe,
+            account: None,
+            model: mork_types::config::MISTRAL_5_FLASH.into(),
+            effort: mork_types::config::Effort::Max,
+            by: "operator".into(),
+        });
+        rig.put(vec![mork_core::state::Change::PutAgent(echo)]);
+    }
+
+    fn setup_vibe_billing(
+        rig: &mut Rig,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>, &'static str) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, atomic::AtomicBool};
+
+        let inner = json!({
+            "version": 1,
+            "issuer": "https://auth.mistral.ai",
+            "client_id": "829da7e7-628f-4795-829a-8cca609c76d4",
+            "audience": "https://api.mistral.ai",
+            "subject": "user-turn-1",
+            "access_token": "SENTINEL-vibe-turn-access",
+            "refresh_token": "SENTINEL-vibe-turn-refresh",
+            "id_token": "SENTINEL-vibe-turn-id",
+            "expires_at": 1_900_000_000.0,
+            "tenant": {"organization_id": "org-1", "workspace_id": "ws-1", "selection": "explicit"}
+        });
+        let bundle = json!({"version": 1, "entries": {"cli-oidc:v1:tokens": inner.to_string()}}).to_string();
+        let shared = rig.fhome().join("logins/vibe/oidc_tokens.json");
+        std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
+        std::fs::write(&shared, &bundle).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let billing_base = format!("http://{}", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let stop_srv = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&stop_srv);
+        let server = std::thread::spawn(move || {
+            while !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    continue;
+                };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("");
+                let body = if path == "/v1/billing/subscription" {
+                    r#"{"plan_name":"INDIVIDUAL","vibe_payg_enabled":false}"#
+                } else {
+                    r#"{"vibe_budget":{"initial_budget":1000,"usage_percentage":12,"reset_at":"2030-06-01T00:00:00Z","payg_enabled":false}}"#
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        let poll_rpc = r#"python3 -u -c '
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    m, mid = msg.get("method"), msg.get("id")
+    if m == "initialize":
+        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"cliAuthMechanism":"oidc"}}), flush=True)
+    elif m == "session/start":
+        sid = msg["params"]["sessionId"]
+        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"state":{"session":{"id":sid}}}}), flush=True)
+    elif m == "account/read":
+        print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"account":{"status":"ready","plan":{"kind":"chat","name":"INDIVIDUAL","title":"Pro"},"organizationId":"org-1","workspaceId":"ws-1","budget":{"usagePercentage":12.0,"resetAt":"2030-06-01T00:00:00Z","paygEnabled":False}}}}), flush=True)
+        break
+'"#;
+        rig.set_env("MORK_TEST_VIBE_BILLING_BASE", &billing_base);
+        (billing_base, stop_srv, server, poll_rpc)
+    }
+
+    // fac-992: walled vibe-app-server turns verify OIDC/session/model/Max before turn/start, isolate private
+    // .vibe files, strip MISTRAL_API_KEY, fail closed on effort mismatch, and send turn/interrupt on stop.
+    #[test]
+    fn t1_56_vibe_app_server_turn_resume_mismatch_and_cancel() {
+        if common::wall_test("T1.56, vibe app-server turn") {
+            return;
+        }
+        let mut rig = Rig::new();
+        let (_billing_base, stop_srv, server, poll_rpc) = setup_vibe_billing(&mut rig);
+        vibe_echo(&rig);
+        let turn_rpc = |mode: &str| {
+            format!(
+                r#"python3 -u -c '
+import json, os, pathlib, stat, sys
+mode = "{mode}"
+assert "MISTRAL_API_KEY" not in os.environ, "MISTRAL_API_KEY leaked"
+assert os.environ.get("VIBE_TOKEN_STORE") == "file"
+assert os.environ.get("VIBE_CLI_OIDC_ENABLED") == "1"
+vdir = pathlib.Path(os.environ["HOME"]) / ".vibe"
+tok = vdir / "oidc_tokens.json"
+assert tok.is_file() and not tok.is_symlink() and (stat.S_IMODE(tok.stat().st_mode) == 0o600)
+assert json.loads((vdir / "auth_mechanism.json").read_text())["mechanism"] == "oidc"
+assert not (vdir / ".env").exists()
+cfg = (vdir / "config.toml").read_text()
+assert "enable_mcp = false" in cfg and "enable_connectors = false" in cfg
+sid = None
+for line in sys.stdin:
+    msg = json.loads(line)
+    m, mid = msg.get("method"), msg.get("id")
+    if m == "initialize":
+        assert msg["params"]["clientInfo"]["entrypoint"] == "cli"
+        print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{"cliAuthMechanism":"oidc"}}}}), flush=True)
+    elif m == "session/start":
+        p = msg["params"]
+        assert p["sessionOnly"] is True and p["model"] == "mistral-5-flash" and p["reasoningEffort"] == "max"
+        assert "firstTurn" not in p
+        disabled = p["agentConfig"]["disabledTools"]
+        assert "task" in disabled and "ask_user_question" in disabled
+        sid = p["sessionId"]
+        print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{"state":{{"session":{{"id":sid,"model":"mistral-5-0-flash","reasoningEffort":"max","status":{{"type":"idle"}}}}}}}}}}), flush=True)
+    elif m == "session/resume":
+        p = msg["params"]
+        assert p["interruptLeftTurn"] is True
+        sid = p["sessionId"]
+        effort = "high" if mode == "mismatch" else "max"
+        print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{"state":{{"session":{{"id":sid,"model":"mistral-5-0-flash","reasoningEffort":effort,"status":{{"type":"idle"}}}}}}}}}}), flush=True)
+    elif m == "turn/start":
+        if mode == "mismatch":
+            raise SystemExit("BUG: turn/start sent after effort mismatch")
+        print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{"turn":{{"id":"turn-1","sessionId":sid,"status":"in_progress"}}}}}}), flush=True)
+        print(json.dumps({{"jsonrpc":"2.0","method":"session/statsUpdated","params":{{"sessionId":sid,"contextWindow":1048576,"stats":{{"sessionPromptTokens":500,"sessionCachedTokens":100,"sessionCompletionTokens":50,"contextTokens":400}}}}}}), flush=True)
+        if mode == "cancel":
+            print(json.dumps({{"jsonrpc":"2.0","method":"turn/started","params":{{"sessionId":sid,"turn":{{"id":"turn-1","sessionId":sid,"status":"in_progress"}}}}}}), flush=True)
+            continue
+        reply = json.dumps({{"message": "vibe-" + mode}})
+        print(json.dumps({{"jsonrpc":"2.0","method":"turn/completed","params":{{"sessionId":sid,"turn":{{"id":"turn-1","sessionId":sid,"status":"completed","finalAnswer":reply}}}}}}), flush=True)
+        break
+    elif m == "turn/interrupt":
+        assert msg["params"]["sessionId"] == sid and msg["params"]["expectedTurnId"] == "turn-1"
+        (pathlib.Path(os.environ["HOME"]) / "vibe-interrupted").write_text("ok")
+        print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{}}}}), flush=True)
+        print(json.dumps({{"jsonrpc":"2.0","method":"turn/completed","params":{{"sessionId":sid,"turn":{{"id":"turn-1","sessionId":sid,"status":"interrupted"}}}}}}), flush=True)
+        break
+'"#
+            )
+        };
+
+        let cfg = rig
+            .config("\n[seats.echo]\nwall = \"full\"\n\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n")
+            .replace("env = { ", "env = { MISTRAL_API_KEY = \"must-be-stripped\", ");
+        rig.write_config(&cfg);
+        // Run 1 is the billing poller (limits/vibe); runs 2..5 are main/echo turns (fresh, resumed, cancel, mismatch).
+        rig.scenario(json!([
+            {"fake": "vibe-app-server", "agent": "limits/vibe", "steps": [{"do": "stdio-sh", "script": poll_rpc}]},
+            {"fake": "vibe-app-server", "agent": "main/echo", "run": 2, "steps": [{"do": "stdio-sh", "script": turn_rpc("fresh")}]},
+            {"fake": "vibe-app-server", "agent": "main/echo", "run": 3, "steps": [{"do": "stdio-sh", "script": turn_rpc("resumed")}]},
+            {"fake": "vibe-app-server", "agent": "main/echo", "run": 4, "steps": [{"do": "stdio-sh", "script": turn_rpc("cancel")}]},
+            {"fake": "vibe-app-server", "agent": "main/echo", "run": 5, "steps": [{"do": "stdio-sh", "script": turn_rpc("mismatch")}]}
+        ]));
+        rig.start();
+        wait_until("vibe billing ready", LONG, || {
+            let u = rig.send(json!({"usage": {}}));
+            u["ok"]["usage"]["pools"]
+                .as_array()
+                .and_then(|ps| ps.iter().find(|p| p["id"] == "vibe"))
+                .and_then(|p| p["vibe_auth"].as_str())
+                == Some("ready")
+        });
+
+        rig.echo("first");
+        wait_until("fresh vibe reply", LONG, || rig.messages("main").iter().any(|m| m.text == "vibe-fresh"));
+
+        rig.echo("second");
+        wait_until("resumed vibe reply", LONG, || rig.messages("main").iter().any(|m| m.text == "vibe-resumed"));
+
+        rig.echo("third-cancel");
+        wait_until("third vibe turn running", LONG, || {
+            rig.jobs("main/echo").get(2).is_some_and(|j| rig.out_lines(j).iter().any(|v| v["method"] == "turn/started"))
+        });
+        let stopped = rig.send(json!({"stop": {"agent": "main/echo"}}));
+        assert!(stopped.get("ok").is_some(), "{stopped}");
+        wait_until("cancelled vibe turn settled", LONG, || {
+            let state = rig.store().load().unwrap();
+            matches!(
+                state.agents.get(&mork_types::AgentKey::new("main/echo")).map(|a| &a.status),
+                Some(mork_types::state::AgentStatus::Stopped)
+            )
+        });
+        let first_job = rig.jobs("main/echo")[0].id.as_str().to_owned();
+        let seat_home = mork_engine::paths::Home::new(rig.fhome()).seat_home(&first_job);
+        assert!(seat_home.join("vibe-interrupted").is_file(), "turn/interrupt was not delivered before stop");
+
+        rig.echo("fourth-mismatch");
+        let mut err_words = String::new();
+        wait_until("mismatched resume fails closed", LONG, || {
+            let state = rig.store().load().unwrap();
+            let Some(mork_types::state::AgentStatus::Error { words }) =
+                state.agents.get(&mork_types::AgentKey::new("main/echo")).map(|a| &a.status)
+            else {
+                return false;
+            };
+            err_words = words.clone();
+            true
+        });
+        assert!(err_words.contains("reasoningEffort mismatch"), "{err_words}");
+        let jobs = rig.jobs("main/echo");
+        assert_eq!(jobs.len(), 4, "expected 4 vibe turns");
+        assert!(matches!(jobs[0].spec.live, Some(mork_types::job::Live::Vibe { session: None, .. })));
+        assert!(matches!(jobs[1].spec.live, Some(mork_types::job::Live::Vibe { session: Some(_), .. })));
+        assert!(matches!(jobs[2].spec.live, Some(mork_types::job::Live::Vibe { session: Some(_), .. })));
+        assert!(matches!(jobs[3].spec.live, Some(mork_types::job::Live::Vibe { session: Some(_), .. })));
+
+        rig.term();
+        stop_srv.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = server.join();
+        let app_log = rig.app_log();
+        for secret in ["SENTINEL-vibe-turn-access", "SENTINEL-vibe-turn-refresh", "SENTINEL-vibe-turn-id"] {
+            assert!(!app_log.contains(secret), "Vibe secret leaked to app.log: {secret}");
+        }
+    }
+
+    // fac-992: with walls off, both Vibe's billing read and any Vibe turn refuse to launch unwalled. No wall
+    // starts, so it runs in either phase.
+    #[test]
+    fn an_unwalled_vibe_turn_is_refused_at_launch() {
+        let mut rig = Rig::new();
+        let (_billing_base, stop_srv, server, _poll_rpc) = setup_vibe_billing(&mut rig);
+        vibe_echo(&rig);
+        rig.write_config(&rig.config("\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n"));
+        rig.set_env("MORK_UNWALLED", "1");
+        rig.start();
+        wait_until("unwalled vibe pool unavailable", LONG, || {
+            let u = rig.send(json!({"usage": {}}));
+            u["ok"]["usage"]["pools"]
+                .as_array()
+                .and_then(|ps| ps.iter().find(|p| p["id"] == "vibe"))
+                .and_then(|p| p["vibe_auth"].as_str())
+                == Some("unavailable")
+        });
+        rig.echo("go");
+        wait_until("unwalled vibe turn owed and held", LONG, || {
+            let state = rig.store().load().unwrap();
+            state
+                .agents
+                .get(&mork_types::AgentKey::new("main/echo"))
+                .is_some_and(|a| a.owed.is_some() && a.status == mork_types::state::AgentStatus::Idle)
+        });
+        // One full control round-trip ensures the tick pump has run and still refused to launch Vibe unwalled.
+        let _ = rig.send(json!({"status": {}}));
+        assert!(rig.runs("vibe-app-server").is_empty(), "an unwalled vibe-app-server ran");
+        assert!(rig.jobs("main/echo").is_empty(), "an unwalled vibe job was made");
+        rig.term();
+        stop_srv.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = server.join();
+    }
+
     // fac-657: a turn whose wall is off never runs agy, whatever chose its seat: it fails naming the rule. No wall
     // starts, so it runs in either phase.
     #[test]
