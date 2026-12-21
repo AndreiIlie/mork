@@ -24,6 +24,7 @@ fn domains(cli: Cli) -> &'static [&'static str] {
             "oauth2.googleapis.com",
             "www.googleapis.com",
         ],
+        Cli::Vibe => &[],
     }
 }
 

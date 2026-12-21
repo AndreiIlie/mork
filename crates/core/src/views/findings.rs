@@ -347,6 +347,7 @@ mod tests {
         let outside = crate::views::outside::Outside::default();
         let scores = mork_types::choice::Scores::default();
         let claude_accounts = std::collections::BTreeMap::new();
+        let vibe_status = mork_types::usage::VibePoolStatus::default();
         let ctx = crate::decide::Ctx {
             reservation_costs: None,
             scores: &scores,
@@ -356,6 +357,7 @@ mod tests {
             faults: false,
             skip_stall_nudges: false,
             claude_accounts: &claude_accounts,
+            vibe_status: &vibe_status,
         };
 
         let build = crate::views::place::place(&s, "fac-1", None, &outside, ctx);

@@ -152,6 +152,7 @@ pub fn read_line(cli: mork_types::config::Cli, app_server: bool, st: &mut Stream
         mork_types::config::Cli::Codex if app_server => appserver::read_line(st, line, end),
         mork_types::config::Cli::Codex => codex::read_line(st, line),
         mork_types::config::Cli::Agy => agy::read_line(st, line),
+        mork_types::config::Cli::Vibe => {}
     }
 }
 

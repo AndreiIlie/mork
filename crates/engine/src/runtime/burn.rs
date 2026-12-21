@@ -20,18 +20,23 @@ pub(super) fn recent(
     claude: super::usage::Claude<'_>,
 ) -> RecentBurn {
     let since = now.saturating_sub(WEEK_MS);
-    // The daily series reaches back further than the week: the week's figures read their part of its rows (fac-696).
-    let start = burn::series_start(now, tz_offset_min).min(since);
-    let costs = store.events_since("cost", start).unwrap_or_default();
+    let pools = super::usage::quota_pools(state, now, claude);
+    // Monthly pools (such as Vibe) reach back further than the rolling 7-day burn window.
+    let earliest_pool =
+        pools.iter().filter(|p| !p.signed_out && !p.stale).filter_map(|p| p.reset_ms?.checked_sub(p.length_ms?)).min();
+    // The daily series and monthly pool windows can reach back further than the week (fac-696).
+    let start = burn::series_start(now, tz_offset_min).min(since).min(earliest_pool.unwrap_or(since));
+    let all_costs = store.events_since("cost", start).unwrap_or_default();
     let landed = store.events_since("card.landed", start).unwrap_or_default();
     let stages = store.events_since("card.stage", since).unwrap_or_default();
-    let daily = burn::daily(now, tz_offset_min, &as_rows(&costs), &as_rows(&landed));
-    let costs: Vec<JournalRow> = costs.into_iter().filter(|(t, ..)| *t >= since).collect();
+    let daily = burn::daily(now, tz_offset_min, &as_rows(&all_costs), &as_rows(&landed));
+    let costs: Vec<JournalRow> = all_costs.iter().filter(|(t, ..)| *t >= since).cloned().collect();
     let cost_refs = as_rows(&costs);
+    let pool_cost_refs = as_rows(&all_costs);
     let stage_refs = as_rows(&stages);
     let ended = burn::ended_runs(&stage_refs);
 
-    let mut all_cards: BTreeSet<String> = costs.iter().filter_map(|(_, c, _, _)| c.clone()).collect();
+    let mut all_cards: BTreeSet<String> = all_costs.iter().filter_map(|(_, c, _, _)| c.clone()).collect();
     let ended_cards: BTreeSet<String> = ended.iter().map(|(c, _, _)| c.clone()).collect();
     all_cards.extend(ended_cards.iter().cloned());
 
@@ -45,8 +50,9 @@ pub(super) fn recent(
         .collect();
     let card_rows: BTreeMap<String, Vec<Row<'_>>> =
         owned_rows.iter().map(|(card, rows)| (card.clone(), as_rows(rows))).collect();
-    let pools = super::usage::quota_pools(state, now, claude);
-    RecentBurn { daily, ..burn::recent(since, &cost_refs, &stage_refs, &card_rows, &parents, &pools) }
+    let summary =
+        burn::recent_with_pool_costs(since, &cost_refs, &pool_cost_refs, &stage_refs, &card_rows, &parents, &pools);
+    RecentBurn { daily, ..summary }
 }
 
 fn resolve_parents(state: &State, store: &Store, cards: &BTreeSet<String>) -> BTreeMap<String, String> {

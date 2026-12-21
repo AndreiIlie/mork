@@ -11,6 +11,8 @@ pub const CLAUDE_MS: i64 = 60 * MINUTE_MS;
 pub const CODEX_MS: i64 = 30 * MINUTE_MS;
 /// Assumed agy prompt-cache lifetime in ms.
 pub const AGY_MS: i64 = 20 * MINUTE_MS;
+/// Assumed Vibe prompt-cache lifetime in ms: conservative cold cache until measured.
+pub const VIBE_MS: i64 = 0;
 
 /// Assumed prompt-cache lifetime in ms for `cli`.
 pub const fn lifetime_ms(cli: Cli) -> i64 {
@@ -18,6 +20,7 @@ pub const fn lifetime_ms(cli: Cli) -> i64 {
         Cli::Claude => CLAUDE_MS,
         Cli::Codex => CODEX_MS,
         Cli::Agy => AGY_MS,
+        Cli::Vibe => VIBE_MS,
     }
 }
 

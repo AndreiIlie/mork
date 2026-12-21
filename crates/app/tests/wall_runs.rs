@@ -43,6 +43,7 @@ fn request_at(config: &Config, stage: Stage, (project, mode, role): (&str, Mode,
             faults: true,
             skip_stall_nudges: false,
             claude_accounts: &Default::default(),
+            vibe_status: &mork_types::usage::VibePoolStatus::default(),
         },
     )
 }

@@ -114,6 +114,9 @@ pub enum Change {
     PutCard(Box<Card>),
     PutAsk(Ask),
     PutLimit(Limit),
+    RemoveLimit {
+        key: String,
+    },
     PoolReset(mork_types::usage::PoolReset),
     PutClaudeResetCutoff {
         account: String,
@@ -231,7 +234,9 @@ impl State {
             Change::PutAsk(a) => {
                 self.asks.insert(a.id.clone(), a.clone());
             }
-            Change::PutLimit(_) | Change::PutStance(_) | Change::RemoveStance { .. } => self.apply_pool(c),
+            Change::PutLimit(_) | Change::RemoveLimit { .. } | Change::PutStance(_) | Change::RemoveStance { .. } => {
+                self.apply_pool(c)
+            }
             Change::PoolReset(_) | Change::PutClaudeResetCutoff { .. } => self.apply_pool(c),
             Change::PutAuthExpired { .. } | Change::ClearAuthExpired { .. } | Change::PutCreditClosure { .. } => {
                 self.apply_pool(c);
@@ -268,6 +273,8 @@ impl State {
     fn apply_pool(&mut self, c: &Change) {
         if let Change::PutLimit(l) = c {
             self.limits.insert(l.key(), l.clone());
+        } else if let Change::RemoveLimit { key } = c {
+            self.limits.remove(key);
         } else if let Change::PoolReset(r) = c {
             self.apply_reset(r);
         } else if let Change::PutClaudeResetCutoff { account, at_ms } = c {

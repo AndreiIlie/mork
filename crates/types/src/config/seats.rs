@@ -33,6 +33,7 @@ pub enum Cli {
     Claude,
     Codex,
     Agy,
+    Vibe,
 }
 
 /// An effort (3.1.5): the levels the CLIs know; [`Cli::takes`] names each model's.
@@ -69,7 +70,7 @@ impl Effort {
 impl Cli {
     /// A CLI by its word, as a job's command names it and `pick --cli` does (fac-96).
     pub fn parse(word: &str) -> Option<Self> {
-        [Self::Claude, Self::Codex, Self::Agy].into_iter().find(|c| c.as_str() == word)
+        [Self::Claude, Self::Codex, Self::Agy, Self::Vibe].into_iter().find(|c| c.as_str() == word)
     }
 
     pub fn as_str(self) -> &'static str {
@@ -77,6 +78,7 @@ impl Cli {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Agy => "agy",
+            Self::Vibe => "vibe",
         }
     }
 
@@ -85,6 +87,7 @@ impl Cli {
         match self {
             Self::Agy if matches!(model, OPUS | SONNET | CARBON) => &[Effort::Low, Effort::Medium, Effort::High],
             Self::Agy => &[Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh],
+            Self::Vibe => &[Effort::Max],
             Self::Claude | Self::Codex => &Effort::ALL,
         }
     }
@@ -148,6 +151,10 @@ pub const NEON: &str = "gemini-4-neon";
 pub(super) const CARBON: &str = "gemini-4-carbon";
 pub(super) const HYDROGEN: &str = "gemini-4-hydrogen";
 pub(super) const HELIUM: &str = "gemini-helium";
+/// Mistral 5 Flash's catalog id on Vibe.
+pub const MISTRAL_5_FLASH: &str = "mistral-5-flash";
+/// Mistral 5 Flash's resolved model id reported by Vibe.
+pub const MISTRAL_5_0_FLASH: &str = "mistral-5-0-flash";
 /// agy's third-party quota bucket (fac-661); its Gemini Models bucket stays `account`.
 pub const AGY_3P_BUCKET: &str = "3p";
 
@@ -177,6 +184,10 @@ pub const AGY_PRICES: &[(&str, [u64; 4])] = &[
     (SONNET, [2000, 100, 0, 10000]),
 ];
 
+/// Vibe models' API-equivalent dollars per million tokens, in thousandths and as `CODEX_PRICES`.
+pub const VIBE_PRICES: &[(&str, [u64; 4])] =
+    &[(MISTRAL_5_FLASH, [210, 25, 0, 600]), (MISTRAL_5_0_FLASH, [210, 25, 0, 600])];
+
 /// Whether a review is linked to our work or reviews outside work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewKind {
@@ -196,6 +207,7 @@ pub fn cli_of_model(model: &str) -> Option<Cli> {
         .find(|c| c.1 == model)
         .map(|c| c.0)
         .or_else(|| CODEX_PRICES.iter().any(|(id, _)| *id == model).then_some(Cli::Codex))
+        .or_else(|| VIBE_PRICES.iter().any(|(id, _)| *id == model).then_some(Cli::Vibe))
         .or_else(|| model.starts_with("claude-").then_some(Cli::Claude))
 }
 
@@ -212,6 +224,7 @@ pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
     (Cli::Agy, HELIUM, "Helium (Gemini)"),
     (Cli::Agy, OPUS, "opus 5.5"),
     (Cli::Agy, SONNET, "sonnet"),
+    (Cli::Vibe, MISTRAL_5_FLASH, "Mistral 5 Flash"),
     (Cli::Claude, "claude-fable-5-2", "fable 5.2"),
     (Cli::Codex, ASTRA_63, "astra 6.3"),
     (Cli::Codex, ASTRA, "astra 6.2"),

@@ -116,6 +116,7 @@ fn check_built_in_pool(text: &str, name: &str, pool: &PoolConfig) -> Result<(), 
         ("label", pool.label.is_some()),
         ("exclude_models", pool.exclude_models.is_some()),
         ("fable_points_per_dollar", pool.fable_points_per_dollar.is_some()),
+        ("five_hour_points_per_dollar", name == "vibe" && pool.five_hour_points_per_dollar.is_some()),
     ] {
         if present {
             return Err(ConfigError::Value {

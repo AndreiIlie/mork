@@ -2,17 +2,18 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A window's display name: the 5h, week and Fable pools, or the vendor's other window name.
+/// A window's display name: the 5h, week, month and Fable pools, or the vendor's other window name.
 pub fn short_name(window: &str) -> String {
     match window {
         "five_hour" => "5h".into(),
         "seven_day" => "week".into(),
         "seven_day_overage_included" => "fable".into(),
+        "month" => "month".into(),
         w => w.strip_prefix("seven_day_").map_or_else(|| w.to_owned(), |m| format!("week {m}")),
     }
 }
 
-/// A window's length, from its name, when it says one (5.10.3, M4.23).
+/// A fixed window's length, from its name, when it says one (5.10.3, M4.23); `"month"` uses [`window_length_ms`].
 pub fn length_ms(window: &str) -> Option<i64> {
     let short = short_name(window);
     let n = |t: &str| t.parse::<i64>().ok();
@@ -22,6 +23,63 @@ pub fn length_ms(window: &str) -> Option<i64> {
         w if w.ends_with('m') => n(&w[..w.len() - 1]).map(|m| m * 60_000),
         _ => None,
     }
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = year - i64::from(month <= 2);
+    let era = year.div_euclid(400);
+    let within = year.rem_euclid(400);
+    let doy = (153 * (month + if month <= 2 { 9 } else { -3 }) + 2) / 5 + day - 1;
+    era * 146_097 + within * 365 + within / 4 - within / 100 + doy - 719_468
+}
+
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, u32::try_from(m).unwrap_or(0), u32::try_from(d).unwrap_or(0))
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+/// One UTC calendar month before `ms`, clamping end-of-month days (for example Mar 31 to Feb 28 or 29).
+pub fn prev_month_ms(ms: i64) -> Option<i64> {
+    let day_ms = 86_400_000_i64;
+    let days = ms.div_euclid(day_ms);
+    let tod_ms = ms.rem_euclid(day_ms);
+    let (year, month, day) = civil_from_days(days);
+    let (py, pm) = if month == 1 { (year.checked_sub(1)?, 12) } else { (year, month - 1) };
+    let max_day = days_in_month(py, pm);
+    if max_day == 0 {
+        return None;
+    }
+    let pd = day.min(max_day);
+    let start_days = days_from_civil(py, i64::from(pm), i64::from(pd));
+    start_days.checked_mul(day_ms)?.checked_add(tod_ms)
+}
+
+/// A window's length in ms: fixed windows use [`length_ms`], and `"month"` uses the UTC calendar month before `reset_ms`.
+pub fn window_length_ms(window: &str, reset_ms: Option<i64>) -> Option<i64> {
+    if short_name(window) == "month" {
+        let reset = reset_ms?;
+        let start = prev_month_ms(reset)?;
+        return reset.checked_sub(start).filter(|&len| len > 0);
+    }
+    length_ms(window)
 }
 
 /// The Claude account and organization whose plan owns a reading.
@@ -59,6 +117,79 @@ impl ClaudeAccountStatus {
     /// A ready Claude pool carrying the current credential file fingerprint.
     pub fn ready_with(stamp: impl Into<String>) -> Self {
         Self { auth: ClaudeAuth::Ready, stamp: Some(stamp.into()) }
+    }
+}
+
+/// Account, organization, and workspace identity bound to Vibe billing reads and launches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VibeIdentity {
+    pub account_id: String,
+    pub organization_id: String,
+    pub workspace_id: String,
+}
+
+impl VibeIdentity {
+    /// Injective length-prefixed key binding account, organization, and workspace.
+    pub fn key(&self) -> String {
+        format!(
+            "{}:{}:{}:{}:{}:{}",
+            self.account_id.len(),
+            self.account_id,
+            self.organization_id.len(),
+            self.organization_id,
+            self.workspace_id.len(),
+            self.workspace_id
+        )
+    }
+
+    /// Whether all three identity components are non-empty after trimming.
+    pub fn is_valid(&self) -> bool {
+        !self.account_id.trim().is_empty()
+            && !self.organization_id.trim().is_empty()
+            && !self.workspace_id.trim().is_empty()
+    }
+}
+
+/// Sign-in and Pro/PAYG eligibility state of the Vibe pool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VibeAuth {
+    /// Fresh identity-bound Pro plan, PAYG explicitly off, and valid monthly budget were verified.
+    Ready,
+    /// No isolated Vibe sign-in is present.
+    #[default]
+    Missing,
+    /// Vibe sign-in failed or expired and needs `mork login vibe`.
+    Expired,
+    /// Billing telemetry is missing, malformed, permission-denied, or stale.
+    Unavailable,
+    /// The current subscription is not confirmed Pro.
+    NotPro,
+    /// Pay-as-you-go is enabled, absent from both endpoints, or conflicting.
+    PaygBlocked,
+    /// Account, organization, or workspace changed since the last valid read.
+    IdentityChanged,
+}
+
+/// Live readiness, identity binding, and credential stamp for the Vibe pool.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct VibePoolStatus {
+    pub auth: VibeAuth,
+    /// Current account, organization, and workspace bound to verified reads and launches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<VibeIdentity>,
+    /// Fingerprint of the Vibe credential file; changes when refreshed on disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
+    /// Short non-secret reason when `auth != Ready`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl VibePoolStatus {
+    /// A ready Vibe pool bound to `identity` and credential fingerprint `stamp`.
+    pub fn ready_with(identity: VibeIdentity, stamp: impl Into<String>) -> Self {
+        Self { auth: VibeAuth::Ready, identity: Some(identity), stamp: Some(stamp.into()), detail: None }
     }
 }
 
@@ -145,7 +276,7 @@ impl Held {
 /// One usage-limit window of a CLI's account (1.4.8, Claude 10; Codex 7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limit {
-    /// `claude`, `codex` or `agy`.
+    /// `claude`, `codex`, `agy` or `vibe`.
     pub cli: crate::config::Cli,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
@@ -168,6 +299,11 @@ impl Limit {
     /// A reading expires at its reported reset.
     pub fn expired(&self, now_ms: i64) -> bool {
         self.reset_ms().is_some_and(|r| r <= now_ms)
+    }
+
+    /// The window's length in ms, deriving `"month"` from the UTC calendar month preceding `reset_ms`.
+    pub fn length_ms(&self) -> Option<i64> {
+        window_length_ms(&self.window, self.reset_ms())
     }
 
     /// Its key in the state: one latest value per CLI, account, bucket and window.
@@ -354,4 +490,43 @@ pub struct PoolView {
     /// A configured Claude pool's login, as routing sees it; none for another CLI's pool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<ClaudeAuth>,
+    /// The Vibe pool's sign-in and Pro/PAYG eligibility; none for another CLI's pool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibe_auth: Option<VibeAuth>,
+    /// True when the pool lacks a required configured calibration rate (`points_per_dollar`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncalibrated: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utc_ms(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> i64 {
+        let days = days_from_civil(y, i64::from(mo), i64::from(d));
+        days * 86_400_000 + i64::from(h * 3600 + mi * 60 + s) * 1000
+    }
+
+    #[test]
+    fn month_length_follows_utc_calendar_months_and_clamps_days() {
+        let day = 86_400_000;
+        assert_eq!(window_length_ms("month", Some(utc_ms(2027, 1, 1, 0, 0, 0))), Some(31 * day));
+        assert_eq!(window_length_ms("month", Some(utc_ms(2026, 3, 1, 0, 0, 0))), Some(28 * day));
+        assert_eq!(window_length_ms("month", Some(utc_ms(2028, 3, 1, 0, 0, 0))), Some(29 * day));
+        assert_eq!(window_length_ms("month", Some(utc_ms(2026, 5, 1, 0, 0, 0))), Some(30 * day));
+        assert_eq!(prev_month_ms(utc_ms(2026, 3, 31, 12, 34, 56)), Some(utc_ms(2026, 2, 28, 12, 34, 56)));
+        assert_eq!(prev_month_ms(utc_ms(2028, 3, 31, 12, 0, 0)), Some(utc_ms(2028, 2, 29, 12, 0, 0)));
+        assert_eq!(window_length_ms("month", None), None);
+        assert_eq!(length_ms("month"), None);
+    }
+
+    #[test]
+    fn vibe_identity_key_is_injective_and_rejects_blank_parts() {
+        let a = VibeIdentity { account_id: "a/b".into(), organization_id: "c".into(), workspace_id: "d".into() };
+        let b = VibeIdentity { account_id: "a".into(), organization_id: "b/c".into(), workspace_id: "d".into() };
+        assert_ne!(a.key(), b.key());
+        assert!(a.is_valid());
+        let blank = VibeIdentity { account_id: " ".into(), organization_id: "c".into(), workspace_id: "d".into() };
+        assert!(!blank.is_valid());
+    }
 }

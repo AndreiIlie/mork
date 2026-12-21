@@ -38,7 +38,11 @@ fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
             let pool = pools::pool(key.cli, &key.model, account);
             match eligible(state, ctx, "foreman", None, key, account, &pool, &reserved, None) {
                 Eligible::Runs { quote } => Some(Headroom { pool, spare: quote.spare }),
-                Eligible::Barred | Eligible::Unpriced | Eligible::Closed | Eligible::FiveHourClosed => None,
+                Eligible::Barred
+                | Eligible::Unpriced
+                | Eligible::Uncalibrated
+                | Eligible::Closed
+                | Eligible::FiveHourClosed => None,
             }
         })
         .max_by_key(|headroom| headroom.spare)

@@ -16,23 +16,26 @@ pub const FACTOR_FLOOR: f64 = 0.2;
 pub const FACTOR_CEILING: f64 = 4.0;
 pub const BURN_FACTOR: f64 = 0.2;
 
-pub fn points_per_dollar(cli: Cli, bucket: &str) -> f64 {
+/// Default quota points per API dollar for built-in pools; Vibe has no built-in default.
+pub fn points_per_dollar(cli: Cli, bucket: &str) -> Option<f64> {
     match cli {
-        Cli::Codex => 0.21,
-        Cli::Claude if bucket == "fable" => 0.17,
-        Cli::Claude => 0.06,
-        Cli::Agy if bucket == "account" => 0.11,
-        Cli::Agy => 2.2,
+        Cli::Codex => Some(0.21),
+        Cli::Claude if bucket == "fable" => Some(0.17),
+        Cli::Claude => Some(0.06),
+        Cli::Agy if bucket == "account" => Some(0.11),
+        Cli::Agy => Some(2.2),
+        Cli::Vibe => None,
     }
 }
 
 /// A pool's 5h points per API dollar as a multiple of its weekly rate, from the journal's 5h windows against the
-/// configured weekly rates (fac-899): Codex reports no 5h share, so it takes Claude's.
-pub fn five_hour_multiple(cli: Cli, bucket: &str) -> f64 {
+/// configured weekly rates (fac-899): Codex reports no 5h share, so it takes Claude's; Vibe has no 5h window.
+pub fn five_hour_multiple(cli: Cli, bucket: &str) -> Option<f64> {
     match cli {
-        Cli::Agy if bucket == "account" => 3.2,
-        Cli::Agy => 2.0,
-        Cli::Claude | Cli::Codex => 3.6,
+        Cli::Agy if bucket == "account" => Some(3.2),
+        Cli::Agy => Some(2.0),
+        Cli::Claude | Cli::Codex => Some(3.6),
+        Cli::Vibe => None,
     }
 }
 

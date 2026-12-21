@@ -85,11 +85,13 @@ mod tests {
             state.limits.insert(lim.key(), lim);
         }
         let (ports, accounts) = (BTreeSet::new(), BTreeMap::new());
+        let vibe_status = mork_types::usage::VibePoolStatus::default();
         let ctx = Ctx {
             now,
             config: &cfg,
             unavailable_ports: &ports,
             claude_accounts: &accounts,
+            vibe_status: &vibe_status,
             reservation_costs: None,
             scores: &scores,
             faults: false,
@@ -128,5 +130,132 @@ mod tests {
         assert!(quote(&state, ctx, None, Cli::Agy, OPUS, &empty, None).open);
         let fallback = choose(&state, ctx, &builder, Why::PoolClosed, None).unwrap();
         assert_ne!(fallback.choice.model, "gemini-helium");
+    }
+
+    #[test]
+    fn shipped_table_appends_twelve_vibe_rows_and_selects_competitively() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use mork_core::agents::choice::{Why, choose};
+        use mork_core::decide::Ctx;
+        use mork_core::messages::places::Who;
+        use mork_core::state::State;
+        use mork_types::choice::Difficulty;
+        use mork_types::config::MISTRAL_5_FLASH;
+        use mork_types::reply::Role;
+        use mork_types::usage::{Account, Limit, VibeIdentity, VibePoolStatus};
+
+        let raw: serde_json::Value = serde_json::from_str(super::SHIPPED).unwrap();
+        let rows = raw["scores"].as_array().unwrap();
+        assert_eq!(rows.len(), 729);
+        assert!(rows[..717].iter().all(|r| r["cli"] != "vibe"));
+        let vibe_rows: Vec<_> = rows[717..].iter().collect();
+        assert_eq!(vibe_rows.len(), 12);
+        let expected = [
+            ("builder.backend", 1178.0, 0.67),
+            ("builder.data", 1178.0, 0.67),
+            ("researcher.code", 1178.0, 0.67),
+            ("reviewer.correctness", 1178.0, 0.67),
+            ("reviewer.design", 1178.0, 0.67),
+            ("reviewer.integrity", 1178.0, 0.67),
+            ("reviewer.performance", 1178.0, 0.67),
+            ("builder.reasoning", 1158.0, 0.23),
+            ("review-foreman", 1158.0, 0.23),
+            ("builder.ui", 1672.0, 0.29),
+            ("builder.text", 1157.0, 0.29),
+            ("researcher.web", 1155.0, 0.23),
+        ];
+        for (row, (seat, elo, price)) in vibe_rows.iter().zip(expected) {
+            assert_eq!(row["seat"], seat);
+            assert_eq!(row["cli"], "vibe");
+            assert_eq!(row["model"], MISTRAL_5_FLASH);
+            assert_eq!(row["effort"], "max");
+            assert_eq!(row["elo"].as_f64(), Some(elo));
+            assert_eq!(row["price"].as_f64(), Some(price));
+        }
+
+        // Fixed difficulties, caps, and demand anchors stay intact.
+        let scores = super::shipped().unwrap();
+        assert_eq!(scores.fixed(Unrated::Pulse).map(|r| r.value()), Some(2.5));
+        assert_eq!(scores.fixed(Unrated::DeepSweep).map(|r| r.value()), Some(3.5));
+        assert_eq!(scores.fixed(Unrated::Dream).map(|r| r.value()), Some(2.5));
+        assert_eq!(scores.fixed(Unrated::PrReview).map(|r| r.value()), Some(3.0));
+        assert_eq!(scores.cap("reviewer", Some(Topic::Performance)).map(|r| r.value()), Some(3.9));
+        let now = 1_800_000_000_000_i64;
+        let reset = now + 15 * 86_400_000;
+        let id = VibeIdentity { account_id: "a1".into(), organization_id: "o1".into(), workspace_id: "w1".into() };
+        let mut state = State::default();
+        let lim = Limit {
+            cli: Cli::Vibe,
+            account: Some(Account { id: id.key(), plan: "pro".into() }),
+            bucket: "account".into(),
+            window: "month".into(),
+            percent: Some(20),
+            resets_at: Some(reset / 1000),
+            reached: false,
+            seen_ms: now,
+        };
+        state.limits.insert(lim.key(), lim);
+        let ready = VibePoolStatus::ready_with(id, "stamp-1");
+        let (ports, accounts) = (BTreeSet::new(), BTreeMap::new());
+        let mut builder = mork_core::post::new_agent(&Who {
+            key: "f-1/builder".into(),
+            seat: "builder".into(),
+            role: Role::Builder,
+            place: "f-1".into(),
+        });
+        builder.difficulty = Some(Difficulty::Topics(BTreeMap::from([(Topic::Ui, Rating::of_tenths(30).unwrap())])));
+
+        // Without calibration, Vibe is excluded; with a competitive synthetic rate, Vibe wins builder.ui.
+        let uncal =
+            crate::config::parse("[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\n")
+                .unwrap();
+        let ctx_uncal = Ctx {
+            now,
+            config: &uncal,
+            unavailable_ports: &ports,
+            claude_accounts: &accounts,
+            vibe_status: &ready,
+            reservation_costs: None,
+            scores: &scores,
+            faults: false,
+            skip_stall_nudges: true,
+        };
+        let err = choose(&state, ctx_uncal, &builder, Why::Start, None).err().unwrap();
+        assert!(err.contains("points_per_dollar calibration"), "{err}");
+
+        let cal = crate::config::parse(
+            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n",
+        )
+        .unwrap();
+        let ctx_cal = Ctx { config: &cal, ..ctx_uncal };
+        let picked = choose(&state, ctx_cal, &builder, Why::Start, None).unwrap();
+        assert_eq!(
+            (picked.choice.cli, picked.choice.model.as_str(), picked.choice.effort),
+            (Cli::Vibe, MISTRAL_5_FLASH, Effort::Max)
+        );
+
+        // High synthetic rate makes Vibe uncompetitive, and PaygBlocked excludes it even when cheap.
+        let dear = crate::config::parse(
+            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n[pools.vibe]\nmonthly = 15\npoints_per_dollar = 500.0\n[pools.codex]\nmonthly = 200\n",
+        )
+        .unwrap();
+        let mut state_both = state.clone();
+        let codex = Limit {
+            cli: Cli::Codex,
+            account: None,
+            bucket: "account".into(),
+            window: "week".into(),
+            percent: Some(20),
+            resets_at: Some((now + 4 * 86_400_000) / 1000),
+            reached: false,
+            seen_ms: now,
+        };
+        state_both.limits.insert(codex.key(), codex);
+        let ctx_dear = Ctx { config: &dear, ..ctx_cal };
+        assert_ne!(choose(&state_both, ctx_dear, &builder, Why::Start, None).unwrap().choice.cli, Cli::Vibe);
+        let payg = VibePoolStatus { auth: mork_types::usage::VibeAuth::PaygBlocked, ..ready.clone() };
+        let ctx_payg = Ctx { vibe_status: &payg, ..ctx_cal };
+        assert!(choose(&state, ctx_payg, &builder, Why::Start, None).is_err());
     }
 }

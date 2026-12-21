@@ -227,7 +227,7 @@ pub fn doctor(home: &Home) -> i32 {
 pub fn login(home: &Home, rest: &[String]) -> i32 {
     use mork_types::config::Cli;
     let Some(cli) = rest.first().and_then(|name| Cli::parse(name)) else {
-        return fail("mork login claude <pool>|codex|agy");
+        return fail("mork login claude <pool>|codex|agy|vibe");
     };
     let ctx = match context(home) {
         Ok(c) => c,
@@ -242,6 +242,7 @@ pub fn login(home: &Home, rest: &[String]) -> i32 {
         Cli::Codex => vec!["codex".into(), "login".into()],
         // agy's pasted code needs neither a callback port nor a session bus.
         Cli::Agy => vec!["agy".into(), "acp".into(), "--login".into()],
+        Cli::Vibe => return fail("mork login vibe is not yet wired"),
     };
     for d in [home.login_home(), home.run_dir(), home.builds()] {
         let _ = std::fs::create_dir_all(d);

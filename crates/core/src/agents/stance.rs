@@ -24,7 +24,8 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     // Normal clears the stance, so there is no end to set and no reset it needs.
     let until_ms = if stance.is_some() && until_reset.unwrap_or(false) {
         let Some(reset) = weekly_reset(state, pool, ctx.now) else {
-            return Decision::refused(format!("no weekly reset is known for `{pool}`, so a stance can't end there"));
+            let period = if pool == "vibe" { "monthly" } else { "weekly" };
+            return Decision::refused(format!("no {period} reset is known for `{pool}`, so a stance can't end there"));
         };
         Some(reset)
     } else {
@@ -46,7 +47,12 @@ pub fn weekly_reset(state: &State, pool: &str, now: i64) -> Option<i64> {
     let reported = state
         .limits
         .values()
-        .filter(|l| l.pool_key() == pool && own(&l.bucket) && short_name(&l.window) == "week")
+        .filter(|l| {
+            let period = short_name(&l.window);
+            l.pool_key() == pool
+                && own(&l.bucket)
+                && (period == "week" || (l.cli == mork_types::config::Cli::Vibe && period == "month"))
+        })
         .filter_map(|l| l.reset_ms())
         .filter(|reset| *reset > now)
         .min();

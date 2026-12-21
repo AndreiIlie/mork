@@ -125,17 +125,22 @@ monthly = 150
         (c.pool_monthly("codex"), c.pool_monthly("claude personal"), c.pool_monthly("claude work-1")),
         (Some(200), Some(200), Some(150))
     );
-    assert_eq!(c.pool_points_per_dollar(Cli::Codex, "account", None), 0.02);
-    assert_eq!(c.pool_points_per_dollar(Cli::Claude, "account", Some("personal")), 0.08);
-    assert_eq!(c.pool_points_per_dollar(Cli::Claude, "fable", Some("personal")), 0.04);
-    // An omitted five-hour rate is the weekly rate times the shipped multiple.
-    assert_eq!(c.pool_five_hour_points_per_dollar(Cli::Codex, "account", None), 0.3);
-    assert!((c.pool_five_hour_points_per_dollar(Cli::Claude, "account", Some("personal")) - 0.08 * 3.6).abs() < 1e-12);
+    assert_eq!(c.pool_points_per_dollar(Cli::Codex, "account", None), Some(0.02));
+    assert_eq!(c.pool_points_per_dollar(Cli::Claude, "account", Some("personal")), Some(0.08));
+    assert_eq!(c.pool_points_per_dollar(Cli::Claude, "fable", Some("personal")), Some(0.04));
+    assert_eq!(c.pool_points_per_dollar(Cli::Vibe, "account", None), None);
+    // An omitted five-hour rate is the weekly rate times the shipped multiple; Vibe has none.
+    assert_eq!(c.pool_five_hour_points_per_dollar(Cli::Codex, "account", None), Some(0.3));
+    assert!(
+        (c.pool_five_hour_points_per_dollar(Cli::Claude, "account", Some("personal")).unwrap() - 0.08 * 3.6).abs()
+            < 1e-12
+    );
+    assert_eq!(c.pool_five_hour_points_per_dollar(Cli::Vibe, "account", None), None);
 }
 
 #[test]
 fn pool_labels_rates_and_built_in_rules_are_validated() {
-    for reserved in ["codex", "agy gemini", "agy 3p"] {
+    for reserved in ["codex", "agy gemini", "agy 3p", "vibe"] {
         let err = parse_with(&format!("[pools.work]\ncli = \"claude\"\nlabel = \"{reserved}\"")).unwrap_err();
         assert!(err.to_string().contains(reserved));
     }
@@ -169,9 +174,19 @@ fn pool_labels_rates_and_built_in_rules_are_validated() {
         "[pools.work]\ncli = \"claude\"\nfable_points_per_dollar = -0.1\n",
         "[pools.codex]\nfive_hour_points_per_dollar = 0.0\n",
         "[pools.work]\ncli = \"claude\"\nfive_hour_points_per_dollar = -1.0\n",
+        "[pools.vibe]\nfive_hour_points_per_dollar = 0.5\n",
+        "[pools.vibe]\npoints_per_dollar = 0.0\n",
+        "[pools.vibe]\npoints_per_dollar = -0.3\n",
+        "[pools.vibe]\npoints_per_dollar = nan\n",
     ] {
         assert!(parse_with(bad).is_err(), "expected refusal for:\n{bad}");
     }
+    let vibe = parse_with("[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.3\n").unwrap();
+    assert_eq!(vibe.pool_monthly("vibe"), Some(15));
+    assert_eq!(vibe.pool_points_per_dollar(mork_types::config::Cli::Vibe, "account", None), Some(0.3));
+    assert_eq!(vibe.pool_five_hour_points_per_dollar(mork_types::config::Cli::Vibe, "account", None), None);
+    let vibe_uncal = parse_with("[pools.vibe]\nmonthly = 15\n").unwrap();
+    assert_eq!(vibe_uncal.pool_points_per_dollar(mork_types::config::Cli::Vibe, "account", None), None);
     // Preserves file order for tie-breaking.
     let ordered = parse_with("[pools.zeta]\ncli = \"claude\"\n[pools.alpha]\ncli = \"claude\"\n").unwrap();
     assert_eq!(ordered.pool_order, vec!["zeta", "alpha"]);

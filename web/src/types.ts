@@ -239,7 +239,8 @@ export type ClaudeAuth =
 export type Cli =
   | "claude"
   | "codex"
-  | "agy";
+  | "agy"
+  | "vibe";
 
 export type Color =
   | "grey"
@@ -1205,6 +1206,8 @@ export type PoolView = {
   can_reset: boolean;
   unread: boolean;
   auth?: ClaudeAuth;
+  vibe_auth?: VibeAuth;
+  uncalibrated?: boolean;
 };
 
 export type Precision = {
@@ -1688,6 +1691,15 @@ export type UsageView = {
   contexts: Array<ContextView>;
   recent_burn: RecentBurn;
 };
+
+export type VibeAuth =
+  | "ready"
+  | "missing"
+  | "expired"
+  | "unavailable"
+  | "not-pro"
+  | "payg-blocked"
+  | "identity-changed";
 
 export type WatchEvent =
   | { screen: Screen }

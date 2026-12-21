@@ -28,7 +28,7 @@ pub fn pace(percent: Option<u32>, reset_ms: Option<i64>, length_ms: Option<i64>,
 
 /// `pace` over the window from the provider's start to the earlier of its reset and the predicted deadline.
 pub fn pace_to(row: &Limit, prediction: Option<i64>) -> Option<(u32, u64)> {
-    let length = mork_types::usage::length_ms(&row.window)?;
+    let length = row.length_ms()?;
     let reported = row.reset_ms()?;
     let start = reported.checked_sub(length)?;
     let end = prediction.filter(|end| *end < reported).unwrap_or(reported);
@@ -49,10 +49,11 @@ pub fn burn_rate(seen: i64, used: u32, reported: Option<i64>, length: i64, norma
 }
 
 /// Normal weekly pace in a pool's five-hour window: the share of that window a week spent evenly burns in five
-/// hours, by the pool's five-hour and weekly points per dollar.
-pub fn five_hour_normal(config: &Config, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
-    let five_hour = config.pool_five_hour_points_per_dollar(cli, bucket, account);
-    five_hour / config.pool_points_per_dollar(cli, bucket, account) * FIVE_HOURS_MS / WEEK_MS
+/// hours, by the pool's five-hour and weekly points per dollar; none for Vibe.
+pub fn five_hour_normal(config: &Config, cli: Cli, bucket: &str, account: Option<&str>) -> Option<f64> {
+    let five_hour = config.pool_five_hour_points_per_dollar(cli, bucket, account)?;
+    let week = config.pool_points_per_dollar(cli, bucket, account)?;
+    Some(five_hour / week * FIVE_HOURS_MS / WEEK_MS)
 }
 
 /// A five-hour reading's whole percentages elapsed and projected at reset: its use plus `burn_rate` at `normal` over
@@ -78,10 +79,18 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
         .collect();
     let limits = fresh.as_slice();
     let listed: Vec<String> = limits.iter().map(Limit::key).collect();
+    let removed =
+        if whole == Some(Cli::Vibe) { super::vibe_quota::stale_identity_keys(state, limits) } else { Vec::new() };
     let lifted: Vec<Limit> = state
         .limits
         .values()
-        .filter(|l| Some(l.cli) == whole && l.reached && !listed.contains(&l.key()) && !stopped(l, ctx.now))
+        .filter(|l| {
+            Some(l.cli) == whole
+                && l.reached
+                && !listed.contains(&l.key())
+                && !removed.contains(&l.key())
+                && !stopped(l, ctx.now)
+        })
         .map(|l| Limit { reached: false, ..l.clone() })
         .collect();
     let changed: Vec<&Limit> = limits
@@ -109,6 +118,7 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
     if !reached.is_empty() {
         tell_operator(&mut p, &reached);
     }
+    d.changes.extend(removed.into_iter().map(|key| Change::RemoveLimit { key }));
     for l in refreshed {
         d.changes.push(Change::PutLimit(l.clone()));
     }
@@ -149,7 +159,7 @@ fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
                 },
             );
             let label = match l.cli {
-                Cli::Agy => l.pool_name(),
+                Cli::Agy | Cli::Vibe => l.pool_name(),
                 Cli::Claude => l
                     .account
                     .as_ref()
@@ -170,7 +180,7 @@ fn tell_operator(p: &mut Poster<'_>, reached: &[&Limit]) {
 
 pub(super) fn wait(a: &mut Agent, session: &SessionSeen, until: i64, ctx: Ctx<'_>) {
     let pool = a.choice.as_ref().and_then(|c| match c.cli {
-        Cli::Codex => Some(super::pools::pool(c.cli, &c.model, None)),
+        Cli::Codex | Cli::Vibe => Some(super::pools::pool(c.cli, &c.model, None)),
         Cli::Claude => session
             .rejected_pool
             .clone()
@@ -197,6 +207,9 @@ pub(super) fn limit_reset(state: &State, a: &Agent, session: &SessionSeen, ctx: 
         return Some(reset.max(ctx.now + 1000));
     }
     let cli = seat?.cli;
+    if cli == Cli::Vibe {
+        return super::vibe_quota::reached_reset(state, ctx.now);
+    }
     if cli != Cli::Codex {
         return None;
     }

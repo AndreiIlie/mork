@@ -144,6 +144,7 @@ impl Engine {
                 env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
                 ["agy", "usage", "--json"].map(str::to_owned).to_vec()
             }
+            Cli::Vibe => return Err("vibe billing poller is not yet wired".into()),
             _ => vec!["codex".into(), "app-server".into()],
         };
         crate::seat_homes::env(&self.opts.home, &home, None, &mut env);

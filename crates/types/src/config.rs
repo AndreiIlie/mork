@@ -15,8 +15,9 @@ pub use crate::ports::Ports;
 pub use npm_ci::{NpmCi, Toolchain};
 pub use pools::{BUILT_IN_POOLS, PoolConfig};
 pub use seats::{
-    AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES,
-    SOL, Seat, SeatOverride, Wall, agy_bucket, cli_of_model, foreman_seat, offered,
+    AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH,
+    MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES, SOL, Seat, SeatOverride, VIBE_PRICES, Wall, agy_bucket, cli_of_model,
+    foreman_seat, offered,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

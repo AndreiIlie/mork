@@ -192,6 +192,7 @@ impl Engine {
                 (argv, live, None)
             }
             Cli::Agy => (cli::agy::argv(&seat, plan.session.as_deref().filter(|_| plan.resume), &job_io), None, None),
+            Cli::Vibe => return Err("vibe turn driver is not yet wired".into()),
         };
         // Its wall first, which moves a walled turn's folder and `MORK_CLONE` with its clone.
         let mut places = self.turn_places(&io, &mut place, &seat, a)?;

@@ -61,7 +61,7 @@ pub fn login_places(
     }
     let links: &[(&str, &str)] = match cli {
         Cli::Codex => &[(".codex/auth.json", login_files::CODEX), (".codex/auth.lock", "codex/auth.lock")],
-        Cli::Agy | Cli::Claude => &[],
+        Cli::Agy | Cli::Claude | Cli::Vibe => &[],
     };
     for (local, shared) in links {
         let rel = Path::new(local);
@@ -80,7 +80,7 @@ pub fn login_places(
     places.agent_home = dir.display().to_string();
     let own = match (cli, account) {
         (Cli::Claude, Some(name)) => Some(login_files::claude_dir(name)),
-        (Cli::Claude | Cli::Agy, _) => None,
+        (Cli::Claude | Cli::Agy | Cli::Vibe, _) => None,
         (Cli::Codex, _) => Some(PathBuf::from(cli.as_str())),
     };
     if let Some(rel) = own {

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{Cli, Config, bench};
 
 /// Built-in non-Claude quota pool keys.
-pub const BUILT_IN_POOLS: &[&str] = &["codex", "agy gemini", "agy 3p"];
+pub const BUILT_IN_POOLS: &[&str] = &["codex", "agy gemini", "agy 3p", "vibe"];
 
 /// One `[pools.<name>]` entry: pricing, quota conversion rates, and Claude subscription metadata.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -76,7 +76,7 @@ impl Config {
         name.to_owned()
     }
 
-    /// Monthly subscription price for a runtime pool key (`codex`, `agy gemini`, `agy 3p`, or `claude <name>`).
+    /// Monthly subscription price for a runtime pool key (`codex`, `agy gemini`, `agy 3p`, `vibe`, or `claude <name>`).
     pub fn pool_monthly(&self, pool: &str) -> Option<u32> {
         if let Some(name) = pool.strip_prefix("claude ") {
             self.claude_pool(name)?.monthly
@@ -85,20 +85,23 @@ impl Config {
         }
     }
 
-    /// Quota percentage points burned per API dollar for `(cli, bucket, account)`, falling back to `bench`.
-    pub fn pool_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
+    /// Quota percentage points burned per API dollar for `(cli, bucket, account)`, falling back to `bench` (none for uncalibrated Vibe).
+    pub fn pool_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> Option<f64> {
         let configured = self.quota_pool(cli, bucket, account).and_then(|pool| {
             if cli == Cli::Claude && bucket == "fable" { pool.fable_points_per_dollar } else { pool.points_per_dollar }
         });
-        configured.unwrap_or_else(|| bench::points_per_dollar(cli, bucket))
+        configured.or_else(|| bench::points_per_dollar(cli, bucket))
     }
 
     /// Five-hour window points per API dollar for `(cli, bucket, account)`: configured, else the weekly rate times
-    /// `bench::five_hour_multiple`.
-    pub fn pool_five_hour_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> f64 {
+    /// `bench::five_hour_multiple`; none for Vibe, which has no five-hour window.
+    pub fn pool_five_hour_points_per_dollar(&self, cli: Cli, bucket: &str, account: Option<&str>) -> Option<f64> {
+        if cli == Cli::Vibe {
+            return None;
+        }
         let configured = self.quota_pool(cli, bucket, account).and_then(|pool| pool.five_hour_points_per_dollar);
-        configured.unwrap_or_else(|| {
-            self.pool_points_per_dollar(cli, bucket, account) * bench::five_hour_multiple(cli, bucket)
+        configured.or_else(|| {
+            Some(self.pool_points_per_dollar(cli, bucket, account)? * bench::five_hour_multiple(cli, bucket)?)
         })
     }
 

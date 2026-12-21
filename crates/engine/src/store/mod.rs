@@ -429,12 +429,15 @@ fn write_token(tx: &rusqlite::Transaction<'_>, project: &mork_types::ProjectId, 
     Ok(())
 }
 
+fn drop_entity(tx: &rusqlite::Transaction<'_>, kind: &str, id: &str) -> Result<()> {
+    tx.execute("DELETE FROM entities WHERE kind = ?1 AND id = ?2", params![kind, id])?;
+    Ok(())
+}
+
 fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
     match c {
         Change::PutAgent(a) => put_entity(tx, "agent", a.key.as_str(), &serde_json::to_string(a)?)?,
-        Change::RemoveAgent { key } => {
-            tx.execute("DELETE FROM entities WHERE kind = 'agent' AND id = ?1", params![key.as_str()])?;
-        }
+        Change::RemoveAgent { key } => drop_entity(tx, "agent", key.as_str())?,
         Change::PutPlace(p) => put_entity(tx, "place", &p.id, &serde_json::to_string(p)?)?,
         Change::PutJob(j) => {
             let status = serde_json::to_value(&j.status)?.as_str().unwrap_or("").to_owned();
@@ -446,11 +449,10 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::PutCard(c) => put_entity(tx, "card", c.id.as_str(), &serde_json::to_string(c)?)?,
         Change::PutAsk(a) => put_entity(tx, "ask", &a.id, &serde_json::to_string(a)?)?,
         Change::PutLimit(l) => put_entity(tx, "limit", &l.key(), &serde_json::to_string(l)?)?,
+        Change::RemoveLimit { key } => drop_entity(tx, "limit", key)?,
         Change::PoolReset(_) | Change::PutClaudeResetCutoff { .. } => write_reset(tx, c)?,
         Change::PutStance(h) => put_entity(tx, "stance", &h.pool, &serde_json::to_string(h)?)?,
-        Change::RemoveStance { pool } => {
-            tx.execute("DELETE FROM entities WHERE kind = 'stance' AND id = ?1", params![pool])?;
-        }
+        Change::RemoveStance { pool } => drop_entity(tx, "stance", pool)?,
         Change::PutAuthExpired { account, stamp } => write_auth_expired(tx, account, Some(stamp))?,
         Change::ClearAuthExpired { account } => write_auth_expired(tx, account, None)?,
         Change::PutCreditClosure { account, model, closure } => put_entity(
@@ -461,18 +463,14 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         )?,
         Change::PutAction(a) => write_action(tx, a)?,
         Change::PutLease(l) => put_entity(tx, "lease", &l.id, &serde_json::to_string(l)?)?,
-        Change::RemoveLease { id } => {
-            tx.execute("DELETE FROM entities WHERE kind = 'lease' AND id = ?1", params![id.as_str()])?;
-        }
+        Change::RemoveLease { id } => drop_entity(tx, "lease", id.as_str())?,
         Change::AddPass(p) => {
             let id = format!("{}@{}@{}", p.project, p.tree, p.command.join(" "));
             put_entity(tx, "pass", &id, &serde_json::to_string(p)?)?;
         }
         Change::PutLookback(_) | Change::PutLandings { .. } | Change::PutBaseline(_) => lookback::write(tx, c)?,
         Change::PutOwedWork(w) => put_entity(tx, "owed-work", &w.key(), &serde_json::to_string(w)?)?,
-        Change::RemoveOwedWork { key } => {
-            tx.execute("DELETE FROM entities WHERE kind = 'owed-work' AND id = ?1", params![key])?;
-        }
+        Change::RemoveOwedWork { key } => drop_entity(tx, "owed-work", key)?,
         Change::PutMemoryFile(_) | Change::RemoveMemoryFile { .. } | Change::PutMemoryTally(_) => {
             memory::write(tx, c)?;
         }

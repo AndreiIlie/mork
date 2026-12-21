@@ -67,6 +67,7 @@ struct Candidate<'a> {
 struct Field<'a> {
     scored: usize,
     unpriced: BTreeSet<String>,
+    uncalibrated: BTreeSet<String>,
     open: Vec<Candidate<'a>>,
     wait_for_five_hour: bool,
 }
@@ -78,7 +79,7 @@ pub(super) struct Unavailable {
 
 /// The maker of a model, by its id on any CLI.
 pub fn maker(model: &str) -> Option<&'static str> {
-    [("claude-", "anthropic"), ("gpt-", "openai"), ("gemini-", "google")]
+    [("claude-", "anthropic"), ("gpt-", "openai"), ("gemini-", "google"), ("mistral-", "mistral")]
         .into_iter()
         .find(|(prefix, _)| model.starts_with(prefix))
         .map(|(_, m)| m)
@@ -108,7 +109,7 @@ fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<
         _ => Some(c),
     });
     let best = best.ok_or_else(|| Unavailable {
-        message: none_open(a, &d, field.scored, &field.unpriced),
+        message: none_open(a, &d, field.scored, &field.unpriced, &field.uncalibrated),
         wait_for_five_hour: field.wait_for_five_hour,
     })?;
     let choice = Choice {
@@ -133,15 +134,12 @@ fn pinned_pool(card: &Card) -> Option<&str> {
 
 /// Whether a scored pair can run for a seat now.
 pub(crate) enum Eligible {
-    /// Its CLI takes no such effort, or the seat's wall bars its CLI.
     Barred,
-    /// Its pool has no monthly price.
     Unpriced,
+    Uncalibrated,
     Closed,
     FiveHourClosed,
-    Runs {
-        quote: pools::Quote,
-    },
+    Runs { quote: pools::Quote },
 }
 
 /// The one rule for a scored pair: the catalog offers its model on its CLI, which takes its effort and the seat's wall
@@ -163,6 +161,9 @@ pub(crate) fn eligible(
     let walled = walls_kept(ctx.config.seat_wall(seat), seat, at, key.cli);
     if !offered || !key.cli.takes(&key.model, key.effort) || !walled {
         return Eligible::Barred;
+    }
+    if super::vibe_quota::uncalibrated(ctx.config, key.cli, account) {
+        return Eligible::Uncalibrated;
     }
     if ctx.config.pool_monthly(pool).is_none() {
         return Eligible::Unpriced;
@@ -210,8 +211,14 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
                 Eligible::Unpriced => {
                     field.unpriced.insert(pool);
                 }
+                Eligible::Uncalibrated => {
+                    field.uncalibrated.insert(pool);
+                }
                 Eligible::Runs { quote } if allowed => {
-                    let price = row.price * pools::points_per_dollar(ctx.config, key.cli, account, &key.model);
+                    let Some(rate) = pools::points_per_dollar(ctx.config, key.cli, account, &key.model) else {
+                        continue;
+                    };
+                    let price = super::vibe_quota::ranking_price(key.cli, row.price, rate);
                     let factor = quote.factor;
                     let score = row.elo - penalty - demand * price * factor;
                     field.open.push(Candidate { key, account, pool, pool_order, row, price, factor, penalty, score });
@@ -292,20 +299,15 @@ fn reviewers(
     out
 }
 
-fn none_open(a: &Agent, d: &Deciding, scored: usize, unpriced: &BTreeSet<String>) -> String {
+fn none_open(a: &Agent, d: &Deciding, scored: usize, unpriced: &BTreeSet<String>, uncal: &BTreeSet<String>) -> String {
     let at = d.topic.map_or_else(|| d.capped.to_string(), |t| format!("{} {}", t.as_str(), d.capped));
     let why = if scored == 0 {
         "no model and effort has a score for it".to_owned()
     } else {
         format!("none of its {scored} scored pairs is on an open, priced pool")
     };
-    let names: Vec<&str> = unpriced.iter().map(String::as_str).collect();
-    let unpriced = if names.is_empty() {
-        String::new()
-    } else {
-        format!("; [pools] has no monthly price for {}", names.join(", "))
-    };
-    format!("the engine can't choose a model and effort for `{}` at {at}: {why}{unpriced}", a.key)
+    let tail = super::vibe_quota::missing_pool_notes(unpriced, uncal);
+    format!("the engine can't choose a model and effort for `{}` at {at}: {why}{tail}", a.key)
 }
 
 fn record(

@@ -327,6 +327,12 @@ impl Engine {
 
     pub(super) fn decision_ctx(&self, now: i64) -> Ctx<'_> {
         static NO_UNAVAILABLE_PORTS: BTreeSet<u16> = BTreeSet::new();
+        static MISSING_VIBE: mork_types::usage::VibePoolStatus = mork_types::usage::VibePoolStatus {
+            auth: mork_types::usage::VibeAuth::Missing,
+            identity: None,
+            stamp: None,
+            detail: None,
+        };
         Ctx {
             now,
             config: &self.ctx.config,
@@ -336,6 +342,7 @@ impl Engine {
             faults: self.faults(),
             skip_stall_nudges: faults::test_env("MORK_TEST_SKIP_STALL_NUDGES").is_some(),
             claude_accounts: &self.views_cache.claude_accounts.statuses,
+            vibe_status: &MISSING_VIBE,
         }
     }
 

@@ -46,6 +46,7 @@ pub fn holds(cli: Cli, env: &BTreeMap<String, String>, cwd: &str, session: &str,
         Cli::Codex => codex_file(env, session)?,
         // Its conversations are kept in a form of its own, unread here: a retry sends its whole request.
         Cli::Agy => return Err("agy's saved conversations aren't read".into()),
+        Cli::Vibe => return Err("vibe's saved conversations aren't read".into()),
     };
     if scan(file, prompt, cli)? {
         Ok(())
@@ -253,6 +254,6 @@ fn mark(cli: Cli, v: &Value, prompt: &str) -> Mark {
             };
             if parts.is_some_and(|ps| ps.iter().any(whole)) { Mark::Prompt } else { Mark::Other }
         }
-        Cli::Agy => Mark::Other,
+        Cli::Agy | Cli::Vibe => Mark::Other,
     }
 }

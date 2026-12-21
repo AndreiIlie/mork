@@ -3,23 +3,26 @@ use mork_core::agents::resets;
 use mork_core::agents::usage::{five_hour_normal, five_hour_pace, pace_to};
 use mork_core::state::State;
 use mork_types::config::{Cli, Config, MODEL_CATALOG, agy_bucket};
-use mork_types::usage::{ClaudeAuth, Limit, LimitView, pool_name};
+use mork_types::usage::{ClaudeAuth, Limit, LimitView, VibeAuth, pool_name};
 use mork_types::view::{PoolView, Share};
 
 use crate::claude_accounts::Accounts;
 use crate::cli::limits::ACCOUNT;
-use mork_types::usage::{length_ms, short_name};
+use mork_types::usage::short_name;
 
-/// The configured Claude pools Usage lists and the logins that gate them.
+/// The configured Claude pools Usage lists and the logins that gate them, plus live Vibe eligibility.
 #[derive(Clone, Copy)]
 pub(super) struct Claude<'a> {
     pub config: &'a Config,
     pub accounts: &'a Accounts,
+    pub vibe: &'a mork_types::usage::VibePoolStatus,
 }
 
 impl super::Engine {
     pub(super) fn claude_pools(&self) -> Claude<'_> {
-        Claude { config: &self.ctx.config, accounts: &self.views_cache.claude_accounts }
+        static MISSING_VIBE: mork_types::usage::VibePoolStatus =
+            mork_types::usage::VibePoolStatus { auth: VibeAuth::Missing, identity: None, stamp: None, detail: None };
+        Claude { config: &self.ctx.config, accounts: &self.views_cache.claude_accounts, vibe: &MISSING_VIBE }
     }
 }
 
@@ -53,8 +56,11 @@ fn readings<'a>(state: &'a State, now: i64, claude: Claude<'_>) -> Vec<Reading<'
         .values()
         .filter_map(|l| {
             let Some(account) = l.account.as_ref().filter(|_| l.cli == Cli::Claude) else {
-                return (l.cli != Cli::Claude)
-                    .then(|| reading(state, now, l, claude.config, (l.pool_name(), 0), false));
+                if l.cli == Cli::Claude {
+                    return None;
+                }
+                let signed_out = l.cli == Cli::Vibe && claude.vibe.auth != VibeAuth::Ready;
+                return Some(reading(state, now, l, claude.config, (l.pool_name(), 0), signed_out));
             };
             let order = claude.order(&account.id)?;
             let signed_out = claude.auth(state, &account.id) != ClaudeAuth::Ready;
@@ -100,7 +106,7 @@ fn reading<'a>(
     let account = l.account.as_ref().map(|a| a.id.as_str());
     let pace = match window.as_str() {
         _ if stale => None,
-        "5h" => five_hour_pace(l, five_hour_normal(config, l.cli, &l.bucket, account)),
+        "5h" => five_hour_normal(config, l.cli, &l.bucket, account).and_then(|n| five_hour_pace(l, n)),
         _ => pace_to(l, prediction),
     };
     Reading { limit: l, name, order, window, reset_ms, prediction, stale, signed_out, pace }
@@ -114,6 +120,7 @@ fn pool(r: &Reading<'_>) -> bool {
             [ACCOUNT, mork_types::config::AGY_3P_BUCKET].contains(&r.limit.bucket.as_str())
                 && ["5h", "week"].contains(&r.window.as_str())
         }
+        Cli::Vibe => r.limit.bucket == ACCOUNT && r.window == "month",
     }
 }
 
@@ -196,6 +203,9 @@ pub(super) fn pools(state: &State, now: i64, claude: Claude<'_>) -> Vec<PoolView
                 feed_reset: resets::feed(state, &p.key, now).cloned(),
                 can_reset: resets::supported(&p.key),
                 auth: p.claude.map(|name| claude.auth(state, &name)),
+                vibe_auth: (p.key == "vibe").then_some(claude.vibe.auth),
+                uncalibrated: p.key == "vibe"
+                    && claude.config.pool_points_per_dollar(Cli::Vibe, ACCOUNT, None).is_none(),
                 id: p.key,
                 name: p.name,
                 stance: held.map(|h| h.stance),
@@ -227,8 +237,8 @@ pub(super) fn pool_key(state: &State, now: i64, claude: Claude<'_>, selector: &s
 // Weeks before five-hour windows, so a week wins Cards Left's ties.
 pub(super) fn quota_pools(state: &State, now: i64, claude: Claude<'_>) -> Vec<mork_core::views::burn::QuotaPool> {
     let mut read: Vec<_> = readings(state, now, claude).into_iter().filter(|r| pool(r)).collect();
-    read.retain(|r| r.window == "week" || r.window == "5h");
-    read.sort_by_key(|r| r.window != "week");
+    read.retain(|r| matches!(r.window.as_str(), "week" | "month" | "5h"));
+    read.sort_by_key(|r| r.window == "5h");
     read.into_iter()
         .map(|r| mork_core::views::burn::QuotaPool {
             id: r.limit.pool_key(),
@@ -241,7 +251,7 @@ pub(super) fn quota_pools(state: &State, now: i64, claude: Claude<'_>) -> Vec<mo
             stale: r.stale,
             signed_out: r.signed_out,
             reset_ms: r.reset_ms,
-            length_ms: length_ms(&r.limit.window),
+            length_ms: r.limit.length_ms(),
         })
         .collect()
 }
@@ -273,6 +283,7 @@ pub(super) fn answer(state: &State, now: i64, claude: Claude<'_>, pools: &[PoolV
                 Cli::Claude => "claude's stream (rate_limit_event)",
                 Cli::Codex => "codex's limits read (app-server)",
                 Cli::Agy => "agy's limits read (agy usage --json)",
+                Cli::Vibe => "vibe's billing read (vibe-app-server + Mistral billing API)",
             };
             LimitView {
                 cli: l.cli,
@@ -284,7 +295,7 @@ pub(super) fn answer(state: &State, now: i64, claude: Claude<'_>, pools: &[PoolV
                 resets_at: l.resets_at,
                 reached: l.reached,
                 seen_ms: l.seen_ms,
-                length_ms: length_ms(&l.window),
+                length_ms: l.length_ms(),
                 source: source.to_owned(),
                 age_ms: now.saturating_sub(l.seen_ms),
                 unknown: l.percent.is_none().then(|| "the CLI gave no share for this window".to_owned()),
@@ -299,7 +310,11 @@ fn line(r: &Reading<'_>, now: i64) -> String {
         if r.stale { "stale".into() } else { r.limit.percent.map_or_else(|| "?".into(), |p| format!("{p}% used")) };
     let mut out = format!("{} {}: {used}", r.name, r.window);
     if let Some((gone, end)) = r.pace {
-        let period = if r.window == "5h" { "window" } else { "week" };
+        let period = match r.window.as_str() {
+            "5h" => "window",
+            "month" => "month",
+            _ => "week",
+        };
         out.push_str(&format!(", {gone}% of the {period} gone: ends near {end}%"));
     }
     if let Some(prediction) = r.prediction {
@@ -316,6 +331,9 @@ fn line(r: &Reading<'_>, now: i64) -> String {
 mod tests {
     use super::*;
 
+    const MISSING_VIBE: mork_types::usage::VibePoolStatus =
+        mork_types::usage::VibePoolStatus { auth: VibeAuth::Missing, identity: None, stamp: None, detail: None };
+
     fn config(pools: &str) -> Config {
         crate::config::parse(&format!("[mork]\n[git]\nauthor='Example'\n{pools}")).unwrap()
     }
@@ -329,7 +347,7 @@ mod tests {
         use mork_types::usage::{ResetEntry, ResetSource::Feed, ResetSource::Manual};
         let mut state = State::default();
         let (config, accounts) = (config(""), Accounts::default());
-        let accounts = Claude { config: &config, accounts: &accounts };
+        let accounts = Claude { config: &config, accounts: &accounts, vibe: &MISSING_VIBE };
         let now = 1_800_000_000_000;
         let first = now + 3_600_000;
         let later = first + 86_400_000;
@@ -391,7 +409,7 @@ mod tests {
         let early = mork_types::usage::ResetEntry { at_ms: now + 18 * hour, note: None, url: None };
         state.pool_resets.insert(("codex".into(), mork_types::usage::ResetSource::Manual), early);
         let (config, accounts) = (config(""), Accounts::default());
-        let accounts = Claude { config: &config, accounts: &accounts };
+        let accounts = Claude { config: &config, accounts: &accounts, vibe: &MISSING_VIBE };
         let (lines, _) = answer(&state, now, accounts, &pools(&state, now, accounts));
         let line = "codex week: 20% used, 25% of the week gone: ends near 80%, resets in 18h";
         assert!(lines.iter().any(|l| l == line), "{lines:?}");
@@ -431,27 +449,31 @@ mod tests {
         state.limits.insert(week.key(), week);
         let accounts = Accounts::default();
         let mut config = config("[pools.max]\ncli='claude'\n[pools.work]\ncli='claude'\nlabel='claude team'\n");
-        let claude = Claude { config: &config, accounts: &accounts };
+        let claude = Claude { config: &config, accounts: &accounts, vibe: &MISSING_VIBE };
         assert_eq!(key(&state, claude, "codex").unwrap(), "codex");
         assert_eq!(key(&state, claude, "claude max").unwrap(), "claude max");
         assert_eq!(key(&state, claude, "claude team").unwrap(), "claude work");
         assert_eq!(key(&state, claude, "agy 3p").unwrap(), "agy 3p");
         assert!(pools(&state, 1, claude).iter().any(|p| p.id == "agy 3p" && p.unread));
         let unknown = key(&state, claude, "other").unwrap_err();
-        assert_eq!(unknown, "no pool named `other`; Usage shows: codex, claude max, claude team, agy gemini, agy 3p");
+        assert_eq!(
+            unknown,
+            "no pool named `other`; Usage shows: codex, claude max, claude team, agy gemini, agy 3p, vibe"
+        );
         let same = mork_types::config::PoolConfig::claude(Some("claude team".into()), None);
         config.pools.insert("old".into(), same);
-        let claude = Claude { config: &config, accounts: &accounts };
+        let claude = Claude { config: &config, accounts: &accounts, vibe: &MISSING_VIBE };
         assert!(key(&state, claude, "claude team").unwrap_err().contains("more than one pool"));
     }
 
     #[test]
     fn only_claude_and_codex_pools_offer_an_early_reset() {
         let (config, accounts) = (config("[pools.a1]\ncli='claude'\n"), Accounts::default());
-        let claude = Claude { config: &config, accounts: &accounts };
+        let claude = Claude { config: &config, accounts: &accounts, vibe: &MISSING_VIBE };
         let offered: std::collections::BTreeMap<String, bool> =
             pools(&State::default(), 1, claude).into_iter().map(|p| (p.id, p.can_reset)).collect();
-        let expected = [("claude a1", true), ("codex", true), ("agy gemini", false), ("agy 3p", false)];
+        let expected =
+            [("claude a1", true), ("codex", true), ("agy gemini", false), ("agy 3p", false), ("vibe", false)];
         assert_eq!(offered, expected.map(|(id, can)| (id.to_owned(), can)).into());
     }
 
@@ -479,7 +501,7 @@ mod tests {
         for week in [claude_week("max", 10), claude_week("team", 20), claude_week("removed", 30)] {
             state.limits.insert(week.key(), week);
         }
-        let claude = Claude { config: &config, accounts: &accounts };
+        let claude = Claude { config: &config, accounts: &accounts, vibe: &MISSING_VIBE };
         let names =
             |state: &State| shares(state, 1, claude).into_iter().map(|s| (s.cli, s.signed_out)).collect::<Vec<_>>();
         assert_eq!(names(&state), [("claude team".to_owned(), false), ("claude max".to_owned(), false)]);
@@ -491,5 +513,43 @@ mod tests {
         state.auth_expired.insert("team".into(), "s1".into());
         assert_eq!(names(&state), [("claude team".to_owned(), true), ("claude max".to_owned(), false)]);
         assert_eq!(auth(&state)[0], ("claude team".to_owned(), Some(ClaudeAuth::Expired)));
+    }
+
+    #[test]
+    fn vibe_pool_view_surfaces_auth_calibration_and_month_window() {
+        let now = 1_800_000_000_000_i64;
+        let reset = now + 15 * 86_400_000;
+        let cfg = config("[pools.vibe]\nmonthly = 15\n");
+        let accounts = Accounts::default();
+        let id = mork_types::usage::VibeIdentity {
+            account_id: "a1".into(),
+            organization_id: "o1".into(),
+            workspace_id: "w1".into(),
+        };
+        let mut state = State::default();
+        let month = Limit {
+            cli: Cli::Vibe,
+            account: Some(mork_types::usage::Account { id: id.key(), plan: "pro".into() }),
+            bucket: ACCOUNT.into(),
+            window: "month".into(),
+            percent: Some(25),
+            resets_at: Some(reset / 1000),
+            reached: false,
+            seen_ms: now,
+        };
+        state.limits.insert(month.key(), month);
+        let unready = Claude { config: &cfg, accounts: &accounts, vibe: &MISSING_VIBE };
+        let pv = pools(&state, now, unready).into_iter().find(|p| p.id == "vibe").unwrap();
+        assert_eq!((pv.vibe_auth, pv.uncalibrated, pv.can_reset), (Some(VibeAuth::Missing), true, false));
+        assert!(shares(&state, now, unready).iter().find(|s| s.pool_id == "vibe").unwrap().signed_out);
+        let ready_status = mork_types::usage::VibePoolStatus::ready_with(id, "stamp");
+        let cal_config = config("[pools.vibe]\nmonthly = 15\npoints_per_dollar = 0.30\n");
+        let ready = Claude { config: &cal_config, accounts: &accounts, vibe: &ready_status };
+        let pv_ready = pools(&state, now, ready).into_iter().find(|p| p.id == "vibe").unwrap();
+        assert_eq!((pv_ready.vibe_auth, pv_ready.uncalibrated), (Some(VibeAuth::Ready), false));
+        assert!(!shares(&state, now, ready).iter().find(|s| s.pool_id == "vibe").unwrap().signed_out);
+        let (lines, raw) = answer(&state, now, ready, &[pv_ready]);
+        assert!(lines.iter().any(|l| l.starts_with("vibe month: 25% used")), "{lines:?}");
+        assert!(raw[0].length_ms.is_some());
     }
 }

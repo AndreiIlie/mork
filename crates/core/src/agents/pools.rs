@@ -31,9 +31,13 @@ pub fn claude_auth_ok(state: &State, ctx: Ctx<'_>, name: &str) -> bool {
     claude_auth(state, ctx.config, ctx.claude_accounts, name) == ClaudeAuth::Ready
 }
 
-// A Claude pair needs its pool's login ready; other CLIs sign in outside the pools.
+// A Claude pair needs its pool's login ready; Vibe needs verified Pro/PAYG-off eligibility; other CLIs sign in outside.
 pub(crate) fn sign_in_blocked(state: &State, ctx: Ctx<'_>, cli: Cli, account: Option<&str>) -> bool {
-    cli == Cli::Claude && account.is_none_or(|name| !claude_auth_ok(state, ctx, name))
+    match cli {
+        Cli::Claude => account.is_none_or(|name| !claude_auth_ok(state, ctx, name)),
+        Cli::Vibe => !super::vibe_quota::auth_ok(ctx.vibe_status),
+        Cli::Codex | Cli::Agy => false,
+    }
 }
 
 /// A Claude pool's login as routing sees it: a ready login whose current stamp failed is expired, and a pool
@@ -131,7 +135,7 @@ pub(crate) fn clear_refreshed_auth(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     }
 }
 
-const POLLED_MAX_AGE: i64 = 10 * 60_000;
+pub(super) const POLLED_MAX_AGE: i64 = 10 * 60_000;
 const UNTOUCHED_SPARE: u32 = 50;
 // The fastest a pool is taken to spend, in normal weekly paces: quota it can't finish by the deadline is stranded.
 const SPEND_PACE: f64 = 2.0;
@@ -152,7 +156,7 @@ impl Reservations {
     // each, and against Claude Fable's own week, its Fable seats on that same account at the account's Fable rate.
     fn points(&self, config: &Config, cli: Cli, account: Option<&str>, model: &str) -> Held {
         let bucket = bucket(cli, model);
-        let week = config.pool_points_per_dollar(cli, bucket, account);
+        let period = config.pool_points_per_dollar(cli, bucket, account).unwrap_or(0.0);
         let mut total = 0.0;
         let mut fable = 0.0;
         for (vendor, acc, m, amount) in self.0.values() {
@@ -164,12 +168,12 @@ impl Reservations {
             }
         }
         let special = if cli == Cli::Claude && model.contains("fable") {
-            fable * config.pool_points_per_dollar(cli, "fable", account)
+            fable * config.pool_points_per_dollar(cli, "fable", account).unwrap_or(0.0)
         } else {
             0.0
         };
-        let five_hour = total * config.pool_five_hour_points_per_dollar(cli, bucket, account);
-        Held { account: total * week, fable: special, five_hour }
+        let five_hour = total * config.pool_five_hour_points_per_dollar(cli, bucket, account).unwrap_or(0.0);
+        Held { account: total * period, fable: special, five_hour }
     }
 }
 
@@ -181,8 +185,8 @@ pub(crate) fn pool(cli: Cli, model: &str, account: Option<&str>) -> String {
     pool_key(cli, bucket(cli, model), account)
 }
 
-/// Quota points a pair burns per API dollar: Claude Fable at its own week's rate.
-pub(crate) fn points_per_dollar(config: &Config, cli: Cli, account: Option<&str>, model: &str) -> f64 {
+/// Quota points a pair burns per API dollar: Claude Fable at its own week's rate; none for uncalibrated Vibe.
+pub(crate) fn points_per_dollar(config: &Config, cli: Cli, account: Option<&str>, model: &str) -> Option<f64> {
     let bucket = if cli == Cli::Claude && model.contains("fable") { "fable" } else { bucket(cli, model) };
     config.pool_points_per_dollar(cli, bucket, account)
 }
@@ -220,8 +224,9 @@ pub fn quote(
     let pair_blocked =
         cli == Cli::Claude && account.is_some_and(|name| super::credits::blocked(state, ctx, name, model));
     let normal = five_hour_normal(ctx.config, cli, bucket(cli, model), account);
-    let Gate { mut spare, shut, gap, short, short_closed, reached, weeks } =
-        gate(&state.limits, ctx.now, account, cli, model, auth_blocked, prediction, retry, normal);
+    let Gate { mut spare, shut, gap, short, short_closed, reached, weeks, auth_blocked: gate_auth } =
+        gate(&state.limits, ctx.now, account, cli, model, ctx.vibe_status, auth_blocked, prediction, retry, normal);
+    let auth_blocked = auth_blocked || gate_auth;
     let stance = state.stances.get(&key).filter(|h| h.in_force(ctx.now)).map(|h| h.stance);
     let mut open = !shut && !gap;
     match stance {
@@ -282,6 +287,7 @@ struct Gate {
     short_closed: bool,
     reached: bool,
     weeks: Vec<Week>,
+    auth_blocked: bool,
 }
 
 // why: pure helper threading quota gate inputs without allocating an intermediate context struct.
@@ -292,11 +298,26 @@ fn gate(
     account: Option<&str>,
     cli: Cli,
     model: &str,
+    vibe_status: &mork_types::usage::VibePoolStatus,
     auth_blocked: bool,
     prediction: Option<i64>,
     retry: Option<i64>,
-    normal: f64,
+    normal: Option<f64>,
 ) -> Gate {
+    if cli == Cli::Vibe {
+        let v = super::vibe_quota::gate(limits, now, vibe_status, retry);
+        let weeks = v.burn.map(|(time, rate, used)| Week::Pace { burn: Burn { time, rate, used }, fable: false });
+        return Gate {
+            spare: v.spare,
+            shut: v.shut,
+            gap: v.gap,
+            short: 0,
+            short_closed: false,
+            reached: v.reached,
+            weeks: weeks.into_iter().collect(),
+            auth_blocked: v.auth_blocked,
+        };
+    }
     let bucket = bucket(cli, model);
     let rows = limits
         .values()
@@ -317,6 +338,7 @@ fn gate(
         short_closed: false,
         reached: false,
         weeks: Vec::new(),
+        auth_blocked: false,
     };
     let has_week = rows
         .clone()
@@ -354,7 +376,7 @@ impl Gate {
         let specific = match cli {
             Cli::Claude => name.strip_prefix("week ").is_some_and(|suffix| model.contains(suffix)),
             Cli::Codex => row.bucket == model,
-            Cli::Agy => false,
+            Cli::Agy | Cli::Vibe => false,
         };
         if name == LIMIT_WINDOW && row.bucket == bucket {
             self.closes(row.reached && !expired);
@@ -404,7 +426,8 @@ enum Week {
 
 // The pool's own five-hour window at the decision, its burn seeded at `normal`: one past its reset is fresh, nothing
 // used and its whole length left, so reservations still weigh on it. None without a usable share.
-fn five_hour(row: &Limit, now: i64, normal: f64) -> Option<Week> {
+fn five_hour(row: &Limit, now: i64, normal: Option<f64>) -> Option<Week> {
+    let normal = normal?;
     if row.expired(now) {
         return Some(Week::FiveHour(Burn { time: 1.0, rate: normal, used: 0 }));
     }

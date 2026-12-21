@@ -60,7 +60,7 @@ pub fn ended_runs(stage_rows: &[Row<'_>]) -> Vec<(String, u64, i64)> {
     seen.into_iter().map(|((card, run), at)| (card, run, at)).collect()
 }
 
-/// Computes the rolling 7-day burn summary from journal rows, review-card parent links, and pool windows.
+/// Computes the rolling 7-day burn summary using `cost_rows` for both 7-day burn and `cards_left`.
 pub fn recent(
     since_ms: i64,
     cost_rows: &[Row<'_>],
@@ -69,10 +69,23 @@ pub fn recent(
     parents: &BTreeMap<String, String>,
     pools: &[QuotaPool],
 ) -> RecentBurn {
+    recent_with_pool_costs(since_ms, cost_rows, cost_rows, stage_rows, card_rows, parents, pools)
+}
+
+/// Computes the rolling 7-day burn summary while letting `cards_left` read longer pool windows (such as Vibe months).
+pub fn recent_with_pool_costs(
+    since_ms: i64,
+    cost_rows: &[Row<'_>],
+    pool_cost_rows: &[Row<'_>],
+    stage_rows: &[Row<'_>],
+    card_rows: &BTreeMap<String, Vec<Row<'_>>>,
+    parents: &BTreeMap<String, String>,
+    pools: &[QuotaPool],
+) -> RecentBurn {
     let (total_cents, unknown, roles, cache_by_model) = roles_and_cache(cost_rows);
     let ended = ended_runs(stage_rows);
     let (ended_cards, average_cents) = average_burn(&ended, card_rows, parents);
-    let cards_left = tightest_cards_left(pools, cost_rows, parents);
+    let cards_left = tightest_cards_left(pools, pool_cost_rows, parents);
     let daily = Vec::new();
     RecentBurn { since_ms, total_cents, unknown, roles, ended_cards, average_cents, cache_by_model, cards_left, daily }
 }
@@ -295,6 +308,6 @@ fn matches_pool(pool: &QuotaPool, data: &Value) -> bool {
                     .and_then(Value::as_str)
                     .is_some_and(|acc| pool.id == mork_types::usage::pool_key(Cli::Claude, "account", Some(acc)))
         }
-        Cli::Codex => true,
+        Cli::Codex | Cli::Vibe => true,
     }
 }

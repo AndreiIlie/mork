@@ -119,6 +119,7 @@ pub struct Sim {
     pub config: Config,
     pub now: i64,
     pub claude_accounts: BTreeMap<String, ClaudeAccountStatus>,
+    pub vibe_status: mork_types::usage::VibePoolStatus,
     pub reservation_costs: Option<Costs>,
     pub unavailable_ports: std::collections::BTreeSet<u16>,
     /// The score table engine choices read.
@@ -154,6 +155,7 @@ impl Sim {
             config: config(),
             now: 1_792_000_000_000,
             claude_accounts: [("live".into(), ClaudeAccountStatus::ready_with("stamp-live"))].into(),
+            vibe_status: mork_types::usage::VibePoolStatus::default(),
             reservation_costs: None,
             unavailable_ports: Default::default(),
             scores: scores(),
@@ -212,6 +214,7 @@ impl Sim {
             faults: false,
             skip_stall_nudges: false,
             claude_accounts: &self.claude_accounts,
+            vibe_status: &self.vibe_status,
         }
     }
 

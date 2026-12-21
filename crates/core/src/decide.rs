@@ -28,6 +28,7 @@ pub struct Ctx<'a> {
     /// Host ports the engine could not bind on IPv4 loopback.
     pub unavailable_ports: &'a std::collections::BTreeSet<u16>,
     pub claude_accounts: &'a std::collections::BTreeMap<String, mork_types::usage::ClaudeAccountStatus>,
+    pub vibe_status: &'a mork_types::usage::VibePoolStatus,
     pub reservation_costs: Option<&'a mork_types::routing::Costs>,
     /// The score table every engine choice of a model and effort reads (fac-835).
     pub scores: &'a mork_types::choice::Scores,

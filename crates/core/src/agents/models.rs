@@ -97,7 +97,7 @@ pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
         let retry = super::resets::retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model);
         let inspect = if closing { retry.is_some() } else { c.by != super::choice::ENGINE };
         let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Default::default(), retry);
-        q.pair_blocked || signs_in(state, a, ctx, c) || inspect && q.reached
+        q.pair_blocked || signs_in(state, a, ctx, c) || (c.cli == Cli::Vibe && q.auth_blocked) || inspect && q.reached
     })
 }
 
@@ -141,9 +141,13 @@ pub fn accounts_for(config: &Config, choices: &[ModelChoice]) -> Vec<AccountChoi
     config.claude_pools().map(|(name, _)| account_of(config, name)).collect()
 }
 
-// Changing CLI or switching between Claude subscriptions starts a fresh session; same-account model changes resume.
-fn switches(a: &Agent, cli: Cli, account: Option<&str>) -> bool {
-    a.choice.as_ref().is_some_and(|c| c.cli != cli || (cli == Cli::Claude && c.account.as_deref() != account))
+// Changing CLI, Claude account, or Vibe model/effort starts a fresh session; other same-account changes resume.
+fn switches(a: &Agent, cli: Cli, account: Option<&str>, model: &str, effort: Effort) -> bool {
+    a.choice.as_ref().is_some_and(|c| {
+        c.cli != cli
+            || (cli == Cli::Claude && c.account.as_deref() != account)
+            || (cli == Cli::Vibe && (c.model != model || c.effort != effort))
+    })
 }
 
 /// A switch at launch that gives the room one line.
@@ -157,7 +161,7 @@ pub(super) struct Switch {
 pub(super) fn launch(state: &State, config: &Config, a: &mut Agent, now: i64) -> Option<Switch> {
     let at = standing(state, a);
     let to = launching(state, config, a)?;
-    let from = switches(a, to.cli, to.account.as_deref()).then(|| seat(config, a)).flatten();
+    let from = switches(a, to.cli, to.account.as_deref(), &to.model, to.effort).then(|| seat(config, a)).flatten();
     let by = next(config, a, at)?.by.clone();
     a.pending = None;
     a.choice = Some(Choice {
@@ -213,6 +217,7 @@ pub(super) fn cli_name(cli: Cli) -> &'static str {
         Cli::Claude => "Claude",
         Cli::Codex => "Codex",
         Cli::Agy => "agy",
+        Cli::Vibe => "Vibe",
     }
 }
 
@@ -226,7 +231,7 @@ fn model_of(
 ) -> Result<ModelChoice, String> {
     let cli = match cli.map(str::trim) {
         None => None,
-        Some(w) => Some(Cli::parse(w).ok_or_else(|| format!("`{w}` isn't a CLI: claude, codex or agy"))?),
+        Some(w) => Some(Cli::parse(w).ok_or_else(|| format!("`{w}` isn't a CLI: claude, codex, agy or vibe"))?),
     };
     let models = offers(config, a, at);
     let on_cli = |m: &&ModelChoice| cli.is_none_or(|c| m.cli == c);
@@ -256,7 +261,7 @@ fn model_of(
             Err(format!("no seat runs `{want}`{on}: the models are {};", list.join(", ")))
         }
         many => many.iter().find(|m| Some(m.cli) == cli_of_model(&m.model)).map(|m| (*m).clone()).ok_or_else(|| {
-            format!("seats run `{want}` on more than one CLI: name its CLI, `--cli claude`, `codex` or `agy`")
+            format!("seats run `{want}` on more than one CLI: name its CLI, `--cli claude`, `codex`, `agy` or `vibe`")
         }),
     }
 }
@@ -350,7 +355,11 @@ fn selection(
     };
     if !m.cli.takes(&m.model, effort) {
         let list: Vec<&str> = m.cli.efforts(&m.model).iter().map(|e| e.as_str()).collect();
-        let valid = list.split_last().map_or_else(String::new, |(l, r)| format!("{} or {l}", r.join(", ")));
+        let valid = match list.as_slice() {
+            [] => String::new(),
+            [only] => (*only).to_owned(),
+            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+        };
         return Err(format!("{} takes no `{}`: name an effort, {valid}", m.label, effort.as_str()));
     }
     let account = resolve_pick_account(config, &m, now, account)?;
@@ -414,7 +423,7 @@ pub(super) fn pick(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     if a.retiring.is_none() {
         leave_wait(&mut a, &picked_pool, open);
     }
-    let fresh = a.pending.is_some() && switches(agent, m.cli, account.as_deref());
+    let fresh = a.pending.is_some() && switches(agent, m.cli, account.as_deref(), &m.model, effort);
     let mut body = json!({"agent": key.as_str(), "cli": m.cli.as_str(), "model": m.model, "effort": effort.as_str(),
                           "pending": a.pending.is_some(), "fresh": fresh});
     if let Some(acc) = &account {

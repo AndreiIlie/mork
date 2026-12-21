@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::config::{AGY_PRICES, CODEX_PRICES, Cli, Config};
+use mork_types::config::{AGY_PRICES, CODEX_PRICES, Cli, Config, VIBE_PRICES};
 use mork_types::cost::{Selection, Tokens};
 use mork_types::state::{Agent, Job};
 use serde_json::{Value, json};
@@ -96,11 +96,12 @@ fn token_share(a: &mut Agent, totals: &BTreeMap<String, Tokens>) -> Option<Token
     }))
 }
 
-// Codex and agy report tokens alone, priced here; Claude its dollars.
+// Codex, agy and Vibe report tokens alone, priced here; Claude its dollars.
 fn priced(cli: Cli, model: &str, tokens: Tokens) -> Option<u64> {
     let prices = match cli {
         Cli::Codex => CODEX_PRICES,
         Cli::Agy => AGY_PRICES,
+        Cli::Vibe => VIBE_PRICES,
         Cli::Claude => return None,
     };
     let price = prices.iter().find(|(m, _)| *m == model)?.1;
