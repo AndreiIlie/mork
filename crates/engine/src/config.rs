@@ -277,8 +277,10 @@ mod tests {
     fn credit_gated_model_exclusions_validate_the_field() -> Result<(), ConfigError> {
         let config = |pool: &str| parse(&format!("[mork]\n[git]\nauthor = 'A <a@b>'\n{pool}"));
         let team = |models: &str| format!("[pools.team]\ncli = 'claude'\nexclude_models = {models}");
-        let valid = config(&team("['claude-fable-5-2']"))?;
-        assert!(valid.claude_pool("team").is_some_and(|p| !p.allows_model("claude-fable-5-2")));
+        let valid = config(&team("['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6']"))?;
+        assert!(valid.claude_pool("team").is_some_and(|p| !p.allows_model("claude-fable-5-2")
+            && !p.allows_model("claude-opus-5-6")
+            && !p.allows_model("claude-sonnet-5-6")));
         assert!(config(&team("[]"))?.claude_pool("team").is_some_and(|p| p.allows_model("claude-fable-5-2")));
         for (pool, line, problem) in [
             ("[pools.codex]\nexclude_models = []".to_owned(), 5, "built-in pool"),

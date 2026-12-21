@@ -479,3 +479,34 @@ fn agy_entity_not_found_clears_on_lost_conversation_keeps_quota_and_excludes_oth
     );
     assert!(!app_st.entity_not_found);
 }
+
+#[test]
+fn claude_56_launch_resume_argv_and_cost_parsing() {
+    let cfg = config("");
+    let schema = json!({"type": "object"});
+    for model in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+        for effort in Effort::ALL {
+            let seat = cfg.seat("builder", Cli::Claude, model.into(), model.into(), effort);
+            for resume in [false, true] {
+                let argv = claude::argv(&seat, "sess-56", resume, &schema, claude::Dirs::default(), None, None);
+                let flag = if resume { "--resume" } else { "--session-id" };
+                assert!(argv.windows(2).any(|w| w[0] == flag && w[1] == "sess-56"), "{argv:?}");
+                assert!(argv.windows(2).any(|w| w[0] == "--model" && w[1] == model), "{argv:?}");
+                assert!(argv.windows(2).any(|w| w[0] == "--effort" && w[1] == effort.as_str()), "{argv:?}");
+                let sel = mork_types::cost::Selection::from_argv(&argv).unwrap();
+                assert_eq!((sel.cli, sel.model.as_str(), sel.effort), (Cli::Claude, model, effort));
+            }
+        }
+        let mut st = StreamState::default();
+        let ev = json!({
+            "type": "result",
+            "session_id": "sess-56",
+            "total_cost_usd": 1.25,
+            "structured_output": {"ok": true},
+            "modelUsage": {model: {"contextWindow": 1_000_000, "inputTokens": 10, "outputTokens": 5}}
+        });
+        claude::read_line(&mut st, &ev.to_string());
+        assert_eq!(st.cost_usd, Some(1.25));
+        assert_eq!(st.windows.get(model).copied(), Some(1_000_000));
+    }
+}

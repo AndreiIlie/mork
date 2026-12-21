@@ -1,7 +1,7 @@
 //! Cold-start estimates from the Artificial Analysis Intelligence Index (v5.0.2, November 2026),
-//! updated for GPT-6.3 Astra (December 2026) and Gemini Helium (v5.1).
+//! updated for GPT-6.3 Astra, Gemini Helium, Claude Opus 5.6 and Sonnet 5.6 (v5.1, December 2026).
 
-use super::seats::{ASTRA, ASTRA_63, CARBON, HELIUM, HYDROGEN, NEON, SONNET};
+use super::seats::{ASTRA, ASTRA_63, CARBON, HELIUM, HYDROGEN, NEON, OPUS_56, SONNET, SONNET_56};
 use super::{Cli, Effort, OPUS, SOL};
 
 pub const FAMILY_PRECISION: f64 = 1.75;
@@ -43,7 +43,9 @@ pub fn five_hour_multiple(cli: Cli, bucket: &str) -> Option<f64> {
 pub fn benchmark(model: &str, effort: Effort) -> Option<f64> {
     let ladder: &[f64] = match model {
         "claude-fable-5-2" => &[53.89, 56.32, 61.87, 62.22, 64.77],
+        OPUS_56 => &[58.71, 58.91, 61.2, 61.99, 64.82],
         OPUS => &[34.75, 48.26, 51.79, 57.52, 59.12],
+        SONNET_56 => &[45.92, 49.07, 54.25, 57.4, 59.14],
         SONNET => &[25.60, 30.87, 41.48, 49.87, 54.73],
         "claude-haiku-5-5" => &[18.62, 24.60, 29.98, 34.59, 36.54],
         ASTRA_63 => &[43.24, 57.24, 61.05, 62.17, 64.03],

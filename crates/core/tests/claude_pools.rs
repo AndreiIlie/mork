@@ -551,21 +551,22 @@ fn pick_account_defaults_resolves_labels_refuses_ambiguity_and_drops_claude_acco
     let mut s = Sim::new();
     s.through_brief(CARD, "web");
     // Sole Claude pool defaults automatically.
-    let sole =
-        s.operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "opus", "effort": "high"}})).unwrap();
+    let sole = s
+        .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "claude-opus-5-5", "effort": "high"}}))
+        .unwrap();
     assert_eq!(sole["pick"]["account"], "live");
 
     // With two Claude pools, picking Claude from Codex without `--account` is refused.
     s.add_claude_pool("work", Some(200), Some("Claude Work"));
     s.operator(json!({"pick": {"agent": BUILDER, "cli": "codex", "model": SOL, "effort": "xhigh"}})).unwrap();
     let ambig = s
-        .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "opus", "effort": "high"}}))
+        .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "claude-opus-5-5", "effort": "high"}}))
         .unwrap_err();
     assert!(ambig.message.contains("live") && ambig.message.contains("work"), "{}", ambig.message);
 
     // Accepting a label, switching account alone, and refusing `--account` on Codex.
     let by_label = s
-        .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "account": "Claude Work", "model": "opus", "effort": "high"}}))
+        .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "account": "Claude Work", "model": "claude-opus-5-5", "effort": "high"}}))
         .unwrap();
     assert_eq!(by_label["pick"]["account"], "work");
     s.turn_started(BUILDER);
@@ -661,8 +662,10 @@ fn auth_expired_child_holds_no_sibling_report_and_removed_pool_clears_stamp() {
         .unwrap();
     }
     let (r1, r2) = ("web-1/researcher-1", "web-1/researcher-2");
-    s.operator(json!({"pick": {"agent": r1, "cli": "claude", "account": "max", "model": "opus", "effort": "high"}}))
-        .unwrap();
+    s.operator(
+        json!({"pick": {"agent": r1, "cli": "claude", "account": "max", "model": "claude-opus-5-5", "effort": "high"}}),
+    )
+    .unwrap();
     let j1 = s.turn_started(r1);
     let j2 = s.turn_started(r2);
     let expired = SessionSeen { started: true, auth_expired: true, ..Default::default() };
@@ -815,4 +818,60 @@ fn moving_a_quota_waiting_seat_to_another_closed_pool_clears_its_old_wait() {
     assert!(!s.owed(BUILDER), "max is still reached");
     claude_week(&mut s, "max", "week", 10, false);
     assert!(s.owed(BUILDER));
+}
+
+#[test]
+fn claude_56_models_share_account_quota_and_honor_exclusions_across_efforts() {
+    let mut s = two_claude_sim();
+    s.through_brief(CARD, "web");
+    claude_week(&mut s, "max", "week", 60, false);
+    claude_week(&mut s, "team", "week", 60, false);
+    s.config.pools.get_mut("max").unwrap().exclude_models =
+        Some(vec!["claude-opus-5-6".into(), "claude-sonnet-5-6".into(), FABLE.into()]);
+
+    for model in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+        assert_eq!(choice::maker(model), Some("anthropic"));
+        for effort in Effort::ALL {
+            assert!(Cli::Claude.takes(model, effort));
+            let err = s
+                .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "account": "max", "model": model, "effort": effort.as_str()}}))
+                .unwrap_err();
+            assert!(err.message.contains("excludes"), "{model} {effort:?}: {}", err.message);
+            s.operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "account": "team", "model": model, "effort": effort.as_str()}}))
+                .unwrap();
+        }
+    }
+
+    s.config.pools.get_mut("max").unwrap().exclude_models = Some(vec![FABLE.into()]);
+    let empty = pools::Reservations::default();
+    let held_56 = pools::Reservations(
+        [("web-2/builder".to_owned(), (Cli::Claude, Some("max".to_owned()), "claude-opus-5-6".to_owned(), 200.0))]
+            .into_iter()
+            .collect(),
+    );
+    let max_before = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, OPUS, &empty, None);
+    let team_before = pools::quote(&s.state, s.ctx(), Some("team"), Cli::Claude, OPUS, &empty, None);
+    let team_after = pools::quote(&s.state, s.ctx(), Some("team"), Cli::Claude, OPUS, &held_56, None);
+    assert_eq!((team_after.spare, team_after.factor), (team_before.spare, team_before.factor));
+    let expected = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, OPUS, &held_56, None);
+    assert!(expected.open && expected.factor > max_before.factor, "before={max_before:?} after={expected:?}");
+    for model in [OPUS, "claude-sonnet-5-5", "claude-opus-5-6", "claude-sonnet-5-6"] {
+        let q = pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, model, &held_56, None);
+        assert!(q.open && q.factor == expected.factor && q.spare == expected.spare, "{model}: {q:?}");
+    }
+    let fable_limit = mork_types::usage::Limit {
+        cli: Cli::Claude,
+        account: Some(Account { id: "max".into(), plan: "max".into() }),
+        bucket: "fable".into(),
+        window: "week".into(),
+        percent: Some(100),
+        resets_at: Some((s.now + DAY_MS) / 1000),
+        reached: true,
+        seen_ms: s.now,
+    };
+    s.state.limits.insert(fable_limit.key(), fable_limit);
+    assert!(!pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, FABLE, &empty, None).open);
+    for model in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+        assert!(pools::quote(&s.state, s.ctx(), Some("max"), Cli::Claude, model, &empty, None).open);
+    }
 }

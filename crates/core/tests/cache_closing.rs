@@ -121,7 +121,7 @@ fn live_week_reached(early: i64) -> mork_types::usage::Limit {
 fn only_the_rejecting_account_can_retry_an_ordinary_or_closing_quota_wait() {
     for closing in [false, true] {
         let mut s = warm_report();
-        s.operator(json!({"pick":{"agent":FOREMAN,"model":"opus","cli":"claude","effort":"high"}})).unwrap();
+        s.operator(json!({"pick":{"agent":FOREMAN,"model":"claude-opus-5-5","cli":"claude","effort":"high"}})).unwrap();
         for _ in 0..2 {
             run_with_tools(&mut s, FOREMAN, reply("working", "Step"));
             s.operator(json!({"say":{"place":CARD,"text":"Continue."}})).unwrap();

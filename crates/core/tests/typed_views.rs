@@ -644,3 +644,69 @@ fn an_answer_needs_the_right_seat_and_a_choice_needs_an_ask() {
     assert!(s.operator(json!({"say": {"place": "web-1/builder/dm", "text": "Yes", "ask": ask}})).is_err());
     assert!(s.state.asks[&ask].open);
 }
+
+#[test]
+fn claude_56_alias_ambiguity_labels_and_benchmarks() {
+    use mork_core::views::timeline::{Mark, points};
+    use mork_types::config::{Cli, Effort, bench};
+
+    let mut s = start_at_brief();
+    let builder = |s: &Sim| room(s, CARD).sessions.into_iter().find(|a| a.agent == BUILDER).unwrap();
+    for (alias, expected) in
+        [("opus", "claude-opus-5-6 or claude-opus-5-5"), ("sonnet", "claude-sonnet-5-6 or claude-sonnet-5-5")]
+    {
+        for cli in [None, Some("claude")] {
+            let mut pick = json!({"agent": BUILDER, "model": alias});
+            if let Some(c) = cli {
+                pick["cli"] = json!(c);
+            }
+            let err = s.operator(json!({"pick": pick})).unwrap_err();
+            let tail = format!("name one by its id, {expected}");
+            assert!(err.message.contains(&tail), "{alias} ({cli:?}): {}", err.message);
+            for id in expected.split(" or ") {
+                assert_eq!(err.message.matches(id).count(), 1, "{alias}: {}", err.message);
+            }
+        }
+        let expected_id = if alias == "opus" { "claude-opus-5-5" } else { "claude-sonnet-5-5" };
+        s.operator(json!({"pick": {"agent": BUILDER, "cli": "agy", "model": alias, "effort": "high"}})).unwrap();
+        let pending = &s.state.agents[BUILDER].pending.as_ref().unwrap();
+        assert_eq!((pending.cli, pending.model.as_str(), pending.effort), (Cli::Agy, expected_id, Effort::High));
+    }
+
+    let row = builder(&s);
+    for (cli, model, label) in [
+        (Cli::Claude, "claude-opus-5-6", "Opus 5.6"),
+        (Cli::Claude, "claude-sonnet-5-6", "Sonnet 5.6"),
+        (Cli::Claude, "claude-opus-5-5", "Opus 5.5"),
+        (Cli::Claude, "claude-sonnet-5-5", "Sonnet 5.5"),
+        (Cli::Agy, "claude-opus-5-5", "Opus 5.5"),
+        (Cli::Agy, "claude-sonnet-5-5", "Sonnet 5.5"),
+    ] {
+        assert_eq!(row.choices.iter().find(|c| c.cli == cli && c.model == model).unwrap().label, label);
+    }
+    assert!(!row.choices.iter().any(|c| c.cli == Cli::Agy && c.model.ends_with("-5-6")));
+
+    for (model, effort, label) in [
+        ("claude-sonnet-5-6", Effort::Xhigh, "Sonnet 5.6"),
+        ("claude-opus-5-6", Effort::Max, "Opus 5.6"),
+        ("claude-sonnet-5-5", Effort::High, "Sonnet 5.5"),
+        ("claude-opus-5-5", Effort::High, "Opus 5.5"),
+    ] {
+        s.operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": model, "effort": effort.as_str()}}))
+            .unwrap();
+        assert_eq!(builder(&s).pending.unwrap().model.label, label);
+        let row = json!({"deliverable": "d", "model": model, "effort": effort.as_str()});
+        let (pts, _) = points(&[(1, "deliverable.completed", &row)]);
+        assert!(matches!(&pts[0].mark, Mark::Rolled { pick: Some(p), .. } if p.label == label), "{:?}", pts[0].mark);
+    }
+
+    for (model, expected) in [
+        ("claude-opus-5-6", [58.71, 58.91, 61.2, 61.99, 64.82]),
+        ("claude-sonnet-5-6", [45.92, 49.07, 54.25, 57.4, 59.14]),
+        ("claude-opus-5-5", [34.75, 48.26, 51.79, 57.52, 59.12]),
+        ("claude-sonnet-5-5", [25.60, 30.87, 41.48, 49.87, 54.73]),
+    ] {
+        let got: Vec<f64> = Effort::ALL.into_iter().map(|e| bench::benchmark(model, e).unwrap()).collect();
+        assert_eq!(got, expected, "{model}");
+    }
+}

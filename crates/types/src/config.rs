@@ -464,7 +464,7 @@ fn d_update_check_url() -> String {
     "https://mork.sh/api/version".into()
 }
 fn d_words() -> Vec<String> {
-    let mut w: Vec<String> = ["Claude", "Codex", "Anthropic", "OpenAI", "foreman", "fable", "astra"]
+    let mut w: Vec<String> = ["Claude", "Codex", "Anthropic", "OpenAI", "foreman", "fable", "astra", "sonnet"]
         .iter()
         .map(|s| (*s).to_owned())
         .collect();

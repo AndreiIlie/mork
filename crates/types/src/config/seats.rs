@@ -143,6 +143,8 @@ pub const CLAUDE_BLOCKED: &[&str] = &[
 pub const OPUS: &str = "claude-opus-5-5";
 /// GPT-6.2 Sol's model id.
 pub const SOL: &str = "gpt-6.2-sol";
+pub(super) const OPUS_56: &str = "claude-opus-5-6";
+pub(super) const SONNET_56: &str = "claude-sonnet-5-6";
 pub(super) const SONNET: &str = "claude-sonnet-5-5";
 pub(super) const ASTRA_63: &str = "gpt-6.3-astra";
 pub(super) const ASTRA: &str = "gpt-6.2-astra";
@@ -213,7 +215,9 @@ pub fn cli_of_model(model: &str) -> Option<Cli> {
 
 /// Known models offered to the operator.
 pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
-    (Cli::Claude, SONNET, "sonnet"),
+    (Cli::Claude, SONNET_56, "sonnet 5.6"),
+    (Cli::Claude, SONNET, "sonnet 5.5"),
+    (Cli::Claude, OPUS_56, "opus 5.6"),
     (Cli::Claude, OPUS, "opus 5.5"),
     (Cli::Claude, "claude-haiku-5-5", "haiku"),
     (Cli::Codex, "gpt-6.1-terra", "terra"),
@@ -223,7 +227,7 @@ pub const MODEL_CATALOG: &[(Cli, &str, &str)] = &[
     (Cli::Agy, HYDROGEN, "Hydrogen (Gemini 4)"),
     (Cli::Agy, HELIUM, "Helium (Gemini)"),
     (Cli::Agy, OPUS, "opus 5.5"),
-    (Cli::Agy, SONNET, "sonnet"),
+    (Cli::Agy, SONNET, "sonnet 5.5"),
     (Cli::Vibe, MISTRAL_5_FLASH, "Mistral 5 Flash"),
     (Cli::Claude, "claude-fable-5-2", "fable 5.2"),
     (Cli::Codex, ASTRA_63, "astra 6.3"),

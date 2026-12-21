@@ -432,7 +432,8 @@ fn rejected_reviewer_left_its_pool(switch_account: bool) -> (Sim, String, mork_t
     let spawns = [spawn_reviewer(&rc, "api"), spawn_reviewer(&rc, "tests")];
     sim.turn_sending(&foreman, &spawns, reply("working", "Spawned"));
     let (r1, r2) = (format!("{rc}/reviewer-1"), format!("{rc}/reviewer-2"));
-    sim.operator(json!({"pick": {"agent": r1, "cli": "claude", "model": "opus", "effort": "high"}})).unwrap();
+    sim.operator(json!({"pick": {"agent": r1, "cli": "claude", "model": "claude-opus-5-5", "effort": "high"}}))
+        .unwrap();
     let j1 = sim.turn_started(&r1);
     let j2 = sim.turn_started(&r2);
     let session = SessionSeen {
@@ -449,7 +450,7 @@ fn rejected_reviewer_left_its_pool(switch_account: bool) -> (Sim, String, mork_t
         sim.add_claude_pool("other", Some(200), None);
         reach_week(&mut sim, mork_types::config::Cli::Claude, Some("other"));
         sim.operator(
-            json!({"pick": {"agent": r1, "cli": "claude", "account": "other", "model": "opus", "effort": "high"}}),
+            json!({"pick": {"agent": r1, "cli": "claude", "account": "other", "model": "claude-opus-5-5", "effort": "high"}}),
         )
         .unwrap();
     } else {

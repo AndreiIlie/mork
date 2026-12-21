@@ -243,7 +243,12 @@ fn model_of(
     });
     if let Some(alias) = alias.filter(|a| !a.is_empty()) {
         if alias.iter().any(|m| m.model != alias[0].model) {
-            let ids: Vec<&str> = alias.iter().map(|m| m.model.as_str()).collect();
+            let mut ids: Vec<&str> = Vec::new();
+            for m in &alias {
+                if !ids.contains(&m.model.as_str()) {
+                    ids.push(m.model.as_str());
+                }
+            }
             return Err(format!("`{want}` names several models: name one by its id, {}", ids.join(" or ")));
         }
         found = alias;
