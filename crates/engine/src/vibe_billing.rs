@@ -69,12 +69,6 @@ fn parse_decimal(value: &Value) -> Option<f64> {
     }
 }
 
-// Keep only well-formed three-letter ASCII currency codes so malformed text never surfaces in UI or logs.
-fn parse_currency(value: Option<&Value>) -> Option<String> {
-    let trimmed = value.and_then(Value::as_str).map(str::trim)?;
-    (trimmed.len() == 3 && trimmed.bytes().all(|b| b.is_ascii_alphabetic())).then(|| trimmed.to_ascii_uppercase())
-}
-
 fn parse_initial_budget(value: Option<&Value>) -> Option<f64> {
     let amount = value.and_then(parse_decimal)?;
     VIBE_CURRENCY_UNITS_PER_USD
@@ -292,7 +286,8 @@ fn parse_billing(
         .ok_or_else(|| (VibeAuth::Unavailable, "Mistral budget omitted vibe_budget".into()))?;
     let initial = parse_initial_budget(detail.get("initial_budget"))
         .ok_or_else(|| (VibeAuth::Unavailable, "invalid Vibe initial_budget".into()))?;
-    let currency = parse_currency(detail.get("currency"));
+    let currency =
+        detail.get("currency").and_then(Value::as_str).and_then(mork_core::agents::vibe_quota::currency_code);
     let used = detail
         .get("usage_percentage")
         .and_then(parse_decimal)

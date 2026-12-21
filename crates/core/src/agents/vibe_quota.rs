@@ -26,7 +26,8 @@ pub(crate) fn auth_ok(status: &VibePoolStatus) -> bool {
     status.auth == VibeAuth::Ready && status.identity.as_ref().is_some_and(mork_types::usage::VibeIdentity::is_valid)
 }
 
-fn currency_code(raw: &str) -> Option<String> {
+/// Trims `raw` and returns an uppercased three-letter ASCII currency code, dropping malformed text.
+pub fn currency_code(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     (trimmed.len() == 3 && trimmed.bytes().all(|b| b.is_ascii_alphabetic())).then(|| trimmed.to_ascii_uppercase())
 }
@@ -82,6 +83,10 @@ pub(crate) fn period_rate(ctx: Ctx<'_>, cli: Cli, bucket: &str, account: Option<
 
 pub(crate) fn check_cli(ctx: Ctx<'_>, cli: Cli) -> Result<(), String> {
     if cli == Cli::Vibe { rate(ctx.vibe_status, ctx.now).map(drop) } else { Ok(()) }
+}
+
+pub(crate) fn auto_blocked(ctx: Ctx<'_>, cli: Cli) -> bool {
+    cli == Cli::Vibe && (ctx.config.pool_monthly("vibe").is_none() || rate(ctx.vibe_status, ctx.now).is_err())
 }
 
 /// Builds the `usage` view's Vibe allowance snapshot (while Ready, fresh, and unexpired) and any unusable-rate reason.

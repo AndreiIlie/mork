@@ -578,6 +578,49 @@ fn unusable_vibe_rate_holds_launched_engine_seat_and_moves_it_off_vibe() {
 }
 
 #[test]
+fn unpriced_or_removed_vibe_pool_moves_launched_engine_seat_and_keeps_manual_pick() {
+    let setup = |by: &str| {
+        let (mut s, _id) = setup_vibe(300.0, Some("USD"));
+        s.scores = vibe_table(&[("builder.ui", FLASH, 1672.0, 0.29), ("builder.ui", SOL, 1200.0, 0.50)]);
+        let key = mork_types::AgentKey::new(BUILDER);
+        let a = s.state.agents.get_mut(&key).unwrap();
+        a.difficulty = Some(Difficulty::parse("ui=3.0").unwrap());
+        a.session_started = true;
+        a.pending = None;
+        a.choice = Some(Choice {
+            cli: Cli::Vibe,
+            account: None,
+            model: MISTRAL_5_FLASH.into(),
+            effort: Effort::Max,
+            by: by.into(),
+        });
+        a.owed = Some(Owed::Wake);
+        (s, key)
+    };
+
+    // Removing [pools.vibe] moves a launched engine-chosen Vibe seat onto Codex.
+    let (mut s, key) = setup(choice::ENGINE);
+    s.config.pools.remove("vibe");
+    assert!(choice::held(&s.state, &s.state.agents[&key], s.ctx()));
+    s.apply(Event::Tick);
+    assert_eq!(s.state.agents[&key].pending.as_ref().or(s.state.agents[&key].choice.as_ref()).unwrap().cli, Cli::Codex);
+
+    // Dropping only monthly (even with legacy points_per_dollar present) also moves a launched engine-chosen seat.
+    let (mut s, key) = setup(choice::ENGINE);
+    let pool = s.config.pools.get_mut("vibe").unwrap();
+    pool.monthly = None;
+    pool.points_per_dollar = Some(0.30);
+    assert!(choice::held(&s.state, &s.state.agents[&key], s.ctx()));
+    s.apply(Event::Tick);
+    assert_eq!(s.state.agents[&key].pending.as_ref().or(s.state.agents[&key].choice.as_ref()).unwrap().cli, Cli::Codex);
+
+    // An operator's manual Vibe pick keeps running without [pools.vibe].
+    let (mut s, key) = setup("operator");
+    s.config.pools.remove("vibe");
+    assert!(!choice::held(&s.state, &s.state.agents[&key], s.ctx()));
+}
+
+#[test]
 fn vibe_monthly_reservations_cap_spare_in_normal_and_burn_stances() {
     let mut s = Sim::new();
     let now = s.now;
