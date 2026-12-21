@@ -1823,13 +1823,20 @@ exit:
 
         let rpc_script = format!(
             r#"read -r l1
+case "$l1" in *'"id":1'*) ;; *) exit 1 ;; esac
+case "$l1" in *'"method":"initialize"'*) ;; *) exit 1 ;; esac
 test "$VIBE_TOKEN_STORE" = "file" && test "$VIBE_CLI_OIDC_ENABLED" = "1" && test "$VIBE_DISABLE_EXTERNAL_MONITORING" = "1" && test -z "$MISTRAL_API_KEY" && test ! -e "{shared}"
 printf '{{"jsonrpc":"2.0","id":1,"result":{{"serverInfo":{{"name":"vibe","version":"3.2.7"}},"cliAuthMechanism":"oidc"}}}}\n'
 read -r l2
+test "$l2" = '{{"jsonrpc":"2.0","method":"initialized","params":{{}}}}' || exit 1
 read -r l3
+case "$l3" in *'"id":2'*) ;; *) exit 1 ;; esac
+case "$l3" in *'"method":"session/start"'*) ;; *) exit 1 ;; esac
 sid=$(printf '%s' "$l3" | sed -n 's/.*"sessionId":"\([^"]*\)".*/\1/p')
 printf '{{"jsonrpc":"2.0","id":2,"result":{{"state":{{"format":"vibe.public-session-state/v1","eventId":0,"session":{{"id":"%s","status":"idle","createdAt":0,"updatedAt":0}}}}}}}}\n' "$sid"
 read -r l4
+case "$l4" in *'"id":3'*) ;; *) exit 1 ;; esac
+case "$l4" in *'"method":"account/read"'*) ;; *) exit 1 ;; esac
 if grep -q user-1 "$HOME/.vibe/oidc_tokens.json"; then
   printf '%s' '{refreshed}' > "$HOME/.vibe/oidc_tokens.json.tmp" && mv "$HOME/.vibe/oidc_tokens.json.tmp" "$HOME/.vibe/oidc_tokens.json"
 fi
@@ -1958,17 +1965,28 @@ printf '{{"jsonrpc":"2.0","id":3,"result":{{"account":{{"status":"ready","plan":
         });
         let poll_rpc = r#"python3 -u -c '
 import json, sys
+stage = 0
 for line in sys.stdin:
-    msg = json.loads(line)
+    raw = line.rstrip("\n")
+    msg = json.loads(raw)
     m, mid = msg.get("method"), msg.get("id")
-    if m == "initialize":
+    if stage == 0 and m == "initialize" and mid == 1:
+        stage = 1
         print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"cliAuthMechanism":"oidc"}}), flush=True)
-    elif m == "session/start":
+    elif stage == 1 and raw == "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}":
+        stage = 2
+    elif stage == 2 and m == "session/start" and mid == 2:
+        stage = 3
         sid = msg["params"]["sessionId"]
         print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"state":{"session":{"id":sid}}}}), flush=True)
-    elif m == "account/read":
+    elif stage == 3 and m == "account/read" and mid == 3:
+        stage = 4
         print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"account":{"status":"ready","plan":{"kind":"chat","name":"INDIVIDUAL","title":"Pro"},"organizationId":"org-1","workspaceId":"ws-1","budget":{"usagePercentage":12.0,"resetAt":"2030-06-01T00:00:00Z","paygEnabled":False}}}}), flush=True)
         break
+    else:
+        raise SystemExit(f"unexpected rpc line at stage {stage}")
+if stage != 4:
+    raise SystemExit(f"incomplete handshake at stage {stage}")
 '"#;
         rig.set_env("MORK_TEST_VIBE_BILLING_BASE", &billing_base);
         (billing_base, stop_srv, server, poll_rpc)
@@ -2000,29 +2018,37 @@ assert not (vdir / ".env").exists()
 cfg = (vdir / "config.toml").read_text()
 assert "enable_mcp = false" in cfg and "enable_connectors = false" in cfg
 sid = None
+stage = 0
+expected_open = "session/start" if mode == "fresh" else "session/resume"
 for line in sys.stdin:
-    msg = json.loads(line)
+    raw = line.rstrip("\n")
+    msg = json.loads(raw)
     m, mid = msg.get("method"), msg.get("id")
-    if m == "initialize":
+    if stage == 0 and m == "initialize" and mid == 1:
         assert msg["params"]["clientInfo"]["entrypoint"] == "cli"
+        stage = 1
         print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{"cliAuthMechanism":"oidc"}}}}), flush=True)
-    elif m == "session/start":
+    elif stage == 1 and raw == "{{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{{}}}}":
+        stage = 2
+    elif stage == 2 and m == expected_open and mid == 2:
         p = msg["params"]
-        assert p["sessionOnly"] is True and p["model"] == "mistral-5-flash" and p["reasoningEffort"] == "max"
-        assert "firstTurn" not in p
-        disabled = p["agentConfig"]["disabledTools"]
-        assert "task" in disabled and "ask_user_question" in disabled
-        sid = p["sessionId"]
-        print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{"state":{{"session":{{"id":sid,"model":"mistral-5-0-flash","reasoningEffort":"max","status":{{"type":"idle"}}}}}}}}}}), flush=True)
-    elif m == "session/resume":
-        p = msg["params"]
-        assert p["interruptLeftTurn"] is True
-        sid = p["sessionId"]
-        effort = "high" if mode == "mismatch" else "max"
+        if m == "session/start":
+            assert p["sessionOnly"] is True and p["model"] == "mistral-5-flash" and p["reasoningEffort"] == "max"
+            assert "firstTurn" not in p
+            disabled = p["agentConfig"]["disabledTools"]
+            assert "task" in disabled and "ask_user_question" in disabled
+            sid = p["sessionId"]
+            effort = "max"
+        else:
+            assert p["interruptLeftTurn"] is True
+            sid = p["sessionId"]
+            effort = "high" if mode == "mismatch" else "max"
+        stage = 3
         print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{"state":{{"session":{{"id":sid,"model":"mistral-5-0-flash","reasoningEffort":effort,"status":{{"type":"idle"}}}}}}}}}}), flush=True)
-    elif m == "turn/start":
+    elif stage == 3 and m == "turn/start":
         if mode == "mismatch":
             raise SystemExit("BUG: turn/start sent after effort mismatch")
+        stage = 4
         print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{"turn":{{"id":"turn-1","sessionId":sid,"status":"in_progress"}}}}}}), flush=True)
         print(json.dumps({{"jsonrpc":"2.0","method":"session/statsUpdated","params":{{"sessionId":sid,"contextWindow":1048576,"stats":{{"sessionPromptTokens":500,"sessionCachedTokens":100,"sessionCompletionTokens":50,"contextTokens":400}}}}}}), flush=True)
         if mode == "cancel":
@@ -2031,12 +2057,14 @@ for line in sys.stdin:
         reply = json.dumps({{"message": "vibe-" + mode}})
         print(json.dumps({{"jsonrpc":"2.0","method":"turn/completed","params":{{"sessionId":sid,"turn":{{"id":"turn-1","sessionId":sid,"status":"completed","finalAnswer":reply}}}}}}), flush=True)
         break
-    elif m == "turn/interrupt":
+    elif stage == 4 and mode == "cancel" and m == "turn/interrupt":
         assert msg["params"]["sessionId"] == sid and msg["params"]["expectedTurnId"] == "turn-1"
         (pathlib.Path(os.environ["HOME"]) / "vibe-interrupted").write_text("ok")
         print(json.dumps({{"jsonrpc":"2.0","id":mid,"result":{{}}}}), flush=True)
         print(json.dumps({{"jsonrpc":"2.0","method":"turn/completed","params":{{"sessionId":sid,"turn":{{"id":"turn-1","sessionId":sid,"status":"interrupted"}}}}}}), flush=True)
         break
+    else:
+        raise SystemExit(f"unexpected rpc line at stage {{stage}}")
 '"#
             )
         };

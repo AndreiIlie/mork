@@ -18,6 +18,8 @@ pub(crate) const TURN_ID: u64 = 3;
 const INTERRUPT_ID: u64 = 4;
 // Steers are numbered apart from the handshake and interrupt requests.
 const FIRST_STEER: u64 = 100;
+// Vibe 3.2.7 requires an explicit empty params object on initialized.
+const INITIALIZED_NOTIFICATION: &str = r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#;
 
 // Built-in and Vibe-provided tools that spawn subagents/sessions, prompt a person, or act outside a Mork seat.
 const ALWAYS_DISABLED_TOOLS: &str = "task ask_user_question start_session send_to_session list_sessions read_session \
@@ -223,8 +225,7 @@ impl Vibe {
             self.done = true;
             return Vec::new();
         }
-        let initialized = json!({"jsonrpc": "2.0", "method": "initialized"});
-        vec![initialized.to_string(), self.open_session()]
+        vec![INITIALIZED_NOTIFICATION.to_owned(), self.open_session()]
     }
 
     fn on_open(&mut self, ev: &Value) -> Vec<String> {
@@ -448,7 +449,7 @@ pub fn account_exchange(
     write_rpc(stdin, init_request("mork vibe billing"))?;
     let init = wait_rpc(rx, INIT_ID, start, cut)?;
     verify_init(&init).map_err(io::Error::other)?;
-    write_rpc(stdin, json!({"jsonrpc": "2.0", "method": "initialized"}))?;
+    write_rpc(stdin, INITIALIZED_NOTIFICATION)?;
     write_rpc(
         stdin,
         json!({
@@ -471,7 +472,7 @@ pub fn account_exchange(
     account.get("result").cloned().ok_or_else(|| io::Error::other("vibe-app-server account/read omitted result"))
 }
 
-fn write_rpc(stdin: &mut impl io::Write, msg: Value) -> io::Result<()> {
+fn write_rpc(stdin: &mut impl io::Write, msg: impl std::fmt::Display) -> io::Result<()> {
     writeln!(stdin, "{msg}")?;
     stdin.flush()
 }
@@ -524,6 +525,7 @@ mod tests {
 
         let step2 = d.output(&json!({"id": INIT_ID, "result": {"cliAuthMechanism": "oidc"}}));
         assert_eq!(step2.len(), 2);
+        assert_eq!(step2[0], r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#);
         let start_req: Value = serde_json::from_str(&step2[1]).unwrap();
         assert_eq!(start_req["method"], "session/start");
         assert_eq!(start_req["params"]["sessionOnly"], true);
@@ -551,6 +553,25 @@ mod tests {
     }
 
     #[test]
+    fn failed_init_emits_nothing_and_does_not_open_session() {
+        let sid = "77777777-7777-4777-8777-777777777777";
+        let bad_inits = [
+            json!({"id": INIT_ID, "result": {"cliAuthMechanism": "api_key"}}),
+            json!({"id": INIT_ID, "result": {}}),
+            json!({"id": INIT_ID}),
+            json!({"id": INIT_ID, "error": {"code": -32000, "message": "raw-init-secret"}}),
+        ];
+        for (session, new_session) in [(None, Some(sid)), (Some(sid), None)] {
+            for bad in &bad_inits {
+                let (mut d, open) = Vibe::start(params(session, new_session, false), "Hi", None);
+                assert_eq!(open.len(), 1);
+                assert!(d.output(bad).is_empty(), "must emit nothing after failed initialize: {bad}");
+                assert!(d.done());
+            }
+        }
+    }
+
+    #[test]
     fn fails_closed_without_turn_start_on_missing_or_wrong_effort_model_or_id() {
         let sid = "22222222-2222-4222-8222-222222222222";
         for bad in [
@@ -560,8 +581,12 @@ mod tests {
             json!({"id": sid, "model": "mistral-large-4-0", "reasoningEffort": "max", "status": {"type": "idle"}}),
             json!({"id": "33333333-3333-4333-8333-333333333333", "model": MISTRAL_5_FLASH, "reasoningEffort": "max", "status": {"type": "idle"}}),
         ] {
-            let (mut d, _) = Vibe::start(params(Some(sid), None, true), "Resume", None);
+            let (mut d, open) = Vibe::start(params(Some(sid), None, true), "Resume", None);
+            assert_eq!(open.len(), 1);
+            assert_eq!(serde_json::from_str::<Value>(&open[0]).unwrap()["method"], "initialize");
             let step2 = d.output(&json!({"id": INIT_ID, "result": {"cliAuthMechanism": "oidc"}}));
+            assert_eq!(step2.len(), 2);
+            assert_eq!(step2[0], r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#);
             let resume_req: Value = serde_json::from_str(&step2[1]).unwrap();
             assert_eq!(resume_req["method"], "session/resume");
             assert_eq!(resume_req["params"]["interruptLeftTurn"], true);
@@ -634,12 +659,28 @@ mod tests {
         let mut sent = Vec::new();
         let res = account_exchange(&mut sent, &rx, sid, "/tmp/login", Duration::from_secs(2)).unwrap();
         assert_eq!(res["account"]["status"], "ready");
-        let lines: Vec<Value> =
-            String::from_utf8(sent).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let raw = String::from_utf8(sent).unwrap();
+        let raw_lines: Vec<&str> = raw.lines().collect();
+        assert_eq!(raw_lines.len(), 4);
+        assert_eq!(raw_lines[1], r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#);
+        let lines: Vec<Value> = raw_lines.iter().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(lines[0]["method"], "initialize");
-        assert_eq!(lines[1]["method"], "initialized");
         assert_eq!(lines[2]["method"], "session/start");
         assert_eq!(lines[3]["method"], "account/read");
+
+        for bad_init in [
+            json!({"id": INIT_ID, "result": {"cliAuthMechanism": "api_key"}}),
+            json!({"id": INIT_ID, "result": {}}),
+            json!({"id": INIT_ID}),
+        ] {
+            let (tx_bad, rx_bad) = std::sync::mpsc::channel();
+            tx_bad.send(bad_init.to_string()).unwrap();
+            let mut sent_bad = Vec::new();
+            assert!(account_exchange(&mut sent_bad, &rx_bad, sid, "/tmp/login", Duration::from_secs(2)).is_err());
+            let bad_raw = String::from_utf8(sent_bad).unwrap();
+            assert_eq!(bad_raw.lines().count(), 1, "must emit only initialize on bad init: {bad_init}");
+            assert!(!bad_raw.contains("initialized") && !bad_raw.contains("session/start"));
+        }
 
         // Mismatched session ID fails closed before sending account/read.
         let (tx2, rx2) = std::sync::mpsc::channel();
@@ -675,6 +716,11 @@ mod tests {
                 account_exchange(&mut sent3, &rx3, sid, "/tmp/login", Duration::from_secs(2)).unwrap_err().to_string();
             assert_eq!(err, format!("vibe-app-server RPC {fail_at} failed (Some(-32000))"));
             assert!(!err.contains("raw-account-payload"));
+            if fail_at == INIT_ID {
+                let raw3 = String::from_utf8(sent3).unwrap();
+                assert_eq!(raw3.lines().count(), 1);
+                assert!(!raw3.contains("initialized") && !raw3.contains("session/start"));
+            }
         }
     }
 }
