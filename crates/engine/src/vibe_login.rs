@@ -441,6 +441,8 @@ mod tests {
         assert!(!rig.run(Some(b"{}"), true, true).unwrap());
         assert_eq!(fs::read(rig.shared()).unwrap(), old);
 
+        // A sibling test's fork can briefly inherit the prior run's flock fd before exec closes it.
+        let rig = Rig::new(Some(&old));
         let first = Trusted::try_begin(&rig.home).unwrap().unwrap();
         assert!(Trusted::try_begin(&rig.home).unwrap().is_none());
         fs::write(rig.copy(), &new).unwrap();
