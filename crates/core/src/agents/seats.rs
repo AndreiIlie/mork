@@ -6,7 +6,6 @@ use mork_types::state::{Agent, AgentStatus, Job, Owed, Place, Settlement};
 use mork_types::{AgentKey, CardId, JobId};
 use serde_json::json;
 
-use super::turns::CUT_NOTE;
 use crate::decide::{Ctx, Decision, Intent};
 use crate::messages::places;
 use crate::post::Poster;
@@ -108,7 +107,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
             fresh(a);
         }
         AgentStatus::Stopped | AgentStatus::Cut if stopped_last || matches!(a.status, AgentStatus::Cut) => {
-            a.owed = Some(retry(state, a, format!("{CUT_NOTE}\n\n{last}"), previous));
+            a.owed = Some(retry(state, a, super::turns::cut_noted(&last), previous));
         }
         // Work still owed (a wake a missing wall held back) runs as it was owed (M1.10).
         AgentStatus::Error { .. } if a.owed.is_some() => {}
@@ -158,13 +157,15 @@ fn retry(state: &State, a: &Agent, prompt: String, job: Option<&Job>) -> Owed {
     let request = ran.filter(|j| j.corrects.is_none()).map(|j| super::turns::request_of(state, j));
     let opening = request.filter(|r| r.opening && prompt.ends_with(r.request_text()));
     let asked = opening.and(ran).or(job);
+    let entity_not_found_retried = job.is_some_and(|j| j.entity_not_found_retried);
     Owed::Retry {
         resume: a.session_started,
         corrects: None,
         head: asked.and_then(|j| j.head.clone()),
         seen: asked.and_then(|j| j.seen),
         request: opening.map(|r| r.id.clone()),
-        retries: None,
+        retries: job.filter(|j| j.entity_not_found_retried).map(|j| j.id.clone()),
+        entity_not_found_retried,
         prompt,
     }
 }

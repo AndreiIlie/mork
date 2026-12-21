@@ -477,3 +477,87 @@ fn fresh_on_idle_seat_clears_live_seen_context() {
     let contexts = engine.usage()["usage"]["contexts"].as_array().unwrap().clone();
     assert!(contexts.iter().all(|c| c["agent"] != AGENT), "{contexts:?}");
 }
+
+#[test]
+fn missing_entity_not_found_retried_defaults_false_and_upgrades_from_v77() {
+    let fixture = Fixture::new();
+    let store = Store::open(&fixture.home.state_db(), "test").unwrap();
+    assert_eq!(store.version, crate::store::schema::NEWEST);
+    assert_eq!(crate::store::schema::DRAINED, 76);
+    let mut job_val = serde_json::to_value(&store.load().unwrap().jobs[JOB]).unwrap();
+    job_val.as_object_mut().unwrap().remove("entity_not_found_retried");
+    let mut agent_val = serde_json::to_value(&store.load().unwrap().agents[AGENT]).unwrap();
+    agent_val["owed"] = json!({"why": "retry", "prompt": PROMPT, "resume": true, "corrects": null});
+    drop(store);
+
+    let conn = rusqlite::Connection::open(fixture.home.state_db()).unwrap();
+    conn.execute("UPDATE jobs SET data = ?1 WHERE id = ?2", rusqlite::params![job_val.to_string(), JOB]).unwrap();
+    conn.execute(
+        "UPDATE entities SET data = ?1 WHERE kind = 'agent' AND id = ?2",
+        rusqlite::params![agent_val.to_string(), AGENT],
+    )
+    .unwrap();
+    conn.pragma_update(None, "user_version", 77).unwrap();
+    drop(conn);
+
+    let reopened = Store::open(&fixture.home.state_db(), "test").unwrap();
+    assert_eq!(reopened.version, crate::store::schema::NEWEST);
+    let state = reopened.load().unwrap();
+    assert!(!state.jobs[JOB].entity_not_found_retried);
+    assert!(matches!(state.agents[AGENT].owed, Some(Owed::Retry { entity_not_found_retried: false, .. })));
+}
+
+#[test]
+fn agy_entity_not_found_recovers_one_retry_then_surfaces_error_when_spent() {
+    const EXACT_404: &str = "NOT_FOUND (code 404): Requested entity was not found.";
+    let seed = |spent: bool| {
+        let fixture = Fixture::new();
+        let mut engine = fixture.open();
+        let card = Card::new("fac-99".into(), "test", "Retry", Mode::Full, 1, 1);
+        let who = Who { key: AGENT.into(), seat: "echo".into(), role: Role::Echo, place: "fac-99".into() };
+        let mut job = engine.state.jobs[JOB].clone();
+        job.spec.argv = ["agy", "--model", "gemini-4-neon-high"].map(str::to_owned).into();
+        job.spec.live = None;
+        job.entity_not_found_retried = spent;
+        let mut agent = new_agent(&who);
+        agent.status = AgentStatus::Working { job: job.id.clone() };
+        engine
+            .store
+            .commit(&[Change::PutCard(Box::new(card)), Change::PutAgent(agent), Change::PutJob(Box::new(job))], &[], 2)
+            .unwrap();
+        drop(engine);
+        fs::write(fixture.dir.out(), "").unwrap();
+        fixture.output(json!({"event": "init", "conversation_id": "conv-1"}));
+        fixture.output(
+            json!({"event": "result", "result": {"status": "ERROR", "error": EXACT_404, "finished_reason": "error"}}),
+        );
+        files::write_json(
+            &fixture.dir.exit_path(),
+            &ExitRecord { code: Some(0), signal: None, ended_ms: 3, stopped: false, left: vec![], error: None },
+        )
+        .unwrap();
+        fixture
+    };
+
+    // Unspent retry recovers to Owed::Retry with the check-completed-steps note and no error ask.
+    let first = seed(false);
+    let engine = first.replay();
+    assert_eq!(engine.state.jobs[JOB].settled, Some(Settlement::Failed { words: EXACT_404.into() }));
+    assert!(engine.state.asks.is_empty());
+    let agent = &engine.state.agents[AGENT];
+    assert_eq!(agent.status, AgentStatus::Idle);
+    assert!(matches!(
+        &agent.owed,
+        Some(Owed::Retry { resume: true, retries: Some(id), entity_not_found_retried: true, prompt, .. })
+            if id == JOB && prompt.contains("Check completed steps before continuing") && prompt.ends_with(PROMPT)
+    ));
+
+    // An already-spent retry failing again surfaces AgentStatus::Error and an AskKind::Error with no loop.
+    let second = seed(true);
+    let engine = second.replay();
+    assert_eq!(engine.state.jobs[JOB].settled, Some(Settlement::Failed { words: EXACT_404.into() }));
+    assert!(matches!(engine.state.agents[AGENT].status, AgentStatus::Error { .. }));
+    assert!(engine.state.agents[AGENT].owed.is_none());
+    let asks: Vec<_> = engine.state.asks.values().filter(|a| a.open && a.kind == AskKind::Error).collect();
+    assert_eq!(asks.len(), 1);
+}

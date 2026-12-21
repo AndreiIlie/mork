@@ -385,3 +385,97 @@ fn gemini_helium_argv_selection_and_limit_window() {
     let w = agy::limit_window(&argv, &st).unwrap();
     assert_eq!((w.bucket.as_str(), w.reached), ("account", true));
 }
+
+const EXACT_ENTITY_404: &str = "NOT_FOUND (code 404): Requested entity was not found.";
+
+fn agy_result_line(result: serde_json::Value) -> String {
+    json!({"event": "result", "result": result}).to_string()
+}
+
+#[test]
+fn agy_entity_not_found_matches_only_exact_first_terminal_result() {
+    let argv = agy_argv(Some("conv-1"));
+    for reason in [Some(json!("error")), Some(serde_json::Value::Null), None] {
+        let mut r = json!({"status": "ERROR", "error": EXACT_ENTITY_404});
+        if let Some(reason) = reason {
+            r["finished_reason"] = reason;
+        }
+        let st = agy_settled(&argv, &[agy_result_line(r.clone())], "");
+        assert!(st.entity_not_found, "expected match for {r}");
+        assert_eq!(st.result, Some(Err(EXACT_ENTITY_404.to_owned())));
+    }
+
+    let ok_first = agy_result_line(json!({"status": "SUCCESS", "structured_output": {"outcome": "working"}}));
+    let exact_line = agy_result_line(json!({"status": "ERROR", "error": EXACT_ENTITY_404, "finished_reason": "error"}));
+    let other_err = agy_result_line(json!({"status": "ERROR", "error": "other", "finished_reason": "error"}));
+    let st = agy_settled(&argv, &[ok_first, exact_line.clone()], "");
+    assert!(!st.entity_not_found, "second result after SUCCESS must not match");
+    let st = agy_settled(&argv, &[exact_line.clone(), other_err], "");
+    assert!(st.entity_not_found, "first matching result must hold over later result");
+
+    // Near misses in result fields and top-level fallbacks must not qualify.
+    let near_misses = [
+        json!({"event": "result", "result": {"status": "SUCCESS", "error": EXACT_ENTITY_404, "finished_reason": "error"}}),
+        json!({"event": "result", "result": {"status": "error", "error": EXACT_ENTITY_404, "finished_reason": "error"}}),
+        json!({"event": "result", "result": {"error": EXACT_ENTITY_404, "finished_reason": "error"}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": format!("{EXACT_ENTITY_404} "), "finished_reason": "error"}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": format!("prefix {EXACT_ENTITY_404}"), "finished_reason": "error"}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": "404 Not Found", "finished_reason": "error"}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": "conversation \"conv-1\" not found", "finished_reason": "error"}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": {"code": 404, "message": "Requested entity was not found."}, "finished_reason": "error"}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": EXACT_ENTITY_404, "finished_reason": "print_timeout"}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": EXACT_ENTITY_404, "finished_reason": "other"}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": EXACT_ENTITY_404, "finished_reason": ""}}),
+        json!({"event": "result", "result": {"status": "ERROR", "error": EXACT_ENTITY_404, "finished_reason": 1}}),
+        json!({"event": "result", "status": "ERROR", "error": EXACT_ENTITY_404, "finished_reason": "error", "result": {}}),
+        json!({"event": "step_update", "step_update": {"step_type": "tool", "step_index": 1, "state": "DONE", "tool_info": {"error": EXACT_ENTITY_404}}}),
+        json!({"event": "step_update", "step_update": {"step_type": "agent_response", "state": "DONE", "text": EXACT_ENTITY_404}}),
+    ];
+    for ev in near_misses {
+        let st = agy_settled(&argv, &[ev.to_string()], EXACT_ENTITY_404);
+        assert!(!st.entity_not_found, "unexpected match for {ev}");
+    }
+
+    // Stderr alone never triggers the flag, while non-matching stderr leaves a matching result flagged.
+    let st = agy_settled(&argv, &[], EXACT_ENTITY_404);
+    assert!(!st.entity_not_found);
+}
+
+#[test]
+fn agy_entity_not_found_clears_on_lost_conversation_keeps_quota_and_excludes_other_clis() {
+    let argv = agy_argv(Some("conv-1"));
+    let exact_line = agy_result_line(json!({"status": "ERROR", "error": EXACT_ENTITY_404, "finished_reason": "error"}));
+
+    // A wrong-thread init or stderr resume-not-found marks the conversation lost and clears the retry flag.
+    let wrong_init = json!({"event": "init", "conversation_id": "conv-2"}).to_string();
+    let st = agy_settled(&argv, &[wrong_init, exact_line.clone()], "");
+    assert!(!st.entity_not_found && matches!(st.result, Some(Err(_))));
+    let st = agy_settled(&argv, std::slice::from_ref(&exact_line), "error: conversation \"conv-1\" not found\n");
+    assert!(!st.entity_not_found && st.result == Some(Err(AGY_LOST.to_owned())));
+
+    // Stderr quota error sets limit_rejected alongside entity_not_found so core quota handling wins.
+    let stderr = "AGY_ERROR {\"error\": {\"code\": 429, \"status\": \"RESOURCE_EXHAUSTED\"}}\n";
+    let st = agy_settled(&argv, std::slice::from_ref(&exact_line), stderr);
+    assert!(st.entity_not_found && st.limit_rejected.is_some());
+
+    // Other CLI parsers never set entity_not_found even when fed the exact error text.
+    let mut claude_st = StreamState::default();
+    claude::read_line(
+        &mut claude_st,
+        &json!({"type": "result", "is_error": true, "result": EXACT_ENTITY_404}).to_string(),
+    );
+    assert!(!claude_st.entity_not_found);
+    let mut codex_st = StreamState::default();
+    codex::read_line(
+        &mut codex_st,
+        &json!({"type": "turn.failed", "error": {"message": EXACT_ENTITY_404}}).to_string(),
+    );
+    assert!(!codex_st.entity_not_found);
+    let mut app_st = StreamState::default();
+    mork_engine::cli::appserver::read_line(
+        &mut app_st,
+        &json!({"method": "turn/completed", "params": {"turn": {"status": "failed", "error": {"message": EXACT_ENTITY_404}}}}).to_string(),
+        0,
+    );
+    assert!(!app_st.entity_not_found);
+}

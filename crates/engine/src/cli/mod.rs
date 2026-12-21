@@ -41,6 +41,8 @@ pub struct StreamState {
     pub auth_expired: bool,
     /// The provider refused the turn for a content policy (fac-827).
     pub policy_refused: bool,
+    /// agy's first terminal `result` matched the exact requested-entity 404 error.
+    pub entity_not_found: bool,
     /// The steps, in words, once each (1.4.8, Claude 8; Codex 4).
     pub steps: Vec<Step>,
     /// What the seat says it is doing until its next step (Codex's commentary).

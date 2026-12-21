@@ -89,6 +89,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         interrupted: false,
         corrects: None,
         retry_of: None,
+        entity_not_found_retried: false,
         continues: None,
         opening: false,
         io_copies: BTreeMap::new(),
@@ -216,6 +217,7 @@ impl Engine {
         job.specification_bytes = plan.specification_bytes;
         job.corrects = plan.corrects.clone();
         job.retry_of = plan.retry_of.clone();
+        job.entity_not_found_retried = plan.entity_not_found_retried;
         job.io_copies = copies;
         job.staged = staged;
         Ok((job, session))

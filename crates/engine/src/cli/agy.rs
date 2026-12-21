@@ -91,6 +91,7 @@ pub fn settle(argv: &[String], st: &mut StreamState, stderr: &str) {
 // The resumed session is gone: nothing the turn showed of it stands, its quota stop included.
 fn lost(st: &mut StreamState, words: String) {
     st.limit_rejected = None;
+    st.entity_not_found = false;
     st.answered = false;
     st.compacted = false;
     st.context = None;
@@ -325,6 +326,15 @@ fn usage(st: &mut StreamState, r: &Value, conversation: Option<String>) {
     }
 }
 
+const ENTITY_NOT_FOUND_ERROR: &str = "NOT_FOUND (code 404): Requested entity was not found.";
+
+fn is_entity_not_found(r: &Value) -> bool {
+    r.get("status").and_then(Value::as_str) == Some("ERROR")
+        && r.get("error").and_then(Value::as_str) == Some(ENTITY_NOT_FOUND_ERROR)
+        && (matches!(r.get("finished_reason"), None | Some(Value::Null))
+            || r.get("finished_reason").and_then(Value::as_str) == Some("error"))
+}
+
 // The first result holds: a reply in its schema's shape, else its words, which the checker refuses; a failed or timed
 // out turn is an error.
 fn result(st: &mut StreamState, ev: &Value, r: &Value) {
@@ -332,6 +342,7 @@ fn result(st: &mut StreamState, ev: &Value, r: &Value) {
     if st.result.is_some() {
         return;
     }
+    st.entity_not_found = is_entity_not_found(r);
     let field = |k: &str| r.get(k).or_else(|| ev.get(k)).and_then(Value::as_str).filter(|v| !v.is_empty());
     let status = field("status").unwrap_or("no status");
     if status == "SUCCESS" {

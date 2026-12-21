@@ -202,10 +202,7 @@ fn failed_or_waits(
     ctx: Ctx<'_>,
 ) -> Settlement {
     if session.credit_rejected.is_some() {
-        a.owed = Some(retry_of(p.state, a, job, false));
-        a.status = AgentStatus::Idle;
-        a.not_before = None;
-        return Settlement::Failed { words: words.to_owned() };
+        return retry_immediately(p, a, job, words, false);
     }
     if session.auth_expired
         && let Some(account) = job.account.as_deref()
@@ -225,7 +222,17 @@ fn failed_or_waits(
         wait_for_limit(p, a, job, until, session, ctx);
         return Settlement::Failed { words: words.to_owned() };
     }
+    if session.entity_not_found && !job.entity_not_found_retried {
+        return retry_immediately(p, a, job, words, true);
+    }
     failed(p, a, words)
+}
+
+fn retry_immediately(p: &mut Poster<'_>, a: &mut Agent, job: &Job, words: &str, entity_not_found: bool) -> Settlement {
+    a.owed = Some(retry_of(p.state, a, job, false, entity_not_found));
+    a.status = AgentStatus::Idle;
+    a.not_before = None;
+    Settlement::Failed { words: words.to_owned() }
 }
 
 // A child's policy refusal goes to its parent, never to an error ask (fac-827): the CLI its turn launched on.
@@ -240,7 +247,7 @@ fn in_error(a: &mut Agent, words: &str) {
 }
 
 fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, account: &str, ctx: Ctx<'_>) {
-    a.owed = Some(retry_of(p.state, a, job, false));
+    a.owed = Some(retry_of(p.state, a, job, false, false));
     let pool = super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref());
     let moved = pool.as_deref().is_none_or(|pool| {
         super::models::turn_elsewhere(p.state, a, ctx, pool) || super::choice::after_limit(p, a, ctx, true)
@@ -316,7 +323,7 @@ fn wake_after(a: &mut Agent, woken: bool) {
 
 // `reported`: the turn's own stream told the limit, not only a stored reading.
 fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, session: &SessionSeen, ctx: Ctx<'_>) {
-    a.owed = Some(retry_of(p.state, a, job, false));
+    a.owed = Some(retry_of(p.state, a, job, false, false));
     let hit = session
         .rejected_pool
         .clone()
@@ -335,20 +342,23 @@ fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, sess
 
 // A retry keeps its turn's head and news (M4.2) and what it corrected, and runs its request again: an opening one's
 // first try's, named, its cut note kept once any try was cut (fac-626); a correction its own prompt.
-fn retry_of(state: &State, a: &Agent, job: &Job, cut: bool) -> Owed {
+fn retry_of(state: &State, a: &Agent, job: &Job, cut: bool, entity_not_found: bool) -> Owed {
     let request = job.corrects.is_none().then(|| super::turns::request_of(state, job));
     let opening = request.filter(|r| r.opening);
-    let retries = cut.then(|| job.id.clone());
-    let cut = cut || (opening.is_some() && job.request_text().starts_with(super::turns::CUT_NOTE));
+    let (had_cut, had_enf, _) = super::turns::retry_notes(job.request_text());
+    let cut = cut || (opening.is_some() && had_cut);
+    let entity_not_found = entity_not_found || (opening.is_some() && had_enf);
+    let entity_not_found_retried = entity_not_found || job.entity_not_found_retried;
     let prompt = request.unwrap_or(job).request_text();
     Owed::Retry {
-        prompt: if cut { super::turns::cut_noted(prompt) } else { prompt.to_owned() },
+        prompt: super::turns::noted(prompt, cut, entity_not_found),
         resume: a.session_started,
         corrects: job.corrects.clone(),
         head: job.head.clone(),
         seen: job.seen,
         request: opening.map(|r| r.id.clone()),
-        retries,
+        retries: (cut || entity_not_found_retried).then(|| job.id.clone()),
+        entity_not_found_retried,
     }
 }
 
@@ -370,7 +380,7 @@ fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job) -> Settlement {
         crate::messages::asks::raise(p, r);
     } else {
         a.status = AgentStatus::Idle;
-        a.owed = Some(retry_of(p.state, a, job, true));
+        a.owed = Some(retry_of(p.state, a, job, true, false));
     }
     Settlement::Cut
 }

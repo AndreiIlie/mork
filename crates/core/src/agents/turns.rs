@@ -24,6 +24,8 @@ pub struct SessionSeen {
     pub auth_expired: bool,
     /// The provider refused the turn for a content policy (fac-827).
     pub policy_refused: bool,
+    /// agy's first terminal `result` matched the exact requested-entity 404 error.
+    pub entity_not_found: bool,
     /// That limit's reset, in epoch seconds, when the stream gave one.
     pub limit_reset: Option<i64>,
     pub rejected_pool: Option<String>,
@@ -53,10 +55,43 @@ pub struct SessionSeen {
 /// The note a cut turn's retry starts with (1.4.6.4).
 pub(super) const CUT_NOTE: &str = "Your previous turn was cut off before it finished. Before redoing anything outward, check whether it already happened.";
 
+/// The note an agy turn's retry after the exact requested-entity 404 starts with.
+pub(super) const ENTITY_NOT_FOUND_NOTE: &str = "Your previous turn failed with `NOT_FOUND (code 404): Requested entity was not found.` before finishing. Some steps may already have run. Check completed steps before continuing, and do not redo outward actions that already happened.";
+
+// Strips leading retry notes so chained retries never stack duplicates and CUT_NOTE stays first.
+pub(super) fn retry_notes(prompt: &str) -> (bool, bool, &str) {
+    let (mut cut, mut entity_not_found, mut rest) = (false, false, prompt);
+    loop {
+        if let Some(after) = rest.strip_prefix(CUT_NOTE) {
+            cut = true;
+            rest = after.trim_start();
+        } else if let Some(after) = rest.strip_prefix(ENTITY_NOT_FOUND_NOTE) {
+            entity_not_found = true;
+            rest = after.trim_start();
+        } else {
+            return (cut, entity_not_found, rest);
+        }
+    }
+}
+
+pub(super) fn noted(prompt: &str, cut: bool, entity_not_found: bool) -> String {
+    let (had_cut, had_enf, original) = retry_notes(prompt);
+    let mut out = String::new();
+    if cut || had_cut {
+        out.push_str(CUT_NOTE);
+        out.push_str("\n\n");
+    }
+    if entity_not_found || had_enf {
+        out.push_str(ENTITY_NOT_FOUND_NOTE);
+        out.push_str("\n\n");
+    }
+    out.push_str(original);
+    out
+}
+
 /// A cut or stopped turn's prompt run again: the cut note once, before the turn's own prompt.
 pub(super) fn cut_noted(prompt: &str) -> String {
-    let original = prompt.strip_prefix(CUT_NOTE).map_or(prompt, str::trim_start);
-    format!("{CUT_NOTE}\n\n{original}")
+    noted(prompt, true, false)
 }
 
 /// The agents owed a turn that may launch now: owed, unpaused, past any reset, no job unsettled, of a
@@ -115,6 +150,8 @@ pub struct TurnPlan {
     pub corrects: Option<JobId>,
     /// A cut turn's retry: the cut job it runs again, the same logical turn to the door.
     pub retry_of: Option<JobId>,
+    /// Whether this retry's single automatic agy entity-404 allowance is already spent.
+    pub entity_not_found_retried: bool,
     /// The images of the news it reads (1.4.8, Claude 4).
     pub images: Vec<String>,
     /// A retry: the job whose images it carries into its own `io/` under the same names (M2.8).
@@ -155,10 +192,12 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     // An opening request's retry is read against its own reply contract, whatever ran since (fac-626).
     let request = opening_retry(state, a);
     let ((mut prompt, staged), resume, corrects) = asked(state, a, ctx, codex_exec, request)?;
-    let (images, carry, retry_of) = match a.owed.as_ref()? {
-        Owed::Wake => (super::prompt::news_images(state, a), None, None),
-        Owed::Retry { prompt, retries, .. } => (Vec::new(), carried(state, key, prompt, request), retries.clone()),
-        Owed::Correction { .. } | Owed::Survey | Owed::Lesson => (Vec::new(), None, None),
+    let (images, carry, retry_of, entity_not_found_retried) = match a.owed.as_ref()? {
+        Owed::Wake => (super::prompt::news_images(state, a), None, None, false),
+        Owed::Retry { prompt, retries, entity_not_found_retried, .. } => {
+            (Vec::new(), carried(state, key, prompt, request), retries.clone(), *entity_not_found_retried)
+        }
+        Owed::Correction { .. } | Owed::Survey | Owed::Lesson => (Vec::new(), None, None, false),
     };
     // A session resumes only once it has started (1.4.6.4).
     let resume = resume && a.session_started;
@@ -177,6 +216,7 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
         resume,
         corrects,
         retry_of,
+        entity_not_found_retried,
         images,
         carry,
         request: request.map(|r| r.id.clone()),
@@ -268,11 +308,15 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     }
     super::closing::launched(&mut a);
     super::prompt::held::launched(&mut a, job);
-    // A retry of an opening request keeps that request's prompt to run again, a cut's note with it (fac-626).
+    // A retry of an opening request keeps that request's prompt to run again, any retry notes with it (fac-626).
     if job.corrects.is_none() && !super::closing::ending_turn(agent) {
         let request = request_of(state, job);
-        let noted = request.id != job.id && job.request_text().starts_with(CUT_NOTE);
-        a.last_prompt = Some(if noted { cut_noted(request.request_text()) } else { request.request_text().to_owned() });
+        let (had_cut, had_enf, _) = retry_notes(job.request_text());
+        a.last_prompt = Some(if request.id != job.id && (had_cut || had_enf) {
+            noted(request.request_text(), had_cut, had_enf)
+        } else {
+            request.request_text().to_owned()
+        });
     }
     a.owed = None;
     a.report_round = a.report_round.filter(|_| a.wake_after);
