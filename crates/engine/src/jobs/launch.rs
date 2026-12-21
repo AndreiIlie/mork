@@ -218,35 +218,30 @@ pub enum Answer<'a> {
     AtExit,
 }
 
-/// A limits read (1.4.8, Codex 7; fac-657): `spec`'s argv in a wall; returns what it printed up to its answer, or why
-/// not. Cut at `cut`; `group` gets its process group so a shutdown can end it.
-pub fn walled_read(
+/// Spawns `spec`'s argv (walled unless `WallMode::None`), tracks `group`, runs `drive` over its piped stdio, and
+/// kills/reaps the process group before returning.
+pub fn walled_exchange<T>(
     spec: &JobSpec,
     home_root: &Path,
-    answer: Answer<'_>,
-    cut: Duration,
+    piped_stdin: bool,
     group: &std::sync::atomic::AtomicI32,
-) -> io::Result<String> {
-    use std::io::{BufRead, BufReader, Write};
-    let argv = if spec.wall == mork_types::job::WallMode::None { spec.argv.clone() } else { wall::argv_short(spec) };
-    proclog::record(home_root, "limits", &argv, &spec.cwd, spec.wall != mork_types::job::WallMode::None);
+    drive: impl FnOnce(Option<std::process::ChildStdin>, &std::sync::mpsc::Receiver<String>, &mut Child) -> io::Result<T>,
+) -> io::Result<T> {
+    use std::io::{BufRead, BufReader};
+    let walled = spec.wall != mork_types::job::WallMode::None;
+    let argv = if walled { wall::argv_short(spec) } else { spec.argv.clone() };
+    proclog::record(home_root, "limits", &argv, &spec.cwd, walled);
     let (program, args) = argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
     let mut cmd = Command::new(program);
-    let input = if matches!(answer, Answer::Rpc(_)) { Stdio::piped() } else { Stdio::null() };
+    let input = if piped_stdin { Stdio::piped() } else { Stdio::null() };
     cmd.args(args).stdin(input).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0);
-    if spec.wall == mork_types::job::WallMode::None {
+    if !walled {
         cmd.env_clear().envs(&spec.env).current_dir(&spec.cwd);
     }
     let mut child = cmd.spawn()?;
     let pgid = i32::try_from(child.id()).unwrap_or(0);
     group.store(pgid, std::sync::atomic::Ordering::SeqCst);
-    // Kept open until the read ends: the server answers while its stdin is open.
-    let mut stdin = child.stdin.take();
-    if let (Some(input), Answer::Rpc(lines)) = (stdin.as_mut(), answer) {
-        for l in lines {
-            let _ = writeln!(input, "{l}");
-        }
-    }
+    let stdin = child.stdin.take();
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     if let Some(out) = child.stdout.take() {
         std::thread::spawn(move || {
@@ -257,15 +252,57 @@ pub fn walled_read(
             }
         });
     }
-    let result = read_answer(&rx, &mut child, answer, cut);
+    let result = drive(stdin, &rx, &mut child);
     if pgid > 0 {
         let _ = mork_sys::kill(-pgid, super::procs::libc_sig::KILL);
     }
     let _ = child.kill();
     let _ = child.wait();
     group.store(0, std::sync::atomic::Ordering::SeqCst);
-    drop(stdin);
     result
+}
+
+/// Receives the next stdout line before `start + cut` in 200 ms slices, or `Ok(None)` on EOF.
+pub fn recv_line(
+    rx: &std::sync::mpsc::Receiver<String>,
+    start: std::time::Instant,
+    cut: Duration,
+) -> io::Result<Option<String>> {
+    use std::sync::mpsc::RecvTimeoutError;
+    loop {
+        let left = cut.saturating_sub(clock::elapsed(start));
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, format!("the limits read was cut after {cut:?}")));
+        }
+        match rx.recv_timeout(left.min(Duration::from_millis(200))) {
+            Ok(line) => return Ok(Some(line)),
+            Err(RecvTimeoutError::Disconnected) => return Ok(None),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+/// A limits read (1.4.8, Codex 7; fac-657): `spec`'s argv in a wall; returns what it printed up to its answer, or why
+/// not. Cut at `cut`; `group` gets its process group so a shutdown can end it.
+pub fn walled_read(
+    spec: &JobSpec,
+    home_root: &Path,
+    answer: Answer<'_>,
+    cut: Duration,
+    group: &std::sync::atomic::AtomicI32,
+) -> io::Result<String> {
+    use std::io::Write;
+    walled_exchange(spec, home_root, matches!(answer, Answer::Rpc(_)), group, |mut stdin, rx, child| {
+        // Kept open until the read ends: the server answers while its stdin is open.
+        if let (Some(input), Answer::Rpc(lines)) = (stdin.as_mut(), answer) {
+            for l in lines {
+                let _ = writeln!(input, "{l}");
+            }
+        }
+        let result = read_answer(rx, child, answer, cut);
+        drop(stdin);
+        result
+    })
 }
 
 fn read_answer(
@@ -274,33 +311,21 @@ fn read_answer(
     answer: Answer<'_>,
     cut: Duration,
 ) -> io::Result<String> {
-    use std::sync::mpsc::RecvTimeoutError;
     let start = clock::instant();
     let cut_off = || io::Error::new(io::ErrorKind::TimedOut, format!("the limits read was cut after {cut:?}"));
     let mut text = String::new();
-    loop {
-        // Lines already buffered never outrun the cut.
-        let left = cut.saturating_sub(clock::elapsed(start));
-        if left.is_zero() {
-            return Err(cut_off());
+    while let Some(line) = recv_line(rx, start, cut)? {
+        let id = serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v.get("id")?.as_u64());
+        text.push_str(&line);
+        text.push('\n');
+        if matches!(answer, Answer::Rpc(_)) && id == Some(2) {
+            return Ok(text);
         }
-        match rx.recv_timeout(left.min(Duration::from_millis(200))) {
-            Ok(line) => {
-                let id = serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v.get("id")?.as_u64());
-                text.push_str(&line);
-                text.push('\n');
-                if matches!(answer, Answer::Rpc(_)) && id == Some(2) {
-                    return Ok(text);
-                }
-            }
-            Err(RecvTimeoutError::Disconnected) if matches!(answer, Answer::AtExit) => {
-                return exited(child, start, cut).ok_or_else(cut_off)?.map(|()| text);
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the limits read ended with no answer"));
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-        }
+    }
+    if matches!(answer, Answer::AtExit) {
+        exited(child, start, cut).ok_or_else(cut_off)?.map(|()| text)
+    } else {
+        Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the limits read ended with no answer"))
     }
 }
 
@@ -322,141 +347,5 @@ pub fn end_group(group: &std::sync::atomic::AtomicI32) {
     let pgid = group.swap(0, std::sync::atomic::Ordering::SeqCst);
     if pgid > 0 {
         let _ = mork_sys::kill(-pgid, super::procs::libc_sig::KILL);
-    }
-}
-
-/// Runs walled `vibe-app-server` sequentially through `initialize`, ephemeral `session/start`, and `account/read`,
-/// returning `account/read`'s `result` object. Refuses unwalled mode and kills the group on return or timeout.
-pub fn walled_vibe_account(
-    spec: &JobSpec,
-    home_root: &Path,
-    session_id: &str,
-    cwd: &str,
-    cut: Duration,
-    group: &std::sync::atomic::AtomicI32,
-) -> io::Result<serde_json::Value> {
-    use std::io::BufRead;
-    if spec.wall == mork_types::job::WallMode::None {
-        return Err(io::Error::other("vibe billing read requires a wall"));
-    }
-    let argv = wall::argv_short(spec);
-    proclog::record(home_root, "limits", &argv, &spec.cwd, true);
-    let (program, args) = argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()?;
-    let pgid = i32::try_from(child.id()).unwrap_or(0);
-    group.store(pgid, std::sync::atomic::Ordering::SeqCst);
-    let mut stdin = child.stdin.take().ok_or_else(|| io::Error::other("missing vibe-app-server stdin"))?;
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    if let Some(out) = child.stdout.take() {
-        std::thread::spawn(move || {
-            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-    }
-    let result = vibe_account_exchange(&mut stdin, &rx, session_id, cwd, cut);
-    if pgid > 0 {
-        let _ = mork_sys::kill(-pgid, super::procs::libc_sig::KILL);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    group.store(0, std::sync::atomic::Ordering::SeqCst);
-    drop(stdin);
-    result
-}
-
-fn vibe_account_exchange(
-    stdin: &mut std::process::ChildStdin,
-    rx: &std::sync::mpsc::Receiver<String>,
-    session_id: &str,
-    cwd: &str,
-    cut: Duration,
-) -> io::Result<serde_json::Value> {
-    use serde_json::json;
-    use std::io::Write;
-    let start = clock::instant();
-    let send = |stdin: &mut std::process::ChildStdin, msg: serde_json::Value| -> io::Result<()> {
-        writeln!(stdin, "{msg}")?;
-        stdin.flush()
-    };
-    send(
-        stdin,
-        json!({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"clientInfo": {"name": "mork", "title": "mork vibe billing", "version": "1", "entrypoint": "cli"}, "capabilities": {}}
-        }),
-    )?;
-    let init = rpc_wait(rx, 1, start, cut)?;
-    if init.get("cliAuthMechanism").and_then(serde_json::Value::as_str) != Some("oidc") {
-        return Err(io::Error::other("vibe-app-server did not bind OIDC auth"));
-    }
-    send(stdin, json!({"jsonrpc": "2.0", "method": "initialized"}))?;
-    send(
-        stdin,
-        json!({
-            "jsonrpc": "2.0", "id": 2, "method": "session/start",
-            "params": {
-                "kind": "ephemeral",
-                "sessionId": session_id,
-                "model": mork_types::config::MISTRAL_5_FLASH,
-                "reasoningEffort": "max",
-                "sessionOnly": true,
-                "agentConfig": {"cwd": cwd, "headless": true, "todoPlan": false}
-            }
-        }),
-    )?;
-    let started = rpc_wait(rx, 2, start, cut)?;
-    let sid = started
-        .pointer("/state/session/id")
-        .and_then(serde_json::Value::as_str)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| io::Error::other("vibe-app-server session/start omitted session id"))?;
-    if !sid.eq_ignore_ascii_case(session_id) {
-        return Err(io::Error::other("vibe-app-server session/start returned unexpected session id"));
-    }
-    send(stdin, json!({"jsonrpc": "2.0", "id": 3, "method": "account/read", "params": {"sessionId": sid}}))?;
-    rpc_wait(rx, 3, start, cut)
-}
-
-fn rpc_wait(
-    rx: &std::sync::mpsc::Receiver<String>,
-    expected_id: u64,
-    start: std::time::Instant,
-    cut: Duration,
-) -> io::Result<serde_json::Value> {
-    use std::sync::mpsc::RecvTimeoutError;
-    loop {
-        let left = cut.saturating_sub(clock::elapsed(start));
-        if left.is_zero() {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, format!("vibe-app-server timed out after {cut:?}")));
-        }
-        match rx.recv_timeout(left.min(Duration::from_millis(200))) {
-            Ok(line) => {
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
-                if v.get("id").and_then(serde_json::Value::as_u64) != Some(expected_id) {
-                    continue;
-                }
-                if v.get("error").is_some_and(|e| !e.is_null()) {
-                    let code = v.pointer("/error/code").and_then(serde_json::Value::as_i64);
-                    return Err(io::Error::other(format!("vibe-app-server RPC {expected_id} failed ({code:?})")));
-                }
-                return v
-                    .get("result")
-                    .cloned()
-                    .ok_or_else(|| io::Error::other(format!("vibe-app-server RPC {expected_id} omitted result")));
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "vibe-app-server closed before answering"));
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-        }
     }
 }

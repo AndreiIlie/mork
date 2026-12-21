@@ -85,13 +85,9 @@ pub fn login_places(
         }
         mork_sys::link_beneath(dir, rel, &logins.join(shared))?;
     }
-    // The login home's copy is seeded by the trusted run holding that CLI's lock.
-    if dir != home.login_home() {
-        if cli == Cli::Agy {
-            agy_login::seed(home, dir)?;
-        } else if cli == Cli::Vibe {
-            vibe_login::seed(home, dir)?;
-        }
+    // The login home's copy is seeded by the trusted run; a Vibe seat's copy is seeded by `vibe_login::seed_for_identity`.
+    if dir != home.login_home() && cli == Cli::Agy {
+        agy_login::seed(home, dir)?;
     }
     places.agent_home = dir.display().to_string();
     let own = match (cli, account) {
@@ -276,8 +272,11 @@ mod tests {
             Ok(places.masked.into_iter().map(|m| m.path).collect())
         };
         assert!(masks(Cli::Codex, &seat)?.is_empty() && !seat.join(state).exists());
+        // `login_places` never writes an unchecked Vibe token into a seat home before `seed_for_identity`.
         assert!(masks(Cli::Vibe, &seat)?.is_empty());
-        assert_eq!(std::fs::read(seat.join(vibe_login::TOKEN))?, b"{}");
+        assert!(!seat.join(vibe_login::TOKEN).exists());
+        std::fs::create_dir_all(seat.join(state))?;
+        std::fs::write(seat.join(vibe_login::TOKEN), b"{}")?;
         for cli in [Cli::Codex, Cli::Claude, Cli::Agy] {
             assert!(masks(cli, &seat)?.contains(&std::fs::canonicalize(&seat)?.join(state)));
         }

@@ -178,7 +178,7 @@ impl Engine {
         let (tx, rx) = std::sync::mpsc::channel();
         let group = Arc::clone(&self.limits_read.vibe.group);
         std::thread::spawn(move || {
-            let res = run_vibe_poll(&spec, &root, &logins, &session_id, trusted, &group);
+            let res = run_vibe_poll(&spec, &root, &logins, &session_id, now, trusted, &group);
             let _ = tx.send(res);
         });
         self.limits_read.vibe.running = Some(rx);
@@ -271,7 +271,7 @@ impl Engine {
                 env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
                 ["agy", "usage", "--json"].map(str::to_owned).to_vec()
             }
-            Cli::Vibe => ["vibe-app-server", "--disable-external-monitoring"].map(str::to_owned).to_vec(),
+            Cli::Vibe => cli::vibe::argv(),
             _ => vec!["codex".into(), "app-server".into()],
         };
         crate::seat_homes::env(&self.opts.home, &home, None, &mut env);
@@ -299,11 +299,18 @@ fn run_vibe_poll(
     root: &Path,
     logins: &Path,
     session_id: &str,
+    started_ms: i64,
     trusted: vibe_login::Trusted,
     group: &AtomicI32,
 ) -> VibeRead {
     let fail = |auth, detail: String| (BillingOutcome::Failed { auth, detail }, None);
-    let raw = match launch::walled_vibe_account(spec, root, session_id, &spec.cwd, CUT, group) {
+    if spec.wall == mork_types::job::WallMode::None {
+        return fail(VibeAuth::Unavailable, "vibe billing read requires a wall".into());
+    }
+    let raw = match launch::walled_exchange(spec, root, true, group, |stdin, rx, _| {
+        let mut stdin = stdin.ok_or_else(|| std::io::Error::other("missing vibe-app-server stdin"))?;
+        cli::vibe::account_exchange(&mut stdin, rx, session_id, &spec.cwd, CUT)
+    }) {
         Ok(val) => val,
         Err(e) => return fail(VibeAuth::Unavailable, e.to_string()),
     };
@@ -330,6 +337,7 @@ fn run_vibe_poll(
         Err(e) => return fail(VibeAuth::Unavailable, format!("Vibe refreshed login was not published: {e}")),
     }
     let post_stamp = vibe_login::shared_stamp(logins);
-    let outcome = vibe_billing::fetch(&bundle, &account, &identity, clock::now_ms());
+    // Stamp the reading with `started_ms` so an in-flight poll can never out-date a newer quota rejection.
+    let outcome = vibe_billing::fetch(&bundle, &account, &identity, started_ms);
     (outcome, post_stamp)
 }

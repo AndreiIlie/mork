@@ -650,19 +650,20 @@ An unread week counts as 1, and no quota left counts as 4.
 A fresh, unreached Codex or agy week at 0% without an upcoming provider reset keeps 50 spare points in the normal stance.
 Its pace is 1 unless a Codex prediction, manual or announced, supplies the deadline.
 Its quota factor, which weights its estimated quota use in the engine's choice (see `pick`), is that pace adjusted for stance: `burn` sets it to a fixed 0.2 ignoring pace, and `save` doubles pace.
-Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar, and against the five-hour window by its five-hour points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
+Reserved points multiply each live seat's expected unspent whole-seat dollars by its pool's weekly points per dollar (or monthly points per dollar on `vibe`), and against the five-hour window by its five-hour points per dollar, using the pair's journal estimate from completed single-pair runs, else the role's average, else zero.
 `stance` is present while a stance is in force on the pool, and `until_ms` gives the deadline captured when an Until reset stance was set.
-`reset_ms` is the earliest of the pool’s upcoming weekly reset, its manual prediction and its announced reset.
+`reset_ms` is the earliest of the pool’s upcoming weekly reset (or monthly reset on `vibe`), its manual prediction and its announced reset.
 Any of them can supply the deadline alone.
 While the manual prediction is active, `early_reset_ms` identifies it even when another deadline comes first.
 While the announced reset from `codex_resets_url` is active, `feed_reset` gives its deadline in `at_ms`, the feed's `note` and its source `url` when the feed gave one.
 `can_reset` is true for the Claude and Codex pools `pool.reset` accepts, false for agy's and Vibe's.
 The weekly pace calculation gives each applicable week, Claude’s Fable week included, its own deadline: the earliest of that window's reported reset, the manual prediction and the announced reset.
 A Claude `account` holds its `id`, the pool's name in `[pools]`, and plan (`team` or `max`, empty when unknown).
+A Vibe `account` holds its verified account, organization and workspace identity key as `id` and `pro` as `plan`.
 It is null for Codex and agy.
-`contexts` lists every seat in the state that has a reported context size (Claude, agy, and Codex through its app-server), taking its live stream context first and falling back to its stored context and effective window after a reload.
+`contexts` lists every seat in the state that has a reported context size (Claude, agy, Vibe and Codex through its app-server), taking its live stream context first and falling back to its stored context and effective window after a reload.
 The same `context_cap` rule applies to live and stored windows.
-`recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live pool window, a week or a five-hour window, named in its `window` (`week` or `5h`, a week winning a tie), counting the cards with cost on the pool in that window against its use (matching agy cost lines by model bucket, skipping windows with no Mork cards, and reporting `0` when a window is reached or full); optional fields are omitted when unknown.
+`recent_burn` reads the journal only when `usage` is asked: rolling 7-day role burn (seat name with `/dm` and trailing `-<n>` dropped, largest first), whole-run average over runs ended in the period (with folded internal review cards counted inside their parent), prompt cache hit rates by CLI and launch model, and `cards_left` for the tightest live pool window, a week, a month or a five-hour window, named in its `window` (`week`, `month` or `5h`, a week or month winning a tie over `5h`), counting the cards with cost on the pool in that window against its use (matching agy cost lines by model bucket, skipping windows with no Mork cards, and reporting `0` when a window is reached or full); optional fields are omitted when unknown.
 
 `cache_by_model` lists each recorded CLI and launch model pair in that order.
 Each percentage divides the pair’s total cache reads by its total prompt tokens (uncached input, cache reads and cache writes), rounded to the nearest whole percent.
@@ -672,7 +673,7 @@ A measured zero is `0`.
 Claude readings appear in `by_pool`, the full `limits` fields and the window's Usage section only for a configured Claude pool.
 Readings for a pool removed from `[pools]` stay stored and show again if it returns.
 
-`by_pool` gives each pool's pace, one line each, above the full fields in `/usage` and first in the answer (its keys print sorted): Claude's week, Fable and any 5-hour pool for each account, Codex's week, and agy's five-hour and weekly `agy gemini` (Gemini Models) and `agy 3p` (Claude and GPT models) pools.
+`by_pool` gives each pool's pace, one line each, above the full fields in `/usage` and first in the answer (its keys print sorted): Claude's week, Fable and any 5-hour pool for each account, Codex's week, agy's five-hour and weekly `agy gemini` (Gemini Models) and `agy 3p` (Claude and GPT models) pools, and Vibe's monthly `vibe` pool.
 While agy's token file exists, the engine reads both groups every 60 seconds with `agy usage --json` in a wall, skipping a minute when its login lock is held.
 The read starts no conversation and spends no quota.
 Each Claude pool shows under its label, in `mork.toml` order.
@@ -687,7 +688,7 @@ Weekly countdowns use the earlier upcoming provider reset or prediction, even wh
 The Fable row shows its own countdown while a prediction is active.
 A pool with no reading shows `no reading`.
 Under each pool's windows a stance row offers Burn, Normal, Save and Skip through `stance`.
-Until reset ends the selected stance at the effective weekly deadline and is disabled while that deadline is unknown.
+Until reset ends the selected stance at the effective reset deadline (weekly, or monthly on Vibe) and is disabled while that deadline is unknown.
 The pool's header shows the stance in force and when it ends.
 While an announced reset is active, the header shows `announced reset in` its countdown, its local time and note on hover, and a `source` link when the feed gave one.
 A Claude pool's header says what its sign-in needs: `not signed in: mork login claude <name>`, `sign-in expired: mork login claude <name>` or `same account as another pool`, with the age of its reading.
@@ -724,21 +725,21 @@ Example: `mork ctl pool.reset codex 2026-12-03T08:30:00+02:00`
 
 Sets or clears the operator's stance on one quota pool: `mork ctl stance <pool> <burn|normal|save|skip> [--until-reset]`.
 The operator and the orchestrators may send it; every seat is refused.
-`pool` takes a pool ID from `usage.pools` or a name shown in Settings Usage (`claude max`, `codex`, `agy gemini`, `agy 3p`).
+`pool` takes a pool ID from `usage.pools` or a name shown in Settings Usage (`claude max`, `codex`, `agy gemini`, `agy 3p`, `vibe`).
 Quote it when it has a space.
 An exact ID takes precedence over a displayed name.
 Each Claude pool holds its own stance, and one whose sign-in is not ready can hold one for when it is.
 
 Normal clears the stance.
-Burn sets the pool's quota factor to a fixed 0.2 (ignoring its windows' pace), sets its weekly spare to 100 before the five-hour cap for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks).
-Save doubles the pool's quota factor, so its estimated quota use weighs double, and counts the pool's weekly spare as 0 for auto passes, while leaving the pool open.
+Burn sets the pool's quota factor to a fixed 0.2 (ignoring its windows' pace), sets its spare to 100 before the five-hour or Vibe monthly headroom cap for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks; Burn never waives Vibe eligibility or a missing, stale or expired Vibe monthly reading).
+Save doubles the pool's quota factor, so its estimated quota use weighs double, and counts the pool's spare as 0 for auto passes, while leaving the pool open.
 Skip closes the pool: the engine chooses no pair on it, and an operator's `pick` on it waits.
-No stance lifts a reached window, a five-hour share above 88% or a Claude pool whose sign-in is not ready.
+No stance lifts a reached window, a five-hour share above 88%, a Claude pool whose sign-in is not ready, or a Vibe pool without a verified `ready` Pro and PAYG-off status and a fresh unexpired monthly reading.
 It applies from the engine's next choice or auto pass evaluation: running turns keep their launched pair.
 
-`--until-reset` ends the stance at the effective weekly reset, stored when the stance is set: afterward the pool counts as normal again.
+`--until-reset` ends the stance at the effective reset (weekly reset, or monthly reset on `vibe`), stored when the stance is set: afterward the pool counts as normal again.
 Without it the stance holds until changed.
-Refused when the pool has no weekly reset ahead; `normal` ignores it, as it clears the stance and has no end to set.
+Refused when the pool has no weekly reset (or monthly reset on `vibe`) ahead; `normal` ignores it, as it clears the stance and has no end to set.
 Stances are kept across restarts, one per pool.
 
 Answers `{"stance": {"pool", "stance", "until_ms"}}`, `stance` being `null` once cleared and `until_ms` the end time when one was set.
@@ -801,12 +802,12 @@ Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
-To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's weekly spare (percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
+To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
-In both the normal and Burn stances, spare is capped by the five-hour headroom after live reservations.
+In both the normal and Burn stances, spare is capped by the five-hour headroom after live reservations (or, on `vibe`, by the monthly headroom after live reservations: `100` minus current monthly use and reserved monthly points, rounded down within 0 through 100).
 Subtract the current five-hour use and reserved points from 88, express what remains as a percentage of 88, and round down within 0 through 100.
 A missing or expired five-hour reading counts as zero use.
-A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
+A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, a `vibe` pool without verified `ready` Pro and PAYG-off status, `[pools.vibe].points_per_dollar` calibration and a fresh unexpired monthly reading (which `burn` never waives), or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
 An unread week or a missing Fable row on a signed-in Claude pool leaves that window open.
 A missing five-hour share permits a run unless the limit is reached.
 Using the highest spare among those open pools, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
@@ -1009,7 +1010,7 @@ Researcher topics are `code` and `web`; reviewer topics `correctness`, `design`,
 A rating is a number from 1.0 to 5.9 with at most one decimal: its whole number one of five steps, its decimal how far the task leans toward the next.
 Whoever spawns a child rates it; the instance's guideline, a skill in the operator's configured skills folder, says how.
 A malformed difficulty is refused, naming the seat's valid form: a bare number on a topic seat, topics on a bare seat, a topic outside the seat's, a topic rated twice, or a number out of range.
-The engine leaves out every pair the seat's wall doesn't keep: `agy` requires a walled seat (`wall != "none"`), unwalled `researcher` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
+The engine leaves out every pair the seat's wall doesn't keep: `agy` and `vibe` require a walled seat (`wall != "none"`), unwalled `researcher` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
 A spawn with no open candidate is refused, saying why and naming the pools without a price.
 A researcher on an auto look-back is an exception when its triggering pool has a priced, scored and otherwise eligible pair closed only by the five-hour window.
 The engine creates the child and keeps its first task owed until a pair on that pool opens.
@@ -1292,7 +1293,7 @@ An exclusion or credit rejection on an engine-chosen pair makes the engine choos
 Each scores its Elo less its penalty and less demand times price times quota factor, and the highest runs, a tie going to the earlier row of the table.
 Demand is the Elo a weekly quota point must buy.
 The engine interpolates the table's value toward the next step by the rating's decimal, stays flat from step 5 and multiplies by 3/13 for every pool.
-Price is the estimated weekly quota points per task, the row's API dollars per task times the pool's weekly points per API dollar.
+Price is the estimated weekly quota points per task: the row's API dollars per task times the pool's weekly points per API dollar (or, on `vibe`, its configured monthly `points_per_dollar` scaled once by `13/3` for weekly-basis ranking).
 Claude Fable uses its own weekly rate.
 The quota factor is the pool's (as `usage` says), set to a fixed 0.2 by `burn` (ignoring its windows' pace) and doubled by `save`.
 The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*`, `gemini-*` or `mistral-*`): 35 Elo when the reviewed card, our live card, has a builder that ran on a model of that maker, for any of its deliverables, and 15 Elo for each other live reviewer of that maker on the review card; every other seat's is 0.
@@ -1307,7 +1308,7 @@ Only the engine's choice is ever made again: when a turn reaches a usage limit, 
 A choice made before a session launched also moves when its pool's five-hour use exceeds 88% or its pool closes.
 For an auto look-back, the triggering pool supplies all engine choices.
 An engine-chosen seat on that run waits whenever the pool closes, including after its session has launched.
-Other launched Claude seats stay on their pool across turns until that pool's window is reached, its sign-in fails or it leaves `[pools]`.
+Other launched Claude seats stay on their pool across turns until that pool's window is reached, its sign-in fails or it leaves `[pools]`; launched engine-chosen Vibe seats also move if `[pools.vibe].points_per_dollar` is removed or Vibe eligibility breaks.
 A turn whose Claude sign-in is refused marks its pool `expired` (see `usage`), posts one line in main naming `mork login claude <name>`, and the engine tries to choose another eligible pair for an engine-chosen seat.
 The operator's pick waits for that pool's credentials to change, and an engine-chosen seat waits until an eligible pair opens.
 For a pinned auto-lookback seat, that pair must be on the triggering pool.
@@ -1325,14 +1326,14 @@ It carries no CLI, model, effort or routing defaults; a retired `[seats.planner]
 Picking a card's builder or foreman whose DM is open also populates the DM when it had no pair of its own.
 Picking what the session already runs records its picker on the launched selection and drops a pending pick.
 A change of CLI or of Claude pool starts an ordinary fresh session on the next turn: the new session reads the card first, the room gets one line, and the earlier conversation stays.
-A pick of model or effort on the same CLI and pool resumes the session.
+A pick of model or effort on the same CLI and pool resumes the session, except on Vibe where any model or effort change starts a fresh session.
 
 A place's view shows each agent's `setting` and `pending`, each with its Claude pool's `account`, its `choices`, `accounts` (the configured Claude pools by name and label, in `mork.toml` order, while it may pick Claude) and `efforts`.
 Clicking its model and effort opens the window's picker, showing current and next selections and models by vendor, with a note on which changes start a fresh session (showing "Pick model and effort" when no pair has been picked yet).
 While a Claude model is selected, an Account row lists the Claude pools by label, saying switching starts a fresh session while the seat runs Claude.
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
-Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool from the one the session runs next: its last turn's.
+Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool (or of model or effort on Vibe) from the one the session runs next: its last turn's.
 Refused for a sender other than the operator, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high`

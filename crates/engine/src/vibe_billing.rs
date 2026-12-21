@@ -111,14 +111,14 @@ pub fn check_identity(bundle: &OidcBundle, account: &AccountRead) -> Result<Vibe
     if !identity.is_valid() {
         return Err((VibeAuth::Unavailable, "Vibe identity is incomplete".into()));
     }
-    if let Some(tenant) = &bundle.tenant {
-        let ws_ok = tenant.workspace_id.is_empty() || tenant.workspace_id == identity.workspace_id;
-        if tenant.organization_id != identity.organization_id || !ws_ok {
-            return Err((
-                VibeAuth::IdentityChanged,
-                "Vibe OIDC token tenant conflicts with account/read identity".into(),
-            ));
-        }
+    let Some(tenant) = &bundle.tenant else {
+        return Err((VibeAuth::Unavailable, "Vibe OIDC token store omitted persisted tenant".into()));
+    };
+    if tenant.workspace_id.is_empty() {
+        return Err((VibeAuth::Unavailable, "Vibe OIDC token store omitted persisted workspace".into()));
+    }
+    if tenant.organization_id != identity.organization_id || tenant.workspace_id != identity.workspace_id {
+        return Err((VibeAuth::IdentityChanged, "Vibe OIDC token tenant conflicts with account/read identity".into()));
     }
     Ok(identity)
 }
@@ -272,9 +272,10 @@ fn parse_billing(
         .ok_or_else(|| (VibeAuth::Unavailable, "missing or expired Vibe budget reset_at".into()))?;
     let bud_payg = opt_bool(detail, "payg_enabled")
         .map_err(|()| (VibeAuth::Unavailable, "malformed vibe_budget.payg_enabled".into()))?;
-    // why: `used` was checked finite, >= 0.0, and below u32::MAX above.
+    let reached = used >= 100.0;
+    // why: `used` was checked finite, >= 0.0, and below u32::MAX above; never round sub-100% usage up to 100.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let pct = used.round() as u32;
+    let pct = if reached { (used.round() as u32).max(100) } else { (used.round() as u32).min(99) };
     let window = Window {
         account: Some(Account { id: identity.key(), plan: "pro".into() }),
         seen_ms: Some(now_ms),
@@ -282,7 +283,7 @@ fn parse_billing(
         window: "month".into(),
         percent: Some(pct),
         resets_at: Some(reset_ms.div_euclid(1000)),
-        reached: used >= 100.0 || pct >= 100,
+        reached,
     };
     Ok(ParsedBilling { sub_payg, bud_payg, window })
 }
@@ -383,6 +384,18 @@ mod tests {
             selection: String::new(),
         });
         assert_eq!(check_identity(&mismatch, &parsed).unwrap_err().0, VibeAuth::IdentityChanged);
+
+        let mut no_tenant = sample_bundle();
+        no_tenant.tenant = None;
+        assert_eq!(check_identity(&no_tenant, &parsed).unwrap_err().0, VibeAuth::Unavailable);
+
+        let mut empty_ws = sample_bundle();
+        empty_ws.tenant = Some(StoredTenant {
+            organization_id: "org-1".into(),
+            workspace_id: String::new(),
+            selection: String::new(),
+        });
+        assert_eq!(check_identity(&empty_ws, &parsed).unwrap_err().0, VibeAuth::Unavailable);
     }
 
     #[test]
@@ -409,8 +422,23 @@ mod tests {
             assert_eq!(window.account.as_ref().map(|a| a.id.as_str()), Some(id.key().as_str()));
         }
 
-        // Exhausted (>= 100%) still returns Ready with reached = true so core closes quota cleanly.
+        // Sub-100% fractional usage must never round up to 100% or report exhaustion prematurely.
         let sub_ok = json!({"plan_name": "INDIVIDUAL", "vibe_payg_enabled": false}).to_string();
+        for near_full in [99.5, 99.9] {
+            let bud_near = json!({
+                "vibe_budget": {
+                    "usage_percentage": near_full, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": false
+                }
+            })
+            .to_string();
+            let BillingOutcome::Ready { window, .. } = evaluate(&acc, &id, 200, &sub_ok, 200, &bud_near, NOW) else {
+                panic!("expected Ready for {near_full}");
+            };
+            assert_eq!(window.percent, Some(99));
+            assert!(!window.reached, "{near_full}% must not be marked reached");
+        }
+
+        // Exhausted (>= 100%) still returns Ready with reached = true so core closes quota cleanly.
         let bud_full = json!({
             "vibe_budget": {"usage_percentage": 100.0, "initial_budget": 100.0, "reset_at": RESET_ISO, "payg_enabled": false}
         })

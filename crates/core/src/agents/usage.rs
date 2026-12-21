@@ -81,6 +81,7 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
     let listed: Vec<String> = limits.iter().map(Limit::key).collect();
     let removed =
         if whole == Some(Cli::Vibe) { super::vibe_quota::stale_identity_keys(state, limits) } else { Vec::new() };
+    let newest_seen = limits.iter().map(|l| l.seen_ms).max();
     let lifted: Vec<Limit> = state
         .limits
         .values()
@@ -89,7 +90,7 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
                 && l.reached
                 && !listed.contains(&l.key())
                 && !removed.contains(&l.key())
-                && !stopped(l, ctx.now)
+                && !stopped(l, ctx.now, newest_seen)
         })
         .map(|l| Limit { reached: false, ..l.clone() })
         .collect();
@@ -131,9 +132,15 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
     d
 }
 
-// An agy quota stop's row stays reached until the reset it reported: a whole read lifts it only after (fac-835).
-fn stopped(l: &Limit, now: i64) -> bool {
-    l.window == LIMIT_WINDOW && l.reset_ms().is_some_and(|r| r > now)
+// An agy or Vibe quota stop stays reached until its reported reset, or until a poll newer than the stop (fac-835).
+fn stopped(l: &Limit, now: i64, newest_seen: Option<i64>) -> bool {
+    if l.window != LIMIT_WINDOW {
+        return false;
+    }
+    if l.reset_ms().is_some_and(|r| r > now) {
+        return true;
+    }
+    newest_seen.is_some_and(|s| if l.cli == Cli::Vibe { s <= l.seen_ms } else { s < l.seen_ms })
 }
 
 // Overlapping quota stops keep the latest reset an unexpired one reported: a later stop never shortens it.

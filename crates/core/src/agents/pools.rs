@@ -122,18 +122,24 @@ pub(crate) fn clear_refreshed_auth(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             continue;
         }
         let pool = pool_key(Cli::Claude, "account", Some(&account));
-        // A quota wait on the same pool keeps its reset.
-        let waiting = p.agents_where(|a| {
-            a.not_before == Some(AUTH_WAIT)
-                && matches!(&a.status, AgentStatus::Waiting { pool: Some(w), .. } if w.pool == pool)
-        });
-        for mut a in waiting {
-            a.status = AgentStatus::Idle;
-            a.not_before = None;
-            p.put_agent(a);
-        }
+        wake_auth_pool(p, &pool);
     }
-    super::vibe_quota::wake_auth_waiters(p, ctx);
+    if super::vibe_quota::auth_ok(ctx.vibe_status) {
+        wake_auth_pool(p, "vibe");
+    }
+}
+
+fn wake_auth_pool(p: &mut Poster<'_>, pool: &str) {
+    // A quota wait on the same pool keeps its reset.
+    let waiting = p.agents_where(|a| {
+        a.not_before == Some(AUTH_WAIT)
+            && matches!(&a.status, AgentStatus::Waiting { pool: Some(w), .. } if w.pool == pool)
+    });
+    for mut a in waiting {
+        a.status = AgentStatus::Idle;
+        a.not_before = None;
+        p.put_agent(a);
+    }
 }
 
 pub(super) const POLLED_MAX_AGE: i64 = 10 * 60_000;
@@ -245,11 +251,19 @@ pub fn quote(
         Some(Stance::Save) => pace * 2.0,
         _ => pace,
     };
-    let ceiling = f64::from(bench::SHORT_CEILING);
-    let short_cap = ((ceiling - f64::from(short) - held.five_hour) * 100.0 / ceiling).clamp(0.0, 100.0) as u32;
+    let cap = if cli == Cli::Vibe {
+        let used = weeks.first().map_or(100, |w| match w {
+            Week::Pace { burn, .. } => burn.used,
+            Week::Fresh | Week::FiveHour(_) => 100,
+        });
+        (100.0 - f64::from(used) - held.account).clamp(0.0, 100.0) as u32
+    } else {
+        let ceiling = f64::from(bench::SHORT_CEILING);
+        ((ceiling - f64::from(short) - held.five_hour) * 100.0 / ceiling).clamp(0.0, 100.0) as u32
+    };
     let open = open && !pair_blocked;
     Quote {
-        spare: spare.min(short_cap),
+        spare: spare.min(cap),
         open: open && !short_closed,
         closed_only_on_five_hour: open && short_closed,
         reached,
@@ -307,7 +321,7 @@ fn gate(
 ) -> Gate {
     if cli == Cli::Vibe {
         let v = super::vibe_quota::gate(limits, now, vibe_status, retry);
-        let weeks = v.burn.map(|(time, rate, used)| Week::Pace { burn: Burn { time, rate, used }, fable: false });
+        let weeks = v.burn.map(|burn| Week::Pace { burn, fable: false });
         return Gate {
             spare: v.spare,
             shut: v.shut,
@@ -411,10 +425,10 @@ struct Weekly {
 
 // A window's pace, independent of spare: time left before its deadline and burn rate, per window, and percent used.
 #[derive(Clone, Copy)]
-struct Burn {
-    time: f64,
-    rate: f64,
-    used: u32,
+pub(super) struct Burn {
+    pub(super) time: f64,
+    pub(super) rate: f64,
+    pub(super) used: u32,
 }
 
 // A window the quota factor reads: a week's pace, Fable's own week's apart, a fresh week, or the five-hour window's.
@@ -456,15 +470,29 @@ fn weekly(row: &Limit, now: i64, prediction: Option<i64>) -> Option<Weekly> {
     };
     let length = length_ms(&row.window)?;
     let used = row.percent?;
-    let projection = super::usage::pace_to(row, prediction);
-    let elapsed = pace(Some(0), reported, Some(length), now);
-    let spare = match (projection, elapsed) {
-        (Some((_, end)), Some((gone, _))) => (100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100,
-        _ if untouched => u64::from(UNTOUCHED_SPARE),
-        _ if prediction.is_some() && !row.expired(now) => 0,
-        _ => return None,
+    let (projected, burn) = period_pace(row, now, used, reset, reported, length, prediction);
+    let spare = match projected {
+        Some(s) => s,
+        None if untouched => UNTOUCHED_SPARE,
+        None if prediction.is_some() && !row.expired(now) => 0,
+        None => return None,
     };
-    let time = (reset - now) as f64 / length as f64;
+    Some(Weekly { spare, left: Some(burn) })
+}
+
+// Shared projected-spare and burn-rate calculation for weekly and Vibe monthly windows.
+pub(super) fn period_pace(
+    row: &Limit,
+    now: i64,
+    used: u32,
+    reset: i64,
+    reported: Option<i64>,
+    length: i64,
+    prediction: Option<i64>,
+) -> (Option<u32>, Burn) {
+    let spare = super::usage::pace_to(row, prediction).zip(pace(Some(0), reported, Some(length), now)).and_then(
+        |((_, end), (gone, _))| u32::try_from((100_u64.saturating_sub(end) * u64::from(gone) + 50) / 100).ok(),
+    );
     let rate = burn_rate(row.seen_ms, used, reported.filter(|at| *at > now), length, 1.0);
-    Some(Weekly { spare: u32::try_from(spare).ok()?, left: Some(Burn { time, rate, used }) })
+    (spare, Burn { time: (reset - now) as f64 / length as f64, rate, used })
 }

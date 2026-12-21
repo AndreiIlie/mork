@@ -393,7 +393,8 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
         return (!key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }))).then_some(Why::PoolClosed);
     }
     let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
-    (q.reached || q.auth_blocked || q.pair_blocked || !q.open && card.and_then(pinned_pool).is_some())
+    let uncal = super::vibe_quota::uncalibrated(ctx.config, c.cli, c.account.as_deref());
+    (q.reached || q.auth_blocked || q.pair_blocked || uncal || !q.open && card.and_then(pinned_pool).is_some())
         .then_some(Why::PoolClosed)
 }
 

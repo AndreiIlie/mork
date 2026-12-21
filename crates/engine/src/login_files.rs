@@ -42,6 +42,106 @@ pub fn read(root: &Path, rel: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Reads a shared login file beneath `logins`, or `None` when absent.
+pub fn read_shared(logins: &Path, rel: &str) -> io::Result<Option<Vec<u8>>> {
+    match read(logins, Path::new(rel)) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io::Error::new(e.kind(), format!("logins/{rel}: {e}"))),
+    }
+}
+
+/// Descriptor for a CLI whose shared login is copied into private homes and published under a lock.
+pub struct PrivateLogin {
+    pub label: &'static str,
+    pub subdir: &'static str,
+    pub shared: &'static str,
+    pub lock: &'static str,
+    pub local: &'static str,
+    pub cleanup: &'static [&'static str],
+    pub seed: fn(&Home, &Path) -> io::Result<Option<Vec<u8>>>,
+    pub usable: fn(&[u8]) -> bool,
+}
+
+/// A sign-in or usage read in `login_home`, holding the CLI's lock from its seed until its copy is removed.
+pub struct Trusted {
+    spec: &'static PrivateLogin,
+    logins: PathBuf,
+    login_home: PathBuf,
+    seeded: Option<Vec<u8>>,
+    _lock: File,
+}
+
+impl Trusted {
+    /// Waits for the lock, then discards any leftover copy by seeding `login_home`.
+    pub fn begin(home: &Home, spec: &'static PrivateLogin) -> io::Result<Self> {
+        let lock = private_lock(home, spec)?;
+        lock.lock()?;
+        Self::seeded(home, spec, lock)
+    }
+
+    /// As [`Trusted::begin`], or `None` when another trusted run holds the lock.
+    pub fn try_begin(home: &Home, spec: &'static PrivateLogin) -> io::Result<Option<Self>> {
+        let lock = private_lock(home, spec)?;
+        if !mork_sys::try_lock_exclusive(&lock)? {
+            return Ok(None);
+        }
+        Self::seeded(home, spec, lock).map(Some)
+    }
+
+    fn seeded(home: &Home, spec: &'static PrivateLogin, lock: File) -> io::Result<Self> {
+        let mut run = Self { spec, logins: home.logins(), login_home: home.login_home(), seeded: None, _lock: lock };
+        fs::create_dir_all(&run.login_home)?;
+        run.seeded = (spec.seed)(home, &run.login_home)?;
+        Ok(run)
+    }
+
+    /// Reads the current regular token copy inside `login_home`, or `None` when absent.
+    pub fn read_copy(&self) -> io::Result<Option<Vec<u8>>> {
+        match read(&self.login_home, Path::new(self.spec.local)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(io::Error::new(e.kind(), format!("the {} sign-in's token: {e}", self.spec.label))),
+        }
+    }
+
+    /// Publishes a usable copy the successful run changed while the shared login still holds what was seeded;
+    /// `true` when the shared login now holds the run's usable copy (published or unchanged).
+    pub fn finish(self, succeeded: bool) -> io::Result<bool> {
+        if !succeeded {
+            return Ok(false);
+        }
+        let Some(copy) = self.read_copy()? else { return Ok(false) };
+        if !(self.spec.usable)(&copy) || read_shared(&self.logins, self.spec.shared)? != self.seeded {
+            return Ok(false);
+        }
+        if self.seeded.as_ref() != Some(&copy) {
+            Destination::new(&self.logins, Path::new(self.spec.shared))?.replace(&copy)?;
+        }
+        Ok(true)
+    }
+}
+
+impl Drop for Trusted {
+    // Runs before the lock field is released, so no other trusted run ever seeds over a copy still in use.
+    fn drop(&mut self) {
+        for rel in self.spec.cleanup {
+            let _ = mork_sys::remove_beneath(&self.login_home, Path::new(rel));
+        }
+    }
+}
+
+fn private_lock(home: &Home, spec: &'static PrivateLogin) -> io::Result<File> {
+    let logins = home.logins();
+    fs::create_dir_all(&logins)?;
+    mork_sys::mkdir_beneath(&logins, Path::new(spec.subdir))?;
+    let file = mork_sys::append_beneath(&logins, Path::new(spec.lock))?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other(format!("expected a regular {} lock file", spec.label)));
+    }
+    Ok(file)
+}
+
 /// Holds the parent directory open when a seat can change the login path.
 pub struct Destination {
     pub(crate) path: PathBuf,

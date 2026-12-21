@@ -2,16 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { importWebModule } from "../test-import.mjs";
 
-const { closestQuotas, elapsedPercent, prevMonthMs, quotaReading } = await importWebModule(new URL("./quota.ts", import.meta.url));
+const { closestQuotas, elapsedPercent, quotaReading } = await importWebModule(new URL("./quota.ts", import.meta.url));
 const { poolStatusWords } = await importWebModule(new URL("./Usage.tsx", import.meta.url));
 
-test("prevMonthMs uses UTC calendar months with end-of-month clamping", () => {
-  assert.equal(prevMonthMs(Date.UTC(2027, 2, 31, 12, 0, 0)), Date.UTC(2027, 1, 28, 12, 0, 0));
-  assert.equal(prevMonthMs(Date.UTC(2028, 2, 31, 12, 0, 0)), Date.UTC(2028, 1, 29, 12, 0, 0));
-  assert.equal(prevMonthMs(Date.UTC(2027, 0, 15, 0, 0, 0)), Date.UTC(2026, 11, 15, 0, 0, 0));
-});
-
-test("month quota readings and sidebar closestQuotas handle Vibe monthly windows", () => {
+test("month quota readings and sidebar closestQuotas use server-computed length_ms", () => {
   const resetMs = Date.UTC(2027, 3, 1, 0, 0, 0); // 31-day March
   const nowMs = Date.UTC(2027, 2, 16, 12, 0, 0); // exactly half of March
   const share = {
@@ -23,6 +17,7 @@ test("month quota readings and sidebar closestQuotas handle Vibe monthly windows
     reached: false,
     stale: false,
     reset_ms: resetMs,
+    length_ms: 31 * 86_400_000,
   };
   assert.equal(Math.round(elapsedPercent(share, nowMs)), 50);
   const reading = quotaReading(share, nowMs, false);
@@ -31,6 +26,8 @@ test("month quota readings and sidebar closestQuotas handle Vibe monthly windows
   const closest = closestQuotas([share], nowMs);
   assert.equal(closest.length, 1);
   assert.equal(closest[0].label, "Vibe mo");
+  // Missing length_ms on month fails cleanly to null elapsed tick instead of guessing a constant length.
+  assert.equal(elapsedPercent({ ...share, length_ms: undefined }, nowMs), null);
 });
 
 test("poolStatusWords reports Vibe auth and calibration recovery actions", () => {

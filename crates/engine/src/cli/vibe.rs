@@ -2,7 +2,9 @@
 //! pre-turn session verification, and live stdin driver (`Live::Vibe`).
 
 use std::collections::VecDeque;
+use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use mork_types::config::{Cli, Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH, Seat};
 use mork_types::job::WallMode;
@@ -18,32 +20,10 @@ const INTERRUPT_ID: u64 = 4;
 const FIRST_STEER: u64 = 100;
 
 // Built-in and Vibe-provided tools that spawn subagents/sessions, prompt a person, or act outside a Mork seat.
-const ALWAYS_DISABLED_TOOLS: [&str; 24] = [
-    "task",
-    "ask_user_question",
-    "start_session",
-    "send_to_session",
-    "list_sessions",
-    "read_session",
-    "rename_session",
-    "archive_sessions",
-    "restore_sessions",
-    "mark_sessions_seen",
-    "pin_sessions",
-    "request_answer",
-    "enter_worktree",
-    "cron",
-    "create_goal",
-    "get_goal",
-    "update_goal",
-    "list_projects",
-    "move_to_project",
-    "set_pr_auto_fix",
-    "set_pr_archive_on_merge",
-    "set_pr_auto_merge",
-    "attach_pull_request",
-    "detach_pull_request",
-];
+const ALWAYS_DISABLED_TOOLS: &str = "task ask_user_question start_session send_to_session list_sessions read_session \
+    rename_session archive_sessions restore_sessions mark_sessions_seen pin_sessions request_answer enter_worktree \
+    cron create_goal get_goal update_goal list_projects move_to_project set_pr_auto_fix set_pr_archive_on_merge \
+    set_pr_auto_merge attach_pull_request detach_pull_request";
 
 const WEB_DISABLED_TOOLS: [&str; 4] = ["web_search", "web_fetch", "open_url", "connector_web_search_web_search"];
 
@@ -94,7 +74,7 @@ pub fn seat_config_toml(context_cap: Option<u64>) -> String {
 
 /// Tools disabled via `agentConfig.disabledTools` for a Mork seat.
 pub fn disabled_tools(web: bool) -> Vec<&'static str> {
-    let mut out = ALWAYS_DISABLED_TOOLS.to_vec();
+    let mut out: Vec<&'static str> = ALWAYS_DISABLED_TOOLS.split_whitespace().collect();
     if !web {
         out.extend(WEB_DISABLED_TOOLS);
     }
@@ -205,16 +185,7 @@ impl Vibe {
             retrying: false,
             interrupted: false,
         };
-        let init = json!({
-            "jsonrpc": "2.0",
-            "id": INIT_ID,
-            "method": "initialize",
-            "params": {
-                "clientInfo": {"name": "mork", "title": "mork", "version": "1", "entrypoint": "cli"},
-                "capabilities": {}
-            }
-        });
-        (vibe, vec![init.to_string()])
+        (vibe, vec![init_request("mork").to_string()])
     }
 
     /// Processes one JSON-RPC line from `vibe-app-server` stdout and returns any stdin responses.
@@ -456,6 +427,74 @@ fn image_mime(path: &str) -> Option<&'static str> {
     }
 }
 
+fn init_request(title: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": INIT_ID,
+        "method": "initialize",
+        "params": {"clientInfo": {"name": "mork", "title": title, "version": "1", "entrypoint": "cli"}, "capabilities": {}}
+    })
+}
+
+/// Runs `vibe-app-server` sequentially through `initialize`, ephemeral `session/start`, and `account/read`.
+pub fn account_exchange(
+    stdin: &mut impl io::Write,
+    rx: &std::sync::mpsc::Receiver<String>,
+    session_id: &str,
+    cwd: &str,
+    cut: Duration,
+) -> io::Result<Value> {
+    let start = crate::clock::instant();
+    write_rpc(stdin, init_request("mork vibe billing"))?;
+    let init = wait_rpc(rx, INIT_ID, start, cut)?;
+    verify_init(&init).map_err(io::Error::other)?;
+    write_rpc(stdin, json!({"jsonrpc": "2.0", "method": "initialized"}))?;
+    write_rpc(
+        stdin,
+        json!({
+            "jsonrpc": "2.0", "id": OPEN_ID, "method": "session/start",
+            "params": {
+                "kind": "ephemeral", "sessionId": session_id, "model": MISTRAL_5_FLASH,
+                "reasoningEffort": Effort::Max.as_str(), "sessionOnly": true,
+                "agentConfig": {"cwd": cwd, "headless": true, "todoPlan": false}
+            }
+        }),
+    )?;
+    let started = wait_rpc(rx, OPEN_ID, start, cut)?;
+    let sid = started
+        .pointer("/result/state/session/id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && s.eq_ignore_ascii_case(session_id))
+        .ok_or_else(|| io::Error::other("vibe-app-server session/start returned missing or mismatched session id"))?;
+    write_rpc(stdin, json!({"jsonrpc": "2.0", "id": TURN_ID, "method": "account/read", "params": {"sessionId": sid}}))?;
+    let account = wait_rpc(rx, TURN_ID, start, cut)?;
+    account.get("result").cloned().ok_or_else(|| io::Error::other("vibe-app-server account/read omitted result"))
+}
+
+fn write_rpc(stdin: &mut impl io::Write, msg: Value) -> io::Result<()> {
+    writeln!(stdin, "{msg}")?;
+    stdin.flush()
+}
+
+fn wait_rpc(
+    rx: &std::sync::mpsc::Receiver<String>,
+    expected_id: u64,
+    start: std::time::Instant,
+    cut: Duration,
+) -> io::Result<Value> {
+    while let Some(line) = crate::jobs::launch::recv_line(rx, start, cut)? {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if v.get("id").and_then(Value::as_u64) != Some(expected_id) {
+            continue;
+        }
+        if let Some(err) = rpc_error(&v) {
+            return Err(io::Error::other(format!("vibe-app-server RPC {expected_id} failed: {err}")));
+        }
+        return Ok(v);
+    }
+    Err(io::Error::new(io::ErrorKind::UnexpectedEof, "vibe-app-server closed before answering"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,5 +621,31 @@ mod tests {
         };
         assert!(walled(&seat, WallMode::None).unwrap_err().contains("walled alone"));
         assert!(walled(&seat, WallMode::Full).is_ok());
+    }
+
+    #[test]
+    fn account_exchange_checks_oidc_and_session_id() {
+        let sid = "66666666-6666-4666-8666-666666666666";
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(json!({"id": INIT_ID, "result": {"cliAuthMechanism": "oidc"}}).to_string()).unwrap();
+        tx.send(json!({"id": OPEN_ID, "result": {"state": {"session": {"id": sid}}}}).to_string()).unwrap();
+        tx.send(json!({"id": TURN_ID, "result": {"account": {"status": "ready"}}}).to_string()).unwrap();
+        let mut sent = Vec::new();
+        let res = account_exchange(&mut sent, &rx, sid, "/tmp/login", Duration::from_secs(2)).unwrap();
+        assert_eq!(res["account"]["status"], "ready");
+        let lines: Vec<Value> =
+            String::from_utf8(sent).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines[0]["method"], "initialize");
+        assert_eq!(lines[1]["method"], "initialized");
+        assert_eq!(lines[2]["method"], "session/start");
+        assert_eq!(lines[3]["method"], "account/read");
+
+        // Mismatched session ID fails closed before sending account/read.
+        let (tx2, rx2) = std::sync::mpsc::channel();
+        tx2.send(json!({"id": INIT_ID, "result": {"cliAuthMechanism": "oidc"}}).to_string()).unwrap();
+        tx2.send(json!({"id": OPEN_ID, "result": {"state": {"session": {"id": "other"}}}}).to_string()).unwrap();
+        let mut sent2 = Vec::new();
+        assert!(account_exchange(&mut sent2, &rx2, sid, "/tmp/login", Duration::from_secs(2)).is_err());
+        assert!(!String::from_utf8(sent2).unwrap().contains("account/read"));
     }
 }

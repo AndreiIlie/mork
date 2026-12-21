@@ -210,3 +210,31 @@ fn mock_dir(clone: &Path) -> Result<String, String> {
     mork_sys::mkdir_beneath(clone, rel).map_err(|e| format!("{}: {e}", clone.join(rel).display()))?;
     Ok(clone.join(rel).display().to_string())
 }
+
+/// Checks current verified Vibe Pro/PAYG eligibility and re-verifies/seeds the seat home before any Vibe launch,
+/// including recovered and retried unclaimed jobs.
+pub(super) fn verify_vibe_launch(
+    home: &crate::paths::Home,
+    job: &mork_types::state::Job,
+    status: &mork_types::usage::VibePoolStatus,
+) -> Result<(), String> {
+    if !matches!(job.spec.live, Some(mork_types::job::Live::Vibe { .. })) {
+        return Ok(());
+    }
+    if job.spec.wall == mork_types::job::WallMode::None {
+        return Err("vibe job requires a wall".into());
+    }
+    if status.auth != mork_types::usage::VibeAuth::Ready {
+        return Err(format!("vibe pool is not ready for launch ({:?})", status.auth));
+    }
+    let identity = status
+        .identity
+        .as_ref()
+        .filter(|id| id.is_valid())
+        .ok_or_else(|| "vibe pool has no verified account identity".to_owned())?;
+    let seat_home =
+        job.spec.env.get("HOME").filter(|h| !h.is_empty()).ok_or_else(|| "vibe job missing HOME".to_owned())?;
+    crate::vibe_login::seed_for_identity(home, Path::new(seat_home), identity)
+        .map(|_| ())
+        .map_err(|e| format!("vibe launch identity check: {e}"))
+}

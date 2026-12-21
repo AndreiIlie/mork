@@ -477,3 +477,41 @@ fn fresh_on_idle_seat_clears_live_seen_context() {
     let contexts = engine.usage()["usage"]["contexts"].as_array().unwrap().clone();
     assert!(contexts.iter().all(|c| c["agent"] != AGENT), "{contexts:?}");
 }
+
+#[test]
+fn recovered_unclaimed_vibe_jobs_settle_cut_without_launching() {
+    for write_folder in [false, true] {
+        let f = Fixture::new();
+        let mut engine = f.open();
+        let job_id = mork_types::JobId::new(JOB);
+        let mut job = engine.state.jobs[&job_id].clone();
+        job.spec.argv = crate::cli::vibe::argv();
+        job.spec.live = Some(Live::Vibe {
+            session: None,
+            new_session: Some("77777777-7777-4777-8777-777777777777".into()),
+            cwd: f.home.root().display().to_string(),
+            images: vec![],
+            model: mork_types::config::MISTRAL_5_FLASH.into(),
+            effort: mork_types::config::Effort::Max,
+            web: false,
+            style: None,
+        });
+        job.spec.env.insert("HOME".into(), f.home.seat_home(JOB).display().to_string());
+        engine.state.jobs.insert(job_id.clone(), job);
+        // Remove claim/run (and folder when testing WriteAndLaunch) to simulate unclaimed recovery.
+        let _ = fs::remove_file(f.dir.claim_path());
+        let _ = fs::remove_file(f.dir.run_path());
+        if !write_folder {
+            fs::remove_dir_all(f.home.job(JOB)).unwrap();
+        }
+        engine.recover_jobs();
+        assert_eq!(engine.pipe.recovered, vec![(job_id.clone(), !write_folder)]);
+        engine.launch_recovered();
+        assert_eq!(engine.state.jobs[&job_id].settled, Some(Settlement::Cut));
+        assert!(!engine.live.contains_key(&job_id));
+        if !write_folder {
+            assert!(!f.dir.exists(), "WriteAndLaunch must not write folder when Vibe is unverified");
+        }
+        assert!(!f.dir.claim_path().exists());
+    }
+}

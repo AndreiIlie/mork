@@ -458,3 +458,129 @@ fn vibe_selection_from_spec_prices_vibe_app_server_jobs() {
     assert_eq!(cost.3["cli"], "vibe");
     assert_eq!(cost.3["model"], MISTRAL_5_FLASH);
 }
+
+#[test]
+fn removing_vibe_calibration_holds_launched_engine_seat_and_moves_it_off_vibe() {
+    let mut s = Sim::new();
+    let now = s.now;
+    s.through_brief(CARD, "web");
+    s.scores = vibe_table(&[("builder.ui", FLASH, 1672.0, 0.29), ("builder.ui", SOL, 1200.0, 0.50)]);
+    s.config.pools.insert(
+        "vibe".into(),
+        mork_types::config::PoolConfig { monthly: Some(15), points_per_dollar: Some(0.30), ..Default::default() },
+    );
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1");
+    s.apply(Event::LimitsSeen {
+        limits: vec![vibe_month(&identity("a"), Some(10), Some(now + 15 * DAY_MS), now, false)],
+        at: None,
+        whole: None,
+    });
+    let key = mork_types::AgentKey::new(BUILDER);
+    {
+        let a = s.state.agents.get_mut(&key).unwrap();
+        a.difficulty = Some(Difficulty::parse("ui=3.0").unwrap());
+        a.session_started = true;
+        a.choice = Some(Choice {
+            cli: Cli::Vibe,
+            account: None,
+            model: MISTRAL_5_FLASH.into(),
+            effort: Effort::Max,
+            by: "engine".into(),
+        });
+    }
+    assert!(!choice::held(&s.state, &s.state.agents[&key], s.ctx()));
+
+    // Removing [pools.vibe].points_per_dollar holds the already-launched engine-chosen Vibe seat.
+    s.config.pools.get_mut("vibe").unwrap().points_per_dollar = None;
+    assert!(choice::held(&s.state, &s.state.agents[&key], s.ctx()));
+
+    // On Tick, rechoose moves the held seat off Vibe onto Codex instead of running with 0 reserved monthly points.
+    s.state.agents.get_mut(&key).unwrap().owed = Some(mork_types::state::Owed::Wake);
+    s.apply(Event::Tick);
+    let next = s.state.agents[&key].pending.as_ref().or(s.state.agents[&key].choice.as_ref()).unwrap();
+    assert_eq!(next.cli, Cli::Codex);
+}
+
+#[test]
+fn vibe_monthly_reservations_cap_spare_in_normal_and_burn_stances() {
+    let mut s = Sim::new();
+    let now = s.now;
+    s.config.pools.insert(
+        "vibe".into(),
+        mork_types::config::PoolConfig { monthly: Some(15), points_per_dollar: Some(1.0), ..Default::default() },
+    );
+    s.vibe_status = VibePoolStatus::ready_with(identity("a"), "s1");
+    // 80% through a 30-day month (6 days left) with 8% used => projected 10%, unreserved spare = 72.
+    let reset = now + 6 * DAY_MS;
+    s.state.limits.insert("vibe/account/month".into(), vibe_month(&identity("a"), Some(8), Some(reset), now, false));
+
+    let q0 = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &Reservations::default(), None);
+    assert!(q0.open && q0.spare == 72, "got spare {}", q0.spare);
+
+    let half_reserved =
+        Reservations(BTreeMap::from([("c1/builder".into(), (Cli::Vibe, None, MISTRAL_5_FLASH.into(), 50.0))]));
+    let q50 = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &half_reserved, None);
+    assert!(q50.open && q50.spare == 42, "50 reserved should cap spare at 42, got {}", q50.spare);
+
+    let full_reserved =
+        Reservations(BTreeMap::from([("c1/builder".into(), (Cli::Vibe, None, MISTRAL_5_FLASH.into(), 92.0))]));
+    let q92 = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &full_reserved, None);
+    assert!(q92.open && q92.spare == 0, "92 reserved must reduce spare to 0, got {}", q92.spare);
+
+    // Burn stance still respects monthly headroom after reservations.
+    s.state.stances.insert("vibe".into(), Held { pool: "vibe".into(), stance: Stance::Burn, until_ms: None });
+    let q_burn = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &full_reserved, None);
+    assert!(q_burn.open && q_burn.spare == 0, "Burn must still cap spare by monthly headroom, got {}", q_burn.spare);
+}
+
+#[test]
+fn in_flight_vibe_poll_cannot_lift_newer_quota_stop() {
+    let mut s = Sim::new();
+    let now = s.now;
+    let id = identity("a");
+    s.vibe_status = VibePoolStatus::ready_with(id.clone(), "s1");
+    let reset = now + 15 * DAY_MS;
+
+    // Initial fresh monthly reading opens Vibe.
+    s.apply(Event::LimitsSeen {
+        limits: vec![vibe_month(&id, Some(40), Some(reset), now - 5_000, false)],
+        at: None,
+        whole: Some(Cli::Vibe),
+    });
+    assert!(pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &Reservations::default(), None).open);
+
+    // A turn hits usage_limit (no reset reported) at `now`.
+    let stop = Limit {
+        cli: Cli::Vibe,
+        account: Some(Account { id: id.key(), plan: "pro".into() }),
+        bucket: "account".into(),
+        window: LIMIT_WINDOW.into(),
+        percent: None,
+        resets_at: None,
+        reached: true,
+        seen_ms: now,
+    };
+    s.apply(Event::LimitsSeen { limits: vec![stop], at: None, whole: None });
+    let q = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &Reservations::default(), None);
+    assert!(!q.open && q.reached);
+
+    // An in-flight billing poll started before or at the stop must NOT lift the stop.
+    s.apply(Event::LimitsSeen {
+        limits: vec![vibe_month(&id, Some(45), Some(reset), now - 500, false)],
+        at: None,
+        whole: Some(Cli::Vibe),
+    });
+    let q_stale_poll =
+        pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &Reservations::default(), None);
+    assert!(!q_stale_poll.open && q_stale_poll.reached, "in-flight poll erased newer Vibe quota stop");
+
+    // A later billing poll started strictly after the stop lifts the reset-less stop.
+    s.now = now + 60_000;
+    s.apply(Event::LimitsSeen {
+        limits: vec![vibe_month(&id, Some(45), Some(reset), s.now, false)],
+        at: None,
+        whole: Some(Cli::Vibe),
+    });
+    let q_after = pools::quote(&s.state, s.ctx(), None, Cli::Vibe, MISTRAL_5_FLASH, &Reservations::default(), None);
+    assert!(q_after.open && !q_after.reached);
+}

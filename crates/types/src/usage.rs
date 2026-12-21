@@ -25,27 +25,6 @@ pub fn length_ms(window: &str) -> Option<i64> {
     }
 }
 
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = year - i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let within = year.rem_euclid(400);
-    let doy = (153 * (month + if month <= 2 { 9 } else { -3 }) + 2) / 5 + day - 1;
-    era * 146_097 + within * 365 + within / 4 - within / 100 + doy - 719_468
-}
-
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    (y, u32::try_from(m).unwrap_or(0), u32::try_from(d).unwrap_or(0))
-}
-
 fn days_in_month(year: i64, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -61,14 +40,14 @@ pub fn prev_month_ms(ms: i64) -> Option<i64> {
     let day_ms = 86_400_000_i64;
     let days = ms.div_euclid(day_ms);
     let tod_ms = ms.rem_euclid(day_ms);
-    let (year, month, day) = civil_from_days(days);
+    let (year, month, day) = crate::time::civil_from_days(days);
     let (py, pm) = if month == 1 { (year.checked_sub(1)?, 12) } else { (year, month - 1) };
     let max_day = days_in_month(py, pm);
     if max_day == 0 {
         return None;
     }
     let pd = day.min(max_day);
-    let start_days = days_from_civil(py, i64::from(pm), i64::from(pd));
+    let start_days = crate::time::days_from_civil(py, i64::from(pm), i64::from(pd));
     start_days.checked_mul(day_ms)?.checked_add(tod_ms)
 }
 
@@ -447,6 +426,9 @@ pub struct Share {
     /// When it resets, in epoch ms, when known.
     #[serde(default)]
     pub reset_ms: Option<i64>,
+    /// The window's length in ms, server-computed (calendar month length for Vibe `month`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_ms: Option<i64>,
     /// The earliest active prediction on this weekly window, manual or announced, separate from the provider's timer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub early_reset_ms: Option<i64>,
@@ -503,7 +485,7 @@ mod tests {
     use super::*;
 
     fn utc_ms(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> i64 {
-        let days = days_from_civil(y, i64::from(mo), i64::from(d));
+        let days = crate::time::days_from_civil(y, i64::from(mo), i64::from(d));
         days * 86_400_000 + i64::from(h * 3600 + mi * 60 + s) * 1000
     }
 

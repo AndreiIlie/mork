@@ -208,13 +208,15 @@ fn failed_or_waits(
         return Settlement::Failed { words: words.to_owned() };
     }
     if session.auth_expired {
-        if let Some(account) = job.account.as_deref() {
-            wait_for_auth(p, a, job, account, ctx);
-            return Settlement::Failed { words: words.to_owned() };
-        }
-        if launched_cli(a, session) == Some(mork_types::config::Cli::Vibe) {
-            a.owed = Some(retry_of(p.state, a, job, false));
-            super::vibe_quota::wait_for_auth(p, a, ctx);
+        let pool = if let Some(account) = job.account.as_deref() {
+            Some(super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref()))
+        } else if launched_cli(a, session) == Some(mork_types::config::Cli::Vibe) {
+            Some(Some("vibe".to_owned()))
+        } else {
+            None
+        };
+        if let Some(pool) = pool {
+            wait_for_auth(p, a, job, pool, ctx);
             return Settlement::Failed { words: words.to_owned() };
         }
     }
@@ -247,9 +249,8 @@ fn in_error(a: &mut Agent, words: &str) {
     super::turns::rewind_news(a);
 }
 
-fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, account: &str, ctx: Ctx<'_>) {
+fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, pool: Option<String>, ctx: Ctx<'_>) {
     a.owed = Some(retry_of(p.state, a, job, false));
-    let pool = super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref());
     let moved = pool.as_deref().is_none_or(|pool| {
         super::models::turn_elsewhere(p.state, a, ctx, pool) || super::choice::after_limit(p, a, ctx, true)
     });

@@ -1,9 +1,8 @@
 //! The shared Vibe OIDC login is authoritative: each home gets a private copy, and only a locked trusted run publishes.
 
 use std::fmt;
-use std::fs::File;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mork_types::usage::VibeIdentity;
 use serde_json::{Map, Value};
@@ -11,6 +10,17 @@ use serde_json::{Map, Value};
 use crate::{login_files, paths::Home, seat_homes};
 
 const LOCK: &str = "vibe/token.lock";
+const CLEANUP: [&str; 2] = [TOKEN, DOTENV];
+const SPEC: login_files::PrivateLogin = login_files::PrivateLogin {
+    label: "Vibe",
+    subdir: "vibe",
+    shared: login_files::VIBE,
+    lock: LOCK,
+    local: TOKEN,
+    cleanup: &CLEANUP,
+    seed,
+    usable,
+};
 const ENTRY_KEY: &str = "cli-oidc:v1:tokens";
 const AUTH_MECHANISM_BYTES: &[u8] = b"{\"version\":1,\"mechanism\":\"oidc\",\"source\":\"explicit\"}\n";
 
@@ -59,11 +69,7 @@ impl fmt::Debug for OidcBundle {
 
 /// Reads the shared Vibe OIDC token file beneath `logins`, or `None` when absent.
 pub fn shared(logins: &Path) -> io::Result<Option<Vec<u8>>> {
-    match login_files::read(logins, Path::new(login_files::VIBE)) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(io::Error::new(e.kind(), format!("logins/{}: {e}", login_files::VIBE))),
-    }
+    login_files::read_shared(logins, login_files::VIBE)
 }
 
 /// A stable fingerprint of the shared Vibe OIDC token file, or `None` when absent or non-regular.
@@ -128,22 +134,16 @@ pub fn usable(bytes: &[u8]) -> bool {
     parse_bundle(bytes).is_some()
 }
 
-/// Whether `bytes` belongs to `expected`'s account, and matches its tenant when persisted.
+/// Whether `bytes` belongs to `expected`'s account, organization, and workspace with persisted tenant binding.
 pub fn matches_identity(bytes: &[u8], expected: &VibeIdentity) -> bool {
     if !expected.is_valid() {
         return false;
     }
     let Some(bundle) = parse_bundle(bytes) else { return false };
-    if bundle.subject != expected.account_id {
-        return false;
-    }
-    match &bundle.tenant {
-        None => true,
-        Some(t) => {
-            t.organization_id == expected.organization_id
-                && (t.workspace_id.is_empty() || t.workspace_id == expected.workspace_id)
-        }
-    }
+    let Some(tenant) = &bundle.tenant else { return false };
+    bundle.subject == expected.account_id
+        && tenant.organization_id == expected.organization_id
+        && tenant.workspace_id == expected.workspace_id
 }
 
 /// Extracts secret token strings (`access_token`, `refresh_token`, `id_token`) from all entries in a Vibe token store.
@@ -204,80 +204,29 @@ pub fn seed_for_identity(home: &Home, dir: &Path, expected: &VibeIdentity) -> io
 }
 
 /// A sign-in or billing read in `login_home`, holding the Vibe lock from its seed until its copy is removed.
-pub struct Trusted {
-    logins: PathBuf,
-    login_home: PathBuf,
-    seeded: Option<Vec<u8>>,
-    _lock: File,
-}
+pub struct Trusted(login_files::Trusted);
 
 impl Trusted {
     /// Waits for the Vibe lock, then discards any leftover copy by seeding `login_home`.
     pub fn begin(home: &Home) -> io::Result<Self> {
-        let lock = lock_file(home)?;
-        lock.lock()?;
-        Self::seeded(home, lock)
+        login_files::Trusted::begin(home, &SPEC).map(Self)
     }
 
     /// As [`Trusted::begin`], or `None` when another trusted run holds the lock.
     pub fn try_begin(home: &Home) -> io::Result<Option<Self>> {
-        let lock = lock_file(home)?;
-        if !mork_sys::try_lock_exclusive(&lock)? {
-            return Ok(None);
-        }
-        Self::seeded(home, lock).map(Some)
-    }
-
-    fn seeded(home: &Home, lock: File) -> io::Result<Self> {
-        let mut run = Self { logins: home.logins(), login_home: home.login_home(), seeded: None, _lock: lock };
-        std::fs::create_dir_all(&run.login_home)?;
-        run.seeded = seed(home, &run.login_home)?;
-        Ok(run)
+        login_files::Trusted::try_begin(home, &SPEC).map(|run| run.map(Self))
     }
 
     /// Reads the current regular token copy inside `login_home`, or `None` when absent.
     pub fn read_copy(&self) -> io::Result<Option<Vec<u8>>> {
-        match login_files::read(&self.login_home, Path::new(TOKEN)) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(io::Error::new(e.kind(), format!("the Vibe sign-in's token: {e}"))),
-        }
+        self.0.read_copy()
     }
 
     /// Publishes a usable copy the successful run changed while the shared login still holds what was seeded;
     /// `true` when the shared login now holds the run's usable copy (published or unchanged).
     pub fn finish(self, succeeded: bool) -> io::Result<bool> {
-        if !succeeded {
-            return Ok(false);
-        }
-        let Some(copy) = self.read_copy()? else { return Ok(false) };
-        if !usable(&copy) || shared(&self.logins)? != self.seeded {
-            return Ok(false);
-        }
-        if self.seeded.as_ref() != Some(&copy) {
-            login_files::Destination::new(&self.logins, Path::new(login_files::VIBE))?.replace(&copy)?;
-        }
-        Ok(true)
+        self.0.finish(succeeded)
     }
-}
-
-impl Drop for Trusted {
-    // Runs before the lock field is released, so no other trusted run seeds over a copy still in use.
-    fn drop(&mut self) {
-        let _ = mork_sys::remove_beneath(&self.login_home, Path::new(TOKEN));
-        let _ = mork_sys::remove_beneath(&self.login_home, Path::new(DOTENV));
-    }
-}
-
-fn lock_file(home: &Home) -> io::Result<File> {
-    let logins = home.logins();
-    std::fs::create_dir_all(&logins)?;
-    mork_sys::mkdir_beneath(&logins, Path::new("vibe"))?;
-    let file = mork_sys::append_beneath(&logins, Path::new(LOCK))?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("expected a regular Vibe lock file"));
-    }
-    Ok(file)
 }
 
 #[cfg(test)]
@@ -288,6 +237,7 @@ mod tests {
     use std::fs;
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::PathBuf;
 
     use serde_json::json;
 
@@ -439,6 +389,9 @@ mod tests {
         assert!(seed_for_identity(&rig.home, &seat, &wrong_org).is_err());
         assert!(seed_for_identity(&rig.home, &seat, &wrong_ws).is_err());
         assert!(!seat.join(TOKEN).exists());
+        // Tenantless or workspace-less bundles never match a verified workspace identity.
+        assert!(!matches_identity(&bundle_bytes("user-1", "no-tenant", None), &expected));
+        assert!(!matches_identity(&bundle_bytes("user-1", "empty-ws", Some(("org-1", ""))), &expected));
         assert_eq!(seed_for_identity(&rig.home, &seat, &expected).unwrap(), bytes);
         assert_eq!(fs::read(seat.join(TOKEN)).unwrap(), bytes);
         let parsed = parse_bundle(&bytes).unwrap();

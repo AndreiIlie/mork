@@ -149,6 +149,7 @@ pub(super) fn shares(state: &State, now: i64, claude: Claude<'_>) -> Vec<Share> 
                 reached: r.limit.reached,
                 stale: r.stale,
                 reset_ms: r.reset_ms,
+                length_ms: r.limit.length_ms(),
                 early_reset_ms: r.prediction,
                 ends_percent: r.pace.map(|(_, end)| end),
                 signed_out: r.signed_out,

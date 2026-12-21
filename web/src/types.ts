@@ -1464,6 +1464,7 @@ export type Share = {
   reached: boolean;
   stale: boolean;
   reset_ms: number | null;
+  length_ms?: number;
   early_reset_ms?: number;
   ends_percent: number | null;
   signed_out: boolean;

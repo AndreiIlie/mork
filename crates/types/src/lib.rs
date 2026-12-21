@@ -40,6 +40,7 @@ pub mod routing;
 pub mod seen;
 pub mod state;
 pub mod suites;
+pub mod time;
 pub mod usage;
 pub mod view;
 pub mod web_tunnel;

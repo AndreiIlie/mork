@@ -383,6 +383,11 @@ impl Engine {
     /// supervisor.
     pub(super) fn launch(&mut self, id: &JobId) {
         let Some(job) = self.state.jobs.get(id).cloned() else { return };
+        if let Err(why) = place::verify_vibe_launch(&self.opts.home, &job, &self.views_cache.vibe_status) {
+            self.log(&format!("{id}: skipped Vibe launch ({why}); recorded cut"));
+            self.settle_cut(id);
+            return;
+        }
         let mut files: Vec<(String, Vec<u8>)> =
             job.io_files.iter().map(|(k, v)| (k.clone(), v.clone().into_bytes())).collect();
         let dir = folder::JobDir::new(self.opts.home.job(id.as_str()));
@@ -421,6 +426,13 @@ impl Engine {
 
     /// Starts the supervisor for a job whose folder is ready.
     pub(super) fn start_supervisor(&mut self, id: &JobId) {
+        if let Some(job) = self.state.jobs.get(id)
+            && let Err(why) = place::verify_vibe_launch(&self.opts.home, job, &self.views_cache.vibe_status)
+        {
+            self.log(&format!("{id}: skipped Vibe supervisor ({why}); recorded cut"));
+            self.settle_cut(id);
+            return;
+        }
         let dir = self.opts.home.job(id.as_str());
         if let Err(e) = launch::start_supervisor(&self.opts.bin, &dir, self.opts.home.root()) {
             self.log(&format!("{id}: {e}"));
