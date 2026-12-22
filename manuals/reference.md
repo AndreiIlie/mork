@@ -992,7 +992,7 @@ Opens a DM between the operator and a card's own seat: a full card's builder, or
 
 The DM is a place of its own, `<card>/<role>/dm`, with an agent and a session of its own; nothing is posted and no one woken.
 An open DM appears under its seat in the card room.
-A newly opened DM (opened by `dm` or by `say`) copies its seat's rating and its pending or current pair, or receives the seat's first pair and rating when opened earlier unless the operator picked the DM directly.
+A newly opened DM (opened by `dm` or by `say`) copies its seat's rating and its pending or current pair, or receives the seat's first pair and rating when opened earlier unless a manual pick already set the DM directly.
 A builder's rollover to its next deliverable, like the outline's approve, gives its DM the builder's new rating and pair.
 A full card's builder's DM reads the clone read-only at every stage.
 Answers `{"dm": {"place"}}`, the same for a DM already open.
@@ -1314,7 +1314,7 @@ A turn whose Claude sign-in is refused marks its pool `expired` (see `usage`), p
 A manual pick waits for that pool's credentials to change, and an engine-chosen seat waits until an eligible pair opens.
 For a pinned auto-lookback seat, that pair must be on the triggering pool.
 A manual pick, or a pair launched before the engine chose, is never moved: its turn waits on its pool's reset.
-A reused seat keeping his pair takes a new rating without being refused.
+A reused seat keeping a manual pick takes a new rating without being refused.
 
 A pick sets that agent's selection while its wall, tools, credentials and authority remain its seat's.
 A running turn finishes with its launched selection.
