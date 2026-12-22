@@ -373,6 +373,35 @@ fn no_turn_starts_until_the_next_rounds_clone_is_ready() {
 }
 
 #[test]
+fn no_turn_starts_until_the_next_rounds_install_ends() {
+    for fails in [false, true] {
+        let mut sim = tasked(&[reviewer("Correctness")]);
+        sim.config.projects.get_mut("web").unwrap().install = Some("true".into());
+        supersede(&mut sim);
+        next_candidate(&mut sim);
+        sim.operator(json!({"say": {"place": format!("{REVIEWER}/dm"), "text": "Which files did you read?"}})).unwrap();
+        let due =
+            |sim: &Sim| mork_core::agents::turns::due(&sim.state, sim.ctx()).iter().any(|k| k.as_str() == REVIEWER);
+        let clone = sim.open_jobs(|p| matches!(p, Purpose::Clone { card, .. } if card.as_str() == RC))[0].clone();
+        assert!(!due(&sim), "its clone is being made (fails={fails})");
+        sim.end_job(&clone, json!({}));
+        assert!(
+            sim.state.owed_work.values().any(|p| matches!(p, Purpose::Install { card, .. } if card.as_str() == RC)),
+            "its install is owed (fails={fails})"
+        );
+        assert!(sim.state.agents[REVIEWER].owed.is_some() && !due(&sim), "its install holds turns (fails={fails})");
+        let install = sim.open_jobs(|p| matches!(p, Purpose::Install { card, .. } if card.as_str() == RC))[0].clone();
+        assert!(!due(&sim), "its install is running (fails={fails})");
+        if fails {
+            sim.apply(Event::JobEnded { id: install, end: JobEnd::Failed { words: "install failed".into() } });
+        } else {
+            sim.end_job(&install, json!({}));
+        }
+        assert!(due(&sim), "ended install holds nobody (fails={fails})");
+    }
+}
+
+#[test]
 fn an_open_rounds_reports_still_wake_the_foreman() {
     let mut sim = tasked(&[reviewer("Correctness")]);
     supersede(&mut sim);

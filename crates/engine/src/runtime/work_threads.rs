@@ -5,6 +5,7 @@ use mork_core::state::Change;
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::Mode;
 use mork_types::job::{JobSpec, Mount};
+use mork_types::state::Job;
 use mork_types::work::Purpose;
 use mork_types::{ActionId, CardId, JobId, Sha};
 
@@ -69,7 +70,11 @@ pub(super) fn prepares(purpose: &Purpose) -> bool {
 
 // A researcher works elsewhere and reads the clone through a mount, or unwalled by its path. Every wall shows peer
 // cards' clones through `RoTry`, which keeps none of them.
-fn uses_clone(spec: &JobSpec, dir: &Path) -> bool {
+fn uses_clone(job: &Job, dir: &Path) -> bool {
+    if job.settled.is_some() {
+        return false;
+    }
+    let spec: &JobSpec = &job.spec;
     let within = |path: &str| Path::new(path).starts_with(dir);
     let mounted = spec.mounts.iter().any(|m| match m {
         Mount::Ro { path } | Mount::Rw { path } => within(path),
@@ -214,7 +219,7 @@ impl Engine {
     // A turn still in the clone, a closing turn its card's end doesn't stop among them, keeps it (fac-506).
     fn runs_in_clone(&self, card: &CardId) -> bool {
         let dir = self.opts.home.clones().join(card.as_str());
-        self.state.jobs.values().any(|j| j.settled.is_none() && uses_clone(&j.spec, &dir))
+        self.state.jobs.values().any(|j| uses_clone(j, &dir))
     }
 
     pub(super) fn work_tick(&mut self) {
@@ -235,11 +240,12 @@ mod tests {
     use std::path::Path;
 
     use mork_types::job::{JOB_FORMAT, JobKind, JobSpec, Mount, WallMode};
+    use mork_types::state::{Job, JobStatus, Settlement};
 
     use super::uses_clone;
 
-    fn spec(host_cwd: &str, mounts: Vec<Mount>, clone: Option<&str>) -> JobSpec {
-        JobSpec {
+    fn job(host_cwd: &str, mounts: Vec<Mount>, clone: Option<&str>, settled: Option<Settlement>) -> Job {
+        let spec = JobSpec {
             format: JOB_FORMAT,
             id: "turn".into(),
             kind: JobKind::Turn,
@@ -257,6 +263,41 @@ mod tests {
             created_ms: 0,
             launch: Default::default(),
             live: None,
+        };
+        Job {
+            chosen_by: None,
+            account: None,
+            auth_stamp: None,
+            id: spec.id.clone(),
+            kind: spec.kind,
+            owner: spec.owner.clone(),
+            spec,
+            stdin: String::new(),
+            specification_bytes: 0,
+            io_files: BTreeMap::new(),
+            status: if settled.is_some() { JobStatus::Settled } else { JobStatus::Running },
+            settled_ms: settled.is_some().then_some(1),
+            settled,
+            stop_requested: false,
+            detached: false,
+            interrupted: false,
+            superseded: None,
+            corrects: None,
+            retry_of: None,
+            entity_not_found_retried: false,
+            continues: None,
+            opening: false,
+            io_copies: BTreeMap::new(),
+            purpose: None,
+            limits_at: 0,
+            head: None,
+            checks_at: None,
+            seen: None,
+            checkout_writer: false,
+            outcomes: Vec::new(),
+            delivered: Vec::new(),
+            read: None,
+            staged: BTreeMap::new(),
         }
     }
 
@@ -266,13 +307,19 @@ mod tests {
         let path = || "/home/clones/pr-web-1".to_owned();
         let own = "/home/work/pr-web-1/researcher-1";
         let shown = || "/work/web".to_owned();
-        assert!(uses_clone(&spec("/home/clones/pr-web-1", vec![], None), dir));
-        assert!(uses_clone(&spec(own, vec![Mount::RoAt { src: path(), dest: shown() }], None), dir));
-        assert!(uses_clone(&spec(own, vec![Mount::RwAt { src: path(), dest: shown() }], None), dir));
-        assert!(uses_clone(&spec(own, vec![Mount::Ro { path: path() }], None), dir));
-        assert!(uses_clone(&spec(own, vec![Mount::Rw { path: path() }], None), dir));
-        assert!(uses_clone(&spec(own, vec![], Some("/home/clones/pr-web-1")), dir));
-        assert!(!uses_clone(&spec(own, vec![Mount::RoTry { path: path() }], Some("/work/web")), dir));
-        assert!(!uses_clone(&spec("/home/clones/pr-web-10", vec![], None), dir));
+        assert!(uses_clone(&job("/home/clones/pr-web-1", vec![], None, None), dir));
+        assert!(uses_clone(&job(own, vec![Mount::RoAt { src: path(), dest: shown() }], None, None), dir));
+        assert!(uses_clone(&job(own, vec![Mount::RwAt { src: path(), dest: shown() }], None, None), dir));
+        assert!(uses_clone(&job(own, vec![Mount::Ro { path: path() }], None, None), dir));
+        assert!(uses_clone(&job(own, vec![Mount::Rw { path: path() }], None, None), dir));
+        assert!(uses_clone(&job(own, vec![], Some("/home/clones/pr-web-1"), None), dir));
+        assert!(!uses_clone(&job(own, vec![Mount::RoTry { path: path() }], Some("/work/web"), None), dir));
+        assert!(!uses_clone(&job("/home/clones/pr-web-10", vec![], None, None), dir));
+        assert!(!uses_clone(&job("/home/clones/pr-web-1", vec![], None, Some(Settlement::Applied)), dir));
+        assert!(!uses_clone(
+            &job(own, vec![Mount::RoAt { src: path(), dest: shown() }], None, Some(Settlement::Stopped)),
+            dir
+        ));
+        assert!(!uses_clone(&job(own, vec![], Some("/home/clones/pr-web-1"), Some(Settlement::Applied)), dir));
     }
 }

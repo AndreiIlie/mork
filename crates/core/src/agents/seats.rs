@@ -74,8 +74,8 @@ pub fn stop(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     d
 }
 
-/// `resume` with an agent: its cut or stopped turn runs again with the cut note (4.13.7); a failed one's agent is
-/// owed a fresh turn (fac-509).
+/// `resume` with an agent: its cut or stopped turn runs again with the cut note (4.13.7), except a turn that served
+/// only a superseded review round; a failed one's agent is owed a fresh turn (fac-509).
 pub fn resume(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     let Some(agent) = state.agents.get(key) else { return Decision::refused(format!("no agent `{key}`")) };
     let mut a = agent.clone();
