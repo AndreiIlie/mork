@@ -4,7 +4,7 @@
 use mork_types::JobId;
 use mork_types::config::{Cli, Config, agy_bucket};
 use mork_types::state::Agent;
-use mork_types::usage::{LIMIT_WINDOW, Limit, length_ms};
+use mork_types::usage::{LIMIT_WINDOW, Limit, length_ms, short_name};
 use serde_json::json;
 
 use crate::decide::{Ctx, Decision, SessionSeen};
@@ -213,17 +213,30 @@ pub(super) fn limit_reset(state: &State, a: &Agent, session: &SessionSeen, ctx: 
         let reset = session.limit_reset.map(|s| s.saturating_mul(1000)).or_else(stored).unwrap_or(ctx.now + 60_000);
         return Some(reset.max(ctx.now + 1000));
     }
-    let cli = seat?.cli;
+    let (cli, model) = session
+        .selection
+        .as_ref()
+        .map(|s| (s.cli, s.model.as_str()))
+        .or_else(|| seat.as_ref().map(|s| (s.cli, s.model.as_str())))?;
     if cli == Cli::Vibe {
         return super::vibe_quota::reached_reset(state, ctx.now);
     }
     if cli != Cli::Codex {
         return None;
     }
-    let reached: Vec<&Limit> = state.limits.values().filter(|l| l.cli == Cli::Codex && l.reached).collect();
+    let reached: Vec<&Limit> = state.limits.values().filter(|l| codex_reached_applies(l, model, ctx.now)).collect();
     if reached.is_empty() {
         return None;
     }
     let reset = reached.iter().filter_map(|l| l.reset_ms()).max();
     Some(reset.unwrap_or(ctx.now + 60_000).max(ctx.now))
+}
+
+// Match pools::Gate::read's Codex applicability and expiry rules so fallback waits align with re-choice.
+fn codex_reached_applies(l: &Limit, model: &str, now: i64) -> bool {
+    l.cli == Cli::Codex
+        && l.reached
+        && !l.expired(now)
+        && (l.bucket == model
+            || l.bucket == "account" && matches!(short_name(&l.window).as_str(), LIMIT_WINDOW | "5h" | "week"))
 }

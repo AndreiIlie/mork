@@ -327,6 +327,8 @@ fn same_boot_stale_or_reused_supervisor_and_exited_jobs_are_rejected() {
     {
         let tmp = TempDir::new("sup-unlocked");
         let (_dir, lock) = plant_valid_walled(tmp.path(), "job-live", "beta/foreman");
+        // Unlock explicitly so a descriptor copy (e.g. a parallel fork before exec) cannot keep the flock held.
+        lock.unlock().unwrap();
         drop(lock);
         let mut probe = FakeProbe::new();
         assert_eq!(of_peer_with(tmp.path(), PEER_PID, &mut probe), None);
@@ -628,6 +630,8 @@ fn reload_identifies_live_walled_job_from_persisted_records_alone() {
     assert_eq!(after_reload.state.sleeps, 0);
 
     // Once the supervisor releases its flock, a fresh scan denies the stale folder immediately.
+    // Unlock explicitly so a descriptor copy (e.g. a parallel fork before exec) cannot keep the flock held.
+    live_lock.unlock().unwrap();
     drop(live_lock);
     let mut after_exit = FakeProbe::new();
     assert_eq!(of_peer_with(tmp.path(), PEER_PID, &mut after_exit), None);
