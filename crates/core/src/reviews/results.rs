@@ -15,16 +15,21 @@ pub const NO_FINDINGS: &str = "No findings.";
 // The start of a failed suite's one comment on the whole PR, its failing tests listed under it.
 const TESTS_FAILED: &str = "Tests failed";
 
+// The one comment on the whole PR when a candidate's install failed before checks or before the suite.
+const INSTALL_FAILED: &str = "Install failed";
+
 // What a clean PR comment adds when its suite passed walled alone (fac-847).
 const WALLED_ONLY_COMMENT: &str = "Walled suite passed; host wall tests were skipped for outside PR verification.";
 
-/// What a completed run's suite gives its result: why the run can't pass, the failing tests it named, and whether
-/// it passed walled alone, its host wall tests skipped for an outside review (fac-847).
+/// What a completed run's suite or install gives its result: why the run can't pass, the failing tests it named,
+/// whether it passed walled alone (fac-847), whether an install failed, and whether it stopped before checks (fac-998).
 #[derive(Debug, Default)]
 pub struct SuiteOutcome<'a> {
     pub unmet: Option<String>,
     pub failing: &'a [Failing],
     pub walled_only: bool,
+    pub install_failed: bool,
+    pub stopped_before_checks: bool,
 }
 
 impl SuiteOutcome<'_> {
@@ -37,7 +42,7 @@ impl SuiteOutcome<'_> {
 pub fn report(p: &mut Poster<'_>, card: Card, clean: bool, suite: SuiteOutcome<'_>, ctx: Ctx<'_>) {
     let text = match card.pr {
         Some(pr) => posted(p, &card, pr, clean, &suite, ctx),
-        None => Some(branch(&card, clean, suite.unmet.as_deref())),
+        None => Some(branch(&card, clean, &suite)),
     };
     if let Some(text) = text {
         let skipped = if suite.skipped_walls() {
@@ -50,7 +55,43 @@ pub fn report(p: &mut Poster<'_>, card: Card, clean: bool, suite: SuiteOutcome<'
     done_once_posted(p, &card.id, ctx);
 }
 
-// Each completed PR run's findings or clean result posted, and any suite failure.
+fn post_comment(p: &mut Poster<'_>, card: &Card, pr: u64, body: String, ctx: Ctx<'_>) {
+    let (id, repo) = (card.id.clone(), crate::queue::pr::repo_of(card, ctx.config));
+    let what = ActionWhat::Comment { source: None, card: id, pr, file: String::new(), line: 0, body, repo };
+    // Each finished run's result is its own, as a run finishes once: a retry is its same action.
+    super::findings::comment(p, what, true);
+}
+
+fn failed_comment(head: &str, suite: &SuiteOutcome<'_>) -> String {
+    let label = if suite.install_failed { INSTALL_FAILED } else { TESTS_FAILED };
+    if suite.failing.is_empty() || suite.install_failed {
+        return format!("{label}{head}.");
+    }
+    format!("{label}{head}.\n\n```\n{}\n```", crate::queue::failing::listed(suite.failing))
+}
+
+fn stopped_text(pr: u64, unmet: Option<&str>) -> String {
+    let reason = unmet.unwrap_or("its install failed");
+    let lead = reason.strip_prefix("its ").map_or_else(
+        || format!("Verification stopped before checks ({reason})"),
+        |rest| format!("Its {rest} before checks"),
+    );
+    format!("{lead}: PR {pr} gets one comment saying its install failed.")
+}
+
+fn pr_notice(pr: u64, has_findings: bool, unmet: Option<&str>, findings: &str, install_failed: bool) -> String {
+    let saying = if install_failed { "its install failed" } else { "its tests failed" };
+    match (has_findings, unmet) {
+        (true, None) => format!("The review has findings: {findings}."),
+        (true, Some(why)) => format!("The review has findings, and {why}: {findings}, beside one saying {saying}."),
+        (false, Some(why)) => {
+            format!("The review has no findings, but {why}: PR {pr} gets its result and one comment saying {saying}.")
+        }
+        (false, None) => format!("The review has no findings: PR {pr} gets one comment saying so."),
+    }
+}
+
+// Each completed PR run's findings or clean result posted, and any suite or install failure.
 fn posted(
     p: &mut Poster<'_>,
     card: &Card,
@@ -59,43 +100,33 @@ fn posted(
     suite: &SuiteOutcome<'_>,
     ctx: Ctx<'_>,
 ) -> Option<String> {
-    let (unmet, failing) = (suite.unmet.as_deref(), suite.failing);
+    let unmet = suite.unmet.as_deref();
     let has_findings =
         !card.findings.is_empty() || card.review.as_ref().is_some_and(|r| r.open_findings().next().is_some());
     if crate::queue::approval::owner(p.state, card.project.as_str(), pr).is_some() {
         return ours(p, card, pr, !clean || has_findings || unmet.is_some(), ctx);
     }
-    let findings = if has_findings { super::findings::failed(p, card, ctx) } else { String::new() };
     let head = card.head.as_ref().map_or_else(String::new, |h| format!(" at {}", h.short()));
+    if suite.stopped_before_checks {
+        post_comment(p, card, pr, format!("{INSTALL_FAILED}{head}."), ctx);
+        return Some(stopped_text(pr, unmet));
+    }
+    let findings = if has_findings { super::findings::failed(p, card, ctx) } else { String::new() };
     let result = (!has_findings).then(|| match suite.skipped_walls() {
         true => format!("{NO_FINDINGS}\n\n{WALLED_ONLY_COMMENT}"),
         false => NO_FINDINGS.to_owned(),
     });
-    let failed = unmet.map(|_| match failing.is_empty() {
-        true => format!("{TESTS_FAILED}{head}."),
-        false => format!("{TESTS_FAILED}{head}.\n\n```\n{}\n```", crate::queue::failing::listed(failing)),
-    });
+    let failed = unmet.map(|_| failed_comment(&head, suite));
     for body in result.into_iter().chain(failed) {
-        let (id, repo) = (card.id.clone(), crate::queue::pr::repo_of(card, ctx.config));
-        let what = ActionWhat::Comment { source: None, card: id, pr, file: String::new(), line: 0, body, repo };
-        // Each finished run's result is its own, as a run finishes once: a retry is its same action.
-        super::findings::comment(p, what, true);
+        post_comment(p, card, pr, body, ctx);
     }
     if clean && unmet.is_none() {
         crate::queue::approval::notify_reviewed(p, card, ctx);
     }
-    let text = match (has_findings, unmet) {
-        (true, None) => format!("The review has findings: {findings}."),
-        (true, Some(why)) => {
-            format!("The review has findings, and {why}: {findings}, beside one saying its tests failed.")
-        }
-        (false, Some(why)) => {
-            format!(
-                "The review has no findings, but {why}: PR {pr} gets its result and one comment saying its tests failed."
-            )
-        }
-        (false, None) => format!("The review has no findings: PR {pr} gets one comment saying so."),
-    };
+    let text = pr_notice(pr, has_findings, unmet, &findings, suite.install_failed);
+    if suite.install_failed {
+        return Some(text);
+    }
     let forge = ctx.config.forge_label(&card.project);
     if !ctx.config.projects.get(&card.project).is_some_and(|p| p.forge.merges_on_approval()) {
         return Some(format!("{text} Merge the PR manually on {forge}."));
@@ -125,18 +156,23 @@ fn ours(p: &mut Poster<'_>, card: &Card, pr: u64, failed: bool, ctx: Ctx<'_>) ->
 }
 
 // A branch's result: its findings, or clean, and why it can't land if so.
-fn branch(card: &Card, clean: bool, unmet: Option<&str>) -> String {
+fn branch(card: &Card, clean: bool, suite: &SuiteOutcome<'_>) -> String {
+    let name = card.branch.as_deref().unwrap_or_default();
     let (n, listed) = (card.findings.len(), crate::lifecycle::fixes::listed(&card.findings));
+    let unmet = suite.unmet.as_deref();
+    if suite.stopped_before_checks {
+        let why = unmet.unwrap_or("its install failed");
+        return format!("The run of branch {name} failed before checks: {why}.");
+    }
     if clean {
-        match unmet {
+        return match unmet {
             None => "The review is clean: nothing to comment.".to_owned(),
             Some(why) => format!("The review is clean, but {why}."),
-        }
-    } else {
-        format!(
-            "The review of branch {} failed, with {n} finding(s):\n\n{listed}",
-            card.branch.as_deref().unwrap_or_default()
-        )
+        };
+    }
+    match unmet.filter(|_| suite.install_failed) {
+        Some(why) => format!("The review of branch {name} failed, with {n} finding(s), and {why}:\n\n{listed}"),
+        None => format!("The review of branch {name} failed, with {n} finding(s):\n\n{listed}"),
     }
 }
 

@@ -109,16 +109,61 @@ impl Sim {
         })
     }
 
+    /// The install before the card's checks failed with `exit`: the checks never ran.
+    pub fn checks_install_failed(&mut self, card: &str, exit: i32) -> Decision {
+        self.checks_install_failed_with_logs(card, exit, Default::default())
+    }
+
+    /// The install before the card's checks failed with `exit` and saved suite log copies.
+    pub fn checks_install_failed_with_logs(
+        &mut self,
+        card: &str,
+        exit: i32,
+        logs: std::collections::BTreeMap<mork_types::CardId, String>,
+    ) -> Decision {
+        let output = format!("INSTALL-OUTPUT exit {exit}");
+        self.train_run(
+            |p| of(p, card) && matches!(p, Purpose::TrainRun { checks: true, test: None, .. }),
+            card,
+            |run| {
+                run.install = Some(InstallFailure { exit: Some(exit), output });
+                run.logs = logs;
+            },
+        )
+    }
+
     /// The install before the card's suite failed with `exit`: the suite never ran.
     pub fn install_failed(&mut self, card: &str, exit: i32) -> Decision {
+        self.install_failed_with_logs(card, exit, Default::default())
+    }
+
+    /// The install before the card's suite failed with `exit` and saved suite log copies.
+    pub fn install_failed_with_logs(
+        &mut self,
+        card: &str,
+        exit: i32,
+        logs: std::collections::BTreeMap<mork_types::CardId, String>,
+    ) -> Decision {
         let output = format!("INSTALL-OUTPUT exit {exit}");
-        self.suite_run(card, |run| run.install = Some(InstallFailure { exit: Some(exit), output }))
+        self.suite_run(card, |run| {
+            run.install = Some(InstallFailure { exit: Some(exit), output });
+            run.logs = logs;
+        })
     }
 
     fn suite_run(&mut self, card: &str, result: impl FnOnce(&mut FinalRun)) -> Decision {
         let pick = |p: &Purpose| of(p, card) && matches!(p, Purpose::TrainRun { checks: false, unwalled: false, .. });
+        self.train_run(pick, card, result)
+    }
+
+    fn train_run(
+        &mut self,
+        pick: impl Fn(&Purpose) -> bool,
+        card: &str,
+        result: impl FnOnce(&mut FinalRun),
+    ) -> Decision {
         let ids = self.open_jobs(pick);
-        let id = ids.first().unwrap_or_else(|| panic!("no suite run; jobs {:?}", self.pending_jobs())).clone();
+        let id = ids.first().unwrap_or_else(|| panic!("no train run; jobs {:?}", self.pending_jobs())).clone();
         let Purpose::TrainRun { commit, .. } = self.purpose(&id) else { unreachable!() };
         let tree = match self.card(card).landing {
             Some(Landing::Test(k) | Landing::Review(k)) => k.tree,

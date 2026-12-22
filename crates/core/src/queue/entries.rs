@@ -176,7 +176,9 @@ pub fn finish(p: &mut Poster<'_>, mut c: Card, k: Candidate, failure: Option<Str
     super::candidates::release(p, &c.id, k.clone);
     let covered = c.review.as_ref().is_some_and(|r| r.covers(&k.contents));
     let waiting: Vec<String> = c.review.iter().flat_map(|r| r.open_findings()).map(|x| format!("#{}", x.n)).collect();
-    let reviewed = covered && waiting.is_empty();
+    // Only an install failing before checks suppresses review output; reused rounds still set `checked` (fac-998).
+    let stopped_before_checks = k.install_failed && !k.checked;
+    let reviewed = !stopped_before_checks && covered && waiting.is_empty();
     finished(&mut c, &k, reviewed && failure.is_none(), failure.is_some());
     c.landing = None;
     c.stage = Stage::Review;
@@ -210,10 +212,18 @@ pub fn finish(p: &mut Poster<'_>, mut c: Card, k: Candidate, failure: Option<Str
             crate::reviews::results::done_once_posted(p, &c.id, ctx)
         };
     }
-    let unmet = failure.as_ref().map(|_| format!("its run on {at} failed"));
-    let suite = SuiteOutcome { unmet, failing: &k.failing, walled_only: k.walled_only };
+    let unmet =
+        failure.as_ref().map(|_| format!("its {} on {at} failed", if k.install_failed { "install" } else { "run" }));
+    let suite = SuiteOutcome {
+        unmet,
+        failing: &k.failing,
+        walled_only: k.walled_only,
+        install_failed: k.install_failed,
+        stopped_before_checks,
+    };
     crate::reviews::results::report(p, c.clone(), reviewed, suite, ctx);
     fix_request(p, &c, at, failure.as_deref(), ctx);
+    super::suite_news::told(p, &c.id);
 }
 
 // Our card's PR came back with findings, or a failed run: its foreman is asked to fix them on its
