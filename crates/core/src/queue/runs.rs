@@ -301,7 +301,6 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
         return hold(p, c, purpose.clone(), AskKind::Error, &format!("its run's result is discarded: {why}"));
     }
     let report = run.checks.as_ref().and_then(|r| r.report.as_ref());
-    let flags = test_changes(report);
     let mut failures = Vec::new();
     if let (Some(Ok(n)), Some(report)) = (&checks, report)
         && *n > 0
@@ -313,19 +312,47 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
         return hold(p, c, purpose.clone(), AskKind::Error, &words);
     }
     let mut c = c;
-    failures.extend(failed_install(p, &mut c, &k, &run));
-    if let (true, Some(code)) = (run.ran, run.exit.filter(|e| *e != 0)) {
-        let unwalled = matches!(purpose, Purpose::TrainRun { unwalled: true, .. });
-        let suite = failed_suite(p, &c, unwalled, ctx);
-        // Its log's copies, for each delivery of its news to name.
-        c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
-        failures.push(format!("{suite} failed (exit {code}):\n{}", run.output));
-        if run.ran && matches!(purpose, Purpose::TrainRun { test: Some(_), .. }) {
-            suite_result(p, &c, &k, false, unwalled);
-        }
-        k.failing = run.failing.clone().unwrap_or_default();
+    if let Some(words) = failed_install(p, &mut c, &k, &run) {
+        k.install_failed = true;
+        failures.push(words);
     }
+    failures.extend(record_suite_failure(p, &mut c, &mut k, purpose, &run, ctx));
     let project = c.project.clone();
+    dispatch_run(p, c, k, purpose, &run, failures, ctx);
+    maintain(p, project.as_str(), ctx);
+}
+
+fn record_suite_failure(
+    p: &mut Poster<'_>,
+    c: &mut Card,
+    k: &mut Candidate,
+    purpose: &Purpose,
+    run: &FinalRun,
+    ctx: Ctx<'_>,
+) -> Option<String> {
+    let (true, Some(code)) = (run.ran, run.exit.filter(|e| *e != 0)) else { return None };
+    let unwalled = matches!(purpose, Purpose::TrainRun { unwalled: true, .. });
+    let suite = failed_suite(p, c, unwalled, ctx);
+    // Its log's copies, for each delivery of its news to name.
+    c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
+    if matches!(purpose, Purpose::TrainRun { test: Some(_), .. }) {
+        suite_result(p, c, k, false, unwalled);
+    }
+    k.failing = run.failing.clone().unwrap_or_default();
+    Some(format!("{suite} failed (exit {code}):\n{}", run.output))
+}
+
+fn dispatch_run(
+    p: &mut Poster<'_>,
+    mut c: Card,
+    k: Candidate,
+    purpose: &Purpose,
+    run: &FinalRun,
+    failures: Vec<String>,
+    ctx: Ctx<'_>,
+) {
+    let flags = test_changes(run.checks.as_ref().and_then(|r| r.report.as_ref()));
+    let commit = k.commit.as_ref().map_or("?", Sha::as_str);
     let what = if k.queue { "The merge queue's run of its candidate" } else { "The run of its candidate" };
     let failure = Some(format!("{what} {commit} (its head merged onto {}) failed.\n\n{}", k.on, failures.join("\n\n")));
     match (failures.is_empty(), purpose) {
@@ -334,21 +361,21 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
             checked(p, c, k, on, flags, ctx);
         }
         // An entry's checks found something: its round weighs what they say, or the operator's approval (fac-356).
-        (false, Purpose::TrainRun { on, test: None, .. }) if !k.checked && crate::reviews::gate::entry(&c) => {
+        // A failed install never ran checks, so it fails verification instead of entering `checked()` (fac-998).
+        (false, Purpose::TrainRun { on, test: None, .. }) if !k.checked && !k.install_failed && gate::entry(&c) => {
             c.checks_output = Some(failures.join("\n\n"));
             checked(p, c, k, on, flags, ctx);
         }
-        (true, _) => suite_passed(p, c, k, purpose, &run, ctx),
+        (true, _) => suite_passed(p, c, k, purpose, run, ctx),
         (false, _) => tested(p, c, k, failure, ctx),
     }
-    maintain(p, project.as_str(), ctx);
 }
 
 // A failed install is told and journaled as its own, never as a suite's result (fac-970); one that couldn't
 // run was held before.
 fn failed_install(p: &mut Poster<'_>, c: &mut Card, k: &Candidate, run: &FinalRun) -> Option<String> {
     let install = run.install.as_ref()?;
-    let code = install.exit?;
+    let code = install.exit.filter(|e| *e != 0)?;
     // Its log's copies, for each delivery of its news to name.
     c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
     let data = serde_json::json!({"head": c.head, "commit": k.commit, "exit": code});

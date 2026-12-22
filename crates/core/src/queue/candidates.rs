@@ -47,6 +47,7 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
         queue,
         approved: approved.clone(),
         walled_only: false,
+        install_failed: false,
     };
     c.landing = Some(Landing::Prepare(k));
     // An approved head is the commit pushed last itself.

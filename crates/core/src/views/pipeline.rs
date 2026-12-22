@@ -267,7 +267,9 @@ pub(super) fn verify_sub(state: &State, card: &Card, outside: &Outside, config: 
             Some(join_parts(rev, Some(suite.to_owned())))
         }
         Some(Landing::Review(k)) => {
-            let suite = if k.failure.is_some() {
+            let suite = if k.install_failed {
+                "install failed"
+            } else if k.failure.is_some() {
                 "suite failed"
             } else if configured_suite(card, config).is_none() {
                 NO_SUITE
