@@ -452,3 +452,37 @@ fn quality_reviewer_lenses_show_each_metrics_own_evidence_weight() {
     assert_eq!(row.precision.mean, pop.levels(Metric::Precision, &sol, Some("correctness"))[1].mean);
     assert!(row.precision.low < row.precision.mean && row.precision.mean < row.precision.high);
 }
+
+#[test]
+fn quality_overrides_count_operator_picks_and_ignore_orchestrator_picks() {
+    let mut by_orch = cost("r/reviewer-1", "j2", OPUS, 100);
+    by_orch["by"] = json!("orchestrator:web");
+    let mut by_op = cost("r/reviewer-2", "j4", OPUS, 100);
+    by_op["by"] = json!("operator");
+    let r = history(
+        "review",
+        vec![
+            (1, "card.start", json!({"mode":"review","of":"a"})),
+            (2, "cost", cost("r/reviewer-1", "j1", SOL, 100)),
+            (3, "cost", by_orch),
+            (4, "cost", cost("r/reviewer-2", "j3", SOL, 100)),
+            (5, "cost", by_op),
+        ],
+    );
+    let stats = observe::aggregate(0, &BTreeMap::from([("r".into(), r)]));
+    let catch = &stats.outcomes[&("reviewer".into(), Metric::Catch)];
+    assert_eq!(catch[&arm(SOL)].global.weight, crate::routing::OVERRIDE);
+    assert_eq!(catch[&arm(SOL)].global.sum, 0.0);
+    let mut only_orch = cost("r/reviewer-1", "j2", OPUS, 100);
+    only_orch["by"] = json!("orchestrator:web");
+    let r_only = history(
+        "review",
+        vec![
+            (1, "card.start", json!({"mode":"review","of":"a"})),
+            (2, "cost", cost("r/reviewer-1", "j1", SOL, 100)),
+            (3, "cost", only_orch),
+        ],
+    );
+    let stats_only = observe::aggregate(0, &BTreeMap::from([("r".into(), r_only)]));
+    assert!(!stats_only.outcomes.contains_key(&("reviewer".into(), Metric::Catch)));
+}

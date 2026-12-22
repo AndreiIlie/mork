@@ -12,7 +12,7 @@ approval's `at_ms` ([lifecycle/brief.rs: `approve`, `offer`](../crates/core/src/
 
 ## Picks, stances and early resets
 
-A `pick` records the operator's pick of a seat's pair ([agents/models.rs](../crates/core/src/agents/models.rs)), with its Claude pool's name in `account` on a Claude pair; a `pick.switch` row names the new CLI in `to` and, for a Claude pool, its `account`.
+A `pick` records a manual pick of a seat's pair ([agents/models.rs](../crates/core/src/agents/models.rs)), with its picker (`operator` or `orchestrator:<project>`) in `by` and its Claude pool's name in `account` on a Claude pair; a `pick.switch` row names the new CLI in `to`, its picker in `by` and, for a Claude pool, its `account`.
 A `seat.choice` row, on the seat's card, records each engine choice ([agents/choice.rs](../crates/core/src/agents/choice.rs)): the `agent`, `why` (`start`, `pool closed` or `policy refused`), its `ratings` as given, the deciding `topic` (null for a bare rating) with its `given` and `capped` rating, the `demand` at that rating, `candidates` (each open, priced pair's `cli`, `pool`, `model`, `effort`, `elo`, `price`, `factor`, `penalty` and `score`, and a Claude pair's `account`) and the `chosen` pair, with the same `pool` and `account`.
 With `price_unit` set to `weekly_quota_points`, candidate `price` is estimated weekly quota points per task before pace and `demand` is Elo per point.
 In earlier `seat.choice` rows without `price_unit`, `price` is in subscription dollars per task and `demand` is Elo per dollar.

@@ -148,6 +148,30 @@ fn an_operator_picked_child_keeps_its_pair_and_its_report_says_so() {
 }
 
 #[test]
+fn an_orchestrator_picked_child_keeps_its_pair_and_its_report_names_it() {
+    let mut s = sim(&[opus()]);
+    spawn(&mut s);
+    let pick = json!({"pick": {"agent": R1, "cli": "codex", "model": SOL, "effort": "xhigh"}});
+    s.cmd(Sender::Orchestrator("web".into()), pick).unwrap();
+    s.journal.clear();
+    refused(&mut s, R1, CYBER);
+
+    let a = &s.state.agents[R1];
+    assert_eq!(
+        (a.pending.clone(), a.choice.as_ref().map(|c| (c.cli, c.by.as_str()))),
+        (None, Some((Cli::Codex, "orchestrator:web")))
+    );
+    assert_eq!(a.refused_clis, [Cli::Codex].into());
+    assert!(choice_whys(&s).is_empty());
+    assert!(
+        report(&s).contains("Its pair stays: it is orchestrator:web's pick. Message it to retry it."),
+        "{}",
+        report(&s)
+    );
+    assert_eq!(error_asks(&s), 0);
+}
+
+#[test]
 fn a_refused_child_waits_for_another_cli_before_running_its_requested_retry() {
     let mut s = sim(&[opus()]);
     s.state.stances.get_mut("claude live").unwrap().stance = Stance::Skip;

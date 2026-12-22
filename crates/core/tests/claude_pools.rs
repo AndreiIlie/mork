@@ -588,6 +588,59 @@ fn pick_account_defaults_resolves_labels_refuses_ambiguity_and_drops_claude_acco
     assert!(mork_types::Command::parse(&json!({"claude.account": {"name": "work"}}), false).is_err());
 }
 
+#[test]
+fn orchestrator_pick_reuses_pool_resolution_and_leaves_ambiguity_to_operator() {
+    let mut s = Sim::new();
+    s.through_brief(CARD, "web");
+    let web = Sender::Orchestrator("web".into());
+
+    // Sole eligible Claude pool resolves automatically when switching from Codex.
+    let sole = s
+        .cmd(
+            web.clone(),
+            json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "claude-opus-5-5", "effort": "high"}}),
+        )
+        .unwrap();
+    assert_eq!(sole["pick"]["account"], "live");
+    assert_eq!(s.state.agents[BUILDER].pending.as_ref().unwrap().by, "orchestrator:web");
+
+    // `--cli` disambiguation with a model works for an orchestrator.
+    let agy = s
+        .cmd(
+            web.clone(),
+            json!({"pick": {"agent": BUILDER, "cli": "agy", "model": "claude-opus-5-5", "effort": "high"}}),
+        )
+        .unwrap();
+    assert_eq!((agy["pick"]["cli"].as_str(), agy["pick"]["account"].is_null()), (Some("agy"), true));
+
+    // With two Claude pools allowing the model, an orchestrator is told the operator must choose the account.
+    s.add_claude_pool("work", Some(200), Some("Claude Work"));
+    s.config.pools.get_mut("work").unwrap().exclude_models = Some(vec![FABLE.into()]);
+    let before = s.state.agents[BUILDER].clone();
+    let ambig = s
+        .cmd(
+            web.clone(),
+            json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "claude-opus-5-5", "effort": "high"}}),
+        )
+        .unwrap_err();
+    assert!(ambig.message.contains("the operator must choose an account"), "{}", ambig.message);
+    assert!(!ambig.message.contains("pass `--account"), "{}", ambig.message);
+    assert_eq!(s.state.agents[BUILDER], before);
+    let op_ambig = s
+        .operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "model": "claude-opus-5-5", "effort": "high"}}))
+        .unwrap_err();
+    assert!(op_ambig.message.contains("pass `--account <name>`"), "{}", op_ambig.message);
+
+    // An excluded current Claude pool never silently switches to another pool for an orchestrator.
+    s.operator(json!({"pick": {"agent": BUILDER, "cli": "claude", "account": "work", "model": "claude-opus-5-5", "effort": "high"}}))
+        .unwrap();
+    let before = s.state.agents[BUILDER].clone();
+    let excluded = s.cmd(web, json!({"pick": {"agent": BUILDER, "model": FABLE, "effort": "high"}})).unwrap_err();
+    assert!(excluded.message.contains("the operator must choose an account"), "{}", excluded.message);
+    assert!(!excluded.message.contains("pass `--account"), "{}", excluded.message);
+    assert_eq!(s.state.agents[BUILDER], before);
+}
+
 fn claude_burn_pool(id: &str, now: i64) -> burn::QuotaPool {
     burn::QuotaPool {
         id: id.into(),

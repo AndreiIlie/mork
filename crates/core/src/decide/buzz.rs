@@ -28,8 +28,8 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     {
         return Some(ErrorBody::new(ErrorCode::Buzz, "Settings commands are the operator’s alone."));
     }
-    if matches!(cmd, Command::Pick { .. }) && *from != Sender::Operator {
-        return Some(ErrorBody::new(ErrorCode::Buzz, "Picking a seat’s model and effort is the operator’s alone."));
+    if let Some(e) = pick_buzz(state, from, cmd) {
+        return Some(e);
     }
     if let Some(e) = door_buzz(state, from, cmd) {
         return Some(e);
@@ -77,6 +77,30 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
         return Some(e);
     }
     None
+}
+
+// Picking a seat's model and effort is the operator's or its owning project's orchestrator's (fac-997).
+fn pick_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
+    let Command::Pick { agent, account, .. } = cmd else { return None };
+    let denied = "Picking a seat’s model and effort is the operator’s or its owning project’s orchestrator’s alone.";
+    match from {
+        Sender::Operator => None,
+        Sender::Orchestrator(project) => {
+            let owned = crate::agents::models::resolve_key(agent)
+                .and_then(|key| crate::memory::seat_card(state, &key))
+                .is_some_and(|c| c.project == *project);
+            if !owned {
+                return Some(ErrorBody::new(ErrorCode::Buzz, denied));
+            }
+            account.is_some().then(|| {
+                ErrorBody::new(
+                    ErrorCode::Buzz,
+                    "Choosing a Claude account with `--account` is the operator’s alone; omit `--account` to use the seat’s pool or the sole eligible pool.",
+                )
+            })
+        }
+        Sender::Agent(_) | Sender::Pa | Sender::Engine => Some(ErrorBody::new(ErrorCode::Buzz, denied)),
+    }
 }
 
 // Merging or settling a held action needs the operator's consent (M3.1).

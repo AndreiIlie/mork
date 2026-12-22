@@ -957,18 +957,26 @@ fn operator_override_keeps_the_pair_when_a_review_accepts_a_new_rating() {
     s.operator(review("2.5")).unwrap();
     let key = "branch-web-feature/foreman";
     let pick = json!({"pick": {"agent": key, "model": "claude-fable-5-2", "effort": "max"}});
-    for from in [Sender::Agent(key.into()), Sender::Orchestrator("web".into())] {
+    for from in [Sender::Agent(key.into()), Sender::Orchestrator("ex".into())] {
         let err = s.cmd(from, pick.clone()).unwrap_err();
         assert_eq!(err.code, ErrorCode::Buzz);
         assert!(err.message.contains("operator"));
     }
-    s.operator(pick).unwrap();
+    s.cmd(Sender::Orchestrator("web".into()), pick).unwrap();
     s.clear_prices();
     s.operator(review("4.5")).unwrap();
     let a = &s.state.agents[key];
     assert_eq!(a.difficulty.as_ref().unwrap().to_string(), "4.5");
     let pair = a.pending.as_ref().unwrap();
-    assert_eq!((pair.by.as_str(), pair.model.as_str(), pair.effort), ("operator", "claude-fable-5-2", Effort::Max));
+    assert_eq!(
+        (pair.by.as_str(), pair.model.as_str(), pair.effort),
+        ("orchestrator:web", "claude-fable-5-2", Effort::Max)
+    );
+    s.operator(json!({"pick": {"agent": key, "model": "claude-opus-5-5", "effort": "high"}})).unwrap();
+    s.operator(review("5.0")).unwrap();
+    let a = &s.state.agents[key];
+    let pair = a.pending.as_ref().unwrap();
+    assert_eq!((pair.by.as_str(), pair.model.as_str(), pair.effort), ("operator", "claude-opus-5-5", Effort::High));
 }
 
 #[test]

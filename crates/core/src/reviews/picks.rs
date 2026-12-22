@@ -33,11 +33,11 @@ pub(crate) fn assign(p: &mut Poster<'_>, review: &Card, rating: Option<Rating>, 
     foremen::put_picked(p, a);
 }
 
-/// Rates a seat and chooses its pair again, keeping an operator's pick; with no open pool its launched pair waits.
+/// Rates a seat and chooses its pair again, keeping a manual pick; with no open pool its launched pair waits.
 pub(crate) fn rate(p: &mut Poster<'_>, a: &mut Agent, difficulty: Difficulty, ctx: Ctx<'_>) -> Result<(), String> {
     a.difficulty = Some(difficulty);
     let at = p.card(&CardId::new(a.place.as_str())).and_then(|c| models::standing_on(p.state, &c));
-    if models::next(ctx.config, a, at).is_some_and(|c| c.by == "operator") {
+    if models::next(ctx.config, a, at).is_some_and(|c| c.by != choice::ENGINE) {
         return Ok(());
     }
     let chosen = choice::assign(p, a, Why::Start, None, ctx);

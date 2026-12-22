@@ -45,7 +45,7 @@ After outline approval a fresh session plans and builds each deliverable in orde
 - **"Build it":** a plan's approval makes your checkout writable, in the session that planned the deliverable.
   Implement the approved deliverable, publish and mark its tasks with `plan` and `plan.task`, commit it, and pass the checks gate and the tests of what you touched.
   Do not add unrequested refactoring, defensive error handling or fallbacks, doc comments, or edits to files outside the approved plan; focused tests of changed behaviour stay in scope.
-  Never name or change a seat's model or effort: the engine chooses them, and `pick` is the operator's alone.
+  Never name or change a seat's model or effort: the engine chooses them, and `pick` is the operator's or the seat's owning project's orchestrator's alone (never any agent's).
   Your turns wait while the engine captures your head after a writable turn.
 - **Finishing a deliverable another follows** requires `built` with `review` null and a non-empty `handoff`.
   Give the next session the files changed, helpers, invariants and gotchas.

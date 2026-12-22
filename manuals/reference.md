@@ -288,7 +288,7 @@ A Claude usage-credit rejection closes that model on its launch pool until the r
 If Claude supplies no reset, the pair waits for a credential change.
 Other models on the same pool can still run, and the closure survives a restart.
 Setting `monthly` opts a pool into engine choices (see `pick`).
-The amount never affects scoring, and the operator's own `pick` needs no `monthly`.
+The amount never affects scoring, and a manual `pick` needs no `monthly`.
 `init` writes none.
 The score table the engine chooses from, its Elo and API dollars per task for each seat, topic and pair, its demand, caps and fixed difficulties, ships in Mork's code and changes only with a release.
 
@@ -733,7 +733,7 @@ Each Claude pool holds its own stance, and one whose sign-in is not ready can ho
 Normal clears the stance.
 Burn sets the pool's quota factor to a fixed 0.2 (ignoring its windows' pace), sets its spare to 100 before the five-hour or Vibe monthly headroom cap for auto passes, and opens a pool with no usable weekly reading (subject to reached-window, five-hour ceiling and signed-in checks; Burn never waives Vibe eligibility or a missing, stale or expired Vibe monthly reading).
 Save doubles the pool's quota factor, so its estimated quota use weighs double, and counts the pool's spare as 0 for auto passes, while leaving the pool open.
-Skip closes the pool: the engine chooses no pair on it, and an operator's `pick` on it waits.
+Skip closes the pool: the engine chooses no pair on it, and a manual `pick` on it waits.
 No stance lifts a reached window, a five-hour share above 88%, a Claude pool whose sign-in is not ready, or a Vibe pool without a verified `ready` Pro and PAYG-off status and a fresh unexpired monthly reading.
 It applies from the engine's next choice or auto pass evaluation: running turns keep their launched pair.
 
@@ -1083,7 +1083,7 @@ That session writes the first deliverable's standalone plan in its `brief-ready`
 A `built` that finishes a deliverable another follows carries `handoff` alone (what its work leaves the next: files changed, helpers, invariants and gotchas); it leaves `review` null and merges no base.
 The builder's turns wait while its checkout is captured.
 Once it is captured clean, the deliverable keeps that head and its handoff, the card returns to brief, a visual card's shared mock opens again, and the builder starts a fresh session at that next deliverable's rating from `deliverables` with "Plan the next deliverable", carrying the deliverable's commit range and handoff.
-The engine chooses the builder's pair again at that rating, unless the seat keeps the operator's pair.
+The engine chooses the builder's pair again at that rating, unless the seat keeps a manual pick (the operator's or its owning project's orchestrator's).
 The last deliverable's `built`, as each later fix's or join's, merges `origin/<base>` in that turn and submits the finished head, rating its linked review card foreman's difficulty in `review`, one bare number such as `3.5` (missing is refused for one correction); the engine chooses that foreman's pair, and with no open candidate it waits, asking nobody.
 A visual card's mock, made at brief by its builder, ends with a plan's approve.
 A report starts at its foreman's report request.
@@ -1262,7 +1262,8 @@ Example: `mork ctl fresh ex-120/builder`
 
 Picks an agent's model and effort for its next turn, overriding the engine's choice.
 
-Only the operator may send it, by his own `mork ctl pick` or his window's picker: every agent and orchestrator is refused.
+The operator may send it on any seat (`mork ctl pick` or his window's picker), and a project's orchestrator may send it on its own project's seats (`mork ctl --as orchestrator:<project> pick`) without `--account`.
+Every agent, legacy PA and engine sender is refused, and every orchestrator (Mork's own included) is refused cross-project, `main`, unowned and unknown targets.
 `agent` is named as `fresh` names it.
 The picker offers the catalog's models that can run on the seat, including each Claude model allowed by at least one configured pool.
 The catalog lists Claude Sonnet 5.6, Opus 5.6, Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5 (only Claude Code offers Opus 5.6 and Sonnet 5.6; agy keeps 5.5), and Vibe Mistral 5 Flash (`mistral-5-flash`, Max effort only).
@@ -1273,12 +1274,12 @@ On Vibe, Mistral 5 Flash offers `max` alone.
 A pair on a closed pool is accepted, and its turn waits for that pool.
 The wall constraint still applies: `agy` and `vibe` require a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
-`account` names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool; it is refused with another CLI's model.
+`account` is operator-only (orchestrators are refused it); it names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool, and is refused with another CLI's model.
 Without it, a Claude pick keeps the seat's configured Claude pool if it allows the selected model.
-If that pool excludes the model, choose an eligible account explicitly.
-A seat without a configured Claude pool defaults to the sole eligible account and requires an explicit account when several allow the model.
+If that pool excludes the model, the operator must choose an eligible account explicitly (an orchestrator is refused without switching account).
+A seat without a configured Claude pool defaults to the sole eligible account; when several allow the model, the operator must choose one (an orchestrator is refused without switching account).
 An excluded pair is refused.
-A config edit that excludes an existing operator pick holds the seat until a valid pick or configuration change.
+A config edit that excludes an existing manual pick holds the seat until a valid pick or configuration change.
 A pick on a temporary credit closure waits for the pair to reopen or for a different pick.
 
 **The engine's choice.**
@@ -1300,7 +1301,7 @@ The penalty is a reviewer's alone, by its model's maker (`claude-*`, `gpt-*`, `g
 A CLI whose provider refused one of a child's turns for a content policy is left out of that seat's engine choices from then on.
 The engine tries to choose again at the same rating.
 If no eligible CLI is open, a requested retry waits and the engine chooses once one opens.
-An operator's pick stays.
+A manual pick stays (the policy-refusal report names its picker).
 Each choice journals `seat.choice` on the seat's card (see `history.journal` and docs/journal.md).
 A seat with no open candidate is refused at the command, except for an auto look-back researcher waiting on its five-hour window as described under `spawn`.
 An engine-started seat waits, asking nobody, and the engine chooses once a candidate opens.
@@ -1310,9 +1311,9 @@ For an auto look-back, the triggering pool supplies all engine choices.
 An engine-chosen seat on that run waits whenever the pool closes, including after its session has launched.
 Other launched Claude seats stay on their pool across turns until that pool's window is reached, its sign-in fails or it leaves `[pools]`; launched engine-chosen Vibe seats also move if its derived monthly rate becomes unusable or Vibe eligibility breaks.
 A turn whose Claude sign-in is refused marks its pool `expired` (see `usage`), posts one line in main naming `mork login claude <name>`, and the engine tries to choose another eligible pair for an engine-chosen seat.
-The operator's pick waits for that pool's credentials to change, and an engine-chosen seat waits until an eligible pair opens.
+A manual pick waits for that pool's credentials to change, and an engine-chosen seat waits until an eligible pair opens.
 For a pinned auto-lookback seat, that pair must be on the triggering pool.
-The operator's pick, or a pair launched before the engine chose, is never moved: its turn waits on its pool's reset.
+A manual pick, or a pair launched before the engine chose, is never moved: its turn waits on its pool's reset.
 A reused seat keeping his pair takes a new rating without being refused.
 
 A pick sets that agent's selection while its wall, tools, credentials and authority remain its seat's.
@@ -1324,7 +1325,7 @@ It carries no CLI, model, effort or routing defaults; a retired `[seats.planner]
 `model` is a full id, or the first word of a listed label (`sol`, in any case) when no id matches it; a refusal names each applicable full id once when several models share that word (bare `opus` and `sonnet` are refused when both 5.6 and 5.5 are offered, while `--cli agy` still picks agy's 5.5 model by first word).
 `cli`, `claude`, `codex`, `agy` or `vibe`, goes with `model`: when the same model text occurs on more than one CLI and `--cli` is omitted, a known model takes its own CLI (`claude-opus-5-5` stays Claude), and `--cli` is required to pick another CLI (such as `--cli agy` for agy's Opus 5.5) or when the model has no default CLI.
 Picking a card's builder or foreman whose DM is open also populates the DM when it had no pair of its own.
-Picking what the session already runs records its picker on the launched selection and drops a pending pick.
+Picking what the session already runs records its picker (`operator` or `orchestrator:<project>`) on the launched selection and drops a pending pick; the latest manual pick wins, and `pick` and `pick.switch` journal rows carry `by` (the reply body does not).
 A change of CLI or of Claude pool starts an ordinary fresh session on the next turn: the new session reads the card first, the room gets one line, and the earlier conversation stays.
 A pick of model or effort on the same CLI and pool resumes the session, except on Vibe where any model or effort change starts a fresh session.
 
@@ -1334,9 +1335,9 @@ While a Claude model is selected, an Account row lists the Claude pools by label
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool (or of model or effort on Vibe) from the one the session runs next: its last turn's.
-Refused for a sender other than the operator, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
+Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
-Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high`
+Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high` or `mork ctl --as orchestrator:ex pick ex-120/builder --model claude-opus-5-5 --effort high`
 
 ### close
 
@@ -1446,7 +1447,7 @@ Its round starts from changes since its last reviewed source head and traces fix
 Its verdict and findings are reported to the operator once its round and its suite both ended; with no PR, nothing is posted.
 Completed reviews close automatically, retaining open findings and reviewer seats for a later request.
 It only reports: nothing lands the branch.
-Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps the operator's pair); an ended card's next run carries its review only when it reviewed the same branch.
+Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
 `--difficulty` is required, one bare rating, as `review` takes it.
 Answers `{"review.branch": {"card"}}`.
 Refused for an unknown project, the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
@@ -1593,7 +1594,7 @@ Where its rounds already approve the head, no round is asked: only the suite run
 A pass with no finding open makes the run clean, and the operator's approve ask comes as for any head.
 The engine never runs it by itself; a `built` of the same head runs nothing.
 Takes an optional `--difficulty`, one bare rating for the review card's foreman; without it the kept foreman's rating stands, and with neither it is refused.
-The engine chooses the foreman's model and effort again at that rating (see `pick`), unless the seat keeps the operator's pair, which governs and is never refused.
+The engine chooses the foreman's model and effort again at that rating (see `pick`), unless the seat keeps a manual pick, which governs and is never refused.
 Answers `{"rereview": {"card", "review"}}`, `review` the PR's review card.
 Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, an ended one whose PR isn't open as the poller last read it, a malformed difficulty, no rating given or kept, or no open candidate for the rating.
 The card's own builder's on its own judgement, the operator's or an orchestrator's (buzz): anyone else's is buzzed.

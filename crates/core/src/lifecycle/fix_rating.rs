@@ -23,7 +23,7 @@ pub(crate) fn for_request(p: &mut Poster<'_>, id: &CardId) {
     }
 }
 
-/// Rates the card's builder and chooses its pair again, keeping an operator's pick; its DM takes the same rating and
+/// Rates the card's builder and chooses its pair again, keeping a manual pick; its DM takes the same rating and
 /// pair.
 pub(crate) fn rate_builder(p: &mut Poster<'_>, id: &CardId, rating: Difficulty, ctx: Ctx<'_>) {
     let key = agent_of(id, Role::Builder).key;

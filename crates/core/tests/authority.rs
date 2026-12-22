@@ -255,3 +255,261 @@ fn an_orchestrator_messages_another_or_every_other_in_main_and_nobody_else_does(
     sim.config.projects.retain(|p, _| p.as_str() == "web");
     refused(&mut sim, &web, json!({"place": "main", "to": "orchestrators", "text": "Anyone?"}));
 }
+
+fn put_agent(sim: &mut Sim, key: &str, seat: &str, role: mork_types::reply::Role, place: &str) {
+    let who = mork_core::messages::places::Who { key: key.into(), seat: seat.into(), role, place: place.into() };
+    let mut a = mork_core::post::new_agent(&who);
+    a.choice = Some(mork_types::state::Choice {
+        cli: mork_types::config::Cli::Codex,
+        account: None,
+        model: "gpt-6.2-sol".into(),
+        effort: mork_types::config::Effort::Xhigh,
+        by: mork_core::agents::choice::ENGINE.into(),
+    });
+    sim.state.agents.insert(who.key, a);
+}
+
+#[test]
+fn project_orchestrator_picks_own_seats_and_preserves_attribution() {
+    use mork_core::decide::{JobEnd, SessionSeen};
+    use mork_types::config::{Cli, Effort};
+    use mork_types::reply::Role;
+
+    let mut sim = Sim::new();
+    let ex = Sender::Orchestrator("ex".into());
+    sim.through_brief("ex-1", "ex");
+    sim.cmd(
+        Sender::Agent("ex-1/builder".into()),
+        json!({
+            "spawn": {"card": "ex-1", "role": "researcher", "task": "Check", "difficulty": "code=2.0"}
+        }),
+    )
+    .unwrap();
+    sim.operator(json!({"review.branch": {"project": "ex", "branch": "feat", "difficulty": "2.5"}})).unwrap();
+    let rc = "branch-ex-feat";
+    sim.cmd(Sender::Agent(format!("{rc}/foreman").into()), json!({
+        "spawn": {"card": rc, "role": "reviewer", "task": "Review", "topic": "correctness", "difficulty": "correctness=2.5"}
+    }))
+    .unwrap();
+    let mut lookback = sim.card("ex-1");
+    lookback.id = CardId::new("lookback-ex-1");
+    lookback.mode = mork_types::card::Mode::Report;
+    lookback.stage = Stage::Report;
+    sim.state.cards.insert(lookback.id.clone(), lookback);
+    put_agent(&mut sim, "lookback-ex-1/foreman", "foreman", Role::Foreman, "lookback-ex-1");
+
+    // JSON parse and owning orchestrator pick on builder auto-resolves the sole Claude pool without returning `by`.
+    let pick_json = json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "max"}});
+    assert!(matches!(Command::parse(&pick_json, false).unwrap(), Command::Pick { .. }));
+    let res = sim.cmd(ex.clone(), pick_json).unwrap();
+    assert!(res["pick"].get("by").is_none());
+    assert_eq!(res["pick"]["account"], "live");
+    assert_eq!(res["pick"]["pending"], true);
+    assert_eq!(res["pick"]["fresh"], true);
+    let pick_row = sim.journal.iter().rev().find(|(_, k, _, _)| k == "pick").unwrap();
+    assert_eq!(pick_row.3["by"], "orchestrator:ex");
+
+    // Opening the DM inherits the builder's orchestrator pick.
+    sim.operator(json!({"dm": {"card": "ex-1", "role": "builder"}})).unwrap();
+    let dm = &sim.state.agents["ex-1/builder/dm"];
+    assert_eq!(
+        dm.choice.as_ref().map(|c| (c.by.as_str(), c.model.as_str())),
+        Some(("orchestrator:ex", "claude-fable-5-2"))
+    );
+
+    // Launching a started session records `by` on choice, Fresh, pick.switch and cost through State round-trip.
+    let b = sim.state.agents.get_mut("ex-1/builder").unwrap();
+    b.session = Some(mork_types::SessionId::new("s-old"));
+    b.session_started = true;
+    b.owed = Some(mork_types::state::Owed::Wake);
+    let round_tripped: mork_types::state::Agent =
+        serde_json::from_value(serde_json::to_value(&sim.state.agents["ex-1/builder"]).unwrap()).unwrap();
+    assert_eq!(round_tripped.pending.as_ref().unwrap().by, "orchestrator:ex");
+    let job_id = sim.turn_started("ex-1/builder");
+    let b = &sim.state.agents["ex-1/builder"];
+    assert_eq!(b.choice.as_ref().unwrap().by, "orchestrator:ex");
+    assert_eq!(b.fresh.as_ref().unwrap().by, "orchestrator:ex");
+    let launched: mork_types::state::Agent = serde_json::from_value(serde_json::to_value(b).unwrap()).unwrap();
+    assert_eq!(launched.choice.as_ref().unwrap().by, "orchestrator:ex");
+    assert_eq!(launched.fresh.as_ref().unwrap().by, "orchestrator:ex");
+    let sw = sim.journal.iter().rev().find(|(_, k, _, _)| k == "pick.switch").unwrap();
+    assert_eq!((sw.3["by"].as_str(), sw.3["account"].as_str()), (Some("orchestrator:ex"), Some("live")));
+    assert_eq!(sim.state.jobs[&job_id].chosen_by.as_deref(), Some("orchestrator:ex"));
+    let selection =
+        Some(mork_types::cost::Selection { cli: Cli::Claude, model: "claude-fable-5-2".into(), effort: Effort::Max });
+    let session = SessionSeen { started: true, answered: true, selection, ..Default::default() };
+    sim.apply(Event::JobEnded { id: job_id, end: JobEnd::Finished { reply: Err("done".into()), session } });
+    let cost = sim.journal.iter().rev().find(|(_, k, _, _)| k == "cost").unwrap();
+    assert_eq!(
+        (cost.3["by"].as_str(), cost.3["model"].as_str(), cost.3["effort"].as_str()),
+        (Some("orchestrator:ex"), Some("claude-fable-5-2"), Some("max"))
+    );
+    let reloaded: mork_types::state::Agent =
+        serde_json::from_value(serde_json::to_value(&sim.state.agents["ex-1/builder"]).unwrap()).unwrap();
+    assert_eq!(reloaded.choice.as_ref().unwrap().by, "orchestrator:ex");
+
+    // Latest manual pick wins in both directions, including same-pair relabeling that drops pending.
+    let op_pick = json!({"pick": {"agent": "ex-1/builder", "model": "claude-opus-5-5", "effort": "high"}});
+    sim.operator(op_pick).unwrap();
+    assert_eq!(sim.state.agents["ex-1/builder"].pending.as_ref().unwrap().by, "operator");
+    let same = json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "max"}});
+    sim.cmd(ex.clone(), same.clone()).unwrap();
+    let b = &sim.state.agents["ex-1/builder"];
+    assert!(b.pending.is_none());
+    assert_eq!(b.choice.as_ref().unwrap().by, "orchestrator:ex");
+    sim.operator(same).unwrap();
+    assert_eq!(sim.state.agents["ex-1/builder"].choice.as_ref().unwrap().by, "operator");
+    sim.cmd(ex.clone(), json!({"pick": {"agent": "ex-1/builder", "model": "claude-opus-5-5", "effort": "high"}}))
+        .unwrap();
+    assert_eq!(sim.state.agents["ex-1/builder"].pending.as_ref().unwrap().by, "orchestrator:ex");
+    sim.operator(json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "low"}})).unwrap();
+    assert_eq!(sim.state.agents["ex-1/builder"].pending.as_ref().unwrap().by, "operator");
+
+    // DM, child, review foreman, reviewer and look-back seats all accept the owning orchestrator.
+    for key in [
+        "ex-1/builder/dm",
+        "ex-1/researcher-1",
+        "branch-ex-feat/foreman",
+        "branch-ex-feat/reviewer-1",
+        "lookback-ex-1/foreman",
+    ] {
+        let cmd = json!({"pick": {"agent": key, "model": "claude-opus-5-5", "effort": "high"}});
+        sim.cmd(ex.clone(), cmd).unwrap();
+        let a = &sim.state.agents[key];
+        assert_eq!(
+            a.pending.as_ref().map(|c| (c.cli, c.effort, c.by.as_str())),
+            Some((Cli::Claude, Effort::High, "orchestrator:ex")),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn project_orchestrator_pick_refusals_leave_target_unchanged() {
+    use mork_types::reply::Role;
+
+    let mut sim = Sim::new();
+    let mork_proj = sim.config.projects["ex"].clone();
+    sim.config.projects.insert("mork".into(), mork_proj);
+    sim.through_brief("web-1", "web");
+    sim.through_brief("ex-1", "ex");
+    // Card id starts with `ex-`, but its actual owning project is `web`.
+    let mut spoof = sim.card("web-1");
+    spoof.id = CardId::new("ex-999");
+    spoof.project = "web".into();
+    sim.state.cards.insert(spoof.id.clone(), spoof);
+    put_agent(&mut sim, "ex-999/builder", "builder", Role::Builder, "ex-999");
+    put_agent(&mut sim, "main/echo", "echo", Role::Echo, "main");
+    put_agent(&mut sim, "orphan/seat", "builder", Role::Builder, "orphan");
+
+    let ex = Sender::Orchestrator("ex".into());
+    let mork = Sender::Orchestrator("mork".into());
+    let cases = [
+        (
+            ex.clone(),
+            json!({"pick": {"agent": "web-1/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "web-1/builder",
+        ),
+        (
+            ex.clone(),
+            json!({"pick": {"agent": "ex-999/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "ex-999/builder",
+        ),
+        (
+            ex.clone(),
+            json!({"pick": {"agent": "main/echo", "model": "claude-opus-5-5", "effort": "high"}}),
+            "main/echo",
+        ),
+        (ex.clone(), json!({"pick": {"agent": "echo", "model": "claude-opus-5-5", "effort": "high"}}), "main/echo"),
+        (
+            ex.clone(),
+            json!({"pick": {"agent": "orphan/seat", "model": "claude-fable-5-2", "effort": "max"}}),
+            "orphan/seat",
+        ),
+        (
+            ex.clone(),
+            json!({"pick": {"agent": "ex-404/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "ex-404/builder",
+        ),
+        (ex.clone(), json!({"pick": {"agent": "", "model": "claude-fable-5-2", "effort": "max"}}), "ex-1/builder"),
+        (ex.clone(), json!({"pick": {"agent": "   ", "model": "claude-fable-5-2", "effort": "max"}}), "ex-1/builder"),
+        (
+            mork.clone(),
+            json!({"pick": {"agent": "web-1/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "web-1/builder",
+        ),
+        (
+            mork.clone(),
+            json!({"pick": {"agent": "ex-999/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "ex-999/builder",
+        ),
+        (
+            mork.clone(),
+            json!({"pick": {"agent": "main/echo", "model": "claude-opus-5-5", "effort": "high"}}),
+            "main/echo",
+        ),
+        (mork.clone(), json!({"pick": {"agent": "echo", "model": "claude-opus-5-5", "effort": "high"}}), "main/echo"),
+        (
+            mork.clone(),
+            json!({"pick": {"agent": "orphan/seat", "model": "claude-fable-5-2", "effort": "max"}}),
+            "orphan/seat",
+        ),
+        (
+            mork,
+            json!({"pick": {"agent": "mork-404/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "mork-404/builder",
+        ),
+        (
+            ex.clone(),
+            json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "max", "account": "live"}}),
+            "ex-1/builder",
+        ),
+        (
+            ex.clone(),
+            json!({"pick": {"agent": "ex-1/builder", "cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh", "account": "live"}}),
+            "ex-1/builder",
+        ),
+        (ex, json!({"pick": {"agent": "ex-1/builder", "account": ""}}), "ex-1/builder"),
+        (
+            Sender::Agent("ex-1/builder".into()),
+            json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "ex-1/builder",
+        ),
+        (
+            Sender::Agent("web-1/builder".into()),
+            json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "ex-1/builder",
+        ),
+        (
+            Sender::Agent("ex-1/researcher-1".into()),
+            json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "ex-1/builder",
+        ),
+        (
+            Sender::Pa,
+            json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "ex-1/builder",
+        ),
+        (
+            Sender::Engine,
+            json!({"pick": {"agent": "ex-1/builder", "model": "claude-fable-5-2", "effort": "max"}}),
+            "ex-1/builder",
+        ),
+    ];
+    for (from, cmd, target) in cases {
+        let before_agent = sim.state.agents.get(target).cloned();
+        let before_len = sim.journal.len();
+        let err = sim.cmd(from.clone(), cmd.clone()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Buzz, "{from:?} {cmd}");
+        assert_eq!(sim.state.agents.get(target), before_agent.as_ref(), "{from:?} {cmd}");
+        assert!(sim.journal.len() > before_len, "{from:?} {cmd}");
+        let last = sim.journal.last().unwrap();
+        assert_eq!((last.1.as_str(), last.3["command"].as_str()), ("buzz", Some("pick")), "{from:?} {cmd}");
+    }
+
+    // Operator authority is unchanged on main and spoofed cards.
+    sim.operator(json!({"pick": {"agent": "ex-999/builder", "model": "claude-fable-5-2", "effort": "max"}})).unwrap();
+    assert_eq!(sim.state.agents["ex-999/builder"].pending.as_ref().unwrap().by, "operator");
+    sim.operator(json!({"pick": {"agent": "echo", "model": "claude-opus-5-5", "effort": "high"}})).unwrap();
+    assert_eq!(sim.state.agents["main/echo"].pending.as_ref().unwrap().by, "operator");
+}

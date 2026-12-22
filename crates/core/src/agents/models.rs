@@ -155,6 +155,7 @@ fn switches(a: &Agent, cli: Cli, account: Option<&str>, model: &str, effort: Eff
 pub(super) struct Switch {
     pub from: Seat,
     pub to: Seat,
+    pub by: String,
 }
 
 /// Records the next turn's selection, retained across config changes. A CLI or Claude account change starts fresh.
@@ -178,9 +179,13 @@ pub(super) fn launch(state: &State, config: &Config, a: &mut Agent, now: i64) ->
     let from = from?;
     if a.session.is_some() || a.session_started {
         let replaces = a.session.clone().or_else(|| a.fresh.as_ref().and_then(|f| f.replaces.clone()));
-        super::fresh::replace(state, a, Fresh { replaces, by, at: now, pending: false, vendor: Some(to.cli) });
+        super::fresh::replace(
+            state,
+            a,
+            Fresh { replaces, by: by.clone(), at: now, pending: false, vendor: Some(to.cli) },
+        );
     }
-    Some(Switch { from, to })
+    Some(Switch { from, to, by })
 }
 
 // The room's line for a switch, in its card's room or its own place: the conversation before it stays where it is.
@@ -204,7 +209,7 @@ pub(super) fn switch_line(p: &mut Poster<'_>, a: &Agent, s: &Switch) {
     let place = card.as_ref().map_or_else(|| a.place.to_string(), |c| c.as_str().to_owned());
     let text = switched(p.ctx.config, key, s, card.is_some());
     p.post(&place, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
-    let mut data = json!({"agent": key.as_str(), "to": s.to.cli.as_str()});
+    let mut data = json!({"agent": key.as_str(), "to": s.to.cli.as_str(), "by": s.by});
     if let Some(acc) = &s.to.account {
         data["account"] = json!(acc);
     }
@@ -281,11 +286,21 @@ fn withheld(a: &Agent, want: &str, cli: Option<Cli>) -> Option<String> {
 
 const OPERATOR_EFFORTS: &str = "low, medium, high, xhigh or max";
 
+fn account_choice_hint(operator: bool, eligible: &[&str]) -> String {
+    let list = eligible.join(", ");
+    if operator {
+        format!("pass `--account <name>` ({list})")
+    } else {
+        format!("the operator must choose an account ({list})")
+    }
+}
+
 fn resolve_pick_account(
     config: &Config,
     model: &ModelChoice,
     current: Option<&Choice>,
     account: Option<&str>,
+    operator: bool,
 ) -> Result<Option<String>, String> {
     if model.cli != Cli::Claude {
         if account.is_some() {
@@ -319,30 +334,30 @@ fn resolve_pick_account(
         return if eligible.contains(&acc) {
             Ok(Some(acc.to_owned()))
         } else {
-            Err(format!(
-                "Claude pool `{acc}` excludes `{}`: pass `--account <name>` ({})",
-                model.model,
-                eligible.join(", ")
-            ))
+            Err(format!("Claude pool `{acc}` excludes `{}`: {}", model.model, account_choice_hint(operator, &eligible)))
         };
     }
     match eligible.as_slice() {
         [only] => Ok(Some((*only).to_owned())),
-        many => {
-            Err(format!("more than one Claude pool allows this model: pass `--account <name>` ({})", many.join(", ")))
-        }
+        many => Err(format!("more than one Claude pool allows this model: {}", account_choice_hint(operator, many))),
     }
+}
+
+struct PickRequest<'a> {
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+    cli: Option<&'a str>,
+    account: Option<&'a str>,
 }
 
 fn selection(
     config: &Config,
     a: &Agent,
     at: Option<ReviewKind>,
-    model: Option<&str>,
-    effort: Option<&str>,
-    cli: Option<&str>,
-    account: Option<&str>,
+    req: PickRequest<'_>,
+    operator: bool,
 ) -> Result<(Setting, Option<String>), String> {
+    let PickRequest { model, effort, cli, account } = req;
     // An account alone may move a Claude pair off a pool that has left the configuration.
     let unoffered = || a.pending.as_ref().or(a.choice.as_ref()).filter(|c| c.cli == Cli::Claude && account.is_some());
     let now = next(config, a, at).or_else(unoffered);
@@ -367,7 +382,7 @@ fn selection(
         };
         return Err(format!("{} takes no `{}`: name an effort, {valid}", m.label, effort.as_str()));
     }
-    let account = resolve_pick_account(config, &m, now, account)?;
+    let account = resolve_pick_account(config, &m, now, account, operator)?;
     Ok((Setting { model: m, effort, account: None }, account))
 }
 
@@ -399,32 +414,42 @@ pub(crate) fn apply_pick(a: &mut Agent, choice: Choice) {
     a.pending = (!same).then_some(choice);
 }
 
+/// Resolves a `pick` target string to an agent key without checking whether the agent exists.
+pub(crate) fn resolve_key(name: &str) -> Option<AgentKey> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some(if name.contains('/') { AgentKey::new(name) } else { AgentKey::new(format!("{MAIN}/{name}")) })
+}
+
 /// Queues a pick for the agent's next turn. Picking its current selection records who picked it and
 /// clears any pending pick.
-pub(super) fn pick(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
+pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     let Command::Pick { agent: name, model, effort, cli, account } = cmd else { return Decision::default() };
-    let name = name.trim();
-    if name.is_empty() || (model.is_none() && effort.is_none() && account.is_none()) {
+    let Some(key) = resolve_key(name).filter(|_| model.is_some() || effort.is_some() || account.is_some()) else {
         return Decision::refused(
             "name the agent and a model, an effort or an account: `pick ex-550/builder --effort high`",
         );
-    }
-    let key = if name.contains('/') { AgentKey::new(name) } else { AgentKey::new(format!("{MAIN}/{name}")) };
+    };
     let Some(agent) = state.agents.get(&key) else { return Decision::refused(format!("no agent `{key}`")) };
     let at = standing(state, agent);
-    let (model, effort, cli, account) = (model.as_deref(), effort.as_deref(), cli.as_deref(), account.as_deref());
-    let (Setting { model: m, effort, .. }, account) =
-        match selection(ctx.config, agent, at, model, effort, cli, account) {
-            Ok(s) => s,
-            Err(e) => return Decision::refused(e),
-        };
+    let operator = *from == Sender::Operator;
+    let by = from.label();
+    let req = PickRequest {
+        model: model.as_deref(),
+        effort: effort.as_deref(),
+        cli: cli.as_deref(),
+        account: account.as_deref(),
+    };
+    let (Setting { model: m, effort, .. }, account) = match selection(ctx.config, agent, at, req, operator) {
+        Ok(s) => s,
+        Err(e) => return Decision::refused(e),
+    };
     let picked_pool = pools::pool(m.cli, &m.model, account.as_deref());
     let open = pools::open(state, ctx, m.cli, account.as_deref(), &m.model);
     let mut a = agent.clone();
-    apply_pick(
-        &mut a,
-        Choice { cli: m.cli, account: account.clone(), model: m.model.clone(), effort, by: "operator".into() },
-    );
+    apply_pick(&mut a, Choice { cli: m.cli, account: account.clone(), model: m.model.clone(), effort, by: by.clone() });
     if a.retiring.is_none() {
         leave_wait(&mut a, &picked_pool, open);
     }
@@ -434,8 +459,10 @@ pub(super) fn pick(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     if let Some(acc) = &account {
         body["account"] = json!(acc);
     }
-    let mut d = Decision::ok(json!({"pick": body.clone()}));
-    d.journal("pick", places::card_of(state, &a.place).as_ref().map(|c| c.as_str()), body);
+    let mut row = body.clone();
+    row["by"] = json!(by);
+    let mut d = Decision::ok(json!({"pick": body}));
+    d.journal("pick", places::card_of(state, &a.place).as_ref().map(|c| c.as_str()), row);
     let mut p = Poster::for_ctx(state, ctx);
     super::foremen::put_picked(&mut p, a);
     p.finish(&mut d);

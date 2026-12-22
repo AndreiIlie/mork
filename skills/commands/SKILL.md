@@ -13,7 +13,7 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
   When the last required field is free text (`text`, `why`, `note`, `question`, `title`, `description`, `task`, `words`) or a list, it takes all the remaining words; otherwise the words past the required ones fill the optional fields not yet given: when the only one is free text, it takes them all, else they fill them in the catalog's order, one word each (`start ex-550 report` sets `mode`), and the last required field takes what is left.
   `start`'s words after its card are the cards its run carries (`start ex-550 ex-551 ex-552`), one card each and never split at commas, unless the first of them is a mode word: then the remaining optional fields follow in catalog order; `--difficulty` is always named with its flag (`start ex-550 ex-551 --difficulty 3.5`).
   `start`, `spawn`, `review`, `review.merge` and `review.branch` require `--difficulty`; a full card's `start` takes one bare number, its builder's `reasoning` rating, or builder topic ratings (`--difficulty reasoning=3.5,ui=4.0`); `rereview`'s is optional, the kept foreman's rating standing without it, and `lookback` takes none, its passes running at fixed difficulties.
-  No command but the operator's `pick` takes `--model`, `--effort` or `--cli`.
+  No command but `pick` (the operator's, or the owning project's orchestrator's without `--account`; never any agent's) takes `--model`, `--effort` or `--cli`.
   `--<field> <value>` fills any field anywhere with the next word (quote a value with spaces).
   Boolean flags such as `--visual` take no value.
   `spawn`'s `--task-file <path>` option, `-` for stdin, reads its task from a file and sends the text as written, for a task with quotes or parentheses.

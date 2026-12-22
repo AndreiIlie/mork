@@ -82,7 +82,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   For a research or planning question, record the question and its evidence and use `--mode report`.
   Close with `done <card>` once its report lands.
   Use `--visual` for a full card that changes a web page the operator sees.
-- **Difficulty:** you never name a model, an effort or a CLI, and `pick` is the operator's alone: the engine refuses it to you.
+- **Difficulty:** keep difficulty ratings as the default for every `start`, `review`, `review.branch` and `rereview`; you never name a model, an effort or a CLI there.
   Rate how hard the card is for its seat with `--difficulty`, one number from 1.0 to 5.9 (the whole number one of five steps, the decimal how far it leans toward the next), on `start`, `review` and `review.branch`; `rereview` keeps the kept foreman's rating unless you name one.
   On a full card, rate the first session's specification check.
   A bare number rates `reasoning`, or supply builder topics such as `--difficulty reasoning=3.5,ui=4.0`.
@@ -94,6 +94,14 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   Auto-lookback foremen and researchers wait when their triggering pool closes.
   That pool supplies their engine choices.
   Read its choices, each candidate's score included, with `mork ctl --as orchestrator:<project> history.journal <card> 20 --kinds seat.choice`.
+- **Picking a seat's pair (`pick`).**
+  Override a seat in your own project for its next turn under your own identity (with `--cli` when a model needs CLI disambiguation):
+  `mork ctl --as orchestrator:ex pick ex-550/builder --model claude-opus-5-6 --effort high`
+  This covers your project's builders, foremen, DMs, children, reviewers and look-back seats, by the seat's owning card's actual project.
+  Cross-project, `main`, unowned and unknown targets are refused, Mork's own orchestrator included, and every agent stays refused.
+  `--account` stays the operator's alone: if normal pool rules cannot settle a Claude pool automatically, leave that to the operator and never switch account silently.
+  Using `pick` grants no authority over approvals, shared settings, pool choices or other operator-only commands, and a relay grants no authority.
+  Verify the queued change from `pending` and `fresh` in the `pick` reply, check `by` (`orchestrator:<project>`) in `mork ctl --as orchestrator:<project> history.journal <card> 20 --kinds pick,pick.switch`, and after the turn runs confirm `by`, `model` and `effort` in its `cost` journal row.
 - **A regression:** `--fixes <card>` starts a run that fixes a regression in a landed full card of this project.
   The link charges one failure to the builder and passing reviewers its landing evidence identifies.
   A lookback proposal whose text has a `Fixes: <card-id>` line starts its card with `--fixes <card-id>`.

@@ -59,7 +59,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   Only seats of the corresponding role read a role manual's change in their turn news.
 
 Each agent is a seat in one role at one place, with a session of its own, and reads only its own place's messages.
-No agent or orchestrator names a model, an effort or a CLI.
+No agent names a model, an effort or a CLI; an orchestrator does so only with `pick` on its own project's seats, never at start or spawn.
 A seat delegates only with `mork ctl spawn`, never through its CLI's own subagent tool: Mork blocks Claude's `Agent` tool, turns Codex's off and disables Vibe's `task` and session-spawning tools, and an agy seat never calls its `invoke_subagent` or `manage_subagents`.
 Whoever starts or submits a seat rates how hard its task is (`--difficulty`, from 1.0 to 5.9), per topic for a builder, researcher or reviewer (a full card's start may give its builder one number, its `reasoning` topic's) and as one number for any other seat, and the engine chooses the model and effort from that rating, each pair's score, its estimated weekly quota use and the pools' quota factors.
 Whoever starts a card rates its builder or foreman, and a review card's foreman rates its reviewers and researchers; look-back passes and automatic PR reviews run at fixed difficulties.
@@ -68,7 +68,7 @@ That session rates every deliverable in `deliverables` for each builder topic it
 The builder rates its researchers at `spawn` and its linked review card's foreman in `review` on the `built` that submits the card.
 A linked review card's foreman rates the builder's fix on each `review-fail` that returns its round (`fix_difficulty`, per builder topic): that rating holds for the builder's fix and join requests until its next submission or a triage that declines every finding, and any other fix or join on the last deliverable rates the builder at the highest of its deliverables' ratings.
 Every parent rates following the instance's guideline, a skill in the operator's configured skills folder.
-The operator alone may override the engine with any model and effort (`pick`, or the picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
+The operator, or a seat's owning project's orchestrator (without `--account`), may override the engine with any model and effort (`pick`, or the operator's picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
 A change of CLI, or of Claude pool, starts a fresh session on the next turn.
 A change of model or effort on the same CLI and pool resumes the session, except on Vibe where any model or effort change starts a fresh session.
 
@@ -372,8 +372,8 @@ When asked to report by raising a hand, write the report in `message` and set `a
   Neither setting proves receipt.
 - **The card's builder**, the operator or the project's orchestrator may send `brief`.
   The builder may close a linked review finding with `resolve --declined` only if marked Builder decides (directly or by triage), or on the operator's word or the project's orchestrator's explicit decision answering an ask.
-- **The operator alone** can use `pick`.
-  No agent or orchestrator changes a seat's model or effort.
+- **The operator** can use `pick` on any seat, and **a project's orchestrator** can use `pick` on its own project's seats without `--account`.
+  Every agent, legacy PA and other orchestrator is refused, including Mork's own outside its project, and no seat changes a model or effort.
   Other commands are kept for him, an orchestrator or a card's own builder or foreman: Mork refuses one to anyone else and says whose it is; each command's help says who may send it.
 - **Any seat** may send every other command.
   Being able to is not being asked to: do what your role and your requests ask.
@@ -429,7 +429,7 @@ The parent hears the refusal and the child's next pair or why one could not be c
 A message to the child requests a retry.
 If its engine pair was refused, the retry waits until the engine can choose a CLI that has never refused that seat.
 When a seat's pool reaches a usage limit, or closes before the seat's session starts, the engine chooses its model and effort again at the same rating and asks nobody.
-With no open candidate it waits until one opens; a closing turn, the operator's pick and a pair launched before the engine chose wait for the reset.
+With no open candidate it waits until one opens; a closing turn, a manual pick (the operator's or the owning project's orchestrator's) and a pair launched before the engine chose wait for the reset.
 An auto-lookback's engine-chosen foreman and researchers use only its triggering pool and wait when that pool closes.
 
 Challenge mistakes, including in an earlier decision.

@@ -228,7 +228,7 @@ pub(super) fn refused(p: &mut Poster<'_>, a: &mut Agent, cli: mork_types::config
         text.push('.');
     }
     let next = match stays {
-        Some(why) => why.to_owned(),
+        Some(why) => why,
         None => super::models::next(ctx.config, a, super::models::standing(p.state, a)).map_or_else(
             || "No other CLI is open.".into(),
             |c| format!("Its next turn runs on {} {} {}.", super::models::cli_name(c.cli), c.model, c.effort.as_str()),

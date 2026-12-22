@@ -45,7 +45,7 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
     } else if matches!(cmd, Command::Stance { .. }) {
         stance::command(state, from, cmd, ctx)
     } else if matches!(cmd, Command::Pick { .. }) {
-        models::pick(state, cmd, ctx)
+        models::pick(state, from, cmd, ctx)
     } else {
         Decision::refused(format!("`{}` isn't an agent's command", cmd.name()))
     }

@@ -489,11 +489,12 @@ pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, repor
 }
 
 /// Excludes the refusing CLI from the seat's engine choices and tries to choose again. `Err` explains the wait or pick.
-pub(crate) fn after_refusal(p: &mut Poster<'_>, a: &mut Agent, cli: Cli, ctx: Ctx<'_>) -> Result<(), &'static str> {
+pub(crate) fn after_refusal(p: &mut Poster<'_>, a: &mut Agent, cli: Cli, ctx: Ctx<'_>) -> Result<(), String> {
     a.refused_clis.insert(cli);
     let at = super::models::standing(p.state, a);
-    if super::models::next(ctx.config, a, at).is_some_and(|c| c.by != ENGINE) {
-        return Err("Its pair stays: it is the operator's pick.");
+    if let Some(c) = super::models::next(ctx.config, a, at).filter(|c| c.by != ENGINE) {
+        let who = if c.by == "operator" { "the operator's".into() } else { format!("{}'s", c.by) };
+        return Err(format!("Its pair stays: it is {who} pick."));
     }
-    assign(p, a, Why::PolicyRefused, None, ctx).map_err(|_| "No other CLI is open.")
+    assign(p, a, Why::PolicyRefused, None, ctx).map_err(|_| "No other CLI is open.".into())
 }

@@ -867,6 +867,22 @@ fn a_rollover_keeps_the_operators_pick_and_rates_the_dm_alike() {
 }
 
 #[test]
+fn a_rollover_keeps_an_orchestrators_pick_and_rates_the_dm_alike() {
+    let mut s = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "ui=4.6,reasoning=2.1")]);
+    s.operator(json!({"dm": {"card": CARD, "role": "builder"}})).unwrap();
+    let pick = json!({"pick": {"agent": BUILDER, "model": "claude-fable-5-2", "effort": "max"}});
+    s.cmd(Sender::Orchestrator("web".into()), pick).unwrap();
+    s.turn(BUILDER, rollover(Value::Null, json!(HANDOFF)));
+    s.take(CARD, "h1", "base1", &["src/engine.rs"]);
+    assert_eq!(s.stage(CARD), Stage::Brief);
+    let pair = next_pair(&s, BUILDER);
+    assert_eq!((pair.by.as_str(), pair.model.as_str()), ("orchestrator:web", "claude-fable-5-2"));
+    let dm = format!("{BUILDER}/dm");
+    let dm_pair = next_pair(&s, &dm);
+    assert_eq!((dm_pair.by.as_str(), dm_pair.model.as_str()), ("orchestrator:web", "claude-fable-5-2"));
+}
+
+#[test]
 fn a_rollover_on_a_closed_pool_keeps_the_launched_pair_waiting_for_an_open_one() {
     let mut s = building_rated(&[("Engine", "reasoning=3.4"), ("Window", "reasoning=3.8")]);
     let launched = next_pair(&s, BUILDER);
