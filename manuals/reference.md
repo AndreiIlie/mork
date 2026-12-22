@@ -972,6 +972,7 @@ Its message posts in its parent's room and reaches that parent.
 
 In a card's room, a `to` (or leading `@name`) naming one of the card's children (`researcher-1`, `reviewer-1`) posts in that child's DM, `<card>/<name>/dm`, and wakes it.
 Refused when its `text` is empty or only whitespace and it carries no image, or when no such agent is in the place.
+On a review card, also refused to a reviewer from a foreman's turn whose round was superseded, and to any seat of the card from a turn being stopped with its superseded round.
 
 Example: `mork ctl say ex-550/researcher-1/dm --kind request Where is the empty cart tested?`
 
@@ -1044,6 +1045,7 @@ It stays idle until its topic applies or it has open findings to verify, and clo
 Answers `{"spawn": {"agent", "place"}}`.
 The card's builder or foreman may spawn children.
 Refused for a card that isn't live, a role other than `researcher` or `reviewer`, a reviewer on a card that isn't a review card, an empty task, a reviewer without a topic, or a researcher with one.
+Also refused: a reviewer from a review foreman's turn whose round was superseded, until the next round is asked, and any child from a turn being stopped with its superseded round.
 
 For a researcher, `mork ctl spawn ex-550 researcher "Find where the cart's totals are computed" --difficulty code=2.5`.
 For a reviewer, `mork ctl spawn pr-ex-12 reviewer 'Correctness: ...' --topic correctness --difficulty correctness=4.0`.

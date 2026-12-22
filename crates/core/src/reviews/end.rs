@@ -121,12 +121,13 @@ fn superseded_then(p: &mut Poster<'_>, mut rc: Card, head: Option<&Sha>, (why, n
     let id = rc.id.clone();
     p.put_card(rc);
     p.journal("review.superseded", Some(id.as_str()), json!({"n": n, "head": head}));
-    // A round its foreman wasn't asked yet has no reviewers to stop.
+    // A round its foreman wasn't asked yet has no work to retire.
     if !asked {
         return;
     }
+    super::retire::retire(p, &id, n);
     let text = format!(
-        "Round {n} is superseded: {why}. A verdict on round {n} counts for nothing; stop its reviewers' work. {next}"
+        "Round {n} is superseded: {why}. A verdict on round {n} counts for nothing. The engine stops the work that served only this round; task no reviewer until the next round is asked. {next}"
     );
     crate::messages::requests::tell_agent(p, &id, Role::Foreman, &format!("Round {n} superseded"), &text);
 }

@@ -226,17 +226,20 @@ pub(crate) fn rejected(p: &mut Poster<'_>, id: &CardId, a: &Action, words: &str,
         f.dropped = None;
         f.resolved = false;
     }
-    let (by, n, underway) = (f.by.clone(), f.n, r.open().is_some());
+    let (by, n, underway) = (f.by.clone(), f.n, r.open().map(|o| o.n));
     p.put_card(c);
     drop_refused(p, a.clone(), words);
     let key = mork_types::AgentKey::new(format!("{id}/{by}"));
     if let Some(who) = crate::messages::places::who_of(p.state, &key) {
-        let kind = if underway { MessageKind::Request } else { MessageKind::Update };
+        let kind = if underway.is_some() { MessageKind::Request } else { MessageKind::Update };
         let text = format!(
             "Finding #{n}'s reply was refused: {words}. Nothing was posted or counted. Reword it with the same command in a turn of the round under way; if that round ended, reword it when the next round asks you to verify this finding."
         );
         let seq = p.post(who.place.as_str(), Sender::Engine, Some(&by), kind, "Reword the thread reply", &text);
-        if underway && !p.deliver(&who, &Sender::Engine, seq) {
+        if let Some(round) = underway {
+            super::retire::mark_last(p, round);
+        }
+        if underway.is_some() && !p.deliver(&who, &Sender::Engine, seq) {
             p.wake(&who, &Sender::Engine);
         }
     }

@@ -195,6 +195,11 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         m.images = r.hand.images.clone();
     }
     let completion = finished && !asks;
+    // A turn that outlived its round's end still answers for it: the room keeps that verdict, which wakes nobody.
+    if let Some(n) = late_verdict(card, who, r, job) {
+        crate::reviews::retire::mark_last(p, n);
+        return true;
+    }
     if !(completion && who.role == Role::Reviewer && after_pr_verdict(card))
         && !p.deliver_report(&recipient, &who.key, seq)
         && !(completion && round.is_some_and(|n| round_has_verdict(card, n)))
@@ -202,6 +207,12 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         wake_for_child(p, &recipient, &from, round, completion);
     }
     true
+}
+
+/// The superseded round a reviewer's verdict was given for, when it asks nothing.
+pub(crate) fn late_verdict(card: &Card, who: &Who, r: &Reply, job: &Job) -> Option<u32> {
+    let verdict = matches!(r.outcome, Outcome::ReviewPass | Outcome::ReviewFail) && !r.hand.ask;
+    crate::reviews::retire::given_superseded(card, job).filter(|_| verdict && who.role == Role::Reviewer)
 }
 
 // Reviewers can be asked to correct a PR reply while its verdict's comments are still settling.
@@ -289,10 +300,8 @@ pub(super) fn job_round(p: &Poster<'_>, who: &Who, job: &Job) -> Option<u32> {
 // The round a reviewer's turn was given, when it is still the one under way: the latest asked before the news
 // the turn read, on the commit it was asked about. Any doubt is none, an ordinary wake.
 fn reported_round(card: &Card, job: &Job) -> Option<u32> {
-    let review = card.review.as_ref()?;
-    let (seen, head) = (job.seen?, job.head.as_ref()?);
-    let given = review.rounds.iter().rev().find(|x| x.asked.is_some_and(|a| a < seen) && &x.commit == head)?;
-    review.pending().filter(|o| o.n == given.n).map(|o| o.n)
+    let given = crate::reviews::retire::given(card, job)?;
+    card.review.as_ref()?.pending().filter(|o| o.n == given.n).map(|o| o.n)
 }
 
 pub(super) fn round_has_verdict(card: &Card, n: u32) -> bool {
@@ -344,7 +353,7 @@ pub fn build_left(a: &mut Agent) -> bool {
     true
 }
 
-fn drop_wake(a: &mut Agent) {
+pub(crate) fn drop_wake(a: &mut Agent) {
     // Held reports merged into this wake are dropped with it; ones still held for children at work stay (fac-528).
     if a.held_reports.is_some_and(|h| h.waking) {
         a.held_reports = None;

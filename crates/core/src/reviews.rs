@@ -9,6 +9,7 @@ pub(crate) mod history;
 pub(crate) mod picks;
 pub(crate) mod responses;
 pub mod results;
+pub(crate) mod retire;
 pub mod reword;
 pub mod rounds;
 // The standard colleague bar filters these ESLint core rules as house style.

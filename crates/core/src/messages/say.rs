@@ -83,12 +83,15 @@ fn recipient(
     text: &str,
     ctx: Ctx<'_>,
 ) -> Result<(String, places::Who), String> {
-    if let Some(route) = seat_routed(state, from, place, to.or_else(|| places::addressee(text)), ctx) {
-        return route;
-    }
+    let routed = seat_routed(state, from, place, to.or_else(|| places::addressee(text)), ctx);
     // A child named in the room is posted to in its own DM (fac-191).
-    let who = places::addressed(state, place, to, text, ctx)?;
-    Ok((who.place.as_str().to_owned(), who))
+    let (place, who) = routed.unwrap_or_else(|| {
+        places::addressed(state, place, to, text, ctx).map(|who| (who.place.as_str().to_owned(), who))
+    })?;
+    match crate::reviews::retire::fenced_to(state, from, &who) {
+        Some(why) => Err(why),
+        None => Ok((place, who)),
+    }
 }
 
 fn chosen(

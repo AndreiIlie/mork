@@ -49,6 +49,7 @@ impl Sim {
             stop_requested: false,
             detached: false,
             interrupted: false,
+            superseded: None,
             corrects: None,
             retry_of: None,
             entity_not_found_retried: false,

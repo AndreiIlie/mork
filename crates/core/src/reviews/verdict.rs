@@ -414,6 +414,7 @@ fn premature(p: &mut Poster<'_>, rc: &Card, round: &Round) {
         &format!("round {} waits for its findings", round.n),
         &text,
     );
+    super::retire::mark_last(p, round.n);
 }
 
 /// The sentence saying the card has moved past the reviewed head, or none while its head is that one.

@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use mork_core::state::Change;
 use mork_types::action::{ActionStatus, ActionWhat};
+use mork_types::card::Mode;
+use mork_types::job::{JobSpec, Mount};
 use mork_types::work::Purpose;
 use mork_types::{ActionId, CardId, JobId, Sha};
 
@@ -65,6 +67,18 @@ pub(super) fn prepares(purpose: &Purpose) -> bool {
     }
 }
 
+// A researcher works elsewhere and reads the clone through a mount, or unwalled by its path. Every wall shows peer
+// cards' clones through `RoTry`, which keeps none of them.
+fn uses_clone(spec: &JobSpec, dir: &Path) -> bool {
+    let within = |path: &str| Path::new(path).starts_with(dir);
+    let mounted = spec.mounts.iter().any(|m| match m {
+        Mount::Ro { path } | Mount::Rw { path } => within(path),
+        Mount::RoAt { src, .. } | Mount::RwAt { src, .. } => within(src),
+        _ => false,
+    });
+    mounted || within(spec.host_cwd()) || spec.env.get("MORK_CLONE").is_some_and(|path| within(path))
+}
+
 impl Workers {
     pub(super) fn scanned(&self, purpose: &Purpose) -> bool {
         self.scanned.contains(&purpose.key())
@@ -94,11 +108,18 @@ impl Engine {
             a.status == ActionStatus::Started
                 && matches!(&a.what, ActionWhat::RemoveClone { card: c, .. } | ActionWhat::RemoveTrain { card: c, .. } if c == card)
         });
-        if !preparing && !removing {
+        if !preparing && !removing && !self.clone_busy(purpose, card) {
             return false;
         }
-        workers.wait(purpose);
+        self.pipe.work.wait(purpose);
         true
+    }
+
+    // A review round's new clone replaces the folder under whoever still works in it (fac-999).
+    fn clone_busy(&self, purpose: &Purpose, card: &CardId) -> bool {
+        matches!(purpose, Purpose::Clone { .. })
+            && self.state.cards.get(card).is_some_and(|c| c.mode == Mode::Review)
+            && (self.pipe.work.uses(card) || self.runs_in_clone(card))
     }
 
     pub(super) fn prepare_work(&mut self, purpose: &Purpose) {
@@ -193,7 +214,7 @@ impl Engine {
     // A turn still in the clone, a closing turn its card's end doesn't stop among them, keeps it (fac-506).
     fn runs_in_clone(&self, card: &CardId) -> bool {
         let dir = self.opts.home.clones().join(card.as_str());
-        self.state.jobs.values().any(|j| j.settled.is_none() && Path::new(j.spec.host_cwd()).starts_with(&dir))
+        self.state.jobs.values().any(|j| j.settled.is_none() && uses_clone(&j.spec, &dir))
     }
 
     pub(super) fn work_tick(&mut self) {
@@ -205,5 +226,53 @@ impl Engine {
                 self.run_action(id.as_str());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use mork_types::job::{JOB_FORMAT, JobKind, JobSpec, Mount, WallMode};
+
+    use super::uses_clone;
+
+    fn spec(host_cwd: &str, mounts: Vec<Mount>, clone: Option<&str>) -> JobSpec {
+        JobSpec {
+            format: JOB_FORMAT,
+            id: "turn".into(),
+            kind: JobKind::Turn,
+            owner: "pr-web-1/researcher-1".into(),
+            argv: Vec::new(),
+            cwd: "/work/web".into(),
+            host_cwd: Some(host_cwd.into()),
+            mounts,
+            env: clone.map(|c| ("MORK_CLONE".to_owned(), c.to_owned())).into_iter().collect::<BTreeMap<_, _>>(),
+            ports: None,
+            net: None,
+            wall: WallMode::Full,
+            mork_bin: "mork".into(),
+            bwrap: String::new(),
+            created_ms: 0,
+            launch: Default::default(),
+            live: None,
+        }
+    }
+
+    #[test]
+    fn a_clone_is_used_by_its_folder_mount_or_path_and_not_as_a_peers() {
+        let dir = Path::new("/home/clones/pr-web-1");
+        let path = || "/home/clones/pr-web-1".to_owned();
+        let own = "/home/work/pr-web-1/researcher-1";
+        let shown = || "/work/web".to_owned();
+        assert!(uses_clone(&spec("/home/clones/pr-web-1", vec![], None), dir));
+        assert!(uses_clone(&spec(own, vec![Mount::RoAt { src: path(), dest: shown() }], None), dir));
+        assert!(uses_clone(&spec(own, vec![Mount::RwAt { src: path(), dest: shown() }], None), dir));
+        assert!(uses_clone(&spec(own, vec![Mount::Ro { path: path() }], None), dir));
+        assert!(uses_clone(&spec(own, vec![Mount::Rw { path: path() }], None), dir));
+        assert!(uses_clone(&spec(own, vec![], Some("/home/clones/pr-web-1")), dir));
+        assert!(!uses_clone(&spec(own, vec![Mount::RoTry { path: path() }], Some("/work/web")), dir));
+        assert!(!uses_clone(&spec("/home/clones/pr-web-10", vec![], None), dir));
     }
 }

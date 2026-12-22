@@ -212,6 +212,7 @@ impl<'a> Poster<'a> {
             (true, false) => text.lines().next().unwrap_or(""),
         };
         let role = crate::messages::author_role(self.state, &from);
+        let round = crate::reviews::retire::mark(self.state, place, &from, kind);
         self.messages.push(Message {
             seq,
             place: place.into(),
@@ -230,6 +231,7 @@ impl<'a> Poster<'a> {
             delegated: None,
             entries: None,
             choice: None,
+            round,
         });
         seq
     }

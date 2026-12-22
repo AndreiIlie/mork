@@ -87,6 +87,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         stop_requested: false,
         detached: false,
         interrupted: false,
+        superseded: None,
         corrects: None,
         retry_of: None,
         entity_not_found_retried: false,

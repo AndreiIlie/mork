@@ -21,6 +21,9 @@ pub(crate) fn spawn(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -
     if let Err(e) = spawnable(c, *role) {
         return Decision::refused(e);
     }
+    if let Some(e) = crate::reviews::retire::fenced(state, from, &id, *role) {
+        return Decision::refused(e);
+    }
     if task_text.trim().is_empty() {
         return Decision::invalid("`task` is empty: a child starts on its task");
     }

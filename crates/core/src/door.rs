@@ -127,7 +127,12 @@ fn news(p: &mut Poster<'_>, a: &Action, call: &DoorCall, word: &str) {
         Sender::Agent(k) => {
             let Some(who) = crate::messages::places::who_of(p.state, k) else { return };
             p.post(who.place.as_str(), Sender::Engine, Some(who.role.as_str()), MessageKind::Request, &headline, &text);
-            p.wake(&who, &Sender::Engine);
+            // A call of a turn its review round's end stopped has nobody waiting on its outcome.
+            let ended = call.job.as_ref().and_then(|j| p.state.jobs.get(j)).and_then(|j| j.superseded);
+            match ended {
+                Some(n) => crate::reviews::retire::mark_last(p, n),
+                None => p.wake(&who, &Sender::Engine),
+            }
         }
         Sender::Operator | Sender::Engine | Sender::Orchestrator(_) | Sender::Pa => {
             p.post(call.place.as_str(), Sender::Engine, Some("operator"), MessageKind::Engine, &headline, &text);

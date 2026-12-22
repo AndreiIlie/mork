@@ -74,34 +74,46 @@ fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMess
         Route::Post { place, to } => {
             super::posted(p, (place, from, Some(to)), MessageKind::Update, &m.text, (&m.images, m.kind));
         }
+        Route::Agent { to, who: target, .. }
+            if let Some(why) = crate::reviews::retire::fenced_to(p.state, &from, target) =>
+        {
+            undelivered(p, who, (to, &why), false, ctx);
+        }
         Route::Agent { place, to, who: target } => {
             let seq =
                 super::posted(p, (place, from.clone(), Some(to)), MessageKind::Request, &m.text, (&m.images, m.kind));
-            if !companion(p, who, reply, m, target) && !p.deliver(target, &from, seq) {
+            if companion(p, who, reply, m, target) {
+                let card = places::card_of(p.state, &who.place).and_then(|c| p.card(&c));
+                let job = p.ending.as_ref().and_then(|j| p.state.jobs.get(j));
+                let late = card.zip(job).and_then(|(c, j)| crate::agents::children::late_verdict(&c, who, reply, j));
+                if let Some(n) = late {
+                    crate::reviews::retire::mark_last(p, n);
+                }
+            } else if !p.deliver(target, &from, seq) {
                 p.wake(target, &from);
             }
         }
         // An unplaced message reaches nobody, so its sender needs a delivery notice (fac-390).
-        Route::Unplaced { to, why } => {
-            let card = places::card_of(p.state, &who.place);
-            p.journal(
-                "message.unplaced",
-                card.as_ref().map(|c| c.as_str()),
-                json!({"agent": who.key.as_str(), "to": to, "why": why}),
-            );
-            // Its sender reads in its next news that it wasn't delivered, and what reaches (fac-148);
-            // a request is owed an answer that can't come, so the notice wakes the sender.
-            let reach = places::recipients(p.state, who, ctx).join(", ");
-            let notice =
-                format!("Your message to `{to}` was not delivered: {why}. Names that reach from here: {reach}.");
-            let name = who.key.as_str().rsplit('/').next().unwrap_or_default();
-            let asked = m.kind == Some(mork_types::reply::Intent::Request);
-            let kind = if asked { MessageKind::Request } else { MessageKind::Update };
-            p.post(&who.place, Sender::Engine, Some(name), kind, "", &notice);
-            if asked {
-                p.wake(who, &Sender::Engine);
-            }
-        }
+        // A request is owed an answer that can't come, so the notice wakes the sender.
+        Route::Unplaced { to, why } => undelivered(p, who, (to, why), m.kind == Some(Intent::Request), ctx),
+    }
+}
+
+// Its sender reads in its next news that its message wasn't delivered, and what reaches (fac-148).
+fn undelivered(p: &mut Poster<'_>, who: &Who, (to, why): (&str, &str), wakes: bool, ctx: Ctx<'_>) {
+    let card = places::card_of(p.state, &who.place);
+    p.journal(
+        "message.unplaced",
+        card.as_ref().map(|c| c.as_str()),
+        json!({"agent": who.key.as_str(), "to": to, "why": why}),
+    );
+    let reach = places::recipients(p.state, who, ctx).join(", ");
+    let notice = format!("Your message to `{to}` was not delivered: {why}. Names that reach from here: {reach}.");
+    let name = who.key.as_str().rsplit('/').next().unwrap_or_default();
+    let kind = if wakes { MessageKind::Request } else { MessageKind::Update };
+    p.post(&who.place, Sender::Engine, Some(name), kind, "", &notice);
+    if wakes {
+        p.wake(who, &Sender::Engine);
     }
 }
 

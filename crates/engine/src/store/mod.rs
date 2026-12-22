@@ -664,6 +664,7 @@ mod tests {
             delegated: None,
             entries: None,
             choice: None,
+            round: None,
         };
         [Change::PutCard(Box::new(card)), Change::PutAgent(mork_core::post::new_agent(&who)), Change::AddMessage(reply)]
     }

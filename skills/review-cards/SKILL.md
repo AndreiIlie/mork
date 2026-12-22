@@ -96,7 +96,8 @@ Nothing reviews a review card in turn.
    Give `review-fail` with the proven findings when the round fails.
    A `review-fail` that returns its round to our card's builder rates that builder's fix in `fix_difficulty`, per builder topic (`ui`, `backend`, `data`, `text`, `reasoning`), from what its findings need, as the instance's guideline rates a builder; every other reply leaves it null.
    A verdict on another commit, or from a turn begun before the round's request, counts for nothing: you are told which round waits.
-   When the round is superseded by a new head, stop the reviewers' work and wait for the new candidate's round.
+   When the round is superseded, the engine stops the turns and drops the queued work that served only that round, yours included; a turn that also serves another request goes on.
+   Task no reviewer until the next round is asked: until then a turn of yours from the superseded round is refused it.
    A PR push with an identical diff against the same destination commit and the same integrated tree keeps the running round.
 6. **A later round starts from what changed, with the same reviewers.**
    Our card's branch round is asked when a candidate touches files no passed round approved as the candidate has them.

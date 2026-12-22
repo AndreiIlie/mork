@@ -308,7 +308,7 @@ fn eligible(a: &Agent, m: &Message) -> bool {
 }
 
 fn read<'a>(state: &'a State, a: &Agent) -> Vec<&'a Message> {
-    state.messages_in(&a.place).filter(|m| eligible(a, m)).collect()
+    state.messages_in(&a.place).filter(|m| eligible(a, m) && !crate::reviews::retire::stale(state, m)).collect()
 }
 
 pub(crate) fn unread_request(state: &State, a: &Agent) -> bool {

@@ -609,11 +609,10 @@ fn setup_drop_round_two(sim: &mut Sim, card: &str) -> String {
 
     sim.built(card, "h2", "base1");
     sim.checks(card, 0, &[]);
-    sim.candidate(card);
-
-    // Start a turn on reviewer-1 before round 2 is asked, then open round 2 so it is stale during an open round.
+    // Start a turn on reviewer-1 before round 2's clone is owed, then open round 2 so it is stale during an open round.
     sim.operator(say_cmd(&format!("{rc}/reviewer-1/dm"), "reviewer-1", "Note")).unwrap();
     let stale_job = sim.turn_started(&r1);
+    sim.candidate(card);
     sim.round_asked(card);
     assert_stale_open_round_drop_refused(sim, &rc, &r1, &stale_job);
 

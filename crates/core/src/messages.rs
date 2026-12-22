@@ -73,6 +73,7 @@ pub fn message(
         delegated: None,
         entries: None,
         choice: None,
+        round: None,
     }
 }
 

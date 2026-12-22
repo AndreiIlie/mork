@@ -323,6 +323,7 @@ fn newer_running_job(owner: &str, id: mork_types::JobId, created_ms: i64) -> Job
         stop_requested: false,
         detached: false,
         interrupted: false,
+        superseded: None,
         corrects: None,
         retry_of: None,
         entity_not_found_retried: false,

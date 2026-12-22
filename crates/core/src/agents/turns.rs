@@ -106,6 +106,8 @@ pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
         .filter(|a| !super::choice::held(state, a, ctx))
         .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
         .filter(|a| !awaiting_clone(state, a) && checkout_ready(state, a, ctx))
+        // A review card's checkout is about to be replaced, or isn't installed yet (fac-999).
+        .filter(|a| a.retiring.is_some() || !crate::reviews::gate::remaking(state, a))
         .filter(|a| super::closing::may_run(state, a))
         .filter(|a| !super::closing::ending_turn(a) || super::cache::warm(config, a, false, now))
         // Nobody edits a clone the merge queue is incorporating or testing (fac-10, decision 5).

@@ -51,9 +51,15 @@ fn running(j: &Job) -> bool {
 }
 
 /// A stopped turn settles: an interrupted one's agent, unless paused since, is owed its next turn
-/// with that turn's news given back; any other is stopped (4.13.7).
+/// with that turn's news given back; one whose review round was superseded is idle; any other is stopped (4.13.7).
 pub fn stopped(a: &mut Agent, job: &Job) -> Settlement {
-    if job.interrupted && !a.paused {
+    if job.superseded.is_some() {
+        a.status = if a.paused { AgentStatus::Stopped } else { AgentStatus::Idle };
+        // The next news leaves out what served the round alone; the rest of what the turn was given stays news.
+        crate::agents::turns::rewind_news(a);
+        crate::agents::prompt::held::cut(a);
+        crate::reviews::retire::forget(a);
+    } else if job.interrupted && !a.paused {
         a.status = AgentStatus::Idle;
         crate::agents::turns::rewind_news(a);
         a.owed = Some(Owed::Wake);

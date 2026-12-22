@@ -64,14 +64,14 @@ pub(crate) fn for_reviewer(rc: &Card, a: &Agent) -> String {
     out
 }
 
-/// A reviewer's new session is told the task its parent first gave it, when an earlier session read it: a later
-/// round's news holds only that round's task.
+/// A reviewer's new session is told the task its parent first gave it, when an earlier session read it or its round
+/// was superseded first: a later round's news holds only that round's task.
 pub(crate) fn first_task(state: &State, a: &Agent) -> String {
     let Some(parent) = a.parent.as_ref().filter(|_| a.role == Role::Reviewer) else { return String::new() };
     let from = Sender::Agent(parent.clone());
     let first = state.messages_in(&a.place).find(|m| m.kind == MessageKind::Request && m.from == from);
     match first {
-        Some(m) if m.seq < a.seen => format!(
+        Some(m) if m.seq < a.seen || super::retire::stale(state, m) => format!(
             "\n## Your first task\n\nThe task `{parent}` gave you when it spawned you, which still stands beside each later round's:\n\n{}\n",
             m.text.trim()
         ),

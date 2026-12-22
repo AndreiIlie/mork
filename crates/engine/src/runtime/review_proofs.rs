@@ -229,3 +229,27 @@ impl Scan<'_> {
         self.found.push(Proof { rel, bytes, exec: meta.permissions().mode() & 0o111 != 0 });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::fresh_review_dir;
+    use crate::paths::Home;
+
+    #[test]
+    fn a_new_rounds_clone_keeps_the_proofs_and_nothing_else() {
+        let root = std::env::temp_dir().join(format!("mork-proofs-{}", crate::random::uuid().unwrap()));
+        let home = Home::new(root.clone());
+        let clone = home.clones().join("pr-web-1");
+        let proof = clone.join(".git/mork/proofs/round-1/one.sh");
+        fs::create_dir_all(proof.parent().unwrap()).unwrap();
+        fs::create_dir_all(home.proofs()).unwrap();
+        fs::write(&proof, "proof").unwrap();
+        fs::write(clone.join("source"), "round 1").unwrap();
+        let replaced = fresh_review_dir(&home, &"pr-web-1".into(), &clone);
+        let (kept, source) = (fs::read_to_string(&proof).ok(), clone.join("source").exists());
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!((replaced, kept.as_deref(), source), (Ok(()), Some("proof"), false));
+    }
+}

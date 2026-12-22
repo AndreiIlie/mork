@@ -374,11 +374,30 @@ pub fn agents_of(p: &Poster<'_>, id: &CardId) -> Vec<mork_types::AgentKey> {
     p.state.agents.keys().filter(|k| k.as_str().split('/').next() == Some(id.as_str())).cloned().collect()
 }
 
+fn makes_clone(x: &Purpose, id: &CardId) -> bool {
+    matches!(x, Purpose::Clone { card, .. } | Purpose::Install { card, .. } if card == id)
+}
+
+/// Whether the clone `a`'s review card works in is owed, being made, installed or removed: no turn starts in it.
+pub(crate) fn remaking(state: &State, a: &mork_types::state::Agent) -> bool {
+    let card = crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id));
+    let Some(id) = card.filter(|c| c.mode == Mode::Review).map(|c| &c.id) else { return false };
+    let running =
+        |j: &mork_types::state::Job| j.settled.is_none() && j.purpose.as_ref().is_some_and(|x| makes_clone(x, id));
+    state.owed_work.values().any(|x| makes_clone(x, id))
+        || state.jobs.values().any(running)
+        || state.actions.values().any(|a| removes_clone(a, id))
+}
+
+fn removes_clone(a: &mork_types::action::Action, id: &CardId) -> bool {
+    matches!(&a.what, ActionWhat::RemoveClone { card, .. } if card == id) && a.status == ActionStatus::Started
+}
+
 // The round's clone, made fresh at its commit; while one is being made or installed, its end
 // makes the next.
 fn clone_round(p: &mut Poster<'_>, rc: &Card, at: &Sha) {
     let id = rc.id.clone();
-    let mine = |x: &Purpose| matches!(x, Purpose::Clone { card, .. } | Purpose::Install { card, .. } if *card == id);
+    let mine = |x: &Purpose| makes_clone(x, &id);
     let running = p
         .state
         .jobs
@@ -396,9 +415,7 @@ fn clone_round(p: &mut Poster<'_>, rc: &Card, at: &Sha) {
 // An ended run's clone removal under way, which a reopened card's new clone waits for: one not started yet sees its run
 // is over, and leaves the clone.
 fn removing(p: &Poster<'_>, id: &CardId) -> bool {
-    p.all_actions().any(|a| {
-        matches!(&a.what, ActionWhat::RemoveClone { card, .. } if card == id) && a.status == ActionStatus::Started
-    })
+    p.all_actions().any(|a| removes_clone(a, id))
 }
 
 /// A review card's round still unasked makes its clone, unless one is under way: after a clone removal ended, done or
@@ -443,6 +460,7 @@ pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, installed: bool, ctx:
     let id = rc.id.clone();
     crate::agents::closing::resume(p, &id);
     let seq = crate::messages::requests::ask_agent(p, &id, Role::Foreman, &format!("Review round {}", open.n), &text);
+    super::retire::mark_last(p, open.n);
     if let Some(r) = rc.review.as_deref_mut().and_then(Review::open_mut) {
         r.asked = Some(seq);
     }

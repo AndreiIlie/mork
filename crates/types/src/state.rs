@@ -100,6 +100,9 @@ pub struct Message {
     /// The option of a seat's open ask this answer chose, by its number from 1 (fac-696).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<u32>,
+    /// The review round this request alone serves (fac-999): no news gives it once that round is superseded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
 }
 
 /// A quota wait can retry after a prediction later than the rejection on this pool.
@@ -425,6 +428,9 @@ pub struct Job {
     /// Its stop was a `say --delivery now`'s (fac-78): its agent's session continues with the message.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interrupted: bool,
+    /// The superseded review round this turn served alone (fac-999): it is never run again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded: Option<u32>,
     /// The job this one corrects (1.4.9.5).
     pub corrects: Option<JobId>,
     /// The cut job this one retries.

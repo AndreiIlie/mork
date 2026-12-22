@@ -99,6 +99,8 @@ pub fn resumed(state: &State, a: &mut Agent) {
     let stopped_last = previous.and_then(|j| j.settled.as_ref()) == Some(&Settlement::Stopped);
     let stopping = stopping_job(state, &key);
     match &a.status {
+        // Its last turn served a review round since superseded alone: nothing of it runs again.
+        _ if a.owed.is_none() && previous.is_some_and(|j| j.superseded.is_some()) => {}
         // No prompt kept to run again (version 5 kept none of reply schema 1's): a fresh turn,
         // its news given back.
         AgentStatus::Stopped | AgentStatus::Cut
