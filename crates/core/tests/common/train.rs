@@ -111,18 +111,44 @@ impl Sim {
 
     /// The install before the card's checks failed with `exit`: the checks never ran.
     pub fn checks_install_failed(&mut self, card: &str, exit: i32) -> Decision {
+        self.checks_install_failed_with_logs(card, exit, Default::default())
+    }
+
+    /// The install before the card's checks failed with `exit` and saved suite log copies.
+    pub fn checks_install_failed_with_logs(
+        &mut self,
+        card: &str,
+        exit: i32,
+        logs: std::collections::BTreeMap<mork_types::CardId, String>,
+    ) -> Decision {
         let output = format!("INSTALL-OUTPUT exit {exit}");
         self.train_run(
             |p| of(p, card) && matches!(p, Purpose::TrainRun { checks: true, test: None, .. }),
             card,
-            |run| run.install = Some(InstallFailure { exit: Some(exit), output }),
+            |run| {
+                run.install = Some(InstallFailure { exit: Some(exit), output });
+                run.logs = logs;
+            },
         )
     }
 
     /// The install before the card's suite failed with `exit`: the suite never ran.
     pub fn install_failed(&mut self, card: &str, exit: i32) -> Decision {
+        self.install_failed_with_logs(card, exit, Default::default())
+    }
+
+    /// The install before the card's suite failed with `exit` and saved suite log copies.
+    pub fn install_failed_with_logs(
+        &mut self,
+        card: &str,
+        exit: i32,
+        logs: std::collections::BTreeMap<mork_types::CardId, String>,
+    ) -> Decision {
         let output = format!("INSTALL-OUTPUT exit {exit}");
-        self.suite_run(card, |run| run.install = Some(InstallFailure { exit: Some(exit), output }))
+        self.suite_run(card, |run| {
+            run.install = Some(InstallFailure { exit: Some(exit), output });
+            run.logs = logs;
+        })
     }
 
     fn suite_run(&mut self, card: &str, result: impl FnOnce(&mut FinalRun)) -> Decision {

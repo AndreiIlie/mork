@@ -1412,7 +1412,7 @@ Example: `mork ctl prs web`
 Opens a review card for an open PR on a hosted project, a colleague's or our own when no review of it is live: `pr-<project>-<n>`.
 
 Its diff is against the PR's destination branch, its clone at the integrated candidate.
-It is verified off the merge queue, its round and its suite side by side; on a colleague's PR its findings, or “No findings.”, and a failed suite's comment are posted once both ended, while our own PR gets only “No findings.” when clean and its findings and failed suite go to our card's builder alone, as the `pull-requests` and `review-cards` skills say.
+It is verified off the merge queue, its round and its suite side by side; on a colleague's PR its findings, or “No findings.”, and any failed suite or install comment are posted once both ended (or only an install-failed comment if install fails before checks), while our own PR gets only “No findings.” when clean and its findings and failed run go to our card's builder alone, as the `pull-requests` and `review-cards` skills say.
 Nothing merges from a review alone.
 `--difficulty` is required: one bare rating from 1.0 to 5.9 of how hard the review is for its foreman, from which the engine chooses the review card foreman's model and effort at the command (see `pick`).
 An automatic PR review's foreman runs at the shipped `pr-review` difficulty, rated by nobody, and waits, asking nobody, while no candidate is open.

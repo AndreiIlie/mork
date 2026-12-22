@@ -9,7 +9,6 @@ use common::{Sim, contents, reply, sha};
 use mork_core::decide::Event;
 use mork_core::reviews::results::NO_FINDINGS;
 use mork_core::views::{outside::Outside, place::place};
-use mork_types::Sha;
 use mork_types::action::ActionWhat;
 use mork_types::ask::AskKind;
 use mork_types::card::{Candidate, Landing};
@@ -17,6 +16,7 @@ use mork_types::config::{ForgeConfig, MergeMode};
 use mork_types::lease::Pass;
 use mork_types::review::{Contents, DiffSize, Thread};
 use mork_types::work::{CheckRun, Checkout, FinalRun, Made, OpenPr, Purpose};
+use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
 const PR: &str = "pr-ex-5603";
@@ -224,16 +224,24 @@ fn assert_stopped_pr(s: &Sim, head: &Sha, commit: &Sha) {
     assert_no_merge_instruction(&ops);
 }
 
+fn sample_logs(card: &str) -> std::collections::BTreeMap<CardId, String> {
+    [(CardId::new(card), format!("/m/clones/{card}/.git/mork/suite-logs/run-1.out"))].into_iter().collect()
+}
+
 #[test]
 fn colleague_pr_checks_install_failure_with_no_suite_stops_before_checks() {
-    let mut s = Sim::new();
-    manual_forge(&mut s);
-    s.config.projects.get_mut("ex").unwrap().test.clear();
-    let (h1, c1) = (sha("h1"), sha("c1"));
-    pr_read(&mut s, 5603, &h1);
-    make_pr_candidate(&mut s, PR, &c1);
-    s.checks_install_failed(PR, 1);
-    assert_stopped_pr(&s, &h1, &c1);
+    for manual in [false, true] {
+        let mut s = Sim::new();
+        if manual {
+            manual_forge(&mut s);
+        }
+        s.config.projects.get_mut("ex").unwrap().test.clear();
+        let (h1, c1) = (sha("h1"), sha("c1"));
+        pr_read(&mut s, 5603, &h1);
+        make_pr_candidate(&mut s, PR, &c1);
+        s.checks_install_failed_with_logs(PR, 1, sample_logs(PR));
+        assert_stopped_pr(&s, &h1, &c1);
+    }
 }
 
 #[test]
@@ -369,41 +377,47 @@ fn reused_retained_failed_review_keeps_open_findings_and_reports_suite_install_f
 
 #[test]
 fn colleague_pr_suite_install_failure_waits_for_open_round_and_reports_install_failed() {
-    for findings in [Vec::new(), one_finding()] {
-        let mut s = Sim::new();
-        manual_forge(&mut s);
-        let (h1, c1) = (sha("h1"), sha("c1"));
-        pr_read(&mut s, 5603, &h1);
-        make_pr_candidate(&mut s, PR, &c1);
-        pass_checks(&mut s, PR, &c1, 0, &[]);
-        s.install_failed(PR, 1);
-        let Some(Landing::Review(ref k)) = s.card(PR).landing else {
-            panic!("expected Landing::Review while round waits");
-        };
-        assert!(k.install_failed && k.checked);
-        let round_trip: Candidate = serde_json::from_str(&serde_json::to_string(k).unwrap()).unwrap();
-        assert!(round_trip.install_failed);
-        let mut clean = round_trip;
-        clean.install_failed = false;
-        assert!(!serde_json::to_string(&clean).unwrap().contains("install_failed"));
+    for manual in [false, true] {
+        for findings in [Vec::new(), one_finding()] {
+            let mut s = Sim::new();
+            if manual {
+                manual_forge(&mut s);
+            }
+            let (h1, c1) = (sha("h1"), sha("c1"));
+            pr_read(&mut s, 5603, &h1);
+            make_pr_candidate(&mut s, PR, &c1);
+            pass_checks(&mut s, PR, &c1, 0, &[]);
+            s.install_failed_with_logs(PR, 1, sample_logs(PR));
+            let card = s.card(PR);
+            assert!(card.news.is_some(), "suite logs must populate Card.news before entries::finish");
+            let Some(Landing::Review(ref k)) = card.landing else {
+                panic!("expected Landing::Review while round waits");
+            };
+            assert!(k.install_failed && k.checked);
+            let round_trip: Candidate = serde_json::from_str(&serde_json::to_string(k).unwrap()).unwrap();
+            assert!(round_trip.install_failed);
+            let mut clean = round_trip;
+            clean.install_failed = false;
+            assert!(!serde_json::to_string(&clean).unwrap().contains("install_failed"));
 
-        finish_clone(&mut s, PR, &c1);
-        run_round(&mut s, PR, &findings);
-        assert!(s.card(PR).news.is_none());
-        assert_eq!(journal_rows(&s, "install.failed", PR), [json!({"head": h1, "commit": c1, "exit": 1})]);
-        assert!(journal_rows(&s, "suite.result", PR).is_empty());
-        let bodies = comments(&s, PR);
-        assert!(bodies.contains(&format!("Install failed at {}.", h1.short())), "{bodies:?}");
-        assert!(bodies.iter().all(|b| !b.contains("Tests failed")), "{bodies:?}");
-        if findings.is_empty() {
-            assert!(bodies.iter().any(|b| b == NO_FINDINGS), "{bodies:?}");
-        } else {
-            assert!(bodies.iter().any(|b| b.contains(FINDING)), "{bodies:?}");
+            finish_clone(&mut s, PR, &c1);
+            run_round(&mut s, PR, &findings);
+            assert!(s.card(PR).news.is_none());
+            assert_eq!(journal_rows(&s, "install.failed", PR), [json!({"head": h1, "commit": c1, "exit": 1})]);
+            assert!(journal_rows(&s, "suite.result", PR).is_empty());
+            let bodies = comments(&s, PR);
+            assert!(bodies.contains(&format!("Install failed at {}.", h1.short())), "{bodies:?}");
+            assert!(bodies.iter().all(|b| !b.contains("Tests failed")), "{bodies:?}");
+            if findings.is_empty() {
+                assert!(bodies.iter().any(|b| b == NO_FINDINGS), "{bodies:?}");
+            } else {
+                assert!(bodies.iter().any(|b| b.contains(FINDING)), "{bodies:?}");
+            }
+            let ops = operator_texts(&s, PR);
+            assert!(ops.iter().any(|t| t.contains("saying its install failed")), "{ops:?}");
+            assert!(ops.iter().all(|t| !t.contains("saying its tests failed")), "{ops:?}");
+            assert_no_merge_instruction(&ops);
         }
-        let ops = operator_texts(&s, PR);
-        assert!(ops.iter().any(|t| t.contains("saying its install failed")), "{ops:?}");
-        assert!(ops.iter().all(|t| !t.contains("saying its tests failed")), "{ops:?}");
-        assert_no_merge_instruction(&ops);
     }
 }
 
@@ -479,10 +493,10 @@ fn our_own_pr_install_failures_report_only_to_builder() {
             pass_checks(&mut s, PR, &c1, 0, &[]);
             finish_clone(&mut s, PR, &c1);
             run_round(&mut s, PR, &[]);
-            s.install_failed(PR, 1);
+            s.install_failed_with_logs(PR, 1, sample_logs("ex-1"));
             assert_eq!(comments(&s, PR), [format!("Review started on {}.", h1.short())]);
         } else {
-            s.checks_install_failed(PR, 1);
+            s.checks_install_failed_with_logs(PR, 1, sample_logs("ex-1"));
             assert!(comments(&s, PR).is_empty(), "{:?}", comments(&s, PR));
         }
         assert!(operator_texts(&s, PR).is_empty(), "{:?}", operator_texts(&s, PR));

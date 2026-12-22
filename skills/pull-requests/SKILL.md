@@ -57,7 +57,8 @@ A push is reviewed from the last reviewed source head to the new one, including 
 A pull request moved to another destination on the same head is verified again on the new one, its open round superseded.
 With the whole pull request as context, reviewers also trace the merged destination's effects into affected callers and dependents.
 At completion of every run, its round and its suite both ended, automatic or explicitly requested, the review bot posts its proven findings as line comments, each the issue and its proof, or “No findings.”; each pushed run gets its own result, without waiting for the merge queue.
-A failed suite also gets a neutral comment listing the failing tests by file when available.
+A failed suite also gets a neutral comment listing the failing tests by file when available, while a failed candidate install before the suite gets `Install failed at <short-hash>.` beside the review result.
+When a candidate install fails before checks, verification stops without a review round or suite and posts only `Install failed at <short-hash>.`.
 A review of our card's pull request, an older build's or of a head no verification passed, sends its findings, failed run and conflict to its builder alone, the operator told nothing, posting only a clean result.
 Once result posting finishes the review closes, retaining its history, unresolved findings, threads and original reviewers for the next eligible head or destination.
 On GitHub a finding outside the diff can land on a file or on the whole PR.
