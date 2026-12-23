@@ -34,10 +34,15 @@ Nothing reviews a review card in turn.
    Add **Performance** when the changes can affect it.
    Use these topics for our changes and colleagues' changes.
    Apply the colleague bar when judging evidence.
-3. **Task one blind reviewer per topic** with `mork ctl spawn <card> reviewer '<task>' --topic '<topic>' --difficulty <topic>=<rating>`, rating its topic once, at its spawn: `correctness`, `design` (Design and simplicity), `integrity` (Money, permissions or data integrity) or `performance`.
+3. **Task one blind reviewer per topic.**
+   After selecting the round's topics and identifying kept reviewers, rate every needed new reviewer independently using the existing difficulty rules before spawning any of them, without re-rating or replacing kept reviewers: `correctness`, `design` (Design and simplicity), `integrity` (Money, permissions or data integrity) or `performance`.
+   Follow the instance's guideline, a skill in your skills folder, for how to rate each reviewer topic.
+   Issue the new reviewers' `mork ctl spawn <card> reviewer '<task>' --topic '<topic>' --difficulty <topic>=<rating>` commands one at a time in descending numeric difficulty, waiting only for each command to return and never for a review to finish.
+   Ties can go in either order.
+   For example, for two new reviewers rated `integrity=3.4` and `correctness=3.5`, spawn `correctness` first even if `integrity` was listed first.
+   This applies to our branch and PR reviews and to colleague PR and branch reviews, including new topics in later rounds.
    Name no model, effort or CLI: the engine chooses the pair from your rating.
    Use `--task-file <path>` in place of `'<task>'` for a task with quotes or parentheses.
-   Follow the instance's guideline, a skill in your skills folder, for how to rate each reviewer topic.
    Quote a topic of several words so it passes whole (`--topic 'correctness and tests'`, `--topic 'money, permissions or data integrity'`).
    The room list shows it beside the reviewer.
    Name the topic first, then what the specification asks, including applicable defaults from the approved plan and later decisions from "Under review".
@@ -118,7 +123,7 @@ Nothing reviews a review card in turn.
    Earlier findings keep their dispositions.
    The foreman and each returning reviewer receive the replacement specification under “Under review” when their sessions next read the new round, even if a reviewer skipped a round.
    A later round's request lists each kept reviewer's topic and last reviewed round, and Mork gives each returning reviewer its own earlier verdicts and findings, plus unattributed summaries of other prior-round kept findings (open and resolved, under the current plan) to every Round 2+ reviewer; to read a reviewer's original spawning task in full after your context compacts, use `mork ctl history <card>/<reviewer>/dm 999999 <count>`, paging back from the oldest message shown until that request.
-   Spawn a reviewer only for a topic nobody holds, with the first-pass task in step 3.
+   Spawn a new reviewer only for a topic nobody holds, rating every needed new reviewer independently before spawning them one at a time in descending numeric difficulty with the first-pass task in step 3.
 
    The engine keeps every spawned reviewer until the review card ends.
    Wake only reviewers whose topics apply or who have open findings to verify.

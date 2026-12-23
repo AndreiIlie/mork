@@ -266,7 +266,7 @@ fn own_pr(rc: &Card, ours: &Card, forge: &str, landing: &str) -> String {
     out
 }
 
-const REVIEW_TOPICS: &str = "Use the `review-cards` skill to select topics from the current round's changed files. Always task correctness, reuse kept reviewers for applicable topics, and task every raiser with open findings. Leave other kept reviewers idle. Rate each new reviewer’s difficulty by topic.";
+const REVIEW_TOPICS: &str = "Use the `review-cards` skill to select topics from the current round's changed files. Always task correctness, reuse kept reviewers for applicable topics, and task every raiser with open findings. Leave other kept reviewers idle. After selecting topics and identifying kept reviewers (never re-rating or replacing kept reviewers), rate every needed new reviewer independently by topic before spawning any of them, then spawn them one at a time in descending numeric difficulty, waiting only for each spawn command to return and never for a review to finish (ties in either order).";
 
 fn orchestrate(rc: &Card, id: &CardId, forge: &str) -> String {
     let tagged = tagged(forge);

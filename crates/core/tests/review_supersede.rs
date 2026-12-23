@@ -838,3 +838,114 @@ fn an_ended_pr_review_reopens_on_another_destination_and_not_on_the_same_one() {
     let reopened = sim.card(CARD);
     assert_eq!((reopened.run, reopened.review.unwrap().dest.as_deref()), (2, Some("release")));
 }
+
+fn assert_rate_and_spawn_order_prompt(text: &str, label: &str) {
+    for needle in [
+        "Use the `review-cards` skill to select topics from the current round's changed files.",
+        "Always task correctness, reuse kept reviewers for applicable topics, and task every raiser with open findings.",
+        "never re-rating or replacing kept reviewers",
+        "rate every needed new reviewer independently by topic before spawning any of them",
+        "spawn them one at a time in descending numeric difficulty",
+        "waiting only for each spawn command to return and never for a review to finish",
+        "ties in either order",
+    ] {
+        assert!(text.contains(needle), "{label} missing `{needle}`:\n{text}");
+    }
+}
+
+#[test]
+fn round_prompts_require_rating_new_reviewers_before_spawning_hardest_first() {
+    // 1. Our branch review, round 1 and round 2.
+    let mut sim = Sim::new();
+    let card = "web-1";
+    sim.through_brief(card, "web");
+    sim.built(card, "h1", "base1");
+    sim.checks(card, 0, &[]);
+    sim.candidate(card);
+    sim.round_asked(card);
+    let review = sim.review_card(card);
+    let r1 = sim.engine_to(&review, "foreman").into_iter().find(|m| m.headline == "Review round 1").unwrap().text;
+    assert_rate_and_spawn_order_prompt(&r1, "our branch round 1");
+
+    sim.round_ends(card, &[], &[finding("src/a.rs", 1, "bug")]);
+    sim.proofs_copied();
+    sim.suite(card, 0);
+    sim.settle_actions();
+    sim.imported(card);
+    sim.built(card, "h2", "base1");
+    sim.checks(card, 0, &[]);
+    sim.candidate(card);
+    sim.round_asked(card);
+    let r2 = sim.engine_to(&review, "foreman").into_iter().find(|m| m.headline == "Review round 2").unwrap().text;
+    assert_rate_and_spawn_order_prompt(&r2, "our branch round 2");
+
+    // 2. Our own PR review.
+    let mut sim = Sim::new();
+    sim.through_brief("ex-1", "ex");
+    sim.state.cards.get_mut("ex-1").unwrap().pr = Some(5603);
+    let h1 = sha("h1");
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(5603, &h1)] });
+    settle_fetch(&mut sim, "ex", "feat-5603", &h1, "base1");
+    drive_entry_to_round(&mut sim, "pr-ex-5603", &sha("c1"), &["src/a.rs"]);
+    let own_pr =
+        sim.engine_to("pr-ex-5603", "foreman").into_iter().find(|m| m.headline == "Review round 1").unwrap().text;
+    assert!(own_pr.contains("This is our card's PR 5603"), "{own_pr}");
+    assert_rate_and_spawn_order_prompt(&own_pr, "our PR round 1");
+
+    // 3. Colleague PR review, round 1 and round 2.
+    let mut sim = Sim::new();
+    let pr_card = "pr-ex-7";
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(7, &h1)] });
+    settle_fetch(&mut sim, "ex", "feat-7", &h1, "base1");
+    drive_entry_to_round(&mut sim, pr_card, &sha("c1"), &["src/a.rs"]);
+    let pr_r1 = sim.engine_to(pr_card, "foreman").into_iter().find(|m| m.headline == "Review round 1").unwrap().text;
+    assert_rate_and_spawn_order_prompt(&pr_r1, "colleague PR round 1");
+
+    sim.turn("pr-ex-7/foreman", verdict_reply("review-fail", "Found bug", vec![finding("src/a.rs", 2, "bug")]));
+    sim.suite(pr_card, 0);
+    sim.settle_actions();
+    for a in sim.pending().into_iter().filter(|a| matches!(a.what, ActionWhat::Comment { .. })) {
+        sim.returned(&a.id, Ok(json!({"id": 1})));
+    }
+    let h2 = sha("h2");
+    sim.apply(Event::OpenPrsRead { project: "ex".into(), prs: vec![open_pr(7, &h2)] });
+    settle_fetch(&mut sim, "ex", "feat-7", &h2, "base1");
+    drive_entry_to_round(&mut sim, pr_card, &sha("c2"), &["src/a.rs"]);
+    let pr_r2 = sim.engine_to(pr_card, "foreman").into_iter().find(|m| m.headline == "Review round 2").unwrap().text;
+    assert_rate_and_spawn_order_prompt(&pr_r2, "colleague PR round 2");
+
+    // 4. Colleague branch review.
+    let mut sim = Sim::new();
+    let br_card = "branch-web-feature";
+    sim.operator(json!({"review.branch": {"project": "web", "branch": "feature", "difficulty": "3.5"}})).unwrap();
+    settle_fetch(&mut sim, "web", "feature", &h1, "base1");
+    drive_entry_to_round(&mut sim, br_card, &sha("c1"), &["src/a.rs"]);
+    let br_r1 = sim.engine_to(br_card, "foreman").into_iter().find(|m| m.headline == "Review round 1").unwrap().text;
+    assert_rate_and_spawn_order_prompt(&br_r1, "colleague branch round 1");
+}
+
+#[test]
+fn reviewer_rating_skills_match_round_prompt_guidance() {
+    let review_cards = include_str!("../../../skills/review-cards/SKILL.md");
+    let picking_models = include_str!("../../../skills/picking-models/SKILL.md");
+    let orchestrator_picking_models = include_str!("../../../orchestrator-skills/picking-models/SKILL.md");
+
+    assert_eq!(picking_models, orchestrator_picking_models, "shipped picking-models skill copies must match");
+    for (name, text) in
+        [("skills/review-cards/SKILL.md", review_cards), ("skills/picking-models/SKILL.md", picking_models)]
+    {
+        assert!(!text.contains("at its spawn"), "{name} kept stale at-spawn timing");
+        assert!(!text.contains("when the reviewer starts"), "{name} kept stale start timing");
+        for needle in [
+            "before spawning any of them",
+            "one at a time in descending numeric difficulty",
+            "waiting only for each command to return and never for a review to finish",
+            "our branch and PR reviews and to colleague PR and branch reviews, including new topics in later rounds",
+        ] {
+            assert!(text.contains(needle), "{name} missing `{needle}`");
+        }
+    }
+    assert!(review_cards.contains("`integrity=3.4` and `correctness=3.5`"));
+    assert!(review_cards.contains("without re-rating or replacing kept reviewers"));
+    assert!(picking_models.contains("Existing kept reviewers are neither re-rated nor replaced"));
+}

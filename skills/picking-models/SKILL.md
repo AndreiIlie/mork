@@ -71,7 +71,9 @@ Rated by the card's builder when it submits the final build.
 
 ## Reviewer
 
-Rated by the review card's foreman from the diff, per topic, once, when the reviewer starts.
+After selecting required topics and identifying kept reviewers, the review card's foreman rates every needed new reviewer independently from the diff, per topic, before spawning any of them.
+Issue their spawn commands one at a time in descending numeric difficulty, waiting only for each command to return and never for a review to finish, with ties in either order.
+Existing kept reviewers are neither re-rated nor replaced; this applies to our branch and PR reviews and to colleague PR and branch reviews, including new topics in later rounds.
 
 | Step | Correctness | Design and simplicity | Money, permissions or data integrity | Performance |
 | --- | --- | --- | --- | --- |
