@@ -5,11 +5,13 @@ use mork_types::action::ActionWhat;
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::config::SandboxConfig;
 use mork_types::sandbox::{Phase, Sandbox, Step, Vm};
+use mork_types::state::{AgentStatus, Sender};
 use mork_types::work::Purpose;
-use mork_types::{CardId, Sha};
+use mork_types::{CardId, Command, Sha};
 use serde_json::{Value, json};
 
 use crate::decide::{Ctx, Decision, Intent};
+use crate::messages::places::{Who, card_of};
 use crate::post::Poster;
 use crate::state::{Change, State};
 
@@ -45,6 +47,7 @@ pub(crate) fn reserve(p: &mut Poster<'_>, c: &Card, ctx: Ctx<'_>) -> Result<(), 
         base: None,
         phase: Phase::Creating,
         vm: None,
+        relay: None,
     };
     let data = json!({"run": c.run, "port": port, "cpus": set.cpus, "memory": set.memory});
     p.journal("sandbox.reserved", Some(c.id.as_str()), data);
@@ -113,8 +116,9 @@ pub(crate) fn note(p: &mut Poster<'_>, card: &CardId, step: Step, v: &Value) {
         Step::Start => {
             if s.phase == Phase::Creating {
                 s.phase = Phase::Live;
+                s.relay = v["relay"].as_u64().and_then(|n| u32::try_from(n).ok());
             }
-            ("sandbox.live", json!({"name": name, "started": v["started"]}))
+            ("sandbox.live", json!({"name": name, "started": v["started"], "relay": s.relay}))
         }
     };
     p.journal(kind, Some(card.as_str()), data);
@@ -197,6 +201,46 @@ pub(crate) fn removed(p: &mut Poster<'_>, what: &ActionWhat, how: &Value) {
     {
         forget(p, card, json!({"name": name, "result": how}));
     }
+}
+
+/// The sandbox whose relay the host answers: a named one that isn't being removed.
+pub fn relayed(state: &State) -> Option<(&Sandbox, &Vm)> {
+    state.sandboxes.values().filter(|s| s.phase != Phase::Retiring).find_map(|s| Some((s, s.vm.as_ref()?)))
+}
+
+/// Why a command can't come from a sandbox in the pilot, and what to do instead.
+pub fn refused_in_vm(cmd: &Command) -> Option<&'static str> {
+    if matches!(cmd, Command::TestLease { .. } | Command::TestResume { .. } | Command::TestDone { .. }) {
+        Some(NO_SLOT)
+    } else if matches!(cmd, Command::Watch { .. }) {
+        Some("`watch` doesn't reach a sandbox: ask again with `status` or `history`")
+    } else if matches!(cmd, Command::Preview { .. } | Command::Demo { .. }) {
+        Some("a sandbox has no preview: run the page's own server in the VM and look at it there")
+    } else if matches!(cmd, Command::Say { images: Some(images), .. } if !images.is_empty()) {
+        Some("images don't leave a sandbox yet: send the message without them and describe what they show")
+    } else if matches!(cmd, Command::Door { op, .. } if op == "file.get") {
+        Some("`file.get` can't copy a file into a sandbox: read it with `file.cat` or `file.tail`")
+    } else if matches!(cmd, Command::Build { .. } | Command::Pin { .. } | Command::Reload { .. }) {
+        Some("Mork's own builds aren't a sandbox's to make, pin or load: ask the project's orchestrator")
+    } else {
+        None
+    }
+}
+
+/// What `mork test` is told in a sandbox.
+pub const NO_SLOT: &str = "a sandbox takes no test slot: run the project's own checks and tests directly in the VM, and \
+                           verification runs them again on the host";
+
+/// Whether a message only waits as news: a sandbox's script wrote to its own builder, which was stopped, failed or
+/// paused, and only another's word starts that one again.
+pub(crate) fn only_news(state: &State, from: &Sender, who: &Who) -> bool {
+    let Some(a) = state.agents.get(&who.key).filter(|a| matches!(from, Sender::Agent(k) if *k == a.key)) else {
+        return false;
+    };
+    let card = card_of(state, &a.place).filter(|c| state.sandboxes.contains_key(c));
+    let paused = a.paused || card.as_ref().and_then(|c| state.cards.get(c)).is_some_and(|c| c.paused);
+    card.is_some()
+        && (paused || matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Cut | AgentStatus::Stopped))
 }
 
 /// Why `config` can't replace the running one: it drops or changes a living sandbox's section.

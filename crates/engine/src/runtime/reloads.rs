@@ -34,8 +34,9 @@ impl Engine {
         self.mocks_end();
         // Batches written during preview or mock teardown settle before exec (fac-665).
         self.settle_waiting_wakes();
-        let fds = [self.keep.lock.as_raw_fd(), self.keep.mork, self.keep.agent];
-        for fd in fds {
+        let mut fds = vec![self.keep.lock.as_raw_fd(), self.keep.mork, self.keep.agent];
+        fds.extend(self.relay.serving.as_ref().map(|s| s.fd));
+        for &fd in &fds {
             if let Err(e) = mork_sys::keep_across_exec(fd) {
                 self.reload_failed(&format!("a descriptor couldn't be kept: {e}"));
                 return;

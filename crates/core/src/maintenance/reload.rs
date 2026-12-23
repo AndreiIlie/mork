@@ -18,6 +18,7 @@ pub struct Manifest {
     pub state_newest: u32,
     pub job_formats: Vec<u32>,
     pub reply_schemas: Vec<u32>,
+    pub relay_protocols: Vec<u32>,
 }
 
 /// What the unsettled jobs need a build to read (2.3.6).
@@ -25,6 +26,8 @@ pub struct Manifest {
 pub struct Unsettled {
     pub formats: Vec<u32>,
     pub reply_schemas: Vec<u32>,
+    /// The protocol of the living sandbox's relay.
+    pub relay: Option<u32>,
 }
 
 /// Why a reload (or a pin, for its first two) is refused.
@@ -52,6 +55,11 @@ pub enum Refusal {
         short: String,
         schema: u32,
     },
+    /// A living sandbox's relay would find no host that understands it.
+    Relay {
+        short: String,
+        protocol: u32,
+    },
     UnderWay,
 }
 
@@ -70,6 +78,12 @@ impl fmt::Display for Refusal {
             }
             Self::ReplySchema { short, schema } => {
                 write!(f, "an unsettled job has reply schema {schema}, which {short} doesn't read")
+            }
+            Self::Relay { short, protocol } => {
+                write!(
+                    f,
+                    "the living sandbox's relay speaks protocol {protocol}, which {short} doesn't take: finish its card first"
+                )
             }
             Self::UnderWay => write!(f, "another reload is under way"),
         }
@@ -102,6 +116,9 @@ pub fn refusal(
     }
     if let Some(s) = unsettled.reply_schemas.iter().find(|s| !m.reply_schemas.contains(s)) {
         return Some(Refusal::ReplySchema { short, schema: *s });
+    }
+    if let Some(p) = unsettled.relay.filter(|p| !m.relay_protocols.contains(p)) {
+        return Some(Refusal::Relay { short, protocol: p });
     }
     if under_way {
         return Some(Refusal::UnderWay);

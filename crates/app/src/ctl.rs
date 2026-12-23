@@ -1,17 +1,13 @@
-// Subcommands and options come from the catalog, so the sockets, the window and the command line
-// can't drift (1.7.1).
+// `mork ctl` over a socket: its words are read in `core`, its command sent, its answer printed.
 
-mod task_file;
-
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use mork_core::maintenance::manuals;
+use mork_core::ctl::{Pending, Typed, request_line};
 use mork_engine::jobs::launch;
 use mork_engine::paths::Home;
-use mork_types::catalog::{CATALOG, CommandSpec, signature};
 use mork_types::protocol::HelloLine;
 use serde_json::{Value, json};
 
@@ -73,49 +69,16 @@ fn hand_over(home: &Home, link: &Link, args: &[String]) -> i32 {
 
 /// `mork ctl …`; `args` are everything after `mork`.
 pub fn run(home: &Home, own: &str, args: &[String]) -> i32 {
-    let rest = args.get(1..).unwrap_or(&[]);
-    // `--as orchestrator:<project>`: the command counts as that project's orchestrator's, never the operator's (fac-244).
-    let (sent_as, rest) = match rest {
-        [flag, who, tail @ ..] if flag == "--as" => (Some(who.as_str()), tail),
-        [flag] if flag == "--as" => return usage("mork ctl --as orchestrator:<project> <command>"),
-        _ => (None, rest),
+    let asked = match mork_core::ctl::read(args.get(1..).unwrap_or(&[])) {
+        Typed::Send(asked) => *asked,
+        said => return print(said),
     };
-    let mut file = None;
-    let cmd = match rest.first().map(String::as_str) {
-        Some("--json") => match rest.get(1).map(|t| serde_json::from_str::<Value>(t)) {
-            Some(Ok(v)) => v,
-            _ => return usage("mork ctl --json '<command>'"),
-        },
-        None | Some("--help" | "help") => return commands(),
-        Some("search") => {
-            return output_status(search(&rest[1..], io::stdout().lock()), 0);
-        }
-        Some(name @ ("watch" | "hook")) if !rest.iter().any(|a| a == "--help") => {
-            let spec = CATALOG.iter().find(|c| c.name == name);
-            return match spec.map(|s| mork_types::words::command(s, &rest[1..])) {
-                Some(Ok(cmd)) => watch(home, own, args, &request_line(&cmd, sent_as), name == "hook"),
-                Some(Err(e)) => usage(&e),
-                None => usage(&format!("mork ctl: unknown command `{name}`")),
-            };
-        }
-        Some("door") if rest.iter().any(|a| a == "--help") => match door_help(&rest[1..]) {
-            Some(v) => v,
-            None => return output_status(write!(io::stdout().lock(), "{}", mork_types::door::help()), 0),
-        },
-        Some(name) => match CATALOG.iter().find(|c| c.name == name) {
-            Some(spec) if rest.iter().any(|a| a == "--help") => return help(spec),
-            Some(spec) => match words(spec, &rest[1..]) {
-                Ok((v, pending)) => {
-                    file = pending;
-                    v
-                }
-                Err(e) => return usage(&e),
-            },
-            None => return usage(&format!("mork ctl: unknown command `{name}`")),
-        },
-    };
-    if cmd.get("wakes").is_some() {
-        return wakes(home, own, args, &request_line(&cmd, sent_as));
+    let sent_as = asked.sent_as.as_deref();
+    if let Some(name @ ("watch" | "hook")) = asked.name {
+        return watch(home, own, args, &request_line(&asked.cmd, sent_as), name == "hook");
+    }
+    if asked.cmd.get("wakes").is_some() {
+        return wakes(home, own, args, &request_line(&asked.cmd, sent_as));
     }
     let mut link = match connect(home) {
         Ok(l) => l,
@@ -124,29 +87,34 @@ pub fn run(home: &Home, own: &str, args: &[String]) -> i32 {
     if link.build != own {
         return hand_over(home, &link, args);
     }
-    let line = match file {
-        Some(p) => match p.read().and_then(|text| p.line(&text, sent_as)) {
-            Ok(l) => l,
+    let cmd = match asked.file {
+        Some(p) => match text_of(&p).and_then(|text| p.filled(&text, sent_as)) {
+            Ok(cmd) => cmd,
             Err(e) => return usage(&e),
         },
-        None => request_line(&cmd, sent_as),
+        None => asked.cmd,
     };
-    send(&mut link, &line)
+    send(&mut link, &request_line(&cmd, sent_as))
 }
 
-fn words(spec: &'static CommandSpec, args: &[String]) -> Result<(Value, Option<task_file::Pending>), String> {
-    if let Some(p) = task_file::prepare(spec, args)? {
-        return Ok((Value::Null, Some(p)));
+/// Prints words that send nothing; returns their exit code.
+pub(super) fn print(said: Typed) -> i32 {
+    match said {
+        Typed::Print(text) => output_status(write!(io::stdout().lock(), "{text}"), 0),
+        Typed::Wrong(line) => usage(&line),
+        Typed::Send(_) => 2,
     }
-    mork_types::words::command(spec, args).map(|v| (v, None))
 }
 
-fn request_line(cmd: &Value, sent_as: Option<&str>) -> String {
-    let mut req = json!({"id": 1, "cmd": cmd});
-    if let Some(who) = sent_as {
-        req["as"] = json!(who);
-    }
-    req.to_string()
+// Read only by the running build, after any handover.
+fn text_of(p: &Pending) -> Result<String, String> {
+    let mut text = String::new();
+    let read = if p.path() == "-" {
+        io::stdin().read_to_string(&mut text).map(|_| ())
+    } else {
+        std::fs::read_to_string(p.path()).map(|t| text = t)
+    };
+    read.map(|()| text).map_err(|e| p.unread(e))
 }
 
 fn exchange(link: &mut Link, line: &str) -> Option<Value> {
@@ -193,57 +161,6 @@ fn output_status(written: io::Result<()>, status: i32) -> i32 {
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
         Err(e) => usage(&e.to_string()),
     }
-}
-
-// Its signature from the catalog, then its section of the reference (fac-14).
-fn help(spec: &CommandSpec) -> i32 {
-    let mut out = io::stdout().lock();
-    let written = match manuals::command_help(spec.name) {
-        Some(text) => write!(out, "{text}"),
-        None => writeln!(out, "{}", signature(spec)),
-    };
-    output_status(written, 0)
-}
-
-fn search(args: &[String], mut out: impl Write) -> std::io::Result<()> {
-    if args.iter().any(|a| a == "--help") {
-        return write!(out, "{}", manuals::command_help("search").unwrap_or_default());
-    }
-    let query = args.iter().filter(|a| *a != "--json").map(String::as_str).collect::<Vec<_>>().join(" ");
-    if query.trim().is_empty() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, manuals::SEARCH_SIGNATURE));
-    }
-    let hits = manuals::search(&query);
-    if args.iter().any(|a| a == "--json") {
-        serde_json::to_writer(&mut out, &hits)?;
-        writeln!(out)
-    } else {
-        for hit in hits {
-            writeln!(out, "{}\n  {}", hit.signature, hit.snippet)?;
-        }
-        Ok(())
-    }
-}
-
-fn commands() -> i32 {
-    output_status(write_commands(io::stdout().lock()), 0)
-}
-
-fn write_commands(mut out: impl Write) -> io::Result<()> {
-    writeln!(
-        out,
-        "Every command: its required fields in order, then its optional ones as --<field>; boolean flags take no value; list fields accept comma-separated items or a JSON array of strings in one quoted argument, preserving commas inside items. `mork ctl --json '<command>'` sends one exactly as written; `mork ctl <command> --help` gives its reference."
-    )?;
-    for spec in CATALOG {
-        writeln!(out, "{}", signature(spec))?;
-    }
-    writeln!(out, "{}", manuals::SEARCH_SIGNATURE)
-}
-
-// A target's description is the engine's: `targets.toml` is in no wall.
-fn door_help(args: &[String]) -> Option<Value> {
-    let target = args.iter().position(|a| a == "--target").and_then(|i| args.get(i + 1));
-    target.map(|t| json!({"door.help": {"target": t}}))
 }
 
 // `watch`, and an orchestrator's `hook`: printed as it comes, again after a restart. A hook replaced

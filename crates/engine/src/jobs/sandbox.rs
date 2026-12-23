@@ -2,10 +2,15 @@
 //! removal, each only after Docker's own report proves the sandbox is the one Mork made.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::Path;
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+
+use mork_types::relay::{PROTOCOL, Settings};
+use mork_types::sandbox::Key;
 
 use super::launch;
 use super::work::{BundleIn, fetch_in, git, git_no_hooks};
@@ -25,8 +30,17 @@ const ENV: [&str; 11] = [
     "XDG_RUNTIME_DIR",
     "DBUS_SESSION_BUS_ADDRESS",
 ];
+// Where the relay lives in the VM, whose every process is the builder's own.
+const RELAY: &str = "umask 022 && mkdir -p /usr/local/lib/mork /etc/mork && cat > /usr/local/lib/mork/mork.new \
+                     && chmod 755 /usr/local/lib/mork/mork.new && mv /usr/local/lib/mork/mork.new /usr/local/lib/mork/mork";
+const SETTINGS: &str = "umask 022 && cat > /etc/mork/relay.json \
+                        && printf '#!/bin/sh\\nexec /usr/local/lib/mork/mork relay /etc/mork/relay.json \"$@\"\\n' \
+                        > /usr/local/bin/mork && chmod 755 /usr/local/bin/mork";
+// The host's loopback, as Docker names it in every VM.
+const HOST: &str = "host.docker.internal";
 const VERSION: &str = "v0.57.";
 const CALL: Duration = Duration::from_secs(60);
+const COPY: Duration = Duration::from_secs(5 * 60);
 // The first creation downloads the agent's image.
 const CREATE: Duration = Duration::from_secs(15 * 60);
 // How long a creation nobody saw answered may still take to show up in Docker's list.
@@ -59,6 +73,14 @@ pub struct Limits<'a> {
     pub memory: &'a str,
 }
 
+/// What a new sandbox's relay is made of.
+pub struct Relay<'a> {
+    /// This build's own binary, which runs in the VM too.
+    pub bin: &'a Path,
+    pub port: u16,
+    pub key: &'a Key,
+}
+
 /// Runs `sbx`, recording each call in the Mork home at `home`.
 pub struct Sbx<'a> {
     pub home: &'a Path,
@@ -66,10 +88,14 @@ pub struct Sbx<'a> {
 
 impl Sbx<'_> {
     fn run(&self, args: &[&str], timeout: Duration) -> Result<String, String> {
+        self.fed(args, timeout, Stdio::null())
+    }
+
+    fn fed(&self, args: &[&str], timeout: Duration, input: Stdio) -> Result<String, String> {
         let argv: Vec<&str> = ["sbx", "--no-input"].iter().chain(args).copied().collect();
         let env: Vec<(String, String)> = host_env().into_iter().collect();
         let what = format!("sbx {}", args.iter().take(2).copied().collect::<Vec<_>>().join(" "));
-        let out = launch::short_clean(self.home, &argv, Path::new("/"), timeout, &env)
+        let out = launch::short_clean(self.home, &argv, Path::new("/"), timeout, &env, input)
             .map_err(|e| format!("{what} couldn't run: {e}"))?;
         if out.status.success() {
             return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
@@ -156,22 +182,49 @@ impl Sbx<'_> {
         Ok(json!({"id": seen["id"], "adopted": adopted}))
     }
 
-    /// Keeps the proven sandbox up without a session; `fresh` when it was never started so.
-    pub fn start(&self, own: Owned<'_>, fresh: bool) -> Result<Value, String> {
+    /// Keeps the proven sandbox up without a session; one never started so gets its `fresh` relay.
+    pub fn start(&self, own: Owned<'_>, fresh: Option<&Relay<'_>>) -> Result<Value, String> {
         self.running()?;
         let seen = self.inspect(own.name)?;
         proven(&seen, own)?;
         sealed(&seen, own.source)?;
-        if !fresh && up(&seen) {
+        if fresh.is_none() && up(&seen) {
             return Ok(json!({"started": false}));
         }
         self.run(&["run", "--detach", "--name", own.name], CALL)?;
         let seen = self.inspect(own.name)?;
         proven(&seen, own)?;
-        if up(&seen) { Ok(json!({"started": true})) } else { Err(format!("sandbox {} didn't stay up", own.name)) }
+        if !up(&seen) {
+            return Err(format!("sandbox {} didn't stay up", own.name));
+        }
+        if let Some(relay) = fresh {
+            self.install(own.name, relay)?;
+        }
+        self.reaches(own.name)?;
+        let relay = fresh.map(|_| PROTOCOL);
+        Ok(json!({"started": true, "relay": relay}))
     }
 
-    /// Removes the proven sandbox, the volumes kept for its name and its source folder; one Docker doesn't list is gone.
+    fn install(&self, name: &str, relay: &Relay<'_>) -> Result<(), String> {
+        let bin = std::fs::File::open(relay.bin).map_err(|e| format!("{}: {e}", relay.bin.display()))?;
+        self.fed(&["exec", "-i", "-u", "root", name, "sh", "-c", RELAY], COPY, bin.into())?;
+        let settings = Settings { host: HOST.into(), port: relay.port, key: relay.key.clone() };
+        let settings = serde_json::to_vec(&settings).map_err(|e| e.to_string())?;
+        let pipe = std::io::pipe().and_then(|(reader, mut writer)| writer.write_all(&settings).map(|()| reader));
+        let input = pipe.map_err(|e| format!("the relay's settings: {e}"))?;
+        self.fed(&["exec", "-i", "-u", "root", name, "sh", "-c", SETTINGS], CALL, input.into())?;
+        self.run(&["policy", "allow", "network", "--sandbox", name, &format!("localhost:{}", relay.port)], CALL)
+            .map(|_| ())
+    }
+
+    // A command from inside answered by this Mork proves the binary, the port's rule, the way out and the key at once.
+    fn reaches(&self, name: &str) -> Result<(), String> {
+        let asked = self.run(&["exec", name, "timeout", "30", "mork", "manual"], CALL);
+        asked.map(|_| ()).map_err(|e| format!("a command from inside the sandbox got no answer from Mork: {e}"))
+    }
+
+    /// Removes the proven sandbox and with it its port's rule, the volumes kept for its name and its source folder; one
+    /// Docker doesn't list is gone.
     pub fn remove(&self, own: Owned<'_>) -> Result<Value, String> {
         self.running()?;
         let found = self.shows_up(own)?;

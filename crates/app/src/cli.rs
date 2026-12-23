@@ -62,7 +62,8 @@ pub fn run(args: &[String]) -> i32 {
             None => usage("mork work <order.json>"),
         },
         Some("test") => jobs::slot_client::run(rest, &commit()),
-        Some("manual") => manual(rest),
+        Some("manual") => ctl::print(mork_core::ctl::manual(rest)),
+        Some("relay") => crate::relay::run(rest),
         Some("claude-agent-hook") => claude_hook(Hook::Agent),
         Some("claude-path-hook") => claude_hook(Hook::Path),
         // The door's dispatcher (fac-1, fac-86): the engine's own local child, reaching a target
@@ -110,24 +111,6 @@ fn claude_hook(hook: Hook) -> i32 {
             eprintln!("{reason}");
             2
         }
-    }
-}
-
-// The running build's own text, built in: inside a wall `mork` is that build (fac-14).
-fn manual(rest: &[String]) -> i32 {
-    let names = mork_core::maintenance::manuals::names().join(", ");
-    match rest.first().map(String::as_str) {
-        None => {
-            println!("mork manual <name>: {names}");
-            0
-        }
-        Some(name) => match mork_core::maintenance::manuals::manual(name) {
-            Some(text) => {
-                print!("{text}");
-                0
-            }
-            None => usage(&format!("mork manual: no manual `{name}`; the manuals are {names}")),
-        },
     }
 }
 

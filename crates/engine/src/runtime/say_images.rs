@@ -20,7 +20,7 @@ impl Engine {
             self.refresh_recipient(place, *seq);
         }
         let copies = self.say_copies(&mut cmd, &from, job)?;
-        let answer = self.apply(&Event::Command { from, cmd }).answer.unwrap_or_else(|| Ok(json!({})));
+        let answer = self.apply_answering(&Event::Command { from, cmd }).answer.unwrap_or_else(|| Ok(json!({})));
         if answer.is_err() {
             published::remove_copies(copies);
         }

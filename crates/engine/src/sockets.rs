@@ -47,6 +47,13 @@ pub struct Conn {
 }
 
 impl Conn {
+    /// A connection inside the engine for a sandbox's relayed command, and the end its answer is read from.
+    pub(crate) fn pair(shared: &Shared) -> io::Result<(Arc<Self>, UnixStream)> {
+        let (theirs, ours) = UnixStream::pair()?;
+        let id = shared.next_conn.fetch_add(1, Ordering::SeqCst);
+        Ok((Self::new(id, Origin::Agent, None, theirs)?, ours))
+    }
+
     fn new(id: u64, origin: Origin, peer: Option<mork_sys::PeerCred>, stream: UnixStream) -> io::Result<Arc<Self>> {
         let (tx, rx) = mpsc::sync_channel::<Outgoing>(QUEUE);
         let writer = stream.try_clone()?;
@@ -160,6 +167,12 @@ pub enum Incoming {
         req: Request,
         sender: Option<Sender>,
         job: Option<mork_types::JobId>,
+    },
+    /// A command from a sandbox, its key already checked.
+    Relayed {
+        conn: Arc<Conn>,
+        req: Request,
+        by: crate::relay::Relayed,
     },
     Closed {
         conn: u64,

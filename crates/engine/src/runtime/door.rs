@@ -140,7 +140,7 @@ impl Engine {
         let stopped =
             self.door.stops.iter().filter(|(_, s)| s.load(Ordering::SeqCst)).map(|(id, _)| id.clone()).collect();
         let door = (validator.verdict != ALLOWED).then(|| self.door_command(&call)).flatten();
-        let d = self.apply(&Event::DoorAsked { call: Box::new(call), validator, stopped, door });
+        let d = self.apply_answering(&Event::DoorAsked { call: Box::new(call), validator, stopped, door });
         let answer = d.answer.unwrap_or_else(|| Ok(json!({})));
         self.door_step(&from, step);
         let Ok(v) = &answer else { return Some(answer) };
@@ -148,17 +148,22 @@ impl Engine {
         let under_way = v.pointer("/door/status").and_then(Value::as_str) == Some(status::UNDER_WAY);
         match id {
             Some(id) if under_way => {
-                self.door.waiters.entry(id.clone()).or_default().push(Waiter {
-                    conn: Arc::clone(conn),
-                    req,
-                    asked,
-                    behind: None,
-                });
-                self.door_waiting_line(&id);
+                self.door_wait(conn, req, id, asked);
                 None
             }
             _ => Some(answer),
         }
+    }
+
+    /// Holds a request until its call, under way, has ended.
+    pub(super) fn door_wait(&mut self, conn: &Arc<Conn>, req: u64, id: ActionId, asked: Instant) {
+        self.door.waiters.entry(id.clone()).or_default().push(Waiter {
+            conn: Arc::clone(conn),
+            req,
+            asked,
+            behind: None,
+        });
+        self.door_waiting_line(&id);
     }
 
     // A policy refusal can quote the caller's argument: masked as an ask's arguments are, before it is

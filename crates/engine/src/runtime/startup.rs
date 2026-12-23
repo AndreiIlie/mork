@@ -3,6 +3,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, atomic::Ordering};
@@ -54,13 +55,14 @@ fn lock(home: &Home) -> Result<File, StartError> {
     Ok(f)
 }
 
-fn inherited(opts: &Options) -> Option<(File, RawFd, RawFd)> {
+// The lock, the two sockets, and a living sandbox's port.
+fn inherited(opts: &Options) -> Option<(File, RawFd, RawFd, Option<TcpListener>)> {
     opts.reloaded.as_ref()?;
     let spec = std::env::var(INHERIT).ok()?;
     let mut fds = spec.split(',').filter_map(|p| p.parse::<RawFd>().ok());
     let (l, f, a) = (fds.next()?, fds.next()?, fds.next()?);
     let lock = mork_sys::file_from_fd(l).ok()?;
-    Some((lock, f, a))
+    Some((lock, f, a, fds.next().and_then(|fd| mork_sys::tcp_listener_from_fd(fd).ok())))
 }
 
 // Both job homes supply the Git identity when a project has no override.
@@ -121,7 +123,7 @@ fn open_sockets(
     Ok(fds)
 }
 
-fn forward(rx: Receiver<sockets::Incoming>, tx: std::sync::mpsc::Sender<Input>) {
+pub(super) fn forward(rx: Receiver<sockets::Incoming>, tx: std::sync::mpsc::Sender<Input>) {
     std::thread::spawn(move || {
         for inc in rx {
             if tx.send(Input::Socket(inc)).is_err() {
@@ -279,6 +281,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         tunnels: Default::default(),
         codex_resets: Default::default(),
         update_check: Default::default(),
+        relay: Default::default(),
     };
     t.step("context");
     Ok((engine, rx, reload_note, fallback))
@@ -286,9 +289,9 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
 
 /// Starts the engine from its configured home and the running build's resources.
 pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
-    let (lock_file, sock_fds) = match inherited(&opts) {
-        Some((l, f, a)) => (l, Some((f, a))),
-        None => (lock(&opts.home)?, None),
+    let (lock_file, sock_fds, relay) = match inherited(&opts) {
+        Some((l, f, a, relay)) => (l, Some((f, a)), relay),
+        None => (lock(&opts.home)?, None, None),
     };
     let mut t = Timer::new(&opts);
     let (mut engine, rx, reload_note, fallback) = open(opts, &mut t, lock_file, sock_fds)?;
@@ -300,6 +303,7 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
     // them (a card's started status, T6.3).
     engine.read_boards_now();
     engine.follow_sandbox_ports()?;
+    engine.follow_relay(relay);
     t.step("read_boards_now");
     engine.recover_jobs();
     t.step("recover_jobs");

@@ -30,6 +30,7 @@ mod lock;
 pub mod login_files;
 pub mod paths;
 pub mod random;
+pub mod relay;
 pub mod resources;
 pub mod runtime;
 mod sandbox_config;

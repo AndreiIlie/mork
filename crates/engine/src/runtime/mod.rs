@@ -30,6 +30,7 @@ mod pump;
 mod queue_work;
 mod records;
 mod recover;
+mod relayed;
 mod reloads;
 mod retries;
 mod review_proofs;
@@ -240,6 +241,7 @@ pub struct Engine {
     /// The announced Codex resets feed's poll (fac-843).
     pub codex_resets: codex_resets::Poller,
     update_check: update_check::Poller,
+    relay: relayed::RelayRt,
 }
 
 pub enum Input {
@@ -454,6 +456,7 @@ impl Engine {
         self.publish_steps();
         self.upkeep();
         self.poll_tunnels();
+        self.relay_tick();
         self.reload_due();
     }
 

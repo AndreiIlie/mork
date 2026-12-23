@@ -147,6 +147,14 @@ pub fn listener_from_fd(fd: std::os::fd::RawFd) -> io::Result<std::os::unix::net
     Ok(unsafe { std::os::unix::net::UnixListener::from_raw_fd(fd) })
 }
 
+/// As [`listener_from_fd`], for a loopback port's listener.
+pub fn tcp_listener_from_fd(fd: std::os::fd::RawFd) -> io::Result<std::net::TcpListener> {
+    close_on_exec(fd)?;
+    use std::os::fd::FromRawFd;
+    // SAFETY: as for `listener_from_fd`: an inherited descriptor nothing else owns.
+    Ok(unsafe { std::net::TcpListener::from_raw_fd(fd) })
+}
+
 /// Takes ownership of a file inherited across `exec` (`app.lock`).
 pub fn file_from_fd(fd: std::os::fd::RawFd) -> io::Result<std::fs::File> {
     close_on_exec(fd)?;

@@ -1,6 +1,4 @@
-// File options are local to ctl so the engine receives the same text fields as JSON callers.
-
-use std::io::Read;
+// File options are read where the words were typed, so the engine receives the same text fields as JSON callers.
 
 use mork_types::catalog::{CommandSpec, FieldType, file_input, signature};
 use mork_types::protocol::MAX_LINE;
@@ -11,6 +9,7 @@ fn refused(spec: &CommandSpec, why: impl std::fmt::Display) -> String {
 }
 
 /// A command whose text is still to be read, with its other words checked.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
     spec: &'static CommandSpec,
     field: &'static str,
@@ -19,7 +18,7 @@ pub struct Pending {
 }
 
 /// Checks file arguments before handover so only the running build reads the text.
-pub fn prepare(spec: &'static CommandSpec, args: &[String]) -> Result<Option<Pending>, String> {
+pub(super) fn prepare(spec: &'static CommandSpec, args: &[String]) -> Result<Option<Pending>, String> {
     let Some((field, flag)) = file_input(spec) else { return Ok(None) };
     let named = format!("--{field}");
     let both = format!("{} takes its {field} in words or from {flag}, not both", spec.name);
@@ -66,35 +65,32 @@ fn split(
 }
 
 impl Pending {
-    /// Reads text once, from the file or from stdin for `-`.
-    pub fn read(&self) -> Result<String, String> {
-        let mut text = String::new();
-        let read = if self.path == "-" {
-            std::io::stdin().read_to_string(&mut text).map(|_| ())
-        } else {
-            std::fs::read_to_string(&self.path).map(|t| text = t)
-        };
-        read.map_err(|e| refused(self.spec, format!("couldn't read the {} from {}: {e}", self.field, self.path)))?;
-        Ok(text)
+    /// Where the text is: a path as typed, or `-` for standard input.
+    pub fn path(&self) -> &str {
+        &self.path
     }
 
-    /// Builds the request line with the file text and checks it against the socket limit.
-    pub fn line(mut self, text: &str, sent_as: Option<&str>) -> Result<String, String> {
+    /// The words for a text that couldn't be read.
+    pub fn unread(&self, why: impl std::fmt::Display) -> String {
+        refused(self.spec, format!("couldn't read the {} from {}: {why}", self.field, self.path))
+    }
+
+    /// The command with its text, checked against the socket's limit on a line.
+    pub fn filled(mut self, text: &str, sent_as: Option<&str>) -> Result<Value, String> {
         let text = text.trim_end_matches(['\n', '\r']);
         if text.trim().is_empty() {
             return Err(refused(self.spec, format!("the {} in {} is empty", self.field, self.path)));
         }
         self.cmd[self.spec.name][self.field] = json!(text);
-        let line = super::request_line(&self.cmd, sent_as);
         // The socket allows MAX_LINE bytes before the terminating newline.
-        if line.len() > MAX_LINE {
-            let size = line.len();
+        let size = super::request_line(&self.cmd, sent_as).len();
+        if size > MAX_LINE {
             let name = self.spec.name;
             return Err(refused(
                 self.spec,
                 format!("the {name} request is {size} bytes, over Mork's {MAX_LINE}-byte line"),
             ));
         }
-        Ok(line)
+        Ok(self.cmd)
     }
 }

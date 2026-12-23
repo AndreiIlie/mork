@@ -23,7 +23,7 @@ impl Locks {
     }
 }
 
-fn board_write(what: &ActionWhat) -> bool {
+pub(super) fn board_write(what: &ActionWhat) -> bool {
     matches!(what, ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. })
 }
 
@@ -269,7 +269,7 @@ impl Engine {
         use mork_types::protocol::{ErrorBody, ErrorCode};
         // The decision checked is the one committed: nothing is decided between them.
         let (d, now) = self.board_decided(&cmd, &from).map_err(|words| ErrorBody::new(ErrorCode::Leak, words))?;
-        let d = self.commit_decided(d, now);
+        let d = self.commit_answering(d, now);
         let answer = d.answer.unwrap_or_else(|| Ok(serde_json::json!({})));
         let Ok(v) = &answer else { return answer };
         let Some(id) = v
@@ -282,7 +282,18 @@ impl Engine {
             return answer;
         };
         self.run_action_now(&id);
-        let Some(a) = self.state.actions.get(id.as_str()) else { return answer };
+        self.board_answer(v)
+    }
+
+    /// The answer `v` of a decided board command, as its write stands now.
+    pub(super) fn board_answer(
+        &self,
+        v: &serde_json::Value,
+    ) -> Result<serde_json::Value, mork_types::protocol::ErrorBody> {
+        use mork_types::protocol::{ErrorBody, ErrorCode};
+        let answer = Ok(v.clone());
+        let id = v.as_object().and_then(|o| o.values().next()).and_then(|x| x["action"].as_str()).unwrap_or_default();
+        let Some(a) = self.state.actions.get(id) else { return answer };
         match a.status {
             ActionStatus::Done => {
                 let mut out = v.clone();

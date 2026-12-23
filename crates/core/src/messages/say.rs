@@ -63,7 +63,7 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
         m.choice = choice;
     }
     p.answer = ask.clone();
-    if delivery.is_some() || !p.deliver(&who, from, seq) {
+    if !crate::sandbox::only_news(state, from, &who) && (delivery.is_some() || !p.deliver(&who, from, seq)) {
         p.wake(&who, from);
     }
     if delivery == Some(Delivery::Now) {

@@ -75,6 +75,9 @@ impl Engine {
         if changed && let Err(why) = self.follow_sandbox_ports() {
             self.log(&why);
         }
+        if changed {
+            self.follow_relay(None);
+        }
     }
 
     /// Why a reload would strand a living sandbox: the config the next build reads no longer has its section.
@@ -118,10 +121,7 @@ impl Worktree {
         let mut pl = plan(purpose, JobKind::Bundle, self.argv.clone(), "/", &c.project);
         let home = self.home.root().display().to_string();
         let order = match step {
-            Step::Start => {
-                let fresh = s.phase == Phase::Creating;
-                Order::SandboxStart { home, name: vm.name, source: vm.source, id: vm.id, fresh }
-            }
+            Step::Start => Order::SandboxStart { home, card: c.id.to_string(), fresh: s.phase == Phase::Creating },
             Step::Create => {
                 let start = s.base.as_ref().ok_or("the sandbox has no commit to start at")?;
                 let tip = c.base_tip.as_ref().filter(|t| *t != start);

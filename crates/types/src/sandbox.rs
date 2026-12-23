@@ -20,6 +20,9 @@ pub struct Sandbox {
     pub phase: Phase,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vm: Option<Vm>,
+    /// The protocol of the relay installed in it, known once a command from inside was answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

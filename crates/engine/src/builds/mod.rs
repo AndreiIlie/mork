@@ -94,6 +94,9 @@ pub struct Manifest {
     pub protocol: u32,
     pub job_formats: Vec<u32>,
     pub reply_schemas: Vec<u32>,
+    /// Absent in the manifests of builds that know no relay.
+    #[serde(default)]
+    pub relay_protocols: Vec<u32>,
     pub built_ms: i64,
 }
 
@@ -104,6 +107,7 @@ impl Manifest {
             state_newest: self.state_newest,
             job_formats: self.job_formats.clone(),
             reply_schemas: self.reply_schemas.clone(),
+            relay_protocols: self.relay_protocols.clone(),
         }
     }
 }
@@ -191,6 +195,7 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, with_web: bool) -> Resu
         protocol: u32::try_from(v["protocol"].as_u64().unwrap_or(0)).unwrap_or(0),
         job_formats: list(&v["job_formats"]),
         reply_schemas: list(&v["reply_schemas"]),
+        relay_protocols: list(&v["relay_protocols"]),
         built_ms: clock::now_ms(),
     };
     let tmp = home.builds().join(format!(".tmp-{commit}"));
@@ -352,7 +357,8 @@ pub fn finish(home: &Home, spec: &mork_types::job::JobSpec, exit_ok: bool, err: 
 /// What the unsettled jobs need a target to read: their formats, and their reply schemas'
 /// versions (2.3.6).
 pub fn unsettled(state: &mork_core::state::State) -> mork_core::maintenance::reload::Unsettled {
-    let mut u = mork_core::maintenance::reload::Unsettled::default();
+    let relay = state.sandboxes.values().find_map(|s| s.relay);
+    let mut u = mork_core::maintenance::reload::Unsettled { relay, ..Default::default() };
     for j in state.jobs.values().filter(|j| j.settled.is_none()) {
         u.formats.push(j.spec.format);
         if let Some(schema) = j.io_files.get("schema.json") {

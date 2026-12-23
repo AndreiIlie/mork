@@ -58,19 +58,22 @@ pub fn short_env(
     short_unlogged(argv, cwd, timeout, env)
 }
 
-/// As [`short`], its environment `env` alone.
+/// As [`short`], its environment `env` alone and its standard input `input`: a secret goes there.
 pub fn short_clean(
     home_root: &Path,
     argv: &[&str],
     cwd: &Path,
     timeout: Duration,
     env: &[(String, String)],
+    input: Stdio,
 ) -> io::Result<Output> {
     let owned: Vec<String> = argv.iter().map(|s| (*s).to_owned()).collect();
     proclog::record(home_root, "short", &owned, &cwd.display().to_string(), false);
     let mut cmd = guard(argv);
     cmd.env_clear();
-    wait_short(piped(cmd, cwd, env), argv, timeout)
+    let mut cmd = piped(cmd, cwd, env);
+    cmd.stdin(input);
+    wait_short(cmd, argv, timeout)
 }
 
 pub(crate) fn short_unlogged(

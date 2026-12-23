@@ -117,6 +117,8 @@ pub enum Change {
     RemoveSandbox {
         card: CardId,
     },
+    /// A relayed command's outcome: in the store only, until its sandbox's record goes.
+    PutRelayOutcome(Box<mork_types::relay::Outcome>),
     PutAsk(Ask),
     PutLimit(Limit),
     RemoveLimit {
@@ -256,7 +258,7 @@ impl State {
                 self.leases.remove(id);
             }
             Change::AddPass(p) => self.passes.push(p.clone()),
-            Change::PutSandbox(_) | Change::RemoveSandbox { .. } => self.apply_more(c),
+            Change::PutSandbox(_) | Change::RemoveSandbox { .. } | Change::PutRelayOutcome(_) => self.apply_more(c),
             Change::PutNote(_) | Change::RemoveNote { .. } => self.apply_more(c),
             Change::PutOwedWork(_)
             | Change::RemoveOwedWork { .. }

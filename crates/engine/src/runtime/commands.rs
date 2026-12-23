@@ -78,6 +78,7 @@ impl Engine {
                     conn.answer(id, result);
                 }
             }
+            Incoming::Relayed { conn, req, by } => self.relayed(&conn, req, by),
             Incoming::Closed { conn } => {
                 self.watchers.retain(|(c, _)| c.id != conn);
                 self.hook_closed(conn);
@@ -88,7 +89,7 @@ impl Engine {
         }
     }
 
-    fn request(
+    pub(super) fn request(
         &mut self,
         conn: &Arc<Conn>,
         req: Request,

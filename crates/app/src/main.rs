@@ -6,6 +6,7 @@ mod ctl;
 mod launcher;
 mod local;
 mod login;
+mod relay;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
