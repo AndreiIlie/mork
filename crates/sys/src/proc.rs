@@ -47,6 +47,14 @@ pub fn kill(pid: i32, sig: i32) -> io::Result<bool> {
     if err.raw_os_error() == Some(libc::ESRCH) { Ok(false) } else { Err(err) }
 }
 
+/// Milliseconds of `CLOCK_MONOTONIC`, a reading that stays comparable across an `exec`.
+pub fn monotonic_ms() -> u64 {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: clock_gettime writes one timespec we own; this clock always exists on Linux.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
+    u64::try_from(now.tv_sec).unwrap_or(0) * 1000 + u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000_000
+}
+
 /// Reaps a child by pid without waiting (M3.24): `Ok(None)` while it runs, else its exit code,
 /// 128 plus the signal's number for a signal.
 pub fn try_reap(pid: i32) -> io::Result<Option<i32>> {

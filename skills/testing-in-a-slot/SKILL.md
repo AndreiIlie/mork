@@ -11,6 +11,8 @@ A researcher's run takes a project slot and a machine test run, but not its card
 - **The project's tests of what you touched:** `mork test --run <program> [arguments…]`, the exact command you want as separate words, never one quoted string, for a narrow crate, test or filter (`mork test --run cargo test -p mork-core --test reviewer_history`).
   Run it from the clone's root: it waits for a slot, then runs in your wall where you started it.
   Queued, it prints `mork test: waiting for a slot (…)` and says nothing more until it runs: that is a queue, not a hang, and it keeps waiting across a reload of Mork, `--run`, `--file` and `--checks` alike.
+  A `--run` command, `--full` or not, has 10 minutes from its launch, the queue not counted and a reload of Mork not starting it again: past that it is stopped with everything it started and `mork test` exits 124, saying it timed out.
+  A timeout is no pass: read the output for a test that failed but left something running, or narrow the command, before running it again.
 - **One file's tests:** `mork test --file <path>…`, where the project has a one-file command.
 - **One wall-test file of a full card on `[mork] project`:** when `[mork] project` is configured, its full card's builder at brief or in a writable turn may use `mork test --walls [--no-default-features] <file> [<filter>]`.
   If a disconnect, turn end, reload or restart stops the run, request it again.

@@ -2361,7 +2361,7 @@ A leading `--full` (`mork test --full --run …`) passes the whole output throug
 A researcher's run takes a project slot and a machine test run, but not its card's slot.
 
 With none of them it is refused, with arguments or none.
-It exits with the command's code (0 a pass), 2 when it can't run (no wall, no Mork running, no clone, a suite refused, `--run` with no command, `--file` with no paths or no one-file command), 3 when the slot was lost, 126 when `--run`'s first word is a file that isn't a program (it says to put the program first), 127 when the command couldn't be started.
+It exits with the command's code (0 a pass), 2 when it can't run (no wall, no Mork running, no clone, a suite refused, `--run` with no command, `--file` with no paths or no one-file command), 3 when the slot was lost, 124 when `--run`'s command passed its 10-minute limit, 126 when `--run`'s first word is a file that isn't a program (it says to put the program first), 127 when the command couldn't be started.
 With no slot free it says `mork test: waiting for a slot (<why>)` and waits; across a reload, a restart or a new build of Mork it waits for it and asks again, then runs when granted a slot, for `--run`, `--file` and `--checks`.
 While Mork is recovering it waits, asking again.
 `--run` and `--file` run where you start them: run them from the clone's root.
@@ -2403,6 +2403,10 @@ Give the program and each argument as separate words, never the whole command as
 
 When `[mork] project` is configured, on that project it runs under its test settings: `env` with `MORK_UNWALLED=1`, and the app's `faults` added to a `cargo test` that builds the app and names no features of its own.
 Its stdin passes through (a heredoc reaches the command), and it exits with the command's code; nothing is remembered: only verification's and the merge queue's passes are.
+The command has 10 minutes from its launch, under `--full` too; the wait for a slot doesn't count, and a reconnect or a handover to a new build of Mork doesn't start the time again.
+Past the limit it is stopped with everything it started, its slot is freed, and `mork test` prints the output's summary as for a failure, says on stderr that it timed out and exits 124; it is never run again by itself.
+A command that exits 124 on its own gets no timeout message.
+`--file`, `--checks`, `--walls` and the suite don't have this limit.
 Its output goes to the log, and once the command ends it prints, on a failure, what failed (the failed tests with their panics and rustc's errors, read as the suite's report reads them) and the output's last 30 lines; on a pass its last 5; then `The full log: <path>`.
 After a handover to a new build of Mork, the resumed run prints the same.
 

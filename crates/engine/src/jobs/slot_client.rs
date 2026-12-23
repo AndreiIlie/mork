@@ -4,7 +4,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::Command;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -13,12 +13,28 @@ use serde_json::{Value, json};
 use super::local_checks::{self, CheckCompletion, CheckLog};
 use super::test_log::{self, Log};
 use crate::clock;
+use deadline::{Deadline, Watch};
 use resume::{Resume, ResumeOutput};
+use running::Running;
 
+mod deadline;
 mod resume;
+mod running;
+
+pub(super) use deadline::End;
 
 const LOST: &str = "the test slot was lost; run it again";
 const RECONNECT: Duration = Duration::from_secs(30);
+// A `--run` that hangs would hold its seat and its slot for good.
+const RUN_LIMIT: Duration = Duration::from_secs(600);
+
+/// What a lease's command is run for: a `--run`, within its limit, the checks, or neither.
+#[derive(Clone, Copy)]
+pub(super) enum Purpose<'a> {
+    Run(Duration),
+    Checks(&'a CheckCompletion),
+    Other,
+}
 
 pub(super) struct Link {
     stream: UnixStream,
@@ -194,6 +210,10 @@ fn parse(args: &[String]) -> (&'static str, Vec<String>) {
 
 /// `mork test …`; its exit code. `own` is this binary's commit.
 pub fn run(args: &[String], own: &str) -> i32 {
+    run_within(args, own, RUN_LIMIT)
+}
+
+fn run_within(args: &[String], own: &str, limit: Duration) -> i32 {
     if args.first().map(String::as_str) == Some("--resume") {
         return resume_cmd(args, own);
     }
@@ -236,10 +256,13 @@ pub fn run(args: &[String], own: &str) -> i32 {
         .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.replace("{io}", &io)).collect())
         .unwrap_or_default();
     let log = if kind == "run" && !full { Log::open("run") } else { None };
-    let code = run_leased(link, &lease, &argv, None, own, log.as_ref(), None);
+    let purpose = if kind == "run" { Purpose::Run(limit) } else { Purpose::Other };
+    let end = run_leased(link, &lease, &argv, None, own, log.as_ref(), purpose);
+    let code = end.code();
     if let Some(log) = log {
         log.tell(code == 0);
     }
+    end.say();
     if code == 127 && kind == "run" && one_string(&command) {
         eprintln!("mork test: {NOT_ONE_STRING}");
     }
@@ -272,7 +295,7 @@ fn walls(answer: &Value, full: bool) -> i32 {
 }
 
 /// Runs a lease's `argv` under a guard, in `cwd` or here, its output into `log` when given, while holding
-/// the lease; its exit.
+/// the lease; its end.
 pub(super) fn run_leased(
     mut link: Link,
     lease: &str,
@@ -280,9 +303,9 @@ pub(super) fn run_leased(
     cwd: Option<&Path>,
     own: &str,
     log: Option<&Log>,
-    checks: Option<&CheckCompletion>,
-) -> i32 {
-    let Some(program) = argv.first() else { return fail("the lease named no command", 2) };
+    purpose: Purpose<'_>,
+) -> End {
+    let Some(program) = argv.first() else { return End::Exited(fail("the lease named no command", 2)) };
     // Under a guard leading its group: if this client is killed, the run ends with it (M3.25).
     let mut cmd = super::launch::guard(argv);
     if let Some(dir) = cwd {
@@ -296,11 +319,17 @@ pub(super) fn run_leased(
         Ok(c) => c,
         Err(e) => {
             let _ = link.ask(json!({"test.done": {"lease": lease, "exit": 127}}));
-            return fail(&format!("{program}: {e}"), 127);
+            return End::Exited(fail(&format!("{program}: {e}"), 127));
         }
     };
-    let output = ResumeOutput { log: log.map(Log::path), checks };
-    hold(link, lease, Running::Child(child), own, output).unwrap_or_else(|code| code)
+    let (deadline, checks) = match purpose {
+        Purpose::Run(limit) => (Some(Deadline::after(limit)), None),
+        Purpose::Checks(checks) => (None, Some(checks)),
+        Purpose::Other => (None, None),
+    };
+    let output = ResumeOutput { log: log.map(Log::path), checks, deadline };
+    let watch = Watch::new(Running::Child(child), deadline);
+    hold(link, lease, watch, own, output).unwrap_or_else(End::Exited)
 }
 
 fn to_log(cmd: &mut Command, log: &Log) -> std::io::Result<()> {
@@ -318,78 +347,25 @@ fn one_string(command: &[String]) -> bool {
     matches!(command, [only] if only.contains(char::is_whitespace))
 }
 
-enum Running {
-    Child(Child),
-    Pid(i32),
-}
-
-impl Running {
-    fn exited(&mut self) -> Option<i32> {
-        match self {
-            Self::Child(c) => c.try_wait().ok().flatten().map(|s| s.code().unwrap_or(1)),
-            // Our child still, across the exec (1.8.6.5): its real status (M3.24). One that
-            // isn't can't be reaped, and its end is no pass.
-            Self::Pid(p) => match mork_sys::try_reap(*p) {
-                Ok(code) => code,
-                Err(_) => (!Path::new(&format!("/proc/{p}")).exists() || zombie(*p)).then_some(1),
-            },
-        }
-    }
-    fn pid(&self) -> i32 {
-        match self {
-            Self::Child(c) => i32::try_from(c.id()).unwrap_or(0),
-            Self::Pid(p) => *p,
-        }
-    }
-    // The guard is sent SIGTERM first, so its passes kill the descendants it adopted, those that left its group
-    // included (M4.6, M5.2); after a second, its group is killed.
-    fn kill(&mut self) {
-        let pid = self.pid();
-        if pid > 0 {
-            let _ = mork_sys::kill(pid, super::procs::libc_sig::TERM);
-            let start = clock::instant();
-            let mut ended = false;
-            while !ended && clock::elapsed(start) < Duration::from_secs(1) {
-                ended = self.exited().is_some();
-                clock::sleep(Duration::from_millis(20));
-            }
-            // The guard leads its group (M3.25); a pid that leads none is ended alone. One that
-            // ended and was reaped is signalled no more: its pid may be another's now.
-            if !ended {
-                let _ = mork_sys::kill(-pid, super::procs::libc_sig::KILL);
-                let _ = mork_sys::kill(pid, super::procs::libc_sig::KILL);
-            }
-        }
-        match self {
-            Self::Child(c) => {
-                let _ = c.wait();
-            }
-            Self::Pid(p) => {
-                let _ = mork_sys::try_reap(*p);
-            }
-        }
-    }
-}
-
-fn zombie(pid: i32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat"))
-        .is_ok_and(|s| s.rsplit(')').next().is_some_and(|r| r.trim_start().starts_with('Z')))
-}
-
-// While `child` runs, Mork of another build is handed over to: its `mork test --resume <lease> --child <pid>`,
+// While the command runs, Mork of another build is handed over to: its `mork test --resume <lease> --child <pid>`,
 // exec'd, keeps it our child (1.8.6.5) and receives the context needed to report its result.
-fn reclaim(lease: &str, own: &str, child: Option<(i32, ResumeOutput<'_>)>) -> Option<Link> {
+fn reclaim(lease: &str, own: &str, watch: &mut Watch, output: ResumeOutput<'_>) -> Option<Link> {
     let start = clock::instant();
     while clock::elapsed(start) < RECONNECT {
-        if let Ok(mut l) = connect() {
-            if let Some((pid, output)) = child {
+        if let Some(Ok(l)) = watch.during(start, connect) {
+            if let Some(pid) = watch.live() {
                 hand_over(&l, lease, own, pid, output);
             }
-            return l.resume(lease, start).then_some(l);
+            return resumed(l, lease, watch, start);
         }
-        clock::sleep(Duration::from_millis(300));
+        watch.pause(Duration::from_millis(300));
     }
     None
+}
+
+fn resumed(mut link: Link, lease: &str, watch: &mut Watch, since: std::time::Instant) -> Option<Link> {
+    let lease = lease.to_owned();
+    watch.during(since, move || link.resume(&lease, since).then_some(link)).flatten()
 }
 
 // Returns only when no other build's binary is there, or its exec failed: this binary carries on (M3.24).
@@ -421,30 +397,32 @@ fn other_build(link: &Link, args: &[String]) -> i32 {
     fail(&format!("couldn't run build {}: {err}", link.build), 2)
 }
 
-fn hold(mut link: Link, lease: &str, mut running: Running, own: &str, output: ResumeOutput<'_>) -> Result<i32, i32> {
-    let code = loop {
-        if let Some(code) = running.exited() {
-            break code;
+fn hold(mut link: Link, lease: &str, mut watch: Watch, own: &str, output: ResumeOutput<'_>) -> Result<End, i32> {
+    let end = loop {
+        if let Some(end) = watch.poll() {
+            break end;
         }
         if !link.open() {
-            match reclaim(lease, own, Some((running.pid(), output))) {
+            match reclaim(lease, own, &mut watch, output) {
                 Some(l) => link = l,
-                None => {
-                    running.kill();
-                    return Err(fail(LOST, 3));
-                }
+                None => return lost(&mut watch),
             }
         }
-        clock::sleep(Duration::from_millis(100));
+        clock::sleep(watch.nap());
     };
-    let exit = u64::try_from(code).unwrap_or(1);
+    let exit = u64::try_from(end.code()).unwrap_or(1);
     let done = json!({"test.done": {"lease": lease, "exit": exit}});
     if !matches!(link.ask(done.clone()), Ok(Ok(_)))
-        && let Some(mut l) = reclaim(lease, own, None)
+        && let Some(mut l) = reclaim(lease, own, &mut watch, output)
     {
         let _ = l.ask(done);
     }
-    Ok(code)
+    Ok(end)
+}
+
+// A bounded command that ended while Mork was away keeps its own result.
+fn lost(watch: &mut Watch) -> Result<End, i32> {
+    watch.stop().ok_or_else(|| fail(LOST, 3))
 }
 
 fn resume_cmd(args: &[String], own: &str) -> i32 {
@@ -453,28 +431,25 @@ fn resume_cmd(args: &[String], own: &str) -> i32 {
         Err(e) => return fail(e, 2),
     };
     let output = args.output();
-    let mut running = Running::Pid(args.pid);
+    let mut watch = Watch::new(Running::Pid(args.pid), output.deadline);
     let since = clock::instant();
-    let link = connect().ok().and_then(|mut l| l.resume(&args.lease, since).then_some(l));
-    let exit = match link {
+    let link = watch.during(since, connect).and_then(Result::ok);
+    let end = match link.and_then(|l| resumed(l, &args.lease, &mut watch, since)) {
         Some(l) => {
             eprintln!("mork test: resumed under build {own}");
-            hold(l, &args.lease, running, own, output)
+            hold(l, &args.lease, watch, own, output)
         }
-        None => {
-            running.kill();
-            Err(fail(LOST, 3))
-        }
+        None => lost(&mut watch),
     };
-    match (exit, output.checks) {
-        (Ok(code), Some(checks)) => local_checks::finish(checks, code, output.log.map(CheckLog::Resumed)),
-        (Ok(code) | Err(code), _) => {
-            if let Some(path) = output.log {
-                test_log::tell_path(path, code == 0);
-            }
-            code
-        }
+    if let (Ok(end), Some(checks)) = (end, output.checks) {
+        return local_checks::finish(checks, end.code(), output.log.map(CheckLog::Resumed));
     }
+    let end = end.unwrap_or_else(End::Exited);
+    if let Some(path) = output.log {
+        test_log::tell_path(path, end.code() == 0);
+    }
+    end.say();
+    end.code()
 }
 
 pub(super) fn fail(words: &(impl std::fmt::Display + ?Sized), code: i32) -> i32 {

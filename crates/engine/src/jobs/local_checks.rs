@@ -7,7 +7,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::slot_client::{Link, fail, io_dir, lease, run_leased};
+use super::slot_client::{Link, Purpose, fail, io_dir, lease, run_leased};
 use super::test_log::{self, Log};
 use crate::runtime::locate::locate;
 
@@ -126,7 +126,7 @@ fn checks_stage(
     let checks = CheckCompletion { root: root.to_owned(), report: Path::new(&io).join("checks.json"), hidden };
     let _ = std::fs::remove_file(&checks.report);
     let log = if full { None } else { Log::open("checks") };
-    let code = run_leased(link, lease, &argv, Some(root), own, log.as_ref(), Some(&checks));
+    let code = run_leased(link, lease, &argv, Some(root), own, log.as_ref(), Purpose::Checks(&checks)).code();
     finish(&checks, code, log.map(CheckLog::Open))
 }
 
