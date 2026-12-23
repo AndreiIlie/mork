@@ -24,16 +24,9 @@ const LONGEST_WAIT: u64 = 30;
 
 // All that Claude is told by its environment there: no setting of this host's, and no job a script could outlive.
 fn vm_env(a: &mork_types::state::Agent, s: &Sandbox) -> BTreeMap<String, String> {
-    [
-        ("MORK_AGENT", a.key.as_str()),
-        ("MORK_CARD", s.card.as_str()),
-        ("MORK_PROJECT", s.project.as_str()),
-        ("CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME", "1"),
-        ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
-        ("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1"),
-    ]
-    .map(|(k, v)| (k.to_owned(), v.to_owned()))
-    .into()
+    let identity =
+        [("MORK_AGENT", a.key.as_str()), ("MORK_CARD", s.card.as_str()), ("MORK_PROJECT", s.project.as_str())];
+    identity.into_iter().chain(crate::jobs::context::CLAUDE_ENV).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
 }
 
 impl Engine {
@@ -66,7 +59,8 @@ impl Engine {
         spec.live = Some(Live::Claude { session: session.clone() });
         spec.sandbox = Some(InSandbox { card: s.card.clone(), account, env: vm_env(a, s) });
         // The session is in the sandbox, out of a short retry's sight: each try sends its whole request.
-        let mut job = job_of(spec, turn_prompt(plan, None, &[], ""), BTreeMap::new());
+        let files = BTreeMap::from([("schema.json".to_owned(), schema.to_string())]);
+        let mut job = job_of(spec, turn_prompt(plan, None, &[], ""), files);
         job.continues = plan.short.as_ref().and(plan.request.clone());
         job.opening = plan.corrects.is_none() && (!plan.resume || job.continues.is_some());
         job.specification_bytes = plan.specification_bytes;

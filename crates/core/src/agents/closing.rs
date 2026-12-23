@@ -257,8 +257,8 @@ fn waits(
         a.not_before = None;
         return Some(Settlement::Failed { words: words.to_owned() });
     }
-    // A refused sign-in waits for new credentials as a reached limit waits for its reset.
-    if session.auth_expired {
+    // A refused sign-in waits for new credentials as a reached limit waits for its reset; a sandbox uses Docker's.
+    if session.auth_expired && job.spec.sandbox.is_none() {
         if let Some(account) = job.account.as_deref() {
             match super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref()) {
                 Some(pool) => super::pools::wait_for_sign_in(a, pool, ctx.now),

@@ -6,14 +6,12 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use mork_types::sandbox::{Task, TurnFile};
-use serde::Deserialize;
-use serde_json::json;
 
+use crate::cli::claude::{self, CONNECTION_BACK, CONNECTION_LOST, MARK_PREFIX, OUTPUT_LOST};
 use crate::jobs::folder::JobDir;
-use crate::{clock, files};
+use crate::{cli, clock, files};
 
 const SAVE: Duration = Duration::from_millis(250);
-const MARK: &[u8] = b"{\"mork\":";
 
 /// What the lines written so far show.
 #[derive(Debug, Default)]
@@ -24,26 +22,16 @@ pub struct Seen {
     pub gap: bool,
     /// Its last word on the connection is that it was lost.
     pub away: bool,
-}
-
-#[derive(Deserialize)]
-struct Line {
-    r#type: Option<String>,
-    subtype: Option<String>,
-    mork: Option<String>,
+    stream: cli::StreamState,
 }
 
 impl Seen {
     fn line(&mut self, line: &[u8]) {
-        let Ok(l) = serde_json::from_slice::<Line>(line) else { return };
-        match (l.r#type.as_deref(), l.mork.as_deref()) {
-            (_, Some("output_lost")) => self.gap = true,
-            (_, Some("connection_lost")) => self.away = true,
-            (_, Some("connection_back")) => self.away = false,
-            (Some("system"), _) if l.subtype.as_deref() == Some("init") => self.init = true,
-            (Some("result"), _) => self.result = true,
-            _ => {}
-        }
+        claude::read_line(&mut self.stream, &String::from_utf8_lossy(line));
+        self.init = self.stream.session_started;
+        self.result = self.stream.result.is_some();
+        self.gap = self.stream.output_lost;
+        self.away = claude::retrying(&self.stream);
     }
 }
 
@@ -66,7 +54,10 @@ fn marks(tail: &[u8]) -> usize {
     loop {
         let rest = &tail[at..];
         let line = rest.strip_prefix(b"\n").unwrap_or(rest);
-        let Some(end) = line.iter().position(|b| *b == b'\n').filter(|_| line.starts_with(MARK)) else { return at };
+        let Some(end) = line.iter().position(|b| *b == b'\n').filter(|_| line.starts_with(MARK_PREFIX.as_bytes()))
+        else {
+            return at;
+        };
         at += rest.len() - line.len() + end + 1;
     }
 }
@@ -146,8 +137,7 @@ impl Record {
     fn mark(&mut self, kind: &str, why: &str) -> io::Result<()> {
         self.save()?;
         let start = if self.partial.is_empty() { "" } else { "\n" };
-        // `mork` first: a client that finds the line after its saved position knows it by its start.
-        let line = format!("{start}{{\"mork\":\"{kind}\",\"at\":{},\"why\":{}}}\n", clock::now_ms(), json!(why));
+        let line = format!("{start}{}", claude::mark_line(kind, clock::now_ms(), why));
         self.write(line.as_bytes())?;
         self.file.length = self.len - self.skip;
         self.save()
@@ -158,14 +148,14 @@ impl Record {
         if self.seen.away != back || self.skip > 0 || !self.partial.is_empty() {
             return Ok(());
         }
-        self.mark(if back { "connection_back" } else { "connection_lost" }, why)
+        self.mark(if back { CONNECTION_BACK } else { CONNECTION_LOST }, why)
     }
 
     /// Goes on after chunk `oldest`, the output before it lost.
     pub fn gap(&mut self, oldest: u64) -> io::Result<()> {
         self.skip = 0;
         self.file.length = self.len;
-        self.mark("output_lost", "")?;
+        self.mark(OUTPUT_LOST, "")?;
         self.file.sequence = oldest;
         self.save()
     }

@@ -126,9 +126,11 @@ impl Sbx<'_> {
                 }
                 std::fs::rename(&left, &taken).map_err(words)?;
             }
-            let packed = self.tar(&["-cf", "-", "-C", &taken.display().to_string(), ".git/mork"])?;
-            let args = ["exec", "-i", own.name, "sh", "-c", UNPACK, "sh", own.source];
-            self.fed(&args, COPY, super::sandbox::piped(packed)?)?;
+            if taken.join(".git/mork").is_dir() {
+                let packed = self.tar(&["-cf", "-", "-C", &taken.display().to_string(), ".git/mork"])?;
+                let args = ["exec", "-i", own.name, "sh", "-c", UNPACK, "sh", own.source];
+                self.fed(&args, COPY, super::sandbox::piped(packed)?)?;
+            }
             std::fs::remove_dir_all(&taken).map_err(words)?;
         }
         Ok(())

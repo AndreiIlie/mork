@@ -68,7 +68,7 @@ pub fn port_range(configured: &str) -> Option<std::ops::RangeInclusive<u16>> {
 
 pub(crate) fn port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
     let mut used: std::collections::BTreeSet<_> = live_card_ports(p.state).map(|(port, _)| port).collect();
-    used.extend(p.all_new_cards().iter().flat_map(|c| [c.port, c.mock.and_then(|m| m.port)].into_iter().flatten()));
+    used.extend(p.live_card_ports());
     used.extend(ctx.config.mork.web_port);
     used.extend(ctx.config.tunnels.values().map(|t| t.port));
     port_range(&ctx.config.mork.port_range)?.find(|n| !used.contains(n) && !ctx.unavailable_ports.contains(n))

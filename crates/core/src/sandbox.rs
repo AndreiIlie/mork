@@ -141,7 +141,10 @@ pub(crate) fn stepped(p: &mut Poster<'_>, mut card: Card, step: Step, ctx: Ctx<'
     let next = match step {
         Step::Create if s.vm.is_none() => Step::Create,
         Step::Create => Step::Start,
-        Step::Start if card.stage == Stage::Starting => return crate::lifecycle::start::made(p, card, ctx),
+        Step::Start if card.stage == Stage::Starting && !card.paused => {
+            return crate::lifecycle::start::made(p, card, ctx);
+        }
+        Step::Start if card.stage == Stage::Starting => Step::Start,
         Step::Start => return,
     };
     let purpose = Purpose::Sandbox { card: card.id.clone(), step: next };

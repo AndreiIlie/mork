@@ -157,7 +157,8 @@ fn failed_or_waits(
     if session.credit_rejected.is_some() {
         return retry_immediately(p, a, job, words, false);
     }
-    if session.auth_expired {
+    // A sandboxed turn uses Docker's sign-in, never the host login of its picked pool.
+    if session.auth_expired && job.spec.sandbox.is_none() {
         let pool = job
             .account
             .as_deref()

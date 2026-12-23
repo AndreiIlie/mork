@@ -95,6 +95,14 @@ impl<'a> Poster<'a> {
         self.cards.values().filter(|c| !self.state.cards.contains_key(&c.id)).cloned().collect()
     }
 
+    // Ports held by live cards written in this decision, including a new run of an ended card.
+    pub(crate) fn live_card_ports(&self) -> impl Iterator<Item = u16> + '_ {
+        self.cards
+            .values()
+            .filter(|c| c.stage.is_live())
+            .flat_map(|c| [c.port, c.mock.and_then(|m| m.port)].into_iter().flatten())
+    }
+
     pub fn put_card(&mut self, mut c: Card) {
         // A card that ends forgets its preview (fac-222): no later start brings it back.
         c.preview &= c.stage.is_live();

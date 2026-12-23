@@ -79,6 +79,9 @@ pub(crate) fn job_ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) ->
 /// Cancels unrecorded work, preserving a stopped job's retry and releasing its lease.
 pub(crate) fn stop_owed(p: &mut Poster<'_>, purpose: &Purpose, ctx: Ctx<'_>) {
     let Some(mut c) = purpose.card().and_then(|c| p.card(c)) else { return };
+    if matches!(purpose, Purpose::Install { cloned: None, .. }) {
+        crate::sandbox::work::uninstalled(p, &c);
+    }
     // The caller finishes stopping or ending the card before it keeps the train and its waiting imports.
     let refresh = matches!(purpose, Purpose::Bundle { refresh: Some(_), .. });
     let train = crate::queue::order::is_train(Some(purpose));

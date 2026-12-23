@@ -371,7 +371,7 @@ impl Sbx<'_> {
         let kept = self.run(&["volume", "ls", "--quiet", "--sandbox", own.name], CALL)?;
         let volumes: Vec<&str> = kept.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
         for volume in &volumes {
-            self.run(&["volume", "rm", volume], CALL)?;
+            self.run(&["volume", "rm", "--force", volume], CALL)?;
         }
         match std::fs::remove_dir_all(own.source) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", own.source)),

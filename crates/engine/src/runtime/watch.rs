@@ -439,7 +439,7 @@ impl Engine {
     fn cli_words(&self, dir: &JobDir) -> String {
         let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
         let out = std::fs::read_to_string(dir.out()).unwrap_or_default();
-        let tail: Vec<&str> = out.lines().rev().filter(|l| !l.starts_with("{\"mork\":")).take(3).collect();
+        let tail: Vec<&str> = out.lines().rev().filter(|l| !l.starts_with(cli::claude::MARK_PREFIX)).take(3).collect();
         let mut w = err.trim().to_owned();
         for l in tail.into_iter().rev() {
             if !w.is_empty() {

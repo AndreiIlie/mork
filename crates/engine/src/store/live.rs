@@ -73,6 +73,9 @@ impl Store {
         for l in s.leases.values() {
             chosen.add(l.card.as_ref());
         }
+        for sb in s.sandboxes.values() {
+            chosen.add(Some(&sb.card));
+        }
         self.load_entities(&mut s, &chosen)?;
         self.load_jobs(&mut s, &chosen, unsettled)?;
         self.load_actions(&mut s, &chosen, unfinished, settled)?;

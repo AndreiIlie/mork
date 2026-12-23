@@ -13,6 +13,15 @@ use super::wall::{self, WallPlaces};
 use crate::files;
 use crate::paths::Home;
 
+/// Environment variables required for every Claude turn; they outrank Claude Code's settings.
+pub const CLAUDE_ENV: [(&str, &str); 3] = [
+    ("CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME", "1"),
+    // No notes of a seat's own: its memory is the session, the record, the cards and the manuals (fac-25).
+    ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
+    // Its planner, TaskCreate and the rest, which a headless Claude leaves off (fac-127).
+    ("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1"),
+];
+
 /// Why no wall can start here, if none can (1.4.11.6): fail closed.
 pub fn wall_unavailable() -> Option<String> {
     if !Path::new(wall::BWRAP).exists() {
@@ -166,13 +175,8 @@ impl Context {
         e.extend(self.config.mork.env.clone());
         if let Some(seat) = seat {
             e.extend(seat.env.clone());
-            // No notes of a seat's own: its memory is the session, the record, the cards and the
-            // manuals (fac-25, decision 4). The variable outranks the setting in Claude Code.
             if seat.cli == mork_types::config::Cli::Claude {
-                e.insert("CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME".into(), "1".into());
-                e.insert("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into());
-                // Its planner, TaskCreate and the rest, which a headless Claude leaves off (fac-127).
-                e.insert("CLAUDE_CODE_ENABLE_TODO_TOOLS".into(), "1".into());
+                e.extend(CLAUDE_ENV.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())));
             }
             // A turn runs the agy it was given: an update mid-turn would change it under the turn.
             if seat.cli == mork_types::config::Cli::Agy {

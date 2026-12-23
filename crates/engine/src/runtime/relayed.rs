@@ -132,7 +132,15 @@ impl Engine {
     fn replayed(&mut self, conn: &Arc<Conn>, req: u64, answer: Answer) -> Option<Answer> {
         let Ok(v) = &answer else { return Some(answer) };
         let action = v.as_object().and_then(|o| o.values().next()).and_then(|x| x["action"].as_str());
-        let Some(a) = action.and_then(|id| self.state.actions.get(id)) else { return Some(answer) };
+        let Some(id) = action.map(str::to_owned) else { return Some(answer) };
+        if !self.state.actions.contains_key(id.as_str()) {
+            let ids = std::collections::BTreeSet::from([mork_types::ActionId::new(&id)]);
+            match self.store.actions_of(&ids) {
+                Ok(actions) => self.state.take_actions(actions),
+                Err(e) => return Some(Err(ErrorBody::new(ErrorCode::Recovering, e.to_string()))),
+            }
+        }
+        let Some(a) = self.state.actions.get(id.as_str()) else { return Some(answer) };
         match &a.what {
             ActionWhat::Door(_) if mork_core::door::status_of(a) == status::UNDER_WAY => {
                 let id = a.id.clone();

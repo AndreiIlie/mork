@@ -189,7 +189,8 @@ pub(super) fn remove(c: &Call) -> Result<Value, ActionFailure> {
     let sbx = Sbx { home: c.home.root() };
     let kept = if *save { keep(c, card, &sbx, own)? } else { None };
     let mut gone = sbx.remove(own).map_err(failed)?;
-    for left in [inbox(&c.home.sandboxes(), name), unpacked(c, name)] {
+    let in_dir = inbox(&c.home.sandboxes(), name);
+    for left in [in_dir.with_extension("taken"), in_dir, unpacked(c, name)] {
         let _ = std::fs::remove_dir_all(left);
     }
     gone["handoff"] = kept.unwrap_or_default();

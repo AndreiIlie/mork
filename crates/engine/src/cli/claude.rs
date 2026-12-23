@@ -7,6 +7,25 @@ use serde_json::Value;
 
 use super::{ContextReport, StreamState, limits, turn};
 
+/// Leading bytes of Mork's own lines in a sandboxed Claude stream.
+pub const MARK_PREFIX: &str = "{\"mork\":";
+/// Mark kind written when Docker stops answering during a sandboxed turn.
+pub const CONNECTION_LOST: &str = "connection_lost";
+/// Mark kind written when Docker answers again after a lost connection.
+pub const CONNECTION_BACK: &str = "connection_back";
+/// Mark kind written when Docker dropped unread output from a sandboxed turn.
+pub const OUTPUT_LOST: &str = "output_lost";
+
+/// Formats one of Mork's own stream lines with `mork` first so recovery spots it past a saved offset.
+pub fn mark_line(kind: &str, at: i64, why: &str) -> String {
+    format!("{MARK_PREFIX}{},\"at\":{at},\"why\":{}}}\n", serde_json::json!(kind), serde_json::json!(why))
+}
+
+/// Whether the stream's last connection mark reported a lost Docker connection.
+pub fn retrying(st: &StreamState) -> bool {
+    st.retry.is_some()
+}
+
 /// Reads one complete line of the stream into the state. Reading a line twice changes nothing.
 pub fn read_line(st: &mut StreamState, line: &str) {
     let Ok(ev) = serde_json::from_str::<Value>(line) else { return };
@@ -55,13 +74,16 @@ pub fn read_line(st: &mut StreamState, line: &str) {
 // A line of Mork's own, written into the stream of a Claude that runs in a sandbox.
 fn noted(st: &mut StreamState, kind: &str, ev: &Value) {
     let words = match kind {
-        "connection_lost" => "The connection to Docker was lost. The turn may still be running, and Mork keeps trying.",
-        "connection_back" => "The connection to Docker is back.",
-        "output_lost" => "Some of the turn's output is missing here: Docker no longer had it.",
+        CONNECTION_LOST => "The connection to Docker was lost. The turn may still be running, and Mork keeps trying.",
+        CONNECTION_BACK => "The connection to Docker is back.",
+        OUTPUT_LOST => "Some of the turn's output is missing here: Docker no longer had it.",
         _ => return,
     };
-    st.output_lost |= kind == "output_lost";
-    st.retry = (kind == "connection_lost").then(|| words.to_owned());
+    if kind == OUTPUT_LOST {
+        st.output_lost = true;
+    } else {
+        st.retry = (kind == CONNECTION_LOST).then(|| words.to_owned());
+    }
     let at = ev.get("at").and_then(Value::as_i64).unwrap_or_default();
     turn::detail(st, &format!("mork\0{kind}\0{at}"), None, Text, words);
 }
