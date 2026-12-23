@@ -175,8 +175,8 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         Outcome::ReviewPass => "passed its topic",
         Outcome::ReviewFail => "failed its topic",
         Outcome::Blocked => "is blocked",
-        Outcome::Working | Outcome::BriefReady | Outcome::ReportReady | Outcome::None if asks => "is at its task",
-        Outcome::Working | Outcome::BriefReady | Outcome::ReportReady | Outcome::None => return true,
+        Outcome::Working | Outcome::BriefReady | Outcome::ReportReady if asks => "is at its task",
+        Outcome::Working | Outcome::BriefReady | Outcome::ReportReady => return true,
     };
     let Some(recipient) = places::who_of(p.state, &parent) else { return true };
     let name = who.key.as_str().rsplit('/').next().unwrap_or_default().to_owned();

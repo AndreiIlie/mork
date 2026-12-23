@@ -15,8 +15,8 @@ const RANGE: &str = "a number from 1.0 to 5.9 with at most one decimal";
 pub struct Rating(u8);
 
 impl Rating {
-    /// The rating of `tenths`, from 10 to 59.
-    pub fn of_tenths(tenths: u8) -> Option<Self> {
+    // The rating of `tenths`, from 10 to 59.
+    fn of_tenths(tenths: u8) -> Option<Self> {
         (10..=59).contains(&tenths).then_some(Self(tenths))
     }
 
@@ -153,8 +153,8 @@ pub enum Difficulty {
 }
 
 impl Difficulty {
-    /// Reads `3.5`, or `backend=4.3,text=2.5` in any seat's topics.
-    pub fn parse(words: &str) -> Result<Self, String> {
+    // Reads `3.5`, or `backend=4.3,text=2.5` in any seat's topics.
+    fn parse(words: &str) -> Result<Self, String> {
         let words = words.trim();
         if !words.contains('=') {
             return Rating::parse(words).map(Self::Bare);

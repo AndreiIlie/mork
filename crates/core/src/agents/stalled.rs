@@ -161,7 +161,6 @@ fn replied(c: &Card, a: &Agent) -> bool {
             super::children::is_child(a)
         }
         None => super::children::is_child(a) && a.ran.turns == 0 && a.session.is_none(),
-        Some(_) => false,
     }
 }
 

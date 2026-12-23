@@ -22,7 +22,7 @@ fn graphql(client: &Client, query: &str, variables: Value) -> Result<Value> {
     Ok(body)
 }
 
-pub(super) fn index_page(threads: &Value, out: &mut BTreeMap<u64, Value>) -> Result<()> {
+fn index_page(threads: &Value, out: &mut BTreeMap<u64, Value>) -> Result<()> {
     for thread in threads["nodes"].as_array().ok_or_else(|| failed("Missing GitHub review threads"))? {
         let id = &thread["comments"]["nodes"][0]["fullDatabaseId"];
         if let Some(raw) = id.as_u64().or_else(|| id.as_str()?.parse().ok()) {
@@ -62,7 +62,7 @@ pub(super) fn resolve(client: &Client, pr: u64, id: u64) -> Result<bool> {
     Ok(false)
 }
 
-pub(super) fn thread(id: u64, root: &Value, all: &[Value]) -> Result<Thread> {
+fn thread(id: u64, root: &Value, all: &[Value]) -> Result<Thread> {
     let author = string(root, "/comments/nodes/0/author/login")?;
     let mut replies = Vec::new();
     for row in all.iter().filter(|r| r["in_reply_to_id"].as_u64() == Some(id / 2)) {

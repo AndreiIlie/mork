@@ -211,7 +211,6 @@ pub struct Quote {
     pub pair_blocked: bool,
     /// Its bounded pace weighed by its stance, or fixed at 0.2 for burn.
     pub factor: f64,
-    pub stance: Option<Stance>,
 }
 
 pub fn quote(
@@ -270,7 +269,6 @@ pub fn quote(
         auth_blocked,
         pair_blocked,
         factor,
-        stance,
     }
 }
 

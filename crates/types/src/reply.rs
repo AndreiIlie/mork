@@ -65,7 +65,6 @@ pub enum Outcome {
     Blocked,
     Built,
     Reported,
-    None,
 }
 
 impl Outcome {
@@ -79,7 +78,6 @@ impl Outcome {
             Self::Blocked => "blocked",
             Self::Built => "built",
             Self::Reported => "reported",
-            Self::None => "none",
         }
     }
 }

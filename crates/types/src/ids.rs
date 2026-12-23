@@ -87,7 +87,7 @@ impl_id!(AgentKey);
 #[serde(transparent)]
 pub struct Sha(pub String);
 impl_id!(Sha);
-/// A place: `main`, a card's room (`ex-550`), a DM (`ex-550/foreman/dm`), a test place.
+/// A place: `main`, a card's room (`ex-550`), or a DM (`ex-550/foreman/dm`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PlaceId(pub String);

@@ -39,11 +39,6 @@ impl PoolConfig {
     pub fn allows_model(&self, model: &str) -> bool {
         self.exclude_models.as_ref().is_none_or(|ids| ids.iter().all(|id| id != model))
     }
-
-    /// Convenience constructor for a configured Claude subscription pool with optional monthly price.
-    pub fn claude(label: Option<String>, monthly: Option<u32>) -> Self {
-        Self { cli: Some(Cli::Claude), label, monthly, ..Self::default() }
-    }
 }
 
 impl Config {

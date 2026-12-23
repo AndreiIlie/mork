@@ -38,7 +38,7 @@ pub(super) fn offset(index: f64) -> f64 {
 }
 
 pub(super) struct Prediction {
-    pub(super) logit: f64,
+    logit: f64,
     pub mean: f64,
     pub sd: f64,
 }

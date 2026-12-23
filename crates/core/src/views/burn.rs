@@ -60,18 +60,6 @@ pub fn ended_runs(stage_rows: &[Row<'_>]) -> Vec<(String, u64, i64)> {
     seen.into_iter().map(|((card, run), at)| (card, run, at)).collect()
 }
 
-/// Computes the rolling 7-day burn summary using `cost_rows` for both 7-day burn and `cards_left`.
-pub fn recent(
-    since_ms: i64,
-    cost_rows: &[Row<'_>],
-    stage_rows: &[Row<'_>],
-    card_rows: &BTreeMap<String, Vec<Row<'_>>>,
-    parents: &BTreeMap<String, String>,
-    pools: &[QuotaPool],
-) -> RecentBurn {
-    recent_with_pool_costs(since_ms, cost_rows, cost_rows, stage_rows, card_rows, parents, pools)
-}
-
 /// Computes the rolling 7-day burn summary while letting `cards_left` read longer pool windows (such as Vibe months).
 pub fn recent_with_pool_costs(
     since_ms: i64,

@@ -44,8 +44,8 @@ pub fn usable_rate(amount: f64, units_per_usd: f64) -> Option<f64> {
     (rate.is_finite() && rate > 0.0 && !rate.is_subnormal()).then_some(rate)
 }
 
-/// Derives Vibe's monthly percentage points per estimated USD from verified billing, or explains why none is usable.
-pub fn rate(status: &VibePoolStatus, now: i64) -> Result<f64, String> {
+// Derives Vibe's monthly percentage points per estimated USD from verified billing, or explains why none is usable.
+fn rate(status: &VibePoolStatus, now: i64) -> Result<f64, String> {
     if !auth_ok(status) {
         return Err(status
             .detail

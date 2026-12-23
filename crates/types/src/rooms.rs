@@ -79,6 +79,6 @@ pub enum PlaceKind {
         role: Option<Role>,
         agent: AgentKey,
     },
-    /// A test place, or a retired standalone research's.
+    /// A retired standalone research's, or a place that is no more.
     Other,
 }

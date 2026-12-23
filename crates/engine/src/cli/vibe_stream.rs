@@ -1,5 +1,5 @@
-//! Vibe app-server NDJSON stream parser: verifies initialize/open responses, applies JSON Patch updates to
-//! history entries, projects tool steps/details/usage/compaction, and maps final reply and error codes.
+// Vibe app-server NDJSON stream parser: verifies initialize/open responses, applies JSON Patch updates to
+// history entries, projects tool steps/details/usage/compaction, and maps final reply and error codes.
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -87,8 +87,8 @@ fn find_head_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
-/// Parses raw HTTP/1.x head bytes ending in `\r\n\r\n`.
-pub fn parse_head(bytes: &[u8]) -> Option<Head> {
+// Parses raw HTTP/1.x head bytes ending in `\r\n\r\n`.
+fn parse_head(bytes: &[u8]) -> Option<Head> {
     let mut raw = [httparse::EMPTY_HEADER; 64];
     let mut req = httparse::Request::new(&mut raw);
     match req.parse(bytes) {

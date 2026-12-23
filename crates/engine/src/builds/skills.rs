@@ -14,8 +14,8 @@ pub fn materialize(home: &crate::paths::Home, extra: Option<&Path>) -> io::Resul
     materialize_into(&home.root().join("skills"), extra)
 }
 
-/// Writes the built-in skills and any configured `extra` folder into a content-named folder under `root`.
-pub fn materialize_into(root: &Path, extra: Option<&Path>) -> io::Result<Option<PathBuf>> {
+// Writes the built-in skills and any configured `extra` folder into a content-named folder under `root`.
+fn materialize_into(root: &Path, extra: Option<&Path>) -> io::Result<Option<PathBuf>> {
     let added = match extra {
         Some(dir) => read_extra(dir)?,
         None => Vec::new(),

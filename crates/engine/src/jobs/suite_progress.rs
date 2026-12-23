@@ -64,9 +64,9 @@ impl Output {
     }
 }
 
-/// A suite's output as read so far.
+// A suite's output as read so far.
 #[derive(Debug, Default)]
-pub struct Reader {
+struct Reader {
     counted: SuiteProgress,
     // A build's lines are no progress: none shows until something countable is said.
     seen: bool,
@@ -75,15 +75,15 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// Reads one line of the suite's output.
-    pub fn line(&mut self, line: &str) {
+    // Reads one line of the suite's output.
+    fn line(&mut self, line: &str) {
         if !self.summary {
             self.jest(&unstyled(line));
         }
     }
 
-    /// What it counted so far; none until its output said something countable.
-    pub fn progress(&self) -> Option<SuiteProgress> {
+    // What it counted so far; none until its output said something countable.
+    fn progress(&self) -> Option<SuiteProgress> {
         self.seen.then(|| self.counted.clone())
     }
 

@@ -13,7 +13,7 @@ pub mod live;
 pub mod turn;
 mod usage;
 pub mod vibe;
-pub mod vibe_stream;
+mod vibe_stream;
 
 use serde_json::Value;
 

@@ -20,7 +20,7 @@ fn reply_text(parent: u64, body: &str) -> String {
     format!("In reply to [this comment](#issuecomment-{parent})\n\n{body}")
 }
 
-pub(super) fn parse(row: &Value, issue: bool) -> Result<Comment> {
+fn parse(row: &Value, issue: bool) -> Result<Comment> {
     let id = key(raw_id(row)?, issue)?;
     let mut body = row["body"].as_str().ok_or_else(|| failed("GitHub comment lacks its body"))?;
     let mut parent = row["in_reply_to_id"].as_u64().map(|id| key(id, false)).transpose()?;

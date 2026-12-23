@@ -212,8 +212,8 @@ pub fn skills_at(agent_home: &Path) -> Result<(), String> {
 /// The variable Playwright and Mork's manuals find the installed browsers by (fac-114).
 pub const BROWSERS_ENV: &str = "PLAYWRIGHT_BROWSERS_PATH";
 
-/// The resolver's file, the one the wall's DNS needs (1.4.11.1).
-pub const RESOLVER: &str = "/run/systemd/resolve/stub-resolv.conf";
+// The resolver's file, the one the wall's DNS needs (1.4.11.1).
+const RESOLVER: &str = "/run/systemd/resolve/stub-resolv.conf";
 
 /// The host's top-level entries read-only, private live folders, and the resolver's file under `/run`.
 pub fn system() -> std::io::Result<Vec<Mount>> {

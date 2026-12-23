@@ -483,7 +483,7 @@ impl Job {
     }
 }
 
-/// A place: main, a card's room, a DM, or a test place.
+/// A place: main, a card's room, or a DM.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Place {
     pub id: crate::PlaceId,

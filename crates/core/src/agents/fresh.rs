@@ -79,8 +79,8 @@ fn above_threshold(config: &mork_types::config::Config, a: &Agent) -> bool {
             .is_some_and(|window| u128::from(context.used) * 100 > u128::from(window) * u128::from(percent))
 }
 
-/// `fresh <agent>`: a key (`ex-550/builder`), or a name for main's agent, whoever
-/// sends it (3.6.3). A turn running ends in the old session; the next starts the new one.
+/// `fresh <agent>`: an agent key (`ex-550/builder`), whoever sends it (3.6.3).
+/// A turn running ends in the old session; the next starts the new one.
 pub(super) fn fresh(state: &State, from: &Sender, name: &str, ctx: Ctx<'_>) -> Decision {
     let name = name.trim();
     if name.is_empty() {

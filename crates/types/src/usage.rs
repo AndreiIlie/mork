@@ -38,8 +38,8 @@ fn days_in_month(year: i64, month: u32) -> u32 {
     }
 }
 
-/// One UTC calendar month before `ms`, clamping end-of-month days (for example Mar 31 to Feb 28 or 29).
-pub fn prev_month_ms(ms: i64) -> Option<i64> {
+// One UTC calendar month before `ms`, clamping end-of-month days (for example Mar 31 to Feb 28 or 29).
+fn prev_month_ms(ms: i64) -> Option<i64> {
     let day_ms = 86_400_000_i64;
     let days = ms.div_euclid(day_ms);
     let tod_ms = ms.rem_euclid(day_ms);
@@ -93,13 +93,6 @@ pub struct ClaudeAccountStatus {
     /// Fingerprint of the account's `.credentials.json` file; changes when refreshed on disk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stamp: Option<String>,
-}
-
-impl ClaudeAccountStatus {
-    /// A ready Claude pool carrying the current credential file fingerprint.
-    pub fn ready_with(stamp: impl Into<String>) -> Self {
-        Self { auth: ClaudeAuth::Ready, stamp: Some(stamp.into()) }
-    }
 }
 
 /// Account, organization, and workspace identity bound to Vibe billing reads and launches.

@@ -91,12 +91,7 @@ fn effective(p: &Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job) -> bo
         }
         Outcome::Built => makes(who, card, r) && can_submit(card) && super::reopen::read_continuation(card, job),
         Outcome::ReportReady => card.stage == Stage::Report,
-        Outcome::ReviewPass
-        | Outcome::ReviewFail
-        | Outcome::Working
-        | Outcome::Blocked
-        | Outcome::Reported
-        | Outcome::None => false,
+        Outcome::ReviewPass | Outcome::ReviewFail | Outcome::Working | Outcome::Blocked | Outcome::Reported => false,
     }
 }
 

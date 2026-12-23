@@ -40,7 +40,7 @@ pub enum PlaceKind {
     Dm(CardId, Role),
     /// `<card>/<child>/dm`: a foreman's child (fac-94), whose place is its DM.
     Child(CardId, AgentKey),
-    /// A place the tests make (1.10.4), or one that is no more.
+    /// A place that is no more.
     Other(String),
 }
 

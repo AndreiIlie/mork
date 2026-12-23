@@ -4,8 +4,8 @@
 use std::io::Read;
 use std::path::Path;
 
-/// The most bytes of one line that are kept: the rest of a longer line is dropped.
-pub const LINE: usize = 8192;
+// The most bytes of one line that are kept: the rest of a longer line is dropped.
+const LINE: usize = 8192;
 /// How many bytes one read of the output takes.
 pub const READ: usize = 64 * 1024;
 

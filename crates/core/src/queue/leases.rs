@@ -21,8 +21,8 @@ pub const RECLAIM_MS: i64 = 30_000;
 /// Why an agent's suite is refused, with arguments or none (fac-10, fac-65).
 pub const WHOLE_SUITE: &str = "only verification and the merge queue run the suite's command, with arguments or none, once the card's checks pass: test what you touched with `mork test --run <command>`, a narrow crate, test or filter";
 
-/// Why a reviewer's `--checks` is refused: its candidate passed them before the round (fac-939).
-pub const REVIEWER_CHECKS: &str = "a reviewer's round runs on a candidate whose checks already passed before the round: prove findings and run mutation checks with `mork test --run <command>`";
+// Why a reviewer's `--checks` is refused: its candidate passed them before the round (fac-939).
+const REVIEWER_CHECKS: &str = "a reviewer's round runs on a candidate whose checks already passed before the round: prove findings and run mutation checks with `mork test --run <command>`";
 
 /// The holder of the engine's own leases.
 pub const ENGINE: &str = "engine";
@@ -104,7 +104,7 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
         return Decision::refused("no clone to test in");
     };
     // The operator's rule (fac-10, fac-375): only verification and the merge queue run the suite; before, an agent tests
-    // only what it touched. Its arguments can't be trusted to narrow it: Mork's ignores them (fac-65).
+    // only what it touched. Arguments can't be trusted to narrow a configured suite command (fac-65).
     if kind == LeaseKind::Suite {
         return Decision::refused(WHOLE_SUITE);
     }

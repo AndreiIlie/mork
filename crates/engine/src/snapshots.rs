@@ -162,13 +162,3 @@ pub fn sweep_project(home: &Home, name: &str, keep: usize, live: &BTreeSet<PathB
         let _ = tree::remove(&staging);
     }
 }
-
-/// Removes what no project keeps: stores of projects without the table, entries beyond each `keep`, and every
-/// staging folder not in `live`.
-pub fn sweep(home: &Home, keeps: &std::collections::BTreeMap<String, usize>, live: &BTreeSet<PathBuf>) {
-    let Ok(read) = fs::read_dir(home.snapshots()) else { return };
-    for project in read.filter_map(Result::ok) {
-        let name = project.file_name().to_string_lossy().into_owned();
-        sweep_project(home, &name, keeps.get(&name).copied().unwrap_or(0), live);
-    }
-}

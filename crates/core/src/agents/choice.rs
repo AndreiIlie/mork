@@ -90,11 +90,6 @@ pub(crate) fn pool_accounts(config: &Config, cli: Cli) -> Vec<Option<&str>> {
     if cli == Cli::Claude { config.claude_pools().map(|(name, _)| Some(name)).collect() } else { vec![None] }
 }
 
-/// The highest-scoring open, priced pair scored for `a` at its rating, leaving out the pool `without`; else why none.
-pub fn choose(state: &State, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, String> {
-    choose_in(&Poster::for_ctx(state, ctx), ctx, a, why, without).map_err(|e| e.message)
-}
-
 // As the decision has its cards and seats so far, so seats chosen in one decision see each other.
 fn choose_in(p: &Poster<'_>, ctx: Ctx<'_>, a: &Agent, why: Why, without: Option<&str>) -> Result<Chosen, Unavailable> {
     let unrated =
