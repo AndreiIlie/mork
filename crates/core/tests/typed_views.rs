@@ -701,10 +701,10 @@ fn claude_56_alias_ambiguity_labels_and_benchmarks() {
     }
 
     for (model, expected) in [
-        ("claude-opus-5-6", [58.71, 58.91, 61.2, 61.99, 64.82]),
-        ("claude-sonnet-5-6", [45.92, 49.07, 54.25, 57.4, 59.14]),
-        ("claude-opus-5-5", [34.75, 48.26, 51.79, 57.52, 59.12]),
-        ("claude-sonnet-5-5", [25.60, 30.87, 41.48, 49.87, 54.73]),
+        ("claude-opus-5-6", [60.30, 60.33, 62.82, 63.60, 66.61]),
+        ("claude-sonnet-5-6", [46.23, 49.48, 55.03, 58.30, 59.92]),
+        ("claude-opus-5-5", [30.30, 42.69, 45.89, 52.35, 54.06]),
+        ("claude-sonnet-5-5", [20.05, 24.11, 34.28, 43.72, 49.91]),
     ] {
         let got: Vec<f64> = Effort::ALL.into_iter().map(|e| bench::benchmark(model, e).unwrap()).collect();
         assert_eq!(got, expected, "{model}");

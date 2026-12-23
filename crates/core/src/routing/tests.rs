@@ -71,7 +71,7 @@ fn global_and_leaf_estimates_shrink_observations_and_stay_finite() {
         leaves: BTreeMap::from([("web".into(), Estimate { sum: 0.0, weight: 2.0 })]),
     };
     stats.outcomes.entry(("reviewer".into(), Metric::Catch)).or_default().insert(a.clone(), counts);
-    let pop = Population { stats: &stats, role: "reviewer", mean_index: 54.84 };
+    let pop = Population { stats: &stats, role: "reviewer", mean_index: 51.40 };
     let [g, l] = pop.levels(Metric::Catch, &a, Some("web"));
     assert_eq!(g.weight, 17.0);
     assert_eq!(l.weight, 9.0);

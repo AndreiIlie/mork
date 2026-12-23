@@ -410,10 +410,10 @@ fn a_lost_agy_conversation_offers_fresh_and_recovers_in_a_new_session() {
 fn gemini_helium_token_cost_and_benchmark_ladder() {
     use mork_types::config::{Effort, bench};
 
-    assert_eq!(bench::benchmark("gemini-helium", Effort::Low), Some(25.11));
-    assert_eq!(bench::benchmark("gemini-helium", Effort::Medium), Some(39.92));
-    assert_eq!(bench::benchmark("gemini-helium", Effort::High), Some(49.81));
-    assert_eq!(bench::benchmark("gemini-helium", Effort::Xhigh), Some(54.76));
+    assert_eq!(bench::benchmark("gemini-helium", Effort::Low), Some(22.47));
+    assert_eq!(bench::benchmark("gemini-helium", Effort::Medium), Some(37.72));
+    assert_eq!(bench::benchmark("gemini-helium", Effort::High), Some(49.16));
+    assert_eq!(bench::benchmark("gemini-helium", Effort::Xhigh), Some(54.35));
     assert_eq!(bench::benchmark("gemini-helium", Effort::Max), None);
 
     let mut s = start_agy_card();

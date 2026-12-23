@@ -1,7 +1,7 @@
-//! Cold-start estimates from the Artificial Analysis Intelligence Index (v5.0.2, November 2026),
-//! updated for GPT-6.3 Astra, Gemini Helium, Claude Opus 5.6 and Sonnet 5.6 (v5.1, December 2026).
+//! Cold-start estimates from Mork's common Artificial Analysis v5.1 seven-evaluation general composite
+//! (2026-12-23), not the published Intelligence Index.
 
-use super::seats::{ASTRA, ASTRA_63, CARBON, HELIUM, HYDROGEN, NEON, OPUS_56, SONNET, SONNET_56};
+use super::seats::{ASTRA, ASTRA_63, CARBON, HELIUM, HYDROGEN, MISTRAL_5_FLASH, NEON, OPUS_56, SONNET, SONNET_56};
 use super::{Cli, Effort, OPUS, SOL};
 
 pub const FAMILY_PRECISION: f64 = 1.75;
@@ -39,24 +39,29 @@ pub fn five_hour_multiple(cli: Cli, bucket: &str) -> Option<f64> {
     }
 }
 
-/// Reasoning index at the given effort, shared across providers of the same model.
+const BENCHMARKS: &[(&str, [Option<f64>; 5])] = &[
+    ("claude-fable-5-2", [Some(50.85), Some(53.88), Some(58.93), Some(59.45), Some(62.25)]),
+    (OPUS_56, [Some(60.30), Some(60.33), Some(62.82), Some(63.60), Some(66.61)]),
+    (OPUS, [Some(30.30), Some(42.69), Some(45.89), Some(52.35), Some(54.06)]),
+    (SONNET_56, [Some(46.23), Some(49.48), Some(55.03), Some(58.30), Some(59.92)]),
+    (SONNET, [Some(20.05), Some(24.11), Some(34.28), Some(43.72), Some(49.91)]),
+    ("claude-haiku-5-5", [Some(14.60), Some(18.05), Some(22.14), Some(27.22), Some(30.22)]),
+    (ASTRA_63, [Some(39.38), Some(55.00), Some(58.44), Some(59.56), Some(62.08)]),
+    (ASTRA, [Some(43.66), Some(54.51), Some(56.90), Some(58.90), Some(59.70)]),
+    (SOL, [Some(35.55), Some(47.93), Some(51.40), Some(51.82), Some(54.03)]),
+    ("gpt-6.1-terra", [Some(24.00), Some(33.03), Some(37.62), Some(41.00), Some(47.60)]),
+    ("gpt-6-luna", [Some(8.20), None, None, None, Some(20.19)]),
+    (NEON, [Some(38.31), Some(50.89), Some(57.80), Some(60.07), None]),
+    (CARBON, [Some(50.06), Some(54.07), Some(55.91), None, None]),
+    (HYDROGEN, [Some(21.35), Some(34.90), Some(46.51), Some(50.03), None]),
+    (HELIUM, [Some(22.47), Some(37.72), Some(49.16), Some(54.35), None]),
+    (MISTRAL_5_FLASH, [None, None, None, None, Some(31.83)]),
+];
+
+/// Common AA v5.1 seven-evaluation general composite at the given effort, shared across providers;
+/// not the published Intelligence Index.
 pub fn benchmark(model: &str, effort: Effort) -> Option<f64> {
-    let ladder: &[f64] = match model {
-        "claude-fable-5-2" => &[53.89, 56.32, 61.87, 62.22, 64.77],
-        OPUS_56 => &[58.71, 58.91, 61.2, 61.99, 64.82],
-        OPUS => &[34.75, 48.26, 51.79, 57.52, 59.12],
-        SONNET_56 => &[45.92, 49.07, 54.25, 57.4, 59.14],
-        SONNET => &[25.60, 30.87, 41.48, 49.87, 54.73],
-        "claude-haiku-5-5" => &[18.62, 24.60, 29.98, 34.59, 36.54],
-        ASTRA_63 => &[43.24, 57.24, 61.05, 62.17, 64.03],
-        ASTRA => &[45.65, 57.05, 60.29, 61.76, 62.19],
-        SOL => &[40.55, 52.43, 54.84, 55.63, 57.26],
-        "gpt-6.1-terra" => &[29.42, 38.11, 42.54, 45.25, 51.39],
-        NEON => &[44.08, 54.91, 59.82, 61.55],
-        CARBON => &[54.17, 58.36, 60.13],
-        HYDROGEN => &[26.89, 41.13, 50.99, 54.07],
-        HELIUM => &[25.11, 39.92, 49.81, 54.76],
-        _ => return None,
-    };
-    ladder.get(Effort::ALL.iter().position(|e| *e == effort)?).copied()
+    let (_, ladder) = BENCHMARKS.iter().find(|(id, _)| *id == model)?;
+    let pos = Effort::ALL.iter().position(|e| *e == effort)?;
+    ladder[pos]
 }

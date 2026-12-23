@@ -262,18 +262,18 @@ mod tests {
             rows.iter().filter(|r| r["cli"] == "vibe").map(|r| (r["seat"].as_str().unwrap(), r)).collect();
         assert_eq!(vibe_rows.len(), 12);
         let expected = [
-            ("builder.backend", 1178.0, 0.67),
-            ("builder.data", 1178.0, 0.67),
-            ("researcher.code", 1178.0, 0.67),
-            ("reviewer.correctness", 1178.0, 0.67),
-            ("reviewer.design", 1178.0, 0.67),
-            ("reviewer.integrity", 1178.0, 0.67),
-            ("reviewer.performance", 1178.0, 0.67),
-            ("builder.reasoning", 1158.0, 0.23),
-            ("review-foreman", 1158.0, 0.23),
-            ("builder.ui", 1672.0, 0.29),
-            ("builder.text", 1157.0, 0.29),
-            ("researcher.web", 1155.0, 0.23),
+            ("builder.backend", 1173.0, 0.67),
+            ("builder.data", 1173.0, 0.67),
+            ("researcher.code", 1173.0, 0.67),
+            ("reviewer.correctness", 1173.0, 0.67),
+            ("reviewer.design", 1173.0, 0.67),
+            ("reviewer.integrity", 1173.0, 0.67),
+            ("reviewer.performance", 1173.0, 0.67),
+            ("builder.reasoning", 1087.0, 0.23),
+            ("review-foreman", 1087.0, 0.23),
+            ("builder.ui", 1674.0, 0.29),
+            ("builder.text", 1130.0, 0.29),
+            ("researcher.web", 1087.0, 0.23),
         ];
         for (seat, elo, price) in expected {
             let row = vibe_rows[seat];
@@ -375,5 +375,224 @@ mod tests {
         let payg = VibePoolStatus { auth: mork_types::usage::VibeAuth::PaygBlocked, ..ready.clone() };
         let ctx_payg = Ctx { vibe_status: &payg, ..ctx_ready };
         assert!(choose(&state, ctx_payg, &builder, Why::Start, None).is_err());
+    }
+
+    #[test]
+    fn shipped_table_coverage_cold_starts_and_cross_cli_parity() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use mork_types::config::{MISTRAL_5_0_FLASH, MISTRAL_5_FLASH, bench};
+
+        let raw: serde_json::Value = serde_json::from_str(super::SHIPPED).unwrap();
+        let rows = raw["scores"].as_array().unwrap();
+        assert_eq!(rows.len(), 849);
+
+        let expected_seats = [
+            "builder.reasoning",
+            "review-foreman",
+            "builder.ui",
+            "builder.backend",
+            "builder.data",
+            "builder.text",
+            "researcher.code",
+            "researcher.web",
+            "reviewer.correctness",
+            "reviewer.design",
+            "reviewer.integrity",
+            "reviewer.performance",
+        ];
+        let mut seat_order = Vec::<&str>::new();
+        let mut prev_elo = None::<f64>;
+        let mut models = BTreeSet::<&str>::new();
+        let mut model_efforts = BTreeSet::<(&str, &str)>::new();
+        let mut cli_model_efforts = BTreeSet::<(&str, &str, &str)>::new();
+        let mut by_cli = BTreeMap::<(&str, &str, &str), BTreeMap<&str, f64>>::new();
+        let mut text_elos = BTreeMap::<(&str, &str), f64>::new();
+        for row in rows {
+            let seat = row["seat"].as_str().unwrap();
+            let cli = row["cli"].as_str().unwrap();
+            let model = row["model"].as_str().unwrap();
+            let effort = row["effort"].as_str().unwrap();
+            let elo = row["elo"].as_f64().unwrap();
+            if seat_order.last().copied() != Some(seat) {
+                assert!(!seat_order.contains(&seat), "non-contiguous seat block: {seat}");
+                seat_order.push(seat);
+                prev_elo = None;
+            }
+            if let Some(prev) = prev_elo {
+                assert!(prev >= elo, "{seat}: {prev} < {elo}");
+            }
+            prev_elo = Some(elo);
+            models.insert(model);
+            model_efforts.insert((model, effort));
+            cli_model_efforts.insert((cli, model, effort));
+            if matches!(model, "claude-opus-5-5" | "claude-sonnet-5-5") {
+                by_cli.entry((seat, model, effort)).or_default().insert(cli, elo);
+            }
+            if seat == "builder.text" {
+                text_elos.insert((model, effort), elo);
+            }
+        }
+        assert_eq!(seat_order, expected_seats);
+        assert_eq!((models.len(), model_efforts.len(), cli_model_efforts.len()), (16, 68, 74));
+
+        // All 68 scored pairs return Some(G) matching builder.text Elos; all unscored slots return None.
+        let mut scored_priors = 0usize;
+        for &model in &models {
+            for effort in Effort::ALL {
+                match bench::benchmark(model, effort) {
+                    Some(g) => {
+                        scored_priors += 1;
+                        assert!(model_efforts.contains(&(model, effort.as_str())), "extra prior {model} {effort:?}");
+                        let expected_elo = (939.077_517_f64 + 5.996_185_f64 * g + 0.5).floor();
+                        assert_eq!(text_elos[&(model, effort.as_str())], expected_elo, "{model} {effort:?}");
+                    }
+                    None => assert!(!model_efforts.contains(&(model, effort.as_str())), "missing {model} {effort:?}"),
+                }
+            }
+        }
+        assert_eq!(scored_priors, 68);
+        assert_eq!(bench::benchmark("gpt-6-luna", Effort::Low), Some(8.20));
+        assert_eq!(bench::benchmark("gpt-6-luna", Effort::Max), Some(20.19));
+        for effort in [Effort::Medium, Effort::High, Effort::Xhigh] {
+            assert_eq!(bench::benchmark("gpt-6-luna", effort), None);
+        }
+        assert_eq!(bench::benchmark(MISTRAL_5_FLASH, Effort::Max), Some(31.83));
+        for effort in [Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh] {
+            assert_eq!(bench::benchmark(MISTRAL_5_FLASH, effort), None);
+        }
+        assert_eq!(bench::benchmark(MISTRAL_5_0_FLASH, Effort::Max), None);
+        assert_eq!(bench::benchmark("unknown-model", Effort::High), None);
+
+        // Claude and agy share exact Elos on every overlapping model/effort across all 12 seats.
+        let shared: Vec<_> = by_cli.into_iter().filter(|(_, m)| m.len() > 1).collect();
+        assert_eq!(shared.len(), 72);
+        for (key, elos) in shared {
+            assert_eq!(elos["claude"], elos["agy"], "{key:?}");
+        }
+    }
+
+    #[test]
+    fn shipped_table_reviewer_correctness_51_prefers_opus_56_and_falls_back_when_closed() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use mork_core::agents::choice::{Why, choose};
+        use mork_core::decide::Ctx;
+        use mork_core::messages::places::Who;
+        use mork_core::state::State;
+        use mork_types::CardId;
+        use mork_types::card::{Card, Mode, Stage};
+        use mork_types::choice::Difficulty;
+        use mork_types::reply::Role;
+        use mork_types::review::Review;
+        use mork_types::usage::{Account, ClaudeAccountStatus, Limit, VibePoolStatus};
+
+        let scores = super::shipped().unwrap();
+        let claude_only = crate::config::parse(concat!(
+            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n",
+            "[pools.max]\ncli = \"claude\"\nmonthly = 200\n",
+            "points_per_dollar = 0.24\nfable_points_per_dollar = 0.68\n",
+        ))
+        .unwrap();
+        let with_codex = crate::config::parse(concat!(
+            "[mork]\nproject = \"f\"\n[git]\nauthor = \"A <a@b>\"\n",
+            "[pools.max]\ncli = \"claude\"\nmonthly = 200\n",
+            "points_per_dollar = 0.24\nfable_points_per_dollar = 0.68\n",
+            "[pools.codex]\nmonthly = 200\n",
+        ))
+        .unwrap();
+        let now = 1_800_000_000_000;
+        let five_h = Some(now / 1000 + 4 * 3600);
+        let max_acc = Account { id: "max".into(), plan: "max".into() };
+        let mut state = State::default();
+        // Omit Claude weekly/fable rows so neutral_week gives Week::Fresh (factor 1.0); keep Codex open for fallback.
+        for (cli, account, window, resets_at) in [
+            (Cli::Claude, Some(max_acc), "5h", five_h),
+            (Cli::Codex, None, "week", Some(now / 1000 + 3 * 86_400)),
+            (Cli::Codex, None, "5h", five_h),
+        ] {
+            let lim = Limit {
+                cli,
+                account,
+                bucket: "account".into(),
+                window: window.into(),
+                percent: Some(0),
+                resets_at,
+                reached: false,
+                seen_ms: now,
+            };
+            state.limits.insert(lim.key(), lim);
+        }
+        state.cards.insert(
+            CardId::new("f-1"),
+            Card {
+                id: CardId::new("f-1"),
+                project: "f".into(),
+                mode: Mode::Full,
+                stage: Stage::Merging,
+                ..Card::default()
+            },
+        );
+        state.cards.insert(
+            CardId::new("r-1"),
+            Card {
+                id: CardId::new("r-1"),
+                project: "f".into(),
+                mode: Mode::Review,
+                stage: Stage::Review,
+                review: Some(Box::new(Review { of: Some(CardId::new("f-1")), ..Review::default() })),
+                ..Card::default()
+            },
+        );
+        let mut builder = mork_core::post::new_agent(&Who {
+            key: "f-1/builder".into(),
+            seat: "builder".into(),
+            role: Role::Builder,
+            place: "f-1".into(),
+        });
+        builder.makers.insert("anthropic".into());
+        state.agents.insert(builder.key.clone(), builder);
+        let mut reviewer = mork_core::post::new_agent(&Who {
+            key: "r-1/reviewer-1".into(),
+            seat: "reviewer".into(),
+            role: Role::Reviewer,
+            place: "r-1".into(),
+        });
+        reviewer.difficulty =
+            Some(Difficulty::Topics(BTreeMap::from([(Topic::Correctness, Rating::of_tenths(51).unwrap())])));
+        let (ports, accounts) =
+            (BTreeSet::new(), BTreeMap::from([("max".into(), ClaudeAccountStatus::ready_with("stamp"))]));
+        let vibe_status = VibePoolStatus::default();
+        let ctx = Ctx {
+            now,
+            config: &claude_only,
+            unavailable_ports: &ports,
+            claude_accounts: &accounts,
+            vibe_status: &vibe_status,
+            reservation_costs: None,
+            scores: &scores,
+            faults: false,
+            skip_stall_nudges: true,
+        };
+        let picked = choose(&state, ctx, &reviewer, Why::Start, None).unwrap();
+        assert_eq!(
+            (picked.choice.cli, picked.choice.model.as_str(), picked.choice.effort),
+            (Cli::Claude, "claude-opus-5-6", Effort::Xhigh)
+        );
+        let cands = picked.record["candidates"].as_array().unwrap();
+        let opus = cands.iter().find(|c| c["model"] == "claude-opus-5-6" && c["effort"] == "xhigh").unwrap();
+        let fable = cands.iter().find(|c| c["model"] == "claude-fable-5-2" && c["effort"] == "medium").unwrap();
+        assert_eq!((opus["penalty"].as_f64(), opus["factor"].as_f64()), (Some(35.0), Some(1.0)));
+        assert_eq!((fable["penalty"].as_f64(), fable["factor"].as_f64()), (Some(35.0), Some(1.0)));
+        assert!((opus["score"].as_f64().unwrap() - 1304.67).abs() < 0.01);
+        assert!(opus["score"].as_f64().unwrap() > fable["score"].as_f64().unwrap());
+
+        // Closing Claude's 5h window falls back to Codex on the same reviewer request.
+        for lim in state.limits.values_mut().filter(|l| l.cli == Cli::Claude && l.window == "5h") {
+            lim.reached = true;
+        }
+        let ctx_fallback = Ctx { config: &with_codex, ..ctx };
+        let fallback = choose(&state, ctx_fallback, &reviewer, Why::PoolClosed, None).unwrap();
+        assert_eq!(fallback.choice.cli, Cli::Codex);
     }
 }
