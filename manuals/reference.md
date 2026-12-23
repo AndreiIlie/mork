@@ -937,6 +937,7 @@ Moves the pin: the build Mork runs at its next start, or reloads to.
 Answers `{"pin": {"commit"}}`.
 The move is logged in `pins.log` with who made it; nothing reloads.
 Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, an unsettled job has a format or reply schema the build doesn't read, or a sandbox exists whose relay speaks a protocol the build doesn't take.
+With a living sandbox, omitted relay protocols ask the target binary first; an explicit list stays final, and an unknown or mismatched answer refuses.
 
 For the orchestrators: every pin, manual or automatic, also points `~/.local/bin/mork` at the pinned build.
 A completed reload does the same for its target, so terminal commands follow the selected version without another `install --path`.

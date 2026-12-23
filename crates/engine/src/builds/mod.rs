@@ -94,9 +94,9 @@ pub struct Manifest {
     pub protocol: u32,
     pub job_formats: Vec<u32>,
     pub reply_schemas: Vec<u32>,
-    /// Absent in the manifests of builds that know no relay.
+    /// Absent in manifests written by installers that knew no relay; `Some([])` is explicit.
     #[serde(default)]
-    pub relay_protocols: Vec<u32>,
+    pub relay_protocols: Option<Vec<u32>>,
     pub built_ms: i64,
 }
 
@@ -107,7 +107,7 @@ impl Manifest {
             state_newest: self.state_newest,
             job_formats: self.job_formats.clone(),
             reply_schemas: self.reply_schemas.clone(),
-            relay_protocols: self.relay_protocols.clone(),
+            relay_protocols: self.relay_protocols.clone().unwrap_or_default(),
         }
     }
 }
@@ -195,7 +195,7 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, with_web: bool) -> Resu
         protocol: u32::try_from(v["protocol"].as_u64().unwrap_or(0)).unwrap_or(0),
         job_formats: list(&v["job_formats"]),
         reply_schemas: list(&v["reply_schemas"]),
-        relay_protocols: list(&v["relay_protocols"]),
+        relay_protocols: Some(list(&v["relay_protocols"])),
         built_ms: clock::now_ms(),
     };
     let tmp = home.builds().join(format!(".tmp-{commit}"));
@@ -385,11 +385,22 @@ pub fn check_target(
         why: Refusal::NoBuild { short: format!("{commit}: {e}") },
         backups: None,
     })?;
-    let target = mork_core::maintenance::reload::Target {
-        manifest: manifest(home, &full).map(|m| m.ranges()),
+    let loaded = manifest(home, &full);
+    let relay_omitted = loaded.as_ref().is_some_and(|m| m.relay_protocols.is_none());
+    let mut target = mork_core::maintenance::reload::Target {
+        manifest: loaded.map(|m| m.ranges()),
         on_master: git::on_master(home, &repo, &base, &full) == Some(true),
     };
-    match mork_core::maintenance::reload::refusal(&full, &target, state_version, unsettled, under_way) {
+    let mut refused = mork_core::maintenance::reload::refusal(&full, &target, state_version, unsettled, under_way);
+    // Trust checks precede `Relay` in `refusal`, so the target runs only after they pass.
+    if matches!(refused, Some(Refusal::Relay { .. })) && relay_omitted {
+        let protocols = target_relay_protocols(home, &full)?;
+        if let Some(m) = target.manifest.as_mut() {
+            m.relay_protocols = protocols;
+        }
+        refused = mork_core::maintenance::reload::refusal(&full, &target, state_version, unsettled, under_way);
+    }
+    match refused {
         Some(why @ Refusal::StateVersion { .. }) => Err(BuildError::Refused { why, backups: Some(backups(home)) }),
         Some(why) => Err(BuildError::Refused { why, backups: None }),
         None => Ok(full),
@@ -411,6 +422,53 @@ pub fn check_target_config(home: &Home, commit: &str) -> Result<(), BuildError> 
     match stderr.trim() {
         "" => Err(BuildError::Bad(why)),
         detail => Err(BuildError::Bad(format!("{why}: {detail}"))),
+    }
+}
+
+fn relay_unknown(reason: impl std::fmt::Display) -> BuildError {
+    BuildError::Bad(format!("the target build's relay support couldn't be established: {reason}"))
+}
+
+fn target_relay_protocols(home: &Home, full: &str) -> Result<Vec<u32>, BuildError> {
+    let bin = binary(home, full);
+    let program = bin.to_str().ok_or_else(|| relay_unknown("the target build's path isn't UTF-8"))?;
+    let output = launch::short(home.root(), &[program, "version", "--json"], Path::new("."), Duration::from_secs(5))
+        .map_err(relay_unknown)?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let why = format!("version --json exited {}", output.status);
+        return Err(match stderr.trim() {
+            "" => relay_unknown(why),
+            detail => relay_unknown(format!("{why}: {detail}")),
+        });
+    }
+    parse_relay_protocols(full, &output.stdout)
+}
+
+fn parse_relay_protocols(full: &str, stdout: &[u8]) -> Result<Vec<u32>, BuildError> {
+    let v: serde_json::Value =
+        serde_json::from_slice(stdout).map_err(|e| relay_unknown(format!("version --json output isn't JSON: {e}")))?;
+    if !v.is_object() {
+        return Err(relay_unknown("version --json output isn't a JSON object"));
+    }
+    match v.get("commit").and_then(serde_json::Value::as_str) {
+        Some(got) if got == full => {}
+        Some(got) => return Err(relay_unknown(format!("version --json reported commit `{got}`, not {full}"))),
+        None => return Err(relay_unknown("version --json reported no commit")),
+    }
+    match v.get("dirty").and_then(serde_json::Value::as_bool) {
+        Some(false) => {}
+        Some(true) => return Err(relay_unknown("version --json reported dirty true")),
+        None => return Err(relay_unknown("version --json didn't report dirty as false")),
+    }
+    match v.get("relay_protocols") {
+        None => Ok(Vec::new()),
+        Some(serde_json::Value::Array(items)) => items
+            .iter()
+            .map(|x| x.as_u64().and_then(|n| u32::try_from(n).ok()))
+            .collect::<Option<Vec<u32>>>()
+            .ok_or_else(|| relay_unknown("version --json reported malformed relay_protocols")),
+        Some(_) => Err(relay_unknown("version --json reported malformed relay_protocols")),
     }
 }
 
