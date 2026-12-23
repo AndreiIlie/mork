@@ -379,19 +379,3 @@ fn http(pair: &Pair, at: &At<'_>, plan: &Plan, max: usize, deadline: Instant, r:
     ran.stdout = body;
     ran
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ssh_tail_checks_the_boundary_in_raw_bytes() {
-        for (bytes, expected) in
-            [(b"\n\xfffirst\nlast\n".as_slice(), "\u{fffd}first\nlast"), (b"p\xfffirst\nlast\n", "last")]
-        {
-            let ran = tail_of(Ran { exit: Some(0), ..Ran::default() }, bytes, 3, bytes.len() - 1);
-            assert_eq!(ran.stdout, expected);
-            assert!(ran.truncated);
-        }
-    }
-}

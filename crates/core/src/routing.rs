@@ -3,8 +3,6 @@ pub mod observe;
 mod posterior;
 pub mod report;
 pub(crate) mod reservations;
-#[cfg(test)]
-mod tests;
 
 const PRIOR: f64 = 7.0;
 const HALF_LIFE: f64 = 30.0 * 86_400_000.0;

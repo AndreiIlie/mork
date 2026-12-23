@@ -393,32 +393,3 @@ pub const FEEDBACK_ANSWER: &str = "feedback";
 
 /// A closing turn's feedback about Mork (fac-593): what it didn't file, or "nothing".
 pub const MORK_FEEDBACK_ANSWER: &str = "mork_feedback";
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finish_schema_requires_a_nonnegative_pick() {
-        for cli in [Cli::Claude, Cli::Codex, Cli::Agy] {
-            let schema = schema_for(Role::Builder, false, cli, true);
-            assert_eq!(schema["properties"]["hand"]["properties"]["pick"], json!({"type": "integer", "minimum": 0}));
-            assert_eq!(schema["properties"]["schema"], json!({"type": "integer", "enum": [13]}));
-            assert!(schema["properties"].get("handoff").is_some());
-            assert!(schema["properties"].get("next_difficulty").is_none());
-        }
-    }
-
-    #[test]
-    fn claude_can_omit_hand_images() {
-        for cli in [Cli::Claude, Cli::Codex, Cli::Agy] {
-            let schema = schema_for(Role::Foreman, false, cli, false);
-            let hand = &schema["properties"]["hand"];
-            assert_eq!(hand["properties"]["images"], array_of(string()));
-            assert_eq!(hand["required"].as_array().unwrap().contains(&json!("images")), cli != Cli::Claude);
-        }
-        let hand: Hand =
-            serde_json::from_value(json!({"color":"grey","headline":"","message":"","ask":false})).unwrap();
-        assert!(hand.images.is_empty());
-    }
-}

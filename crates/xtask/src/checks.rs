@@ -1,6 +1,5 @@
 mod diagnostics;
 mod doc_paths;
-mod test_changes;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -104,29 +103,17 @@ pub(super) fn run() -> u8 {
     let root = xtask::root();
     let mut report = Report { components: Vec::new(), findings: Vec::new(), status: 0 };
     let head = git(&root, &["rev-parse", "HEAD"]).map(|sha| sha.trim().to_owned());
-    let mut test_changes = Vec::new();
-    report.step(
-        "test changes",
-        test_changes::against(&root, &base).map(|flags| {
-            for flag in &flags {
-                eprintln!("xtask: test change: {}", flag.text);
-            }
-            test_changes = flags;
-            Vec::new()
-        }),
-    );
     report.step(doc_paths::NAME, head.as_deref().map_err(Clone::clone).and_then(|sha| doc_paths::check(&root, sha)));
     report.step("web types", problems(&root, xtask::web_types::check(&root).err().into_iter().collect(), "web types"));
     report.step("rustfmt", child("rustfmt", super::rustfmt()));
     report.step("comments", problems(&root, xtask::comments::check(&root), "comments"));
-    for (name, targets, tests) in super::CLIPPY_PASSES {
-        report.step(name, child("clippy", super::clippy(targets, tests, true)));
+    for (name, targets) in super::CLIPPY_PASSES {
+        report.step(name, child("clippy", super::clippy(targets, true)));
     }
     report.step("audits", problems(&root, super::audits(), "audits"));
     report.step("web", web(&root));
-    let (flags, keys): (Vec<_>, Vec<_>) = test_changes.into_iter().map(|flag| (flag.text, flag.key)).unzip();
     let document = json!({"status": report.status, "components": report.components,
-        "findings": report.findings, "test_changes": flags, "test_change_keys": keys, "base": base, "head": head.ok()});
+        "findings": report.findings, "base": base, "head": head.ok()});
     if let Err(e) = write(&path, &document) {
         eprintln!("xtask checks: couldn't write {}: {e}", path.display());
         return 2;

@@ -116,16 +116,14 @@ fn core_forbidden(seen: &Seen) -> Option<String> {
     }
 }
 
-// Every crate but the test tools (`fakes`, `xtask`), no tests.
+// Every crate but `xtask`, no tests.
 fn audited(root: &Path) -> Vec<(String, String)> {
     walk::rust_files(&root.join("crates"))
         .into_iter()
         .filter_map(|f| {
             let rel = walk::rel(root, &f);
-            let skip = rel.starts_with("crates/fakes/")
-                || rel.starts_with("crates/xtask/")
-                || walk::is_test_file(Path::new(&rel))
-                || rel.ends_with("/build.rs");
+            let skip =
+                rel.starts_with("crates/xtask/") || walk::is_test_file(Path::new(&rel)) || rel.ends_with("/build.rs");
             if skip {
                 return None;
             }

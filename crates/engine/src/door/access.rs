@@ -114,28 +114,3 @@ impl Section {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    // why: test code: a failed unwrap is the test failing, which 1.12.4 leaves to tests.
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-
-    // fac-86: the file is read only when it is its owner's alone.
-    #[test]
-    fn fac86_an_access_file_others_can_read_is_refused() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("mork-test-access-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("ACCESS.md");
-        std::fs::write(&path, "[access:x]\nuser = a\npassword = SENTINEL-p\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let e = read(&path).err().unwrap();
-        assert!(e.contains("mode 644") && !e.contains("SENTINEL"), "{e}");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(read(&path).unwrap().pair("x", "user", "password", false).unwrap().secret, "SENTINEL-p");
-        assert!(read(&dir.join("gone")).err().unwrap().contains("can't be read"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}

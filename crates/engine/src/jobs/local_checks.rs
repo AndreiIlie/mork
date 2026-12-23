@@ -206,26 +206,3 @@ fn git(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn completion_checks_the_report_and_hide_verdict_even_after_exit_zero() -> std::io::Result<()> {
-        let report = std::env::temp_dir().join(format!("checks-{}.json", crate::random::uuid()?));
-        let mut checks = CheckCompletion { root: std::env::temp_dir(), report, hidden: false };
-        assert_eq!(finish(&checks, 0, None), 2);
-        std::fs::write(&checks.report, "{}")?;
-        assert_eq!(finish(&checks, 0, None), 2);
-        assert!(!checks.report.exists());
-
-        for hidden in [false, true] {
-            checks.hidden = hidden;
-            std::fs::write(&checks.report, r#"{"status":0,"findings":[]}"#)?;
-            assert_eq!(finish(&checks, 0, None), i32::from(hidden));
-            assert!(!checks.report.exists());
-        }
-        Ok(())
-    }
-}

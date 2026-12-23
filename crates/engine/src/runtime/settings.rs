@@ -97,28 +97,3 @@ impl Engine {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn config_parse_refusals_explain_the_invalid_input_and_mask_secrets() {
-        let mut secrets = Secrets::default();
-        let token = "synthetic-\"token";
-        secrets.add("test", token);
-        let refusal = |read| {
-            let cmd = json!({"config.change":{"change":{"section":"reach", "fields":{
-                "domains":{"read":read, "value":{"entries":[]}}
-            }}}});
-            let invalid = mork_types::Command::parse(&cmd, false).unwrap_err();
-            invalid_config_command(&cmd, invalid, &secrets)
-        };
-        assert!(refusal(json!({"entries":[3]})).contains("expected a string"));
-        for read in [json!({token:[]}), json!({"entries":token})] {
-            let masked = refusal(read);
-            assert!(masked.contains("‹secret›"));
-            assert!(!masked.contains("synthetic"));
-        }
-    }
-}

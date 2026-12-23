@@ -26,8 +26,5 @@ percent-encoding.workspace = true
 httparse.workspace = true
 shlex.workspace = true
 
-[dev-dependencies]
-fastrand.workspace = true
-
 [lints]
 workspace = true

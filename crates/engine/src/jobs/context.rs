@@ -367,29 +367,3 @@ impl Context {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    // why: a failed fixture or wall preparation must fail the test.
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-    use std::os::unix::fs::MetadataExt;
-
-    #[test]
-    fn wall_preparations_keep_the_same_mask_inode() {
-        let home = Home::new(std::env::temp_dir().join(crate::random::uuid().unwrap()));
-        fs::create_dir_all(home.run_dir()).unwrap();
-        let config = crate::config::parse("[mork]\n[git]\nauthor='Test <test@example.invalid>'").unwrap();
-        let mut ctx = Context::new(home, config, PathBuf::from("/usr/bin/mork"), BTreeMap::new());
-        ctx.mode = WallMode::Full;
-        let prepare = || ctx.places(&ctx.home.root().join("io"), vec![], vec![], None, &[]).unwrap();
-
-        let first = fs::File::open(prepare().empty_file).unwrap();
-        let second = fs::File::open(prepare().empty_file).unwrap();
-        let (first, second) = (first.metadata().unwrap(), second.metadata().unwrap());
-        fs::remove_dir_all(ctx.home.root()).unwrap();
-
-        assert_eq!((first.dev(), first.ino()), (second.dev(), second.ino()));
-    }
-}

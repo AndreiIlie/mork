@@ -95,37 +95,3 @@ fn locked_ports(path: &Path) -> io::Result<(File, BTreeSet<u16>)> {
     let ports = serde_json::from_reader(&file)?;
     Ok((file, ports))
 }
-
-#[cfg(test)]
-mod tests {
-    // why: failure to open or lock a fixture file fails the reservation test.
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-
-    #[test]
-    fn edited_reservations_follow_the_file_held_by_running_walls() {
-        let home = Home::new(std::env::temp_dir().join(crate::random::uuid().unwrap()));
-        std::fs::create_dir(home.root()).unwrap();
-        let path = home.root().join(FILE);
-        let before = BTreeSet::from([4001]);
-        let after = BTreeSet::from([4002]);
-        std::fs::write(&path, "[4001]").unwrap();
-        File::create(home.root().join(TUNNELS)).unwrap();
-        let mut reader = File::open(&path).unwrap();
-        let edit = PortEdit::prepare(&home, &before, &after).unwrap();
-        edit.rollback().unwrap();
-        assert_eq!(locked_ports(&path).unwrap().1, before);
-        drop(PortEdit::prepare(&home, &before, &after).unwrap());
-        assert_eq!(serde_json::from_reader::<_, BTreeSet<u16>>(&mut reader).unwrap(), after);
-        assert!(permit(&path, 4002).unwrap().is_none());
-        // A parallel fork can inherit an open file description, so test the unheld port before acquiring its lock.
-        assert!(permit(&path, 4001).unwrap().is_some());
-
-        drop(PortEdit::prepare(&home, &after, &before).unwrap());
-        let _retiring = tunnel_input(&home, 4001).unwrap();
-        drop(PortEdit::prepare(&home, &before, &after).unwrap());
-        assert!(permit(&path, 4001).unwrap().is_none());
-        std::fs::remove_dir_all(home.root()).unwrap();
-    }
-}

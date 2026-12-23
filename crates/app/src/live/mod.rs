@@ -1,5 +1,5 @@
 //! The operator's check of the walls and the real CLIs (1.11); any failure exits 1.
-//! The CLIs are whatever `claude` and `codex` the toolchains and PATH give, so a test runs it with the fakes.
+//! The CLIs are whatever `claude` and `codex` the toolchains and PATH give.
 
 mod deny;
 mod logins;

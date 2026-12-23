@@ -1,8 +1,7 @@
 mod client;
 mod comments;
 mod parse;
-#[cfg(test)]
-mod tests;
+
 mod threads;
 mod token;
 

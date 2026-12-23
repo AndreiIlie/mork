@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "cargo xtask: check, the audits, snapshots, the suite's two passes and hygiene."
+description = "cargo xtask: check, checks, audits, web build and wire-type generation."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,7 +9,6 @@ publish.workspace = true
 serde.workspace = true
 serde_derive_internals = "0.29"
 serde_json.workspace = true
-sha2.workspace = true
 toml.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
 syn = { version = "2", features = ["full", "visit"] }

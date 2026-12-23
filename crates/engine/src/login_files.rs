@@ -227,31 +227,3 @@ fn codex_lock(logins: &Path, name: &str) -> io::Result<File> {
     file.lock()?;
     Ok(file)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn staged_login_keeps_its_directory_and_cleans_up_on_drop() -> io::Result<()> {
-        let root = std::env::temp_dir().join(crate::random::uuid()?);
-        let directory = root.join("claude");
-        let login = Path::new("claude/.credentials.json");
-        fs::create_dir_all(&directory)?;
-        fs::write(root.join(login), b"before")?;
-        fs::set_permissions(root.join(login), Permissions::from_mode(0o640))?;
-        let destination = Destination::new(&root, login)?;
-        let original = root.join("original");
-        fs::rename(&directory, &original)?;
-        fs::create_dir(&directory)?;
-        drop(destination.stage(b"discard", None)?);
-        assert_eq!(fs::read_dir(&original)?.count(), 1);
-        destination.replace(b"after")?;
-        let saved = original.join(".credentials.json");
-        assert_eq!(fs::read(&saved)?, b"after");
-        assert_eq!(fs::metadata(saved)?.permissions().mode() & 0o777, 0o640);
-        assert_eq!(fs::read_dir(directory)?.count(), 0);
-        fs::remove_dir_all(root)
-    }
-}

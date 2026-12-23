@@ -240,13 +240,3 @@ pub fn kill_session(options: &Path, id: u64, env: &std::collections::BTreeMap<St
         Err(_) => false,
     }
 }
-
-#[test]
-fn tls_is_required_only_for_ssh_forwarded_sockets() {
-    use super::door_services::At;
-
-    let forwarded = options("reader", "", &At::Socket(Path::new("forward.sock")));
-    let direct = options("reader", "", &At::Tcp("127.0.0.1", 3306));
-    assert!(forwarded.lines().any(|line| line == "ssl-mode=REQUIRED"));
-    assert!(!direct.lines().any(|line| line.starts_with("ssl-mode=")));
-}

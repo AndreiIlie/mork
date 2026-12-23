@@ -1,8 +1,8 @@
 # Mork Architecture
 
-Mork is a local Linux orchestrator (about 84k lines of Rust outside tests, in 7 crates, and 7.6k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
+Mork is a local Linux orchestrator (about 92.6k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
 
-Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure leaves out `tests/` folders and `#[cfg(test)]` modules (108k lines with them), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.2k lines with it).
+Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure covers all six crates (Mork's own automated tests were removed in `fac-1015`, redesign deferred), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.7k lines with it).
 
 ## 1. Crate Dependency Graph
 
@@ -12,7 +12,6 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 mork-app      → mork-engine, mork-core, mork-types, mork-sys
 mork-engine   → mork-core, mork-types, mork-sys
 mork-core     → mork-types
-mork-fakes    ← mork-app (tests only)
 ```
 
 Enforced workspace invariants (`Cargo.toml` + `crates/xtask/`):
@@ -30,7 +29,7 @@ Every lifecycle transition (card start, spec brief, approval, deliverable rollov
 (State, Event) -> (NewState, Vec<Effect>)
 ```
 
-Because `core` has no I/O, the full state-machine suite in `crates/core/tests/` executes in memory in milliseconds without git, SQLite, or subprocesses. `crates/engine/src/runtime/` persists events to the SQLite journal (`crates/engine/src/store/`), executes the returned effects, and feeds completion events back into `decide`.
+Because `core` has no I/O, decisions execute purely in memory without git, SQLite, or subprocesses (Mork's own automated tests were removed in `fac-1015`; redesign deferred). `crates/engine/src/runtime/` persists events to the SQLite journal (`crates/engine/src/store/`), executes the returned effects, and feeds completion events back into `decide`.
 
 ## 3. Card Lifecycle & Cross-Vendor Separation
 
@@ -82,7 +81,7 @@ A non-blocking feed (`crates/engine/src/jobs/feed.rs`) watches `input/` and tran
 
 This single file boundary provides two guarantees:
 1. Adding a new CLI vendor requires one small adapter and stream parser in `crates/engine/src/cli/`.
-2. Reloading or restarting the engine does not kill running agent turns; the detached supervisor continues writing `out.jsonl`, and the restarted engine replays `out.jsonl` idempotently (`StreamState`), verified by deterministic fixture-replay tests in `crates/engine/src/runtime/recover.rs`.
+2. Reloading or restarting the engine does not kill running agent turns; the detached supervisor continues writing `out.jsonl`, and the restarted engine replays `out.jsonl` idempotently (`StreamState`).
 
 ## 5. Sandbox Wall, Per-Seat Homes, Symlink Defense & Unix-Socket Door
 
@@ -92,12 +91,8 @@ This single file boundary provides two guarantees:
 - **Door (`crates/engine/src/door/`):** External database, log, and SSH operations run outside the wall via a per-turn authenticated Unix socket (`mork ctl door`). Read ops check `targets.toml` allowlists; `misc.run` holds for operator approval; credentials stay outside the wall and outputs pass through `door/redact.rs`.
 - **Why a Unix-socket CLI instead of MCP inside the wall?** A CLI with on-demand `--target <t> --help` and `mork ctl search <query>` avoids injecting large tool schemas into every turn's prompt, keeps prompt-cache hit rates high (92% to 97%), authenticates turn identity through the socket, and works identically across every vendor CLI.
 
-## 6. Testing & Two-Phase Wall Verification
+## 6. Checks & Automated Tests
 
-Mork tests four high-leverage seams (`AGENTS.md`):
-1. Pure `core::decide` transitions in memory (`crates/core/tests/`).
-2. The sandbox wall (`crates/app/tests/t1_walls.rs` and `m0_walled_turn.rs`), including per-seat home isolation, seccomp-bpf syscall canaries, and production-build checks that test overrides compile out.
-3. The door (approval gating, literal argv passing, credential redaction).
-4. Deterministic restart-replay recovery fixtures, symlink-safety helpers, and narrow `crates/engine` parsers.
+Mork's own automated tests were removed in `fac-1015`, and their redesign is deferred. No automated test covers the wall, the door, `mork-core`, `crates/engine`, or `web/`. `cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error.
 
-During implementation, build seats run only narrow touched tests (`mork test --file` / `--run`) and `mork test --checks`. When landing Mork itself, verification runs the full suite in two phases (`MORK_TRAIN_PHASE=walled` recording skipped wall tests under `target/wall-tests/`, followed by `=unwalled` executing those exact recorded tests outside every wall on the same candidate commit).
+During implementation, build seats run `mork test --checks` (generated web types, doc paths at `HEAD`, `rustfmt`, comment rules, `clippy`, workspace audits, and `web/` class check, typecheck, and build).

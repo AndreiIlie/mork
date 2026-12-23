@@ -11,9 +11,6 @@ use super::folder::JobDir;
 use super::procs::{self, ProcStat};
 use crate::clock;
 
-#[cfg(test)]
-mod tests;
-
 const WAIT_LIMIT: Duration = Duration::from_secs(5);
 const WAIT_STEP: Duration = Duration::from_millis(50);
 

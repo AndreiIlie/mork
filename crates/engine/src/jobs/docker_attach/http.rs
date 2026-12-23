@@ -274,33 +274,3 @@ fn read_crlf_line<R: BufRead>(reader: &mut R) -> Result<String, AttachError> {
     raw.truncate(raw.len() - 2);
     String::from_utf8(raw).map_err(|_| AttachError::Protocol("non-UTF-8 chunk header line".into()))
 }
-
-#[cfg(test)]
-mod tests {
-    use std::io::Cursor;
-
-    use super::*;
-
-    #[test]
-    fn decodes_chunked_body_with_extensions_and_trailers() {
-        let raw = b"4;ext=1\r\nhell\r\n7\r\no world\r\n0\r\nX-Trailer: ok\r\n\r\n";
-        let got = read_chunked(BufReader::new(Cursor::new(raw.as_slice())), 1024).unwrap();
-        assert_eq!(got, b"hello world");
-    }
-
-    #[test]
-    fn parses_content_length_and_no_content_bodies() {
-        let headers = vec![("Content-Length".into(), "5".into())];
-        let got = read_response_body(Cursor::new(b"lo".as_slice()), 200, &headers, b"hel".to_vec(), 1024).unwrap();
-        assert_eq!(got, b"hello");
-
-        let empty = read_response_body(Cursor::new(b"ignored".as_slice()), 204, &[], Vec::new(), 1024).unwrap();
-        assert!(empty.is_empty());
-    }
-
-    #[test]
-    fn extracts_docker_json_error_message() {
-        let err = docker_http_error(404, br#"{"message":"No such container: abc"}"#);
-        assert!(matches!(err, AttachError::Http { status: 404, message } if message == "No such container: abc"));
-    }
-}

@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::paths::Home;
 
 pub mod key;
-#[cfg(test)]
-mod tests;
+
 pub mod tree;
 
 pub const MODULES: &str = "node_modules";

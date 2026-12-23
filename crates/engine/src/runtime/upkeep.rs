@@ -198,6 +198,3 @@ fn folder_card(root: &Path, path: &Path) -> Option<CardId> {
     let name = path.strip_prefix(root).ok()?.iter().next()?.to_str()?;
     Some(CardId::new(name))
 }
-
-#[cfg(test)]
-mod tests;

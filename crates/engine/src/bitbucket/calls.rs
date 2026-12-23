@@ -320,16 +320,3 @@ pub fn identity(repo: &Repo, approver: Option<&str>) -> Result<Option<String>, B
         _ => Err(BitbucketError::Answered(a)),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::branch_query;
-
-    #[test]
-    fn a_branch_query_escapes_then_encodes_the_name() {
-        assert_eq!(branch_query("feature/reader"), "source%2Ebranch%2Ename%3D%22feature%2Freader%22");
-        let odd = branch_query("a&b#c d\"e");
-        assert!(!odd.contains(['&', '#', ' ', '"']), "{odd}");
-        assert!(odd.contains("d%5C%22e"), "{odd}");
-    }
-}

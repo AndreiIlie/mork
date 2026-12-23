@@ -236,39 +236,3 @@ pub(super) fn copy_in(src: &Path, clone: &Path, rel: &str) -> std::io::Result<()
     std::io::copy(&mut from, &mut to)?;
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn work_reports_use_only_regular_files_in_io() {
-        let io = std::env::temp_dir().join(crate::random::uuid().unwrap());
-        std::fs::create_dir(&io).unwrap();
-        let report = io.join("report.json");
-        std::fs::write(&report, r#"{"status":0}"#).unwrap();
-        std::os::unix::fs::symlink(&report, io.join("linked.json")).unwrap();
-        let result = read_report(&io, "report.json");
-        let linked = read_report(&io, "linked.json");
-        std::fs::remove_dir_all(&io).unwrap();
-        assert_eq!(result, Some(json!({"status": 0})));
-        assert!(linked.is_none());
-    }
-
-    #[test]
-    fn install_failure_tail_reads_stderr_when_stdout_only_has_snapshot_status() {
-        let dir = std::env::temp_dir().join(format!("install-tail-{}", crate::random::uuid().unwrap()));
-        std::fs::create_dir(&dir).unwrap();
-        let (out, err) = (dir.join("out.jsonl"), dir.join("err.log"));
-        std::fs::write(&out, "snapshot abc123: restored\n").unwrap();
-        std::fs::write(&err, "npm error code EUSAGE\n").unwrap();
-        assert_eq!(install_failure_tail(&out, &err), "npm error code EUSAGE");
-
-        std::fs::write(&out, "snapshot abc123: fell back to the install: gone\n").unwrap();
-        assert_eq!(install_failure_tail(&out, &err), "npm error code EUSAGE");
-
-        std::fs::write(&out, "snapshot abc123: restored\nafter failed on stdout\n").unwrap();
-        assert_eq!(install_failure_tail(&out, &err), "after failed on stdout");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-}

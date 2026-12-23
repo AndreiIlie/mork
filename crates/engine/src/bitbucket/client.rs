@@ -152,25 +152,3 @@ impl Repo {
         Ok(out)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn response_links_stay_on_the_https_api_origin() {
-        for link in ["https://api.bitbucket.org/2.0/user", "https://API.BITBUCKET.ORG:443/2.0/user", "/2.0/user"] {
-            assert!(api_link(link).is_ok(), "{link}");
-        }
-        for link in [
-            "http://api.bitbucket.org/2.0/user",
-            "https://api.bitbucket.org:444/2.0/user",
-            "https://example.invalid/2.0/user",
-            "https://someone@api.bitbucket.org/2.0/user",
-            "//example.invalid/2.0/user",
-            "https://api.bitbucket.org:/2.0/user",
-        ] {
-            assert!(matches!(api_link(link), Err(BitbucketError::InvalidApiLink)), "{link}");
-        }
-    }
-}

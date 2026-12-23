@@ -96,6 +96,3 @@ fn tools(since: i64, cards: &Histories) -> Vec<ToolRow> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests;

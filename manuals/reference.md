@@ -2411,7 +2411,7 @@ A command that exits 124 on its own gets no timeout message.
 Its output goes to the log, and once the command ends it prints, on a failure, what failed (the failed tests with their panics and rustc's errors, read as the suite's report reads them) and the output's last 30 lines; on a pass its last 5; then `The full log: <path>`.
 After a handover to a new build of Mork, the resumed run prints the same.
 
-Example: `mork test --run cargo test -p mork-core --test reviewer_history`
+Example: `mork test --run cargo test -p my-crate --test my_test`
 
 ### mork test --walls
 

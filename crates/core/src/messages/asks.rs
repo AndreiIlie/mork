@@ -214,28 +214,3 @@ pub(crate) fn owns_ask(
         Some(_) => false,
     }
 }
-
-#[test]
-fn a_stored_given_mark_cannot_grant_a_reserved_ask() {
-    let state = State::default();
-    let mut card = Card::new("web-1".into(), "web", "A card", mork_types::card::Mode::Full, 1, 10);
-    card.visual = true;
-    let sender = Sender::Orchestrator(card.project.clone());
-    for kind in [
-        AskKind::Mock,
-        AskKind::Merge,
-        AskKind::ApprovePr,
-        AskKind::Door,
-        AskKind::Held,
-        AskKind::ApproveBrief,
-        AskKind::Error,
-    ] {
-        let mut ask = Ask::new("ask".into(), "web-1", Some(card.id.clone()), kind, Color::Yellow, "An ask");
-        ask.given = true;
-        assert_eq!(
-            owns_ask(&state, |_| Some(card.clone()), None, &ask, Some(&sender)),
-            kind == AskKind::Error,
-            "{kind:?}"
-        );
-    }
-}

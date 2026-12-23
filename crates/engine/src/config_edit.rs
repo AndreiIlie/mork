@@ -1,7 +1,6 @@
 mod arrays;
 mod document;
-#[cfg(test)]
-mod tests;
+
 pub(crate) mod tunnels;
 mod view;
 

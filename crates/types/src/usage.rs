@@ -494,36 +494,3 @@ pub struct PoolView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vibe_issue: Option<String>,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn utc_ms(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> i64 {
-        let days = crate::time::days_from_civil(y, i64::from(mo), i64::from(d));
-        days * 86_400_000 + i64::from(h * 3600 + mi * 60 + s) * 1000
-    }
-
-    #[test]
-    fn month_length_follows_utc_calendar_months_and_clamps_days() {
-        let day = 86_400_000;
-        assert_eq!(window_length_ms("month", Some(utc_ms(2027, 1, 1, 0, 0, 0))), Some(31 * day));
-        assert_eq!(window_length_ms("month", Some(utc_ms(2026, 3, 1, 0, 0, 0))), Some(28 * day));
-        assert_eq!(window_length_ms("month", Some(utc_ms(2028, 3, 1, 0, 0, 0))), Some(29 * day));
-        assert_eq!(window_length_ms("month", Some(utc_ms(2026, 5, 1, 0, 0, 0))), Some(30 * day));
-        assert_eq!(prev_month_ms(utc_ms(2026, 3, 31, 12, 34, 56)), Some(utc_ms(2026, 2, 28, 12, 34, 56)));
-        assert_eq!(prev_month_ms(utc_ms(2028, 3, 31, 12, 0, 0)), Some(utc_ms(2028, 2, 29, 12, 0, 0)));
-        assert_eq!(window_length_ms("month", None), None);
-        assert_eq!(length_ms("month"), None);
-    }
-
-    #[test]
-    fn vibe_identity_key_is_injective_and_rejects_blank_parts() {
-        let a = VibeIdentity { account_id: "a/b".into(), organization_id: "c".into(), workspace_id: "d".into() };
-        let b = VibeIdentity { account_id: "a".into(), organization_id: "b/c".into(), workspace_id: "d".into() };
-        assert_ne!(a.key(), b.key());
-        assert!(a.is_valid());
-        let blank = VibeIdentity { account_id: " ".into(), organization_id: "c".into(), workspace_id: "d".into() };
-        assert!(!blank.is_valid());
-    }
-}

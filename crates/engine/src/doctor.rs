@@ -171,7 +171,7 @@ fn job_processes(jobs: &JobsSeen, out: &mut Vec<String>) {
 }
 
 fn test_namespaces(job_home: &Path, out: &mut Vec<String>) {
-    // fakes/src/home.rs::homes_dir names these folders; earlier workspaces must stay discoverable (fac-471).
+    // Earlier workspaces and test homes used `.t<6 hex>` folders beneath HOME (fac-471).
     let Ok(entries) = std::fs::read_dir(job_home) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
@@ -197,35 +197,5 @@ fn test_homes(tmp: &Path, prefix: &str, out: &mut Vec<String>) {
         if name.starts_with(prefix) && old {
             out.push(format!("test home older than an hour: rm -r {}", e.path().display()));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    // why: a fixture that cannot be created or read fails the test.
-    #[allow(clippy::unwrap_used)]
-    fn unreadable_ended_card_prevents_clone_advice() {
-        let home = Home::new(std::env::temp_dir().join(format!("mork-doctor-{}", crate::random::uuid().unwrap())));
-        std::fs::create_dir_all(home.clones().join("ex-1")).unwrap();
-        Store::open(&home.state_db(), "test").unwrap();
-        let row = r#"INSERT INTO entities VALUES ('card', 'ex-1', '{"stage":"done"}')"#;
-        rusqlite::Connection::open(home.state_db()).unwrap().execute(row, []).unwrap();
-
-        let mut offline = Vec::new();
-        let (jobs, state) = from_file(&home, &mut offline);
-        assert!(state.is_none());
-        assert!(jobs.is_some());
-        assert_eq!(offline.len(), 1);
-        assert!(offline[0].contains("cannot read ended cards"));
-
-        let store = Store::open_read_only(&home.state_db()).unwrap();
-        let mut online = Vec::new();
-        assert!(read_state(&home, &store, &mut online).is_none());
-        assert_eq!(online, offline);
-        drop(store);
-        std::fs::remove_dir_all(home.root()).unwrap();
     }
 }

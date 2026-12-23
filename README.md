@@ -11,7 +11,7 @@ Website: [https://mork.sh](https://mork.sh) Â· [Architecture](ARCHITECTURE.md) Â
 
 When a coding agent builds a change and its own tests pass, a second agent reading the same change cold still finds real problems in close to half of them. In Mork's own development, 221 of 494 reviewed branches (44.7%) failed their first independent review round after the builder's tests were green.
 
-Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 84k lines of Rust outside tests, in 7 crates, and 7.6k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
+Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 92.6k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
 
 > This repository is published primarily as working documentation of my own workflow, not as a supported product. You are welcome to read through the design, lift ideas, fork it, or try it as-is on Linux.
 
@@ -50,7 +50,6 @@ Visual plans and mocks are always approved by the operator. Settled decisions go
 - **Deliverable rollover and re-rating** (`crates/core/src/lifecycle/handoff.rs`, `crates/core/src/lifecycle/fix_rating.rs`): a card's first session agrees its ordered outline and hands the first deliverable to a fresh session rated for it; after each deliverable is committed, the builder ends its session with a short handoff and a fresh builder starts for the next one, re-rated for that deliverable's own difficulty (fix rounds are re-rated independently too).
 - **Look-backs on spare quota** (`crates/core/src/lifecycle/lookback.rs`, `crates/core/src/lifecycle/trigger.rs`, `skills/looking-back/SKILL.md`, `skills/dream/SKILL.md`): when pools have spare weekly quota headroom, Mork automatically runs periodic look-back cards, **Pulse** (reviewing recent landings), **Deep Sweep** (wider invariant audits), and **Dream** (consolidating project memory), and files concrete follow-up proposals as notes.
 - **Per-file approval ledger** (`crates/types/src/review.rs`, `crates/core/src/reviews/gate.rs`, `crates/core/src/reviews/findings.rs`): passing rounds record each file's blob hash, so later rounds only re-review files whose contents changed. A finding closes when its reviewer verifies the fix or withdraws it, when triage marks it Decline, when a branch review's foreman drops it, or when the operator or an orchestrator resolves it. The reviewed card's builder may also decline a linked review finding that reached them marked Builder decides or that the operator or project's orchestrator authorized them to decline, with the orchestrator acting on delegation.
-- **Flagging edits to existing tests** (`crates/xtask/src/checks/test_changes.rs`): `cargo xtask checks` reports every modified or deleted `#[test]` and assertion against base to the correctness reviewer, so weakening existing coverage requires a written reason.
 - **Finding admission and fix bounds** (`skills/reviewing-a-topic/SKILL.md`, `skills/review-cards/SKILL.md`): separates blocking findings from off-topic notes, requires a proof on every finding (the source, a reproduction or a timing), and forbids fix rounds from adding unagreed mechanisms without returning to the spec.
 - **Cache-aware session renewal** (`crates/core/src/agents/fresh.rs`): at boundary wakes (fixes, joins, later review rounds), starts a fresh session once a seat's prompt cache has gone cold instead of paying full input cost to replay a stale transcript.
 - **Operational guards and feedback** (`crates/core/src/queue/runs.rs`, `crates/core/src/agents/closing.rs`): infrastructure failures (exit 126/127, signals or configured `infra_exits`) hold the card instead of sending the builder to fix working code; `start --fixes <card>` attributes regressions to the prior builder and passing reviewers; warm-cache seats get a closing turn to file notes before ending.
@@ -75,7 +74,7 @@ These figures come from my local journal: a report, not a benchmark. [What revie
 
 `cargo xtask check` enforces the crate graph and boundary rules (`crates/xtask/src/graph.rs`). [ARCHITECTURE.md](ARCHITECTURE.md) has the design.
 
-Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure leaves out `tests/` folders and `#[cfg(test)]` modules (108k lines with them), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.2k lines with it).
+Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure covers all six crates (Mork's own automated tests were removed in `fac-1015`, redesign deferred), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.7k lines with it).
 
 | Path | Role |
 | --- | --- |
@@ -84,8 +83,7 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 | `crates/engine/` | Runtime loop, SQLite journal, sandbox, seat homes, CLI drivers, board and forge adapters, mock host and web bridge. |
 | `crates/sys/` | Landlock and seccomp bindings and symlink-safe file helpers; the only crate allowed `unsafe`. |
 | `crates/app/` | The `mork` binary, `mork ctl`, and the embedded manuals, roles and skills. |
-| `crates/fakes/` | Fake CLIs and forges for tests. |
-| `crates/xtask/` | The checks and the test runner. |
+| `crates/xtask/` | The checks, web build and wire-type generator. |
 | `web/` | The web UI (React 19, TypeScript, Tailwind CSS v4, Vite). |
 | `manuals/`, `roles/`, `skills/` | What agent seats read. |
 | `orchestrator-skills/` | Skills for your orchestrator sessions: link each folder into your CLI's skills folder (`~/.claude/skills/`, `~/.agents/skills/`). |
@@ -151,10 +149,11 @@ To disable the request, set `update_check_url = ""` under `[mork]` in `mork.toml
 ## Development Checks
 
 ```bash
-cargo xtask web        # web UI: install, tests, class checks, typecheck and production build
+cargo xtask web        # web UI: install, class checks, typecheck and production build
 cargo xtask check      # generated web types, rustfmt, comments, clippy, crate graph, size caps and web checks
-cargo xtask test       # the full test suite (set MORK_UNWALLED=1 without bwrap; CI does, so the sandbox tests skip there)
 ```
+
+Mork has no automated test suite of its own (`fac-1015`; redesign deferred), and no automated test covers the wall.
 
 Built by [Andrei Ilie](https://github.com/AndreiIlie).
 

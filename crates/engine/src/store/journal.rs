@@ -48,11 +48,6 @@ impl Store {
         Ok(out)
     }
 
-    /// The journal's events of a kind, oldest first.
-    pub fn events_of(&self, kind: &str) -> Result<Vec<JournalRow>> {
-        self.journal_rows("WHERE kind = ?1", [kind])
-    }
-
     /// The journal's events of a kind from `time` on, oldest first.
     pub fn events_since(&self, kind: &str, time: i64) -> Result<Vec<JournalRow>> {
         self.journal_rows("WHERE kind = ?1 AND time >= ?2", rusqlite::params![kind, time])

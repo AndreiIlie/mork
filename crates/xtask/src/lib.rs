@@ -1,19 +1,15 @@
 //! The audits `cargo xtask check` runs (1.12.8): the crate graph (T1.46), the source audit
-//! (T1.47), the caps (T1.48), one sentence per line (fac-645), and the hygiene step (T1.45).
+//! (T1.47), the caps (T1.48), and one sentence per line (fac-645).
 #![forbid(unsafe_code)]
 
-pub mod budget;
 pub mod caps;
 pub mod comments;
 pub mod graph;
-pub mod hygiene;
 pub mod rust;
 pub mod sentences;
 pub mod source;
-pub mod suite;
 pub mod visibility;
 pub mod walk;
-pub mod walls;
 pub mod web;
 pub mod web_types;
 
@@ -34,5 +30,4 @@ pub const CRATES: &[(&str, &str)] = &[
     ("engine", "mork-engine"),
     ("sys", "mork-sys"),
     ("app", "mork-app"),
-    ("fakes", "mork-fakes"),
 ];

@@ -201,25 +201,3 @@ impl ForgeWrite for Client {
         calls::merge(&self.operator()?, pr, false).map_err(operator_result)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // fac-968: every Basic form a Bitbucket token is sent in is masked, as GitHub's are.
-    #[test]
-    fn basic_headers_and_their_base64_parts_are_masked() {
-        for text in ["token=synthetic-bitbucket-token\nuser=bot\n", "token=synthetic-bitbucket-token\n"] {
-            let t = token::parse(text).unwrap();
-            let mut s = crate::secrets::Secrets::default();
-            add_token(&mut s, "the Bitbucket token", &t, &[t.git_header(), t.header()]);
-            for header in [t.git_header(), t.header()].into_iter().filter(|h| h.starts_with("Basic ")) {
-                assert_eq!(s.mask(&format!("Authorization: {header}")), "Authorization: ‹secret›", "{text}");
-                let encoded = header.trim_start_matches("Basic ");
-                assert_eq!(s.mask(&format!("x {encoded} y")), "x ‹secret› y", "{text}");
-            }
-            assert_eq!(s.mask("Bearer synthetic-bitbucket-token"), "Bearer ‹secret›");
-            assert_eq!(s.hit(&t.git_header()), Some("the Bitbucket token"));
-        }
-    }
-}

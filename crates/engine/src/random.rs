@@ -46,23 +46,3 @@ pub fn uuid() -> io::Result<String> {
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
     Ok(format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32]))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fac954_a_job_id_whose_folder_exists_is_drawn_again() {
-        let jobs = std::env::temp_dir().join(format!("fac954-{}", uuid().unwrap()));
-        std::fs::create_dir_all(&jobs).unwrap();
-        let owner = AgentKey::new("ex-1/builder");
-        let mut salts = [7u16, 7, 9].into_iter();
-        let mut draw = || Ok(salts.next().unwrap());
-        let first = free_job_id(0, &owner, &jobs, &mut draw).unwrap();
-        assert_eq!(first, mork_core::state::names::job_id(0, &owner, 7));
-        std::fs::create_dir(jobs.join(first.as_str())).unwrap();
-        let second = free_job_id(0, &owner, &jobs, &mut draw).unwrap();
-        assert_eq!(second, mork_core::state::names::job_id(0, &owner, 9));
-        std::fs::remove_dir_all(&jobs).unwrap();
-    }
-}

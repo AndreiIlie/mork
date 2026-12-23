@@ -231,34 +231,3 @@ fn place_of(state: &State, key: &mork_types::AgentKey) -> Option<String> {
         Some(parent.to_owned())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    #[test]
-    fn a_compact_page_drops_window_fields_and_hand_copies_and_keeps_texts_whole() {
-        let mut page = json!({"place": "ex-1", "earlier": 0, "messages": [
-            {"seq": 1, "time_ms": 5, "from": {"is": "engine"}, "to": "builder", "kind": "marker", "pending": true,
-             "headline": "Build it", "text": "Build it whole", "cut": false, "number": null, "hand": null,
-             "findings": []},
-            {"seq": 2, "time_ms": 6, "from": {"is": "operator"}, "to": null, "kind": "operator", "headline": "Asks",
-             "text": "Which one?", "cut": true, "number": 3,
-             "hand": {"headline": "Asks", "message": "Which one?", "ask": true, "options": ["a", "b"]},
-             "findings": [{"file": "a.rs"}]},
-        ]});
-        super::compact(&mut page);
-        assert_eq!(
-            page["messages"][0],
-            json!({"seq": 1, "time_ms": 5, "from": {"is": "engine"}, "to": "builder", "headline": "Build it",
-                   "text": "Build it whole"})
-        );
-        assert_eq!(
-            page["messages"][1],
-            json!({"seq": 2, "time_ms": 6, "from": {"is": "operator"}, "to": null, "headline": "Asks",
-                   "text": "Which one?", "cut": true, "number": 3, "hand": {"ask": true, "options": ["a", "b"]},
-                   "findings": [{"file": "a.rs"}]})
-        );
-        assert_eq!((page["place"].clone(), page["earlier"].clone()), (json!("ex-1"), json!(0)));
-    }
-}

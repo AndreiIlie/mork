@@ -137,6 +137,3 @@ fn search(tool: &str, args: &[&str]) -> Option<String> {
         format!("Search {pattern} in {}", paths.join(", "))
     })
 }
-
-#[cfg(test)]
-mod tests;

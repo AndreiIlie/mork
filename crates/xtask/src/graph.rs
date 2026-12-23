@@ -34,7 +34,6 @@ pub fn allowed_edges() -> BTreeMap<&'static str, BTreeSet<&'static str>> {
         ("mork-core", set(&["mork-types"])),
         ("mork-engine", set(&["mork-core", "mork-types", "mork-sys"])),
         ("mork-app", set(&["mork-types", "mork-core", "mork-engine", "mork-sys"])),
-        ("mork-fakes", set(&[])),
         ("xtask", set(&[])),
     ])
 }

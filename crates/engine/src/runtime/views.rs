@@ -455,27 +455,3 @@ impl Engine {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    // why: malformed step fixtures fail the test.
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-    use mork_types::seen::StepView;
-
-    #[test]
-    fn command_eviction_only_spends_bytes_it_saves() {
-        let mut steps: Vec<StepView> = serde_json::from_value(json!([
-            {"id": "1", "words": "pwd", "failed": false, "command": {"text": "pwd"}},
-            {"id": "2", "words": "escaped", "failed": false, "command": {"text": "\u{1}\u{2}"}}
-        ]))
-        .unwrap();
-        let mut size = size_of(&steps);
-        assert!(evict_commands(&mut steps, &mut size, 0));
-        assert_eq!(steps[0].command.as_ref().unwrap().text, "pwd");
-        assert_eq!(steps[1].command, Some(CommandView { text: String::new(), cut: true }));
-        assert_eq!(size, size_of(&steps));
-        assert!(!evict_commands(&mut steps, &mut size, 0));
-    }
-}

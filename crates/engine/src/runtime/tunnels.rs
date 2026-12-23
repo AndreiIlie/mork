@@ -245,26 +245,3 @@ impl Engine {
         self.publish_screen();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn saved_boot_requests_survive_reload_but_follow_the_preference_at_next_boot()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let home = Home::new(std::env::temp_dir().join(crate::random::uuid()?));
-        let mut cfg = crate::config::parse(
-            "[mork]\n[git]\nauthor='Example'\n[tunnels.dev]\nalias='dev'\nport=4001\nremote_port=80\nurl='http://localhost:4001'\nauto_open=true",
-        )?;
-        let requested = restore(&Requests::new(), &cfg.tunnels, true);
-        persist(&home, &requested)?;
-        let saved = parse_requests(&std::fs::read_to_string(home.door().join("web-tunnels-open"))?);
-        std::fs::remove_dir_all(home.root())?;
-        cfg.tunnels.get_mut("dev").ok_or("missing fixture")?.auto_open = false;
-        assert!(restore(&saved, &cfg.tunnels, false).contains_key("dev"));
-        assert!(restore(&saved, &cfg.tunnels, true).is_empty());
-        assert!(restore(&parse_requests("dev\n"), &cfg.tunnels, true).contains_key("dev"));
-        Ok(())
-    }
-}

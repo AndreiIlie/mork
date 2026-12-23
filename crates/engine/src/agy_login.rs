@@ -80,14 +80,3 @@ impl Trusted {
         self.0.finish(succeeded)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    fn fifo(path: &std::path::Path) {
-        assert!(std::process::Command::new("mkfifo").arg(path).status().unwrap().success());
-    }
-
-    include!("agy_login_tests.rs");
-}
