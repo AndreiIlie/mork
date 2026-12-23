@@ -269,9 +269,14 @@ fn installed(home: &Home, name: &str, built_ms: i64) -> String {
     let commit = name.repeat(40);
     let folder = dir(home.builds().join(&commit));
     fs::write(folder.join("mork"), "binary").unwrap();
+    write_manifest(&folder, &commit, MANIFEST_FORMAT, built_ms);
+    commit
+}
+
+fn write_manifest(folder: &Path, commit: &str, format: u32, built_ms: i64) {
     let manifest = Manifest {
-        format: MANIFEST_FORMAT,
-        commit: commit.clone(),
+        format,
+        commit: commit.to_owned(),
         state_oldest: 0,
         state_newest: 0,
         protocol: 0,
@@ -280,7 +285,6 @@ fn installed(home: &Home, name: &str, built_ms: i64) -> String {
         built_ms,
     };
     crate::files::write_json(&folder.join("manifest.json"), &manifest).unwrap();
-    commit
 }
 
 #[test]
@@ -310,6 +314,8 @@ fn build_sweep_ranks_manifests_and_keeps_old_builds_while_needed() {
     assert!(!home.builds().join(reload).exists());
     assert!(!home.builds().join(job_build).exists());
 }
+
+mod legacy_builds;
 
 fn door_action(id: &str, status: ActionStatus) -> Action {
     let call = DoorCall {
