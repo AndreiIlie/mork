@@ -22,6 +22,7 @@ pub struct Call {
     pub home: Home,
     pub config: Config,
     pub telemetry: BTreeMap<String, String>,
+    pub sandbox_keys: Vec<String>,
     pub action: Action,
     /// The action's card, as the state has it.
     pub card: Option<Card>,
@@ -79,7 +80,9 @@ impl Call {
     }
 
     pub fn secrets(&self) -> Secrets {
-        Secrets::gather(&self.home, &self.config, &self.telemetry)
+        let mut secrets = Secrets::gather(&self.home, &self.config, &self.telemetry);
+        super::sandboxes::mask(&mut secrets, &self.sandbox_keys);
+        secrets
     }
 
     pub fn door_redactor(&self) -> crate::door::redact::Redactor {
@@ -105,6 +108,7 @@ pub fn reaches_forge(config: &Config, what: &ActionWhat) -> bool {
         | ActionWhat::ChangeBoardCard { .. }
         | ActionWhat::RemoveClone { .. }
         | ActionWhat::RemoveTrain { .. }
+        | ActionWhat::RemoveSandbox { .. }
         | ActionWhat::Door(_) => false,
     }
 }
@@ -164,6 +168,7 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
             let unmerged = c.card.as_ref().filter(|_| current).map(|k| unmerged(c, k)).unwrap_or_default();
             Ok(json!({"removed": current, "unmerged": unmerged, "handoff": handoff, "mock": mock}))
         }
+        ActionWhat::RemoveSandbox { .. } => super::sandboxes::remove(&c.home, &c.action.what),
         ActionWhat::RemoveTrain { card, clone } => remove_train(&c.home.trains().join(format!("{card}-{clone}"))),
         ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. } => super::act_board::run(c),
         ActionWhat::Push { .. }

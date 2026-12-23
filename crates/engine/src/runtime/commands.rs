@@ -218,13 +218,7 @@ impl Engine {
     }
 
     fn review_reply_words(&self, cmd: &Command) -> Result<(), ErrorBody> {
-        check_review_reply_words(
-            &self.state,
-            &self.opts.home,
-            &self.ctx.config,
-            || crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry),
-            cmd,
-        )
+        check_review_reply_words(&self.state, &self.opts.home, &self.ctx.config, || self.settings_secrets(), cmd)
     }
 
     // `watch` and `history` read places within `history.journal`'s project scope.
@@ -365,6 +359,9 @@ impl Engine {
         // The target moves the shortcut as it starts: refused here, while this app can carry on.
         if let Err(e) = builds::check_shortcut() {
             return err(ErrorCode::Refused, e.to_string());
+        }
+        if let Some(why) = self.sandbox_reload_refusal() {
+            return err(ErrorCode::Refused, why);
         }
         if let Err(e) = builds::check_target_config(&self.opts.home, &full) {
             return err(ErrorCode::Refused, e.to_string());

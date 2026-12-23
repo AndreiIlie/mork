@@ -90,6 +90,20 @@ pub enum Order {
     },
     /// A clone's install on a project with snapshots (fac-986): `restore`, or `install` when it can't be used.
     Install { install: String, restore: super::restore::Restore },
+    /// Makes a pilot card's Docker Sandbox `name` from a repository of its own at `source`, outside every wall.
+    SandboxCreate {
+        home: String,
+        name: String,
+        source: String,
+        cpus: u32,
+        memory: String,
+        branch: String,
+        start: BundleIn,
+        base: String,
+        tip: Option<BundleIn>,
+    },
+    /// Compares that sandbox with what was saved of it and keeps it up; `fresh`, it was never started.
+    SandboxStart { home: String, name: String, source: String, id: Option<String>, fresh: bool },
 }
 
 /// What stopped a work order, printed by `mork work` (1.12.4).
@@ -176,8 +190,25 @@ pub fn run(order_path: &Path) -> Result<i32, WorkError> {
         Order::Candidate { .. } => super::runner::candidate(&here, &io, &order),
         Order::Final { .. } => super::runner::final_run(&here, &io, &order),
         Order::Install { install, restore } => return super::restore::install(&here, &install, &restore),
+        Order::SandboxCreate { .. } | Order::SandboxStart { .. } => sandbox(&io, &order),
     }
     .map(|()| 0)
+}
+
+fn sandbox(io: &Path, order: &Order) -> Result<(), WorkError> {
+    use super::sandbox::{Limits, Owned, Sbx, Source};
+    let found = match order {
+        Order::SandboxCreate { home, name, source, cpus, memory, branch, start, base, tip } => {
+            let from = Source { branch, start, base, tip: tip.as_ref() };
+            let own = Owned { name, source, id: None };
+            Sbx { home: Path::new(home) }.create(own, &from, &Limits { cpus: *cpus, memory })
+        }
+        Order::SandboxStart { home, name, source, id, fresh } => {
+            Sbx { home: Path::new(home) }.start(Owned { name, source, id: id.as_deref() }, *fresh)
+        }
+        _ => Err("not a sandbox's order".into()),
+    };
+    write(io, "sandbox.json", &found.map_err(WorkError::Order)?)
 }
 
 pub(super) fn fetch_in(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {

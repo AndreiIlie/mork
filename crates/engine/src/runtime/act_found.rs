@@ -24,7 +24,8 @@ pub fn found(c: &Call) -> Found {
         | ActionWhat::Take { .. }
         | ActionWhat::TakeJoin { .. }
         | ActionWhat::RemoveClone { .. }
-        | ActionWhat::RemoveTrain { .. } => Found::NotDone,
+        | ActionWhat::RemoveTrain { .. }
+        | ActionWhat::RemoveSandbox { .. } => Found::NotDone,
         ActionWhat::Push { branch, commit, .. } => push(c, branch, commit.as_str()),
         ActionWhat::OpenPr { project, branch, title, description, pr, .. } => {
             open_pr(c, project, (branch, title, description), *pr)

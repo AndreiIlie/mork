@@ -47,6 +47,10 @@ impl Engine {
             let work = self.opts.home.work().join(a.key.as_str());
             return Ok(TurnPlace { cwd: work.display().to_string(), ..TurnPlace::default() });
         };
+        // Its sandbox is the only place this builder may work in, and never a wall in its stead.
+        if a.role == mork_types::reply::Role::Builder && self.state.sandboxes.contains_key(&card.id) {
+            return Err(format!("{}'s builder works in its sandbox, where this build can't run a turn yet", card.id));
+        }
         let clone = self.opts.home.root().join("clones").join(card.id.as_str());
         if !clone.is_dir() {
             return cloneless_place(a, card, &clone);

@@ -299,6 +299,7 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
     // The boards first: they are never stored, and a job's end applied in recovery decides on
     // them (a card's started status, T6.3).
     engine.read_boards_now();
+    engine.follow_sandbox_ports()?;
     t.step("read_boards_now");
     engine.recover_jobs();
     t.step("recover_jobs");

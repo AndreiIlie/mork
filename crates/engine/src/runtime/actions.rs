@@ -62,7 +62,8 @@ pub(super) fn project_of(e: &Engine, what: &ActionWhat) -> mork_types::ProjectId
         | ActionWhat::ResolveComment { card, .. }
         | ActionWhat::Merge { card, .. }
         | ActionWhat::RemoveClone { card, .. }
-        | ActionWhat::RemoveTrain { card, .. } => {
+        | ActionWhat::RemoveTrain { card, .. }
+        | ActionWhat::RemoveSandbox { card, .. } => {
             e.state.cards.get(card).map(|c| c.project.clone()).unwrap_or_default()
         }
         // A door call's lock is its target's: one call at a time per target (fac-1).
@@ -133,6 +134,7 @@ impl Engine {
             home: self.opts.home.clone(),
             config: self.ctx.config.clone(),
             telemetry: self.ctx.telemetry.clone(),
+            sandbox_keys: super::sandboxes::keys(&self.state),
             action,
             card,
             heads,
@@ -243,7 +245,7 @@ impl Engine {
         cmd: &mork_types::Command,
         from: &mork_types::state::Sender,
     ) -> Result<(Decision, i64), String> {
-        let secrets = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
+        let secrets = self.settings_secrets();
         if let Some(words) = super::act_board::command_leak(&secrets, cmd) {
             return Err(words);
         }

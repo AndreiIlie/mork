@@ -58,14 +58,33 @@ pub fn short_env(
     short_unlogged(argv, cwd, timeout, env)
 }
 
+/// As [`short`], its environment `env` alone.
+pub fn short_clean(
+    home_root: &Path,
+    argv: &[&str],
+    cwd: &Path,
+    timeout: Duration,
+    env: &[(String, String)],
+) -> io::Result<Output> {
+    let owned: Vec<String> = argv.iter().map(|s| (*s).to_owned()).collect();
+    proclog::record(home_root, "short", &owned, &cwd.display().to_string(), false);
+    let mut cmd = guard(argv);
+    cmd.env_clear();
+    wait_short(piped(cmd, cwd, env), argv, timeout)
+}
+
 pub(crate) fn short_unlogged(
     argv: &[&str],
     cwd: &Path,
     timeout: Duration,
     env: &[(String, String)],
 ) -> io::Result<Output> {
+    wait_short(guarded(argv, cwd, env), argv, timeout)
+}
+
+fn wait_short(mut cmd: Command, argv: &[&str], timeout: Duration) -> io::Result<Output> {
     let (program, _) = argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
-    let mut child = guarded(argv, cwd, env).spawn()?;
+    let mut child = cmd.spawn()?;
     // Never 0: a signal to group 0 would reach the app's own group.
     let group = -i32::try_from(child.id()).unwrap_or(i32::MAX);
     // Read on threads, so a long output never fills its pipe and stalls the child.
@@ -102,6 +121,10 @@ pub(crate) fn short_unlogged(
 fn guarded(argv: &[&str], cwd: &Path, env: &[(String, String)]) -> Command {
     let mut cmd = guard(argv);
     without_git_env(&mut cmd);
+    piped(cmd, cwd, env)
+}
+
+fn piped(mut cmd: Command, cwd: &Path, env: &[(String, String)]) -> Command {
     cmd.envs(env.iter().map(|(k, v)| (k, v)))
         .current_dir(cwd)
         .stdin(Stdio::null())

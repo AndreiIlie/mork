@@ -71,6 +71,7 @@ impl Engine {
             | Purpose::TrainRun { .. }
             | Purpose::Suite { .. }
             | Purpose::Snapshot { .. }
+            | Purpose::Sandbox { .. }
             | Purpose::Build { .. } => return None,
         };
         let (folder_commit, dirty) = self.checks_folder(card);
@@ -107,6 +108,9 @@ impl Engine {
             }
             return;
         }
+        if let Err(e) = self.name_sandbox(purpose) {
+            return self.work_refused(purpose, &e, now);
+        }
         // A checks folder with uncommitted changes is untrusted and never run (4.7.2, R2, M3.8).
         if let Some(end) = self.dirty_checks(purpose) {
             return self.work_ends_at_once(purpose, end, now);
@@ -138,6 +142,7 @@ impl Engine {
             }
         };
         job.purpose = Some(purpose.clone());
+        super::sandboxes::on_host(&mut job);
         // The checks folder's commit as the run starts: the run counts for it alone (4.7.7, M3.12).
         if let Purpose::Check { card, .. } | Purpose::TrainRun { card, checks: true, .. } = purpose {
             job.checks_at = Some(self.checks_folder(card).0);
@@ -185,7 +190,7 @@ impl Engine {
 
     pub(super) fn plan_work(&self, purpose: &Purpose) -> Result<Plan, String> {
         match purpose {
-            Purpose::Clone { .. } | Purpose::Candidate { .. } | Purpose::Bundle { .. } => {
+            Purpose::Clone { .. } | Purpose::Candidate { .. } | Purpose::Bundle { .. } | Purpose::Sandbox { .. } => {
                 self.worktree(purpose)?.prepare(purpose, &mut Vec::new())
             }
             Purpose::Install { card, .. } => {
@@ -258,6 +263,7 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::Suite { card, .. } => (card.as_str().to_owned(), "suite"),
         Purpose::Build { .. } => ("mork".to_owned(), "build"),
         Purpose::Snapshot { project, .. } => (project.as_str().to_owned(), "snapshot"),
+        Purpose::Sandbox { card, .. } => (card.as_str().to_owned(), "sandbox"),
     };
     AgentKey::new(format!("{who}/{what}"))
 }

@@ -60,6 +60,8 @@ pub fn stop_jobs(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
         .jobs
         .values()
         .filter(|j| j.settled.is_none() && !j.stop_requested && Some(&j.id) != p.ending.as_ref())
+        // Docker may finish what a killed client asked for: the step ends by itself and says what exists.
+        .filter(|j| !matches!(j.purpose, Some(Purpose::Sandbox { .. })))
         .filter(|j| agents.contains(&j.owner) || j.purpose.as_ref().and_then(|x| x.card()) == Some(id))
         .cloned()
         .collect();

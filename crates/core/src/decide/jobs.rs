@@ -2,6 +2,7 @@
 
 use mork_types::ask::{Ask, AskKind, Color};
 use mork_types::card::{Card, Mode};
+use mork_types::sandbox::Step;
 use mork_types::state::{Job, Settlement};
 use mork_types::work::{CheckRun, CloneStatus, Cloned, FinalRun, Made, Purpose};
 use serde_json::{Value, json};
@@ -40,6 +41,8 @@ fn what(purpose: &Purpose) -> String {
         }
         Purpose::Build { commit } => format!("the build of {}", commit.short()),
         Purpose::Snapshot { project, .. } => format!("the npm ci snapshot of {project}"),
+        Purpose::Sandbox { card, step: Step::Create } => format!("making {card}'s sandbox"),
+        Purpose::Sandbox { card, step: Step::Start } => format!("starting {card}'s sandbox"),
     }
 }
 
@@ -98,6 +101,9 @@ fn settlement(end: &JobEnd) -> Settlement {
 }
 
 fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &JobEnd, ctx: Ctx<'_>) -> Settlement {
+    if let (Purpose::Sandbox { card, step }, JobEnd::Finished { reply: Ok(v), .. }) = (purpose, end) {
+        crate::sandbox::note(p, card, *step, v);
+    }
     let card = purpose.card().and_then(|c| p.card(c));
     // Non-bundle work settling after a card ended must never revive it, retry, or raise asks (fac-664).
     if let Some(c) = card.as_ref().filter(|c| !c.stage.is_live() && !matches!(purpose, Purpose::Bundle { .. })) {
@@ -191,6 +197,7 @@ fn finished(
             Ok(m) => crate::queue::candidates::made(p, card, purpose, m, ctx),
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
+        Purpose::Sandbox { step, .. } => crate::sandbox::stepped(p, card, *step, ctx),
         Purpose::TrainRun { .. } => match serde_json::from_value::<FinalRun>(v.clone()) {
             Ok(run) => crate::queue::runs::ran(p, card, purpose, run, ctx),
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),

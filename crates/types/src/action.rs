@@ -145,6 +145,14 @@ pub enum ActionWhat {
     },
     /// Remove one of a card's train clones, `trains/<card>-<clone>`, its jobs ended (fac-68).
     RemoveTrain { card: CardId, clone: i64 },
+    /// Remove an ended card's Docker Sandbox, once it is proven to be the one Mork made.
+    RemoveSandbox {
+        card: CardId,
+        name: String,
+        source: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
     /// A door call (fac-1): a read on a target outside every wall, or the misc door's command.
     Door(Box<crate::door_call::DoorCall>),
 }
@@ -271,6 +279,7 @@ impl ActionWhat {
             Self::RemoveClone { card, run, keep_proofs: false } => format!("remove-clone:{card}:{run}"),
             Self::RemoveClone { card, run, keep_proofs: true } => format!("remove-clone:{card}:{run}:proofs"),
             Self::RemoveTrain { card, clone } => format!("remove-train:{card}:{clone}"),
+            Self::RemoveSandbox { card, name, .. } => format!("remove-sandbox:{card}:{name}"),
             // A lookup key only: the same call is found by comparing its request whole.
             Self::Door(c) => format!("door:{}:{}", c.scope(), crate::hash::short(&c.request())),
         }
@@ -295,6 +304,7 @@ impl ActionWhat {
             | Self::MoveBase { .. }
             | Self::RemoveClone { .. }
             | Self::RemoveTrain { .. }
+            | Self::RemoveSandbox { .. }
             | Self::Door(_) => true,
         }
     }
@@ -325,7 +335,8 @@ impl ActionWhat {
             | Self::Merge { card, .. }
             | Self::MoveBase { card, .. }
             | Self::RemoveClone { card, .. }
-            | Self::RemoveTrain { card, .. } => Some(card),
+            | Self::RemoveTrain { card, .. }
+            | Self::RemoveSandbox { card, .. } => Some(card),
             Self::CreateBoardCard { card, .. } | Self::ChangeBoardCard { card, .. } => card.as_ref(),
             Self::Door(c) => c.card.as_ref(),
             Self::Fetch { .. } | Self::BackupPush { .. } => None,

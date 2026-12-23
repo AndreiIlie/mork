@@ -161,6 +161,7 @@ pub fn run(c: &Call) -> Result<Value, ActionFailure> {
         | ActionWhat::ChangeBoardCard { .. }
         | ActionWhat::RemoveClone { .. }
         | ActionWhat::RemoveTrain { .. }
+        | ActionWhat::RemoveSandbox { .. }
         | ActionWhat::Door(_) => Err(failed("not a forge action")),
     }
 }

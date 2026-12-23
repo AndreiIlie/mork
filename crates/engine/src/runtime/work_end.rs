@@ -101,6 +101,9 @@ impl Engine {
                 Ok(finished(json!({"resolved": self.operator_resolved(card)})))
             }
             Purpose::Install { .. } => Ok(done()),
+            Purpose::Sandbox { .. } => {
+                read_report(io, "sandbox.json").map(finished).ok_or_else(|| "it wrote no sandbox.json".to_owned())
+            }
             Purpose::Bundle { .. } => {
                 read_report(io, "status.json").map(finished).ok_or_else(|| "it wrote no status.json".to_owned())
             }

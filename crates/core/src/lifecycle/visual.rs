@@ -27,6 +27,9 @@ pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> De
     if let Err(why) = takes(c) {
         return Decision::refused(why);
     }
+    if on && state.sandboxes.contains_key(&id) {
+        return Decision::refused(format!("{id}'s builder runs in a sandbox, where no mock can be made"));
+    }
     let mut p = Poster::for_ctx(state, ctx);
     p.journal("visual", Some(id.as_str()), json!({"visual": on}));
     if c.visual != on {

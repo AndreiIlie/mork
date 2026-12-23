@@ -129,6 +129,10 @@ impl Home {
     pub fn clones(&self) -> PathBuf {
         self.root.join("clones")
     }
+    /// Each sandbox's one-time Git source, read-only in its VM.
+    pub fn sandboxes(&self) -> PathBuf {
+        self.root.join("sandboxes")
+    }
     pub fn mirrors(&self) -> PathBuf {
         self.root.join("mirrors")
     }

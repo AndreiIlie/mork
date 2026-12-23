@@ -96,7 +96,7 @@ impl Engine {
 
     /// Reads the secrets now, for the cache too: a value written since the last read must be masked at once.
     pub(super) fn reread_secrets(&self) -> std::sync::Arc<crate::secrets::Secrets> {
-        let s = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
+        let s = self.settings_secrets();
         let s = std::sync::Arc::new(s);
         *self.pipe.masks.lock() = Some((clock::instant(), std::sync::Arc::clone(&s)));
         s
@@ -163,7 +163,7 @@ impl Engine {
     // At most once: claimed in its decision (2.6).
     fn notify(&mut self, ask: &str) {
         let Some(a) = self.state.asks.get(ask).cloned() else { return };
-        let secrets = crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
+        let secrets = self.settings_secrets();
         let title = format!("mork · {}", a.place);
         let body = secrets.mask(&a.text);
         let home = self.opts.home.root().to_path_buf();

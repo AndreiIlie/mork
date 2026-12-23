@@ -33,6 +33,7 @@ pub struct State {
     pub messages: Vec<Message>,
     pub next_seq: u64,
     pub cards: BTreeMap<CardId, Card>,
+    pub sandboxes: BTreeMap<CardId, mork_types::sandbox::Sandbox>,
     pub notes: BTreeMap<u64, mork_types::note::Note>,
     /// The last allocated note id survives deletion, so triage cannot delete a later note by an old id.
     pub notes_last: u64,
@@ -112,6 +113,10 @@ pub enum Change {
         id: u64,
     },
     PutCard(Box<Card>),
+    PutSandbox(Box<mork_types::sandbox::Sandbox>),
+    RemoveSandbox {
+        card: CardId,
+    },
     PutAsk(Ask),
     PutLimit(Limit),
     RemoveLimit {
@@ -251,9 +256,9 @@ impl State {
                 self.leases.remove(id);
             }
             Change::AddPass(p) => self.passes.push(p.clone()),
-            Change::PutNote(_)
-            | Change::RemoveNote { .. }
-            | Change::PutOwedWork(_)
+            Change::PutSandbox(_) | Change::RemoveSandbox { .. } => self.apply_more(c),
+            Change::PutNote(_) | Change::RemoveNote { .. } => self.apply_more(c),
+            Change::PutOwedWork(_)
             | Change::RemoveOwedWork { .. }
             | Change::AddOrchestratorEvent(_)
             | Change::PutBaseline(_)
@@ -309,6 +314,10 @@ impl State {
             self.owed_work.remove(key);
         } else if let Change::AddOrchestratorEvent(e) = c {
             self.orchestrator_next = self.orchestrator_next.max(e.seq + 1);
+        } else if let Change::PutSandbox(s) = c {
+            self.sandboxes.insert(s.card.clone(), (**s).clone());
+        } else if let Change::RemoveSandbox { card } = c {
+            self.sandboxes.remove(card);
         } else if let Change::PutNote(n) = c {
             self.notes_last = self.notes_last.max(n.id);
             self.notes.insert(n.id, (**n).clone());

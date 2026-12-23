@@ -35,6 +35,7 @@ mod retries;
 mod review_proofs;
 mod review_threads;
 mod routing;
+mod sandboxes;
 mod say_images;
 mod search;
 mod settings;
@@ -351,6 +352,7 @@ impl Engine {
         self.work_changed(&d.changes);
         self.state.commit(&d.changes);
         self.clear_fresh_seen(&d.changes);
+        self.sandboxes_changed(&d.changes);
         self.drop_bundles(&used);
         self.wakes_note(&d.changes, &ended);
         if d.changes.iter().any(|c| matches!(c, mork_core::state::Change::AddOrchestratorEvent(_))) {

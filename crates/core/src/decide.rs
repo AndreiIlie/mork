@@ -104,6 +104,11 @@ pub enum Event {
         card: CardId,
         port: u16,
     },
+    /// The engine chose what a new sandbox is called and made of, before it asks Docker for it.
+    SandboxNamed {
+        card: CardId,
+        vm: Box<mork_types::sandbox::Vm>,
+    },
     /// A job that belongs to no agent's turn (a build) is recorded, `launching` (1.4.3.1).
     JobRecorded {
         job: Box<Job>,
@@ -320,6 +325,7 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::MasterSeen { tip, current, pinned } => updates::seen(state, tip, current, pinned.as_ref(), ctx),
         Event::EngineSays { place, text, key } => crate::messages::engine_says(state, place, text, key.as_deref(), ctx),
         Event::MockPortCollision { card, port } => crate::lifecycle::mock::collided(state, card, *port, ctx),
+        Event::SandboxNamed { card, vm } => crate::sandbox::named(state, card, vm),
         Event::JobRecorded { job } => turns::recorded(state, job),
         Event::LimitsSeen { limits, at, whole } => usage::seen(state, limits, at.as_ref(), *whole, ctx),
         Event::DoorAsked { call, validator, stopped, door } => {

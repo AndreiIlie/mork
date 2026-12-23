@@ -67,6 +67,8 @@ pub enum Purpose {
     Build { commit: Sha },
     /// A project's `npm ci` snapshot `key` filled in a staging folder of its own, for no card (fac-986).
     Snapshot { project: crate::ids::ProjectId, key: String },
+    /// A step that makes a pilot card's Docker Sandbox ready, run on the host outside every wall.
+    Sandbox { card: CardId, step: crate::sandbox::Step },
 }
 
 impl Purpose {
@@ -86,7 +88,8 @@ impl Purpose {
             | Self::Final { card, .. }
             | Self::Candidate { card, .. }
             | Self::TrainRun { card, .. }
-            | Self::Suite { card, .. } => Some(card),
+            | Self::Suite { card, .. }
+            | Self::Sandbox { card, .. } => Some(card),
             Self::Build { .. } | Self::Snapshot { .. } => None,
         }
     }

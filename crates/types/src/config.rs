@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub mod bench;
 mod npm_ci;
 mod pools;
+mod sandbox;
 mod seats;
 pub mod view;
 
@@ -14,6 +15,7 @@ pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
 pub use npm_ci::{NpmCi, Toolchain};
 pub use pools::{BUILT_IN_POOLS, PoolConfig};
+pub use sandbox::SandboxConfig;
 pub use seats::{
     AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH,
     MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES, SOL, Seat, SeatOverride, VIBE_CURRENCY_UNITS_PER_USD, VIBE_PRICES,
@@ -424,6 +426,8 @@ pub struct ProjectConfig {
     /// Issue-tracker URLs for a project whose cards and PRs track external tickets (fac-721).
     #[serde(default)]
     pub tickets: Option<TicketsConfig>,
+    #[serde(default)]
+    pub sandbox: Option<SandboxConfig>,
 }
 
 impl ProjectConfig {

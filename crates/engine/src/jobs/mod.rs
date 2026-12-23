@@ -23,6 +23,7 @@ pub mod procs;
 pub mod published;
 pub mod restore;
 pub mod runner;
+pub mod sandbox;
 pub mod slice;
 pub mod slot_client;
 pub mod stamps;

@@ -15,6 +15,7 @@ mod orchestrators;
 mod quality;
 mod retired;
 mod routing;
+mod sandbox;
 pub mod schema;
 
 use std::path::{Path, PathBuf};
@@ -111,8 +112,8 @@ pub fn peek_version(path: &Path) -> Result<Option<u32>> {
     Ok(Some(v))
 }
 
-fn set_meta_in(tx: &rusqlite::Transaction<'_>, key: &str, value: &str) -> Result<()> {
-    tx.execute(
+fn set_meta_in(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
         "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         params![key, value],
     )?;
@@ -220,11 +221,7 @@ impl Store {
     /// Sets a meta value outside any change: a backup's or a prune's time. It doesn't
     /// raise the revision (2.1.4).
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )?;
-        Ok(())
+        set_meta_in(&self.conn, key, value)
     }
 
     pub fn revision(&self) -> Result<u64> {
@@ -364,6 +361,7 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             let (account, model, closure) = serde_json::from_str(data)?;
             s.credit_closures.entry(account).or_default().insert(model, closure);
         }
+        "sandbox" => sandbox::load(s, data)?,
         "memory-file" | "memory-tally" => memory::load(s, kind, data)?,
         "owed-work" => load_owed_work(s, data)?,
         _ => {}
@@ -482,6 +480,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::SetBoard { .. } | Change::SetOpenPrs { .. } | Change::SetChecksFolder { .. } => {}
         Change::SetDeepSweepPulses { .. } => {}
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
+        Change::PutSandbox(_) | Change::RemoveSandbox { .. } => sandbox::write(tx, c)?,
         Change::PutNote(_) | Change::RemoveNote { .. } => notes::write(tx, c)?,
         Change::AddMessage(m) => {
             tx.execute(

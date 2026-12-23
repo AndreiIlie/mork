@@ -25,13 +25,15 @@ pub(super) struct Worktree {
     pub card: Card,
     pub project: ProjectConfig,
     pub argv: Vec<String>,
+    pub sandbox: Option<mork_types::sandbox::Sandbox>,
 }
 
 impl Engine {
     pub(super) fn worktree(&self, purpose: &Purpose) -> Result<Worktree, String> {
         let c = self.card(purpose.card().ok_or("the work has no card")?)?;
         let project = self.project(&c.project)?;
-        Ok(Worktree { home: self.opts.home.clone(), card: c, project, argv: self.work_argv() })
+        let sandbox = self.state.sandboxes.get(&c.id).cloned();
+        Ok(Worktree { home: self.opts.home.clone(), card: c, project, argv: self.work_argv(), sandbox })
     }
 }
 
@@ -43,6 +45,7 @@ impl Worktree {
                 self.plan_bundle(purpose, card, base_in.as_ref().or(refresh.as_ref()), recover.as_ref(), exports)
             }
             Purpose::Candidate { .. } => self.plan_candidate(purpose, exports),
+            Purpose::Sandbox { step, .. } => self.plan_sandbox(purpose, *step, exports),
             _ => Err("the work needs no mirror preparation".into()),
         }
     }

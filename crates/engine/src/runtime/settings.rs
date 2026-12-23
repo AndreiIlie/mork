@@ -1,5 +1,5 @@
 use super::Engine;
-use crate::jobs::wall_ports::{PortEdit, service_ports};
+use crate::jobs::wall_ports::PortEdit;
 use crate::{config_edit, secrets::Secrets};
 use mork_types::config::Config;
 use mork_types::config::view::ConfigChange;
@@ -21,7 +21,16 @@ pub(super) fn invalid_config_command(cmd: &Value, invalid: mork_types::catalog::
 
 impl Engine {
     pub(super) fn settings_secrets(&self) -> Secrets {
-        Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry)
+        let mut secrets = Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
+        super::sandboxes::mask(&mut secrets, &super::sandboxes::keys(&self.state));
+        secrets
+    }
+
+    /// The local ports no wall's proxy reaches: the bridge's, the tunnels' and the sandbox's.
+    pub(super) fn service_ports(&self, config: &Config) -> std::collections::BTreeSet<u16> {
+        let mut ports = crate::jobs::wall_ports::service_ports(config, self.bound_web_port);
+        ports.extend(self.state.sandboxes.values().map(|s| s.port));
+        ports
     }
 
     pub(super) fn config_answer(&self) -> Result<Value, ErrorBody> {
@@ -60,7 +69,7 @@ impl Engine {
                 if let Some(why) = self.tunnel_port_conflict(port) {
                     return Err(why);
                 }
-                let ports = service_ports(cfg, self.bound_web_port);
+                let ports = self.service_ports(cfg);
                 if ports != self.reserved_ports {
                     reservation =
                         Some(PortEdit::prepare(home, &self.reserved_ports, &ports).map_err(|e| e.to_string())?);
@@ -83,8 +92,8 @@ impl Engine {
     }
 
     fn apply_tunnel_edit(&mut self, previous: &Config, change: &ConfigChange, secrets: &Secrets) {
+        self.reserved_ports = self.service_ports(&self.ctx.config);
         let cfg = &self.ctx.config;
-        self.reserved_ports = service_ports(cfg, self.bound_web_port);
         self.tunnels.definitions(cfg, secrets);
         let Some((old, new)) = config_edit::tunnels::new_name(cfg, change) else { return };
         let before = &previous.tunnels[old];

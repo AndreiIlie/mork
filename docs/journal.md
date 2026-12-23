@@ -38,6 +38,18 @@ A Claude turn's `cost` names its pool too: the pool's name in `account` and its 
 A reviewer's verdict `reply` records its `job` and bound `round`.
 A stale verdict has no bound round.
 
+## Sandboxes
+
+A card started in a project with `[projects.<name>.sandbox]` has these rows ([sandbox.rs](../crates/core/src/sandbox.rs)).
+`sandbox.reserved`, in the start's own decision, records the `run`, the `port` kept for the sandbox, and its `cpus` and `memory`.
+`sandbox.named` records the `name` Mork chose, before Docker is asked for it.
+`sandbox.foreign` says Docker already had someone else's sandbox of that `name`: it is left alone, and a new `sandbox.named` follows.
+`sandbox.created` says the sandbox exists; `adopted` is true when an interrupted creation had already made it.
+`sandbox.live` follows each check that it is still the same sandbox, at the card's start and at each start of Mork; `started` is false when it was already up.
+`sandbox.removed` frees its place. `result` is what the removal did: whether Docker still had it (`found`) and how many `volumes` went with it.
+A held removal dropped by the operator has `left_in_docker` there, one marked done has the note in `by_hand`, and a card that ended before its sandbox had a name has `found` false and no `name`.
+No row holds the sandbox's key or Docker's ID of it.
+
 ## Project passes
 
 A pass’s `card.start` row carries its `trigger`.
