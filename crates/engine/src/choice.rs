@@ -587,11 +587,17 @@ mod tests {
         assert!((opus["score"].as_f64().unwrap() - 1304.67).abs() < 0.01);
         assert!(opus["score"].as_f64().unwrap() > fable["score"].as_f64().unwrap());
 
-        // Closing Claude's 5h window falls back to Codex on the same reviewer request.
+        // With no Anthropic penalty, Claude wins with Codex open; closing Claude's 5h window forces Codex fallback.
+        state.agents.get_mut("f-1/builder").unwrap().makers.clear();
+        let ctx_fallback = Ctx { config: &with_codex, ..ctx };
+        let open_pick = choose(&state, ctx_fallback, &reviewer, Why::Start, None).unwrap();
+        assert_eq!(
+            (open_pick.choice.cli, open_pick.choice.model.as_str(), open_pick.choice.effort),
+            (Cli::Claude, "claude-opus-5-6", Effort::Xhigh)
+        );
         for lim in state.limits.values_mut().filter(|l| l.cli == Cli::Claude && l.window == "5h") {
             lim.reached = true;
         }
-        let ctx_fallback = Ctx { config: &with_codex, ..ctx };
         let fallback = choose(&state, ctx_fallback, &reviewer, Why::PoolClosed, None).unwrap();
         assert_eq!(fallback.choice.cli, Cli::Codex);
     }
