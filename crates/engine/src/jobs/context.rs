@@ -325,6 +325,7 @@ impl Context {
             created_ms: now,
             launch: self.launch,
             live: None,
+            retired_bwrap: (),
         }
     }
 }

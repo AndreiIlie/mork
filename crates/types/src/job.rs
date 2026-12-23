@@ -80,9 +80,8 @@ pub struct Net {
 }
 
 /// `job.json`: written by the engine before the supervisor starts.
-// INVARIANT: a field it doesn't know is ignored. A new build reads the stored jobs and the running jobs' files an
-// older one wrote: refusing a field since removed would stop the state loading and leave live turns with no sender.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct JobSpec {
     pub format: u32,
     pub id: JobId,
@@ -112,6 +111,14 @@ pub struct JobSpec {
     /// A turn whose CLI takes messages while it works (fac-389): its supervisor feeds its stdin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live: Option<Live>,
+    /// The bwrap path an older build's record holds: accepted and dropped, never written. A wall runs the system's.
+    #[serde(default, rename = "bwrap", skip_serializing, deserialize_with = "dropped")]
+    pub retired_bwrap: (),
+}
+
+// Stored jobs and running turns' files from before fac-1015 name a path, and refusing it would stop the state loading.
+fn dropped<'de, D: serde::Deserializer<'de>>(d: D) -> Result<(), D::Error> {
+    String::deserialize(d).map(drop)
 }
 
 impl JobSpec {
