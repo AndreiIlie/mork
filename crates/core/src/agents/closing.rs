@@ -283,7 +283,7 @@ fn waits(
 }
 
 /// Its closing turn is done, answered or not, and its seat goes or stays.
-pub(super) fn settled(p: &mut Poster<'_>, mut a: Agent, how: &Settlement) {
+pub(crate) fn settled(p: &mut Poster<'_>, mut a: Agent, how: &Settlement) {
     p.journal("closing.ended", None, json!({"agent": a.key, "how": how}));
     if a.retiring.take().is_some_and(|r| r.remove) {
         removed(p, &a);

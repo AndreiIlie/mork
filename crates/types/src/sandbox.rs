@@ -29,6 +29,9 @@ pub struct Sandbox {
     /// Docker had stopped it since the last turn began, and with it every script left running.
     #[serde(default)]
     pub restarted: bool,
+    /// The commit the card's clone on the host was last made at from this sandbox's work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clone: Option<Sha>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

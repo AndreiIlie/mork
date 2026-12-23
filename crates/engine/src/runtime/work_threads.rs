@@ -128,10 +128,11 @@ impl Engine {
         true
     }
 
-    // A review round's new clone replaces the folder under whoever still works in it (fac-999).
+    // A new clone of a review's round or of a sandbox's commit replaces the folder under whoever still works in it.
     fn clone_busy(&self, purpose: &Purpose, card: &CardId) -> bool {
         matches!(purpose, Purpose::Clone { .. })
-            && self.state.cards.get(card).is_some_and(|c| c.mode == Mode::Review)
+            && (self.state.cards.get(card).is_some_and(|c| c.mode == Mode::Review)
+                || self.state.sandboxes.contains_key(card))
             && (self.pipe.work.uses(card) || self.runs_in_clone(card))
     }
 

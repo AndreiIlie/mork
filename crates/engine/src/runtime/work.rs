@@ -36,6 +36,8 @@ pub(super) struct Plan {
     pub clone: Option<String>,
     /// A home of its own, in place of its card's or the shared one: a snapshot fill's (fac-986).
     pub home: Option<PathBuf>,
+    /// It works in a sandbox: run on the host, with the operator's Docker.
+    pub docker: bool,
 }
 
 impl Engine {
@@ -134,6 +136,7 @@ impl Engine {
         let io = self.opts.home.job(id.as_str()).join("io");
         let card_home = purpose.card().and_then(|card| self.state.cards.get(card)).and_then(|c| self.card_job_home(c));
         let card_home = plan.home.clone().or(card_home);
+        let docker = plan.docker;
         let mut job = match job_of_plan(&self.ctx, purpose, plan, card_home, &id, &io, now) {
             Ok(job) => job,
             Err(e) => {
@@ -142,7 +145,9 @@ impl Engine {
             }
         };
         job.purpose = Some(purpose.clone());
-        super::sandboxes::on_host(&mut job);
+        if docker {
+            super::sandboxes::on_host(&mut job);
+        }
         // The checks folder's commit as the run starts: the run counts for it alone (4.7.7, M3.12).
         if let Purpose::Check { card, .. } | Purpose::TrainRun { card, checks: true, .. } = purpose {
             job.checks_at = Some(self.checks_folder(card).0);
@@ -339,6 +344,7 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         cargo_target: None,
         clone: None,
         home: None,
+        docker: false,
     }
 }
 

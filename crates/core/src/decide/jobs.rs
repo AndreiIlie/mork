@@ -1,7 +1,7 @@
 //! The end of every job of no agent's turn (section 4): settled once, then routed to what follows from its purpose.
 
 use mork_types::ask::{Ask, AskKind, Color};
-use mork_types::card::{Card, Mode};
+use mork_types::card::{Card, Mode, Stage};
 use mork_types::sandbox::Step;
 use mork_types::state::{Job, Settlement};
 use mork_types::work::{CheckRun, CloneStatus, Cloned, FinalRun, Made, Purpose};
@@ -111,7 +111,15 @@ fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &
             let _ = crate::queue::candidates::stale(p, c, purpose);
             crate::queue::train::maintain(p, c.project.as_str(), ctx);
         }
+        if matches!((purpose, end), (Purpose::Sandbox { .. }, e) if settlement(e) != Settlement::Applied) {
+            crate::sandbox::work::unstarted(p, &c.id);
+        }
         return settlement(end);
+    }
+    if let (Purpose::Install { cloned: None, .. }, Some(c)) = (purpose, &card)
+        && settlement(end) != Settlement::Applied
+    {
+        crate::sandbox::work::uninstalled(p, c);
     }
     match (end, card) {
         (JobEnd::Finished { reply: Ok(v), .. }, Some(c)) => finished(p, c, purpose, job, v, ctx),
@@ -173,14 +181,21 @@ fn finished(
             let cloned = Cloned { at: at.clone(), resolved, threads, rebased };
             crate::reviews::gate::ready(p, card, &cloned, false, ctx);
         }
+        Purpose::Clone { at, .. } if card.stage != Stage::Starting => crate::sandbox::work::cloned(p, card, at, ctx),
         Purpose::Clone { .. } => crate::lifecycle::start::cloned(p, card, v, ctx),
         Purpose::Install { cloned: Some(c), .. } => {
             let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_else(|_| c.resolved.clone());
             crate::reviews::gate::ready(p, card, &Cloned { resolved, ..(**c).clone() }, true, ctx);
         }
+        Purpose::Install { cloned: None, .. } if card.stage != Stage::Starting => {
+            crate::sandbox::work::ready(p, card, ctx);
+        }
         Purpose::Install { cloned: None, .. } => crate::lifecycle::start::made(p, card, ctx),
         Purpose::Bundle { base_in, .. } => match serde_json::from_value::<CloneStatus>(v.clone()) {
             Ok(s) => {
+                if v["started"] == true {
+                    crate::sandbox::work::restarted(p, &card.id);
+                }
                 let (id, card) = (card.id.clone(), bundled(p, card, base_in.as_ref()));
                 crate::lifecycle::gates::bundle_ended(p, card, job, s, ctx);
                 crate::queue::joins::bundle_ran(p, &id, base_in.as_ref());
@@ -337,11 +352,14 @@ fn bundled(p: &mut Poster<'_>, mut card: Card, base_in: Option<&mork_types::Sha>
         card.base_tip = Some(tip.clone());
         p.put_card(card.clone());
     }
-    let id = card.id.clone();
-    let prefix = format!(
-        "{} failed:",
-        what(&Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None, writer: None })
-    );
+    answered(p, &Purpose::Bundle { card: card.id.clone(), base_in: None, recover: None, refresh: None, writer: None });
+    card
+}
+
+/// The work ran: the red ask of the card's same work that failed before is answered.
+pub(crate) fn answered(p: &mut Poster<'_>, purpose: &Purpose) {
+    let Some(id) = purpose.card() else { return };
+    let prefix = format!("{} failed", what(purpose));
     let open: Vec<Ask> = p
         .all_asks()
         .filter(|a| a.open && a.kind == AskKind::Error && a.agent.is_none() && a.place == id.as_str())
@@ -351,5 +369,4 @@ fn bundled(p: &mut Poster<'_>, mut card: Card, base_in: Option<&mork_types::Sha>
     for a in open {
         asks::close_one(p, a.id.as_str());
     }
-    card
 }

@@ -132,6 +132,75 @@ It rejects other destinations before DNS and returns 403 for plain HTTP requests
 An address on the machine itself also requires a bridged port.
 The proxy carries bytes in both directions once the tunnel is open.
 
+### sandbox
+
+In `mork.toml`, `[projects.<name>.sandbox]` runs the builder of each full card of that project in a Docker Sandbox, a local virtual machine kept for the card's whole run.
+It is a pilot, for a disposable project of its own: nothing else of the project changes, nor any project without the section.
+
+```toml
+[projects.pilot.sandbox]
+cpus = 4
+memory = "4g"
+```
+
+Both keys are required: `cpus` is a whole number of at least 1, and `memory` a size such as `4g` or `512m`, at least `512m`.
+Setting the section selects the pilot; `start` has no flag for it.
+Reviewers, researchers, checks, verification and the merge queue stay on the host, as for any card.
+
+**What it needs.**
+Mork checks these before it makes a sandbox, and changes none of them:
+- Docker Sandboxes 0.57, its daemon already running (`sbx daemon start`).
+- Docker's experimental `feature.runtime-backend`, which is off by default.
+  It is a setting of the whole machine, so it is the operator's to turn on.
+- Docker signed in to Claude, with no other global secret (`sbx secret ls --global`), since every sandbox gets those.
+
+One missing leaves the card at its start with a red ask that names it; `resume` tries again.
+Docker's Claude sign-in must also be the account of the Claude pool the builder is given.
+Mork compares the two before each turn, and a turn with another account, or none shown, fails without its task being sent.
+
+**What the builder gets.**
+The clone, at the card's starting commit with the base beside it, and every file and script of the builder's stay in the machine between turns.
+Nothing of the host is writable from it, and it holds no login of Mork's or the operator's.
+`mork ctl` and `mork manual` work inside through a host port kept for that sandbox alone and a key of its own.
+From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
+Its prompt's own section says the rest.
+
+**How its work reaches the host.**
+After each build turn Mork reads the status and the new commits out of the machine.
+An uncommitted file goes back to the builder in the usual words.
+A new commit has the card's clone on the host made again at it and installed, and the checks start once it stands there; researchers' turns wait meanwhile.
+A clone or an install that fails raises the red error ask, and `resume` makes the clone again.
+
+**Limits of the pilot.**
+- One sandbox exists at a time, across all projects and until it is removed: another card that needs one is refused at `start`.
+- The builder runs Claude alone, sees no image and sends none.
+  The card can't be visual.
+- No newer base enters a sandbox.
+  When a card needs one, a red ask holds it: close the card and start it again, and the new run goes on from the last captured commit.
+- A turn that Docker can't finish is never repeated by itself: a red ask says what was lost and waits for `resume`.
+- While a sandbox exists, `reload` is refused if `mork.toml` drops or changes its section, or if the target build doesn't take its relay's protocol.
+
+**How it ends.**
+When the card lands or is closed, Mork takes the last commits, lets the builder have its closing turn there, then removes the sandbox with its volumes and its port's rule.
+First it copies the builder's handoff files into `records/<project>/handoffs/<card>-<run>/` under Mork home and files the usual handoff note.
+Commits never captured go there as `sandbox/commits.bundle`, which Git can fetch from, and uncommitted changes as `sandbox/changes.patch`.
+A failed copy leaves the sandbox untouched, and it or a failed removal is held with an ask.
+`action.retry` tries again, and `action.drop` gives up, leaving in Docker whatever remains for the operator to remove with `sbx rm --force <name>`.
+Never use `sbx rm --all`, which takes every sandbox on the machine.
+
+**Running the pilot.**
+1. Prepare what it needs, above, and a disposable project with a board, `checks` and the section.
+   Then restart or reload Mork.
+2. Start one small full card: `mork ctl start <card> --difficulty 2`.
+   `sandbox.live` in `mork ctl history.journal <card>` shows that its sandbox is up and reached Mork.
+3. Approve its outline and its plan.
+   Have the builder leave a script running and read its log in the next turn, and leave a file uncommitted once.
+4. Reload Mork during a turn: the turn goes on, and nothing it did is repeated.
+5. When it is submitted, compare the head that `mork ctl card.show <card>` names with the commit checked and reviewed.
+6. Close the card or let it land.
+   `sandbox.removed` in the journal says what went, and `sbx ls` no longer lists the sandbox.
+7. Turn `feature.runtime-backend` off again if nothing else uses it.
+
 ### web_port and web_assets
 
 In `mork.toml`, `[mork] web_port` enables the localhost HTTP and WebSocket bridge, bound on `127.0.0.1`.
@@ -867,7 +936,7 @@ Moves the pin: the build Mork runs at its next start, or reloads to.
 
 Answers `{"pin": {"commit"}}`.
 The move is logged in `pins.log` with who made it; nothing reloads.
-Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, or an unsettled job has a format or reply schema the build doesn't read.
+Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, an unsettled job has a format or reply schema the build doesn't read, or a sandbox exists whose relay speaks a protocol the build doesn't take.
 
 For the orchestrators: every pin, manual or automatic, also points `~/.local/bin/mork` at the pinned build.
 A completed reload does the same for its target, so terminal commands follow the selected version without another `install --path`.
@@ -906,6 +975,7 @@ New sessions receive the shared manual sections for their role and their role's 
 A process restart or reload doesn't end agent sessions.
 Answers `{"reload": {"target", "id"}}`.
 Refused when a reload is already under way, nothing is pinned and no target is given, `[mork] project` is unset (with or without a target), or for any of `pin`'s reasons.
+Also refused while a sandbox exists whose section `mork.toml` no longer has as it was (see `sandbox`, above).
 A failed reload is said in main, and the old build carries on.
 
 Example: `mork ctl reload`
@@ -1090,6 +1160,8 @@ The last deliverable's `built`, as each later fix's or join's, merges `origin/<b
 A visual card's mock, made at brief by its builder, ends with a plan's approve.
 A report starts at its foreman's report request.
 With `--visual`, a full card starts in visual mode, as `visual` sets it, its mock opening once the clone is made; a later full run keeps the mode its last run had, and a report run has none.
+In a project with a `sandbox` section (above), a full card's builder runs in a Docker Sandbox made during the start.
+Such a start is refused with `--visual`, while any sandbox still exists, or with no port of `port_range` free for it.
 Answers `{"start": {"card"}}`.
 Refused when no configured board holds it, `--visual` names a mode other than full, it is live, it is done on its board, its closed run's last head is still being kept (its final bundle, that head's import or its clone's removal is under way: start it again once the clone is removed), the mode is `light` or `review`, or, for full mode, the operator's review of its branch (`review.branch`) is under way: `done` it first.
 With `--visual`, the operator's or an orchestrator's alone: any other seat's is buzzed.
@@ -1336,7 +1408,7 @@ While a Claude model is selected, an Account row lists the Claude pools by label
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool (or of model or effort on Vibe) from the one the session runs next: its last turn's.
-Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
+Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), a model of another CLI than Claude for a builder in a Docker Sandbox, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high` or `mork ctl --as orchestrator:ex pick ex-120/builder --model claude-opus-5-5 --effort high`
 
@@ -1347,6 +1419,7 @@ Closes a live card's run, with why.
 The default `none` leaves seat outcomes unchanged.
 
 It is stopped, its asks close, its agents go (their sessions end), its head is kept and its clone removed; a PR stays as it is on its forge.
+A builder's Docker Sandbox goes too, once what it holds is copied out (see `sandbox`, above).
 Its board isn't changed: `card.close` does that.
 Answers `{"close": {"card"}}`.
 Refused when the card isn't live.
@@ -1990,7 +2063,7 @@ The review card's round request carries the link and says how the mock is judged
 Each new turn uses the current mock link and wall port.
 Kept on the card across restarts and its later full runs; `card.show` says `visual`.
 Answers `{"visual": {"card", "visual"}}`.
-Refused for a card not in the state, a card that is not full, and a card that has ended.
+Refused for a card not in the state, a card that is not full, a card whose builder runs in a Docker Sandbox, and a card that has ended.
 The operator's alone (buzz): an orchestrator sets it only as it starts a card, with `start --visual`.
 
 Example: `mork ctl visual ex-550`, `mork ctl visual ex-550 --off`

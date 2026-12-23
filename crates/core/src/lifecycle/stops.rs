@@ -149,8 +149,9 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let id = cid.as_str();
     c.paused = false;
     let waited = c.gates.checks_waiting.take();
-    let rerun = c.failed_job.take();
+    let rerun = c.failed_job.take().filter(|w| !crate::sandbox::work::remade(&p, &c, w));
     p.put_card(c.clone());
+    crate::sandbox::work::resumed(&mut p, &c);
     for k in agents_of(&p, &cid) {
         let Some(mut a) = p.agent(&k) else { continue };
         crate::agents::seats::resumed(state, &mut a);

@@ -168,7 +168,7 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
             let unmerged = c.card.as_ref().filter(|_| current).map(|k| unmerged(c, k)).unwrap_or_default();
             Ok(json!({"removed": current, "unmerged": unmerged, "handoff": handoff, "mock": mock}))
         }
-        ActionWhat::RemoveSandbox { .. } => super::sandboxes::remove(&c.home, &c.action.what),
+        ActionWhat::RemoveSandbox { .. } => super::sandboxes::remove(c),
         ActionWhat::RemoveTrain { card, clone } => remove_train(&c.home.trains().join(format!("{card}-{clone}"))),
         ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. } => super::act_board::run(c),
         ActionWhat::Push { .. }

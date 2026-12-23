@@ -28,6 +28,8 @@ pub(super) struct Worktree {
     pub sandbox: Option<mork_types::sandbox::Sandbox>,
     /// The running build's skills on this host, for a sandbox.
     pub skills: Option<PathBuf>,
+    /// The name and address its sandbox's commits carry.
+    pub author: (String, String),
 }
 
 impl Engine {
@@ -36,7 +38,9 @@ impl Engine {
         let project = self.project(&c.project)?;
         let sandbox = self.state.sandboxes.get(&c.id).cloned();
         let (home, skills) = (self.opts.home.clone(), self.ctx.skills.clone());
-        Ok(Worktree { home, card: c, project, argv: self.work_argv(), sandbox, skills })
+        let (name, email) = crate::seat_homes::git_user(self.ctx.config.git_author(Some(c.project.as_str())));
+        let author = (name.to_owned(), email.to_owned());
+        Ok(Worktree { home, card: c, project, argv: self.work_argv(), sandbox, skills, author })
     }
 }
 
@@ -44,6 +48,7 @@ impl Worktree {
     pub(super) fn prepare(&self, purpose: &Purpose, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
         match purpose {
             Purpose::Clone { card, at, branch } => self.plan_clone(card, at.as_str(), branch, exports),
+            Purpose::Bundle { refresh: None, .. } if let Some(capture) = self.plan_capture(purpose) => capture,
             Purpose::Bundle { card, base_in, recover, refresh, .. } => {
                 self.plan_bundle(purpose, card, base_in.as_ref().or(refresh.as_ref()), recover.as_ref(), exports)
             }

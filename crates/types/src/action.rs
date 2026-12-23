@@ -152,6 +152,9 @@ pub enum ActionWhat {
         source: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        /// A builder may have worked in it: what it left goes into the card's records first.
+        #[serde(default)]
+        save: bool,
     },
     /// A door call (fac-1): a read on a target outside every wall, or the misc door's command.
     Door(Box<crate::door_call::DoorCall>),

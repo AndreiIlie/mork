@@ -256,6 +256,9 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     card.contents = t.contents.clone();
     card.lines = t.lines;
     p.put_card(card.clone());
+    if moved {
+        crate::sandbox::work::taken(p, &card);
+    }
     super::overlaps::compare(p, &id, ctx);
     let card = p.card(&id).unwrap_or(card);
     if card.gates.built_pending || moved && matches!(card.stage, Stage::Checks | Stage::Ready) {
@@ -315,8 +318,12 @@ pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     card.gates.checking = Some(head.clone());
     let fork = card.fork.clone().unwrap_or_else(|| head.clone());
     let id = card.id.clone();
+    let waits = crate::sandbox::work::awaits_clone(p, &card);
     p.put_card(card);
     asks::close(p, id.as_str(), &[AskKind::Checks]);
+    if waits {
+        return;
+    }
     crate::queue::leases::start_job(p, Purpose::Check { card: id, head, fork }, ctx);
 }
 

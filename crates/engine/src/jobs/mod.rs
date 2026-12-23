@@ -25,6 +25,7 @@ pub mod restore;
 pub mod runner;
 pub mod sandbox;
 pub mod sandbox_turn;
+pub mod sandbox_work;
 pub mod slice;
 pub mod slot_client;
 pub mod stamps;

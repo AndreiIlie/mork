@@ -24,7 +24,7 @@ const BYTES: u64 = 64 << 20;
 impl Engine {
     /// Copies the round's own proofs folder to its fixer's clone, and decides what came of it (fac-377).
     pub(super) fn copy_proofs(&mut self, review: &CardId, card: &CardId, round: u32) {
-        let (from, to) = (self.clone_dir(review.as_str()), self.clone_dir(card.as_str()));
+        let (from, to) = (self.clone_dir(review.as_str()), self.builder_dir(card));
         let copied = gather_round(&from, round).and_then(|found| {
             place(&to, &proofs_copy(round), &found)?;
             Ok(u32::try_from(found.len()).unwrap_or(u32::MAX))

@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use mork_types::relay::{PROTOCOL, Settings};
-use mork_types::sandbox::Key;
+use mork_types::sandbox::{Key, Vm};
 
 use super::launch;
 use super::work::{BundleIn, fetch_in, git, git_no_hooks};
@@ -39,6 +40,8 @@ const SETTINGS: &str = "umask 022 && cat > /etc/mork/relay.json \
 const HAS: &str = "if [ -d \"$1\" ]; then echo yes; else echo no; fi";
 const UNPACK: &str = "umask 022 && rm -rf \"$1.new\" && mkdir -p \"$1.new\" && tar -xf - -C \"$1.new\" \
                       && mv \"$1.new\" \"$1\"";
+const SETUP: &str = "cd \"$1\" && git config user.name \"$2\" && git config user.email \"$3\" || exit 1
+if [ \"$(git symbolic-ref -q --short HEAD)\" != \"$4\" ]; then git branch -q -f --no-track \"$4\" \"origin/$4\"; fi";
 const CONFIG_OUT: &str =
     "f=\"${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json\"; if [ -e \"$f\" ]; then cat \"$f\"; else echo '{}'; fi";
 const CONFIG_IN: &str = "umask 077 && f=\"${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json\" && cat > \"$f.mork\" \
@@ -47,7 +50,7 @@ const CONFIG_IN: &str = "umask 077 && f=\"${CLAUDE_CONFIG_DIR:-$HOME}/.claude.js
 const HOST: &str = "host.docker.internal";
 const VERSION: &str = "v0.57.";
 const CALL: Duration = Duration::from_secs(60);
-const COPY: Duration = Duration::from_secs(5 * 60);
+pub(super) const COPY: Duration = Duration::from_secs(5 * 60);
 // The first creation downloads the agent's image.
 const CREATE: Duration = Duration::from_secs(15 * 60);
 // How long a creation nobody saw answered may still take to show up in Docker's list.
@@ -74,6 +77,12 @@ pub struct Owned<'a> {
     pub id: Option<&'a str>,
 }
 
+impl<'a> Owned<'a> {
+    pub fn of(vm: &'a Vm) -> Self {
+        Self { name: &vm.name, source: &vm.source, id: vm.id.as_deref() }
+    }
+}
+
 /// What a new sandbox's clone starts from, each commit in a bundle.
 pub struct Source<'a> {
     pub branch: &'a str,
@@ -98,6 +107,19 @@ pub enum Shown {
     Gone,
 }
 
+/// What a sandbox gets at its first start: its relay, and its clone's own settings.
+pub struct Fresh<'a> {
+    pub relay: Relay<'a>,
+    pub clone: &'a CloneSetup,
+}
+
+/// The author of a new sandbox's commits, and the base its clone keeps a local branch of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloneSetup {
+    pub author: (String, String),
+    pub base: String,
+}
+
 /// What a new sandbox's relay is made of.
 pub struct Relay<'a> {
     /// This build's own binary, which runs in the VM too.
@@ -112,15 +134,25 @@ pub struct Sbx<'a> {
 }
 
 impl Sbx<'_> {
-    fn run(&self, args: &[&str], timeout: Duration) -> Result<String, String> {
+    pub(super) fn run(&self, args: &[&str], timeout: Duration) -> Result<String, String> {
         self.fed(args, timeout, Stdio::null())
     }
 
-    fn fed(&self, args: &[&str], timeout: Duration, input: Stdio) -> Result<String, String> {
+    pub(super) fn fed(&self, args: &[&str], timeout: Duration, input: Stdio) -> Result<String, String> {
+        self.piped(args, timeout, input, Stdio::piped())
+    }
+
+    pub(super) fn piped(
+        &self,
+        args: &[&str],
+        timeout: Duration,
+        input: Stdio,
+        output: Stdio,
+    ) -> Result<String, String> {
         let argv: Vec<&str> = ["sbx", "--no-input"].iter().chain(args).copied().collect();
         let env: Vec<(String, String)> = host_env().into_iter().collect();
         let what = format!("sbx {}", args.iter().take(2).copied().collect::<Vec<_>>().join(" "));
-        let out = launch::short_clean(self.home, &argv, Path::new("/"), timeout, &env, input)
+        let out = launch::short_clean(self.home, &argv, Path::new("/"), timeout, &env, input, output)
             .map_err(|e| format!("{what} couldn't run: {e}"))?;
         if out.status.success() {
             return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
@@ -172,7 +204,7 @@ impl Sbx<'_> {
     }
 
     // Asked first and before anything else: other commands may start the daemon, which would die with this job.
-    fn running(&self) -> Result<(), String> {
+    pub(super) fn running(&self) -> Result<(), String> {
         let status = self.json(&["daemon", "status", "--json"])?;
         if status["status"] == "running" {
             return Ok(());
@@ -197,7 +229,7 @@ impl Sbx<'_> {
         signed_in(&self.json(&["secret", "ls", "--global", "--json"])?)
     }
 
-    fn listed(&self, name: &str) -> Result<bool, String> {
+    pub(super) fn listed(&self, name: &str) -> Result<bool, String> {
         let all = self.json(&["ls", "--json"])?;
         let all = all.as_array().ok_or("sbx ls answered no list")?;
         Ok(all.iter().any(|s| s["name"] == name))
@@ -245,28 +277,48 @@ impl Sbx<'_> {
 
     /// Keeps the proven sandbox up without a session, with this build's `skills` in it; one never started so gets its
     /// `fresh` relay.
-    pub fn start(&self, own: Owned<'_>, fresh: Option<&Relay<'_>>, skills: Option<&Path>) -> Result<Value, String> {
+    pub fn start(&self, own: Owned<'_>, fresh: Option<&Fresh<'_>>, skills: Option<&Path>) -> Result<Value, String> {
         self.running()?;
         let seen = self.inspect(own.name)?;
         proven(&seen, own)?;
         sealed(&seen, own.source)?;
         if fresh.is_none() && up(&seen) {
             self.bring(own.name, skills)?;
+            self.deliver(own)?;
             return Ok(json!({"started": false}));
         }
+        self.detach(own)?;
+        if let Some(fresh) = fresh {
+            self.install(own.name, &fresh.relay)?;
+            let ((name, email), base) = (&fresh.clone.author, &fresh.clone.base);
+            self.run(&["exec", own.name, "sh", "-c", SETUP, "sh", own.source, name, email, base], CALL)?;
+        }
+        self.bring(own.name, skills)?;
+        self.deliver(own)?;
+        self.reaches(own.name)?;
+        let relay = fresh.map(|_| PROTOCOL);
+        Ok(json!({"started": true, "relay": relay}))
+    }
+
+    fn detach(&self, own: Owned<'_>) -> Result<(), String> {
         self.run(&["run", "--detach", "--name", own.name], CALL)?;
         let seen = self.inspect(own.name)?;
         proven(&seen, own)?;
         if !up(&seen) {
             return Err(format!("sandbox {} didn't stay up", own.name));
         }
-        if let Some(relay) = fresh {
-            self.install(own.name, relay)?;
+        Ok(())
+    }
+
+    /// Has the proven sandbox up for a command in it: whether it had to be started.
+    pub(super) fn awake(&self, own: Owned<'_>) -> Result<bool, String> {
+        self.running()?;
+        let seen = self.inspect(own.name)?;
+        proven(&seen, own)?;
+        if up(&seen) {
+            return Ok(false);
         }
-        self.bring(own.name, skills)?;
-        self.reaches(own.name)?;
-        let relay = fresh.map(|_| PROTOCOL);
-        Ok(json!({"started": true, "relay": relay}))
+        self.detach(own).map(|()| true)
     }
 
     // Their folder is named by its content, so one that is there needs no second copy.
@@ -278,7 +330,7 @@ impl Sbx<'_> {
         let packed = from.display().to_string();
         let tar = ["tar", "-C", &packed, "--owner=0", "--group=0", "--mode=a+rX,go-w", "-cf", "-", "."];
         let env: Vec<(String, String)> = host_env().into_iter().collect();
-        let out = launch::short_clean(self.home, &tar, Path::new("/"), CALL, &env, Stdio::null())
+        let out = launch::short_clean(self.home, &tar, Path::new("/"), CALL, &env, Stdio::null(), Stdio::piped())
             .map_err(|e| format!("the skills couldn't be packed: {e}"))?;
         if !out.status.success() {
             return Err(format!("the skills couldn't be packed: {}", String::from_utf8_lossy(&out.stderr).trim()));
@@ -343,7 +395,7 @@ impl Sbx<'_> {
 }
 
 // Written on a thread: what a pipe holds at once is less than a configuration may be.
-fn piped(bytes: Vec<u8>) -> Result<Stdio, String> {
+pub(super) fn piped(bytes: Vec<u8>) -> Result<Stdio, String> {
     let (reader, mut writer) = std::io::pipe().map_err(|e| format!("a pipe into the sandbox: {e}"))?;
     std::thread::spawn(move || {
         let _ = writer.write_all(&bytes);

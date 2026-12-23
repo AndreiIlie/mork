@@ -11,11 +11,13 @@ use mork_types::work::Purpose;
 use mork_types::{CardId, Command, Sha};
 use serde_json::{Value, json};
 
-use crate::agents::turns;
+use crate::agents::{closing, turns};
 use crate::decide::{Ctx, Decision, Intent};
 use crate::messages::places::{Who, card_of};
 use crate::post::Poster;
 use crate::state::{Change, State};
+
+pub(crate) mod work;
 
 fn settings<'a>(project: &str, mode: Mode, ctx: Ctx<'a>) -> Option<&'a SandboxConfig> {
     ctx.config.projects.get(project).filter(|_| mode == Mode::Full)?.sandbox.as_ref()
@@ -52,6 +54,7 @@ pub(crate) fn reserve(p: &mut Poster<'_>, c: &Card, ctx: Ctx<'_>) -> Result<(), 
         relay: None,
         checked: false,
         restarted: false,
+        clone: None,
     };
     let data = json!({"run": c.run, "port": port, "cpus": set.cpus, "memory": set.memory});
     p.journal("sandbox.reserved", Some(c.id.as_str()), data);
@@ -191,20 +194,25 @@ pub(crate) fn holds_seat(p: &Poster<'_>, card: &CardId, a: &Agent) -> bool {
     a.role == Role::Builder && current(p, card).is_some()
 }
 
-/// Whether a seat's turn waits for its sandbox: for the check before each turn, or for the other turn in it.
+/// Whether a seat's turn waits for its sandbox: for the check before each turn, or for the other turn in it. Any other
+/// seat of the card waits while the clone it reads is made again.
 pub(crate) fn unready(state: &State, a: &Agent) -> bool {
-    !crate::agents::closing::ending_turn(a)
-        && of_seat(state, a).is_some_and(|s| s.phase != Phase::Live || !s.checked || turn_runs(state, &s.card))
+    match of_seat(state, a) {
+        Some(s) => s.phase != Phase::Live || !s.checked || turn_runs(state, &s.card),
+        None => a.retiring.is_none() && card_of(state, &a.place).is_some_and(|c| work::remaking(state, &c)),
+    }
 }
 
 /// Has the sandbox of a turn that waits for nothing else compared, and started where Docker stopped it.
 pub(crate) fn check(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     let asked = |c: &Card| c.paused || matches!(c.failed_job, Some(Purpose::Sandbox { .. }));
-    let owed = turns::wanted(p.state, ctx).filter_map(|a| of_seat(p.state, a));
+    let owed = turns::wanted(p.state, ctx).filter_map(|a| Some((of_seat(p.state, a)?, closing::ending_turn(a))));
     let due: std::collections::BTreeSet<CardId> = owed
-        .filter(|s| s.phase == Phase::Live && !s.checked && serves(p, s))
+        .filter(|(s, _)| s.phase == Phase::Live && !s.checked)
+        // An ended card's builder has its closing turn left, whatever held the card before.
+        .filter(|(s, ends)| *ends || serves(p, s) && !p.card(&s.card).is_some_and(|c| asked(&c)))
+        .map(|(s, _)| s)
         .filter(|s| !working(p, &s.card) && !turn_runs(p.state, &s.card))
-        .filter(|s| !p.card(&s.card).is_some_and(|c| asked(&c)))
         .map(|s| s.card.clone())
         .collect();
     for card in due {
@@ -249,20 +257,24 @@ You run in a virtual machine of your own, not in a wall: this section replaces t
 The machine and everything in it stay between your turns, `/tmp` included, until your card ends.\n\
 Your card's clone is the folder you start in, and nothing of the host is writable from here.\n\
 Before your plan's approval you can write here, but Mork takes nothing from it: write no code until then.\n\
+After each later turn Mork reads the clone's status and takes what you committed to the host, where the checks and the \
+review run.\n\
+`origin/<base>` stays as it was when this machine was made: a base that moves holds your card with an ask of its own.\n\
+The card's shared `work/` folder isn't here: have a researcher put what you need into its message.\n\
 `mork ctl` works as the manual says, also from a script between your turns. `mork test`, `watch`, previews and \
 `door file.get` don't: run the project's own checks and tests directly.\n\
 A background task of your own ends with your turn. To leave a script running, start it with \
 `setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
 You can't be shown images, and your replies and messages can carry none.\n";
 
-/// Retires the sandbox of a card that has ended, once no step of its making is under way.
+/// Retires the sandbox of a card that has ended, once no step of its making is under way and its builder is done.
 pub(crate) fn retire(p: &mut Poster<'_>) {
     let ended: Vec<Sandbox> = p
         .state
         .sandboxes
         .values()
         .filter(|s| s.phase != Phase::Retiring && !serves(p, s) && !working(p, &s.card))
-        .filter(|s| !turn_runs(p.state, &s.card))
+        .filter(|s| !turn_runs(p.state, &s.card) && !work::busy(p.state, &s.card))
         .cloned()
         .collect();
     for s in ended {
@@ -270,9 +282,9 @@ pub(crate) fn retire(p: &mut Poster<'_>) {
             forget(p, &s.card, json!({"found": false}));
             continue;
         };
-        let card = s.card.clone();
+        let (card, save) = (s.card.clone(), s.phase == Phase::Live);
         put(p, Sandbox { phase: Phase::Retiring, ..s });
-        p.act(ActionWhat::RemoveSandbox { card, name: vm.name, source: vm.source, id: vm.id });
+        p.act(ActionWhat::RemoveSandbox { card, name: vm.name, source: vm.source, id: vm.id, save });
     }
 }
 
@@ -284,9 +296,14 @@ fn forget(p: &mut Poster<'_>, card: &CardId, data: Value) {
 /// Its removal ended, by Mork or by the operator's word: the place is free.
 pub(crate) fn removed(p: &mut Poster<'_>, what: &ActionWhat, how: &Value) {
     if let ActionWhat::RemoveSandbox { card, name, .. } = what
-        && current(p, card).is_some_and(|s| s.vm.is_some_and(|vm| vm.name == *name))
+        && let Some(s) = current(p, card).filter(|s| s.vm.as_ref().is_some_and(|vm| vm.name == *name))
     {
-        forget(p, card, json!({"name": name, "result": how}));
+        crate::memory::handed_off(p, card, s.run, how);
+        let mut result = how.clone();
+        if let Some(kept) = result.get_mut("handoff") {
+            *kept = json!(kept["files"].as_array().map_or(0, Vec::len));
+        }
+        forget(p, card, json!({"name": name, "result": result}));
     }
 }
 

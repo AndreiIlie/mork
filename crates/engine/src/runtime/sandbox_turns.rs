@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use mork_core::agents::closing;
 use mork_core::agents::turns::TurnPlan;
 use mork_core::decide::{Event, JobEnd};
 use mork_core::sandbox::of_seat;
@@ -42,9 +41,6 @@ impl Engine {
         let a = &plan.agent;
         let s = of_seat(&self.state, a).ok_or("its sandbox is gone")?;
         let seat = &self.seat_of(&a.key)?;
-        if closing::ending_turn(a) {
-            return Err("a builder in a sandbox isn't asked anything as it ends".into());
-        }
         if seat.cli != Cli::Claude {
             return Err(format!("a sandbox runs only Claude, and {} is given {}", a.key, seat.cli.as_str()));
         }

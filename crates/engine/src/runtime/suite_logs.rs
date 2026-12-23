@@ -16,7 +16,7 @@ impl Engine {
     pub(super) fn suite_logs(&self, c: &Card, io: &Path, job: &str) -> BTreeMap<CardId, String> {
         let ours = c.pr.and_then(|pr| mork_core::queue::approval::owner(&self.state, c.project.as_str(), pr));
         let cards = std::iter::once(&c.id).chain(ours.map(|o| &o.id));
-        cards.filter_map(|id| Some((id.clone(), copied(&self.clone_dir(id.as_str()), io, job)?))).collect()
+        cards.filter_map(|id| Some((id.clone(), copied(&self.builder_dir(id), io, job)?))).collect()
     }
 }
 
