@@ -10,15 +10,15 @@ impl Command {
     }
 
     /// Parses a command, strictly: the catalog's check first, so every refusal names its field, then the type.
-    pub fn parse(v: &serde_json::Value, faults: bool) -> Result<Self, crate::catalog::Invalid> {
-        crate::catalog::validate(v, faults)?;
+    pub fn parse(v: &serde_json::Value) -> Result<Self, crate::catalog::Invalid> {
+        crate::catalog::validate(v)?;
         serde_json::from_value(v.clone())
             .map_err(|e| crate::catalog::Invalid { field: "cmd".into(), message: e.to_string() })
     }
 
     /// The command's declaration in the catalog: its fields, the area that decides it, whether it is a read.
     pub fn spec(&self) -> Option<&'static crate::catalog::CommandSpec> {
-        crate::catalog::find(&self.name(), true)
+        crate::catalog::find(&self.name())
     }
 
     /// Whether the command acts outward, so a reload under way refuses it (1.8.6.2).

@@ -14,7 +14,7 @@ use mork_types::job::{Claim, ExitRecord, JobSpec, Launch, RunInfo, WallMode};
 
 use super::folder::JobDir;
 use super::{feed, proclog, procs, slice, wall};
-use crate::{clock, faults, files};
+use crate::{clock, files};
 
 /// The supervisor's entry: detach (fork, new session, fork), then own the job.
 /// Returns the exit code of the process that called it.
@@ -57,7 +57,6 @@ fn own(job: &JobDir) -> io::Result<()> {
     }
     mork_sys::install_term_flag()?;
     let spec = job.spec()?.ok_or_else(|| io::Error::other("no job.json"))?;
-    let _leak = leak_for_test();
     let started = feed::Feed::new(job, &spec).and_then(|f| Ok((f, start(job, &spec)?)));
     let (mut feed, started) = match started {
         Ok(s) => s,
@@ -142,18 +141,8 @@ struct Started {
 }
 
 fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
-    if spec.wall == WallMode::Partial && !faults::TEST_SETTINGS {
-        // Fail closed (1.4.11.6): only a build with `faults` honours a partial wall. No wall is a
-        // seat's own (fac-25), written by the engine as the rest of job.json is.
-        return Err(io::Error::other("no wall: this build runs no job partly walled"));
-    }
+    // No wall is a seat's own (fac-25), written by the engine as the rest of job.json is.
     let walled = spec.wall != WallMode::None;
-    // A production build runs the system's bwrap, whatever job.json names (1.4.11.3).
-    let mut spec = spec.clone();
-    if !faults::TEST_SETTINGS {
-        spec.bwrap = wall::BWRAP.into();
-    }
-    let spec = &spec;
     let argv = if walled { wall::argv(spec, false) } else { spec.argv.clone() };
     // bwrap clears its environment itself; unwalled, the bus `systemd-run` needs is left out of the job's.
     let bus: Vec<(&str, String)> = slice::BUS_VARS
@@ -306,14 +295,4 @@ fn record_exit(
 ) -> io::Result<()> {
     let exit = ExitRecord { code, signal: None, ended_ms: clock::now_ms(), stopped, left, error };
     files::write_json(&job.exit_path(), &exit)
-}
-
-// T1.35's careless leak, honoured only with `faults`: a descriptor the supervisor holds open,
-// made inheritable on purpose. Only the descriptor closing before bwrap keeps it out.
-fn leak_for_test() -> Option<File> {
-    let path = faults::test_env("MORK_TEST_LEAK_FD")?;
-    let f = File::open(path).ok()?;
-    use std::os::fd::AsRawFd;
-    mork_sys::keep_across_exec(f.as_raw_fd()).ok()?;
-    Some(f)
 }

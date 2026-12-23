@@ -114,7 +114,7 @@ fn checkout(dir: &Path) -> Result<Value, WorkError> {
 }
 
 // Its whole output goes to `io/suite.out`; the result keeps its tail, as a review card's suite's.
-fn suite(dir: &Path, io: &Path, test: &str, phase: Option<&str>) -> Result<(Option<i32>, String), WorkError> {
+fn suite(dir: &Path, io: &Path, test: &str) -> Result<(Option<i32>, String), WorkError> {
     let path = io.join("suite.out");
     // Made anew, never the install's truncated: the engine reads the suite's as it grows (fac-697).
     match std::fs::remove_file(&path) {
@@ -123,18 +123,7 @@ fn suite(dir: &Path, io: &Path, test: &str, phase: Option<&str>) -> Result<(Opti
     }
     let out = std::fs::File::create(&path).map_err(io_err("suite.out"))?;
     let err = out.try_clone().map_err(io_err("suite.out"))?;
-    let mut sh = Command::new("sh");
-    if let Some(phase) = phase {
-        sh.env("MORK_TRAIN_PHASE", phase);
-    }
-    let tmp = (phase == Some("unwalled"))
-        .then(|| super::folder::ShortTemp::new(&std::env::temp_dir()))
-        .transpose()
-        .map_err(io_err("the host suite's temporary alias"))?;
-    if let Some(tmp) = &tmp {
-        sh.env("TMPDIR", tmp.path());
-    }
-    let status = sh
+    let status = Command::new("sh")
         .args(["-c", test])
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -166,10 +155,9 @@ fn tail(io: &Path) -> String {
 
 /// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after.
 pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
-    let Order::Final { expect, install, checks, test, phase, cargo, restore } = order else {
+    let Order::Final { expect, install, checks, test, cargo, restore } = order else {
         return Err(WorkError::Order("not a train's run".into()));
     };
-    let phase = phase.as_deref();
     let before = checkout(dir)?;
     let ready = before["head"].as_str() == Some(expect.as_str()) && before["clean"].as_bool() == Some(true);
     if let Some(cargo) = cargo.as_ref().filter(|_| ready) {
@@ -180,7 +168,7 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), Work
     // The project's install first, in a clone just made: its failure is told as its own, no suite having run.
     if let Some(i) = install.as_deref().filter(|_| ready) {
         let i = restore.as_ref().map_or(i, |r| super::restore::command(dir, i, r));
-        let (code, words) = suite(dir, io, i, None)?;
+        let (code, words) = suite(dir, io, i)?;
         if code != Some(0) {
             let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": false,
                            "exit": null, "output": "", "install": {"exit": code, "output": words}});
@@ -197,13 +185,13 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), Work
             }
         }
         if let Some(t) = test {
-            (exit, output) = suite(dir, io, t, phase)?;
+            (exit, output) = suite(dir, io, t)?;
             ran = true;
         }
     }
     let after = checkout(dir)?;
     let j = json!({"before": before, "after": after, "checks_exit": checks_exit, "checks_output": checks_output, "ran": ran, "exit": exit,
-                   "output": output, "phase": phase.filter(|_| ran)});
+                   "output": output});
     write(io, "final.json", &j)
 }
 

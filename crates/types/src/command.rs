@@ -446,6 +446,4 @@ pub enum Command {
     /// project, or `general` for the Memory section's shared memory, which goes to Mork's.
     #[serde(rename = "orchestrator.review")]
     OrchestratorReview { section: crate::orchestrator::ReviewSection, target: String },
-    #[serde(rename = "debug.sleep")]
-    DebugSleep { ms: u64 },
 }

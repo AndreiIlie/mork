@@ -58,7 +58,7 @@ fn whole(cmd: Command) -> Command {
 fn help() -> Vec<(String, String)> {
     let mut commands: Vec<_> = CATALOG
         .iter()
-        .filter(|spec| !spec.faults_only && !matches!(spec.name, "usage" | "watch"))
+        .filter(|spec| !matches!(spec.name, "usage" | "watch"))
         .map(|spec| (format!("/{}", spec.name), slash_fields(spec)))
         .collect();
     commands.sort_unstable();

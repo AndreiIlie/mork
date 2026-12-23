@@ -70,7 +70,7 @@ pub(super) fn start(
     let Some(commit) = k.commit.clone() else { return };
     let (card, clone) = (c.id.clone(), k.clone);
     let cargo_target = cargo_target(p, &c, &k);
-    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, unwalled: false, cargo_target }, ctx);
+    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, cargo_target }, ctx);
 }
 
 fn cargo_target(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::ProjectId> {
@@ -126,16 +126,7 @@ fn held(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: &Sha, rid: &CardId) {
     let Some(commit) = k.commit.clone() else { return };
     let (card, clone) = (c.id.clone(), k.clone);
     let cargo_target = cargo_target(p, &c, &k);
-    let purpose = Purpose::TrainRun {
-        card,
-        commit,
-        on: on.clone(),
-        clone,
-        checks: true,
-        test: None,
-        unwalled: false,
-        cargo_target,
-    };
+    let purpose = Purpose::TrainRun { card, commit, on: on.clone(), clone, checks: true, test: None, cargo_target };
     c.landing = Some(Landing::Test(Candidate { checked: false, ..k }));
     let why =
         format!("{rid}, the operator's review of its branch, is under way: its review card waits for `done {rid}`");
@@ -176,21 +167,14 @@ pub fn hold_round(p: &mut Poster<'_>, c: &Card, held: HeldRound, ctx: Ctx<'_>) -
 
 /// The whole suite, unless a pass is remembered for its tree and the suite's command (FAC-9's
 /// passes, 4.9.6).
-pub(crate) fn suite(p: &mut Poster<'_>, c: Card, mut k: Candidate, ctx: Ctx<'_>) {
+pub(crate) fn suite(p: &mut Poster<'_>, c: Card, k: Candidate, ctx: Ctx<'_>) {
     let Some(tree) = k.tree.clone() else { return };
     let Some(test) = configured_suite(&c, ctx.config) else {
         say(p, &c.id, NO_SUITE, "This project has no suite configured.");
         return tested(p, c, k, None, ctx);
     };
-    if let Some(walled_only) = remembered(p, &c, &tree, test, ctx) {
-        k.walled_only = walled_only;
-        let text = if walled_only {
-            format!(
-                "Only the suite's walled phase passed on this tree before ({tree}): it isn't run again, and its host wall tests were skipped for this outside review."
-            )
-        } else {
-            format!("The suite passed on this tree before ({tree}): it isn't run again.")
-        };
+    if p.state.passes.iter().any(|x| x.project == c.project && x.tree == tree && x.command == [test]) {
+        let text = format!("The suite passed on this tree before ({tree}): it isn't run again.");
         say(p, &c.id, "the suite's pass remembered", &text);
         return tested(p, c, k, None, ctx);
     }
@@ -198,89 +182,22 @@ pub(crate) fn suite(p: &mut Poster<'_>, c: Card, mut k: Candidate, ctx: Ctx<'_>)
     start(p, c, k, on, false, Some(test.to_owned()), ctx);
 }
 
-// The pass remembered for its tree that this card takes, and whether it proved the walled phase alone: only an
-// outside review takes that one, as every other card on Mork's own project owes both phases (fac-847).
-fn remembered(p: &Poster<'_>, c: &Card, tree: &str, test: &str, ctx: Ctx<'_>) -> Option<bool> {
-    let known = |mark: Option<&str>| {
-        let command: Vec<String> = std::iter::once(test).chain(mark).map(str::to_owned).collect();
-        p.state.passes.iter().any(|x| x.project == c.project && x.tree == tree && x.command == command)
-    };
-    if known(walls_owed(c.project.as_str(), ctx).then_some(WALLS)) {
-        return Some(false);
+// Remembered under the command its job ran, whatever the config says now (M4.11).
+pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &Purpose, run: &FinalRun, ctx: Ctx<'_>) {
+    if let Purpose::TrainRun { test: Some(test), .. } = purpose
+        && run.ran
+    {
+        if let Some(tree) = k.tree.clone() {
+            remember(p, &c, &tree, vec![test.clone()]);
+        }
+        suite_result(p, &c, &k, true);
     }
-    (walled_only_for(p.state, c, ctx) && known(Some(WALLED_ONLY))).then_some(true)
-}
-
-// A legacy success leaves wall-test records unproven, so it owes an explicit walled run.
-// Mork's cache entry proves both phases on the same candidate (fac-65), an outside review's its walled one (fac-847).
-pub(crate) fn suite_passed(
-    p: &mut Poster<'_>,
-    c: Card,
-    mut k: Candidate,
-    purpose: &Purpose,
-    run: &FinalRun,
-    ctx: Ctx<'_>,
-) {
-    let Purpose::TrainRun { card, commit, on, clone, test: Some(test), unwalled, .. } = purpose else {
-        return tested(p, c, k, None, ctx);
-    };
-    if !run.ran {
-        return tested(p, c, k, None, ctx);
-    }
-    let phase = run.phase.as_deref();
-    k.walled_only = !*unwalled && phase == Some("walled") && walled_only_for(p.state, &c, ctx);
-    // A pass counts at once off Mork's own project, after a run outside every wall's unwalled phase, or for an outside
-    // review's walled phase; any other owes the wall tests its walled phase recorded, or its walled phase again.
-    if !k.walled_only && walls_owed(c.project.as_str(), ctx) && (!*unwalled || phase != Some("unwalled")) {
-        // A recovered legacy run made no wall-test records: only an explicit walled pass owes host work.
-        let unwalled = !*unwalled && phase == Some("walled");
-        let (card, commit, on, clone, test) = (card.clone(), commit.clone(), on.clone(), *clone, Some(test.clone()));
-        let cargo_target = cargo_target(p, &c, &k);
-        return job(
-            p,
-            c,
-            k,
-            Purpose::TrainRun { card, commit, on, clone, checks: false, test, unwalled, cargo_target },
-            ctx,
-        );
-    }
-    // Remembered under the command its job ran, whatever the config says now (M4.11).
-    let mut command = vec![test.clone()];
-    if *unwalled {
-        command.push(WALLS.to_owned());
-    } else if k.walled_only {
-        command.push(WALLED_ONLY.to_owned());
-    }
-    if let Some(tree) = k.tree.clone() {
-        remember(p, &c, &tree, command);
-    }
-    suite_result(p, &c, &k, true, *unwalled);
     tested(p, c, k, None, ctx);
 }
 
-// Its journal row names the phases it covers, and an outside review's skipped host phase (fac-847).
-fn suite_result(p: &mut Poster<'_>, c: &Card, k: &Candidate, passed: bool, unwalled: bool) {
-    let phases: &[&str] = match (passed, unwalled) {
-        (true, true) => &["walled", "unwalled"],
-        (false, true) => &["unwalled"],
-        (_, false) => &["walled"],
-    };
-    let mut data = serde_json::json!({"passed":passed,"head":c.head,"commit":k.commit,"phases":phases});
-    if k.walled_only {
-        data["walled_only"] = serde_json::json!(true);
-    }
+fn suite_result(p: &mut Poster<'_>, c: &Card, k: &Candidate, passed: bool) {
+    let data = serde_json::json!({"passed": passed, "head": c.head, "commit": k.commit});
     p.journal("suite.result", Some(c.id.as_str()), data);
-}
-
-// What a failed suite run is called: its wall tests outside the wall, an outside review's walled phase, or the suite.
-fn failed_suite(p: &Poster<'_>, c: &Card, unwalled: bool, ctx: Ctx<'_>) -> &'static str {
-    if unwalled {
-        "The suite's wall tests, outside the wall,"
-    } else if walled_only_for(p.state, c, ctx) {
-        "The suite's walled phase"
-    } else {
-        "The suite"
-    }
 }
 
 /// The candidate's run: the checkout unchanged around it, its checks and its suite passed; a failure is kept for
@@ -316,7 +233,7 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
         k.install_failed = true;
         failures.push(words);
     }
-    failures.extend(record_suite_failure(p, &mut c, &mut k, purpose, &run, ctx));
+    failures.extend(record_suite_failure(p, &mut c, &mut k, purpose, &run));
     let project = c.project.clone();
     dispatch_run(p, c, k, purpose, &run, failures, ctx);
     maintain(p, project.as_str(), ctx);
@@ -328,18 +245,15 @@ fn record_suite_failure(
     k: &mut Candidate,
     purpose: &Purpose,
     run: &FinalRun,
-    ctx: Ctx<'_>,
 ) -> Option<String> {
     let (true, Some(code)) = (run.ran, run.exit.filter(|e| *e != 0)) else { return None };
-    let unwalled = matches!(purpose, Purpose::TrainRun { unwalled: true, .. });
-    let suite = failed_suite(p, c, unwalled, ctx);
     // Its log's copies, for each delivery of its news to name.
     c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
     if matches!(purpose, Purpose::TrainRun { test: Some(_), .. }) {
-        suite_result(p, c, k, false, unwalled);
+        suite_result(p, c, k, false);
     }
     k.failing = run.failing.clone().unwrap_or_default();
-    Some(format!("{suite} failed (exit {code}):\n{}", run.output))
+    Some(format!("The suite failed (exit {code}):\n{}", run.output))
 }
 
 fn dispatch_run(
@@ -447,30 +361,11 @@ fn remember(p: &mut Poster<'_>, c: &Card, tree: &str, command: Vec<String>) {
     }
 }
 
-// What a pass of Mork's own suite is remembered under beside its command: its wall tests
-// passed outside the wall too. A pass remembered without it proves none of them (fac-65).
-const WALLS: &str = "its wall tests, outside every wall (fac-65)";
-
-// An outside review's walled pass, remembered apart: it never stands for a pass of both phases (fac-847).
-const WALLED_ONLY: &str = "its walled phase alone, its wall tests skipped outside every wall (fac-847)";
-
 pub(crate) fn verification_gates(c: &Card, ctx: Ctx<'_>) -> &'static str {
     if configured_suite(c, ctx.config).is_some() { "review round and suite" } else { "review round" }
 }
 
-// Whether a project's suite has wall tests that need a run outside every wall: Mork's own
-// project's, whose walled jobs can start no wall inside them (fac-65).
-fn walls_owed(project: &str, ctx: Ctx<'_>) -> bool {
-    ctx.config.mork.project.as_ref().is_some_and(|own| own.as_str() == project)
-}
-
-/// Whether a card is an outside review's entry, a colleague's PR or any branch's: its suite never runs outside
-/// every wall (fac-847).
+/// Whether a card is an outside review's entry, a colleague's PR or any branch's (fac-847).
 pub fn outside_review(state: &State, c: &Card) -> bool {
     gate::entry(c) && gate::kind(state, c) == ReviewKind::Outside
-}
-
-// Whether a card's suite runs its walled phase alone: an outside review's, on Mork's own project (fac-847).
-fn walled_only_for(state: &State, c: &Card, ctx: Ctx<'_>) -> bool {
-    walls_owed(c.project.as_str(), ctx) && outside_review(state, c)
 }

@@ -110,7 +110,6 @@ In that turn, merge the base's tip, already in the clone as `origin/<base>` and 
 
 **A full card's build runs:** to show the build works, the builder runs only the checks gate and the project's existing test command on what it touched.
 Use `mork test --checks`, `--file`, or `--run` on a narrow target.
-When `[mork] project` is configured, a full card's builder on that project may also request `mork test --walls [--no-default-features] <file> [<filter>]` at brief or in a writable turn: one wall-test file of its clone, run by the engine outside every wall, with walls enabled.
 For that, it writes no script or harness of its own, starts no server, seeds no data, takes no screenshot, and probes nothing it started and no running app or server.
 
 **Exceptions:**

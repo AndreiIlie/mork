@@ -77,7 +77,7 @@ impl_id!(JobId);
 #[serde(transparent)]
 pub struct CardId(pub String);
 impl_id!(CardId);
-/// An agent: a seat in a role at a place (`ex-550/foreman`, `main/echo`).
+/// An agent: a seat in a role at a place (`ex-550/foreman`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AgentKey(pub String);
@@ -92,7 +92,7 @@ impl_id!(Sha);
 #[serde(transparent)]
 pub struct PlaceId(pub String);
 impl_id!(PlaceId);
-/// A seat of the config (`foreman`, `reviewer`, `echo`).
+/// A seat of the config (`foreman`, `reviewer`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SeatName(pub String);

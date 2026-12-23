@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use mork_engine::cli::claude_hooks::Hook;
 use mork_engine::paths::Home;
 use mork_engine::runtime::{self, Options};
-use mork_engine::{clock, config, faults, jobs};
+use mork_engine::{clock, config, jobs};
 
 use crate::{container, ctl, launcher, local};
 
-/// The commit this binary reports: `MORK_TEST_COMMIT` in a test build, else its own.
+/// The commit this binary was built from.
 pub fn commit() -> String {
-    faults::test_env("MORK_TEST_COMMIT").unwrap_or_else(|| env!("MORK_COMMIT").to_owned())
+    env!("MORK_COMMIT").to_owned()
 }
 
 /// Whether this binary is of a tree with changes (`hello.dirty`).

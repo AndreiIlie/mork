@@ -2,8 +2,8 @@
 //! waiting on its limit, and the wake a request during it is owed.
 
 use mork_types::ask::{AskKind, Color};
-use mork_types::reply::{Outcome, Role};
-use mork_types::state::{Agent, AgentStatus, Job, JobStatus, MessageKind, Owed, Sender, Settlement};
+use mork_types::reply::Outcome;
+use mork_types::state::{Agent, AgentStatus, Job, JobStatus, Owed, Settlement};
 use mork_types::{JobId, SessionId};
 use serde_json::{Value, json};
 
@@ -336,52 +336,40 @@ fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx:
     let state = p.state;
     let who =
         crate::messages::places::Who { key: a.key.clone(), seat: a.seat.clone(), role: a.role, place: a.place.clone() };
-    let checked = if a.role == Role::Echo {
-        super::reply::check_echo(reply).map(Accepted::Echo)
-    } else {
-        super::reply::check(a.role, reply, job).and_then(|r| {
-            crate::messages::images::reply_allowed(job, &r)?;
-            let routes = crate::messages::replies::routes(state, &who, &r, ctx);
-            crate::lifecycle::replies::check_outcome(p, &who, &r, job, a, &routes)?;
-            let sent = crate::lifecycle::submission::fields(p, &who, &r, job)?;
-            Ok(Accepted::Reply(Box::new(r), routes, sent))
-        })
-    };
+    let checked = super::reply::check(a.role, reply, job).and_then(|r| {
+        crate::messages::images::reply_allowed(job, &r)?;
+        let routes = crate::messages::replies::routes(state, &who, &r);
+        crate::lifecycle::replies::check_outcome(p, &who, &r, job, a, &routes)?;
+        let sent = crate::lifecycle::submission::fields(p, &who, &r, job)?;
+        Ok((r, routes, sent))
+    });
     let resent = match &checked {
-        Ok(Accepted::Reply(r, _, _)) => confirmation(p, a, job, &who, r, ctx),
+        Ok((r, _, _)) => confirmation(p, a, job, &who, r, ctx),
         _ => None,
     };
     match checked {
         Err(reason) => refuse(p, a, job, job.corrects.is_none().then_some(&job.id), reason),
         Ok(_) if let Some(why) = resent => refuse(p, a, job, Some(job.corrects.as_ref().unwrap_or(&job.id)), why),
-        Ok(accepted) => {
+        Ok((r, routes, sent)) => {
             (a.confirm_empty_review, a.confirm_outward) = (None, None);
             if !super::closing::running(p, &a.key) {
                 a.status = AgentStatus::Idle;
             }
             a.cuts = 0;
-            let mut dropped = false;
-            match accepted {
-                Accepted::Echo(text) => {
-                    p.post(&a.place, Sender::Agent(a.key.clone()), None, MessageKind::Update, "", &text);
-                }
-                Accepted::Reply(r, routes, sent) => {
-                    p.put_agent(a.clone());
-                    let gate = crate::lifecycle::replies::raises_gate(p, &who, &r);
-                    let round = super::children::job_round(p, &who, job);
-                    crate::messages::replies::apply(p, &who, &r, &routes, (gate, round), ctx);
-                    sync_reply_wakes(p, a, job);
-                    p.put_agent(a.clone());
-                    crate::lifecycle::replies::carried_on(p, &who, &r);
-                    crate::lifecycle::replies::outcome(p, &who, &r, job, sent, ctx);
-                    if let Some(after) = p.agent(&a.key) {
-                        *a = after;
-                    }
-                    a.replied = Some(r.outcome);
-                    dropped = r.outcome == Outcome::ReportReady && super::children::report_submitted(p, a);
-                    dropped |= r.outcome == Outcome::Built && super::children::build_answered(p, a);
-                }
+            p.put_agent(a.clone());
+            let gate = crate::lifecycle::replies::raises_gate(p, &who, &r);
+            let round = super::children::job_round(p, &who, job);
+            crate::messages::replies::apply(p, &who, &r, &routes, (gate, round));
+            sync_reply_wakes(p, a, job);
+            p.put_agent(a.clone());
+            crate::lifecycle::replies::carried_on(p, &who, &r);
+            crate::lifecycle::replies::outcome(p, &who, &r, job, sent, ctx);
+            if let Some(after) = p.agent(&a.key) {
+                *a = after;
             }
+            a.replied = Some(r.outcome);
+            let mut dropped = r.outcome == Outcome::ReportReady && super::children::report_submitted(p, a);
+            dropped |= r.outcome == Outcome::Built && super::children::build_answered(p, a);
             Ok(dropped)
         }
     }
@@ -421,11 +409,6 @@ fn sync_reply_wakes(p: &Poster<'_>, a: &mut Agent, job: &Job) {
         a.owed = Some(Owed::Wake);
         a.wake_after = false;
     }
-}
-
-enum Accepted {
-    Echo(String),
-    Reply(Box<mork_types::reply::Reply>, Vec<crate::messages::places::Route>, crate::lifecycle::submission::Submission),
 }
 
 fn refuse(

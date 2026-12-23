@@ -153,8 +153,7 @@ pub fn check_identity(bundle: &OidcBundle, account: &AccountRead) -> Result<Vibe
 
 /// Fetches `/v1/billing/subscription` and `/v1/billing/budget` from the official Mistral API base.
 pub fn fetch(bundle: &OidcBundle, account: &AccountRead, identity: &VibeIdentity, now_ms: i64) -> BillingOutcome {
-    let base = crate::faults::test_env("MORK_TEST_VIBE_BILLING_BASE").unwrap_or_else(|| API_BASE.to_owned());
-    fetch_from(base.trim_end_matches('/'), bundle, account, identity, now_ms)
+    fetch_from(API_BASE, bundle, account, identity, now_ms)
 }
 
 fn fetch_from(

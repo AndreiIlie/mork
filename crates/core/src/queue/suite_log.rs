@@ -6,7 +6,8 @@ use mork_types::work::Failing;
 /// Where a failed run's whole log is copied in each told card's clone (fac-164), from the clone's root.
 pub const COPIES: &str = ".git/mork/suite-logs";
 
-use super::failing::{XTASK, live_result};
+// What each step of `cargo xtask checks` is said under.
+const XTASK: &str = "xtask: ";
 
 const BLOCK: usize = 20;
 const MOST: usize = 120;
@@ -14,14 +15,14 @@ const MOST: usize = 120;
 const FAILED_TAIL: usize = 30;
 const PASSED_TAIL: usize = 5;
 
-/// The run's output for its foreman: its `failing` tests by file, the `failures` read from its whole output with
-/// their panic or error lines, then `tail` as the run kept it, then the path of its `log`.
-pub fn told(failures: Failures, tail: &str, log: &str, failing: Option<&[Failing]>) -> String {
-    report(failures.finish(), tail, log, failing)
+/// The run's output for its foreman: its `failing` tests by file, then `tail` as the run kept it, then the path of
+/// its `log`.
+pub fn told(tail: &str, log: &str, failing: Option<&[Failing]>) -> String {
+    report(Vec::new(), tail, log, failing)
 }
 
 /// `mork test`'s word on one run whose `whole` output is kept at `log` (fac-897): on a failure, what failed
-/// and its last 30 lines; on a pass, its last 5. Output with no xtask line is read as one libtest or rustc run.
+/// and its last 30 lines; on a pass, its last 5. Output with no xtask step is read as one libtest or rustc run.
 pub fn summary(whole: &str, passed: bool, log: &str) -> String {
     if passed {
         return report(Vec::new(), &last(whole, PASSED_TAIL), log, None);
@@ -49,28 +50,28 @@ fn report(failed: Vec<String>, tail: &str, log: &str, failing: Option<&[Failing]
     parts.join("\n\n")
 }
 
-/// A failed run's failures with their panic or error lines, read from its output one line at a time
-/// (fac-970); `plain` output, with no xtask line, is all one failed binary's.
-pub struct Failures {
+// A failed run's failures with their panic or error lines, read from its output one line at a time
+// (fac-970); `plain` output, with no xtask step, is all one failed run's.
+struct Failures {
     plain: bool,
-    in_failed: bool,
     kept: Kept,
     open: Option<Excerpt>,
     step: Step,
 }
 
 impl Failures {
-    pub fn new(plain: bool) -> Self {
-        Self { plain, in_failed: plain, kept: Kept::default(), open: None, step: Step::default() }
+    fn new(plain: bool) -> Self {
+        Self { plain, kept: Kept::default(), open: None, step: Step::default() }
     }
 
-    /// Reads one line of the output, in the order it was printed.
-    pub fn line(&mut self, l: &str) {
-        let said = l.strip_prefix(XTASK);
-        // A test's result told as it landed is told again under its binary's verdict (fac-697).
-        let step = said.filter(|s| live_result(s).is_none());
-        if step.is_none() {
-            self.step.gather(l);
+    // Reads one line of the output, in the order it was printed.
+    fn line(&mut self, l: &str) {
+        if !self.plain {
+            match l.strip_prefix(XTASK) {
+                Some(said) => self.verdict(l, said),
+                None => self.step.gather(l),
+            }
+            return;
         }
         if let Some(mut open) = self.open.take() {
             if !open.ends_at(l) {
@@ -80,19 +81,13 @@ impl Failures {
             }
             open.close(&mut self.kept);
         }
-        match (said, step) {
-            (_, Some(said)) => self.verdict(l, said),
-            (None, None) => self.output(l),
-            (Some(_), None) => {}
-        }
+        self.output(l);
     }
 
-    // xtask prints a binary's verdict before its output but a step's after it, so a failed test is read below its
-    // verdict and a step's errors above it, back to the step's start.
+    // xtask prints a step's verdict after its output, so its errors are read above it, back to the step's start.
     fn verdict(&mut self, l: &str, said: &str) {
         let (opened, errors) = self.step.restart(said);
-        self.in_failed = said.contains("FAILED");
-        if self.in_failed {
+        if said.contains("FAILED") {
             self.kept.push(l);
             let what = said.split(": FAILED").next().unwrap_or(said);
             if opened.as_deref() == Some(what) {
@@ -102,15 +97,12 @@ impl Failures {
     }
 
     fn output(&mut self, l: &str) {
-        if !self.in_failed {
-            return;
-        }
         if l.starts_with("test ") && l.ends_with(" ... FAILED") {
             self.kept.push(l);
         } else if l.starts_with("---- ") && l.ends_with(" ----") {
             self.kept.push(l);
             self.open = Some(Excerpt { block: true, lines: 0 });
-        } else if is_diagnostic(l, self.plain) {
+        } else if is_diagnostic(l) {
             self.open = Some(Excerpt::under(l, &mut self.kept));
         }
     }
@@ -168,9 +160,9 @@ impl Excerpt {
     // mid-panic leaves no blank line: the next verdict or test line ends the excerpt (fac-144's round 1).
     fn ends_at(&self, l: &str) -> bool {
         if self.block {
-            l.starts_with("---- ") || l == "failures:" || l.starts_with("test result:") || l.starts_with(XTASK)
+            l.starts_with("---- ") || l == "failures:" || l.starts_with("test result:")
         } else {
-            l.trim().is_empty() || l.starts_with(XTASK) || l.starts_with("test ")
+            l.trim().is_empty() || l.starts_with("test ")
         }
     }
 
@@ -212,7 +204,7 @@ impl Step {
             }
             open.close(&mut self.errors);
         }
-        if is_diagnostic(l, true) {
+        if is_diagnostic(l) {
             self.open = Some(Excerpt::under(l, &mut self.errors));
         }
     }
@@ -226,6 +218,6 @@ impl Step {
     }
 }
 
-fn is_diagnostic(line: &str, include_errors: bool) -> bool {
-    line.contains("panicked at ") || include_errors && line.starts_with("error")
+fn is_diagnostic(line: &str) -> bool {
+    line.contains("panicked at ") || line.starts_with("error")
 }

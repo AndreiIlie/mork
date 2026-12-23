@@ -7,25 +7,17 @@ use mork_types::state::{MessageKind, Sender};
 use serde_json::json;
 
 use super::places::{self, Route, Who};
-use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::State;
 
 /// Every message's route (3.4.2): each has one, a recipient the router can't place included.
-pub fn routes(state: &State, who: &Who, reply: &Reply, ctx: Ctx<'_>) -> Vec<Route> {
-    reply.messages.iter().map(|m| places::route(state, who, &m.to, ctx)).collect()
+pub fn routes(state: &State, who: &Who, reply: &Reply) -> Vec<Route> {
+    reply.messages.iter().map(|m| places::route(state, who, &m.to)).collect()
 }
 
 /// Applies an accepted reply, whose routes are already resolved. `gate`: it raises a gate's ask (4.4.5);
 /// `round`: the review round a reviewer's turn was given, still under way (fac-325).
-pub fn apply(
-    p: &mut Poster<'_>,
-    who: &Who,
-    reply: &Reply,
-    routes: &[Route],
-    (gate, round): (bool, Option<u32>),
-    ctx: Ctx<'_>,
-) {
+pub fn apply(p: &mut Poster<'_>, who: &Who, reply: &Reply, routes: &[Route], (gate, round): (bool, Option<u32>)) {
     let state = p.state;
     let from = Sender::Agent(who.key.clone());
     let h = &reply.hand;
@@ -49,7 +41,7 @@ pub fn apply(
         m.findings = reply.findings.clone();
     }
     for (m, route) in reply.messages.iter().zip(routes) {
-        message(p, who, reply, (m, route), ctx);
+        message(p, who, reply, (m, route));
     }
     if parent.is_some() {
         p.close_answer(&who.key);
@@ -68,7 +60,7 @@ pub fn apply(
 
 // Waking only where it reaches an agent, the sender too, whatever its kind: a label wakes nobody,
 // an unplaced name its sender alone, for a request.
-fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMessage, &Route), ctx: Ctx<'_>) {
+fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMessage, &Route)) {
     let from = Sender::Agent(who.key.clone());
     match route {
         Route::Post { place, to } => {
@@ -77,7 +69,7 @@ fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMess
         Route::Agent { to, who: target, .. }
             if let Some(why) = crate::reviews::retire::fenced_to(p.state, &from, target) =>
         {
-            undelivered(p, who, (to, &why), false, ctx);
+            undelivered(p, who, (to, &why), false);
         }
         Route::Agent { place, to, who: target } => {
             let seq =
@@ -95,19 +87,19 @@ fn message(p: &mut Poster<'_>, who: &Who, reply: &Reply, (m, route): (&ReplyMess
         }
         // An unplaced message reaches nobody, so its sender needs a delivery notice (fac-390).
         // A request is owed an answer that can't come, so the notice wakes the sender.
-        Route::Unplaced { to, why } => undelivered(p, who, (to, why), m.kind == Some(Intent::Request), ctx),
+        Route::Unplaced { to, why } => undelivered(p, who, (to, why), m.kind == Some(Intent::Request)),
     }
 }
 
 // Its sender reads in its next news that its message wasn't delivered, and what reaches (fac-148).
-fn undelivered(p: &mut Poster<'_>, who: &Who, (to, why): (&str, &str), wakes: bool, ctx: Ctx<'_>) {
+fn undelivered(p: &mut Poster<'_>, who: &Who, (to, why): (&str, &str), wakes: bool) {
     let card = places::card_of(p.state, &who.place);
     p.journal(
         "message.unplaced",
         card.as_ref().map(|c| c.as_str()),
         json!({"agent": who.key.as_str(), "to": to, "why": why}),
     );
-    let reach = places::recipients(p.state, who, ctx).join(", ");
+    let reach = places::recipients(p.state, who).join(", ");
     let notice = format!("Your message to `{to}` was not delivered: {why}. Names that reach from here: {reach}.");
     let name = who.key.as_str().rsplit('/').next().unwrap_or_default();
     let kind = if wakes { MessageKind::Request } else { MessageKind::Update };

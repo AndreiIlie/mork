@@ -55,8 +55,6 @@ pub struct CommandSpec {
     pub name: &'static str,
     pub area: Area,
     pub fields: &'static [Field],
-    /// Only a build with `faults` knows it (`debug.sleep`, 1.10.6).
-    pub faults_only: bool,
     /// It acts on nothing outward, so a reload under way doesn't refuse it (1.8.6.2).
     pub read: bool,
 }
@@ -68,16 +66,16 @@ const fn opt(name: &'static str, ty: FieldType) -> Field {
     Field { name, ty, optional: true }
 }
 const fn cmd(name: &'static str, area: Area, fields: &'static [Field]) -> CommandSpec {
-    CommandSpec { name, area, fields, faults_only: false, read: false }
+    CommandSpec { name, area, fields, read: false }
 }
 const fn read(name: &'static str, area: Area, fields: &'static [Field]) -> CommandSpec {
-    CommandSpec { name, area, fields, faults_only: false, read: true }
+    CommandSpec { name, area, fields, read: true }
 }
 
 use Area::{Agents, Board, Door, Engine, Lifecycle, Maintenance, Memory, Messages, Queue, Reviews, Views};
 use FieldType::{Bool, Object, Pick, Str, StrList, StrOrList, U64};
 
-/// Every command with its deciding area and fields, the reads among them, and `debug.sleep`.
+/// Every command with its deciding area and fields, the reads among them.
 pub const CATALOG: &[CommandSpec] = &[
     read("watch", Engine, &[req("places", StrList), opt("tail", U64), opt("full", Bool)]),
     read("hook", Engine, &[]),
@@ -236,12 +234,11 @@ pub const CATALOG: &[CommandSpec] = &[
     read("notes", Memory, &[req("project", Str)]),
     cmd("notes.delete", Memory, &[req("project", Str), req("ids", StrList)]),
     cmd("orchestrator.review", Messages, &[req("section", Str), req("target", Str)]),
-    CommandSpec { name: "debug.sleep", area: Engine, fields: &[req("ms", U64)], faults_only: true, read: true },
 ];
 
-/// Finds a command by name; `debug.sleep` only when `faults` is on.
-pub fn find(name: &str, faults: bool) -> Option<&'static CommandSpec> {
-    CATALOG.iter().find(|c| c.name == name && (faults || !c.faults_only))
+/// Finds a command by name.
+pub fn find(name: &str) -> Option<&'static CommandSpec> {
+    CATALOG.iter().find(|c| c.name == name)
 }
 
 /// Why a command is invalid, naming the field (1.6.6).
@@ -338,13 +335,13 @@ pub fn signature(spec: &CommandSpec) -> String {
 
 /// Checks a command object (`{"<name>": {fields…}}`) against the catalog. An unknown
 /// command, an unknown or missing field, or a value of the wrong type is refused.
-pub fn validate(cmd: &Value, faults: bool) -> Result<&'static CommandSpec, Invalid> {
+pub fn validate(cmd: &Value) -> Result<&'static CommandSpec, Invalid> {
     let obj = cmd.as_object().ok_or_else(|| invalid("cmd", "the command must be an object".into()))?;
     if obj.len() != 1 {
         return Err(invalid("cmd", "the command must name exactly one command".into()));
     }
     let Some((name, body)) = obj.iter().next() else { return Err(invalid("cmd", "no command".into())) };
-    let spec = find(name, faults).ok_or_else(|| invalid("cmd", format!("unknown command `{name}`")))?;
+    let spec = find(name).ok_or_else(|| invalid("cmd", format!("unknown command `{name}`")))?;
     let fields = body.as_object().ok_or_else(|| invalid(name, format!("`{name}` takes an object of fields")))?;
     if name == "close" && fields.get("fault").and_then(Value::as_str) == Some("planner") {
         return Err(invalid("fault", "use foreman, builder, review or none".into()));

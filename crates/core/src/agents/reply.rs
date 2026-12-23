@@ -1,4 +1,4 @@
-//! A reply must pass validation before its hand or messages can be posted. Echo replies hold one message.
+//! A reply must pass validation before its hand or messages can be posted.
 
 use mork_types::card::{Mode, Stage};
 use mork_types::config::Cli;
@@ -116,18 +116,5 @@ fn clean(r: &mut Reply) {
         for s in [&mut f.file, &mut f.summary, &mut f.proof] {
             *s = scrub(s);
         }
-    }
-}
-
-/// The echo role's reply: `{"message": "<text>"}`; its one effect is that message (1.10.4).
-pub(super) fn check_echo(reply: &Value) -> Result<String, String> {
-    let obj = reply.as_object().ok_or("the reply isn't an object")?;
-    if obj.len() != 1 {
-        return Err("the reply must hold exactly `message`".into());
-    }
-    match obj.get("message").and_then(Value::as_str) {
-        Some(t) if !t.trim().is_empty() => Ok(t.trim().to_owned()),
-        Some(_) => Err("`message` is blank".into()),
-        None => Err("`message` must be a string".into()),
     }
 }

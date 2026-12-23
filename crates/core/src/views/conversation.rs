@@ -7,7 +7,6 @@ use std::path::Path;
 use mork_types::card::Mode;
 use mork_types::chat::{ChatTurn, MessagesView};
 use mork_types::job::JobKind;
-use mork_types::reply::Role;
 use mork_types::seen::{ReadPoint, TurnView};
 use mork_types::state::{Message, Sender};
 use mork_types::view::{Author, HistoryPage, ImageView, Line, MessageView};
@@ -126,9 +125,8 @@ fn message(m: &Message, pasted: Option<&Path>) -> MessageView {
         Sender::Agent(key) => {
             // The role the message was posted with (M5.26; version 4 filled it in, M5.29); one
             // fac-119 removed reads as none, and draws plain.
-            let role = m.role.unwrap_or(Role::Echo);
             let label = key.as_str().split('/').skip(1).collect::<Vec<_>>().join("/");
-            (Author::Agent { label, role }, Line::Agent)
+            (Author::Agent { label, role: m.role }, Line::Agent)
         }
     };
     MessageView {

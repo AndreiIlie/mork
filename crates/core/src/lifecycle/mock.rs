@@ -337,7 +337,6 @@ pub(crate) fn turn_line(state: &State, a: &Agent, config: &Config) -> Option<Str
             let id = crate::reviews::gate::reviewed_card_id(state, card)?;
             state.cards.get(id).filter(|c| reviewable(c))?
         }
-        Role::Echo => return None,
     };
     subject.mock.filter(|m| m.step != MockStep::Skipped)?;
     let current = match (link(subject, config), config.mork.vite.is_some()) {

@@ -9,7 +9,7 @@ use std::time::Duration;
 use mork_engine::jobs::context::Context;
 use mork_engine::jobs::{folder, launch};
 use mork_engine::paths::Home;
-use mork_types::job::{JobKind, WallMode};
+use mork_types::job::JobKind;
 use mork_types::{AgentKey, JobId};
 use serde_json::Value;
 
@@ -42,8 +42,7 @@ impl Planted {
 }
 
 fn crash() -> Result<(PathBuf, UnixListener), String> {
-    let dir = mork_engine::faults::test_env("MORK_TEST_CRASH_DIR").unwrap_or_else(|| "/var/crash".into());
-    let path = Path::new(&dir).join(format!("mork-live-{}.sock", std::process::id()));
+    let path = Path::new("/var/crash").join(format!("mork-live-{}.sock", std::process::id()));
     let l = UnixListener::bind(&path).map_err(|e| format!("{} can't be made: {e}", path.display()))?;
     if let Err(e) = mork_sys::chmod(&path, 0o777) {
         let _ = std::fs::remove_file(&path);
@@ -117,9 +116,6 @@ fn probe(s: &Scratch, bin: &Path, spec: &Spec) -> Result<Value, String> {
     let agent_home = s.home.agent_home().display().to_string();
     let now = mork_engine::clock::now_ms();
     let job = ctx.spec(&id, JobKind::Turn, &owner, argv, &agent_home, &places, env, Some(vec![443, 80, 53]), now);
-    if job.wall != WallMode::Full {
-        return Err("the walls are off in this build".into());
-    }
     let new = folder::NewFolder { spec: &job, stdin: b"", io_files: &[] };
     let dir = folder::write(&s.home.root().join("jobs"), &new).map_err(|e| e.to_string())?;
     launch::start_supervisor(bin, &dir.dir, s.home.root()).map_err(|e| e.to_string())?;

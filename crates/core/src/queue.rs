@@ -12,7 +12,6 @@ pub mod landing;
 pub mod leases;
 pub mod members;
 pub mod order;
-pub mod own_runs;
 pub mod pr;
 pub mod pr_merged;
 pub mod recovery;
@@ -22,7 +21,6 @@ pub mod runs;
 pub mod suite_log;
 pub mod suite_news;
 pub mod train;
-pub mod wall_runs;
 
 use mork_types::Command;
 use mork_types::state::Sender;

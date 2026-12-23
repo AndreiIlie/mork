@@ -160,7 +160,7 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
                 .filter(|a| agent_light(state, &a.key, outside) == AgentLight::Working)
                 .map(|a| a.role)
                 .collect(),
-            progress: super::pipeline::progress(state, c, outside),
+            progress: super::pipeline::progress(state, c),
             slot: slot_state(state, c, &keys, outside),
         }
     });

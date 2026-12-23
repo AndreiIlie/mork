@@ -53,7 +53,6 @@ mod usage;
 mod verdict;
 mod views;
 mod wakes;
-mod wall_runs;
 mod watch;
 mod work;
 mod work_end;
@@ -71,12 +70,12 @@ use mork_core::state::State;
 use mork_types::JobId;
 
 use crate::cli::StreamState;
+use crate::clock;
 use crate::jobs::context::Context;
 use crate::lock::Lock;
 use crate::paths::Home;
 use crate::sockets::{Conn, Incoming, Shared};
 use crate::store::Store;
-use crate::{clock, faults};
 
 /// How the app starts the engine.
 #[derive(Debug, Clone)]
@@ -245,12 +244,6 @@ pub struct Engine {
 pub enum Input {
     Routing(Result<Box<mork_types::routing::Costs>, String>),
     Socket(Incoming),
-    /// A delayed answer (`debug.sleep`).
-    Answer {
-        conn: Arc<Conn>,
-        id: u64,
-        ok: serde_json::Value,
-    },
     /// What a thread found (an action's answer, a poll), for `core`.
     Event(Box<Event>),
     /// A clone's completed thread read, kept off the engine's loop (fac-448).
@@ -321,10 +314,6 @@ impl Engine {
         }
     }
 
-    pub fn faults(&self) -> bool {
-        faults::TEST_SETTINGS
-    }
-
     pub(super) fn decision_ctx(&self, now: i64) -> Ctx<'_> {
         static NO_UNAVAILABLE_PORTS: BTreeSet<u16> = BTreeSet::new();
         Ctx {
@@ -333,8 +322,6 @@ impl Engine {
             unavailable_ports: &NO_UNAVAILABLE_PORTS,
             reservation_costs: self.routing.costs.as_deref(),
             scores: &self.scores,
-            faults: self.faults(),
-            skip_stall_nudges: faults::test_env("MORK_TEST_SKIP_STALL_NUDGES").is_some(),
             claude_accounts: &self.views_cache.claude_accounts.statuses,
             vibe_status: &self.views_cache.vibe_status,
         }
@@ -431,7 +418,6 @@ impl Engine {
             }
             match rx.recv_timeout(std::time::Duration::from_millis(50)) {
                 Ok(Input::Socket(inc)) => self.incoming(inc),
-                Ok(Input::Answer { conn, id, ok }) => conn.answer(id, Ok(ok)),
                 Ok(Input::Event(e)) => self.event_in(&e),
                 Ok(Input::ReviewThreads { job, end }) => self.review_threads_read(&job, *end),
                 Ok(Input::WorkPrepared(p)) => self.work_prepared(*p),

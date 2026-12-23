@@ -32,8 +32,7 @@ impl Engine {
             run: dir.run_path().exists(),
         };
         let job = self.state.jobs.get(id);
-        let walls = job.is_some_and(|j| matches!(j.purpose, Some(mork_types::work::Purpose::WallTests { .. })));
-        let stop = job.is_some_and(|j| j.stop_requested) || walls;
+        let stop = job.is_some_and(|j| j.stop_requested);
         match recover(o, stop) {
             Recovery::SettleStopped => {
                 self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Stopped });

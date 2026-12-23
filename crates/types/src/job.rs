@@ -68,10 +68,7 @@ pub enum Mount {
 pub enum WallMode {
     /// The whole wall: mounts and every Landlock rule (ABI 6 or more).
     Full,
-    /// Mounts, and whatever Landlock rules the kernel has (`MORK_TEST_WALL=partial`).
-    Partial,
-    /// No wall at all: a seat configured `wall = "none"` (fac-25), or every job with the tests'
-    /// `MORK_UNWALLED=1`.
+    /// No wall at all: a seat configured `wall = "none"` (fac-25).
     None,
 }
 
@@ -83,8 +80,9 @@ pub struct Net {
 }
 
 /// `job.json`: written by the engine before the supervisor starts.
+// INVARIANT: a field it doesn't know is ignored. A new build reads the stored jobs and the running jobs' files an
+// older one wrote: refusing a field since removed would stop the state loading and leave live turns with no sender.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct JobSpec {
     pub format: u32,
     pub id: JobId,
@@ -107,8 +105,6 @@ pub struct JobSpec {
     pub wall: WallMode,
     /// The binary whose `wall-exec` starts the job inside the wall.
     pub mork_bin: String,
-    /// The bwrap executable.
-    pub bwrap: String,
     pub created_ms: i64,
     /// How the supervisor starts it: in the work slice, niced, or as it is (fac-143).
     #[serde(default)]
@@ -161,7 +157,7 @@ pub enum Live {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Launch {
-    /// As it is: the tests' default, and a job.json written before fac-143.
+    /// As it is, before the engine's start chooses, and a job.json written before fac-143.
     #[default]
     Plain,
     /// In `mork_work.slice`, through `systemd-run --user --scope`.

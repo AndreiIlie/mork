@@ -14,8 +14,6 @@ A researcher's run takes a project slot and a machine test run, but not its card
   A `--run` command, `--full` or not, has 10 minutes from its launch, the queue not counted and a reload of Mork not starting it again: past that it is stopped with everything it started and `mork test` exits 124, saying it timed out.
   A timeout is no pass: read the output for a test that failed but left something running, or narrow the command, before running it again.
 - **One file's tests:** `mork test --file <path>…`, where the project has a one-file command.
-- **One wall-test file of a full card on `[mork] project`:** when `[mork] project` is configured, its full card's builder at brief or in a writable turn may use `mork test --walls [--no-default-features] <file> [<filter>]`.
-  If a disconnect, turn end, reload or restart stops the run, request it again.
 - **A JavaScript proof kept under `.git/`** runs from the clone's root with plain `node`, written with `node:test` or `assert`, never as a Jest test, which never looks inside `.git/`, and with `TMPDIR` set to the absolute path of a scratch folder of your own in the clone: `TMPDIR=<your scratch folder> mork test --run node .git/mork/review-proofs/round-<n>/<proof>.js`.
 - **A Rust proof kept under `.git/`** runs from the clone's root with `TMPDIR` set to the absolute path of a scratch folder of your own in the clone: `TMPDIR=<your scratch folder> mork test --run sh .git/mork/review-proofs/round-<n>/<proof>.sh`.
   Step 7 of the `reviewing-a-topic` skill says how it builds.
@@ -30,7 +28,7 @@ A researcher's run takes a project slot and a machine test run, but not its card
   A bare linter command (`npx eslint`) may pick up a global one with no config, and there is no `--lint` form.
 - **Not the suite:** only verification runs a project's whole suite, in a clone of its own, once the card's gates pass, and the merge queue again when the base moved.
   Never run the suite's command through `--run` either.
-- **What it prints:** `--run`, `--checks` and `--walls` keep the whole output in `~/mork-test/` (`run.log`, `checks.log`, `walls.log`, each replaced by the next run of its form) and print a summary: what failed, the last lines and the log's path.
+- **What it prints:** `--run` and `--checks` keep the whole output in `~/mork-test/` (`run.log`, `checks.log`, each replaced by the next run of its form) and print a summary: what failed, the last lines and the log's path.
   Read more of the log with `grep` or `sed -n`; a leading `--full` (`mork test --full --run …`) passes the whole output through instead.
 - **Any other long run's log** goes under your working folder where git doesn't see it (`target/`, or `.git/`), never `/tmp`, which is emptied after every turn.
 - **Read the project's AGENTS.md** for how its tests are run from a wall: the features a build needs, the settings a test wants, the tests that skip themselves inside a wall and why.

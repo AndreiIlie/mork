@@ -18,24 +18,14 @@ const TESTS_FAILED: &str = "Tests failed";
 // The one comment on the whole PR when a candidate's install failed before checks or before the suite.
 const INSTALL_FAILED: &str = "Install failed";
 
-// What a clean PR comment adds when its suite passed walled alone (fac-847).
-const WALLED_ONLY_COMMENT: &str = "Walled suite passed; host wall tests were skipped for outside PR verification.";
-
 /// What a completed run's suite or install gives its result: why the run can't pass, the failing tests it named,
-/// whether it passed walled alone (fac-847), whether an install failed, and whether it stopped before checks (fac-998).
+/// whether an install failed, and whether it stopped before checks (fac-998).
 #[derive(Debug, Default)]
 pub struct SuiteOutcome<'a> {
     pub unmet: Option<String>,
     pub failing: &'a [Failing],
-    pub walled_only: bool,
     pub install_failed: bool,
     pub stopped_before_checks: bool,
-}
-
-impl SuiteOutcome<'_> {
-    fn skipped_walls(&self) -> bool {
-        self.walled_only && self.unmet.is_none()
-    }
 }
 
 /// Reports the completed run, posts every PR result, and closes once posting finishes.
@@ -45,12 +35,7 @@ pub fn report(p: &mut Poster<'_>, card: Card, clean: bool, suite: SuiteOutcome<'
         None => Some(branch(&card, clean, &suite)),
     };
     if let Some(text) = text {
-        let skipped = if suite.skipped_walls() {
-            " The suite's walled phase alone ran and passed: its host wall tests were skipped for this outside review."
-        } else {
-            ""
-        };
-        super::cards::to_operator(p, &card.id, &format!("{text}{skipped}"));
+        super::cards::to_operator(p, &card.id, &text);
     }
     done_once_posted(p, &card.id, ctx);
 }
@@ -112,10 +97,7 @@ fn posted(
         return Some(stopped_text(pr, unmet));
     }
     let findings = if has_findings { super::findings::failed(p, card, ctx) } else { String::new() };
-    let result = (!has_findings).then(|| match suite.skipped_walls() {
-        true => format!("{NO_FINDINGS}\n\n{WALLED_ONLY_COMMENT}"),
-        false => NO_FINDINGS.to_owned(),
-    });
+    let result = (!has_findings).then(|| NO_FINDINGS.to_owned());
     let failed = unmet.map(|_| failed_comment(&head, suite));
     for body in result.into_iter().chain(failed) {
         post_comment(p, card, pr, body, ctx);

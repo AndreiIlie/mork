@@ -1,7 +1,7 @@
 //! The wall's argv (1.4.11.3): `/usr/bin/bwrap` with its flags and mounts, then
 //! `mork wall-exec <ports> -- <argv>`, or `--any-port` for its ports.
 
-use mork_types::job::{JobSpec, Mount, WallMode};
+use mork_types::job::{JobSpec, Mount};
 use std::path::{Path, PathBuf};
 
 use crate::files::HiddenPath;
@@ -56,7 +56,7 @@ pub fn argv_short(spec: &JobSpec) -> Vec<String> {
 }
 
 fn argv_with(spec: &JobSpec, new_session: bool, status: bool) -> Vec<String> {
-    let mut a = vec![spec.bwrap.clone()];
+    let mut a = vec![BWRAP.to_owned()];
     for f in FLAGS {
         if !new_session && *f == "--new-session" {
             continue;
@@ -80,9 +80,6 @@ fn argv_with(spec: &JobSpec, new_session: bool, status: bool) -> Vec<String> {
     a.push("--".into());
     a.push(spec.mork_bin.clone());
     a.push("wall-exec".into());
-    if spec.wall == WallMode::Partial {
-        a.push("--partial".into());
-    }
     if let Some(net) = &spec.net {
         a.push("--bridge".into());
         a.extend(net.host_ports.iter().map(u16::to_string));

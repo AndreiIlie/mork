@@ -5,9 +5,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[features]
-faults = []
-
 [dependencies]
 mork-types.workspace = true
 mork-core.workspace = true

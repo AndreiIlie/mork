@@ -206,21 +206,14 @@ pub fn finish(p: &mut Poster<'_>, mut c: Card, k: Candidate, failure: Option<Str
             None => to_operator(p, &c.id, &text),
         }
         return if c.pr.is_some() {
-            let suite = SuiteOutcome { walled_only: k.walled_only, ..SuiteOutcome::default() };
-            crate::reviews::results::report(p, c, false, suite, ctx)
+            crate::reviews::results::report(p, c, false, SuiteOutcome::default(), ctx)
         } else {
             crate::reviews::results::done_once_posted(p, &c.id, ctx)
         };
     }
     let unmet =
         failure.as_ref().map(|_| format!("its {} on {at} failed", if k.install_failed { "install" } else { "run" }));
-    let suite = SuiteOutcome {
-        unmet,
-        failing: &k.failing,
-        walled_only: k.walled_only,
-        install_failed: k.install_failed,
-        stopped_before_checks,
-    };
+    let suite = SuiteOutcome { unmet, failing: &k.failing, install_failed: k.install_failed, stopped_before_checks };
     crate::reviews::results::report(p, c.clone(), reviewed, suite, ctx);
     fix_request(p, &c, at, failure.as_deref(), ctx);
     super::suite_news::told(p, &c.id);

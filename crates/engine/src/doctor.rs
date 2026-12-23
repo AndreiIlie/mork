@@ -8,7 +8,7 @@ use mork_core::maintenance::upkeep::KEEP_JOBS;
 use mork_core::state::State;
 
 use crate::builds;
-use crate::jobs::context::{bwrap_path, wall_mode, wall_unavailable};
+use crate::jobs::context::wall_unavailable;
 use crate::jobs::procs;
 use crate::paths::Home;
 use crate::store::{Store, StoreError};
@@ -96,7 +96,7 @@ pub fn findings(home: &Home, jobs: Option<&JobsSeen>, state: Option<&State>, now
     if home.pin_next().exists() {
         out.push(format!("a pin.next is left from a reload that never finished: {}", home.pin_next().display()));
     }
-    if let Some(why) = wall_unavailable(wall_mode(), &bwrap_path()) {
+    if let Some(why) = wall_unavailable() {
         out.push(format!("a wall can't start: {why}"));
     }
     test_homes(tmp, "mork-test-", &mut out);

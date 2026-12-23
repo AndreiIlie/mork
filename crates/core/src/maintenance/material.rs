@@ -77,7 +77,7 @@ pub(crate) fn audience(m: &Message) -> Option<Role> {
 }
 
 fn role_headline(text: &str) -> Option<Role> {
-    Role::ALL.into_iter().filter(|r| *r != Role::Echo).find(|r| text == headline(r.as_str()))
+    Role::ALL.into_iter().find(|r| text == headline(r.as_str()))
 }
 
 // Places in use with an agent holding the old material: a started session, or a recorded prompt (a start in flight,
@@ -89,7 +89,7 @@ fn listening(state: &State) -> BTreeMap<String, Vec<Role>> {
     };
     let holds = |a: &&mork_types::state::Agent| a.session_started || a.last_prompt.is_some();
     let mut out: BTreeMap<String, Vec<Role>> = BTreeMap::new();
-    for a in state.agents.values().filter(holds).filter(|a| a.role != Role::Echo && in_use(&a.place)) {
+    for a in state.agents.values().filter(holds).filter(|a| in_use(&a.place)) {
         out.entry(a.place.to_string()).or_default().push(a.role);
     }
     out

@@ -14,7 +14,7 @@ use mork_types::work::ActionFailure;
 use mork_types::{Command, JobId};
 use serde_json::{Value, json};
 
-use super::{Engine, Input, Phase};
+use super::{Engine, Phase};
 use crate::jobs::folder::JobDir;
 use crate::sockets::{Conn, Incoming};
 use crate::{builds, clock};
@@ -95,7 +95,7 @@ impl Engine {
         sender: Option<Sender>,
         job: Option<JobId>,
     ) -> Option<Result<Value, ErrorBody>> {
-        let cmd = match Command::parse(&req.cmd, self.faults()) {
+        let cmd = match Command::parse(&req.cmd) {
             Ok(c) => c,
             Err(inv)
                 if sender == Some(Sender::Operator)
@@ -171,7 +171,6 @@ impl Engine {
             Command::Quality { project } => return self.quality(conn, id, project),
             Command::Usage {} => Ok(self.usage()),
             cmd @ (Command::Stance { .. } | Command::PoolReset { .. }) => self.pool_command(cmd, from, job.as_ref()),
-            Command::DebugSleep { ms } => return self.debug_sleep(conn, id, ms),
             Command::Build { commit } => self.start_build(&commit, None),
             Command::Pin { commit } => self.pin_cmd(&commit, &from),
             Command::Reload { target } => self.reload_cmd(target.as_deref(), &from),
@@ -226,16 +225,6 @@ impl Engine {
             || crate::secrets::Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry),
             cmd,
         )
-    }
-
-    fn debug_sleep(&self, conn: &Arc<Conn>, id: u64, ms: u64) -> Option<Result<Value, ErrorBody>> {
-        let tx = self.tx.clone();
-        let conn = Arc::clone(conn);
-        std::thread::spawn(move || {
-            clock::sleep(Duration::from_millis(ms));
-            let _ = tx.send(Input::Answer { conn, id, ok: json!({"debug.sleep": {"ms": ms}}) });
-        });
-        None
     }
 
     // `watch` and `history` read places within `history.journal`'s project scope.

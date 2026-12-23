@@ -9,7 +9,6 @@ A review card is its foreman's to review: our card's branch (`branch-<project>-<
 The engine opens our card's branch review at its first round and ends it when the card lands or closes.
 On a project with PRs this review also runs before publication.
 Every review runs in its candidate's verification: its destination (a branch's base) merged in, the checks, then your round and the whole suite side by side, the results returned once both ended.
-On the configured Mork project, an outside review (a colleague's PR or a `review.branch` card) runs only the suite's walled phase, its wall tests skipped outside every wall.
 A full card goes to review once its last deliverable's `built` submits it, so each topic covers interactions across all deliverables.
 Nothing reviews a review card in turn.
 

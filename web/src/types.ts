@@ -112,7 +112,7 @@ export type Author =
   | { is: "pa" }
   | { is: "agent" } & {
       label: string;
-      role: Role;
+      role?: Role;
     };
 
 export type AutoView = {
@@ -580,9 +580,6 @@ export type Command =
   | { "orchestrator.review": {
       section: ReviewSection;
       target: string;
-    } }
-  | { "debug.sleep": {
-      ms: number;
     } };
 
 export type CommandView = {
@@ -1387,8 +1384,7 @@ export type Role =
   | "builder"
   | "foreman"
   | "reviewer"
-  | "researcher"
-  | "echo";
+  | "researcher";
 
 export type RoleBurn = {
   role: string;
@@ -1554,8 +1550,6 @@ export type StepView = {
 export type SuiteProgress = {
   passed: number;
   failed: number;
-  total?: number;
-  files?: boolean;
   latest?: string;
 };
 

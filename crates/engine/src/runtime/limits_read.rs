@@ -10,7 +10,7 @@ use std::time::Duration;
 use mork_core::decide::Event;
 use mork_types::AgentKey;
 use mork_types::config::Cli;
-use mork_types::job::{JobSpec, WallMode};
+use mork_types::job::JobSpec;
 use mork_types::usage::{VibeAuth, VibePoolStatus};
 
 use super::{Engine, Phase};
@@ -98,13 +98,13 @@ impl Engine {
         let now = clock::now_ms();
         if slot.last_ms.is_some_and(|t| now - t < EVERY_MS)
             || !matches!(self.phase, Phase::Ready)
-            || super::super::jobs::context::wall_unavailable(self.ctx.mode, &self.ctx.bwrap).is_some()
+            || super::super::jobs::context::wall_unavailable().is_some()
         {
             return;
         }
         slot.last_ms = Some(now);
         // agy runs walled alone, and reads only for a sign-in: no token, no read.
-        if cli == Cli::Agy && (self.ctx.mode == WallMode::None || !self.agy_signed_in()) {
+        if cli == Cli::Agy && !self.agy_signed_in() {
             return;
         }
         // The agy read renews the login in a copy of its own; a sign-in holding the lock has this minute skipped.
@@ -146,7 +146,7 @@ impl Engine {
         let now = clock::now_ms();
         if self.limits_read.vibe.last_ms.is_some_and(|t| now - t < EVERY_MS)
             || !matches!(self.phase, Phase::Ready)
-            || super::super::jobs::context::wall_unavailable(self.ctx.mode, &self.ctx.bwrap).is_some()
+            || super::super::jobs::context::wall_unavailable().is_some()
         {
             return;
         }
@@ -154,16 +154,6 @@ impl Engine {
             return;
         }
         self.limits_read.vibe.last_ms = Some(now);
-        if self.ctx.mode == WallMode::None {
-            self.set_vibe_status(VibePoolStatus {
-                auth: VibeAuth::Unavailable,
-                identity: None,
-                stamp: vibe_login::shared_stamp(&self.opts.home.logins()),
-                detail: Some("Vibe runs walled alone".into()),
-                budget: None,
-            });
-            return;
-        }
         let Some(trusted) = (match vibe_login::Trusted::try_begin(&self.opts.home) {
             Ok(trusted) => trusted,
             Err(e) => return self.log(&format!("vibe limits: {e}")),
@@ -309,9 +299,6 @@ fn run_vibe_poll(
     group: &AtomicI32,
 ) -> VibeRead {
     let fail = |auth, detail: String| (BillingOutcome::Failed { auth, detail }, None);
-    if spec.wall == mork_types::job::WallMode::None {
-        return fail(VibeAuth::Unavailable, "vibe billing read requires a wall".into());
-    }
     let raw = match launch::walled_exchange(spec, root, true, group, |stdin, rx, _| {
         let mut stdin = stdin.ok_or_else(|| std::io::Error::other("missing vibe-app-server stdin"))?;
         cli::vibe::account_exchange(&mut stdin, rx, session_id, &spec.cwd, CUT)

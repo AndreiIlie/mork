@@ -118,7 +118,7 @@ fn slash(rest: &str, ctx: &Context) -> Parsed {
         }
         _ => {}
     }
-    let Some(spec) = catalog::find(name, false) else {
+    let Some(spec) = catalog::find(name) else {
         return Parsed::Note(format!("✗ /{name} is no command: /help lists them"));
     };
     // A start's words go to the shared reader as typed: the card first, then those it carries (fac-563).
@@ -130,7 +130,7 @@ fn slash(rest: &str, ctx: &Context) -> Parsed {
 }
 
 fn read(v: &serde_json::Value) -> Parsed {
-    match Command::parse(v, false) {
+    match Command::parse(v) {
         Ok(Command::Usage {}) => Parsed::Usage(Command::Usage {}),
         Ok(c) => Parsed::Send(c),
         Err(e) => Parsed::Note(format!("✗ {}: nothing sent", e.message)),

@@ -12,7 +12,6 @@ pub enum LeaseKind {
     Checks,
     Run,
     File,
-    Walls,
 }
 
 /// A granted lease.

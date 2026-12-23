@@ -361,9 +361,7 @@ export function CardTree({ nodes, card, plan, seats, review, steps, status, sele
                   <span className="flex w-2 shrink-0 justify-center">{s.working === true && <Dot color="green" pulse />}</span>
                   <span className="text-gray-900">{s.name === "Suite" ? "Test Suite" : s.name}</span>
                   <span className="ml-auto shrink-0 font-mono tabular-nums text-gray-700">
-                    {s.progress?.total !== undefined && s.progress.total > 0
-                      ? `${Math.floor(((s.progress.passed + s.progress.failed) * 100) / s.progress.total)}%`
-                      : s.words.toLowerCase()}
+                    {s.words.toLowerCase()}
                   </span>
                 </button>
               ))}

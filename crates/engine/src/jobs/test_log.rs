@@ -2,7 +2,7 @@
 //! printed in its place.
 
 use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -37,11 +37,6 @@ impl Log {
     /// A handle for a child's stdout or stderr: both share this file's offset, as `>log 2>&1` does.
     pub fn stdio(&self) -> std::io::Result<Stdio> {
         self.file.try_clone().map(Stdio::from)
-    }
-
-    /// Writes `text` after what the log holds.
-    pub fn write(&mut self, text: &str) -> std::io::Result<()> {
-        self.file.write_all(text.as_bytes())
     }
 
     /// Prints the summary of what the log holds, a pass's when `passed`.

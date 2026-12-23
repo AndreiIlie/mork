@@ -96,8 +96,7 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
         "checks" => LeaseKind::Checks,
         "run" => LeaseKind::Run,
         "file" => LeaseKind::File,
-        "walls" => LeaseKind::Walls,
-        other => return Decision::refused(format!("kind: `{other}` isn't suite, checks, run, file or walls")),
+        other => return Decision::refused(format!("kind: `{other}` isn't suite, checks, run or file")),
     };
     // A slot runs in an agent's clone: a sender with none is refused by the state, the same
     // whoever it is, never buzzed (3.6.3, the ruling of ba9503a).
@@ -112,10 +111,6 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
     if kind == LeaseKind::Checks && state.agents.get(key).is_some_and(|a| a.role == Role::Reviewer) {
         return Decision::refused(REVIEWER_CHECKS);
     }
-    let walls = match (kind == LeaseKind::Walls).then(|| super::wall_runs::command(state, key, &card, command, ctx)) {
-        Some(Err(why)) => return Decision::refused(why),
-        walls => walls.and_then(Result::ok),
-    };
     // A project with no checks: nothing to run, no slot taken (4.7, M5.34).
     let what = (kind == LeaseKind::Checks).then(|| checks_run(state, key, &project, ctx));
     if kind == LeaseKind::Checks
@@ -143,20 +138,13 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
     }
     let id = new_id(&p);
     let l = Lease { id, project, card: Some(card), holder: key.clone(), kind, reclaim_by: None };
-    leased(p, l, walls.as_deref().unwrap_or(command), what.as_ref(), ctx)
+    leased(p, l, command, what.as_ref(), ctx)
 }
 
 fn leased(mut p: Poster<'_>, l: Lease, command: &[String], what: Option<&serde_json::Value>, ctx: Ctx<'_>) -> Decision {
     let id = l.id.clone();
-    let own = ctx.config.mork.project.as_ref() == Some(&l.project);
-    let argv = argv(ctx.config.projects.get(&l.project), own, l.kind, command);
+    let argv = argv(ctx.config.projects.get(&l.project), l.kind, command);
     let mut v = json!({"lease": {"id": id, "argv": argv}});
-    if let (LeaseKind::Walls, Some(card)) = (l.kind, &l.card) {
-        p.intent(Intent::StartJob {
-            purpose: Purpose::WallTests { card: card.clone(), seat: l.holder.clone(), lease: id, command: argv },
-        });
-        v["lease"]["walls"] = true.into();
-    }
     grant(&mut p, l);
     merge(&mut v, what);
     let mut d = Decision::ok(v);
@@ -210,7 +198,7 @@ fn merge(answer: &mut serde_json::Value, what: Option<&serde_json::Value>) {
     }
 }
 
-fn argv(project: Option<&ProjectConfig>, own: bool, kind: LeaseKind, command: &[String]) -> Vec<String> {
+fn argv(project: Option<&ProjectConfig>, kind: LeaseKind, command: &[String]) -> Vec<String> {
     let sh = |cmd: &str| vec!["sh".to_owned(), "-c".to_owned(), format!("{cmd} \"$@\""), "sh".to_owned()];
     match (kind, project) {
         // The engine's checks stage, exactly (gates.rs, plan_check): no paths, the branch point the
@@ -228,12 +216,8 @@ fn argv(project: Option<&ProjectConfig>, own: bool, kind: LeaseKind, command: &[
             v.extend(command.iter().cloned());
             v
         }
-        // Mork's own tests, run inside a card's wall (fac-73).
-        (LeaseKind::Run, Some(_)) if own => super::own_runs::argv(command),
         // An agent's suite is refused before any slot (fac-65).
-        (LeaseKind::Run | LeaseKind::Suite | LeaseKind::File | LeaseKind::Walls, _) | (LeaseKind::Checks, None) => {
-            command.to_vec()
-        }
+        (LeaseKind::Run | LeaseKind::Suite | LeaseKind::File, _) | (LeaseKind::Checks, None) => command.to_vec(),
     }
 }
 
@@ -244,9 +228,6 @@ pub fn resume(state: &State, from: &Sender, id: &str, ctx: Ctx<'_>) -> Decision 
     };
     if let Some(why) = not_holder(&l, from) {
         return Decision::refused(why);
-    }
-    if l.kind == LeaseKind::Walls {
-        return Decision::refused("a wall-test run cannot be resumed; run it again");
     }
     let mut p = Poster::for_ctx(state, ctx);
     l.reclaim_by = None;
@@ -265,9 +246,6 @@ pub fn done(state: &State, from: &Sender, id: &str, exit: u64, ctx: Ctx<'_>) -> 
     };
     if let Some(why) = not_holder(&l, from) {
         return Decision::refused(why);
-    }
-    if l.kind == LeaseKind::Walls {
-        return Decision::refused("the engine frees a wall-test run's slot once its job has ended");
     }
     let mut p = Poster::for_ctx(state, ctx);
     p.journal("lease.done", l.card.as_ref().map(CardId::as_str), json!({"lease": id, "exit": exit}));
@@ -305,34 +283,25 @@ pub fn closed(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let Some(l) = state.leases.get(id) else { return Decision::default() };
     let mut p = Poster::for_ctx(state, ctx);
     p.journal("lease.closed", l.card.as_ref().map(CardId::as_str), json!({"lease": id}));
-    if l.kind == LeaseKind::Walls {
-        super::wall_runs::stop(&mut p, id, ctx);
-    } else {
-        free(&mut p, id, ctx);
-    }
+    free(&mut p, id, ctx);
     let mut d = Decision::default();
     p.finish(&mut d);
     d
 }
 
-/// Ordinary agent leases wait 30 s for their holder; connection-bound wall-test runs stop (fac-480).
+/// Agent leases wait 30 s for their holder to reclaim them (4.9.4).
 pub fn started(state: &State, ctx: Ctx<'_>) -> Decision {
     let mut d = Decision::default();
     // The jobs owed before the stop and never recorded run now (M3.9), a clone's imports one at a
     // time (`joins::recover`, fac-97).
-    for purpose in
-        state.owed_work.values().filter(|w| !super::joins::is_import(w) && !matches!(w, Purpose::WallTests { .. }))
-    {
+    for purpose in state.owed_work.values().filter(|w| !super::joins::is_import(w)) {
         d.intents.push(crate::decide::Intent::StartJob { purpose: purpose.clone() });
     }
     let mut p = Poster::for_ctx(state, ctx);
-    for l in state.leases.values().filter(|l| l.holder.as_str() != ENGINE && l.kind != LeaseKind::Walls) {
+    for l in state.leases.values().filter(|l| l.holder.as_str() != ENGINE) {
         let mut l = l.clone();
         l.reclaim_by = Some(ctx.now + RECLAIM_MS);
         p.other.push(Change::PutLease(l));
-    }
-    for l in state.leases.values().filter(|l| l.kind == LeaseKind::Walls) {
-        super::wall_runs::stop(&mut p, l.id.as_str(), ctx);
     }
     p.finish(&mut d);
     d
@@ -364,8 +333,7 @@ pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
         | Purpose::JoinTest { .. }
         | Purpose::Incorporate { .. }
         | Purpose::Final { .. }
-        | Purpose::Snapshot { .. }
-        | Purpose::WallTests { .. } => return,
+        | Purpose::Snapshot { .. } => return,
         Purpose::Check { card, .. } => (card.clone(), Some(LeaseKind::Checks)),
         // A PR's train checks take no slot, so its round starts while suites hold them (fac-356).
         Purpose::TrainRun { card, checks: true, test: None, .. }

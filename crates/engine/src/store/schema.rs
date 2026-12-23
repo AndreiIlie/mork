@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 81 may hold `Message.round` and `Job.superseded`, which older builds drop silently (fac-999).
-pub const NEWEST: u32 = 81;
+/// Version 82 holds no wall-test work, which no purpose or lease kind decodes any more (fac-1015).
+pub const NEWEST: u32 = 82;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;

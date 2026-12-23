@@ -12,7 +12,7 @@ pub(super) fn invalid_config_command(cmd: &Value, invalid: mork_types::catalog::
     let message = if masked == *cmd {
         invalid.message
     } else {
-        mork_types::Command::parse(&masked, false)
+        mork_types::Command::parse(&masked)
             .err()
             .map_or_else(|| format!("Invalid field: {}", invalid.field), |e| e.message)
     };

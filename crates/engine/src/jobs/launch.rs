@@ -218,7 +218,7 @@ pub enum Answer<'a> {
     AtExit,
 }
 
-/// Spawns `spec`'s argv (walled unless `WallMode::None`), tracks `group`, runs `drive` over its piped stdio, and
+/// Spawns `spec`'s argv in its wall, tracks `group`, runs `drive` over its piped stdio, and
 /// kills/reaps the process group before returning.
 pub fn walled_exchange<T>(
     spec: &JobSpec,
@@ -228,16 +228,12 @@ pub fn walled_exchange<T>(
     drive: impl FnOnce(Option<std::process::ChildStdin>, &std::sync::mpsc::Receiver<String>, &mut Child) -> io::Result<T>,
 ) -> io::Result<T> {
     use std::io::{BufRead, BufReader};
-    let walled = spec.wall != mork_types::job::WallMode::None;
-    let argv = if walled { wall::argv_short(spec) } else { spec.argv.clone() };
-    proclog::record(home_root, "limits", &argv, &spec.cwd, walled);
+    let argv = wall::argv_short(spec);
+    proclog::record(home_root, "limits", &argv, &spec.cwd, true);
     let (program, args) = argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
     let mut cmd = Command::new(program);
     let input = if piped_stdin { Stdio::piped() } else { Stdio::null() };
     cmd.args(args).stdin(input).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0);
-    if !walled {
-        cmd.env_clear().envs(&spec.env).current_dir(&spec.cwd);
-    }
     let mut child = cmd.spawn()?;
     let pgid = i32::try_from(child.id()).unwrap_or(0);
     group.store(pgid, std::sync::atomic::Ordering::SeqCst);

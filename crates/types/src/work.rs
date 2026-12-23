@@ -3,14 +3,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{AgentKey, CardId, JobId, LeaseId, Sha};
+use crate::ids::{CardId, JobId, Sha};
 
 /// Why a job of no agent's turn runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "purpose", rename_all = "kebab-case")]
 pub enum Purpose {
-    /// A seat's wall-test file, outside every wall while its requesting connection lives (fac-480).
-    WallTests { card: CardId, seat: AgentKey, lease: LeaseId, command: Vec<String> },
     /// A card's clone, from a bundle of the base's tip, onto its branch (4.2.2).
     Clone { card: CardId, at: Sha, branch: String },
     /// The project's `install`, in the new clone. A review card's carries what its clone's end
@@ -53,7 +51,6 @@ pub enum Purpose {
         retry: Option<TrainRetry>,
     },
     /// The candidate's install, owed checks against `on`, and suite; `test` binds its pass key.
-    /// `unwalled` runs Mork's deferred wall tests outside every wall (fac-65).
     TrainRun {
         card: CardId,
         commit: Sha,
@@ -61,8 +58,6 @@ pub enum Purpose {
         clone: i64,
         checks: bool,
         test: Option<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        unwalled: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cargo_target: Option<crate::ids::ProjectId>,
     },
@@ -91,7 +86,6 @@ impl Purpose {
             | Self::Final { card, .. }
             | Self::Candidate { card, .. }
             | Self::TrainRun { card, .. }
-            | Self::WallTests { card, .. }
             | Self::Suite { card, .. } => Some(card),
             Self::Build { .. } | Self::Snapshot { .. } => None,
         }
@@ -243,9 +237,6 @@ pub struct FinalRun {
     pub ran: bool,
     pub exit: Option<i32>,
     pub output: String,
-    /// The phase the suite actually ran with; absent in results from before fac-65.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub phase: Option<String>,
     /// Its install's failure: the suite never ran. Absent when the install passed or none ran (fac-970).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<InstallFailure>,
@@ -265,8 +256,7 @@ pub struct InstallFailure {
     pub output: String,
 }
 
-/// A failing test, under the file that holds it: Jest's test file, or the Rust test binary's
-/// source file. A file failing as a whole names the test its reader gives it.
+/// A failing test, under the test file that holds it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Failing {
     pub file: String,

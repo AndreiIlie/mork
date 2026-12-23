@@ -99,7 +99,9 @@ pub enum Author {
     Pa,
     Agent {
         label: String,
-        role: Role,
+        /// None for a role this build no longer has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<Role>,
     },
 }
 

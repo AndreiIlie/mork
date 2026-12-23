@@ -120,8 +120,10 @@ impl Engine {
         for key in turns::due(&self.state, self.ctx_now()) {
             // An unwalled seat's turn needs no wall (fac-25).
             let seat = self.seat_of(&key);
-            let mode = seat.as_ref().map_or(self.ctx.mode, |s| self.ctx.wall_of(s));
-            if let Some(reason) = wall_unavailable(mode, &self.ctx.bwrap) {
+            let mode = seat.as_ref().map_or(WallMode::Full, |s| self.ctx.wall_of(s));
+            if mode == WallMode::Full
+                && let Some(reason) = wall_unavailable()
+            {
                 self.apply(&Event::WallMissing { agent: key, reason });
                 continue;
             }

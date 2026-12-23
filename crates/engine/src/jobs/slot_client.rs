@@ -156,12 +156,6 @@ fn flatten(v: &Value) -> Result<Value, String> {
 /// reload, a restart, a new build) is waited for, and the ask made again to it. The `Err` is the exit code.
 pub(super) fn lease(link: &mut Link, args: &[String], own: &str, kind: &str, command: &[String]) -> Result<Value, i32> {
     let cmd = json!({"test.lease": {"kind": kind, "command": command}});
-    if kind == "walls" {
-        return match link.answer_waiting(&cmd, None) {
-            Ok(v) => flatten(&v).map_err(|e| fail(&e, 2)),
-            Err(_) => Err(fail(LOST, 3)),
-        };
-    }
     loop {
         match link.answer_waiting(&cmd, None) {
             Ok(v) if v["err"]["code"] == "reloading" => clock::sleep(Duration::from_millis(500)),
@@ -203,7 +197,6 @@ fn parse(args: &[String]) -> (&'static str, Vec<String>) {
         Some("--checks") => ("checks", args[1..].to_vec()),
         Some("--run") => ("run", args[1..].to_vec()),
         Some("--file") => ("file", args[1..].to_vec()),
-        Some("--walls") => ("walls", args[1..].to_vec()),
         _ => ("suite", args.to_vec()),
     }
 }
@@ -241,9 +234,6 @@ fn run_within(args: &[String], own: &str, limit: Duration) -> i32 {
         Ok(v) => v,
         Err(code) => return code,
     };
-    if kind == "walls" {
-        return walls(&answer["walls"], full);
-    }
     // `--checks` in a project with no checks: nothing to run, and nothing failed (M5.34).
     if let Some(none) = answer.get("no_checks").and_then(Value::as_str) {
         println!("{none}");
@@ -268,28 +258,6 @@ fn run_within(args: &[String], own: &str, limit: Duration) -> i32 {
     }
     if code == 126 && kind == "run" {
         eprintln!("mork test: {NOT_A_PROGRAM}");
-    }
-    code
-}
-
-// `--walls`' answer carries the job's whole output: kept in a log and summed up, unless `full` asks for it all.
-fn walls(answer: &Value, full: bool) -> i32 {
-    let (err, out) = (answer["stderr"].as_str().unwrap_or_default(), answer["stdout"].as_str().unwrap_or_default());
-    let code = answer["exit"].as_i64().and_then(|c| i32::try_from(c).ok()).unwrap_or(2);
-    let log = if full { None } else { Log::open("walls") };
-    let kept = log.and_then(|mut l| match l.write(err).and_then(|()| l.write(out)) {
-        Ok(()) => Some(l),
-        Err(e) => {
-            eprintln!("mork test: couldn't write the log ({e}): the whole output follows");
-            None
-        }
-    });
-    match kept {
-        Some(l) => l.tell(code == 0),
-        None => {
-            eprint!("{err}");
-            print!("{out}");
-        }
     }
     code
 }

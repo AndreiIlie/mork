@@ -393,7 +393,7 @@ fn review_head(state: &State, a: &Agent) -> Option<mork_types::Sha> {
         Role::Foreman | Role::Reviewer if card.mode == Mode::Review => {
             card.review.as_deref()?.open().filter(|o| o.asked.is_some()).map(|o| o.commit.clone())
         }
-        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo => None,
+        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher => None,
     }
 }
 

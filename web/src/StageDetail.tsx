@@ -7,7 +7,6 @@ import type { Color, DeliverableView, FindingView, LiveRow, PlanView, SessionPic
 import { Dot } from "./ui/Dot";
 import { PaneList, Row } from "./ui/List";
 import { NumberedRows, PaneHeading } from "./ui/PaneSection";
-import { ProgressBar } from "./ui/ProgressBar";
 import type { StageNode } from "./CardTree";
 
 const DEEP = "pl-[calc(var(--spacing-gutter)+48px)] pr-gutter";
@@ -188,15 +187,9 @@ function FindingRows({ findings }: { findings: FindingView[] }) {
   );
 }
 
-/** A running suite's counts: passed of its total when known, else what passed, tests or Jest's files. */
+/** A running suite's counts, in Jest's test files. */
 function suiteCounts(p: SuiteProgress): string {
-  const passed =
-    p.total !== undefined
-      ? `${p.passed} / ${p.total}`
-      : p.files === true
-        ? `${p.passed} ${plural(p.passed, "file", "files")}`
-        : `${p.passed}`;
-  return `${passed} passed · ${p.failed} failed`;
+  return `${p.passed} ${plural(p.passed, "file", "files")} passed · ${p.failed} failed`;
 }
 
 function StepRows({ rows, nowMs }: { rows: LiveRow[]; nowMs: number }) {
@@ -204,7 +197,6 @@ function StepRows({ rows, nowMs }: { rows: LiveRow[]; nowMs: number }) {
     <PaneList>
       {rows.map((row) => {
         const p = row.progress;
-        const percent = p?.total !== undefined && p.total > 0 ? Math.floor(((p.passed + p.failed) * 100) / p.total) : null;
         const time = row.start_ms !== undefined ? took((row.end_ms ?? nowMs) - row.start_ms) : "";
         return (
           <Row key={row.name} pane>
@@ -212,13 +204,11 @@ function StepRows({ rows, nowMs }: { rows: LiveRow[]; nowMs: number }) {
               <div className="flex items-center gap-3 text-label-14">
                 <span className="flex w-2 shrink-0 justify-center">{row.working === true && <Dot color="green" pulse />}</span>
                 <span className="w-28 shrink-0 font-medium text-gray-1000">{row.name === "Suite" ? "Test Suite" : row.name}</span>
-                {percent !== null && <span className="shrink-0 font-mono text-label-13 tabular-nums text-gray-1000">{percent}%</span>}
                 <span className="min-w-0 flex-1 truncate text-label-13 tabular-nums text-gray-900">
                   {p !== undefined ? suiteCounts(p) : row.words}
                 </span>
                 <span className="shrink-0 font-mono text-label-12 tabular-nums text-gray-700">{time}</span>
               </div>
-              {percent !== null && <ProgressBar percent={percent} />}
               {p?.latest !== undefined && <span className="truncate font-mono text-label-12 text-gray-700">{p.latest}</span>}
             </div>
           </Row>

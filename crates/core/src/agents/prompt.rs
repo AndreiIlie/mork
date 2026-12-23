@@ -31,9 +31,6 @@ pub(super) fn resumes(a: &Agent) -> bool {
 
 /// A woken agent's prompt, a new session's whole start or a resumed one's follow-up, with the sections it sends.
 pub(super) fn turn(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool) -> (String, BTreeMap<String, String>) {
-    if a.role == Role::Echo {
-        return (news(state, a), BTreeMap::new());
-    }
     let resumed = resumes(a);
     // A turn through `codex exec` can't rely on its session: it sends everything.
     let mut s = Sections::of(a, resumed && !codex_exec);
@@ -53,7 +50,7 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         a.key,
         a.role.as_str(),
         place_words(state, &a.place),
-        recipient_line(state, a, ctx)
+        recipient_line(state, a)
     );
     let preview = crate::lifecycle::preview::line(state, a, ctx.config);
     let mock = crate::lifecycle::mock::line(state, a);
@@ -173,9 +170,9 @@ fn card_of<'a>(state: &'a State, a: &Agent) -> Option<&'a Card> {
 }
 
 // Whom the agent's messages reach, from the router's own table, and that nobody else does, the operator included.
-fn recipient_line(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
+fn recipient_line(state: &State, a: &Agent) -> String {
     let who = places::Who { key: a.key.clone(), seat: a.seat.clone(), role: a.role, place: a.place.clone() };
-    let names = places::recipients(state, &who, ctx);
+    let names = places::recipients(state, &who);
     let reach = match names.split_last() {
         None => "nobody by name".to_owned(),
         Some((last, [])) => last.clone(),
@@ -299,12 +296,7 @@ fn eligible(a: &Agent, m: &Message) -> bool {
         return false;
     }
     let announced = announce::is(m);
-    match a.role {
-        Role::Echo => true,
-        Role::Builder | Role::Foreman | Role::Reviewer | Role::Researcher => {
-            !announced || (resumes(a) && manual.is_none_or(|role| role == a.role))
-        }
-    }
+    !announced || (resumes(a) && manual.is_none_or(|role| role == a.role))
 }
 
 fn read<'a>(state: &'a State, a: &Agent) -> Vec<&'a Message> {

@@ -168,18 +168,9 @@ pub fn cut_by_reload(home_root: &Path, project: &ProjectId, job: &JobId, lines: 
 
 fn attempt(spec: &JobSpec, home_root: &Path, prompt: &str, cut: &Cut, left: &mut Left) -> Result<(), String> {
     std::fs::create_dir_all(&spec.cwd).map_err(|e| format!("the waker's home couldn't be made: {e}"))?;
-    let walled = spec.wall != mork_types::job::WallMode::None;
-    let argv = if walled { wall::argv_short(spec) } else { spec.argv.clone() };
-    if walled {
-        super::proclog::record(home_root, "wake", &argv, &spec.cwd, true);
-    }
-    let (env, cwd) = (&spec.env, Path::new(&spec.cwd));
-    let r = Run {
-        argv: &argv,
-        env: if walled { None } else { Some(env) },
-        cwd: if walled { None } else { Some(cwd) },
-        stdin: prompt.as_bytes(),
-    };
+    let argv = wall::argv_short(spec);
+    super::proclog::record(home_root, "wake", &argv, &spec.cwd, true);
+    let r = Run { argv: &argv, env: None, cwd: None, stdin: prompt.as_bytes() };
     let bounds = Bounds { max_out: 1 << 20, max_err: 1 << 16, timeout: CUT };
     let watch = Watch { stop: Some(&cut.stop), ..Watch::default() };
     let got = bounded::run_watched(None, "wake", &r, bounds, &watch).map_err(|e: io::Error| e.to_string())?;

@@ -39,7 +39,6 @@ fn what(purpose: &Purpose) -> String {
             format!("the merge train's run of {card}'s candidate {}", commit.short())
         }
         Purpose::Build { commit } => format!("the build of {}", commit.short()),
-        Purpose::WallTests { card, .. } => format!("the wall tests in {card}"),
         Purpose::Snapshot { project, .. } => format!("the npm ci snapshot of {project}"),
     }
 }
@@ -47,9 +46,6 @@ fn what(purpose: &Purpose) -> String {
 /// A job of no agent's turn ended: settled once, with what follows.
 pub(crate) fn job_ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Decision {
     let Some(purpose) = job.purpose.clone() else { return Decision::default() };
-    if let Purpose::WallTests { lease, .. } = &purpose {
-        return crate::queue::wall_runs::ended(state, job, lease.as_str(), end, ctx);
-    }
     let mut p = Poster::for_ctx(state, ctx);
     p.ending = Some(job.id.clone());
     let end = if job.stop_requested { &JobEnd::Stopped } else { end };
@@ -79,9 +75,6 @@ pub(crate) fn job_ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) ->
 
 /// Cancels unrecorded work, preserving a stopped job's retry and releasing its lease.
 pub(crate) fn stop_owed(p: &mut Poster<'_>, purpose: &Purpose, ctx: Ctx<'_>) {
-    if let Purpose::WallTests { lease, .. } = purpose {
-        return crate::queue::wall_runs::stop(p, lease.as_str(), ctx);
-    }
     let Some(mut c) = purpose.card().and_then(|c| p.card(c)) else { return };
     // The caller finishes stopping or ending the card before it keeps the train and its waiting imports.
     let refresh = matches!(purpose, Purpose::Bundle { refresh: Some(_), .. });
@@ -202,8 +195,8 @@ fn finished(
             Ok(run) => crate::queue::runs::ran(p, card, purpose, run, ctx),
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
-        // A build settles as `BuildEnded` (1.8), never here; wall tests settle above.
-        Purpose::Build { .. } | Purpose::WallTests { .. } | Purpose::Snapshot { .. } => {}
+        // A build settles as `BuildEnded` (1.8), never here.
+        Purpose::Build { .. } | Purpose::Snapshot { .. } => {}
     }
     Settlement::Applied
 }

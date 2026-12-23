@@ -88,6 +88,42 @@ fn move_on(tx: &Transaction<'_>) -> super::Result<usize> {
     Ok(cards.len())
 }
 
+/// The version whose upgrade deletes the wall-test runs outside every wall (fac-1015).
+pub(super) const WALL_TESTS_GONE: u32 = 82;
+
+// INVARIANT: no purpose or lease kind decodes a wall-test run's, so these rows would stop a load or an ended card's
+// reads. Its start and run events name only the job: they keep its card's journal once its row goes.
+pub(super) fn drop_wall_tests(tx: &Transaction<'_>) -> super::Result<usize> {
+    let mut changed = owe_whole_suites(tx)?;
+    for sql in [
+        "UPDATE events SET card = (SELECT json_extract(j.data, '$.purpose.card') FROM jobs AS j
+             WHERE j.id = json_extract(events.data, '$.job'))
+         WHERE card IS NULL AND kind IN ('job.intent', 'job.running') AND json_extract(data, '$.job') IN
+             (SELECT id FROM jobs WHERE json_extract(data, '$.purpose.purpose') = 'wall-tests')",
+        "DELETE FROM jobs WHERE json_extract(data, '$.purpose.purpose') = 'wall-tests'",
+        "DELETE FROM entities WHERE kind = 'owed-work' AND json_extract(data, '$.purpose') = 'wall-tests'",
+        "DELETE FROM entities WHERE kind = 'lease' AND json_extract(data, '$.kind') = 'walls'",
+    ] {
+        changed += tx.execute(sql, [])?;
+    }
+    Ok(changed)
+}
+
+// Owed work is stored under its own JSON: a run owed as `unwalled` would keep a key no build makes, so it would never
+// be removed and would run again at every start. It is owed as the whole suite's run instead.
+fn owe_whole_suites(tx: &Transaction<'_>) -> super::Result<usize> {
+    let sql = "SELECT id, data FROM entities WHERE kind = 'owed-work'
+               AND json_extract(data, '$.purpose') = 'train-run' AND json_extract(data, '$.unwalled')";
+    let mut stmt = tx.prepare(sql)?;
+    let owed =
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    for (id, data) in &owed {
+        super::drop_entity(tx, "owed-work", id)?;
+        super::write_change(tx, &Change::PutOwedWork(serde_json::from_str(data)?))?;
+    }
+    Ok(owed.len())
+}
+
 const PURPOSES: [&str; 2] = ["research", "research-install"];
 
 // Its purposes are no variant this build decodes: their records would stop the state loading.

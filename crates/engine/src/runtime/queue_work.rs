@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use mork_core::decide::JobEnd;
 use mork_core::queue::failing;
-use mork_core::queue::suite_log::{self, Failures};
+use mork_core::queue::suite_log;
 use mork_types::config::ProjectConfig as Project;
 use mork_types::job::JobKind;
 use mork_types::work::{CheckRun, Checkout, Failing, FinalRun, Purpose};
@@ -19,47 +19,38 @@ use super::work_end::read_report;
 use crate::jobs::runner::{CargoInputs, FinalChecks};
 use crate::jobs::work::Order;
 
-// A train's run of `project` in its candidate's clone `dir`. Mork's `own` suite runs in the
-// train's two phases: the second outside every wall, without the install the first ran (fac-65).
+// A train's run of `project` in its candidate's clone `dir`.
 fn train_plan(
     purpose: &Purpose,
     project: (&str, &Project),
-    own: bool,
     argv: Vec<String>,
     dir: String,
     home: &crate::paths::Home,
     restore: Option<crate::jobs::restore::Restore>,
 ) -> Result<Plan, String> {
     let (name, p) = project;
-    let Purpose::TrainRun { commit, on, checks, test, unwalled, cargo_target, .. } = purpose else {
+    let Purpose::TrainRun { commit, on, checks, test, cargo_target, .. } = purpose else {
         return Err("not a train's run".into());
     };
     let target = cargo_target.as_ref().map(|project| home.train_target(project));
     let k = p.checks.clone().filter(|_| *checks);
     let order = Order::Final {
         expect: commit.0.clone(),
-        install: p.install.clone().filter(|_| !unwalled),
+        install: p.install.clone(),
         checks: k.as_ref().map(|k| FinalChecks { command: k.command.clone(), base: on.0.clone() }),
         // The command the job was made with, whatever a reload set since (M4.11).
         test: test.clone(),
         cargo: target.as_ref().map(|t| CargoInputs { target: t.display().to_string(), copies: p.copy.clone() }),
-        // A run outside every wall runs the recorded wall tests alone, whatever the config says now; Mork's `own`
-        // suite otherwise runs walled; any other suite has no phase.
-        phase: if *unwalled { Some("unwalled".to_owned()) } else { own.then(|| "walled".to_owned()) },
         restore: restore.clone(),
     };
     let mut pl = plan(purpose, JobKind::Check, argv, &dir, name).rw(dir);
     if let Some(restore) = restore {
         pl = pl.ro_try(restore.entry);
     }
-    pl.unwalled = *unwalled;
     if let Some(target) = target {
         std::fs::create_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
         pl = pl.rw(target.display().to_string());
         pl.cargo_target = Some(target);
-    }
-    if *unwalled {
-        pl.files.insert("tmp/.keep".into(), String::new());
     }
     if let Some(k) = k {
         pl = pl.ro(k.folder);
@@ -68,15 +59,12 @@ fn train_plan(
     Ok(pl)
 }
 
-// A failed suite's failing tests and failures, read from its whole output a line at a time (fac-970);
+// A failed suite's failing tests, read from its whole output a line at a time (fac-970);
 // what was read before a failed read still counts.
-fn suite_failures(io: &Path, packages: &BTreeMap<String, String>) -> (Option<Vec<Failing>>, Failures) {
-    let (mut failing, mut failures) = (failing::Reader::new(packages), Failures::new(false));
-    let _ = crate::jobs::suite_lines::each_line(io, |line| {
-        failing.line(line);
-        failures.line(line);
-    });
-    (failing.finish(), failures)
+fn suite_failures(io: &Path) -> Option<Vec<Failing>> {
+    let mut failing = failing::Reader::default();
+    let _ = crate::jobs::suite_lines::each_line(io, |line| failing.line(line));
+    failing.finish()
 }
 
 fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<FinalRun, String> {
@@ -89,32 +77,10 @@ fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<Final
         ran: j["ran"].as_bool() == Some(true),
         exit: j["exit"].as_i64().and_then(|c| i32::try_from(c).ok()),
         output: j["output"].as_str().unwrap_or("").to_owned(),
-        phase: serde_json::from_value(j["phase"].clone()).map_err(|e| format!("phase: {e}"))?,
         install: serde_json::from_value(j["install"].clone()).map_err(|e| format!("install: {e}"))?,
         failing: None,
         logs: BTreeMap::new(),
     })
-}
-
-// Each Rust package's folder in the candidate's clone, by its name, from its workspace's members:
-// xtask names a binary's source from its package's folder (fac-164).
-fn packages(dir: &Path) -> BTreeMap<String, String> {
-    let name = |folder: &str| -> Option<String> {
-        let rel = Path::new(folder).join("Cargo.toml");
-        let text = crate::files::read_to_string_beneath(dir, &rel).ok()?;
-        let t: toml::Table = text.parse().ok()?;
-        Some(t.get("package")?.get("name")?.as_str()?.to_owned())
-    };
-    let root = crate::files::read_to_string_beneath(dir, Path::new("Cargo.toml"))
-        .ok()
-        .and_then(|t| t.parse::<toml::Table>().ok());
-    let members = root.as_ref().and_then(|t| t.get("workspace")?.get("members")?.as_array().cloned());
-    let folders = members.into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned));
-    let mut out: BTreeMap<String, String> = folders.filter_map(|f| Some((name(&f)?, f))).collect();
-    if let Some(n) = name("") {
-        out.insert(n, String::new());
-    }
-    out
 }
 
 impl Engine {
@@ -123,26 +89,20 @@ impl Engine {
         self.opts.home.trains().join(format!("{card}-{clone}"))
     }
 
-    // The candidate's clone read-write, the checks folder read-only (M3.28). Mork's own suite
-    // is told its phase; its second, outside every wall, finds the install done by the first (fac-65).
+    // The candidate's clone read-write, the checks folder read-only (M3.28).
     pub(super) fn plan_train_run(&self, purpose: &Purpose) -> Result<Plan, String> {
-        let Purpose::TrainRun { card, clone, unwalled, .. } = purpose else {
+        let Purpose::TrainRun { card, clone, .. } = purpose else {
             return Err("not a train's run".into());
         };
         let c = self.card(card)?;
-        // An outside review's suite never runs outside the wall, whatever asked for it (fac-847).
-        if *unwalled && mork_core::queue::runs::outside_review(&self.state, &c) {
-            return Err(format!("{card} is an outside review: its suite's wall tests never run outside the wall"));
-        }
         let mut p = self.project(&c.project)?;
         // The folder the run mounts: the checks' checkout (fac-165).
         if let Some(k) = p.checks.as_mut() {
             k.folder = self.checks_mount(&k.folder);
         }
         let dir = self.train_dir(card, *clone).display().to_string();
-        let own = self.ctx.config.mork.project.as_ref() == Some(&c.project);
         let restore = self.snapshot_restore(purpose);
-        train_plan(purpose, (c.project.as_str(), &p), own, self.work_argv(), dir, &self.opts.home, restore)
+        train_plan(purpose, (c.project.as_str(), &p), self.work_argv(), dir, &self.opts.home, restore)
     }
 
     pub(super) fn train_result(
@@ -164,11 +124,11 @@ impl Engine {
         let mut run = run_result(commit, &j, checks)?;
         let log = io.join("suite.out").display().to_string();
         if let Some(install) = run.install.as_mut() {
-            install.output = suite_log::told(Failures::new(false), &install.output, &log, None);
+            install.output = suite_log::told(&install.output, &log, None);
         } else if run.ran && run.exit != Some(0) {
-            // Its failures lead, read from the whole output the tail cut them from (fac-144).
-            let (failing, failures) = suite_failures(io, &packages(&dir));
-            run.output = suite_log::told(failures, &run.output, &log, failing.as_deref());
+            // Its failing tests lead, read from the whole output the tail cut them from (fac-144).
+            let failing = suite_failures(io);
+            run.output = suite_log::told(&run.output, &log, failing.as_deref());
             run.failing = failing;
         }
         // Its log's copies (fac-164).
@@ -246,7 +206,6 @@ impl Engine {
             ran: false,
             exit: None,
             output: String::new(),
-            phase: None,
             install: None,
             failing: None,
             logs: BTreeMap::new(),

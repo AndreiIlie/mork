@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Child, ExitStatus, Stdio};
 use std::time::Duration;
 
-use mork_types::job::{JobSpec, WallMode};
+use mork_types::job::JobSpec;
 
 use super::procs::libc_sig;
 use super::{launch, proclog, wall};
@@ -19,28 +19,17 @@ pub struct Worker {
 }
 
 /// Starts `command`, a `kind` of worker, in `spec`'s wall under a guard leading its own group, its output appended
-/// to the clone's `log`: opened by the walled shell, or beneath the clone with no link followed when unwalled.
+/// to the clone's `log`, opened by the walled shell.
 pub fn start(home_root: &Path, spec: &JobSpec, kind: &str, log: &str, command: &str) -> io::Result<Worker> {
-    let walled = spec.wall != WallMode::None;
     let started = format!("echo 'mork: {kind} started at {}'", clock::now_ms());
-    let script =
-        if walled { format!("exec >>{log} 2>&1; {started}; {command}") } else { format!("{started}; {command}") };
+    let script = format!("exec >>{log} 2>&1; {started}; {command}");
     let mut spec = spec.clone();
     spec.argv = vec!["sh".into(), "-c".into(), script];
-    let argv = if walled { wall::argv_short(&spec) } else { spec.argv.clone() };
-    proclog::record(home_root, kind, &argv, &spec.cwd, walled);
-    let (out, err) = if walled {
-        (Stdio::null(), Stdio::null())
-    } else {
-        let f = mork_sys::append_beneath(Path::new(spec.host_cwd()), Path::new(log))?;
-        (Stdio::from(f.try_clone()?), Stdio::from(f))
-    };
+    let argv = wall::argv_short(&spec);
+    proclog::record(home_root, kind, &argv, &spec.cwd, true);
     let mut cmd = launch::guard(&argv);
     launch::without_git_env(&mut cmd);
-    if !walled {
-        cmd.env_clear().envs(&spec.env).current_dir(&spec.cwd);
-    }
-    let child = cmd.stdin(Stdio::null()).stdout(out).stderr(err).spawn()?;
+    let child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     // Never 0: a signal to group 0 would reach the app's own group.
     let group = i32::try_from(child.id()).unwrap_or(i32::MAX);
     Ok(Worker { child, group })

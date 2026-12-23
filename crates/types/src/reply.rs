@@ -11,7 +11,7 @@ use crate::config::Cli;
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
 pub const SCHEMA_VERSION: u32 = 13;
 
-/// What a seat does (3.2). `Echo` is the tests' role (1.10.4), known only with `faults`.
+/// What a seat does (3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
@@ -19,11 +19,10 @@ pub enum Role {
     Foreman,
     Reviewer,
     Researcher,
-    Echo,
 }
 
 impl Role {
-    pub const ALL: [Self; 5] = [Self::Builder, Self::Foreman, Self::Reviewer, Self::Researcher, Self::Echo];
+    pub const ALL: [Self; 4] = [Self::Builder, Self::Foreman, Self::Reviewer, Self::Researcher];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -31,7 +30,6 @@ impl Role {
             Self::Foreman => "foreman",
             Self::Reviewer => "reviewer",
             Self::Researcher => "researcher",
-            Self::Echo => "echo",
         }
     }
 
@@ -45,7 +43,6 @@ impl Role {
             Self::Builder => &[Outcome::Working, Outcome::BriefReady, Outcome::Built, Outcome::Blocked],
             Self::Reviewer => &[Outcome::ReviewPass, Outcome::ReviewFail, Outcome::Blocked],
             Self::Researcher => &[Outcome::Reported, Outcome::Blocked],
-            Self::Echo => &[Outcome::None],
         }
     }
 }
@@ -296,9 +293,6 @@ fn nullable(of: Value) -> Value {
 /// The reply schema of a seat (3.5), the same for its whole session so a resumed turn keeps its CLI's prompt cache
 /// (fac-872): all its role's outcomes, a child's fewer fields, and `mork_feedback` only when `with_mork`.
 pub fn schema_for(role: Role, child: bool, cli: Cli, with_mork: bool) -> Value {
-    if role == Role::Echo {
-        return echo_schema();
-    }
     let outcomes: Vec<&str> = role.outcomes().iter().map(|o| o.as_str()).collect();
     let kinds: Vec<&str> = Intent::ALL.iter().map(|k| k.as_str()).collect();
     let mut message = object(json!({
@@ -369,23 +363,13 @@ fn hand(role: Role, child: bool, cli: Cli) -> Value {
 }
 
 /// The version a job's reply schema carries (2.3.6): `schema`'s one allowed value. A schema
-/// with none (the tests' echo role) is of this build's version.
+/// with none is of this build's version.
 pub fn version_of(schema: &Value) -> u32 {
     schema
         .pointer("/properties/schema/enum/0")
         .and_then(Value::as_u64)
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or(SCHEMA_VERSION)
-}
-
-/// The tests' echo role (1.10.4): one message.
-pub fn echo_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {"message": {"type": "string"}},
-        "required": ["message"],
-        "additionalProperties": false
-    })
 }
 
 /// A closing turn's feedback about the seat's project (fac-287): what it didn't file, or "nothing".

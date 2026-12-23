@@ -25,7 +25,7 @@ pub(super) fn at_boundary(state: &State, a: &mut Agent, ctx: Ctx<'_>, planned: O
             Some(card)
         }
         Role::Foreman | Role::Reviewer if later_round(state, a) => None,
-        Role::Foreman | Role::Reviewer | Role::Researcher | Role::Echo => return,
+        Role::Foreman | Role::Reviewer | Role::Researcher => return,
     };
     // The session the last deliverable's rollover started saw none of the earlier ones.
     let partial =
@@ -79,7 +79,7 @@ fn above_threshold(config: &mork_types::config::Config, a: &Agent) -> bool {
             .is_some_and(|window| u128::from(context.used) * 100 > u128::from(window) * u128::from(percent))
 }
 
-/// `fresh <agent>`: a key (`ex-550/builder`), or a name for main's agent (`echo`), whoever
+/// `fresh <agent>`: a key (`ex-550/builder`), or a name for main's agent, whoever
 /// sends it (3.6.3). A turn running ends in the old session; the next starts the new one.
 pub(super) fn fresh(state: &State, from: &Sender, name: &str, ctx: Ctx<'_>) -> Decision {
     let name = name.trim();

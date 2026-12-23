@@ -9,36 +9,6 @@ use mork_types::job::{Claim, ExitRecord, JobSpec, RunInfo};
 
 use crate::files;
 
-// A short alias lets test homes bind Unix sockets while their storage stays in the job (fac-65).
-pub struct ShortTemp {
-    path: PathBuf,
-}
-
-impl ShortTemp {
-    pub fn new(target: &Path) -> io::Result<Self> {
-        let target = fs::canonicalize(target)?;
-        for _ in 0..16 {
-            let path = PathBuf::from("/tmp").join(format!("mork-{}", crate::random::uuid()?));
-            match std::os::unix::fs::symlink(&target, &path) {
-                Ok(()) => return Ok(Self { path }),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Err(io::Error::new(io::ErrorKind::AlreadyExists, "no unused temporary alias"))
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for ShortTemp {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
 /// The files of a job folder.
 #[derive(Debug, Clone)]
 pub struct JobDir {

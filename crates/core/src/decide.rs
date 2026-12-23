@@ -32,10 +32,6 @@ pub struct Ctx<'a> {
     pub reservation_costs: Option<&'a mork_types::routing::Costs>,
     /// The score table every engine choice of a model and effort reads (fac-835).
     pub scores: &'a mork_types::choice::Scores,
-    /// A build with `faults`: the echo role and `debug.sleep` exist (1.10.4).
-    pub faults: bool,
-    /// App fixtures can leave a card idle without starting an unscripted turn.
-    pub skip_stall_nudges: bool,
 }
 
 /// How a job ended, as the engine read it from its folder (1.4.6, 1.4.7).

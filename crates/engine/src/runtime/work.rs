@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::card::Card;
 use mork_types::config::ProjectConfig as Project;
-use mork_types::job::{JobKind, WallMode};
+use mork_types::job::JobKind;
 use mork_types::state::Job;
 use mork_types::work::Purpose;
 use mork_types::{AgentKey, CardId, JobId};
@@ -32,8 +32,6 @@ pub(super) struct Plan {
     pub copies: BTreeMap<String, String>,
     pub project: Option<String>,
     pub cargo_target: Option<std::path::PathBuf>,
-    /// Run outside every wall: Mork's own wall tests, which no wall can start inside (fac-65).
-    pub unwalled: bool,
     /// The card clone it works in, which a wall shows where its project's walls do (fac-875).
     pub clone: Option<String>,
     /// A home of its own, in place of its card's or the shared one: a snapshot fill's (fac-986).
@@ -71,7 +69,6 @@ impl Engine {
             | Purpose::Final { .. }
             | Purpose::Candidate { .. }
             | Purpose::TrainRun { .. }
-            | Purpose::WallTests { .. }
             | Purpose::Suite { .. }
             | Purpose::Snapshot { .. }
             | Purpose::Build { .. } => return None,
@@ -188,7 +185,6 @@ impl Engine {
 
     pub(super) fn plan_work(&self, purpose: &Purpose) -> Result<Plan, String> {
         match purpose {
-            Purpose::WallTests { .. } => self.plan_wall_run(purpose),
             Purpose::Clone { .. } | Purpose::Candidate { .. } | Purpose::Bundle { .. } => {
                 self.worktree(purpose)?.prepare(purpose, &mut Vec::new())
             }
@@ -261,7 +257,6 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::TrainRun { card, .. } => (card.as_str().to_owned(), "train"),
         Purpose::Suite { card, .. } => (card.as_str().to_owned(), "suite"),
         Purpose::Build { .. } => ("mork".to_owned(), "build"),
-        Purpose::WallTests { card, .. } => (card.as_str().to_owned(), "walls"),
         Purpose::Snapshot { project, .. } => (project.as_str().to_owned(), "snapshot"),
     };
     AgentKey::new(format!("{who}/{what}"))
@@ -276,7 +271,6 @@ pub(super) fn set_job_home(home: Option<PathBuf>, env: &mut BTreeMap<String, Str
 }
 
 // Shared job construction keeps I/O substitution and wall selection consistent across plans.
-// The host phase needs an isolated temporary folder because its /tmp is shared (fac-65).
 fn job_of_plan(
     ctx: &Context,
     purpose: &Purpose,
@@ -304,14 +298,7 @@ fn job_of_plan(
     if let Some(target) = &plan.cargo_target {
         env.insert("CARGO_TARGET_DIR".into(), target.display().to_string());
     }
-    if plan.unwalled {
-        env.insert("TMPDIR".into(), io.join("tmp").display().to_string());
-    }
-    let mut places = if plan.unwalled {
-        ctx.unwalled_places(io, plan.read_only, plan.read_write, None, &toolchains)
-    } else {
-        ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?
-    };
+    let mut places = ctx.places(io, plan.read_only, plan.read_write, None, &toolchains)?;
     places.read_only_try = plan.read_only_try;
     // A snapshot's fill sees no card's clone and no telemetry credential: its tree may depend on its keyed files
     // and the configured non-telemetry environment alone (fac-986).
@@ -319,18 +306,13 @@ fn job_of_plan(
         places.peer_clones.clear();
         env.retain(|name, _| !ctx.telemetry.contains_key(name) && !crate::settings::is_telemetry(name));
     }
-    // Queued host runs keep their isolation if the configured project changes before launch.
-    let home = if plan.unwalled { Some(ctx.home.own_home()) } else { card_home };
-    set_job_home(home, &mut env, &mut places);
-    let cwd = match plan.clone.zip(plan.project.as_deref()).filter(|_| !plan.unwalled) {
+    set_job_home(card_home, &mut env, &mut places);
+    let cwd = match plan.clone.zip(plan.project.as_deref()) {
         Some((clone, project)) => ctx.show_clone(&mut places, &clone, project, &cwd)?,
         None => cwd,
     };
     let ports = ctx.work_ports(plan.kind, plan.project.as_deref());
-    let mut spec = ctx.spec(id, plan.kind, &plan.owner, argv, &cwd, &places, env, ports, now);
-    if plan.unwalled {
-        spec.wall = WallMode::None;
-    }
+    let spec = ctx.spec(id, plan.kind, &plan.owner, argv, &cwd, &places, env, ports, now);
     let mut job = super::pump::job_of(spec, String::new(), files);
     job.io_copies = plan.copies;
     Ok(job)
@@ -348,7 +330,6 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         files: BTreeMap::new(),
         copies: BTreeMap::new(),
         project: Some(project.to_owned()),
-        unwalled: false,
         cargo_target: None,
         clone: None,
         home: None,

@@ -82,9 +82,6 @@ pub enum Order {
         install: Option<String>,
         checks: Option<super::runner::FinalChecks>,
         test: Option<String>,
-        /// Mork's own suite's phase in the train, its `MORK_TRAIN_PHASE` (fac-65).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        phase: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cargo: Option<super::runner::CargoInputs>,
         /// The snapshot copied in place of the install (fac-986); none, or one that can't be used, runs `install`.

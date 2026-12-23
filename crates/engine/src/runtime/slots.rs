@@ -28,8 +28,6 @@ pub struct Slots {
     /// Lease id → the connection holding it.
     pub held: BTreeMap<mork_types::LeaseId, u64>,
     pub parked: Vec<Parked>,
-    /// Wall-test requests receive their one answer when the supervised job ends.
-    pub walls: BTreeMap<mork_types::LeaseId, (Arc<Conn>, u64)>,
     /// A slot freed: the waiting calls are asked again.
     pub freed: bool,
 }
@@ -55,10 +53,6 @@ impl Engine {
             }
             if let Some(lease) = v.pointer("/lease/id").and_then(Value::as_str) {
                 self.pipe.slots.held.insert(lease.into(), conn.id);
-                if v.pointer("/lease/walls").and_then(Value::as_bool) == Some(true) {
-                    self.pipe.slots.walls.insert(lease.into(), (Arc::clone(conn), id));
-                    return None;
-                }
             }
             if let (Command::TestLease { .. }, Sender::Agent(key)) = (&cmd, &from)
                 && v.get("checks").is_some_and(Value::is_object)
@@ -88,7 +82,6 @@ impl Engine {
             self.pipe.slots.held.iter().filter(|(_, c)| **c == conn).map(|(l, _)| l.clone()).collect();
         for lease in gone {
             self.pipe.slots.held.remove(&lease);
-            self.pipe.slots.walls.remove(&lease);
             self.apply(&Event::LeaseClosed { lease });
         }
     }
@@ -96,7 +89,6 @@ impl Engine {
     /// After a slot freed, the waiting calls are asked again; any free slot may go to any of
     /// them (4.9.2).
     pub(super) fn slots_tick(&mut self) {
-        self.wall_runs_tick();
         if !std::mem::take(&mut self.pipe.slots.freed) {
             return;
         }

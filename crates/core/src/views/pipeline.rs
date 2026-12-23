@@ -147,34 +147,23 @@ pub(super) fn short_word(state: &State, card: &Card) -> String {
 }
 
 /// Whole-run progress, 0 to 100, with equal shares per step and Build/Verify filled by their own progress.
-pub(super) fn progress(state: &State, card: &Card, outside: &Outside) -> u8 {
+pub(super) fn progress(state: &State, card: &Card) -> u8 {
     let own = steps_for(card.mode);
     let Some(step) = current_step(state, card) else { return 0 };
     let Some(c) = own.iter().position(|&s| s == step) else { return 0 };
-    let (num, den) = step_within(state, card, step, outside);
+    let (num, den) = step_within(state, card, step);
     let idx = u128::try_from(c).unwrap_or(0);
     let total_steps = u128::try_from(own.len()).unwrap_or(1).max(1);
     let pct = ((idx * den + num) * 100) / (total_steps * den);
     u8::try_from(pct.min(100)).unwrap_or(100)
 }
 
-fn step_within(state: &State, card: &Card, step: Step, outside: &Outside) -> (u128, u128) {
+fn step_within(state: &State, card: &Card, step: Step) -> (u128, u128) {
     match step {
         Step::Build => plan_progress(card)
             .map_or((0, 1), |(d, t)| (u128::try_from(d.min(t)).unwrap_or(0), u128::try_from(t).unwrap_or(1).max(1))),
-        Step::Verify => verify_within(state, card, outside),
-        Step::Spec | Step::Land | Step::Report | Step::Review | Step::Done => (0, 1),
-    }
-}
-
-fn verify_within(state: &State, card: &Card, outside: &Outside) -> (u128, u128) {
-    match super::live::suite_state(state, card, outside) {
-        super::live::SuiteState::Ended => (1, 1),
-        super::live::SuiteState::Running(Some(p)) if p.total.is_some_and(|t| t > 0) => {
-            let t = p.total.unwrap_or(1);
-            (u128::from(p.passed.saturating_add(p.failed).min(t)), u128::from(t))
-        }
-        super::live::SuiteState::NotStarted | super::live::SuiteState::Running(_) => (0, 1),
+        Step::Verify if super::live::suite_ended(state, card) => (1, 1),
+        Step::Spec | Step::Verify | Step::Land | Step::Report | Step::Review | Step::Done => (0, 1),
     }
 }
 

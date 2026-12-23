@@ -39,9 +39,7 @@ fn offers(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<ModelChoice
 }
 
 pub(crate) fn offered(config: &Config, a: &Agent, at: Option<ReviewKind>, c: &Choice) -> bool {
-    let account_ok = a.role == Role::Echo
-        || c.cli != Cli::Claude
-        || c.account.as_deref().is_some_and(|acc| config.claude_pool(acc).is_some());
+    let account_ok = c.cli != Cli::Claude || c.account.as_deref().is_some_and(|acc| config.claude_pool(acc).is_some());
     c.cli.takes(&c.model, c.effort) && walls_kept(config.seat_wall(&a.seat), &a.seat, at, c.cli) && account_ok
 }
 
@@ -97,13 +95,13 @@ pub(super) fn waiting_on_pool(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
         let retry = super::resets::retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model);
         let inspect = if closing { retry.is_some() } else { c.by != super::choice::ENGINE };
         let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Default::default(), retry);
-        q.pair_blocked || signs_in(state, a, ctx, c) || (c.cli == Cli::Vibe && q.auth_blocked) || inspect && q.reached
+        q.pair_blocked || signs_in(state, ctx, c) || (c.cli == Cli::Vibe && q.auth_blocked) || inspect && q.reached
     })
 }
 
-// The pair waits for its Claude pool's login; the tests' echo runs Claude on no pool, with no login to hold it.
-fn signs_in(state: &State, a: &Agent, ctx: Ctx<'_>, c: &Choice) -> bool {
-    (a.role != Role::Echo || c.account.is_some()) && pools::sign_in_blocked(state, ctx, c.cli, c.account.as_deref())
+// The pair waits for its Claude pool's login.
+fn signs_in(state: &State, ctx: Ctx<'_>, c: &Choice) -> bool {
+    pools::sign_in_blocked(state, ctx, c.cli, c.account.as_deref())
 }
 
 /// The next turn's seat on the chosen pair.

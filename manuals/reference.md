@@ -18,8 +18,7 @@ The same field syntax works in the window's `/` commands.
 ### project
 
 In `mork.toml`, `[mork] project` is optional (the `[mork]` table itself stays required) and names the configured project that holds Mork's own repository.
-When set, verification on that project runs the suite walled, then the wall tests it recorded outside every wall; an outside PR or branch review (a colleague's PR, or a `review.branch` card) runs the walled phase alone, its host wall tests skipped, and once it passes, its report and clean PR comment say so.
-When unset, no project is Mork's own: nothing self-builds on landing or from the base tip, the suite runs once walled with no second unwalled phase (a run outside every wall queued while it was set still runs, its recorded wall tests alone), and `build`, `pin`, every `reload` and `mork test --walls` are refused.
+When unset, no project is Mork's own: nothing self-builds on landing or from the base tip, and `build`, `pin` and every `reload` are refused.
 Unset also switches off Mork project as a destination: closing turns ask `feedback` alone and refuse `mork_feedback`, cross-project `notes.add --project` is refused for every seat, finished reloads wake no orchestrator, `general` memory is written by the operator alone, and `orchestrator.review general` is refused without recording `reviewed_ms`.
 
 ### internals
@@ -1234,7 +1233,6 @@ Resumes a stopped card, or one agent: exactly one of `card` and `agent`.
 A stopped or cut turn runs again with a note saying it was cut off before it finished (check whether its outward steps already happened), except a turn that served only a superseded review round, which is not run again; a failed one's agent is owed a fresh turn instead, as a message would give it: its prompt made from the card as it stands, with the failed turn's news and all since, each read once; a session's first turn run again in that session, as one after a usage limit, and each retry of that one, is asked only to go on with the prompt that began the session when that saved session holds it word for word since any compaction, with a foreman's or builder's standing sections, each unless that prompt sent it as it now stands and no later prompt may have sent it otherwise (all of them through `codex exec`), the reply's reminder and its images' paths, and is sent that whole prompt again otherwise, the reply contract's replacement added when it changed since, its images taken from the latest try holding them; a later turn run again is always sent whole; once any try of a request was cut, each later one keeps that note; cancelled actions run; the card's `error`, `cut`, `checks`, `stuck` and `blocked` asks close, each live seat whose open `blocked` ask closes is woken for a turn when none is already running or owed, and its failed job runs again: a held run of its verification or its merge queue is retried only this way.
 A card stopped while merging steps out while it is stopped, and is verified again.
 A cut verification or merge-queue run resumes on the same candidate commit in a fresh clone.
-If its host wall tests were interrupted, the suite starts again from its first phase.
 A card is resumed only by the operator or an orchestrator, any orchestrator on any card; an agent only by the operator or the seat that spawned it.
 Every other sender is buzzed: no seat resumes a card, its own included, and an orchestrator never resumes one agent.
 Answers `{"resume": {"card"}}` or `{"resume": {"agent"}}`.
@@ -1275,7 +1273,7 @@ On agy, Gemini 4 Neon, Hydrogen and Gemini Helium offer `low`, `medium`, `high` 
 Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.
 On Vibe, Mistral 5 Flash offers `max` alone.
 A pair on a closed pool is accepted, and its turn waits for that pool.
-The wall constraint still applies: `agy` and `vibe` require a walled seat, unwalled `foreman`, `echo` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
+The wall constraint still applies: `agy` and `vibe` require a walled seat, unwalled `foreman` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
 `account` is operator-only (orchestrators are refused it); it names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool, and is refused with another CLI's model.
 Without it, a Claude pick keeps the seat's configured Claude pool if it allows the selected model.
@@ -1770,11 +1768,10 @@ Asks for a test slot: what `mork test` sends.
 Use `mork test` instead.
 A researcher's run takes a project slot and a machine test run, but not its card's slot.
 
-`kind` is `checks`, `run`, `file`, `walls` or `suite`; `command` the paths given, which `checks` ignores, the whole command, or a `walls` file and optional filter, preceded by `--no-default-features` for production tests.
+`kind` is `checks`, `run`, `file` or `suite`; `command` the paths given, which `checks` ignores, or the whole command.
 A project with no checks needs no slot, and with no slot free the answer waits: the connection is first sent `{"waiting": {"id", "why"}}`, with no `id` of its own at the top, before the answer.
 Answers `{"lease": {"id", "argv"}}`; a `checks` lease's `argv` runs the project's checks command, with `{fork}` for the branch point, and its answer adds `base`, the project's base branch, `fork`, the card's branch point for a clone with no `origin/<base>`, `checks`, its `command`, `folder` and the folder's commit and state as Mork reads it (`at`: `commit`, `dirty`), or null.
-A `walls` request instead waits for its engine job to end and answers `{"walls": {"exit", "stdout", "stderr"}}`; its seat and words are checked as `mork test --walls` describes, before any slot.
-The slot is held while the connection stays open; a `walls` slot remains held until its job has stopped after disconnection.
+The slot is held while the connection stays open.
 Refused with no clone to test in, a `file` on a project with no `test_file` or with no paths, and for a `suite`, with arguments or none: the suite's command is verification's and the merge queue's.
 A `checks` lease is refused to reviewers because candidate checks already passed before their round.
 
@@ -2007,7 +2004,7 @@ Any other seat's read is counted, and is the file's last read; an orchestrator's
 Answers `{"memory.read": {"memory", "name", "description", "writer", "origin", "written_ms", "text"}}`, `writer` being who wrote it last and `origin` who created it.
 Refused for an unknown memory or file.
 
-Example: `mork ctl memory.read mork wall-tests`
+Example: `mork ctl memory.read mork merge-queue`
 
 ### memory.search
 
@@ -2060,7 +2057,7 @@ Undo a creation with `memory.delete`.
 Restore a rewrite or deletion with `memory.write` using the previous description and text.
 Use `--new` if a similar name prevents restoration.
 
-Example: `mork ctl memory.write mork wall-tests --description "Why wall tests skip inside a card's wall" --text "…"`
+Example: `mork ctl memory.write mork merge-queue --description "How a candidate enters the merge queue" --text "…"`
 
 ### memory.delete
 
@@ -2069,7 +2066,7 @@ Answers `{"memory.delete": {"memory", "name", "staged"?}}`.
 A held deletion returns `staged: true`.
 The permissions, staging, conflict and journal rules of `memory.write` also apply to deletions.
 
-Example: `mork ctl memory.delete mork wall-tests`
+Example: `mork ctl memory.delete mork merge-queue`
 
 ### memory.stats
 
@@ -2354,10 +2351,10 @@ The key must contain exactly 64 ASCII hex digits.
 ### mork test
 
 Runs the tests of what you touched, in your clone, in a test slot: it waits for one.
-Its first argument chooses what: `--run <program> [arguments…]`, `--file <path>…`, `--checks` or `--walls [--no-default-features] <file> [<filter>]`, each below.
+Its first argument chooses what: `--run <program> [arguments…]`, `--file <path>…` or `--checks`, each below.
 `mork test --help` prints this.
 
-`--run`, `--checks` and `--walls` keep the command's whole output, stdout and stderr together, in a log in your seat's home, `~/mork-test/run.log`, `checks.log` or `walls.log`, which the next run of the same form replaces, and print a summary with the log's path.
+`--run` and `--checks` keep the command's whole output, stdout and stderr together, in a log in your seat's home, `~/mork-test/run.log` or `checks.log`, which the next run of the same form replaces, and print a summary with the log's path.
 A leading `--full` (`mork test --full --run …`) passes the whole output through instead, keeping no log, as does a home where the log can't be made, which it says.
 A researcher's run takes a project slot and a machine test run, but not its card's slot.
 
@@ -2366,6 +2363,7 @@ It exits with the command's code (0 a pass), 2 when it can't run (no wall, no Mo
 With no slot free it says `mork test: waiting for a slot (<why>)` and waits; across a reload, a restart or a new build of Mork it waits for it and asks again, then runs when granted a slot, for `--run`, `--file` and `--checks`.
 While Mork is recovering it waits, asking again.
 `--run` and `--file` run where you start them: run them from the clone's root.
+No form runs anything outside your wall.
 The `testing-in-a-slot` skill says which to run when.
 
 Example: `mork test --run npm test -- src/reader.test.js`
@@ -2402,39 +2400,15 @@ Runs a command of your own in a test slot, never the configured suite: `mork tes
 Give the program and each argument as separate words, never the whole command as one quoted string (`"npx jest a.test.js"` is looked up as one program's name and not found), the program directly after `--run`, with no `--` before it; arguments after it pass through unchanged, a `--` among them included.
 `{io}` in an argument becomes your seat's `io/` folder, the one `MORK_IO` names.
 
-When `[mork] project` is configured, on that project it runs under its test settings: `env` with `MORK_UNWALLED=1`, and the app's `faults` added to a `cargo test` that builds the app and names no features of its own.
 Its stdin passes through (a heredoc reaches the command), and it exits with the command's code; nothing is remembered: only verification's and the merge queue's passes are.
 The command has 10 minutes from its launch, under `--full` too; the wait for a slot doesn't count, and a reconnect or a handover to a new build of Mork doesn't start the time again.
 Past the limit it is stopped with everything it started, its slot is freed, and `mork test` prints the output's summary as for a failure, says on stderr that it timed out and exits 124; it is never run again by itself.
 A command that exits 124 on its own gets no timeout message.
-`--file`, `--checks`, `--walls` and the suite don't have this limit.
-Its output goes to the log, and once the command ends it prints, on a failure, what failed (the failed tests with their panics and rustc's errors, read as the suite's report reads them) and the output's last 30 lines; on a pass its last 5; then `The full log: <path>`.
+`--file`, `--checks` and the suite don't have this limit.
+Its output goes to the log, and once the command ends it prints, on a failure, what failed (the failed tests with their panics and rustc's errors) and the output's last 30 lines; on a pass its last 5; then `The full log: <path>`.
 After a handover to a new build of Mork, the resumed run prints the same.
 
 Example: `mork test --run cargo test -p my-crate --test my_test`
-
-### mork test --walls
-
-Runs one wall-test file outside every wall, with its tests' walls enabled: `mork test --walls [--no-default-features] <file> [<filter>]`.
-Only the builder of a full card of the configured `[mork] project` may use it, at brief or in a writable turn.
-When `[mork] project` is unset, or for any other project's seat, review or report card's seat, researcher or other seat, `--walls` is refused before taking a slot.
-
-The engine runs `cargo test -p mork-app --test <file> --features mork-app/faults` in the card's clone as it stands, uncommitted changes included, with `MORK_UNWALLED` unset.
-It builds in the clone's `target/host/`, apart from the builds inside walls, which see the clone at `/work/<project>`: Cargo keeps the folder a binary was built in.
-`--no-default-features` before the file replaces the `faults` feature with the production build.
-The file is a nonempty plain test-file name: ASCII letters, digits, underscores and hyphens, with no leading hyphen, path, extension or wildcard.
-The optional filter is at most one nonempty word, with no leading hyphen, whitespace or control character.
-Anything else is refused in core before a slot, including a direct `test.lease` request.
-The seat names no program.
-
-It waits for a slot, then waits for the engine's supervised job to end, keeps its stderr, then its stdout, in the log, prints the summary `--run` prints, and exits with its code.
-A failed test raises no ask on the card, and no pass is remembered.
-Closing the command's connection, ending the seat's turn, a reload or a restart stops the run; it never resumes or runs again by itself.
-The slot is freed once the job is gone.
-A lost connection exits 3: request the run again.
-When `[mork] project` is configured, verification still runs both phases (an outside PR or branch review's walled one alone), and the suite remains refused to seats.
-
-Example: `mork test --walls t1_walls t1_33`
 
 ### mork manual
 

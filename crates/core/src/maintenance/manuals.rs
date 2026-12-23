@@ -57,7 +57,6 @@ pub fn mork_for(role: Role) -> String {
                     heading == "Verification and the merge queue" || !NOT_FOR_RESEARCHERS.contains(&heading)
                 }
                 Role::Researcher => !NOT_FOR_RESEARCHERS.contains(&heading),
-                Role::Echo => true,
             };
         }
         if kept {
@@ -77,7 +76,6 @@ pub fn role_file(role: Role) -> &'static str {
         Role::Foreman => include_str!("../../../../roles/foreman.md"),
         Role::Reviewer => include_str!("../../../../roles/reviewer.md"),
         Role::Researcher => include_str!("../../../../roles/researcher.md"),
-        Role::Echo => "",
     }
 }
 
@@ -106,13 +104,13 @@ fn section(name: &str) -> Option<Section> {
     sections().find(|s| s.name == name)
 }
 
-fn command_signature(name: &str, faults: bool) -> Option<String> {
-    if name == "search" { Some(SEARCH_SIGNATURE.to_owned()) } else { find(name, faults).map(signature) }
+fn command_signature(name: &str) -> Option<String> {
+    if name == "search" { Some(SEARCH_SIGNATURE.to_owned()) } else { find(name).map(signature) }
 }
 
 /// What `mork ctl <command> --help` prints: its signature from the catalog, then its reference.
 pub fn command_help(name: &str) -> Option<String> {
-    let line = command_signature(name, false)?;
+    let line = command_signature(name)?;
     let body = section(name).map_or("", |s| s.body);
     Some(format!("{line}\n\n{body}\n"))
 }
@@ -135,7 +133,7 @@ pub fn search(query: &str) -> Vec<CommandMatch> {
 
 impl Section {
     fn matching_command(&self, words: &[String]) -> Option<CommandMatch> {
-        let signature = command_signature(self.name, false)?;
+        let signature = command_signature(self.name)?;
         let opening = self.body.lines().next().unwrap_or_default();
         let lead = fold(&format!("{signature}\n{opening}"));
         let remaining: Vec<_> = words.iter().filter(|word| !lead.contains(word.as_str())).cloned().collect();
@@ -154,7 +152,7 @@ impl Section {
 
 /// What `mork test --help` prints: the reference's `mork test` sections, each form with its example.
 pub fn test_help() -> String {
-    let names = ["mork test", "mork test --run", "mork test --file", "mork test --checks", "mork test --walls"];
+    let names = ["mork test", "mork test --run", "mork test --file", "mork test --checks"];
     let parts: Vec<String> =
         names.iter().filter_map(|n| section(n)).map(|s| format!("{}\n\n{}", s.name, s.body)).collect();
     format!("{}\n", parts.join("\n\n"))
@@ -166,7 +164,7 @@ fn index() -> String {
     let mut out = String::from(
         "# The API index\n\nEvery `mork ctl` command, its signature as the engine's catalog defines it: its required fields in order, then its optional ones as `--<field>`; boolean flags take no value; list fields accept comma-separated items or a JSON array of strings in one quoted argument, preserving commas inside items. `mork ctl <command> --help` gives one command's whole reference, `mork manual reference` all of it, and `mork manual` lists every manual.\n\n",
     );
-    let commands = CATALOG.iter().filter(|c| !c.faults_only).map(|c| (c.name, signature(c)));
+    let commands = CATALOG.iter().map(|c| (c.name, signature(c)));
     for (name, line) in commands.chain([("search", SEARCH_SIGNATURE.to_owned())]) {
         let summary = section(name).map_or("", |s| s.summary);
         let _ = writeln!(out, "- `{line}`: {}", one_line(summary));
@@ -188,7 +186,7 @@ fn reference() -> String {
     for line in REFERENCE.lines() {
         out.push_str(line);
         out.push('\n');
-        if let Some(syntax) = line.strip_prefix("### ").and_then(|n| command_signature(n.trim(), true)) {
+        if let Some(syntax) = line.strip_prefix("### ").and_then(|n| command_signature(n.trim())) {
             let _ = write!(out, "\n`{syntax}`\n");
         }
     }

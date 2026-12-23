@@ -1,12 +1,12 @@
-//! A running suite's progress, read from its output one line at a time (fac-697): xtask's results
-//! as they land and its passes' test counts, or the test files Jest's default reporter names.
+//! A running suite's progress, read from its output one line at a time (fac-697): the test files
+//! Jest's default reporter names.
 
 use std::fs::File;
 use std::io::{Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use mork_core::queue::failing::{JestMarker, XTASK, jest_marker, live_result, path, unstyled};
+use mork_core::queue::failing::{JestMarker, jest_marker, path, unstyled};
 use mork_types::view::SuiteProgress;
 
 use super::suite_lines::{Lines, READ, read_some};
@@ -64,21 +64,12 @@ impl Output {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Format {
-    Xtask,
-    Jest,
-}
-
 /// A suite's output as read so far.
 #[derive(Debug, Default)]
 pub struct Reader {
-    format: Option<Format>,
     counted: SuiteProgress,
     // A build's lines are no progress: none shows until something countable is said.
     seen: bool,
-    // A pass of xtask's that started without its count leaves the suite's total unknown.
-    uncounted: bool,
     // Jest's summary repeats the files that failed.
     summary: bool,
 }
@@ -86,42 +77,14 @@ pub struct Reader {
 impl Reader {
     /// Reads one line of the suite's output.
     pub fn line(&mut self, line: &str) {
-        let plain = unstyled(line);
-        if let Some(said) = plain.strip_prefix(XTASK) {
-            if self.format.get_or_insert(Format::Xtask) == &Format::Xtask {
-                self.xtask(said);
-            }
-        } else if self.format != Some(Format::Xtask) && !self.summary {
-            self.jest(&plain);
+        if !self.summary {
+            self.jest(&unstyled(line));
         }
     }
 
     /// What it counted so far; none until its output said something countable.
     pub fn progress(&self) -> Option<SuiteProgress> {
-        let known = self.format == Some(Format::Xtask) && !self.uncounted;
-        self.seen.then(|| SuiteProgress { total: self.counted.total.filter(|_| known), ..self.counted.clone() })
-    }
-
-    // A pass's count, `<what>: <k> test binaries, <n> tests, <m> at a time`, and each test's
-    // result, `<binary>: test <name> ... <result>`. The binaries' own output, printed whole, is not read.
-    fn xtask(&mut self, said: &str) {
-        if let Some((name, result)) = live_result(said) {
-            let passed = result == "ok" || result == "ignored" || result.starts_with("ignored, ");
-            if passed || result == "FAILED" {
-                self.ended(name, passed);
-            }
-            return;
-        }
-        let Some((_, said)) = said.split_once(": ") else { return };
-        let mut parts = said.split(", ");
-        if !parts.next().is_some_and(|p| p.ends_with(" test binaries")) {
-            return;
-        }
-        self.seen = true;
-        match parts.find_map(|p| p.strip_suffix(" tests")?.parse::<u32>().ok()) {
-            Some(n) => self.counted.total = Some(self.counted.total.unwrap_or(0).saturating_add(n)),
-            None => self.uncounted = true,
-        }
+        self.seen.then(|| self.counted.clone())
     }
 
     // Jest heads each test file as it ends `PASS <path>` or `FAIL <path>`.
@@ -136,15 +99,9 @@ impl Reader {
             None => return,
         };
         let Some(file) = path(rest) else { return };
-        self.format = Some(Format::Jest);
-        self.counted.files = true;
-        self.ended(&file, passed);
-    }
-
-    fn ended(&mut self, name: &str, passed: bool) {
         let n = if passed { &mut self.counted.passed } else { &mut self.counted.failed };
         *n = n.saturating_add(1);
-        self.counted.latest = Some(name.to_owned());
+        self.counted.latest = Some(file);
         self.seen = true;
     }
 }

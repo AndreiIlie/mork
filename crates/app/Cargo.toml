@@ -12,9 +12,6 @@ path = "src/lib.rs"
 name = "mork"
 path = "src/main.rs"
 
-[features]
-faults = ["mork-engine/faults"]
-
 [dependencies]
 mork-types.workspace = true
 mork-core.workspace = true

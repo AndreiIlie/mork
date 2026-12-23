@@ -1,4 +1,4 @@
-//! What every job's wall is built from: the home, the running binary, the wall's mode, the
+//! What every job's wall is built from: the home, the running binary, the
 //! environment of 1.4.11.4. Made once at start.
 
 use std::collections::BTreeMap;
@@ -10,35 +10,16 @@ use mork_types::job::{JobKind, JobSpec, Launch, WallMode};
 use mork_types::{AgentKey, JobId};
 
 use super::wall::{self, WallPlaces};
+use crate::files;
 use crate::paths::Home;
-use crate::{faults, files};
-
-/// The wall's executable: `/usr/bin/bwrap`, or `MORK_TEST_BWRAP` (1.10.6).
-pub fn bwrap_path() -> String {
-    faults::test_env("MORK_TEST_BWRAP").unwrap_or_else(|| super::wall::BWRAP.into())
-}
-
-/// The wall's mode: full, or with the test settings `partial` or none (1.4.11.6).
-pub fn wall_mode() -> WallMode {
-    if faults::test_env("MORK_UNWALLED").as_deref() == Some("1") {
-        WallMode::None
-    } else if faults::test_env("MORK_TEST_WALL").as_deref() == Some("partial") {
-        WallMode::Partial
-    } else {
-        WallMode::Full
-    }
-}
 
 /// Why no wall can start here, if none can (1.4.11.6): fail closed.
-pub fn wall_unavailable(mode: WallMode, bwrap: &str) -> Option<String> {
-    if mode == WallMode::None {
-        return None;
+pub fn wall_unavailable() -> Option<String> {
+    if !Path::new(wall::BWRAP).exists() {
+        return Some(format!("no wall: {} is missing", wall::BWRAP));
     }
-    if !Path::new(bwrap).exists() {
-        return Some(format!("no wall: {bwrap} is missing"));
-    }
-    let abi = super::wall_exec::landlock_abi();
-    if abi < super::wall_exec::MIN_ABI && mode == WallMode::Full {
+    let abi = mork_sys::landlock_abi().0;
+    if abi < super::wall_exec::MIN_ABI {
         return Some(format!("no wall: the Landlock ABI is {abi}, below {}", super::wall_exec::MIN_ABI));
     }
     None
@@ -66,8 +47,6 @@ pub struct Context {
     pub config: Config,
     /// The running binary.
     pub bin: PathBuf,
-    pub bwrap: String,
-    pub mode: WallMode,
     /// How the supervisor starts every job: the engine's start chooses (fac-143).
     pub launch: Launch,
     /// The app's `$HOME` and `$TMPDIR`, hidden in every wall.
@@ -93,8 +72,6 @@ impl Context {
             home,
             config,
             bin,
-            bwrap: bwrap_path(),
-            mode: wall_mode(),
             launch: Launch::Plain,
             app_home: var("HOME", ""),
             app_tmp: var("TMPDIR", "/tmp"),
@@ -109,9 +86,9 @@ impl Context {
         }
     }
 
-    /// The wall of a seat's turn: none when its seat says so (fac-25), else Mork's.
+    /// The wall of a seat's turn: none when its seat says so (fac-25), else the full one.
     pub fn wall_of(&self, seat: &Seat) -> WallMode {
-        if seat.wall == mork_types::config::Wall::None { WallMode::None } else { self.mode }
+        if seat.wall == mork_types::config::Wall::None { WallMode::None } else { WallMode::Full }
     }
 
     pub fn bin_dir(&self) -> String {
@@ -185,11 +162,6 @@ impl Context {
             ("MORK_AGENT".to_owned(), owner.as_str().to_owned()),
             ("MORK_AGENT_SOCK".to_owned(), s(self.home.agent_sock())),
         ]);
-        // The test override of the Landlock ABI reaches `wall-exec` inside the wall, which
-        // `--clearenv` would otherwise strip (only with `faults`).
-        if let Some(abi) = faults::test_env("MORK_TEST_LANDLOCK_ABI") {
-            e.insert("MORK_TEST_LANDLOCK_ABI".into(), abi);
-        }
         e.extend(self.telemetry.clone());
         e.extend(self.config.mork.env.clone());
         if let Some(seat) = seat {
@@ -228,9 +200,6 @@ impl Context {
         extra: &[Toolchain],
     ) -> Result<WallPlaces, String> {
         let mut places = self.unwalled_places(io, read_only, read_write, credentials, extra);
-        if self.mode == WallMode::None {
-            return Ok(places);
-        }
         places.system = wall::system().map_err(|e| e.to_string())?;
         places.peer_clones = files::child_dirs(&self.home.clones())
             .map_err(|e| e.to_string())?
@@ -262,10 +231,6 @@ impl Context {
         ro.extend(read_only);
         let mut rw = vec![io.display().to_string()];
         rw.extend(read_write);
-        let fixtures = self.home.root().join("fixtures");
-        if faults::TEST_SETTINGS && fixtures.is_dir() {
-            rw.push(fixtures.display().to_string());
-        }
         WallPlaces {
             sealed: Some(s(self.home.root().to_path_buf())),
             agent_home: s(self.home.agent_home()),
@@ -278,12 +243,9 @@ impl Context {
         }
     }
 
-    /// Shows a card's `clone` where every wall of its `project` does (fac-875), unless jobs run unwalled here;
+    /// Shows a card's `clone` where every wall of its `project` does (fac-875);
     /// `cwd` as the job will see it. Refused when a folder `places` binds sits at, inside or above that place.
     pub fn show_clone(&self, places: &mut WallPlaces, clone: &str, project: &str, cwd: &str) -> Result<String, String> {
-        if self.mode == WallMode::None {
-            return Ok(cwd.to_owned());
-        }
         let at = wall::clone_at(project);
         places.show_clone(clone.to_owned(), at.clone());
         if let Some(folder) = wall::overlap(places) {
@@ -358,9 +320,8 @@ impl Context {
             env,
             ports,
             net: None,
-            wall: self.mode,
+            wall: WallMode::Full,
             mork_bin: self.bin.display().to_string(),
-            bwrap: self.bwrap.clone(),
             created_ms: now,
             launch: self.launch,
             live: None,

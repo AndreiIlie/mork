@@ -39,10 +39,10 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
         let post = |l: String| unwoken(state, from, (MAIN, Some(&l), MessageKind::Update), text, images, kind, ctx);
         return label.map_or_else(Decision::refused, post);
     }
-    if let Some((post_place, label)) = to_orchestrator(state, from, to, ctx) {
+    if let Some((post_place, label)) = to_orchestrator(state, from, to) {
         return unwoken(state, from, (&post_place, Some(&label), MessageKind::Update), text, images, kind, ctx);
     }
-    let (place, who) = match recipient(state, from, place, to, text, ctx) {
+    let (place, who) = match recipient(state, from, place, to, text) {
         Ok(routed) => routed,
         Err(e) => return Decision::refused(e),
     };
@@ -81,13 +81,11 @@ fn recipient(
     place: &str,
     to: Option<&str>,
     text: &str,
-    ctx: Ctx<'_>,
 ) -> Result<(String, places::Who), String> {
-    let routed = seat_routed(state, from, place, to.or_else(|| places::addressee(text)), ctx);
+    let routed = seat_routed(state, from, place, to.or_else(|| places::addressee(text)));
     // A child named in the room is posted to in its own DM (fac-191).
-    let (place, who) = routed.unwrap_or_else(|| {
-        places::addressed(state, place, to, text, ctx).map(|who| (who.place.as_str().to_owned(), who))
-    })?;
+    let (place, who) = routed
+        .unwrap_or_else(|| places::addressed(state, place, to, text).map(|who| (who.place.as_str().to_owned(), who)))?;
     match crate::reviews::retire::fenced_to(state, from, &who) {
         Some(why) => Err(why),
         None => Ok((place, who)),
@@ -137,10 +135,10 @@ fn to_operator(state: &State, from: &Sender, place: &str, named: Option<&str>) -
 }
 
 // A seat's `say --to orchestrator` is placed as its reply's message to it is: posted where it is, waking nobody itself.
-fn to_orchestrator(state: &State, from: &Sender, to: Option<&str>, ctx: Ctx<'_>) -> Option<(String, String)> {
+fn to_orchestrator(state: &State, from: &Sender, to: Option<&str>) -> Option<(String, String)> {
     let Sender::Agent(key) = from else { return None };
     let me = places::who_of(state, key)?;
-    match places::route(state, &me, to?, ctx) {
+    match places::route(state, &me, to?) {
         places::Route::Post { place, to } if to == "orchestrator" => Some((place, to)),
         places::Route::Post { .. } | places::Route::Agent { .. } | places::Route::Unplaced { .. } => None,
     }
@@ -180,7 +178,6 @@ fn seat_routed(
     from: &Sender,
     place: &str,
     to: Option<&str>,
-    ctx: Ctx<'_>,
 ) -> Option<Result<(String, places::Who), String>> {
     let Sender::Agent(key) = from else { return None };
     let me = places::who_of(state, key)?;
@@ -188,7 +185,7 @@ fn seat_routed(
     if !matches!(places::kind(state, place), places::PlaceKind::Child(_, k) if k == *key) {
         return None;
     }
-    Some(match places::route(state, &me, to, ctx) {
+    Some(match places::route(state, &me, to) {
         places::Route::Agent { place, who, .. } => Ok((place, who)),
         places::Route::Unplaced { why, .. } => Err(why),
         places::Route::Post { .. } => Err("the message has no parent seat to reach".into()),

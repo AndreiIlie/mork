@@ -266,7 +266,7 @@ function MessageRow({ m, place, reviewForeman, tzOffsetMin, nowMs, live, hand, t
       <span className={`text-label-13 font-medium ${engine ? "text-gray-900" : "text-gray-1000"}`}>
         {authorName(m.from)}
       </span>
-      {m.from.is === "agent" && m.from.label !== m.from.role && m.from.label !== "review foreman" && (
+      {m.from.is === "agent" && m.from.role !== undefined && m.from.label !== m.from.role && m.from.label !== "review foreman" && (
         <span className="text-label-12 text-gray-900">{m.from.role}</span>
       )}
       {hand !== undefined && <AskLabel hand={hand} nowMs={nowMs} />}

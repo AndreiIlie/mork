@@ -52,6 +52,10 @@ It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirro
   Finish that work there before retrying the upgrade.
   Completed history stays readable.
   A state already at 76 can reload with live work.
+- **Upgrading to state version 82.**
+  Remove any `[seats.echo]` table from `mork.toml` first: no seat has that name any more.
+  Reload when no run of the Mork project's suite and no `mork test --walls` run is under way; other live work may go on.
+  Older builds can't open the state afterwards.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
 - When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.

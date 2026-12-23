@@ -107,9 +107,7 @@ pub(super) fn run() -> u8 {
     report.step("web types", problems(&root, xtask::web_types::check(&root).err().into_iter().collect(), "web types"));
     report.step("rustfmt", child("rustfmt", super::rustfmt()));
     report.step("comments", problems(&root, xtask::comments::check(&root), "comments"));
-    for (name, targets) in super::CLIPPY_PASSES {
-        report.step(name, child("clippy", super::clippy(targets, true)));
-    }
+    report.step("clippy", child("clippy", super::clippy(true)));
     report.step("audits", problems(&root, super::audits(), "audits"));
     report.step("web", web(&root));
     let document = json!({"status": report.status, "components": report.components,

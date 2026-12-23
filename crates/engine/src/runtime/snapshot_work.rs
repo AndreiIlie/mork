@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use mork_core::decide::JobEnd;
 use mork_types::config::NpmCi;
-use mork_types::job::{ExitRecord, JobKind, WallMode};
+use mork_types::job::{ExitRecord, JobKind};
 use mork_types::state::Job;
 use mork_types::work::Purpose;
 use mork_types::{CardId, JobId, Sha};
@@ -143,16 +143,13 @@ impl Engine {
     // The commit a walled install's or train run's checkout stands at, as far as the engine knows: the runner
     // checks the checkout's own files against the entry before it copies.
     fn snapshot_commit(&self, purpose: &Purpose) -> Option<(CardId, Sha)> {
-        if self.ctx.mode == WallMode::None {
-            return None;
-        }
         match purpose {
             Purpose::Install { card, cloned: Some(c) } => Some((card.clone(), c.at.clone())),
             Purpose::Install { card, cloned: None } => self.state.jobs.values().rev().find_map(|j| match &j.purpose {
                 Some(Purpose::Clone { card: c, at, .. }) if c == card => Some((card.clone(), at.clone())),
                 _ => None,
             }),
-            Purpose::TrainRun { card, commit, unwalled: false, .. } => Some((card.clone(), commit.clone())),
+            Purpose::TrainRun { card, commit, .. } => Some((card.clone(), commit.clone())),
             _ => None,
         }
     }

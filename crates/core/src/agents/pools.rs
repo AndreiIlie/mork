@@ -17,8 +17,8 @@ use crate::state::{Change, State};
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
 pub(crate) fn walls_kept(wall: Wall, seat: &str, review: Option<ReviewKind>, cli: Cli) -> bool {
-    let claude_only = matches!(seat, "foreman" | "echo")
-        || matches!(seat, "reviewer" | "review-foreman") && review != Some(ReviewKind::Outside);
+    let claude_only =
+        seat == "foreman" || matches!(seat, "reviewer" | "review-foreman") && review != Some(ReviewKind::Outside);
     wall != Wall::None || cli == Cli::Claude || cli == Cli::Codex && !claude_only
 }
 

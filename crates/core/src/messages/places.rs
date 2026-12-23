@@ -7,7 +7,6 @@ use mork_types::reply::Role;
 use mork_types::state::{ORCHESTRATOR, Sender};
 use mork_types::{AgentKey, CardId, PlaceId, ProjectId, SeatName};
 
-use crate::decide::Ctx;
 use crate::state::State;
 
 pub use super::routes::{Route, recipients, route};
@@ -162,13 +161,9 @@ pub fn seat_of(card: Option<&Card>, role: Role) -> &'static str {
     }
 }
 
-// An agent of main by name: only the tests' echo agent (fac-119 removed the assistant and the
-// advisors).
-pub(super) fn main_agent(name: &str, ctx: Ctx<'_>) -> Result<Who, String> {
-    match name {
-        "echo" if ctx.faults => Ok(Who::new(format!("{MAIN}/echo"), "echo", Role::Echo, MAIN)),
-        n => Err(format!("no agent `{n}` in main")),
-    }
+// Main has no agent (fac-119 removed the assistant and the advisors).
+pub(super) fn no_main_agent(name: &str) -> String {
+    format!("no agent `{name}` in main")
 }
 
 /// The leading `@name` of the operator's words, if any (3.4.5, 5.10.1).
@@ -179,11 +174,11 @@ pub(super) fn addressee(text: &str) -> Option<&str> {
 
 /// The agent the operator's words (or a `say`) in a place reach: `to` when given, else a leading
 /// `@name`, else the place's own (3.4.5).
-pub(super) fn addressed(state: &State, place: &str, to: Option<&str>, text: &str, ctx: Ctx<'_>) -> Result<Who, String> {
+pub(super) fn addressed(state: &State, place: &str, to: Option<&str>, text: &str) -> Result<Who, String> {
     let named = to.or_else(|| addressee(text));
     match kind(state, place) {
         PlaceKind::Main => match named {
-            Some(n) => main_agent(n, ctx),
+            Some(n) => Err(no_main_agent(n)),
             None => Err("The operator's words in main reach nobody: name an agent".into()),
         },
         PlaceKind::Room(card) => in_room(state, &card, named),

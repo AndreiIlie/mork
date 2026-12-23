@@ -110,18 +110,12 @@ pub struct LiveRow {
     pub progress: Option<SuiteProgress>,
 }
 
-/// What a running suite's output has counted so far (fac-697): tests, or a Jest suite's test files.
+/// What a running suite's output has counted so far (fac-697): a Jest suite's test files.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SuiteProgress {
     pub passed: u32,
     pub failed: u32,
-    /// How many it runs in all, when its runner said so up front.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub total: Option<u32>,
-    /// It counts test files rather than tests.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub files: bool,
-    /// The test, or file, that ended last.
+    /// The file that ended last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest: Option<String>,
 }

@@ -203,7 +203,7 @@ impl Engine {
         if !self.has_live_wakes(project) {
             return;
         }
-        if !matches!(self.phase, Phase::Ready) || context::wall_unavailable(self.ctx.mode, &self.ctx.bwrap).is_some() {
+        if !matches!(self.phase, Phase::Ready) || context::wall_unavailable().is_some() {
             return;
         }
         if !waker::login(&self.ctx).exists() {

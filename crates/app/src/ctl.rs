@@ -102,7 +102,7 @@ pub fn run(home: &Home, own: &str, args: &[String]) -> i32 {
             Some(v) => v,
             None => return output_status(write!(io::stdout().lock(), "{}", mork_types::door::help()), 0),
         },
-        Some(name) => match CATALOG.iter().find(|c| c.name == name && (!c.faults_only || name == "debug.sleep")) {
+        Some(name) => match CATALOG.iter().find(|c| c.name == name) {
             Some(spec) if rest.iter().any(|a| a == "--help") => return help(spec),
             Some(spec) => match words(spec, &rest[1..]) {
                 Ok((v, pending)) => {
@@ -225,7 +225,6 @@ fn search(args: &[String], mut out: impl Write) -> std::io::Result<()> {
     }
 }
 
-// A build without `faults` lists none of the faults-only commands.
 fn commands() -> i32 {
     output_status(write_commands(io::stdout().lock()), 0)
 }
@@ -235,7 +234,7 @@ fn write_commands(mut out: impl Write) -> io::Result<()> {
         out,
         "Every command: its required fields in order, then its optional ones as --<field>; boolean flags take no value; list fields accept comma-separated items or a JSON array of strings in one quoted argument, preserving commas inside items. `mork ctl --json '<command>'` sends one exactly as written; `mork ctl <command> --help` gives its reference."
     )?;
-    for spec in CATALOG.iter().filter(|c| mork_engine::faults::TEST_SETTINGS || !c.faults_only) {
+    for spec in CATALOG {
         writeln!(out, "{}", signature(spec))?;
     }
     writeln!(out, "{}", manuals::SEARCH_SIGNATURE)

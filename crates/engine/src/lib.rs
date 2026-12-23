@@ -19,7 +19,6 @@ mod config_edit;
 pub mod doctor;
 pub mod door;
 mod encoding;
-pub mod faults;
 pub mod files;
 mod forge;
 pub mod git;

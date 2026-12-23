@@ -10,7 +10,7 @@ use std::time::Duration;
 use mork_types::config::SliceConfig;
 use mork_types::job::Launch;
 
-use crate::{clock, faults};
+use crate::clock;
 
 /// The one slice every job's scope is made in. No dash: `mork-work` would nest in
 /// `mork.slice`, alone there, its weight weighing against nothing of the desktop's.
@@ -45,9 +45,6 @@ pub fn wrap(launch: Launch, argv: Vec<String>, clear: &[&str]) -> Vec<String> {
 /// How this engine starts its jobs: in the slice, given the config's weights and cap, when
 /// `systemd-run --user` works here; else niced, with why.
 pub fn choose(home_root: &Path, config: &SliceConfig) -> (Launch, Option<String>) {
-    if faults::TEST_SETTINGS {
-        return (Launch::Plain, None);
-    }
     match probe(home_root).and_then(|()| set_properties(home_root, config)) {
         Ok(()) => (Launch::Slice, None),
         Err(why) => (Launch::Nice, Some(why)),

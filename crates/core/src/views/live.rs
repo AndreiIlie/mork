@@ -49,24 +49,9 @@ struct Run {
     held: bool,
 }
 
-/// Where a card's verification suite stands, shared by Card Room rows and Board progress.
-pub(super) enum SuiteState {
-    NotStarted,
-    Running(Option<SuiteProgress>),
-    Ended,
-}
-
-/// The current candidate's or triaged round's suite state.
-pub(super) fn suite_state(state: &State, card: &Card, outside: &Outside) -> SuiteState {
-    let Some((run, jobs)) = candidate_run(state, card) else { return SuiteState::NotStarted };
-    if run.suite_ended {
-        return SuiteState::Ended;
-    }
-    if !run.checked {
-        return SuiteState::NotStarted;
-    }
-    let phases: Vec<&&Job> = jobs.iter().filter(|j| is_suite(j)).collect();
-    SuiteState::Running(counted(&phases, outside))
+/// Whether the current candidate's or triaged round's suite ended.
+pub(super) fn suite_ended(state: &State, card: &Card) -> bool {
+    candidate_run(state, card).is_some_and(|(run, _)| run.suite_ended)
 }
 
 // A failed round waiting for triage has dropped its candidate, whose checks passed and whose suite ended: its jobs
@@ -127,47 +112,30 @@ fn checks(card: &Card, run: &Run, jobs: &[&Job]) -> LiveRow {
     step("Checks", words, working, job.map(|j| j.spec.created_ms), job.and_then(|j| j.settled_ms))
 }
 
-// Its walled and unwalled phases are one suite: from the first one's start to the last one's end.
 fn suite(card: &Card, run: &Run, jobs: &[&Job], outside: &Outside, configured: bool) -> Option<LiveRow> {
     if !run.checked {
         return None;
     }
-    let phases: Vec<&&Job> = jobs.iter().filter(|j| is_suite(j)).collect();
+    let runs: Vec<&&Job> = jobs.iter().filter(|j| is_suite(j)).collect();
     let words = match (run.suite_ended, run.failed) {
         (true, true) => "failed",
-        (true, false) if !configured && phases.is_empty() => NO_SUITE,
+        (true, false) if !configured && runs.is_empty() => NO_SUITE,
         (true, false) => "passed",
         (false, _) if run.held => "held",
         (false, _) if slot_wait(card, true) => "waiting for a slot",
         (false, _) => "running",
     };
-    let start = phases.iter().map(|j| j.spec.created_ms).min();
-    let end = if phases.iter().any(|j| j.settled_ms.is_none()) {
-        None
-    } else {
-        phases.iter().filter_map(|j| j.settled_ms).max()
-    };
-    let progress = (words == "running").then(|| counted(&phases, outside)).flatten();
+    let start = runs.iter().map(|j| j.spec.created_ms).min();
+    let end =
+        if runs.iter().any(|j| j.settled_ms.is_none()) { None } else { runs.iter().filter_map(|j| j.settled_ms).max() };
+    let progress = (words == "running").then(|| counted(&runs, outside)).flatten();
     Some(LiveRow { progress, ..step("Suite", words, !run.suite_ended && !run.held, start, end) })
 }
 
-// The phases' counts are one suite's (fac-697), each phase's newest attempt alone as `resume` runs it
-// again: its total only when each phase that counted gave one, the test that ended last the newest's.
-fn counted(phases: &[&&Job], outside: &Outside) -> Option<SuiteProgress> {
-    let unwalled = |j: &Job| matches!(j.purpose, Some(Purpose::TrainRun { unwalled: true, .. }));
-    let newest = [false, true]
-        .map(|u| phases.iter().filter(|j| unwalled(j) == u).max_by_key(|j| (j.spec.created_ms, j.id.clone())));
-    let mut seen: Vec<(i64, &SuiteProgress)> =
-        newest.into_iter().flatten().filter_map(|j| Some((j.spec.created_ms, outside.suites.get(&j.id)?))).collect();
-    seen.sort_by_key(|(at, _)| *at);
-    let sum = |n: fn(&SuiteProgress) -> u32| seen.iter().fold(0u32, |all, (_, p)| all.saturating_add(n(p)));
-    (!seen.is_empty()).then(|| SuiteProgress {
-        passed: sum(|p| p.passed),
-        failed: sum(|p| p.failed),
-        total: seen.iter().map(|(_, p)| p.total).sum(),
-        files: seen.iter().any(|(_, p)| p.files),
-        latest: seen.iter().rev().find_map(|(_, p)| p.latest.clone()),
-    })
+// A suite's newest attempt alone, as `resume` runs it again (fac-697).
+fn counted(runs: &[&&Job], outside: &Outside) -> Option<SuiteProgress> {
+    let newest = runs.iter().max_by_key(|j| (j.spec.created_ms, j.id.clone()))?;
+    outside.suites.get(&newest.id).cloned()
 }
 
 // The round's row is its review foreman's (fac-696): working only while its own turn runs, its reviewers under it.

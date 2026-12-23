@@ -84,12 +84,9 @@ fn rustfmt() -> Command {
     fmt
 }
 
-const CLIPPY_PASSES: [(&str, &[&str]); 2] =
-    [("clippy", &["--workspace", "--all-features"]), ("production clippy", &["--workspace"])];
-
-fn clippy(targets: &[&str], json: bool) -> Command {
+fn clippy(json: bool) -> Command {
     let mut cmd = cargo();
-    cmd.arg("clippy").args(targets);
+    cmd.args(["clippy", "--workspace"]);
     if json {
         cmd.arg("--message-format=json");
     }
@@ -106,9 +103,7 @@ fn check() -> bool {
     if !comments_ok {
         return verdict("check", &steps);
     }
-    for (name, targets) in CLIPPY_PASSES {
-        steps.push((name, run(clippy(targets, false), name)));
-    }
+    steps.push(("clippy", run(clippy(false), "clippy")));
     eprintln!("xtask: audits");
     steps.push(("audits", report(&audits())));
     steps.push(("web", web()));

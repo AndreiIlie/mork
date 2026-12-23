@@ -121,7 +121,7 @@ pub(super) fn spawnable(card: &Card, role: Role) -> Result<(), String> {
             "{id} is a {} card: only a review card's foreman spawns reviewers",
             crate::lifecycle::facts::mode_word(card.mode)
         )),
-        Role::Builder | Role::Foreman | Role::Echo => {
+        Role::Builder | Role::Foreman => {
             Err(format!("a card's seat spawns a researcher or a reviewer, not a {}", role.as_str()))
         }
     }
@@ -385,7 +385,7 @@ pub(super) fn line(a: &Agent) -> Option<String> {
                 crate::reviews::verdict::PROOF_RULE
             ),
         ),
-        Role::Builder | Role::Foreman | Role::Echo => return None,
+        Role::Builder | Role::Foreman => return None,
     };
     Some(format!(
         "You work for `{parent}` alone: your {ends} reports to it, in {room}, and submits nothing. It gives you later tasks here, by your name. {folder}"

@@ -90,7 +90,6 @@ impl Engine {
     fn work_result(&mut self, job: &Job, purpose: &Purpose, io: &Path, code: i32, words: &str) -> JobEnd {
         let ok_exit = code == 0;
         let r = match purpose {
-            Purpose::WallTests { .. } => return finished(json!({"exit": code})),
             Purpose::Check { card, head, .. } => {
                 return self.check_result(card, head, io, (code, words), job.checks_at.as_deref());
             }

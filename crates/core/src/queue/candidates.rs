@@ -46,7 +46,6 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
         round: None,
         queue,
         approved: approved.clone(),
-        walled_only: false,
         install_failed: false,
     };
     c.landing = Some(Landing::Prepare(k));

@@ -5,7 +5,6 @@ use mork_types::card::Mode;
 use mork_types::reply::Role;
 
 use super::places::{self, MAIN, PlaceKind, Who, card_agent, card_of, kind};
-use crate::decide::Ctx;
 use crate::state::State;
 
 /// Where a reply's message goes (3.4.2).
@@ -20,12 +19,12 @@ pub enum Route {
 }
 
 /// The route of a reply's message from an agent: every recipient has one.
-pub fn route(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Route {
-    placed(state, from, to, ctx).unwrap_or_else(|why| Route::Unplaced { to: to.to_owned(), why })
+pub fn route(state: &State, from: &Who, to: &str) -> Route {
+    placed(state, from, to).unwrap_or_else(|why| Route::Unplaced { to: to.to_owned(), why })
 }
 
 // Why a name isn't placed is kept for the journal's `message.unplaced`.
-fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, String> {
+fn placed(state: &State, from: &Who, to: &str) -> Result<Route, String> {
     let own = card_of(state, &from.place);
     let name = recipient_name(state, own.as_ref(), to.trim());
     let orchestrator = own.as_ref().and_then(|c| state.cards.get(c)).map(|c| format!("orchestrator:{}", c.project));
@@ -53,9 +52,7 @@ fn placed(state: &State, from: &Who, to: &str, ctx: Ctx<'_>) -> Result<Route, St
             "orchestrator" => post(MAIN, name),
             n => match seat_of_card(state, n) {
                 Some((other, role)) => other_seat(state, &other, role, n),
-                None => places::main_agent(n, ctx)
-                    .map(|who| Route::Agent { place: MAIN.into(), to: n.into(), who })
-                    .map_err(|e| format!("`{to}` isn't a recipient in main: {e}")),
+                None => Err(format!("`{to}` isn't a recipient in main: {}", places::no_main_agent(n))),
             },
         },
         PlaceKind::Other(p) => match name {
@@ -111,28 +108,25 @@ fn child_parent(state: &State, from: &Who, n: &str) -> Result<Route, String> {
 
 // Only the router's own names, then another live card's seats: `recipients` keeps those `placed` takes from where
 // the sender is.
-fn names(state: &State, from: &Who, ctx: Ctx<'_>) -> (Vec<String>, Vec<String>) {
+fn names(state: &State, from: &Who) -> (Vec<String>, Vec<String>) {
     let own = card_of(state, &from.place);
     let mut out: Vec<String> = vec!["orchestrator".to_owned()];
     out.extend(places::CARD_ROLES.iter().map(|r| r.as_str().to_owned()));
-    if ctx.faults {
-        out.push("echo".to_owned());
-    }
     let live = state.cards.values().filter(|c| c.stage.is_live() && Some(&c.id) != own.as_ref());
     (out, live.map(|c| format!("{}/{}", c.id, places::primary_role(c.mode).as_str())).collect())
 }
 
 /// Whom an agent's messages reach from where it is, as `route` places them, a room seat's spawned children included:
 /// the line its prompt shows. Each name says the others reaching the same and whether it is the agent itself.
-pub fn recipients(state: &State, from: &Who, ctx: Ctx<'_>) -> Vec<String> {
+pub fn recipients(state: &State, from: &Who) -> Vec<String> {
     let own = card_of(state, &from.place);
-    let reached = |n: &str| !matches!(route(state, from, n, ctx), Route::Unplaced { .. });
-    let (mine, others) = names(state, from, ctx);
-    let mut out: Vec<String> = mine.iter().filter_map(|n| described(state, from, n, ctx)).collect();
+    let reached = |n: &str| !matches!(route(state, from, n), Route::Unplaced { .. });
+    let (mine, others) = names(state, from);
+    let mut out: Vec<String> = mine.iter().filter_map(|n| described(state, from, n)).collect();
     if let PlaceKind::Room(card) = kind(state, &from.place) {
         out.extend(state.cards.get(&card).map(|c| spawned(c.mode)));
     }
-    out.extend(others.iter().filter_map(|n| described(state, from, n, ctx)));
+    out.extend(others.iter().filter_map(|n| described(state, from, n)));
     let other: Vec<&mork_types::card::Card> = state.cards.values().filter(|c| Some(&c.id) != own.as_ref()).collect();
     for (role, cards) in [(Role::Builder, "full card"), (Role::Foreman, "report or review card")] {
         let seat = |c: &&mork_types::card::Card| format!("{}/{}", c.id, role.as_str());
@@ -152,9 +146,9 @@ fn spawned(mode: Mode) -> String {
 }
 
 // One name as the prompt shows it, with the names that reach the same seat, or none when `route` can't place it.
-fn described(state: &State, from: &Who, n: &str, ctx: Ctx<'_>) -> Option<String> {
+fn described(state: &State, from: &Who, n: &str) -> Option<String> {
     let own = card_of(state, &from.place);
-    let reached = |n: &str| match route(state, from, n, ctx) {
+    let reached = |n: &str| match route(state, from, n) {
         Route::Agent { who, .. } => Some(Some(who)),
         Route::Post { .. } => Some(None),
         Route::Unplaced { .. } => None,

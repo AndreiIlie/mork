@@ -208,27 +208,8 @@ fn stopped(watch: &Watch<'_>, out: &Capped, release: &mut Option<std::sync::mpsc
     watch.stop.is_some_and(|s| s.load(Ordering::SeqCst))
 }
 
-/// Runs `spec` with bounded input/output in its wall, or unwalled under the test setting.
-pub fn walled(
-    home_root: &Path,
-    kind: &str,
-    spec: &mork_types::job::JobSpec,
-    stdin: &[u8],
-    bounds: Bounds,
-) -> io::Result<Captured> {
-    use mork_types::job::WallMode;
-    if spec.wall == WallMode::None {
-        let cwd = Path::new(&spec.cwd);
-        let r = Run { argv: &spec.argv, env: Some(&spec.env), cwd: Some(cwd), stdin };
-        return run(Some(home_root), kind, &r, bounds);
-    }
-    let argv = super::wall::argv_short(spec);
-    super::proclog::record(home_root, kind, &argv, &spec.cwd, true);
-    run(None, kind, &Run { argv: &argv, env: None, cwd: None, stdin }, bounds)
-}
-
 /// The environment a door process starts with: the engine's `PATH` and `HOME` and nothing else of
-/// its own (no ssh agent, no git settings), `C.UTF-8`; under test settings, the fakes' variables too.
+/// its own (no ssh agent, no git settings), `C.UTF-8`.
 pub fn door_env() -> BTreeMap<String, String> {
     let mut e = BTreeMap::new();
     for k in ["PATH", "HOME"] {
@@ -238,8 +219,5 @@ pub fn door_env() -> BTreeMap<String, String> {
     }
     e.entry("PATH".to_owned()).or_insert_with(|| "/usr/local/bin:/usr/bin:/bin".into());
     e.insert("LANG".into(), "C.UTF-8".into());
-    if crate::faults::TEST_SETTINGS {
-        e.extend(std::env::vars().filter(|(k, _)| k.starts_with("FAKE_")));
-    }
     e
 }
