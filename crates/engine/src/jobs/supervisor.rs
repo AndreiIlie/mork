@@ -68,6 +68,10 @@ fn own(job: &JobDir) -> io::Result<()> {
     }
     let (status, stopped) = watch_child(job, &spec, &run, &mut child, &mut feed)?;
     let left = finish(&spec, &run);
+    // A client that died leaves its Claude running: with no end recorded, the engine starts another for it.
+    if spec.sandbox.is_some() && !job.turn()?.is_some_and(|t| t.ended) {
+        return Ok(());
+    }
     use std::os::unix::process::ExitStatusExt;
     let exit = ExitRecord {
         code: status.code(),
@@ -143,7 +147,13 @@ struct Started {
 fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
     // No wall is a seat's own (fac-25), written by the engine as the rest of job.json is.
     let walled = spec.wall != WallMode::None;
-    let argv = if walled { wall::argv(spec, false) } else { spec.argv.clone() };
+    let argv = if walled {
+        wall::argv(spec, false)
+    } else if spec.sandbox.is_some() {
+        vec![spec.mork_bin.clone(), "sandbox-turn".into(), job.dir.display().to_string()]
+    } else {
+        spec.argv.clone()
+    };
     // bwrap clears its environment itself; unwalled, the bus `systemd-run` needs is left out of the job's.
     let bus: Vec<(&str, String)> = slice::BUS_VARS
         .into_iter()
@@ -157,7 +167,8 @@ fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
     let stdin = if spec.live.is_some() { Stdio::piped() } else { Stdio::from(File::open(job.stdin())?) };
     cmd.args(args).stdin(stdin).stdout(Stdio::from(append(&job.out())?)).stderr(Stdio::from(append(&job.err())?));
     if !walled {
-        cmd.env_clear().envs(&spec.env).envs(bus).current_dir(&spec.cwd);
+        let cwd = if spec.sandbox.is_some() { "/" } else { spec.cwd.as_str() };
+        cmd.env_clear().envs(&spec.env).envs(bus).current_dir(cwd);
     }
     if let Some(home) = job.dir.parent().and_then(Path::parent) {
         proclog::record(home, spec.kind.as_str(), &argv, &spec.cwd, walled);
@@ -262,7 +273,10 @@ fn append(p: &Path) -> io::Result<File> {
 }
 
 fn end(spec: &JobSpec, run: &RunInfo) {
-    if spec.wall == WallMode::None {
+    if spec.sandbox.is_some() {
+        // Never killed: it ends once Docker shows its Claude gone.
+        let _ = mork_sys::kill(run.init_pid, procs::libc_sig::TERM);
+    } else if spec.wall == WallMode::None {
         let _ = procs::end_unwalled(run.pgid, spec.id.as_str(), Some(mork_sys::getpid()));
     } else {
         let _ = procs::end_walled(&run.pidns, run.init_pid);

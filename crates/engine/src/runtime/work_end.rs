@@ -47,7 +47,7 @@ impl Engine {
                     self.work_result(job, &purpose, &dir.io(), code, &self.failure_words(&purpose, &dir, code))
                 }
                 // No end at all: its supervisor died, and the job is cut (1.4.6, M3.10).
-                (None, None) => JobEnd::Cut { session: mork_core::decide::SessionSeen::default() },
+                (None, None) => JobEnd::Cut { session: mork_core::decide::SessionSeen::default(), lost: None },
                 (Some(e), None) => failed(e.error.clone().unwrap_or_else(|| self.words(&dir))),
             }
         };

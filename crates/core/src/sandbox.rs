@@ -4,12 +4,14 @@
 use mork_types::action::ActionWhat;
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::config::SandboxConfig;
+use mork_types::reply::Role;
 use mork_types::sandbox::{Phase, Sandbox, Step, Vm};
-use mork_types::state::{AgentStatus, Sender};
+use mork_types::state::{Agent, AgentStatus, Sender};
 use mork_types::work::Purpose;
 use mork_types::{CardId, Command, Sha};
 use serde_json::{Value, json};
 
+use crate::agents::turns;
 use crate::decide::{Ctx, Decision, Intent};
 use crate::messages::places::{Who, card_of};
 use crate::post::Poster;
@@ -48,6 +50,8 @@ pub(crate) fn reserve(p: &mut Poster<'_>, c: &Card, ctx: Ctx<'_>) -> Result<(), 
         phase: Phase::Creating,
         vm: None,
         relay: None,
+        checked: false,
+        restarted: false,
     };
     let data = json!({"run": c.run, "port": port, "cpus": set.cpus, "memory": set.memory});
     p.journal("sandbox.reserved", Some(c.id.as_str()), data);
@@ -114,6 +118,9 @@ pub(crate) fn note(p: &mut Poster<'_>, card: &CardId, step: Step, v: &Value) {
             ("sandbox.created", json!({"name": name, "adopted": v["adopted"]}))
         }
         Step::Start => {
+            s.restarted |= s.phase == Phase::Live && v["started"] == true;
+            // One made at Mork's start or the card's is too old by the time a turn wants it.
+            s.checked = turns::wanted(p.state, p.ctx).any(|a| of_seat(p.state, a).is_some_and(|s| s.card == *card));
             if s.phase == Phase::Creating {
                 s.phase = Phase::Live;
                 s.relay = v["relay"].as_u64().and_then(|n| u32::try_from(n).ok());
@@ -169,6 +176,85 @@ pub(crate) fn started(p: &mut Poster<'_>) {
     }
 }
 
+fn turn_runs(state: &State, card: &CardId) -> bool {
+    let of = |j: &mork_types::state::Job| j.spec.sandbox.as_ref().is_some_and(|s| s.card == *card);
+    state.jobs.values().any(|j| j.settled.is_none() && of(j))
+}
+
+/// The sandbox a seat's turns run in: its card's builder's alone, in the room or in its DM.
+pub fn of_seat<'a>(state: &'a State, a: &Agent) -> Option<&'a Sandbox> {
+    card_of(state, &a.place).filter(|_| a.role == Role::Builder).and_then(|c| state.sandboxes.get(&c))
+}
+
+/// As [`of_seat`], for a seat of `card` in a decision that may be starting both.
+pub(crate) fn holds_seat(p: &Poster<'_>, card: &CardId, a: &Agent) -> bool {
+    a.role == Role::Builder && current(p, card).is_some()
+}
+
+/// Whether a seat's turn waits for its sandbox: for the check before each turn, or for the other turn in it.
+pub(crate) fn unready(state: &State, a: &Agent) -> bool {
+    !crate::agents::closing::ending_turn(a)
+        && of_seat(state, a).is_some_and(|s| s.phase != Phase::Live || !s.checked || turn_runs(state, &s.card))
+}
+
+/// Has the sandbox of a turn that waits for nothing else compared, and started where Docker stopped it.
+pub(crate) fn check(p: &mut Poster<'_>, ctx: Ctx<'_>) {
+    let asked = |c: &Card| c.paused || matches!(c.failed_job, Some(Purpose::Sandbox { .. }));
+    let owed = turns::wanted(p.state, ctx).filter_map(|a| of_seat(p.state, a));
+    let due: std::collections::BTreeSet<CardId> = owed
+        .filter(|s| s.phase == Phase::Live && !s.checked && serves(p, s))
+        .filter(|s| !working(p, &s.card) && !turn_runs(p.state, &s.card))
+        .filter(|s| !p.card(&s.card).is_some_and(|c| asked(&c)))
+        .map(|s| s.card.clone())
+        .collect();
+    for card in due {
+        p.intent(Intent::StartJob { purpose: Purpose::Sandbox { card, step: Step::Start } });
+    }
+}
+
+/// A turn begins in the sandbox: the next one needs a check of its own.
+pub(crate) fn launched(p: &mut Poster<'_>, a: &Agent) {
+    let Some(card) = of_seat(p.state, a).map(|s| s.card.clone()) else { return };
+    if let Some(s) = current(p, &card) {
+        put(p, Sandbox { checked: false, restarted: false, ..s });
+    }
+}
+
+/// What a turn in a sandbox is told beside its request: a restart since its last turn, and images it can't see.
+pub(crate) fn turn_line(state: &State, a: &Agent, images: usize) -> Option<String> {
+    let s = of_seat(state, a)?;
+    let mut out = String::new();
+    if s.restarted {
+        out.push_str(
+            "Docker stopped your sandbox since your last turn, and Mork started it again. Your files and session are \
+             as you left them, and every script you had left running has ended.\n\n",
+        );
+    }
+    if images > 0 {
+        out.push_str(&format!(
+            "{images} image(s) came with this turn's news and can't be shown in a sandbox: ask for a description if \
+             you need one.\n\n"
+        ));
+    }
+    Some(out)
+}
+
+/// How a sandbox's builder's place differs from the wall its manual describes.
+pub(crate) fn section(state: &State, a: &Agent) -> &'static str {
+    if of_seat(state, a).is_some() { SECTION } else { "" }
+}
+
+const SECTION: &str = "\n## Your place: a Docker Sandbox\n\n\
+You run in a virtual machine of your own, not in a wall: this section replaces the manual's \"Your wall\".\n\
+The machine and everything in it stay between your turns, `/tmp` included, until your card ends.\n\
+Your card's clone is the folder you start in, and nothing of the host is writable from here.\n\
+Before your plan's approval you can write here, but Mork takes nothing from it: write no code until then.\n\
+`mork ctl` works as the manual says, also from a script between your turns. `mork test`, `watch`, previews and \
+`door file.get` don't: run the project's own checks and tests directly.\n\
+A background task of your own ends with your turn. To leave a script running, start it with \
+`setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
+You can't be shown images, and your replies and messages can carry none.\n";
+
 /// Retires the sandbox of a card that has ended, once no step of its making is under way.
 pub(crate) fn retire(p: &mut Poster<'_>) {
     let ended: Vec<Sandbox> = p
@@ -176,6 +262,7 @@ pub(crate) fn retire(p: &mut Poster<'_>) {
         .sandboxes
         .values()
         .filter(|s| s.phase != Phase::Retiring && !serves(p, s) && !working(p, &s.card))
+        .filter(|s| !turn_runs(p.state, &s.card))
         .cloned()
         .collect();
     for s in ended {

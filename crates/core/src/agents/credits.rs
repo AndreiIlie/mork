@@ -34,7 +34,7 @@ pub(super) fn rejected(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> 
     if job.stop_requested {
         return None;
     }
-    let (JobEnd::Finished { session, .. } | JobEnd::Cut { session }) = end else { return None };
+    let (JobEnd::Finished { session, .. } | JobEnd::Cut { session, .. }) = end else { return None };
     let reset_ms = session.credit_rejected?.map(|seconds| seconds.saturating_mul(1000));
     let account = job.account.as_ref()?;
     let Selection { cli: Cli::Claude, model, .. } = Selection::from_argv(&job.spec.argv)? else { return None };

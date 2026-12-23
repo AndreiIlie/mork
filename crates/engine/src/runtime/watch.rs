@@ -20,7 +20,7 @@ use crate::jobs::stamps::Stamps;
 use crate::jobs::{procs, published};
 use crate::{builds, cli, clock};
 
-const CLAIM_WAIT: Duration = Duration::from_secs(5);
+pub(super) const CLAIM_WAIT: Duration = Duration::from_secs(5);
 // What is read of a retained stream's end, to show its turn again after a restart.
 const RESTORE_MAX: u64 = 4 * 1024 * 1024;
 
@@ -44,7 +44,7 @@ impl Engine {
         }
     }
 
-    fn live_of(&mut self, id: &JobId) -> &mut Live {
+    pub(super) fn live_of(&mut self, id: &JobId) -> &mut Live {
         let cli = cli_of(&self.state, id);
         let stream = self.stream_for(id);
         // Reattached: its limits were applied up to here, with the state (M2.2).
@@ -87,7 +87,9 @@ impl Engine {
             self.end_reported(id, &dir);
             return;
         }
-        if claimed {
+        if self.in_sandbox(id) && !dir.exit_path().exists() {
+            self.take_over(id, &dir, claimed);
+        } else if claimed {
             self.settle(id);
         } else if clock::elapsed(self.live_of(id).spawned) > CLAIM_WAIT {
             if self.state.jobs.get(id).is_some_and(|j| j.stop_requested) {
@@ -297,10 +299,10 @@ impl Engine {
             self.settle_vibe_flags(&stream);
         }
         let exit_facts = exit.as_ref().map(|e| (e.stopped, e.error.clone()));
-        let mut end =
-            mork_core::agents::recovery::end_of(job.stop_requested, exit_facts, stream.result.clone(), session, || {
-                self.cli_words(&dir)
-            });
+        let lost = dir.turn().ok().flatten().and_then(|t| t.lost);
+        let words = || self.cli_words(&dir);
+        let result = stream.result.clone();
+        let mut end = mork_core::agents::recovery::end_of(job.stop_requested, exit_facts, result, lost, session, words);
         // The reply's images become copies read beneath this job's `$MORK_IO`, before anything reads them (fac-278).
         let copies = if let JobEnd::Finished { reply: Ok(reply), .. } = &mut end {
             published::publish(&self.opts.home.jobs(), id.as_str(), &dir.mork_io(&job.spec), reply)
@@ -385,6 +387,7 @@ impl Engine {
             taken: stream.taken.iter().filter_map(|u| cli::live::seq_of(job.id.as_str(), u)).collect(),
             answered: stream.answered || stream.result.as_ref().is_some_and(Result::is_ok),
             compacted: stream.compacted,
+            output_lost: stream.output_lost,
         };
         (stream, session)
     }
@@ -404,7 +407,7 @@ impl Engine {
             } else {
                 SessionSeen::default()
             };
-            self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Cut { session } });
+            self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Cut { session, lost: None } });
             self.close_turn(id);
         }
         self.live.remove(id);
@@ -436,7 +439,7 @@ impl Engine {
     fn cli_words(&self, dir: &JobDir) -> String {
         let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
         let out = std::fs::read_to_string(dir.out()).unwrap_or_default();
-        let tail: Vec<&str> = out.lines().rev().take(3).collect();
+        let tail: Vec<&str> = out.lines().rev().filter(|l| !l.starts_with("{\"mork\":")).take(3).collect();
         let mut w = err.trim().to_owned();
         for l in tail.into_iter().rev() {
             if !w.is_empty() {
@@ -447,7 +450,7 @@ impl Engine {
         if w.is_empty() { "the CLI ended with no result and no words".into() } else { w }
     }
 
-    fn end_leftovers(&self, dir: &JobDir, wall: &WallMode, id: &JobId) {
+    pub(super) fn end_leftovers(&self, dir: &JobDir, wall: &WallMode, id: &JobId) {
         let Ok(Some(run)) = dir.run() else { return };
         if *wall == WallMode::None {
             let _ = procs::end_unwalled(run.pgid, id.as_str(), None);
@@ -460,6 +463,9 @@ impl Engine {
     /// none holding the lock, end the job's processes here.
     pub(super) fn stop_job(&mut self, id: &JobId) {
         let dir = self.job_dir(id);
+        if self.in_sandbox(id) && self.end_sandbox_turn(id, &dir) {
+            return;
+        }
         if dir.lock_held()
             && let Ok(Some(claim)) = dir.claim()
             && procs::start_time(claim.pid) == Some(claim.start_time)

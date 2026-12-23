@@ -444,6 +444,11 @@ pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) ->
         Ok(s) => s,
         Err(e) => return Decision::refused(e),
     };
+    if m.cli != Cli::Claude && crate::sandbox::of_seat(state, agent).is_some() {
+        return Decision::refused(format!(
+            "{key} works in a Docker Sandbox, which runs only Claude: pick a Claude model"
+        ));
+    }
     let picked_pool = pools::pool(m.cli, &m.model, account.as_deref());
     let open = pools::open(state, ctx, m.cli, account.as_deref(), &m.model);
     let mut a = agent.clone();

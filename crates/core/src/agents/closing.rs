@@ -230,7 +230,7 @@ fn again(p: &mut Poster<'_>, a: &mut Agent, job: &Job, end: &JobEnd, ctx: Ctx<'_
     let how = match end {
         JobEnd::Failed { words } => waits(p, a, job, words, &SessionSeen::default(), ctx)?,
         JobEnd::Finished { reply: Err(words), session } => waits(p, a, job, words, session, ctx)?,
-        JobEnd::Cut { .. } if a.cuts == 0 => {
+        JobEnd::Cut { lost: None, .. } if a.cuts == 0 && job.spec.sandbox.is_none() => {
             a.cuts = 1;
             a.status = AgentStatus::Idle;
             Settlement::Cut

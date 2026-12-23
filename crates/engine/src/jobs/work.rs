@@ -104,7 +104,7 @@ pub enum Order {
     },
     /// Compares that sandbox with what was saved of it and keeps it up; `fresh`, it was never started.
     /// Its key isn't in the order: the job reads it from the state.
-    SandboxStart { home: String, card: String, fresh: bool },
+    SandboxStart { home: String, card: String, fresh: bool, skills: Option<String> },
 }
 
 /// What stopped a work order, printed by `mork work` (1.12.4).
@@ -204,13 +204,15 @@ fn sandbox(io: &Path, order: &Order) -> Result<(), WorkError> {
             let own = Owned { name, source, id: None };
             Sbx { home: Path::new(home) }.create(own, &from, &Limits { cpus: *cpus, memory })
         }
-        Order::SandboxStart { home, card, fresh } => start_sandbox(Path::new(home), card, *fresh),
+        Order::SandboxStart { home, card, fresh, skills } => {
+            start_sandbox(Path::new(home), card, *fresh, skills.as_deref().map(Path::new))
+        }
         _ => Err("not a sandbox's order".into()),
     };
     write(io, "sandbox.json", &found.map_err(WorkError::Order)?)
 }
 
-fn start_sandbox(home: &Path, card: &str, fresh: bool) -> Result<serde_json::Value, String> {
+fn start_sandbox(home: &Path, card: &str, fresh: bool, skills: Option<&Path>) -> Result<serde_json::Value, String> {
     use super::sandbox::{Owned, Relay, Sbx};
     let state = crate::paths::Home::new(home).state_db();
     let saved = crate::store::Store::open_read_only(&state).and_then(|s| s.sandbox(card)).map_err(|e| e.to_string())?;
@@ -218,7 +220,7 @@ fn start_sandbox(home: &Path, card: &str, fresh: bool) -> Result<serde_json::Val
     let bin = std::env::current_exe().map_err(|e| format!("Mork's own binary: {e}"))?;
     let relay = Relay { bin: &bin, port, key: &vm.key };
     let own = Owned { name: &vm.name, source: &vm.source, id: vm.id.as_deref() };
-    Sbx { home }.start(own, fresh.then_some(&relay))
+    Sbx { home }.start(own, fresh.then_some(&relay), skills)
 }
 
 pub(super) fn fetch_in(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {

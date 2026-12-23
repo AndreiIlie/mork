@@ -47,10 +47,25 @@ pub fn request(
     max_body: usize,
     timeout: Option<Duration>,
 ) -> Result<Response, AttachError> {
+    request_with(socket, method, target, &[], body, max_body, timeout)
+}
+
+/// As [`request`], with `headers` of the caller's own.
+pub fn request_with(
+    socket: &Path,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    max_body: usize,
+    timeout: Option<Duration>,
+) -> Result<Response, AttachError> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_write_timeout(Some(CONTROL_TIMEOUT))?;
     stream.set_read_timeout(timeout)?;
-    write_request(&mut stream, method, target, body, false)?;
+    let mut all = vec![("Connection", "close")];
+    all.extend(headers);
+    write_request(&mut stream, method, target, body, &all)?;
     let head = read_response_head(&mut stream, timeout)?;
     let body = read_response_body(stream, head.status, &head.headers, head.extra, max_body)?;
     Ok(Response { status: head.status, headers: head.headers, body })
@@ -61,7 +76,8 @@ pub fn upgrade_tcp(socket: &Path, method: &str, target: &str) -> Result<Upgraded
     let mut stream = UnixStream::connect(socket)?;
     stream.set_write_timeout(Some(CONTROL_TIMEOUT))?;
     stream.set_read_timeout(Some(CONTROL_TIMEOUT))?;
-    write_request(&mut stream, method, target, None, true)?;
+    let headers = [("Connection", "Upgrade"), ("Upgrade", "tcp"), ("Content-Length", "0")];
+    write_request(&mut stream, method, target, None, &headers)?;
     let head = read_response_head(&mut stream, Some(CONTROL_TIMEOUT))?;
     if head.status != 101 {
         let err_body =
@@ -78,6 +94,35 @@ pub fn upgrade_tcp(socket: &Path, method: &str, target: &str) -> Result<Upgraded
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
     Ok(Upgraded { stream, trailing: head.extra })
+}
+
+/// Upgrades `target` to a WebSocket speaking `protocol`; a refusal comes back as the response it was.
+pub fn upgrade_websocket(
+    socket: &Path,
+    target: &str,
+    protocol: &str,
+    key: &str,
+) -> Result<Result<Upgraded, Response>, AttachError> {
+    let mut stream = UnixStream::connect(socket)?;
+    stream.set_write_timeout(Some(CONTROL_TIMEOUT))?;
+    let headers = [
+        ("Connection", "Upgrade"),
+        ("Upgrade", "websocket"),
+        ("Sec-WebSocket-Version", "13"),
+        ("Sec-WebSocket-Key", key),
+        ("Sec-WebSocket-Protocol", protocol),
+    ];
+    write_request(&mut stream, "GET", target, None, &headers)?;
+    let head = read_response_head(&mut stream, Some(CONTROL_TIMEOUT))?;
+    if head.status != 101 {
+        let body = read_response_body(stream, head.status, &head.headers, head.extra, 64 * 1024)?;
+        return Ok(Err(Response { status: head.status, headers: head.headers, body }));
+    }
+    let accepted = find_header(&head.headers, "sec-websocket-accept") == Some(&crate::web::frames::accept_key(key));
+    if !accepted || find_header(&head.headers, "sec-websocket-protocol") != Some(protocol) {
+        return Err(AttachError::Protocol("Docker answered another WebSocket than the one asked for".into()));
+    }
+    Ok(Ok(Upgraded { stream, trailing: head.extra }))
 }
 
 /// Extracts a readable Docker Engine error message from an HTTP error response body.
@@ -110,22 +155,18 @@ fn write_request(
     method: &str,
     target: &str,
     body: Option<&[u8]>,
-    upgrade: bool,
+    headers: &[(&str, &str)],
 ) -> io::Result<()> {
     let mut head = format!("{method} {target} HTTP/1.1\r\nHost: localhost\r\n");
-    if upgrade {
-        head.push_str("Connection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: 0\r\n\r\n");
-    } else {
-        head.push_str("Connection: close\r\n");
-        if let Some(payload) = body {
-            head.push_str("Content-Type: application/json\r\n");
-            head.push_str(&format!("Content-Length: {}\r\n\r\n", payload.len()));
-        } else if method != "GET" && method != "HEAD" {
-            head.push_str("Content-Length: 0\r\n\r\n");
-        } else {
-            head.push_str("\r\n");
-        }
+    for (name, value) in headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
     }
+    if let Some(payload) = body {
+        head.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", payload.len()));
+    } else if method != "GET" && method != "HEAD" && !headers.iter().any(|(name, _)| *name == "Content-Length") {
+        head.push_str("Content-Length: 0\r\n");
+    }
+    head.push_str("\r\n");
     stream.write_all(head.as_bytes())?;
     if let Some(payload) = body {
         stream.write_all(payload)?;

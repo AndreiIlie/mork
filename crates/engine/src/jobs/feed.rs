@@ -8,6 +8,7 @@ use std::os::fd::AsRawFd;
 use std::process::ChildStdin;
 
 use mork_types::job::JobSpec;
+use mork_types::sandbox::Task;
 
 use super::folder::JobDir;
 use crate::cli::live::{Delivery, Driver};
@@ -69,7 +70,12 @@ impl Feed {
         let Some(live) = &spec.live else { return Ok(None) };
         let prompt = std::fs::read_to_string(job.stdin())?;
         let schema = files::read_json::<serde_json::Value>(&job.io().join("schema.json")).ok().flatten();
-        let (driver, lines) = Driver::start(live, &prompt, schema);
+        let (driver, mut lines) = Driver::start(live, &prompt, schema);
+        // A sandbox's Claude that an earlier client gave its task has these: nothing is handed to it twice.
+        let given = spec.sandbox.is_some() && job.turn()?.is_some_and(|t| t.task != Task::None);
+        if given {
+            lines.clear();
+        }
         let mut feed = Self {
             driver,
             pipe: None,
@@ -79,6 +85,9 @@ impl Feed {
             partial: Vec::new(),
             sent: BTreeSet::new(),
         };
+        if given {
+            feed.sent = feed.delivered(job).into_iter().map(|(seq, _)| seq).collect();
+        }
         feed.queue(lines);
         Ok(Some(feed))
     }

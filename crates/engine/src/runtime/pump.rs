@@ -1,6 +1,8 @@
 // Launching (1.4.3): an owed turn becomes a job's intent, then its folder, then its supervisor.
 // Every step is in the state before the next, so a crash anywhere is recovered.
 
+#[path = "turn_clis.rs"]
+mod clis;
 #[path = "turn_place.rs"]
 mod place;
 
@@ -11,6 +13,7 @@ use std::path::{Path, PathBuf};
 use mork_core::agents::closing;
 use mork_core::agents::turns::{self, TurnPlan};
 use mork_core::decide::Event;
+use mork_core::sandbox;
 use mork_types::config::{Cli, Seat};
 use mork_types::job::{JobSpec, WallMode};
 use mork_types::state::{Job, JobStatus};
@@ -22,7 +25,7 @@ use crate::jobs::{folder, launch};
 use crate::{cli, clock, random};
 
 // The turn's prompt; a retry's list of images names them where this turn has them.
-fn turn_prompt(plan: &TurnPlan, carried: Option<PathBuf>, shown: &[String], io: &str) -> String {
+pub(super) fn turn_prompt(plan: &TurnPlan, carried: Option<PathBuf>, shown: &[String], io: &str) -> String {
     let mut prompt = plan.prompt.clone();
     if let Some(old_io) = carried {
         let request = prompt.split_off(plan.specification_bytes);
@@ -121,13 +124,17 @@ impl Engine {
             // An unwalled seat's turn needs no wall (fac-25).
             let seat = self.seat_of(&key);
             let mode = seat.as_ref().map_or(WallMode::Full, |s| self.ctx.wall_of(s));
-            if mode == WallMode::Full
+            // A turn in a sandbox needs neither a wall nor a folder here.
+            let boxed = self.state.agents.get(&key).is_some_and(|a| sandbox::of_seat(&self.state, a).is_some());
+            if !boxed
+                && mode == WallMode::Full
                 && let Some(reason) = wall_unavailable()
             {
                 self.apply(&Event::WallMissing { agent: key, reason });
                 continue;
             }
-            if mode == WallMode::None
+            if !boxed
+                && mode == WallMode::None
                 && let Err(e) = self.closing_dir(&key)
             {
                 // Its closing turn ends unasked rather than wait on a folder (fac-147).
@@ -138,7 +145,7 @@ impl Engine {
             let ctx = self.ctx_now();
             let codex_exec = seat.is_ok_and(|s| s.cli == Cli::Codex && mode == WallMode::None);
             let Some(plan) = turns::plan(&self.state, &key, ctx, codex_exec) else { continue };
-            let (job, session) = match self.turn_job(&plan) {
+            let (job, session) = match if boxed { self.sandbox_turn(&plan) } else { self.turn_job(&plan) } {
                 Ok(j) => j,
                 Err(e) => {
                     // Held until something changes, so it is said once, not every tick (fac-146).
@@ -155,7 +162,7 @@ impl Engine {
 
     // The seat its next turn launches as: a pending pick's model and effort over it (fac-96). A
     // closing turn asks the session as it ran, keeping its effort (fac-147, fac-670).
-    fn seat_of(&self, key: &AgentKey) -> Result<Seat, String> {
+    pub(super) fn seat_of(&self, key: &AgentKey) -> Result<Seat, String> {
         let a = self.state.agents.get(key).ok_or("no such agent")?;
         let seat = if closing::ending_turn(a) {
             mork_core::agents::models::seat(&self.ctx.config, a)
@@ -185,7 +192,7 @@ impl Engine {
                     Some(id) => id.to_string(),
                     None => random::uuid().map_err(|e| e.to_string())?,
                 };
-                let dirs = cli::claude::Dirs { images: image_dir.as_deref(), skills: skills.as_deref() };
+                let dirs = cli::claude::Dirs { images: image_dir.as_deref(), skills: skills.as_deref(), program: None };
                 let cap = self.ctx.config.mork.context_cap();
                 let argv =
                     cli::claude::argv(&seat, &session, plan.resume, &schema, dirs, self.style(a).as_deref(), cap);
@@ -301,85 +308,13 @@ impl Engine {
         Ok(places)
     }
 
-    fn verified_vibe_identity(&self) -> Result<mork_types::usage::VibeIdentity, String> {
-        let st = &self.views_cache.vibe_status;
-        if st.auth != mork_types::usage::VibeAuth::Ready {
-            return Err(format!("vibe pool is not ready for launch ({:?})", st.auth));
-        }
-        st.identity
-            .clone()
-            .filter(mork_types::usage::VibeIdentity::is_valid)
-            .ok_or_else(|| "vibe pool has no verified account identity".to_owned())
-    }
-
-    fn vibe_turn(
-        &self,
-        plan: &TurnPlan,
-        seat: &Seat,
-        shown: &[String],
-    ) -> Result<(Vec<String>, mork_types::job::Live), String> {
-        let resume = plan.resume.then_some(plan.session.as_deref()).flatten().map(str::to_owned);
-        let new_session = if resume.is_some() { None } else { Some(random::uuid().map_err(|e| e.to_string())?) };
-        let live = mork_types::job::Live::Vibe {
-            session: resume,
-            new_session,
-            cwd: String::new(),
-            images: shown.to_vec(),
-            model: seat.model.clone(),
-            effort: seat.effort,
-            web: seat.web,
-            style: self.style(&plan.agent),
-        };
-        Ok((cli::vibe::argv(), live))
-    }
-
-    // Walled, Codex runs its app-server, which messages steer; unwalled, `exec`, which they wait for (fac-389).
-    fn codex_turn(
-        &self,
-        plan: &TurnPlan,
-        seat: &Seat,
-        job_io: &str,
-        cwd: &str,
-        home: &Path,
-        shown: &[String],
-    ) -> (Vec<String>, Option<mork_types::job::Live>) {
-        let thread = if plan.resume { plan.session.as_deref() } else { None };
-        let style = self.style(&plan.agent);
-        let agents = home.join(".codex");
-        let users = [agents.as_path(), self.ctx.app_codex_home.as_path()];
-        let mcp = cli::codex::project_mcp_servers(Path::new(cwd), &users);
-        let cap = self.ctx.config.mork.context_cap();
-        if self.ctx.wall_of(seat) == WallMode::None {
-            return (cli::codex::argv(seat, thread, job_io, &mcp, shown, style.as_deref(), cap), None);
-        }
-        let (thread, images, model) = (thread.map(str::to_owned), shown.to_vec(), Some(seat.model.clone()));
-        let live = mork_types::job::Live::Codex { thread, images, model, effort: Some(seat.effort) };
-        (cli::codex::app_server_argv(seat, &mcp, style.as_deref(), cap), Some(live))
-    }
-
     // A planner's or foreman's output style, read at each launch (fac-596); one that can't be read is logged and left out.
-    fn style(&self, a: &mork_types::state::Agent) -> Option<String> {
+    pub(super) fn style(&self, a: &mork_types::state::Agent) -> Option<String> {
         let asks =
             matches!(a.role, mork_types::reply::Role::Foreman | mork_types::reply::Role::Builder) && a.parent.is_none();
         let home = std::env::var_os("HOME").filter(|h| asks && !h.is_empty())?;
         let style = crate::settings::read_style(Path::new(&home));
         style.map_err(|e| self.log(&format!("{}: launched without the operator's output style: {e}", a.key))).ok()
-    }
-
-    // Its app-server reads the user config `exec` was told to ignore, so the wall shows that config empty.
-    fn blanked(
-        &self,
-        id: &JobId,
-        live: Option<&mork_types::job::Live>,
-        env: &BTreeMap<String, String>,
-    ) -> Vec<(String, String)> {
-        if !matches!(live, Some(mork_types::job::Live::Codex { .. })) {
-            return Vec::new();
-        }
-        let empty = folder::JobDir::new(self.opts.home.job(id.as_str())).empty().display().to_string();
-        let home = env.get("HOME").map(|h| format!("{h}/.codex"));
-        let Some(codex) = env.get("CODEX_HOME").cloned().or(home) else { return Vec::new() };
-        ["config.toml", "environments.toml"].map(|f| (empty.clone(), format!("{codex}/{f}"))).into()
     }
 
     /// Writes a recorded job's folder (when it isn't there), its images into its `$MORK_IO`, and starts its
@@ -470,6 +405,7 @@ impl Engine {
     /// A stream's reader, with the folder its paths are shortened against.
     pub(super) fn stream_for(&self, id: &JobId) -> cli::StreamState {
         let (cwd, home) = match self.state.jobs.get(id) {
+            Some(j) if j.spec.sandbox.is_some() => (j.spec.cwd.clone(), "/home/agent".to_owned()),
             Some(j) => (j.spec.cwd.clone(), j.spec.env.get("HOME").cloned().unwrap_or_default()),
             None => (String::new(), String::new()),
         };

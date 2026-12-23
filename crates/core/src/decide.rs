@@ -41,8 +41,9 @@ pub enum JobEnd {
     Finished { reply: Result<Value, String>, session: SessionSeen },
     /// It ended with no complete result (no `result` event), not stopped: a failed turn.
     Failed { words: String },
-    /// Its supervisor died with no end, and no complete result: cut (1.4.6).
-    Cut { session: SessionSeen },
+    /// Its supervisor died with no end, and no complete result: cut (1.4.6). `lost` says what a sandbox's turn lost,
+    /// which is never run again unasked.
+    Cut { session: SessionSeen, lost: Option<String> },
     /// A recorded stop (1.4.5).
     Stopped,
 }

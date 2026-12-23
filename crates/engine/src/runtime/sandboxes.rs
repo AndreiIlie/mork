@@ -121,7 +121,10 @@ impl Worktree {
         let mut pl = plan(purpose, JobKind::Bundle, self.argv.clone(), "/", &c.project);
         let home = self.home.root().display().to_string();
         let order = match step {
-            Step::Start => Order::SandboxStart { home, card: c.id.to_string(), fresh: s.phase == Phase::Creating },
+            Step::Start => {
+                let skills = self.skills.as_ref().map(|d| d.display().to_string());
+                Order::SandboxStart { home, card: c.id.to_string(), fresh: s.phase == Phase::Creating, skills }
+            }
             Step::Create => {
                 let start = s.base.as_ref().ok_or("the sandbox has no commit to start at")?;
                 let tip = c.base_tip.as_ref().filter(|t| *t != start);

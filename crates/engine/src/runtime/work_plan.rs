@@ -26,6 +26,8 @@ pub(super) struct Worktree {
     pub project: ProjectConfig,
     pub argv: Vec<String>,
     pub sandbox: Option<mork_types::sandbox::Sandbox>,
+    /// The running build's skills on this host, for a sandbox.
+    pub skills: Option<PathBuf>,
 }
 
 impl Engine {
@@ -33,7 +35,8 @@ impl Engine {
         let c = self.card(purpose.card().ok_or("the work has no card")?)?;
         let project = self.project(&c.project)?;
         let sandbox = self.state.sandboxes.get(&c.id).cloned();
-        Ok(Worktree { home: self.opts.home.clone(), card: c, project, argv: self.work_argv(), sandbox })
+        let (home, skills) = (self.opts.home.clone(), self.ctx.skills.clone());
+        Ok(Worktree { home, card: c, project, argv: self.work_argv(), sandbox, skills })
     }
 }
 

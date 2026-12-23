@@ -10,6 +10,8 @@ pub struct Observed {
     pub exit: bool,
     /// `run.json` exists: the wall started.
     pub run: bool,
+    /// Its CLI may be running in a sandbox, whatever became of its supervisor.
+    pub in_sandbox: bool,
 }
 
 /// What the engine does about a job it found unsettled (1.4.6).
@@ -28,6 +30,8 @@ pub enum Recovery {
     /// Its supervisor died with no end: end what is left of the job, then apply a complete
     /// result once, else record it cut.
     EndThenResultOrCut,
+    /// Its supervisor died with no end while its CLI may run on in a sandbox: a new one takes the process over.
+    TakeOver,
     /// Any other combination: recorded cut, with what was found in the log.
     Cut,
     /// Never launched, and its stop is recorded: settled stopped, never launched (1.4.6.2).
@@ -37,7 +41,10 @@ pub enum Recovery {
 /// The recovery for what was found (1.4.6). A recorded stop wins: a job never launched is settled stopped.
 pub fn recover(o: Observed, stop_recorded: bool) -> Recovery {
     let r = table(o);
-    if stop_recorded && matches!(r, Recovery::WriteAndLaunch | Recovery::StartSupervisor) {
+    if r == Recovery::EndThenResultOrCut && o.in_sandbox {
+        return Recovery::TakeOver;
+    }
+    if stop_recorded && !o.in_sandbox && matches!(r, Recovery::WriteAndLaunch | Recovery::StartSupervisor) {
         Recovery::SettleStopped
     } else {
         r
@@ -58,11 +65,12 @@ fn table(o: Observed) -> Recovery {
 }
 
 /// How a job ended (1.4.6, 1.4.7): a recorded stop wins over anything; then a complete result; then an exit with no
-/// result is a failed turn; no exit at all is a cut.
+/// result is a failed turn; no exit at all, or a reply Docker lost, is a cut.
 pub fn end_of(
     stop_recorded: bool,
     exit: Option<(bool, Option<String>)>,
     result: Option<Result<serde_json::Value, String>>,
+    lost: Option<String>,
     session: crate::decide::SessionSeen,
     cli_words: impl FnOnce() -> String,
 ) -> crate::decide::JobEnd {
@@ -82,7 +90,8 @@ pub fn end_of(
         (None, Some((_, error))) if session.limit_reached || session.auth_expired || session.policy_refused => {
             JobEnd::Finished { reply: Err(error.unwrap_or_else(cli_words)), session }
         }
+        (None, _) if lost.is_some() => JobEnd::Cut { session, lost },
         (None, Some((_, error))) => JobEnd::Failed { words: error.unwrap_or_else(cli_words) },
-        (None, None) => JobEnd::Cut { session },
+        (None, None) => JobEnd::Cut { session, lost: None },
     }
 }

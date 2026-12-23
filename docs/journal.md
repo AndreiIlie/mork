@@ -45,11 +45,15 @@ A card started in a project with `[projects.<name>.sandbox]` has these rows ([sa
 `sandbox.named` records the `name` Mork chose, before Docker is asked for it.
 `sandbox.foreign` says Docker already had someone else's sandbox of that `name`: it is left alone, and a new `sandbox.named` follows.
 `sandbox.created` says the sandbox exists; `adopted` is true when an interrupted creation had already made it.
-`sandbox.live` follows each check that it is still the same sandbox, at the card's start and at each start of Mork; `started` is false when it was already up.
+`sandbox.live` follows each check that it is still the same sandbox: at the card's start, at each start of Mork and before each turn of its builder. `started` is false when it was already up.
 Its `relay` is the protocol number of the command relay installed in the sandbox, which every later build must accept while the sandbox lives.
 `sandbox.removed` frees its place. `result` is what the removal did: whether Docker still had it (`found`) and how many `volumes` went with it.
 A held removal dropped by the operator has `left_in_docker` there, one marked done has the note in `by_hand`, and a card that ended before its sandbox had a name has `found` false and no `name`.
-No row holds the sandbox's key or Docker's ID of it.
+`turn.lost` says a turn in the sandbox can't be finished, under its card: `job` is the turn's, and `what` says in words what was lost.
+It comes only when Docker shows that the sandbox stopped or is gone, no longer knows the turn's Claude, lost the output that held its reply, or when Claude never began a task whose handover was cut off.
+Such a turn is never repeated by itself: a red ask waits for `resume`.
+`turn.output-lost` says a turn's reply was applied although Docker no longer had some of its earlier output: `job` is the turn's, `agent` its seat.
+No row holds the sandbox's key, Docker's ID of it or an ID of the account its Claude is signed in to.
 A command relayed from the sandbox leaves the same rows as the builder's own `mork ctl`; the outcomes saved for its retries are state, not rows, and go with the sandbox's record.
 
 ## Project passes

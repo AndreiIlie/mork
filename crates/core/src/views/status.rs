@@ -73,16 +73,17 @@ pub fn doing(state: &State, agent: &AgentKey, outside: &Outside) -> Doing {
             Doing::Working { step }
         }
         AgentLight::Asking => Doing::WaitingOnYou,
-        AgentLight::Error => Doing::Error { words: error_words(&a.status) },
+        AgentLight::Error => Doing::Error { words: error_words(a) },
         AgentLight::Waiting if outside.slot_waits.contains(agent) => Doing::WaitingForSlot,
         AgentLight::Waiting | AgentLight::Idle => Doing::Idle,
     }
 }
 
-fn error_words(status: &mork_types::state::AgentStatus) -> String {
+fn error_words(a: &mork_types::state::Agent) -> String {
     use mork_types::state::AgentStatus;
-    match status {
+    match &a.status {
         AgentStatus::Error { words } => words.clone(),
+        AgentStatus::Cut if a.cuts < 2 => "its last turn was lost".into(),
         AgentStatus::Cut => "cut twice in a row".into(),
         AgentStatus::Idle | AgentStatus::Working { .. } | AgentStatus::Stopped | AgentStatus::Waiting { .. } => {
             String::new()

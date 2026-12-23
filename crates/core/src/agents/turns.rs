@@ -48,6 +48,8 @@ pub struct SessionSeen {
     pub taken: Vec<u64>,
     /// Its model answered the turn's prompt (fac-620): what the prompt sent is in its session.
     pub answered: bool,
+    /// Part of its output was gone before its sandbox's client could read it.
+    pub output_lost: bool,
     /// Its session was compacted during the turn (fac-620): it holds none of what it was sent before.
     pub compacted: bool,
 }
@@ -97,25 +99,28 @@ pub(super) fn cut_noted(prompt: &str) -> String {
 /// The agents owed a turn that may launch now: owed, unpaused, past any reset, no job unsettled, of a
 /// live card (fac-146) whose turns the merge queue doesn't hold (fac-10), past its other turn holds.
 pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
+    wanted(state, ctx).filter(|a| !crate::sandbox::unready(state, a)).map(|a| a.key.clone()).collect()
+}
+
+/// The agents whose turn waits at most for their sandbox's check.
+pub(crate) fn wanted<'a>(state: &'a State, ctx: Ctx<'a>) -> impl Iterator<Item = &'a Agent> {
     let (config, now) = (ctx.config, ctx.now);
     state
         .agents
         .values()
-        .filter(|a| ready_for_turn(state, a, ctx))
-        .filter(|a| !super::models::waiting_on_pool(state, a, ctx))
-        .filter(|a| !super::choice::held(state, a, ctx))
-        .filter(|a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
-        .filter(|a| !awaiting_clone(state, a) && checkout_ready(state, a, ctx))
+        .filter(move |a| ready_for_turn(state, a, ctx))
+        .filter(move |a| !super::models::waiting_on_pool(state, a, ctx))
+        .filter(move |a| !super::choice::held(state, a, ctx))
+        .filter(move |a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
+        .filter(move |a| !awaiting_clone(state, a) && checkout_ready(state, a, ctx))
         // A review card's checkout is about to be replaced, or isn't installed yet (fac-999).
-        .filter(|a| a.retiring.is_some() || !crate::reviews::gate::remaking(state, a))
-        .filter(|a| super::closing::may_run(state, a))
-        .filter(|a| !super::closing::ending_turn(a) || super::cache::warm(config, a, false, now))
+        .filter(move |a| a.retiring.is_some() || !crate::reviews::gate::remaking(state, a))
+        .filter(move |a| super::closing::may_run(state, a))
+        .filter(move |a| !super::closing::ending_turn(a) || super::cache::warm(config, a, false, now))
         // Nobody edits a clone the merge queue is incorporating or testing (fac-10, decision 5).
-        .filter(|a| a.retiring.is_some() || !crate::queue::holds::held(state, a))
+        .filter(move |a| a.retiring.is_some() || !crate::queue::holds::held(state, a))
         // The build waits for a reopened mock's approve; running turns finish (fac-591, decision 1).
-        .filter(|a| a.retiring.is_some() || !crate::lifecycle::mock::holds(state, a))
-        .map(|a| a.key.clone())
-        .collect()
+        .filter(move |a| a.retiring.is_some() || !crate::lifecycle::mock::holds(state, a))
 }
 
 // A turn starts once it has a pair to run on and its checkout isn't being captured; a pair switch changes neither.
@@ -184,7 +189,7 @@ fn launchable(
         switch = super::models::launch(state, ctx.config, &mut a, ctx.now);
         super::fresh::at_boundary(state, &mut a, ctx, prepared.map(|j| !j.opening));
     }
-    super::checkout::launchable(state, &a).then_some((a, switch))
+    (super::checkout::launchable(state, &a) && !crate::sandbox::unready(state, &a)).then_some((a, switch))
 }
 
 /// The plan of a due agent's turn. A `codex_exec` launch, an unwalled `codex exec`, cannot track compaction.
@@ -194,7 +199,7 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     // An opening request's retry is read against its own reply contract, whatever ran since (fac-626).
     let request = opening_retry(state, a);
     let ((mut prompt, staged), resume, corrects) = asked(state, a, ctx, codex_exec, request)?;
-    let (images, carry, retry_of, entity_not_found_retried) = match a.owed.as_ref()? {
+    let (mut images, carry, retry_of, entity_not_found_retried) = match a.owed.as_ref()? {
         Owed::Wake => (super::prompt::news_images(state, a), None, None, false),
         Owed::Retry { prompt, retries, entity_not_found_retried, .. } => {
             (Vec::new(), carried(state, key, prompt, request), retries.clone(), *entity_not_found_retried)
@@ -207,6 +212,10 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     let mut specification = super::prompt::after_compaction(state, a);
     if let Some(mock) = crate::lifecycle::mock::turn_line(state, a, ctx.config) {
         specification.push_str(&mock);
+    }
+    if let Some(place) = crate::sandbox::turn_line(state, a, images.len()) {
+        specification.push_str(&place);
+        images.clear();
     }
     prompt.insert_str(0, &specification);
     if let Some((text, _)) = &mut short {
@@ -348,6 +357,7 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
         super::models::switch_line(&mut p, agent, &s);
     }
     crate::lifecycle::mock::starting(&mut p, agent);
+    crate::sandbox::launched(&mut p, agent);
     p.finish(&mut d);
     d
 }

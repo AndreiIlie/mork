@@ -43,10 +43,7 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     let mut a = agent.clone();
     let mut woken = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
     end_session(&mut a, end, job);
-    if let Some(c) = super::costs::of_end(&mut a, end, job, ctx.now) {
-        let card = crate::messages::places::card_of(state, &a.place);
-        p.journal("cost", card.as_ref().map(|c| c.as_str()), c);
-    }
+    stream_told(&mut p, &mut a, job, end);
     // A recorded stop wins (1.4.6.2).
     let end = if job.stop_requested { &JobEnd::Stopped } else { end };
     if touched_model(&a, end) {
@@ -63,7 +60,7 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     took(&mut a, &job, end);
     let how = match end {
         JobEnd::Stopped => crate::messages::interrupts::stopped(&mut a, &job),
-        JobEnd::Cut { .. } => cut(&mut p, &mut a, &job),
+        JobEnd::Cut { lost, .. } => cut(&mut p, &mut a, &job, lost.as_deref()),
         JobEnd::Failed { words } => failed_or_waits(&mut p, &mut a, &job, words, &SessionSeen::default(), ctx),
         JobEnd::Finished { reply: Err(words), session } => failed_or_waits(&mut p, &mut a, &job, words, session, ctx),
         JobEnd::Finished { reply: Ok(reply), .. } => match apply_reply(&mut p, &mut a, &job, reply, ctx) {
@@ -89,6 +86,19 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
     d
 }
 
+// What the turn's stream said of its cost, and whether some of the stream is missing.
+fn stream_told(p: &mut Poster<'_>, a: &mut Agent, job: &Job, end: &JobEnd) {
+    if let Some(c) = super::costs::of_end(a, end, job, p.now) {
+        let card = crate::messages::places::card_of(p.state, &a.place);
+        p.journal("cost", card.as_ref().map(|c| c.as_str()), c);
+    }
+    if let JobEnd::Finished { session, .. } = end
+        && session.output_lost
+    {
+        p.journal("turn.output-lost", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
+    }
+}
+
 // What follows a settled turn, whatever its end.
 fn after_turn(p: &mut Poster<'_>, a: &mut Agent, job: &Job) {
     super::closing::still_owed(p.state, a);
@@ -102,7 +112,7 @@ fn settle_detached(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Deci
     let how = if job.stop_requested { Settlement::Stopped } else { Settlement::Cut };
     let mut changes = vec![settle(job, how, ctx.now)];
     changes.extend(super::credits::rejected(state, job, end, ctx));
-    if let JobEnd::Cut { session } = end
+    if let JobEnd::Cut { session, .. } = end
         && let Some(mut a) = state.agents.get(&job.owner).filter(|a| session.compacted || !a.held.is_empty()).cloned()
     {
         if session.compacted {
@@ -226,7 +236,7 @@ fn failed(p: &mut Poster<'_>, a: &mut Agent, words: &str) -> Settlement {
 fn end_session(a: &mut Agent, end: &JobEnd, job: &Job) {
     match end {
         JobEnd::Finished { session, .. } => note_session(a, session, job),
-        JobEnd::Cut { session } => {
+        JobEnd::Cut { session, .. } => {
             note_session(a, session, job);
             super::prompt::held::cut(a);
         }
@@ -308,20 +318,23 @@ fn retry_of(state: &State, a: &Agent, job: &Job, cut: bool, entity_not_found: bo
     }
 }
 
-// A cut turn is retried once, on its own, unless paused; a second cut in a row raises a
-// `cut` ask and runs nothing more (1.4.6.4).
-fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job) -> Settlement {
+// A cut turn is retried once, on its own, unless paused; a second cut in a row, or the first loss in a sandbox,
+// raises a `cut` ask and runs nothing more (1.4.6.4).
+fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job, lost: Option<&str>) -> Settlement {
     a.cuts += 1;
-    if a.cuts >= 2 {
+    if lost.is_some() || job.spec.sandbox.is_some() || a.cuts >= 2 {
         a.status = AgentStatus::Cut;
         a.owed = None;
         let place = crate::messages::places::card_of(p.state, &a.place).map_or(a.place.to_string(), |c| c.to_string());
-        let mut r = crate::messages::asks::Raise::new(
-            &place,
-            AskKind::Cut,
-            Color::Red,
-            format!("{}'s turn was cut twice in a row; nothing more runs until it is resumed.", a.key),
-        );
+        let text = match lost {
+            Some(what) => {
+                p.journal("turn.lost", Some(place.as_str()), json!({"job": job.id.as_str(), "what": what}));
+                format!("{}'s turn was lost: {what}. Nothing more runs until `resume --agent {}`.", a.key, a.key)
+            }
+            None if a.cuts < 2 => format!("{}'s turn was cut; nothing more runs until it is resumed.", a.key),
+            None => format!("{}'s turn was cut twice in a row; nothing more runs until it is resumed.", a.key),
+        };
+        let mut r = crate::messages::asks::Raise::new(&place, AskKind::Cut, Color::Red, text);
         r.agent = Some(a.key.clone());
         crate::messages::asks::raise(p, r);
     } else {

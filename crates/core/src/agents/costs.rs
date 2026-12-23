@@ -80,7 +80,7 @@ pub(super) fn note(a: &mut Agent, s: &SessionSeen, job: &Job, now: i64, replied:
 pub(super) fn of_end(a: &mut Agent, end: &JobEnd, job: &Job, now: i64) -> Option<Value> {
     let empty = SessionSeen::default();
     let session = match end {
-        JobEnd::Finished { session, .. } | JobEnd::Cut { session } => session,
+        JobEnd::Finished { session, .. } | JobEnd::Cut { session, .. } => session,
         JobEnd::Stopped | JobEnd::Failed { .. } => &empty,
     };
     note(a, session, job, now, matches!(end, JobEnd::Finished { reply: Ok(_), .. }))

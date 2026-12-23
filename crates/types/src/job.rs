@@ -1,6 +1,6 @@
 //! A job's records: the files of its folder (1.4.2).
 
-use crate::ids::{AgentKey, JobId};
+use crate::ids::{AgentKey, CardId, JobId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -111,6 +111,9 @@ pub struct JobSpec {
     /// A turn whose CLI takes messages while it works (fac-389): its supervisor feeds its stdin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live: Option<Live>,
+    /// A turn whose CLI runs in its card's Docker Sandbox: `argv` and `cwd` are the VM's, `env` the host client's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<InSandbox>,
     /// The bwrap path an older build's record holds: accepted and dropped, never written. A wall runs the system's.
     #[serde(default, rename = "bwrap", skip_serializing, deserialize_with = "dropped")]
     pub retired_bwrap: (),
@@ -126,6 +129,17 @@ impl JobSpec {
     pub fn host_cwd(&self) -> &str {
         self.host_cwd.as_deref().unwrap_or(&self.cwd)
     }
+}
+
+/// What the host client of a sandbox's turn is told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InSandbox {
+    pub card: CardId,
+    /// The configured Claude pool whose login the sandbox's sign-in must match.
+    pub account: String,
+    /// The variables its CLI gets beside the VM's own.
+    pub env: BTreeMap<String, String>,
 }
 
 /// How a live turn's stdin is spoken (fac-389): the prompt first, each message delivered after it.

@@ -10,6 +10,9 @@ use super::{ContextReport, StreamState, limits, turn};
 /// Reads one complete line of the stream into the state. Reading a line twice changes nothing.
 pub fn read_line(st: &mut StreamState, line: &str) {
     let Ok(ev) = serde_json::from_str::<Value>(line) else { return };
+    if let Some(kind) = ev.get("mork").and_then(Value::as_str) {
+        return noted(st, kind, &ev);
+    }
     match ev.get("type").and_then(Value::as_str) {
         Some("system") if ev.get("subtype").and_then(Value::as_str) == Some("init") => {
             st.session_started = true;
@@ -47,6 +50,20 @@ pub fn read_line(st: &mut StreamState, line: &str) {
         Some("rate_limit_event") => rate_limits(st, &ev),
         _ => {}
     }
+}
+
+// A line of Mork's own, written into the stream of a Claude that runs in a sandbox.
+fn noted(st: &mut StreamState, kind: &str, ev: &Value) {
+    let words = match kind {
+        "connection_lost" => "The connection to Docker was lost. The turn may still be running, and Mork keeps trying.",
+        "connection_back" => "The connection to Docker is back.",
+        "output_lost" => "Some of the turn's output is missing here: Docker no longer had it.",
+        _ => return,
+    };
+    st.output_lost |= kind == "output_lost";
+    st.retry = (kind == "connection_lost").then(|| words.to_owned());
+    let at = ev.get("at").and_then(Value::as_i64).unwrap_or_default();
+    turn::detail(st, &format!("mork\0{kind}\0{at}"), None, Text, words);
 }
 
 // A staged message reached the model when its command started, until it ended; nothing counts past the first result.
@@ -385,6 +402,8 @@ pub struct Dirs<'a> {
     pub images: Option<&'a str>,
     /// The running build's skills, loaded as the `mork` plugin (fac-88), versioned with the build.
     pub skills: Option<&'a str>,
+    /// Mork's program where Claude runs in a sandbox; elsewhere the running binary itself.
+    pub program: Option<&'a str>,
 }
 
 /// `claude -p …` exactly as 1.4.8 gives it. `resume` resumes the session; else it starts
@@ -423,7 +442,7 @@ pub fn argv(
     if let Some(d) = dirs.skills {
         a.extend(["--plugin-dir".into(), d.to_owned()]);
     }
-    a.extend(["--settings".into(), settings(seat)]);
+    a.extend(["--settings".into(), settings(seat, dirs.program)]);
     // A planner's or foreman's output style (fac-596); a resumed session keeps its start's prompt until it compacts,
     // Codex's too.
     if let Some(text) = style {
@@ -433,10 +452,10 @@ pub fn argv(
 }
 
 /// Claude's turn settings, including synchronous, fail-closed PreToolUse hooks.
-pub fn settings(seat: &Seat) -> String {
-    let unwalled = seat.wall == mork_types::config::Wall::None;
+pub fn settings(seat: &Seat, program: Option<&str>) -> String {
+    let unwalled = program.is_none() && seat.wall == mork_types::config::Wall::None;
     let mut v: Value = serde_json::from_str(SETTINGS).unwrap_or_else(|_| serde_json::json!({}));
-    let bin = std::env::current_exe().unwrap_or_default();
+    let bin = program.map_or_else(|| std::env::current_exe().unwrap_or_default(), Into::into);
     let bin = bin.to_string_lossy().replace('\'', "'\\''");
     let command = format!("'{bin}' claude-agent-hook");
     let hook = |matcher: &str, command: String| {

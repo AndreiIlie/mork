@@ -87,6 +87,11 @@ pub fn duplicate_of(logins: &Path, pools: &[String], name: &str) -> Option<Strin
     pools.iter().filter(|p| *p != name).find(|p| login(logins, p).is_some_and(|a| a.id == id)).cloned()
 }
 
+/// The organization and account `name`'s login is of, as [`crate::cli::limits::claude_account`] reads them.
+pub fn identity(logins: &Path, name: &str) -> Option<String> {
+    login(logins, name).map(|a| a.id)
+}
+
 fn stamps(logins: &Path, pools: &[String]) -> Vec<Option<Stamp>> {
     pools
         .iter()

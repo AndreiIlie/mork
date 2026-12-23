@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -36,6 +36,13 @@ const RELAY: &str = "umask 022 && mkdir -p /usr/local/lib/mork /etc/mork && cat 
 const SETTINGS: &str = "umask 022 && cat > /etc/mork/relay.json \
                         && printf '#!/bin/sh\\nexec /usr/local/lib/mork/mork relay /etc/mork/relay.json \"$@\"\\n' \
                         > /usr/local/bin/mork && chmod 755 /usr/local/bin/mork";
+const HAS: &str = "if [ -d \"$1\" ]; then echo yes; else echo no; fi";
+const UNPACK: &str = "umask 022 && rm -rf \"$1.new\" && mkdir -p \"$1.new\" && tar -xf - -C \"$1.new\" \
+                      && mv \"$1.new\" \"$1\"";
+const CONFIG_OUT: &str =
+    "f=\"${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json\"; if [ -e \"$f\" ]; then cat \"$f\"; else echo '{}'; fi";
+const CONFIG_IN: &str = "umask 077 && f=\"${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json\" && cat > \"$f.mork\" \
+                         && mv \"$f.mork\" \"$f\"";
 // The host's loopback, as Docker names it in every VM.
 const HOST: &str = "host.docker.internal";
 const VERSION: &str = "v0.57.";
@@ -49,6 +56,14 @@ const LATE: Duration = Duration::from_secs(30);
 /// The operator's variables a sandbox job runs with, from this process's environment.
 pub fn host_env() -> BTreeMap<String, String> {
     ENV.iter().filter_map(|k| Some(((*k).to_owned(), std::env::var(k).ok()?))).collect()
+}
+
+/// Mork's own program in every sandbox, which runs the hooks of its Claude.
+pub const PROGRAM: &str = "/usr/local/lib/mork/mork";
+
+/// Where a sandbox holds the skills this host keeps at `skills`.
+pub fn skills_at(skills: &Path) -> Option<String> {
+    Some(format!("/usr/local/lib/mork/skills/{}", skills.file_name()?.to_str()?))
 }
 
 /// The sandbox as Mork saved it: `id` is Docker's, unknown until a creation was read back.
@@ -71,6 +86,16 @@ pub struct Source<'a> {
 pub struct Limits<'a> {
     pub cpus: u32,
     pub memory: &'a str,
+}
+
+/// What Docker shows of a sandbox Mork made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shown {
+    /// Running, its process API at this socket.
+    Up(PathBuf),
+    Stopped,
+    /// None of its name, or another's.
+    Gone,
 }
 
 /// What a new sandbox's relay is made of.
@@ -108,6 +133,42 @@ impl Sbx<'_> {
     fn json(&self, args: &[&str]) -> Result<Value, String> {
         let text = self.run(args, CALL)?;
         serde_json::from_str(&text).map_err(|e| format!("sbx {} answered no valid JSON: {e}", args[0]))
+    }
+
+    // The daemon's own local socket, which serves its process API.
+    fn socket(&self) -> Result<PathBuf, String> {
+        let status = self.json(&["daemon", "status", "--json"])?;
+        let socket = status["socket"].as_str().filter(|s| status["status"] == "running" && !s.is_empty());
+        socket.map(PathBuf::from).ok_or_else(|| "Docker Sandboxes isn't running".into())
+    }
+
+    /// What Docker shows of the sandbox now; an error when it gives no answer to go by. Starts nothing.
+    pub fn shown(&self, own: Owned<'_>) -> Result<Shown, String> {
+        let socket = self.socket()?;
+        let seen = match self.inspect(own.name) {
+            Ok(seen) => seen,
+            Err(_) if !self.listed(own.name)? => return Ok(Shown::Gone),
+            Err(e) => return Err(e),
+        };
+        if proven(&seen, own).is_err() {
+            return Ok(Shown::Gone);
+        }
+        match seen["state"].as_str() {
+            Some("running") => Ok(Shown::Up(socket)),
+            Some("stopped") => Ok(Shown::Stopped),
+            state => Err(format!("Docker shows the sandbox {}", state.unwrap_or("in no state"))),
+        }
+    }
+
+    /// Claude's configuration in the sandbox; an empty one when it has none yet.
+    pub fn claude_config(&self, name: &str) -> Result<Value, String> {
+        let text = self.run(&["exec", name, "sh", "-c", CONFIG_OUT], CALL)?;
+        serde_json::from_str(&text).map_err(|_| "Claude's configuration in the sandbox isn't JSON".to_owned())
+    }
+
+    pub fn put_claude_config(&self, name: &str, config: &Value) -> Result<(), String> {
+        let input = piped(config.to_string().into_bytes())?;
+        self.fed(&["exec", "-i", name, "sh", "-c", CONFIG_IN], CALL, input).map(|_| ())
     }
 
     // Asked first and before anything else: other commands may start the daemon, which would die with this job.
@@ -182,13 +243,15 @@ impl Sbx<'_> {
         Ok(json!({"id": seen["id"], "adopted": adopted}))
     }
 
-    /// Keeps the proven sandbox up without a session; one never started so gets its `fresh` relay.
-    pub fn start(&self, own: Owned<'_>, fresh: Option<&Relay<'_>>) -> Result<Value, String> {
+    /// Keeps the proven sandbox up without a session, with this build's `skills` in it; one never started so gets its
+    /// `fresh` relay.
+    pub fn start(&self, own: Owned<'_>, fresh: Option<&Relay<'_>>, skills: Option<&Path>) -> Result<Value, String> {
         self.running()?;
         let seen = self.inspect(own.name)?;
         proven(&seen, own)?;
         sealed(&seen, own.source)?;
         if fresh.is_none() && up(&seen) {
+            self.bring(own.name, skills)?;
             return Ok(json!({"started": false}));
         }
         self.run(&["run", "--detach", "--name", own.name], CALL)?;
@@ -200,19 +263,36 @@ impl Sbx<'_> {
         if let Some(relay) = fresh {
             self.install(own.name, relay)?;
         }
+        self.bring(own.name, skills)?;
         self.reaches(own.name)?;
         let relay = fresh.map(|_| PROTOCOL);
         Ok(json!({"started": true, "relay": relay}))
+    }
+
+    // Their folder is named by its content, so one that is there needs no second copy.
+    fn bring(&self, name: &str, skills: Option<&Path>) -> Result<(), String> {
+        let Some((from, at)) = skills.and_then(|s| Some((s, skills_at(s)?))) else { return Ok(()) };
+        if self.run(&["exec", "-u", "root", name, "sh", "-c", HAS, "sh", &at], CALL)?.trim() == "yes" {
+            return Ok(());
+        }
+        let packed = from.display().to_string();
+        let tar = ["tar", "-C", &packed, "--owner=0", "--group=0", "--mode=a+rX,go-w", "-cf", "-", "."];
+        let env: Vec<(String, String)> = host_env().into_iter().collect();
+        let out = launch::short_clean(self.home, &tar, Path::new("/"), CALL, &env, Stdio::null())
+            .map_err(|e| format!("the skills couldn't be packed: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("the skills couldn't be packed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        self.fed(&["exec", "-i", "-u", "root", name, "sh", "-c", UNPACK, "sh", &at], COPY, piped(out.stdout)?)
+            .map(|_| ())
     }
 
     fn install(&self, name: &str, relay: &Relay<'_>) -> Result<(), String> {
         let bin = std::fs::File::open(relay.bin).map_err(|e| format!("{}: {e}", relay.bin.display()))?;
         self.fed(&["exec", "-i", "-u", "root", name, "sh", "-c", RELAY], COPY, bin.into())?;
         let settings = Settings { host: HOST.into(), port: relay.port, key: relay.key.clone() };
-        let settings = serde_json::to_vec(&settings).map_err(|e| e.to_string())?;
-        let pipe = std::io::pipe().and_then(|(reader, mut writer)| writer.write_all(&settings).map(|()| reader));
-        let input = pipe.map_err(|e| format!("the relay's settings: {e}"))?;
-        self.fed(&["exec", "-i", "-u", "root", name, "sh", "-c", SETTINGS], CALL, input.into())?;
+        let input = piped(serde_json::to_vec(&settings).map_err(|e| e.to_string())?)?;
+        self.fed(&["exec", "-i", "-u", "root", name, "sh", "-c", SETTINGS], CALL, input)?;
         self.run(&["policy", "allow", "network", "--sandbox", name, &format!("localhost:{}", relay.port)], CALL)
             .map(|_| ())
     }
@@ -260,6 +340,15 @@ impl Sbx<'_> {
             clock::sleep(Duration::from_secs(2));
         }
     }
+}
+
+// Written on a thread: what a pipe holds at once is less than a configuration may be.
+fn piped(bytes: Vec<u8>) -> Result<Stdio, String> {
+    let (reader, mut writer) = std::io::pipe().map_err(|e| format!("a pipe into the sandbox: {e}"))?;
+    std::thread::spawn(move || {
+        let _ = writer.write_all(&bytes);
+    });
+    Ok(reader.into())
 }
 
 // Docker gives a global secret to every sandbox, so any but Claude's own sign-in would reach this one.

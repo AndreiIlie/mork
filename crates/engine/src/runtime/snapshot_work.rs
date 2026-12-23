@@ -106,7 +106,7 @@ fn publish_outcome(store: &Store, key: &str, staging: Option<&Path>, kind: Settl
         }
         // A cut or stopped fill never backs off: the next install fills again immediately.
         SettleKind::Cut => (
-            JobEnd::Cut { session: mork_core::decide::SessionSeen::default() },
+            JobEnd::Cut { session: mork_core::decide::SessionSeen::default(), lost: None },
             format!("snapshot {key}: not published: its job ended early"),
             false,
         ),

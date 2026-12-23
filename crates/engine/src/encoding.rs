@@ -14,3 +14,33 @@ pub(crate) fn base64(data: &[u8]) -> String {
     }
     out
 }
+
+/// The bytes of padded standard base64; none for anything else.
+pub(crate) fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let (body, pad) = match text.as_bytes() {
+        [body @ .., b'=', b'='] => (body, 2),
+        [body @ .., b'='] => (body, 1),
+        body => (body, 0),
+    };
+    if (body.len() + pad) % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(body.len() / 4 * 3 + 3);
+    for group in body.chunks(4) {
+        let mut n = 0u32;
+        for i in 0..4 {
+            let six = match group.get(i) {
+                None => 0,
+                Some(c @ b'A'..=b'Z') => c - b'A',
+                Some(c @ b'a'..=b'z') => c - b'a' + 26,
+                Some(c @ b'0'..=b'9') => c - b'0' + 52,
+                Some(b'+') => 62,
+                Some(b'/') => 63,
+                Some(_) => return None,
+            };
+            n = (n << 6) | u32::from(six);
+        }
+        out.extend_from_slice(&n.to_be_bytes()[1..group.len()]);
+    }
+    Some(out)
+}
