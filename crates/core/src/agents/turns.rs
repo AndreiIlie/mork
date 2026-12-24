@@ -217,7 +217,8 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     if let Some(mock) = crate::lifecycle::mock::turn_line(state, a, ctx.config) {
         specification.push_str(&mock);
     }
-    if let Some(place) = crate::sandbox::turn_line(state, a, images.len()) {
+    let boxed = crate::sandbox::turn_line(state, a, images.len());
+    if let Some(place) = boxed.or_else(|| crate::container::turn_line(state, a, images.len())) {
         specification.push_str(&place);
         images.clear();
     }
@@ -362,6 +363,7 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     }
     crate::lifecycle::mock::starting(&mut p, agent);
     crate::sandbox::launched(&mut p, agent);
+    crate::container::launched(&mut p, agent);
     p.finish(&mut d);
     d
 }

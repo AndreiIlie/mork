@@ -209,7 +209,7 @@ impl DockerClient {
     pub fn attach_raw(&self, id: &str) -> Result<Upgraded, AttachError> {
         let id = validate_container_id(id)?;
         let target = self.path(&format!("/containers/{id}/attach?stream=1&stdin=1&stdout=1&stderr=1"));
-        upgrade_tcp(&self.socket, "POST", &target)
+        upgrade_tcp(&self.socket, "POST", &target, None)
     }
 
     /// Fetches retained non-TTY stdout and stderr frames via `GET /containers/{id}/logs`.

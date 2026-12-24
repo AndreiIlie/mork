@@ -204,7 +204,8 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
 ### container
 
 In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards a Docker container of its own: the foreman, its researchers and their direct-message seats.
-It is a first stage, for a disposable project: nothing changes in a project without the section.
+It is a first stage, for a disposable project and a stand-in `claude`: a container has no network and no login, so a real Claude can't reach its provider from there.
+Nothing changes in a project without the section.
 
 ```toml
 [projects.trial.container]
@@ -221,7 +222,7 @@ A full card at `start`, `review`, `review.merge`, `review.branch` and `lookback`
 No seat of a container card runs on the host instead, even if the section is removed while the card lives.
 A card already live when the section is added goes on as it was.
 The card's clone and `install` are still made on the host, where no container sees them.
-This build makes and keeps the containers and runs no turn in one yet: a seat whose container is ready is held with words that say so.
+Its seats run only Claude: `pick` of a model on another CLI is refused.
 
 **What it needs.**
 Mork checks these before each use and changes none of them:
@@ -231,6 +232,7 @@ Mork checks these before each use and changes none of them:
 - An image with glibc 2.35 or newer and `libgcc_s`, since Mork's own build runs in it.
 
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
+The image also needs `claude` on the `PATH` of its own user, and a home that user can write to: a turn without them fails with words that say so.
 A Docker that doesn't answer is given 30 seconds first.
 
 **What a seat gets.**
@@ -240,9 +242,27 @@ Of the host it sees two read-only mounts: its request socket's folder at `/run/m
 A host process of its own, its Mini-Mork (`mork mini <folder>`), makes every Docker call for it.
 It lives on through a reload, and Mork starts another when it ends.
 Everything of a container on the host is in `containers/<name>/` under Mork home.
-A container that Docker stopped is started again, with its files, when its seat's next turn is due.
+A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
 One that Docker no longer has raises a red ask, and `resume` makes a new, empty one.
 A changed `image` counts for containers made after it.
+
+**How a turn runs.**
+Each seat's turns run in its own container, so several seats work at once.
+Claude starts there in the image's own working folder, as its user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's Claude settings.
+Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts Claude, keeps its input open and records its output and its end in `~/.mork/turns/<job>/` of the container.
+A second process, `mork container-link`, brings that output to `out.jsonl` and `err.log` of the job folder and takes in what the Mini-Mork wrote to `in.jsonl`: the prompt, then each message delivered during the turn.
+A lost link, Mini-Mork or engine loses nothing: another goes on from the length of those files, and Claude is never started twice.
+Output the host hasn't taken yet waits in the container, up to 16 MiB of each stream; after that Claude waits.
+
+**When a turn can't go on.**
+`stop`, and Claude's first usable reply, end Claude alone: it is asked to end, and killed after 10 seconds.
+A script it left running with `setsid nohup` goes on in the container.
+While Docker doesn't answer, the turn is neither settled nor run again.
+Mork keeps trying, and after 30 seconds to a minute says so once on the card.
+When Docker stopped the container, it is started again to read what was recorded there, and the seat's next turn is told that its scripts ended.
+A reply recorded whole still counts.
+A turn whose end nobody recorded is lost, as when its container stopped or was removed in the middle: that raises a red ask at once, and nothing more of the seat runs until `resume`.
+In a new container the seat begins a new session.
 
 **How it reaches Mork.**
 In a container, `mork ctl` and `mork manual` go through the one socket in `/run/mork` to its Mini-Mork, which passes them to Mork with the text of any file they name.

@@ -1,16 +1,32 @@
 //! What the engine and a container's Mini-Mork say to each other: one JSON object per line. A Mini-Mork outlives the
 //! engine's build, so a new form of either side is a new protocol number.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::container::{Container, Phase};
+use crate::job::Live;
 use crate::relay;
 
-/// The protocol a Mini-Mork of this build speaks.
+/// The protocol a Mini-Mork of this build speaks. It covers what both keep in a turn's job folder too: its files' names, a
+/// delivered message, `claim.json`, `exit.json` and `container-turn.json`.
 pub const PROTOCOL: u32 = 1;
 
 /// The protocols this build's engine speaks.
 pub const PROTOCOLS: &[u32] = &[PROTOCOL];
+
+/// One turn, as its container's Mini-Mork runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Run {
+    pub container: Recorded,
+    /// The path of the turn's job folder.
+    pub job: String,
+    pub argv: Vec<String>,
+    /// What its CLI gets beside the container's own environment.
+    pub env: BTreeMap<String, String>,
+    pub live: Live,
+}
 
 /// What the engine asks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +37,8 @@ pub enum Ask {
     },
     /// Make, check or start the container.
     Ready(Recorded),
+    /// Run the turn of job folder `job` in the container, or go on with it: asked again, it changes nothing.
+    Run(Box<Run>),
     /// Remove the container, then end.
     Retire(Recorded),
     /// End, and leave the container.
@@ -73,9 +91,14 @@ pub enum Said {
         image_id: String,
         adopted: bool,
     },
-    /// It is checked and runs; `started` when this check started it.
+    /// It is checked and runs; `started` when this check started it, `since` when Docker last did.
     Ready {
         started: bool,
+        since: String,
+    },
+    /// A running turn can't be reached for now: nothing of it is settled or run again.
+    Away {
+        words: String,
     },
     /// It stopped after it was ready.
     Stopped,

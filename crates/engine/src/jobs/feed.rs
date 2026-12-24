@@ -7,17 +7,16 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::process::ChildStdin;
 
-use mork_types::job::JobSpec;
-use mork_types::sandbox::Task;
+use mork_types::job::Live;
 
 use super::folder::JobDir;
 use crate::cli::live::{Delivery, Driver};
 use crate::files;
 
 /// What a live turn's stdin is still to be told.
-pub struct Feed {
+pub struct Feed<W> {
     driver: Driver,
-    pipe: Option<ChildStdin>,
+    pipe: Option<W>,
     pending: Pending,
     steer: Pending,
     read_at: u64,
@@ -64,16 +63,25 @@ impl Pending {
     }
 }
 
-impl Feed {
-    /// The feed of a job whose spec speaks live input, its opening lines waiting; none for any other job.
-    pub fn new(job: &JobDir, spec: &JobSpec) -> io::Result<Option<Self>> {
-        let Some(live) = &spec.live else { return Ok(None) };
+impl Feed<ChildStdin> {
+    /// The turn's stdin, once it started; the pipe dropped, the turn reads its end.
+    pub fn attach(&mut self, pipe: Option<ChildStdin>) {
+        let Some(pipe) = pipe else { return };
+        match mork_sys::set_nonblocking(pipe.as_raw_fd()) {
+            Ok(()) => self.speak_to(pipe),
+            Err(e) => eprintln!("supervisor: the turn's stdin can't be written without waiting: {e}"),
+        }
+    }
+}
+
+impl<W: Write> Feed<W> {
+    /// The feed of a turn that speaks live input, its opening lines waiting. `given` holds the messages an earlier feed
+    /// handed on after those lines: nothing is handed on twice.
+    pub fn new(job: &JobDir, live: &Live, given: Option<BTreeSet<u64>>) -> io::Result<Self> {
         let prompt = std::fs::read_to_string(job.stdin())?;
         let schema = files::read_json::<serde_json::Value>(&job.io().join("schema.json")).ok().flatten();
         let (driver, mut lines) = Driver::start(live, &prompt, schema);
-        // A sandbox's Claude that an earlier client gave its task has these: nothing is handed to it twice.
-        let given = spec.sandbox.is_some() && job.turn()?.is_some_and(|t| t.task != Task::None);
-        if given {
+        if given.is_some() {
             lines.clear();
         }
         let mut feed = Self {
@@ -83,22 +91,20 @@ impl Feed {
             steer: Pending::default(),
             read_at: 0,
             partial: Vec::new(),
-            sent: BTreeSet::new(),
+            sent: given.unwrap_or_default(),
         };
-        if given {
-            feed.sent = feed.delivered(job).into_iter().map(|(seq, _)| seq).collect();
-        }
         feed.queue(lines);
-        Ok(Some(feed))
+        Ok(feed)
     }
 
-    /// The turn's stdin, once it started; the pipe dropped, the turn reads its end.
-    pub fn attach(&mut self, pipe: Option<ChildStdin>) {
-        let Some(pipe) = pipe else { return };
-        match mork_sys::set_nonblocking(pipe.as_raw_fd()) {
-            Ok(()) => self.pipe = Some(pipe),
-            Err(e) => eprintln!("supervisor: the turn's stdin can't be written without waiting: {e}"),
-        }
+    /// Where the turn's input goes from now on.
+    pub fn speak_to(&mut self, pipe: W) {
+        self.pipe = Some(pipe);
+    }
+
+    /// Whether nothing more will be written.
+    pub fn is_over(&self) -> bool {
+        self.pipe.is_none()
     }
 
     /// One pass: the stream's new lines answered, new messages handed on, what waits written as far as the pipe
@@ -109,7 +115,7 @@ impl Feed {
             let out = self.driver.output(&line);
             self.queue(out);
         }
-        for (seq, d) in self.delivered(job) {
+        for (seq, d) in delivered(job, &self.sent) {
             self.sent.insert(seq);
             let out = d.map(|d| self.driver.deliver(d)).unwrap_or_default();
             self.queue(out);
@@ -180,16 +186,16 @@ impl Feed {
         let whole: Vec<u8> = self.partial.drain(..=end).collect();
         String::from_utf8_lossy(&whole).lines().map(str::to_owned).collect()
     }
+}
 
-    // The messages written into its `input/` since, in their order; a file being written is named with a dot, and
-    // one written whole that doesn't read never will.
-    fn delivered(&self, job: &JobDir) -> Vec<(u64, Option<Delivery>)> {
-        let Ok(entries) = std::fs::read_dir(job.input()) else { return Vec::new() };
-        let mut seqs: Vec<u64> = entries
-            .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".json")?.parse().ok())
-            .filter(|s| !self.sent.contains(s))
-            .collect();
-        seqs.sort_unstable();
-        seqs.into_iter().map(|s| (s, files::read_json(&job.input().join(format!("{s}.json"))).ok().flatten())).collect()
-    }
+/// The messages written into the turn's `input/` and not in `sent`, in their order; a file being written is named with a
+/// dot, and one written whole that doesn't read never will.
+pub fn delivered(job: &JobDir, sent: &BTreeSet<u64>) -> Vec<(u64, Option<Delivery>)> {
+    let Ok(entries) = std::fs::read_dir(job.input()) else { return Vec::new() };
+    let mut seqs: Vec<u64> = entries
+        .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".json")?.parse().ok())
+        .filter(|s| !sent.contains(s))
+        .collect();
+    seqs.sort_unstable();
+    seqs.into_iter().map(|s| (s, files::read_json(&job.input().join(format!("{s}.json"))).ok().flatten())).collect()
 }

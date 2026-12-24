@@ -1,0 +1,142 @@
+//! `mork container-link <job> <out> <err>`: in a seat's container, one session of the Mini-Mork with a turn. It brings
+//! out what the holder recorded from those two positions on and takes the CLI's input in. Losing it loses nothing.
+
+use std::fs::OpenOptions;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::time::Duration;
+
+use super::record::{BEAT, CHUNK, STEP, Tell, Told, TurnDir, is_gap, read_at};
+use crate::jobs::procs::libc_sig;
+use crate::{clock, encoding};
+
+// How long the holder, already started, may take to make its folder.
+const BEGINS: Duration = Duration::from_secs(10);
+// How long a holder may take to end its CLI before it is ended itself, the CLI with it.
+const HOLDER: Duration = Duration::from_secs(15);
+
+pub fn main(args: &[String]) -> i32 {
+    let at = |n: usize| args.get(n).and_then(|a| a.parse::<u64>().ok());
+    let (Some(job), Some(out), Some(err)) = (args.first(), at(1), at(2)) else {
+        eprintln!("usage: mork container-link <job> <out> <err>");
+        return 2;
+    };
+    match TurnDir::of(job).and_then(|dir| brought(&dir, out, err)) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("container-link: {e}");
+            1
+        }
+    }
+}
+
+fn tell(told: &Told) -> io::Result<()> {
+    let mut line = serde_json::to_vec(told)?;
+    line.push(b'\n');
+    let mut to = io::stdout().lock();
+    to.write_all(&line)?;
+    to.flush()
+}
+
+fn brought(dir: &TurnDir, mut out: u64, mut err: u64) -> io::Result<()> {
+    let start = clock::instant();
+    while !dir.lock().exists() {
+        if clock::elapsed(start) > BEGINS {
+            return tell(&Told::Lost("nothing of it is recorded in the container".into()));
+        }
+        clock::sleep(STEP);
+    }
+    let own = TurnDir(dir.0.clone());
+    std::thread::spawn(move || {
+        if let Err(e) = taken_in(&own) {
+            eprintln!("container-link: {e}");
+        }
+        // Nobody listens any more.
+        std::process::exit(0);
+    });
+    let (mut beat, mut gap) = (start, false);
+    loop {
+        if clock::elapsed(beat) >= BEAT {
+            beat = clock::instant();
+            tell(&Told::Here)?;
+        }
+        // Read before the output: what is there after them is all there will be.
+        let held = dir.held();
+        let ended = if held { None } else { dir.ended() };
+        let mut moved = false;
+        for (stream, at) in [("out", &mut out), ("err", &mut err)] {
+            let bytes = read_at(dir, stream, *at)?;
+            if bytes.is_empty() {
+                continue;
+            }
+            let data = encoding::base64(&bytes);
+            tell(&if stream == "out" { Told::Out { at: *at, data } } else { Told::Err { at: *at, data } })?;
+            *at += bytes.len() as u64;
+            moved = true;
+        }
+        if moved {
+            continue;
+        }
+        let lost = |words: &str| tell(&Told::Lost(words.into()));
+        match ended {
+            Some(e) if (e.out, e.err) == (out, err) => return tell(&Told::Ended(e)),
+            Some(_) => return lost("part of its recorded output is gone from the container"),
+            None if !held && !dir.lock().exists() => return lost("its records were deleted in the container"),
+            None if !held => {
+                return lost("the process that held its CLI in the container was killed, and the CLI with it");
+            }
+            None => {
+                if !gap && (is_gap(dir, "out", out) || is_gap(dir, "err", err)) {
+                    gap = true;
+                    tell(&Told::Gap)?;
+                }
+                clock::sleep(STEP);
+            }
+        }
+    }
+}
+
+fn taken_in(dir: &TurnDir) -> io::Result<()> {
+    let mut lines = BufReader::new(io::stdin().lock());
+    let mut line = Vec::new();
+    while lines.by_ref().take(CHUNK as u64 * 2).read_until(b'\n', &mut line)? > 0 {
+        match serde_json::from_slice(&line)? {
+            Tell::Input { at, data } => {
+                let bytes = encoding::unbase64(&data).ok_or_else(|| io::Error::other("input that isn't base64"))?;
+                add_input(dir, at, &bytes)?;
+            }
+            Tell::Close => drop(std::fs::File::create(dir.closed())?),
+            Tell::End => end(dir)?,
+            Tell::Saved { out, err } => {
+                dir.saved("out", out);
+                dir.saved("err", err);
+            }
+        }
+        line.clear();
+    }
+    Ok(())
+}
+
+// Another link may still be adding the same bytes: each adds only what is missing, one at a time.
+fn add_input(dir: &TurnDir, at: u64, bytes: &[u8]) -> io::Result<()> {
+    let mut file = OpenOptions::new().append(true).open(dir.input())?;
+    while !mork_sys::try_lock_exclusive(&file)? {
+        clock::sleep(STEP);
+    }
+    let have = file.metadata()?.len();
+    let known = have.checked_sub(at).ok_or_else(|| io::Error::other("input before this is missing"))?;
+    let known = usize::try_from(known).unwrap_or(usize::MAX).min(bytes.len());
+    file.write_all(&bytes[known..])
+}
+
+fn end(dir: &TurnDir) -> io::Result<()> {
+    std::fs::File::create(dir.end())?;
+    let dir = TurnDir(dir.0.clone());
+    std::thread::spawn(move || {
+        clock::sleep(HOLDER);
+        let pid = std::fs::read_to_string(dir.lock()).ok().and_then(|p| p.trim().parse().ok());
+        if let Some(pid) = pid.filter(|p: &i32| *p > 1 && dir.held()) {
+            let _ = mork_sys::kill(pid, libc_sig::KILL);
+        }
+    });
+    Ok(())
+}

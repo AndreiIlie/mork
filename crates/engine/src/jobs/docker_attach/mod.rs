@@ -1,6 +1,7 @@
 //! Local Docker Engine attach transport over the local Unix domain socket.
 
 pub mod client;
+pub mod exec;
 pub mod frame;
 pub mod http;
 pub mod owned;

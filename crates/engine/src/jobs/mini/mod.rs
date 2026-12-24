@@ -18,8 +18,12 @@ use crate::clock;
 use crate::paths::Home;
 
 mod callers;
+pub mod hold;
 mod keep;
+pub mod link;
+mod record;
 pub mod serve;
+mod turn;
 
 // The longest line the engine takes from a Mini-Mork: a request's own limit is half of it.
 const LINE: u64 = 4 << 20;

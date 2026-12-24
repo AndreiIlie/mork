@@ -236,18 +236,27 @@ pub(crate) fn turn_line(state: &State, a: &Agent, images: usize) -> Option<Strin
     let s = of_seat(state, a)?;
     let mut out = String::new();
     if s.restarted {
-        out.push_str(
-            "Docker stopped your sandbox since your last turn, and Mork started it again. Your files and session are \
-             as you left them, and every script you had left running has ended.\n\n",
-        );
+        out.push_str(&restarted("sandbox"));
     }
-    if images > 0 {
-        out.push_str(&format!(
-            "{images} image(s) came with this turn's news and can't be shown in a sandbox: ask for a description if \
-             you need one.\n\n"
-        ));
-    }
+    out.push_str(&unshown("sandbox", images));
     Some(out)
+}
+
+pub(crate) fn restarted(what: &str) -> String {
+    format!(
+        "Docker stopped your {what} since your last turn, and Mork started it again. Your files and session are as you \
+         left them, and every script you had left running has ended.\n\n"
+    )
+}
+
+pub(crate) fn unshown(what: &str, images: usize) -> String {
+    if images == 0 {
+        return String::new();
+    }
+    format!(
+        "{images} image(s) came with this turn's news and can't be shown in a {what}: ask for a description if you need \
+         one.\n\n"
+    )
 }
 
 /// How a sandbox's builder's place differs from the wall its manual describes.

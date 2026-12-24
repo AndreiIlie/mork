@@ -157,8 +157,8 @@ fn failed_or_waits(
     if session.credit_rejected.is_some() {
         return retry_immediately(p, a, job, words, false);
     }
-    // A sandboxed turn uses Docker's sign-in, never the host login of its picked pool.
-    if session.auth_expired && job.spec.sandbox.is_none() {
+    // A sandboxed turn uses Docker's sign-in and a container has none yet: neither uses its pool's host login.
+    if session.auth_expired && !job.spec.is_boxed() {
         let pool = job
             .account
             .as_deref()
@@ -319,11 +319,11 @@ fn retry_of(state: &State, a: &Agent, job: &Job, cut: bool, entity_not_found: bo
     }
 }
 
-// A cut turn is retried once, on its own, unless paused; a second cut in a row, or the first loss in a sandbox,
-// raises a `cut` ask and runs nothing more (1.4.6.4).
+// A cut turn is retried once, on its own, unless paused; a second cut in a row, or the first loss in a sandbox or
+// container, raises a `cut` ask and runs nothing more (1.4.6.4).
 fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job, lost: Option<&str>) -> Settlement {
     a.cuts += 1;
-    if lost.is_some() || job.spec.sandbox.is_some() || a.cuts >= 2 {
+    if lost.is_some() || job.spec.is_boxed() || a.cuts >= 2 {
         a.status = AgentStatus::Cut;
         a.owed = None;
         let place = crate::messages::places::card_of(p.state, &a.place).map_or(a.place.to_string(), |c| c.to_string());

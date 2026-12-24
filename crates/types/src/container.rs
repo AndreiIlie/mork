@@ -26,7 +26,10 @@ pub struct Container {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<u32>,
     pub phase: Phase,
-    /// Checked since the engine started, and not seen to stop.
+    /// When Docker last started it, in Docker's own words, as its last check read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// Checked since its Mini-Mork was last connected to, and not seen to stop.
     #[serde(default)]
     pub up: bool,
     /// Docker had stopped it since its seat's last turn, and with it every script left running.

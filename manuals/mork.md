@@ -88,6 +88,7 @@ Grep and Glob refuse the whole search when its scope could include those files.
 
 You work in a sandbox the engine starts for every turn.
 A full card's builder in a project with a `[projects.<name>.sandbox]` section works in a Docker Sandbox instead, and its own prompt says what differs.
+A seat of a report card in a project with a `[projects.<name>.container]` section works in a Docker container instead, and its own prompt says what differs.
 Wall jobs and their children receive `EPERM` for `io_uring_setup`, `userfaultfd` and `ptrace`.
 On x86-64, these restrictions also apply to i386 tools.
 Every x32 syscall returns `EPERM`.

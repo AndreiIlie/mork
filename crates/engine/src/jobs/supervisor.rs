@@ -1,20 +1,24 @@
 //! `mork supervise <job folder>` (1.4.1, 1.4.3): owns one job outside its wall, recording its end alive or not.
 //! Single-threaded for its whole life, so the wall's parent-death signal stays tied to it.
 
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::Duration;
 
 use mork_types::job::{Claim, ExitRecord, JobSpec, Launch, RunInfo, WallMode};
+use mork_types::sandbox::Task;
 
 use super::folder::JobDir;
 use super::{feed, proclog, procs, slice, wall};
 use crate::{clock, files};
+
+type Feed = feed::Feed<ChildStdin>;
 
 /// The supervisor's entry: detach (fork, new session, fork), then own the job.
 /// Returns the exit code of the process that called it.
@@ -65,7 +69,7 @@ fn own(job: &JobDir) -> io::Result<()> {
     }
     mork_sys::install_term_flag()?;
     let spec = job.spec()?.ok_or_else(|| io::Error::other("no job.json"))?;
-    let started = feed::Feed::new(job, &spec).and_then(|f| Ok((f, start(job, &spec)?)));
+    let started = fed(job, &spec).and_then(|f| Ok((f, start(job, &spec)?)));
     let (mut feed, started) = match started {
         Ok(s) => s,
         Err(e) => return record_exit(job, None, false, Vec::new(), Some(e.to_string())),
@@ -88,9 +92,18 @@ fn own(job: &JobDir) -> io::Result<()> {
         stopped,
         left,
         error: None,
+        lost: None,
     };
     drop(_proxy);
     files::write_json(&job.exit_path(), &exit)
+}
+
+fn fed(job: &JobDir, spec: &JobSpec) -> io::Result<Option<Feed>> {
+    let Some(live) = &spec.live else { return Ok(None) };
+    // A sandbox's Claude may have its task from an earlier client.
+    let given = spec.sandbox.is_some() && job.turn()?.is_some_and(|t| t.task != Task::None);
+    let given = given.then(|| feed::delivered(job, &BTreeSet::new()).into_iter().map(|(seq, _)| seq).collect());
+    Feed::new(job, live, given).map(Some)
 }
 
 fn watch_child(
@@ -98,7 +111,7 @@ fn watch_child(
     spec: &JobSpec,
     run: &RunInfo,
     child: &mut Child,
-    feed: &mut Option<feed::Feed>,
+    feed: &mut Option<Feed>,
 ) -> io::Result<(std::process::ExitStatus, bool)> {
     let mut stopped = false;
     let mut interrupt_at: Option<std::time::Instant> = None;
@@ -111,7 +124,7 @@ fn watch_child(
         }
         if mork_sys::term_requested() && !stopped {
             stopped = true;
-            if feed.as_mut().is_some_and(feed::Feed::interrupt) {
+            if feed.as_mut().is_some_and(Feed::interrupt) {
                 interrupt_at = Some(clock::instant());
                 if let Some(f) = feed.as_mut() {
                     f.step(job);
@@ -121,7 +134,7 @@ fn watch_child(
             }
         }
         if let Some(at) = interrupt_at
-            && (feed.as_ref().is_none_or(feed::Feed::done) || clock::elapsed(at) >= Duration::from_secs(2))
+            && (feed.as_ref().is_none_or(Feed::done) || clock::elapsed(at) >= Duration::from_secs(2))
         {
             interrupt_at = None;
             end(spec, run);
@@ -130,7 +143,7 @@ fn watch_child(
     }
 }
 
-fn claim(job: &JobDir) -> io::Result<bool> {
+pub(super) fn claim(job: &JobDir) -> io::Result<bool> {
     let f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(job.claim_path());
     let mut f = match f {
         Ok(f) => f,
@@ -315,6 +328,6 @@ fn record_exit(
     left: Vec<i32>,
     error: Option<String>,
 ) -> io::Result<()> {
-    let exit = ExitRecord { code, signal: None, ended_ms: clock::now_ms(), stopped, left, error };
+    let exit = ExitRecord { code, signal: None, ended_ms: clock::now_ms(), stopped, left, error, lost: None };
     files::write_json(&job.exit_path(), &exit)
 }

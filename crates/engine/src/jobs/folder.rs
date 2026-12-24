@@ -65,9 +65,17 @@ impl JobDir {
     pub fn turn(&self) -> io::Result<Option<TurnFile>> {
         files::read_json(&self.turn_file())
     }
-    /// An empty file that asks a sandbox's turn to end, whichever client reads it.
+    /// An empty file that asks a sandbox's or a container's turn to end, whoever follows it.
     pub fn end(&self) -> PathBuf {
         self.dir.join("end")
+    }
+    /// All that a container's turn was told on its CLI's stdin, written here before it is sent.
+    pub fn fed(&self) -> PathBuf {
+        self.dir.join("in.jsonl")
+    }
+    /// The process Docker runs for a container's turn, kept by its Mini-Mork.
+    pub fn container_turn(&self) -> PathBuf {
+        self.dir.join("container-turn.json")
     }
     /// The messages delivered into a live turn, `<seq>.json` each, for its supervisor to feed it (fac-389).
     pub fn input(&self) -> PathBuf {

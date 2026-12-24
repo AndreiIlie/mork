@@ -29,6 +29,17 @@ pub(super) struct Keeper {
     step: Lock<()>,
     // The latest watch: an older one says nothing more.
     watch: AtomicU64,
+    // The engine's latest connection, where a turn's news goes: a turn outlives the one that asked for it.
+    engine: Lock<Option<Arc<Lock<UnixStream>>>>,
+}
+
+/// How a container was found by a turn that runs in it.
+pub(super) enum Standing {
+    Runs(DockerClient),
+    Stopped(DockerClient),
+    Gone(String),
+    /// Docker doesn't say.
+    Unknown(String),
 }
 
 // Why a container can't be used, and whether Docker has it no more.
@@ -62,7 +73,36 @@ fn connect(docker: &str, patience: Duration) -> Result<DockerClient, String> {
 
 impl Keeper {
     pub fn new(folder: Folder, name: String) -> Self {
-        Self { name, folder, step: Lock::new(()), watch: AtomicU64::new(0) }
+        Self { name, folder, step: Lock::new(()), watch: AtomicU64::new(0), engine: Lock::new(None) }
+    }
+
+    pub fn greeted(&self, out: &Arc<Lock<UnixStream>>) {
+        *self.engine.lock() = Some(Arc::clone(out));
+    }
+
+    /// Tells the engine, when it is there.
+    pub fn say(&self, said: &Said) {
+        let engine = self.engine.lock().clone();
+        if let Some(out) = engine {
+            let _ = write_line(&mut out.lock(), said);
+        }
+    }
+
+    pub fn standing(&self, c: &Recorded) -> Standing {
+        let docker = match connect(&c.docker, Duration::ZERO) {
+            Ok(d) => d,
+            Err(e) => return Standing::Unknown(e),
+        };
+        let Some(id) = &c.id else { return Standing::Gone("the container was never made".into()) };
+        match docker.find(id) {
+            Err(e) => Standing::Unknown(Unusable::from(e).words),
+            Ok(None) => Standing::Gone(format!("Docker no longer has the container {}", self.name)),
+            Ok(Some(found)) => match self.own(&found) {
+                Err(e) => Standing::Gone(e.words),
+                Ok(()) if found.state.running => Standing::Runs(docker),
+                Ok(()) => Standing::Stopped(docker),
+            },
+        }
     }
 
     pub fn ready(&self, c: &Recorded) -> Said {
@@ -86,7 +126,8 @@ impl Keeper {
         if checked.is_err() {
             docker.stop_container(id)?;
         }
-        checked.map(|()| Said::Ready { started })
+        let since = checked?;
+        Ok(Said::Ready { started, since })
     }
 
     // Found under its name, a container was made by a try whose answer was lost.
@@ -126,7 +167,7 @@ impl Keeper {
         Err(Unusable { words: format!("Docker's container {} isn't the one Mork made", self.name), gone: true })
     }
 
-    fn checked(&self, docker: &DockerClient, id: &str, wait: bool) -> Result<(), Unusable> {
+    fn checked(&self, docker: &DockerClient, id: &str, wait: bool) -> Result<String, Unusable> {
         let start = clock::instant();
         loop {
             let found = docker.find(id)?.ok_or_else(|| "it vanished while it started".to_owned())?;
@@ -144,7 +185,7 @@ impl Keeper {
                 )));
             }
             if !wait || text(StreamKind::Stdout).lines().any(|l| l == serve::RUNS) {
-                return rootless::limited(found.state.pid, id).map_err(Unusable::from);
+                return Ok(rootless::limited(found.state.pid, id).map(|()| found.state.started_at)?);
             }
             if clock::elapsed(start) > RUNS_WITHIN {
                 return Err(Unusable::from("Mork's build said nothing in the image within 10 s".to_owned()));
@@ -153,8 +194,8 @@ impl Keeper {
         }
     }
 
-    /// Tells `out` once when the container stops. Docker not answering says nothing of it.
-    pub fn watch(self: &Arc<Self>, docker: &str, id: String, out: Arc<Lock<UnixStream>>) {
+    /// Tells the engine once when the container stops. Docker not answering says nothing of it.
+    pub fn watch(self: &Arc<Self>, docker: &str, id: String) {
         let mine = self.watch.fetch_add(1, Ordering::SeqCst) + 1;
         let (keeper, docker) = (Arc::clone(self), docker.to_owned());
         std::thread::spawn(move || {
@@ -167,7 +208,7 @@ impl Keeper {
                     Err(_) => false,
                 };
                 if stopped && keeper.watch.load(Ordering::SeqCst) == mine {
-                    let _ = write_line(&mut out.lock(), &Said::Stopped);
+                    keeper.say(&Said::Stopped);
                     return;
                 }
                 drop(step);

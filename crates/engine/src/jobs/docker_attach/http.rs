@@ -72,12 +72,11 @@ pub fn request_with(
 }
 
 /// Sends an HTTP/1.1 `Connection: Upgrade` (`Upgrade: tcp`) request and returns the hijacked stream.
-pub fn upgrade_tcp(socket: &Path, method: &str, target: &str) -> Result<Upgraded, AttachError> {
+pub fn upgrade_tcp(socket: &Path, method: &str, target: &str, body: Option<&[u8]>) -> Result<Upgraded, AttachError> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_write_timeout(Some(CONTROL_TIMEOUT))?;
     stream.set_read_timeout(Some(CONTROL_TIMEOUT))?;
-    let headers = [("Connection", "Upgrade"), ("Upgrade", "tcp"), ("Content-Length", "0")];
-    write_request(&mut stream, method, target, None, &headers)?;
+    write_request(&mut stream, method, target, body, &[("Connection", "Upgrade"), ("Upgrade", "tcp")])?;
     let head = read_response_head(&mut stream, Some(CONTROL_TIMEOUT))?;
     if head.status != 101 {
         let err_body =

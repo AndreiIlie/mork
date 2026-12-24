@@ -10,6 +10,7 @@ use mork_types::mini::{Ask, PROTOCOL, Said};
 
 use super::callers::Callers;
 use super::keep::Keeper;
+use super::turn::Turn;
 use super::{Folder, read_line, write_line};
 use crate::jobs::supervisor;
 use crate::lock::Lock;
@@ -87,7 +88,12 @@ fn answer(stream: UnixStream, n: usize, keeper: &Arc<Keeper>, callers: &Callers)
     let say = |said: &Said| write_line(&mut out.lock(), said);
     while let Some(ask) = read_line::<Ask>(&mut lines, u64::MAX)? {
         match ask {
-            Ask::Hello { .. } => say(&Said::Hello { protocol: PROTOCOL, container: keeper.name.clone() })?,
+            Ask::Hello { .. } => {
+                // Held from before a turn's news can come here: the greeting is what the engine reads first.
+                let mut to = out.lock();
+                keeper.greeted(&out);
+                write_line(&mut to, &Said::Hello { protocol: PROTOCOL, container: keeper.name.clone() })?;
+            }
             Ask::Ready(c) => {
                 // Docker may take long, and the container's requests are answered meanwhile.
                 let (keeper, out) = (Arc::clone(keeper), Arc::clone(&out));
@@ -96,9 +102,13 @@ fn answer(stream: UnixStream, n: usize, keeper: &Arc<Keeper>, callers: &Callers)
                     let runs = matches!(said, Said::Ready { .. });
                     let told = write_line(&mut out.lock(), &said).is_ok();
                     if let Some(id) = c.id.filter(|_| runs && told) {
-                        keeper.watch(&c.docker, id, out);
+                        keeper.watch(&c.docker, id);
                     }
                 });
+            }
+            Ask::Run(run) => {
+                let turn = Turn::new(keeper, *run);
+                std::thread::spawn(move || turn.follow());
             }
             Ask::Serve { id } => callers.serve(n, id, &out),
             Ask::Answer { n, said } => callers.answered(n, said),

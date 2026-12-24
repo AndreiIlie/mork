@@ -52,13 +52,14 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         place_words(state, &a.place),
         recipient_line(state, a)
     );
-    let preview =
-        crate::lifecycle::preview::line(state, a, ctx.config).filter(|_| crate::sandbox::of_seat(state, a).is_none());
+    let boxed = crate::sandbox::of_seat(state, a).is_some() || crate::container::holds(state, a);
+    let preview = crate::lifecycle::preview::line(state, a, ctx.config).filter(|_| !boxed);
     let mock = crate::lifecycle::mock::line(state, a);
     for line in [super::fresh::line(a), super::children::line(a), preview, mock].into_iter().flatten() {
         let _ = writeln!(out, "{line}");
     }
     out.push_str(crate::sandbox::section(state, a));
+    out.push_str(crate::container::section(state, a));
     if let Some(c) = card_of(state, a) {
         let decisions_only = a.role == Role::Reviewer || a.fresh.as_ref().is_some_and(|f| f.by == "engine");
         card(state, c, decisions_only, &mut out);

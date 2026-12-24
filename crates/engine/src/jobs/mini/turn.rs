@@ -1,0 +1,380 @@
+// One turn of the container, followed from the host to its end over as many links as it takes: its CLI is started once,
+// its streams are kept in the job's folder and its input is handed on.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::{Duration, Instant};
+
+use mork_types::job::ExitRecord;
+use mork_types::mini::{Run, Said};
+use serde::{Deserialize, Serialize};
+
+use super::keep::{Keeper, Standing};
+use super::record::{CHUNK, Ended, PIECE, STEP, Tell, Told};
+use crate::cli::live::seq_of;
+use crate::jobs::docker_attach::DockerClient;
+use crate::jobs::docker_attach::exec::Started;
+use crate::jobs::docker_attach::frame::{FrameReader, PrefixedReader, StreamKind};
+use crate::jobs::docker_attach::http::Upgraded;
+use crate::jobs::docker_attach::owned::BINARY;
+use crate::jobs::feed::Feed;
+use crate::jobs::folder::JobDir;
+use crate::jobs::supervisor;
+use crate::{clock, encoding, files, random};
+
+const FIRST_WAIT: Duration = Duration::from_millis(100);
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
+// How long a turn may be out of reach before the engine is told.
+const NOTICED: Duration = Duration::from_secs(30);
+// How long a link may say nothing: one that lives says so far more often.
+const SILENT: Duration = Duration::from_secs(20);
+const WRITE: Duration = Duration::from_secs(30);
+// The longest line a link writes: one chunk in base64, with room for its words.
+const LINE: usize = CHUNK * 2;
+
+pub(super) struct Turn {
+    keeper: Arc<Keeper>,
+    run: Run,
+    dir: JobDir,
+    job: String,
+}
+
+// `container-turn.json`: Docker's ID of the holder's process, saved before it is started.
+#[derive(Serialize, Deserialize)]
+struct Held {
+    exec: String,
+}
+
+// INVARIANT: `Lost` only when Docker or the container shows that the CLI is gone and its end unknown. Any other trouble
+// is asked again: a turn called lost while its CLI runs would let a second one start.
+enum End {
+    Ended(Ended),
+    Lost(String),
+    // It can't run, and nothing of it did.
+    Refused(String),
+    // Asked to end before anything was started.
+    Unstarted,
+}
+
+// The host's end of the turn's files: the lengths of the two streams are how far they were read.
+struct Kept {
+    out: File,
+    err: File,
+    at: (u64, u64),
+    // The whole pieces of each stream that this link was told are saved.
+    saved: Option<(u64, u64)>,
+    // When a link last brought anything.
+    heard: Instant,
+    fed: File,
+    feed: Feed<File>,
+}
+
+impl Turn {
+    pub fn new(keeper: &Arc<Keeper>, run: Run) -> Self {
+        let job = Path::new(&run.job).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        Self { keeper: Arc::clone(keeper), dir: JobDir::new(&run.job), run, job }
+    }
+
+    /// Follows the turn to its end, unless it is followed already.
+    pub fn follow(&self) {
+        if let Err(e) = self.owned() {
+            eprintln!("mini: {}: {e}", self.job);
+        }
+    }
+
+    fn owned(&self) -> io::Result<()> {
+        let lock = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(self.dir.lock())?;
+        // The engine's look at the lock holds it for a moment.
+        let mut tries = 5;
+        while !mork_sys::try_lock_exclusive(&lock)? {
+            tries -= 1;
+            if tries == 0 {
+                return Ok(()); // it is followed
+            }
+            clock::sleep(STEP);
+        }
+        if self.dir.exit_path().exists() {
+            return Ok(());
+        }
+        supervisor::claim(&self.dir)?;
+        let mut kept = self.kept()?;
+        let end = self.followed(&mut kept)?;
+        let mut exit = ExitRecord {
+            code: None,
+            signal: None,
+            ended_ms: clock::now_ms(),
+            stopped: false,
+            left: Vec::new(),
+            error: None,
+            lost: None,
+        };
+        match end {
+            End::Ended(e) => (exit.code, exit.signal, exit.error) = (e.code, e.signal, e.error),
+            End::Lost(what) => exit.lost = Some(what),
+            End::Refused(words) => exit.error = Some(words),
+            End::Unstarted => {}
+        }
+        files::write_json(&self.dir.exit_path(), &exit)
+    }
+
+    fn kept(&self) -> io::Result<Kept> {
+        let append = |path| OpenOptions::new().create(true).append(true).read(true).open(path);
+        let (out, err, fed) = (append(self.dir.out())?, append(self.dir.err())?, append(self.dir.fed())?);
+        let at = (out.metadata()?.len(), err.metadata()?.len());
+        // A line cut by a crash was never sent: only whole ones are.
+        let text = std::fs::read(self.dir.fed())?;
+        let whole = text.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        fed.set_len(whole as u64)?;
+        let seq = |line: &[u8]| {
+            let said = serde_json::from_slice::<serde_json::Value>(line).ok()?;
+            seq_of(&self.job, said.get("uuid")?.as_str()?)
+        };
+        let given = (whole > 0).then(|| text[..whole].split(|b| *b == b'\n').filter_map(seq).collect::<BTreeSet<_>>());
+        let mut feed = Feed::new(&self.dir, &self.run.live, given)?;
+        feed.speak_to(fed.try_clone()?);
+        Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed })
+    }
+
+    fn followed(&self, kept: &mut Kept) -> io::Result<End> {
+        let (mut wait, mut told) = (FIRST_WAIT, None);
+        loop {
+            let before = kept.heard;
+            let why = match self.step(kept)? {
+                Ok(end) => return Ok(end),
+                Err(why) => why,
+            };
+            if kept.heard != before {
+                wait = FIRST_WAIT;
+            }
+            if told != Some(kept.heard) && clock::elapsed(kept.heard) >= NOTICED {
+                told = Some(kept.heard);
+                self.keeper.say(&Said::Away { words: why });
+            }
+            clock::sleep(random::jittered(wait));
+            wait = (wait * 2).min(LONGEST_WAIT);
+        }
+    }
+
+    // One try: the turn's end, or why it has to be asked again. The outer error is this host's own.
+    fn step(&self, kept: &mut Kept) -> io::Result<Result<End, String>> {
+        // INVARIANT: looked at with the job's lock held and before its process is made, so once this file is written
+        // and the lock is free, a turn with no process has none ever.
+        if self.dir.end().exists() && !self.dir.container_turn().exists() {
+            return Ok(Ok(End::Unstarted));
+        }
+        let docker = match self.keeper.standing(&self.run.container) {
+            Standing::Runs(d) => d,
+            Standing::Unknown(why) => return Ok(Err(why)),
+            Standing::Gone(words) => {
+                self.keeper.say(&Said::Failed { words: words.clone(), gone: true });
+                return Ok(Ok(End::Lost(words)));
+            }
+            Standing::Stopped(d) => match self.keeper.ready(&self.run.container) {
+                said @ Said::Ready { .. } => {
+                    self.keeper.say(&said);
+                    self.keeper.watch(&self.run.container.docker, self.run.container.id.clone().unwrap_or_default());
+                    d
+                }
+                Said::Failed { words, .. } => {
+                    // Its CLI ended with the container, unless it is only Docker that is away again.
+                    let away = matches!(self.keeper.standing(&self.run.container), Standing::Unknown(_));
+                    let lost = format!("Docker stopped the container, and it can't be started again: {words}");
+                    return Ok(if away { Err(words) } else { Ok(End::Lost(lost)) });
+                }
+                _ => return Ok(Err("the container's check gave no answer".into())),
+            },
+        };
+        match self.started(&docker)? {
+            Ok(None) => self.linked(&docker, kept),
+            Ok(Some(end)) => Ok(Ok(end)),
+            Err(why) => Ok(Err(why)),
+        }
+    }
+
+    // Starts the holder unless Docker has already. None once it may run.
+    fn started(&self, docker: &DockerClient) -> io::Result<Result<Option<End>, String>> {
+        let id = self.run.container.id.as_deref().unwrap_or_default();
+        let known = files::read_json::<Held>(&self.dir.container_turn())?;
+        let first = known.is_none();
+        let exec = match known {
+            Some(held) => held.exec,
+            None => {
+                let words = [BINARY, "container-hold", &self.job].map(str::to_owned);
+                let argv: Vec<String> = words.into_iter().chain(self.run.argv.iter().cloned()).collect();
+                let exec = match docker.create_exec(id, &argv, &self.run.env, false) {
+                    Ok(exec) => exec,
+                    Err(e) => return Ok(Err(format!("Docker didn't take the turn: {e}"))),
+                };
+                files::write_json(&self.dir.container_turn(), &Held { exec: exec.clone() })?;
+                exec
+            }
+        };
+        Ok(match docker.start_exec(&exec) {
+            Ok(Started::Refused(words)) if first => {
+                Ok(Some(End::Refused(format!("the turn couldn't start in the container: {words}"))))
+            }
+            Ok(_) => Ok(None),
+            Err(e) => Err(format!("Docker didn't start the turn: {e}")),
+        })
+    }
+
+    fn linked(&self, docker: &DockerClient, kept: &mut Kept) -> io::Result<Result<End, String>> {
+        let id = self.run.container.id.as_deref().unwrap_or_default();
+        let words = [BINARY, "container-link", &self.job].map(str::to_owned);
+        let argv: Vec<String> = words.into_iter().chain([kept.at.0.to_string(), kept.at.1.to_string()]).collect();
+        let up = docker.create_exec(id, &argv, &BTreeMap::new(), true).and_then(|exec| docker.attach_exec(&exec));
+        let up = match up {
+            Ok(up) => up,
+            Err(e) => return Ok(Err(format!("Docker opened no link to the turn: {e}"))),
+        };
+        let mut to = up.stream.try_clone()?;
+        to.set_write_timeout(Some(WRITE))?;
+        let told = heard(up);
+        let end = self.exchanged(&mut to, &told, kept);
+        let _ = to.shutdown(Shutdown::Both);
+        end
+    }
+
+    fn exchanged(
+        &self,
+        to: &mut UnixStream,
+        told: &Receiver<Result<Told, String>>,
+        kept: &mut Kept,
+    ) -> io::Result<Result<End, String>> {
+        let (mut sent, mut closed, mut ending, mut gap) = (0, false, false, false);
+        // A link before this one may have ended before it dropped what the host has, and the CLI waits for that.
+        kept.saved = None;
+        let mut heard = clock::instant();
+        loop {
+            let said = told.recv_timeout(STEP);
+            if matches!(said, Ok(Ok(_))) {
+                heard = clock::instant();
+                kept.heard = heard;
+            }
+            match said {
+                Ok(Ok(Told::Ended(e))) => {
+                    return Ok(Ok(End::Ended(Ended { error: e.error.as_deref().map(brief), ..e })));
+                }
+                Ok(Ok(Told::Lost(what))) => return Ok(Ok(End::Lost(brief(&what)))),
+                // Its reply could never be whole: its CLI is ended, and the turn lost once it is gone.
+                Ok(Ok(Told::Gap)) => gap = true,
+                Ok(Ok(said)) => {
+                    if !kept.keep(&said)? {
+                        return Ok(Err("the link brought output out of its order".into()));
+                    }
+                }
+                Ok(Err(why)) => return Ok(Err(why)),
+                Err(RecvTimeoutError::Timeout) if clock::elapsed(heard) >= SILENT => {
+                    return Ok(Err("Docker brings nothing from the container any more".into()));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(Err("the link to the turn ended".into())),
+            }
+            kept.feed.step(&self.dir);
+            let mut asks = kept.input(&mut sent)?;
+            if !closed && asks.is_empty() && kept.feed.is_over() {
+                closed = true;
+                asks.push(Tell::Close);
+            }
+            if !ending && (gap || self.dir.end().exists()) {
+                ending = true;
+                asks.push(Tell::End);
+            }
+            asks.extend(kept.saved()?);
+            for ask in asks {
+                let mut line = serde_json::to_vec(&ask)?;
+                line.push(b'\n');
+                if let Err(e) = to.write_all(&line) {
+                    return Ok(Err(format!("the link to the turn broke: {e}")));
+                }
+            }
+        }
+    }
+}
+
+impl Kept {
+    // False when bytes before these are missing.
+    fn keep(&mut self, said: &Told) -> io::Result<bool> {
+        let (file, len, at, data) = match said {
+            Told::Out { at, data } => (&mut self.out, &mut self.at.0, *at, data),
+            Told::Err { at, data } => (&mut self.err, &mut self.at.1, *at, data),
+            Told::Here | Told::Gap | Told::Ended(_) | Told::Lost(_) => return Ok(true),
+        };
+        let Some(bytes) = encoding::unbase64(data).filter(|_| at == *len) else { return Ok(false) };
+        file.write_all(&bytes)?;
+        *len += bytes.len() as u64;
+        Ok(true)
+    }
+
+    // What the link wasn't sent yet of the input.
+    fn input(&mut self, sent: &mut u64) -> io::Result<Vec<Tell>> {
+        let mut asks = Vec::new();
+        loop {
+            let mut bytes = Vec::new();
+            self.fed.seek(SeekFrom::Start(*sent))?;
+            Read::by_ref(&mut self.fed).take(CHUNK as u64).read_to_end(&mut bytes)?;
+            if bytes.is_empty() {
+                return Ok(asks);
+            }
+            asks.push(Tell::Input { at: *sent, data: encoding::base64(&bytes) });
+            *sent += bytes.len() as u64;
+        }
+    }
+
+    // Once a whole piece more is on the disk, the container may drop it.
+    fn saved(&mut self) -> io::Result<Option<Tell>> {
+        let whole = Some((self.at.0 / PIECE, self.at.1 / PIECE));
+        if self.saved == whole {
+            return Ok(None);
+        }
+        self.out.sync_data()?;
+        self.err.sync_data()?;
+        self.saved = whole;
+        Ok(Some(Tell::Saved { out: self.at.0, err: self.at.1 }))
+    }
+}
+
+// Words from the container, where the seat's own processes can write them too.
+fn brief(words: &str) -> String {
+    words.chars().filter(|c| !c.is_control() || *c == '\n').take(400).collect()
+}
+
+// Reads a link's words on a thread of its own, until the link ends or says what no link does.
+fn heard(up: Upgraded) -> Receiver<Result<Told, String>> {
+    let (tell, told) = channel();
+    std::thread::spawn(move || {
+        let mut frames = FrameReader::new(PrefixedReader::new(up.trailing, up.stream));
+        let (mut line, mut words) = (Vec::new(), String::new());
+        let why = loop {
+            let frame = match frames.next_frame() {
+                Ok(Some(f)) => f,
+                Ok(None) => break format!("the link to the turn ended: {}", words.trim()),
+                Err(e) => break format!("the link to the turn broke: {e}"),
+            };
+            if frame.stream == StreamKind::Stderr {
+                words = brief(&String::from_utf8_lossy(&frame.payload));
+                continue;
+            }
+            line.extend_from_slice(&frame.payload);
+            while let Some(end) = line.iter().position(|b| *b == b'\n') {
+                let one: Vec<u8> = line.drain(..=end).collect();
+                let said = serde_json::from_slice(&one).map_err(|e| format!("the link's words can't be read: {e}"));
+                let over = said.is_err();
+                if tell.send(said).is_err() || over {
+                    return;
+                }
+            }
+            if line.len() > LINE {
+                break "the link sent a line that is too long".to_owned();
+            }
+        };
+        let _ = tell.send(Err(why));
+    });
+    told
+}

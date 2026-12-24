@@ -87,8 +87,8 @@ impl Engine {
             self.end_reported(id, &dir);
             return;
         }
-        if self.in_sandbox(id) && !dir.exit_path().exists() {
-            self.take_over(id, &dir, claimed);
+        if self.reach_boxed(id, &dir, claimed) {
+            // Its CLI may run on with nobody following it.
         } else if claimed {
             self.settle(id);
         } else if clock::elapsed(self.live_of(id).spawned) > CLAIM_WAIT {
@@ -105,10 +105,15 @@ impl Engine {
     fn end_reported(&mut self, id: &JobId, dir: &JobDir) {
         let stopping = self.state.jobs.get(id).is_none_or(|j| j.stop_requested);
         let wall = self.state.jobs.get(id).map(|j| j.spec.wall);
+        let contained = self.in_container(id);
         let Some(live) = self.live.get_mut(id) else { return };
         let reported = matches!(&live.stream.result, Some(Ok(v)) if !v.is_string());
         if stopping || live.ended || live.cli != Some(Cli::Claude) || !reported {
             return;
+        }
+        if contained {
+            live.ended = true;
+            return self.ask_end(id, dir);
         }
         let Ok(Some(run)) = dir.run() else { return };
         live.ended = true;
@@ -299,7 +304,7 @@ impl Engine {
             self.settle_vibe_flags(&stream);
         }
         let exit_facts = exit.as_ref().map(|e| (e.stopped, e.error.clone()));
-        let lost = dir.turn().ok().flatten().and_then(|t| t.lost);
+        let lost = self.lost_of(&job, &dir, exit.as_ref());
         let words = || self.cli_words(&dir);
         let result = stream.result.clone();
         let mut end = mork_core::agents::recovery::end_of(job.stop_requested, exit_facts, result, lost, session, words);
@@ -463,7 +468,7 @@ impl Engine {
     /// none holding the lock, end the job's processes here.
     pub(super) fn stop_job(&mut self, id: &JobId) {
         let dir = self.job_dir(id);
-        if self.in_sandbox(id) && self.end_sandbox_turn(id, &dir) {
+        if self.end_boxed(id, &dir) {
             return;
         }
         if dir.lock_held()

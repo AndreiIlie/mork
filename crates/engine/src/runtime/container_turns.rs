@@ -1,0 +1,132 @@
+// A turn whose Claude runs in its seat's Docker container: its job, the asks that have the container's Mini-Mork run and
+// follow it, its stop, and what is said of it once it is lost.
+
+use std::collections::BTreeMap;
+
+use mork_core::agents::turns::TurnPlan;
+use mork_core::container::of_seat;
+use mork_core::decide::{Event, JobEnd};
+use mork_types::JobId;
+use mork_types::container::{Container, Phase};
+use mork_types::job::{ExitRecord, InContainer};
+use mork_types::mini::{Ask, Recorded, Run};
+use mork_types::state::Job;
+
+use super::Engine;
+use super::sandbox_turns::BoxedTurn;
+use super::watch::CLAIM_WAIT;
+use crate::clock;
+use crate::jobs::docker_attach::owned;
+use crate::jobs::folder::JobDir;
+
+impl Engine {
+    pub(super) fn container_turn(&self, plan: &TurnPlan) -> Result<(Job, Option<String>), String> {
+        let a = &plan.agent;
+        let c = of_seat(&self.state, a).ok_or("its container is gone")?;
+        let turn =
+            BoxedTurn { place: "container", program: owned::BINARY, skills: None, cwd: "", env: BTreeMap::new() };
+        let (mut job, session) = self.boxed_turn(plan, turn)?;
+        let env = super::sandbox_turns::boxed_env(a, &c.card, &c.project);
+        job.spec.container = Some(InContainer { name: c.name.clone(), env });
+        Ok((job, Some(session)))
+    }
+
+    pub(super) fn in_container(&self, id: &JobId) -> bool {
+        self.state.jobs.get(id).is_some_and(|j| j.spec.container.is_some())
+    }
+
+    // The container the turn runs in, while Docker may still have it.
+    fn container_of(&self, id: &JobId) -> Option<&Container> {
+        let name = &self.state.jobs.get(id)?.spec.container.as_ref()?.name;
+        self.state.containers.get(name).filter(|c| c.phase != Phase::Gone)
+    }
+
+    /// Asks the container's Mini-Mork to run the turn or go on with it: asked twice, it runs once.
+    pub(super) fn ask_run(&self, id: &JobId) {
+        let (Some(c), Some(job)) = (self.container_of(id), self.state.jobs.get(id)) else { return };
+        let (Some(within), Some(live)) = (&job.spec.container, &job.spec.live) else { return };
+        let run = Run {
+            container: Recorded::of(c),
+            job: self.job_dir(id).dir.display().to_string(),
+            argv: job.spec.argv.clone(),
+            env: within.env.clone(),
+            live: live.clone(),
+        };
+        self.ask_container(&c.name, Ask::Run(Box::new(run)));
+    }
+
+    /// A Mini-Mork that was just reached goes on with its container's turn.
+    pub(super) fn follow_again(&self, name: &str) {
+        let of = |j: &&Job| j.settled.is_none() && j.spec.container.as_ref().is_some_and(|c| c.name == name);
+        for job in self.state.jobs.values().filter(of) {
+            let dir = self.job_dir(&job.id);
+            if dir.exists() && !dir.lock_held() && !dir.exit_path().exists() {
+                self.ask_run(&job.id);
+            }
+        }
+    }
+
+    /// Has a turn outside a wall of this host, which has no end yet and nobody to follow it, followed again; false for any
+    /// other.
+    pub(super) fn reach_boxed(&mut self, id: &JobId, dir: &JobDir, claimed: bool) -> bool {
+        if dir.exit_path().exists() {
+            return false;
+        }
+        if self.in_sandbox(id) {
+            self.take_over(id, dir, claimed);
+            return true;
+        }
+        let contained = self.in_container(id);
+        if contained {
+            self.reach_turn(id, dir);
+        }
+        contained
+    }
+
+    /// Asks such a turn to end; false for any other, and for one of which nothing can run.
+    pub(super) fn end_boxed(&mut self, id: &JobId, dir: &JobDir) -> bool {
+        if self.in_container(id) && dir.exists() {
+            self.end_container_turn(id, dir);
+            return true;
+        }
+        self.in_sandbox(id) && self.end_sandbox_turn(id, dir)
+    }
+
+    // A turn that nobody follows: asked for again, unless it never began or can't go on.
+    fn reach_turn(&mut self, id: &JobId, dir: &JobDir) {
+        if clock::elapsed(self.live_of(id).spawned) < CLAIM_WAIT {
+            return;
+        }
+        self.live_of(id).spawned = clock::instant();
+        if self.state.jobs.get(id).is_some_and(|j| j.stop_requested) && self.end_container_turn(id, dir) {
+            return;
+        }
+        // With no container left, what reached the host is all there will be.
+        if self.container_of(id).is_none() {
+            self.settle(id);
+            return;
+        }
+        self.ask_run(id);
+    }
+
+    // Asks the turn to end; true when it is settled at once, as nothing of it began or ever will.
+    fn end_container_turn(&mut self, id: &JobId, dir: &JobDir) -> bool {
+        self.ask_end(id, dir);
+        // INVARIANT: in this order. Whoever takes the lock from here on finds `end` before it makes a process.
+        let began = !dir.end().exists() || dir.lock_held() || dir.container_turn().exists();
+        if !began && !dir.exit_path().exists() {
+            self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Stopped });
+            return true;
+        }
+        false
+    }
+
+    /// What is known to be lost of a turn that ran outside a wall of this host.
+    pub(super) fn lost_of(&self, job: &Job, dir: &JobDir, exit: Option<&ExitRecord>) -> Option<String> {
+        match (&job.spec.container, exit) {
+            (None, _) => dir.turn().ok().flatten().and_then(|t| t.lost),
+            (Some(_), Some(exit)) => exit.lost.clone(),
+            (Some(c), None) => Some(format!("Docker no longer has the container {}", c.name)),
+        }
+    }
+}

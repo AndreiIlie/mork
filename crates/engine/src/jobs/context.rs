@@ -341,6 +341,7 @@ impl Context {
             launch: self.launch,
             live: None,
             sandbox: None,
+            container: None,
             retired_bwrap: (),
         }
     }

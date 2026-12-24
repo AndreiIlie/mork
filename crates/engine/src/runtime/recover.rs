@@ -26,15 +26,15 @@ impl Engine {
         let dir = self.job_dir(id);
         let job = self.state.jobs.get(id);
         let stop = job.is_some_and(|j| j.stop_requested);
-        let in_sandbox = job.is_some_and(|j| j.spec.sandbox.is_some());
+        let boxed = job.is_some_and(|j| j.spec.is_boxed());
         let o = Observed {
             folder: dir.exists(),
             claim: dir.claim_path().exists(),
             lock_held: dir.lock_held(),
             exit: dir.exit_path().exists(),
             run: dir.run_path().exists(),
-            // Unclaimed and with no file of its turn, no client has asked Docker for anything yet.
-            in_sandbox: in_sandbox && (dir.claim_path().exists() || dir.turn_file().exists()),
+            // Unclaimed and with no file of its turn, nobody has asked Docker for anything yet.
+            boxed: boxed && (dir.claim_path().exists() || dir.turn_file().exists() || dir.container_turn().exists()),
         };
         match recover(o, stop) {
             Recovery::SettleStopped => {

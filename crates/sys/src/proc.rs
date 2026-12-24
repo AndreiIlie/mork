@@ -134,6 +134,33 @@ pub fn prepare_guard_spawn(cmd: &mut std::process::Command) {
     prepare_spawn(cmd, None, None, true, libc::SIGTERM);
 }
 
+/// The child never outlives the caller (SIGKILL on parent death) and leads its own group. Only descriptors that close at
+/// exec may be open: a program that can't run is then an error of `spawn`.
+pub fn prepare_held_spawn(cmd: &mut std::process::Command) {
+    let parent = std::process::id().cast_signed();
+    cmd.process_group(0);
+    // SAFETY: the hook calls only async-signal-safe functions, and allocates nothing.
+    unsafe {
+        cmd.pre_exec(move || die_with(parent, libc::SIGKILL));
+    }
+}
+
+// Between fork and exec: `death` comes once the thread that forked is gone.
+fn die_with(parent: i32, death: i32) -> io::Result<()> {
+    // SAFETY: prctl, getppid and _exit with integers; all are async-signal-safe.
+    unsafe {
+        if libc::prctl(libc::PR_SET_PDEATHSIG, death, 0, 0, 0) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // The parent died before the signal was set: it would never come. An error std can't
+        // report aborts, a core dump holding the app's lock and sockets: it ends (fac-184).
+        if libc::getppid() != parent {
+            libc::_exit(1);
+        }
+    }
+    Ok(())
+}
+
 /// Preserves both the bwrap status pipe and the wall's bootstrap socket until exec.
 pub fn prepare_bridge_spawn(cmd: &mut std::process::Command, status: i32, bridge: i32) {
     prepare_spawn(cmd, Some(status), Some(bridge), false, libc::SIGKILL);
@@ -142,17 +169,9 @@ pub fn prepare_bridge_spawn(cmd: &mut std::process::Command, status: i32, bridge
 fn prepare_spawn(cmd: &mut std::process::Command, keep: Option<i32>, bridge: Option<i32>, own_group: bool, death: i32) {
     let parent = std::process::id().cast_signed();
     let hook = move || -> io::Result<()> {
-        // SAFETY: prctl, getppid, _exit and dup2 with integers, in the child between fork and
-        // exec; all are async-signal-safe.
+        die_with(parent, death)?;
+        // SAFETY: fcntl, dup2 and setpgid with integers, in the child between fork and exec; all are async-signal-safe.
         unsafe {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, death, 0, 0, 0) != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // The parent died before the signal was set: it would never come. An error std can't
-            // report aborts, a core dump holding the app's lock and sockets: it ends (fac-184).
-            if libc::getppid() != parent {
-                libc::_exit(1);
-            }
             // Preserve the bridge source before descriptor 3 can be overwritten.
             let bridge_copy = bridge.map(|fd| libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 5));
             if bridge_copy == Some(-1) {

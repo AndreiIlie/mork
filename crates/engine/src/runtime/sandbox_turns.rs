@@ -9,8 +9,7 @@ use mork_core::sandbox::of_seat;
 use mork_types::JobId;
 use mork_types::config::Cli;
 use mork_types::job::{InSandbox, JobKind, Live, WallMode};
-use mork_types::sandbox::Sandbox;
-use mork_types::state::Job;
+use mork_types::state::{Agent, Job};
 
 use super::Engine;
 use super::pump::{job_of, turn_prompt};
@@ -22,10 +21,20 @@ use crate::{cli, clock, files, random};
 
 const LONGEST_WAIT: u64 = 30;
 
-// All that Claude is told by its environment there: no setting of this host's, and no job a script could outlive.
-fn vm_env(a: &mork_types::state::Agent, s: &Sandbox) -> BTreeMap<String, String> {
-    let identity =
-        [("MORK_AGENT", a.key.as_str()), ("MORK_CARD", s.card.as_str()), ("MORK_PROJECT", s.project.as_str())];
+/// What a turn outside a wall of this host is made with, beside its plan.
+pub(super) struct BoxedTurn<'a> {
+    /// What holds it, in words.
+    pub place: &'a str,
+    /// Mork's own build, where the turn's hooks find it.
+    pub program: &'a str,
+    pub skills: Option<&'a str>,
+    pub cwd: &'a str,
+    pub env: BTreeMap<String, String>,
+}
+
+/// All that Claude is told by its environment there: no setting of this host's, and no job a script could outlive.
+pub(super) fn boxed_env(a: &Agent, card: &str, project: &str) -> BTreeMap<String, String> {
+    let identity = [("MORK_AGENT", a.key.as_str()), ("MORK_CARD", card), ("MORK_PROJECT", project)];
     identity.into_iter().chain(crate::jobs::context::CLAUDE_ENV).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
 }
 
@@ -33,12 +42,25 @@ impl Engine {
     pub(super) fn sandbox_turn(&self, plan: &TurnPlan) -> Result<(Job, Option<String>), String> {
         let a = &plan.agent;
         let s = of_seat(&self.state, a).ok_or("its sandbox is gone")?;
+        let vm = s.vm.as_ref().ok_or("the sandbox isn't made yet")?;
+        let skills = self.ctx.skills.as_deref().and_then(sandbox::skills_at);
+        let (skills, env) = (skills.as_deref(), sandbox::host_env());
+        let turn = BoxedTurn { place: "sandbox", program: sandbox::PROGRAM, skills, cwd: &vm.source, env };
+        let (mut job, session) = self.boxed_turn(plan, turn)?;
+        job.spec.env.insert("MORK_JOB".into(), job.id.as_str().to_owned());
+        let account = self.seat_of(&a.key)?.account;
+        let account = account.ok_or("the turn has no Claude account to compare the sandbox's with")?;
+        job.spec.sandbox = Some(InSandbox { card: s.card.clone(), account, env: boxed_env(a, &s.card, &s.project) });
+        Ok((job, Some(session)))
+    }
+
+    /// The job of such a turn, and its session.
+    pub(super) fn boxed_turn(&self, plan: &TurnPlan, turn: BoxedTurn<'_>) -> Result<(Job, String), String> {
+        let a = &plan.agent;
         let seat = &self.seat_of(&a.key)?;
         if seat.cli != Cli::Claude {
-            return Err(format!("a sandbox runs only Claude, and {} is given {}", a.key, seat.cli.as_str()));
+            return Err(format!("a {} runs only Claude, and {} is given {}", turn.place, a.key, seat.cli.as_str()));
         }
-        let account = seat.account.clone().ok_or("the turn has no Claude account to compare the sandbox's with")?;
-        let vm = s.vm.as_ref().ok_or("the sandbox isn't made yet")?;
         let now = clock::now_ms();
         let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
         let schema = mork_core::agents::reply::schema_of(a, seat.cli, self.ctx.config.mork.project.is_some());
@@ -46,19 +68,15 @@ impl Engine {
             Some(id) => id.to_string(),
             None => random::uuid().map_err(|e| e.to_string())?,
         };
-        let skills = self.ctx.skills.as_deref().and_then(sandbox::skills_at);
-        let dirs = cli::claude::Dirs { images: None, skills: skills.as_deref(), program: Some(sandbox::PROGRAM) };
+        let dirs = cli::claude::Dirs { images: None, skills: turn.skills, program: Some(turn.program) };
         let (style, cap) = (self.style(a), self.ctx.config.mork.context_cap());
         let argv = cli::claude::argv(seat, &session, plan.resume, &schema, dirs, style.as_deref(), cap);
-        let mut env = sandbox::host_env();
-        env.insert("MORK_JOB".into(), id.as_str().to_owned());
         let places = WallPlaces::default();
-        let mut spec = self.ctx.spec(&id, JobKind::Turn, &a.key, argv, &vm.source, &places, env, None, now);
+        let mut spec = self.ctx.spec(&id, JobKind::Turn, &a.key, argv, turn.cwd, &places, turn.env, None, now);
         spec.mounts.clear();
         spec.wall = WallMode::None;
         spec.live = Some(Live::Claude { session: session.clone() });
-        spec.sandbox = Some(InSandbox { card: s.card.clone(), account, env: vm_env(a, s) });
-        // The session is in the sandbox, out of a short retry's sight: each try sends its whole request.
+        // The session is out of a short retry's sight there: each try sends its whole request.
         let files = BTreeMap::from([("schema.json".to_owned(), schema.to_string())]);
         let mut job = job_of(spec, turn_prompt(plan, None, &[], ""), files);
         job.continues = plan.short.as_ref().and(plan.request.clone());
@@ -67,7 +85,7 @@ impl Engine {
         job.entity_not_found_retried = plan.entity_not_found_retried;
         (job.corrects, job.retry_of) = (plan.corrects.clone(), plan.retry_of.clone());
         job.staged.clone_from(&plan.staged);
-        Ok((job, Some(session)))
+        Ok((job, session))
     }
 
     pub(super) fn in_sandbox(&self, id: &JobId) -> bool {

@@ -31,9 +31,6 @@ const LONGEST_WAIT: Duration = Duration::from_secs(5);
 // How long a seat's turn waits for a Mini-Mork that can't be reached before it is held.
 const UNREACHED: Duration = Duration::from_secs(10);
 
-/// What a turn is told until turns run in containers.
-pub(super) const NO_TURNS: &str = "its container is ready, and this build runs no turn in one yet";
-
 // A container's connection, kept by a thread of its own that opens it again whenever it ends.
 #[derive(Debug)]
 struct Link {
@@ -198,7 +195,7 @@ impl Engine {
         let Some(link) = self.links.0.get_mut(&name) else { return };
         let said = match heard {
             Heard::Said(said) => {
-                if !matches!(said, Said::Hello { .. } | Said::Stopped) {
+                if !matches!(said, Said::Hello { .. } | Said::Stopped | Said::Away { .. }) {
                     link.asked = false;
                 }
                 said
@@ -216,11 +213,20 @@ impl Engine {
                 Said::Failed { words: why, gone: false }
             }
         };
-        let known = matches!(said, Said::Hello { .. } | Said::Created { .. });
+        let greeted = matches!(said, Said::Hello { .. });
+        let known = greeted || matches!(said, Said::Created { .. });
         self.apply(&Event::ContainerSaid { name: name.clone(), said });
         if known {
             self.serve_calls(&name);
         }
+        if greeted {
+            self.follow_again(&name);
+        }
+    }
+
+    /// Asks the container's Mini-Mork for something; false while it can't be reached.
+    pub(super) fn ask_container(&self, name: &str, ask: Ask) -> bool {
+        self.links.0.get(name).is_some_and(|link| link.ask(ask))
     }
 
     // Its scripts speak between turns too, so its Mini-Mork is told at once whose requests to take.

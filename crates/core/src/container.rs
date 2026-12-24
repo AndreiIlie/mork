@@ -5,7 +5,7 @@ use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
 use mork_types::container::{Container, Phase};
 use mork_types::mini::{Recorded, Said};
-use mork_types::state::{Agent, AgentStatus, Settlement};
+use mork_types::state::{Agent, AgentStatus, Fresh, MessageKind, Sender, Settlement};
 use mork_types::{AgentKey, CardId, Command};
 use serde_json::{Value, json};
 
@@ -71,6 +71,39 @@ pub fn refused_inside(cmd: &Command) -> Option<&'static str> {
     })
 }
 
+/// What a turn in a container is told beside its request: a restart since its last turn, and images it can't see.
+pub(crate) fn turn_line(state: &State, a: &Agent, images: usize) -> Option<String> {
+    let c = of_seat(state, a)?;
+    let mut out = if c.restarted { crate::sandbox::restarted("container") } else { String::new() };
+    out.push_str(&crate::sandbox::unshown("container", images));
+    Some(out)
+}
+
+/// A turn begins in the container: what it was told of a restart is said.
+pub(crate) fn launched(p: &mut Poster<'_>, a: &Agent) {
+    if let Some(c) = of_seat(p.state, a).filter(|c| c.restarted).cloned() {
+        put(p, Container { restarted: false, ..c });
+    }
+}
+
+/// How a container seat's place differs from the wall its manual describes.
+pub(crate) fn section(state: &State, a: &Agent) -> &'static str {
+    if holds(state, a) { SECTION } else { "" }
+}
+
+const SECTION: &str = "\n## Your place: a Docker container\n\n\
+You run in a container of your own, not in a wall: this section replaces the manual's \"Your wall\".\n\
+The container and its files stay between your turns, `/tmp` included, until your seat ends. It was empty when it was \
+made.\n\
+Nothing of the host is here: not your card's clone or its `.git/mork/handoff/`, the shared `work/` folder, `/data`, \
+your `io/` folder or your skills. Put what others need from you into your reply or a message.\n\
+The container has no network.\n\
+`mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `mork test`, `watch`, \
+previews and `door file.get` don't: run checks and tests directly.\n\
+A background task of your own ends with your turn. To leave a script running, start it with \
+`setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
+You can't be shown images, and your replies and messages can carry none.\n";
+
 /// What `mork test` is told in a container.
 pub const NO_SLOT: &str = "a container takes no test slot: run the project's own checks and tests directly in it";
 
@@ -110,6 +143,14 @@ pub(crate) fn named(state: &State, key: &AgentKey, made: &Result<(String, String
     match made.clone().and_then(|m| set.map(|s| (m, s)).ok_or_else(section)) {
         Err(words) => hold(&mut p, a.clone(), &words),
         Ok(((name, docker), set)) => {
+            // Its session was in the container this one replaces.
+            if a.session_started {
+                let mut a = a.clone();
+                let by = Sender::Engine.label();
+                let f = Fresh { replaces: a.session.clone(), by, at: ctx.now, pending: false, vendor: None };
+                crate::agents::fresh::replace(state, &mut a, f);
+                p.put_agent(a);
+            }
             let data = json!({"name": name, "agent": key, "run": card.run, "image": set.image});
             p.journal("container.named", Some(card.id.as_str()), data);
             let c = Container {
@@ -124,6 +165,7 @@ pub(crate) fn named(state: &State, key: &AgentKey, made: &Result<(String, String
                 id: None,
                 protocol: None,
                 phase: Phase::Creating,
+                since: None,
                 up: false,
                 restarted: false,
             };
@@ -145,16 +187,17 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
         p.journal(kind, Some(card.as_str()), data);
     };
     match said {
-        Said::Hello { protocol, .. } => c.protocol = Some(*protocol),
+        // A Mini-Mork just started watches nothing yet, so the next turn has the container checked first.
+        Said::Hello { protocol, .. } => (c.protocol, c.up) = (Some(*protocol), false),
         Said::Created { id, image_id, adopted } => {
             (c.id, c.image_id) = (Some(id.clone()), Some(image_id.clone()));
             tell(&mut p, "container.created", json!({"adopted": adopted}));
         }
         // A container being removed is of no more use to its seat.
         _ if c.phase == Phase::Retiring => return d,
-        Said::Ready { started } => {
-            c.restarted |= *started && c.phase == Phase::Live;
-            (c.phase, c.up) = (Phase::Live, true);
+        Said::Ready { started, since } => {
+            c.restarted |= c.since.as_ref().is_some_and(|s| s != since);
+            (c.phase, c.up, c.since) = (Phase::Live, true, Some(since.clone()));
             tell(&mut p, "container.live", json!({"started": started}));
         }
         Said::Stopped => {
@@ -167,9 +210,18 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
                 c.phase = Phase::Gone;
             }
             tell(&mut p, "container.failed", json!({"words": words, "gone": gone}));
-            if let Some(a) = state.agents.get(&c.agent) {
+            // A turn lost in it raises its own ask.
+            if let Some(a) = state.agents.get(&c.agent).filter(|a| waits(a)) {
                 hold(&mut p, a.clone(), words);
             }
+        }
+        Said::Away { words } => {
+            tell(&mut p, "container.away", json!({"words": words}));
+            let text = format!(
+                "{}'s turn can't be followed for now: {words}. It is neither settled nor run again, and Mork keeps trying.",
+                c.agent
+            );
+            p.post(card.as_str(), Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
         }
         // A request is its caller's command, and never comes here.
         Said::Retired { .. } | Said::Asked { .. } => return d,
@@ -179,6 +231,10 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
     }
     p.finish(&mut d);
     d
+}
+
+fn waits(a: &Agent) -> bool {
+    a.owed.is_some() && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
 }
 
 // The seat's turn stays owed behind a red ask until `resume`; a closing turn is given up.

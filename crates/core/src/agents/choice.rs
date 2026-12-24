@@ -185,7 +185,7 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
     let penalties = penalties(p, &view, a, card.as_ref(), at, ctx.config);
-    let sandboxed = card.as_ref().is_some_and(|c| crate::sandbox::holds_seat(p, &c.id, a));
+    let boxed = card.as_ref().is_some_and(|c| c.contained || crate::sandbox::holds_seat(p, &c.id, a));
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
         let penalty = penalties.of(&key.model);
@@ -194,7 +194,7 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
             if pin.is_some_and(|pin| pin != pool) {
                 continue;
             }
-            let allowed = (key.cli == Cli::Claude || !sandboxed)
+            let allowed = (key.cli == Cli::Claude || !boxed)
                 && without != Some(pool.as_str())
                 && !a.refused_clis.contains(&key.cli);
             let check = eligible(p.state, ctx, seat, at, key, account, &pool, &reserved, None);

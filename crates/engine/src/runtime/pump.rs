@@ -121,16 +121,13 @@ impl Engine {
         }
         self.sweep_closing_dirs();
         for key in turns::due(&self.state, self.ctx_now()) {
-            // A container's seat never runs on the host.
-            if self.state.agents.get(&key).is_some_and(|a| mork_core::container::holds(&self.state, a)) {
-                self.apply(&Event::TurnUnmade { agent: key, reason: super::containers::NO_TURNS.into() });
-                continue;
-            }
             // An unwalled seat's turn needs no wall (fac-25).
             let seat = self.seat_of(&key);
             let mode = seat.as_ref().map_or(WallMode::Full, |s| self.ctx.wall_of(s));
-            // A turn in a sandbox needs neither a wall nor a folder here.
-            let boxed = self.state.agents.get(&key).is_some_and(|a| sandbox::of_seat(&self.state, a).is_some());
+            // A turn in a container or sandbox needs neither a wall nor a folder here, and never runs on the host.
+            let agent = self.state.agents.get(&key);
+            let contained = agent.is_some_and(|a| mork_core::container::holds(&self.state, a));
+            let boxed = contained || agent.is_some_and(|a| sandbox::of_seat(&self.state, a).is_some());
             if !boxed
                 && mode == WallMode::Full
                 && let Some(reason) = wall_unavailable()
@@ -150,7 +147,12 @@ impl Engine {
             let ctx = self.ctx_now();
             let codex_exec = seat.is_ok_and(|s| s.cli == Cli::Codex && mode == WallMode::None);
             let Some(plan) = turns::plan(&self.state, &key, ctx, codex_exec) else { continue };
-            let (job, session) = match if boxed { self.sandbox_turn(&plan) } else { self.turn_job(&plan) } {
+            let made = match (contained, boxed) {
+                (true, _) => self.container_turn(&plan),
+                (_, true) => self.sandbox_turn(&plan),
+                _ => self.turn_job(&plan),
+            };
+            let (job, session) = match made {
                 Ok(j) => j,
                 Err(e) => {
                     // Held until something changes, so it is said once, not every tick (fac-146).
@@ -367,7 +369,7 @@ impl Engine {
         self.start_supervisor(id);
     }
 
-    /// Starts the supervisor for a job whose folder is ready.
+    /// Starts the supervisor for a job whose folder is ready; a container's Mini-Mork runs its turns instead.
     pub(super) fn start_supervisor(&mut self, id: &JobId) {
         if let Some(job) = self.state.jobs.get(id)
             && let Err(why) = place::verify_vibe_launch(&self.opts.home, job, &self.views_cache.vibe_status)
@@ -376,9 +378,14 @@ impl Engine {
             self.settle_cut(id);
             return;
         }
-        let dir = self.opts.home.job(id.as_str());
-        if let Err(e) = launch::start_supervisor(&self.opts.bin, &dir, self.opts.home.root()) {
-            self.log(&format!("{id}: {e}"));
+        // A container's Mini-Mork that can't be asked now is asked once it can.
+        if !self.in_container(id) {
+            let dir = self.opts.home.job(id.as_str());
+            if let Err(e) = launch::start_supervisor(&self.opts.bin, &dir, self.opts.home.root()) {
+                self.log(&format!("{id}: {e}"));
+            }
+        } else if !self.job_dir(id).lock_held() {
+            self.ask_run(id);
         }
         let cli = super::watch::cli_of(&self.state, id);
         let mut stream = self.stream_for(id);
@@ -410,6 +417,7 @@ impl Engine {
     /// A stream's reader, with the folder its paths are shortened against.
     pub(super) fn stream_for(&self, id: &JobId) -> cli::StreamState {
         let (cwd, home) = match self.state.jobs.get(id) {
+            Some(j) if j.spec.container.is_some() => (String::new(), String::new()),
             Some(j) if j.spec.sandbox.is_some() => (j.spec.cwd.clone(), "/home/agent".to_owned()),
             Some(j) => (j.spec.cwd.clone(), j.spec.env.get("HOME").cloned().unwrap_or_default()),
             None => (String::new(), String::new()),

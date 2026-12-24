@@ -114,6 +114,9 @@ pub struct JobSpec {
     /// A turn whose CLI runs in its card's Docker Sandbox: `argv` and `cwd` are the VM's, `env` the host client's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<InSandbox>,
+    /// A turn whose CLI runs in its seat's Docker container: `argv` is the container's, `cwd` empty, the image's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<InContainer>,
     /// The bwrap path an older build's record holds: accepted and dropped, never written. A wall runs the system's.
     #[serde(default, rename = "bwrap", skip_serializing, deserialize_with = "dropped")]
     pub retired_bwrap: (),
@@ -129,6 +132,11 @@ impl JobSpec {
     pub fn host_cwd(&self) -> &str {
         self.host_cwd.as_deref().unwrap_or(&self.cwd)
     }
+
+    /// Whether its CLI runs in a sandbox or a container, where it may outlive whatever follows it on the host.
+    pub fn is_boxed(&self) -> bool {
+        self.sandbox.is_some() || self.container.is_some()
+    }
 }
 
 /// What the host client of a sandbox's turn is told.
@@ -139,6 +147,15 @@ pub struct InSandbox {
     /// The configured Claude pool whose login the sandbox's sign-in must match.
     pub account: String,
     /// The variables its CLI gets beside the VM's own.
+    pub env: BTreeMap<String, String>,
+}
+
+/// The container a turn runs in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InContainer {
+    pub name: String,
+    /// The variables its CLI gets beside the container's own.
     pub env: BTreeMap<String, String>,
 }
 
@@ -219,6 +236,9 @@ pub struct ExitRecord {
     pub left: Vec<i32>,
     /// Why the wall didn't start, when it didn't.
     pub error: Option<String>,
+    /// What was lost of a container's turn, whose end nobody recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost: Option<String>,
 }
 
 /// `[slice]` of `mork.toml`: the weights and memory cap of `mork_work.slice`, where every
