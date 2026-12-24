@@ -71,8 +71,8 @@ pub struct Context {
     pub telemetry: BTreeMap<String, String>,
     /// The running binary's skills as the engine wrote them out at start (fac-88); none elsewhere.
     pub skills: Option<PathBuf>,
-    // The access folder: a seat runs as the engine's user, so its socket would take one for the operator.
-    access: Option<PathBuf>,
+    // Access folders: a seat runs as the engine's user, so their sockets would take one for the operator.
+    access: Vec<PathBuf>,
 }
 
 impl Context {
@@ -80,7 +80,7 @@ impl Context {
     pub fn new(home: Home, config: Config, bin: PathBuf, telemetry: BTreeMap<String, String>) -> Self {
         let var = |k: &str, d: &str| std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| d.to_owned());
         Self {
-            access: crate::access::served(&home).filter(|p| p.is_dir()),
+            access: crate::access::hidden(&home),
             home,
             config,
             bin,
@@ -95,6 +95,13 @@ impl Context {
             user: var("USER", "mork"),
             telemetry,
             skills: None,
+        }
+    }
+
+    /// Adds access folders that walls built from this context must show empty.
+    pub fn hide_access(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        for path in paths {
+            crate::access::push_hidden(&mut self.access, &self.home, path);
         }
     }
 

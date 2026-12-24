@@ -260,7 +260,8 @@ An orchestrator there uses `orchestrator_waits = true` and runs `wakes` again af
 The engine's desktop notifications don't reach that account.
 `say --images` and an orchestrator's `door file.get` carry the file's bytes over the socket, as their entries say.
 
-**Going back to a build without `MORK_ACCESS`** shuts the group out until a newer build runs again.
+**Going back to a build without `MORK_ACCESS`** requires a full stop and start: `reload` refuses it while `MORK_ACCESS` is active, because an older build would keep the access socket open without hiding it from walls.
+A full start of that build binds a private socket and shuts the group out until a newer build runs again.
 To stop using it, unset the variable and restart the engine fully.
 
 **Checking the accounts** takes a disposable machine with the engine's user, a user whose primary group is the operator group, one with it as a supplementary group and one outside it.
@@ -1047,7 +1048,7 @@ New sessions receive the shared manual sections for their role and their role's 
 A process restart or reload doesn't end agent sessions.
 Answers `{"reload": {"target", "id"}}`.
 Refused when a reload is already under way, nothing is pinned and no target is given, `[mork] project` is unset (with or without a target), or for any of `pin`'s reasons.
-Also refused while a sandbox exists whose section `mork.toml` no longer has as it was (see `sandbox`, above).
+Also refused while a sandbox exists whose section `mork.toml` no longer has as it was (see `sandbox`, above), or while `MORK_ACCESS` is active and the target build lacks it.
 A failed reload is said in main, and the old build carries on.
 
 Example: `mork ctl reload`

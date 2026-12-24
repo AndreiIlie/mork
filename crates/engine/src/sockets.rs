@@ -217,6 +217,11 @@ impl Shared {
         })
     }
 
+    /// Whether this engine serves an operator access folder.
+    pub(crate) fn has_access(&self) -> bool {
+        self.access.is_some()
+    }
+
     // A client finds the running build beneath the home its hello names: the operator group can't enter the
     // private one, and a wall doesn't show the access folder.
     fn home_of(&self, origin: Origin) -> String {

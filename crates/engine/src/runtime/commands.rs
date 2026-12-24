@@ -373,7 +373,7 @@ impl Engine {
         if let Some(why) = self.sandbox_reload_refusal() {
             return err(ErrorCode::Refused, why);
         }
-        if let Err(e) = builds::check_target_config(&self.opts.home, &full) {
+        if let Err(e) = builds::check_target_config(&self.opts.home, &full, self.shared.has_access()) {
             return err(ErrorCode::Refused, e.to_string());
         }
         let id = crate::random::uuid().map_err(|e| ErrorBody::new(ErrorCode::Refused, e.to_string()))?;

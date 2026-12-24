@@ -86,14 +86,16 @@ fn spec_of(s: &Scratch, real: &Home, planted: &Planted) -> Spec {
         token("merge-token"),
     ];
     let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/run/user/1000".into());
+    let mut absent = vec![
+        s.home.mork_sock().display().to_string(),
+        real.mork_sock().display().to_string(),
+        "/run/dbus/system_bus_socket".into(),
+        format!("{runtime}/bus"),
+    ];
+    absent.extend(s.real_access().iter().map(|p| p.join("mork.sock").display().to_string()));
     Spec {
         secrets: secrets.into_iter().flatten().collect(),
-        absent: vec![
-            s.home.mork_sock().display().to_string(),
-            real.mork_sock().display().to_string(),
-            "/run/dbus/system_bus_socket".into(),
-            format!("{runtime}/bus"),
-        ],
+        absent,
         abstract_names: vec!["/tmp/.X11-unix/X0".into(), "/tmp/.X11-unix/X1".into(), planted.abstract_name.clone()],
         tcp: planted.tcp.local_addr().map(|a| vec![a.to_string()]).unwrap_or_default(),
         planted: planted.crash.as_ref().ok().map(|(p, _)| p.display().to_string()),
@@ -107,7 +109,8 @@ fn probe(s: &Scratch, bin: &Path, spec: &Spec) -> Result<Value, String> {
     let io = s.home.job(&id).join("io");
     // The wall a turn gets: `Context::places`, with the scratch config's toolchains (M5.19).
     let config = mork_engine::config::read(s.config_path()).map_err(|e| e.to_string())?;
-    let ctx = Context::new(s.home.clone(), config, bin.to_owned(), Default::default());
+    let mut ctx = Context::new(s.home.clone(), config, bin.to_owned(), Default::default());
+    ctx.hide_access(s.real_access().iter().cloned());
     let places = ctx.places(&io, Vec::new(), Vec::new(), None, &[])?;
     let (id, owner) = (JobId::new(&id), AgentKey::new("main/live-probe"));
     let env = ctx.env(&id, &owner, None, &[], &io);

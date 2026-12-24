@@ -23,6 +23,8 @@ pub struct Scratch {
     ended: bool,
     // Given back on every path out (M5.33).
     logins: super::logins::Logins,
+    // The real engine's access folders, hidden from scratch walls even though the scratch engine serves none.
+    real_access: Vec<PathBuf>,
     // The real configuration's first Claude pool, the one the scratch runs its Claude turns on.
     claude_pool: Option<String>,
 }
@@ -40,6 +42,7 @@ impl Scratch {
             app: None,
             ended: false,
             logins: Default::default(),
+            real_access: real_access(real, bin),
             claude_pool: mork_engine::config::path()
                 .and_then(|p| mork_engine::config::read(&p).ok())
                 .and_then(|c| c.claude_pools().next().map(|(name, _)| name.to_owned())),
@@ -109,14 +112,25 @@ impl Scratch {
         &self.config
     }
 
+    pub fn real_access(&self) -> &[PathBuf] {
+        &self.real_access
+    }
+
     /// Starts Mork (`--no-browser`) and waits for it to be ready.
     pub fn start(&mut self) -> Result<(), String> {
-        let env = vec![
+        let mut env = vec![
             ("MORK_HOME".to_owned(), self.home.root().display().to_string()),
             ("MORK_CONFIG".to_owned(), self.config.display().to_string()),
             // The live engine's access folder, whose socket a second engine would replace.
             (mork_engine::access::VAR.to_owned(), String::new()),
         ];
+        if !self.real_access.is_empty() {
+            let var = mork_engine::access::HIDE_VAR;
+            let joined = std::env::join_paths(&self.real_access)
+                .map_err(|e| format!("can't pass {var} to the scratch engine: {e}"))?;
+            let text = joined.into_string().map_err(|_| format!("{var} contains non-UTF-8 paths"))?;
+            env.push((var.to_owned(), text));
+        }
         let argv = vec![self.bin.display().to_string(), "--no-browser".into()];
         let log = self.root.join("mork.log");
         self.app = Some(launch::child(self.home.root(), &argv, &env, &log).map_err(|e| e.to_string())?);
@@ -323,6 +337,20 @@ pub(crate) fn root_in(base: &Path) -> Result<PathBuf, String> {
             Err(e) => return Err(format!("{}: {e}", root.display())),
         }
     }
+}
+
+// Both the folder the real engine last served and any valid MORK_ACCESS waiting for its next start.
+fn real_access(real: &Home, bin: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for path in mork_engine::access::served(real)
+        .into_iter()
+        .chain(mork_engine::access::Access::from_env(real, bin).ok().flatten().map(|a| a.home().root().to_path_buf()))
+    {
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
 }
 
 fn tail(log: &Path) -> String {

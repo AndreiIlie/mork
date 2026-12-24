@@ -407,22 +407,34 @@ pub fn check_target(
     }
 }
 
-/// Checks the live config with the installed build that will read it after exec.
-pub fn check_target_config(home: &Home, commit: &str) -> Result<(), BuildError> {
+/// Checks the live config with the target build; with `check_access`, refuses one that ignores `MORK_ACCESS`.
+pub fn check_target_config(home: &Home, commit: &str, check_access: bool) -> Result<(), BuildError> {
     let bin = binary(home, commit);
     let program = bin.to_str().ok_or_else(|| BuildError::Bad("the target build's path isn't UTF-8".into()))?;
     // Startup resolves a relative MORK_CONFIG from the engine's working directory.
-    let output = launch::short(home.root(), &[program, "--check-config"], Path::new("."), Duration::from_secs(5))
-        .map_err(io("the target build's config check couldn't run"))?;
-    if output.status.success() {
-        return Ok(());
+    let (args, cwd, limit) = ([program, "--check-config"], Path::new("."), Duration::from_secs(5));
+    let run = |env, what| launch::short_env(home.root(), &args, cwd, limit, env).map_err(io(what));
+    let output = run(&[], "the target build's config check couldn't run")?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let why = format!("the target build's config check failed ({})", output.status);
+        return Err(BuildError::Bad(match stderr.trim() {
+            "" => why,
+            detail => format!("{why}: {detail}"),
+        }));
     }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let why = format!("the target build's config check failed ({})", output.status);
-    match stderr.trim() {
-        "" => Err(BuildError::Bad(why)),
-        detail => Err(BuildError::Bad(format!("{why}: {detail}"))),
+    if check_access {
+        let var = crate::access::VAR;
+        let probe = [(var.to_owned(), home.root().display().to_string())];
+        let out = run(&probe, "the target build's access check couldn't run")?;
+        if out.status.code() != Some(1) || !String::from_utf8_lossy(&out.stderr).contains(var) {
+            let short: String = commit.chars().take(7).collect();
+            return Err(BuildError::Bad(format!(
+                "{short} doesn't support {var}; stop Mork and start it fully instead of reloading"
+            )));
+        }
     }
+    Ok(())
 }
 
 fn relay_unknown(reason: impl std::fmt::Display) -> BuildError {
