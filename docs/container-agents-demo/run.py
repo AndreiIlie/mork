@@ -42,10 +42,22 @@ def skip(what, why):
     print(f"SKIP: {what} [{why}]", flush=True)
 
 
-def wait(what, ready, patience=PATIENCE):
+class Stuck(Exception):
+    """A seat has stopped, so that what the scenario waits for can't come."""
+
+
+def stuck():
+    """The open red asks of the card, in Mork's words."""
+    return [f"{a['id']}: {a['text']}" for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut")]
+
+
+def wait(what, ready, patience=PATIENCE, losing=False):
+    """Waits for `ready`, and gives up at once when a seat is held behind a red ask, unless one is being lost."""
     end = time.monotonic() + patience
     while time.monotonic() < end:
         try:
+            if not losing and (asks := stuck()):
+                raise Stuck(f"waiting for {what}: {'; '.join(asks)}")
             if value := ready():
                 return value
         except (sqlite3.OperationalError, OSError, StopIteration, LookupError):
@@ -208,8 +220,6 @@ def tell(seat, step, **spec):
 def idle(seat):
     def still():
         a = agent(seat)
-        if a["status"]["state"] in ("error", "cut"):
-            raise RuntimeError(f"{seat} can't go on: {a['status']}")
         return a["status"]["state"] != "working" and not a["owed"] and all(j.get("settled") for j in turns(seat))
 
     wait(f"{seat} to be idle", still)
@@ -533,15 +543,15 @@ def lost(seat, what, breaking):
     launch, count, box = log(seat, "launch")[-1], len(turns(seat)), container(seat)
     asks = lambda: [a for a in entities("ask") if a["kind"] == "cut" and a["open"] and a["agent"] == seat]
     breaking(box, launch)
-    wait(f"{seat}'s turn to be lost", lambda: agent(seat)["status"]["state"] == "cut")
-    told = wait("the ask", asks, 20)[0]
+    wait(f"{seat}'s turn to be lost", lambda: agent(seat)["status"]["state"] == "cut", losing=True)
+    told = wait("the ask", asks, 20, losing=True)[0]
     time.sleep(5)
     check(f"{what}: the turn is lost, with an ask, and isn't run again by itself",
           "was lost" in told["text"] and len(turns(seat)) == count and not log(seat, "done", step), (told["id"], told["text"]))
     alive = inside(seat, "sh", "-c", f"kill -0 {launch['pid']}", user="0")
     check(f"{what}: its CLI is gone", alive[0] != 0, alive[1])
     ctl("resume", "--agent", seat)
-    wait("the next turn", lambda: len(turns(seat)) > count)
+    wait("the next turn, the ask closed", lambda: len(turns(seat)) > count and not asks(), losing=True)
     idle(seat)
     step = f"after-{what}"
     tell(seat, step, run=['cat "$HOME/mine"'], records=5)

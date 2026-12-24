@@ -236,6 +236,7 @@ Mork checks these before each use and changes none of them:
   systemctl --user daemon-reload
   ```
 - An image with glibc 2.35 or newer and `libgcc_s`, since Mork's own build runs in it.
+  Below glibc 2.39 every `mork` command there also prints the loader's line about a weak version `GLIBC_2.39` on stderr, which changes nothing.
 
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
 The image also needs `claude` on the `PATH` of its own user, and a home that user can write to: a turn without them fails with words that say so.
@@ -2554,7 +2555,7 @@ Detaching closes only the local attach socket without stopping the container, cl
 Because disconnect never closes container stdin, it cannot signal end-of-input for today's EOF-dependent agent turns until a later job-runner cutover defines an explicit finish strategy.
 
 Live `/attach` alone cannot guarantee durable delivery across disconnects.
-With `--logs` (or `--since <ts>`, which implies `--logs`), `mork container attach` opens the live `/attach` stream first and then fetches retained container output separately via `GET /containers/{id}/logs`.
+With `--logs` (or `--since <ts>`, an RFC 3339 time or Unix seconds, which implies `--logs`), `mork container attach` opens the live `/attach` stream first and then fetches retained container output separately via `GET /containers/{id}/logs`.
 Output events distinguish retained frames from live traffic and always surface an explicit gap notice (`live_only`, `retained_catch_up` noting possible overlap or log-driver truncation, or `retained_unavailable` when the daemon's log driver returns HTTP 501 or another read error).
 With `--json`, events print as newline-delimited JSON objects (`retained`, `gap`, `live`, `detached`, `exit`) on stdout instead of raw stdout and stderr streams.
 When host stdin reaches EOF, `mork container attach` stops writing without closing the attach socket so final live frames drain until the container stream ends, then waits via `POST /containers/{id}/wait?condition=not-running` and exits with the container's real exit status.

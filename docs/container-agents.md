@@ -41,6 +41,7 @@ MORK_BIN=target/release/mork DEMO_RESTART_DOCKER=1 docs/container-agents-demo.sh
 
 It takes a few minutes.
 Each check prints `PASS` or `FAIL` with what it saw, and the last line counts passed, failed and skipped.
+A seat that Mork holds behind a red ask ends the run at once, with the ask's words.
 The exit code is 1 when a check failed.
 
 **What runs.**
@@ -63,7 +64,9 @@ The built Mork ran against a stand-in for Docker's API whose containers are ordi
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
 **On a disposable host** this script runs on real rootless Docker.
-That run hasn't been made yet.
+A first run, of an earlier commit, stopped before any turn: Docker refused its own start time when Mork passed it back to read a container's log.
+That is fixed, and the stand-in now refuses it too.
+No later run has been made yet.
 
 | Behaviour | Build sandbox, stand-in Docker | Disposable host, real Docker |
 |---|---|---|
