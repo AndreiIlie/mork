@@ -6,7 +6,7 @@ use mork_types::ask::{AskKind, Color};
 use mork_types::container::{Container, Phase};
 use mork_types::mini::{Recorded, Said};
 use mork_types::state::{Agent, AgentStatus, Settlement};
-use mork_types::{AgentKey, CardId};
+use mork_types::{AgentKey, CardId, Command};
 use serde_json::{Value, json};
 
 use crate::agents::turns;
@@ -14,6 +14,7 @@ use crate::decide::{Ctx, Decision};
 use crate::messages::asks::{self, Raise};
 use crate::messages::places::card_of;
 use crate::post::Poster;
+use crate::sandbox::{HostOnly, host_only};
 use crate::state::{Change, State};
 
 /// Whether the project's seats run in containers, which only its report cards can yet.
@@ -47,6 +48,31 @@ pub fn of_seat<'a>(state: &'a State, a: &Agent) -> Option<&'a Container> {
 pub(crate) fn unready(state: &State, a: &Agent) -> bool {
     holds(state, a) && !of_seat(state, a).is_some_and(|c| c.phase == Phase::Live && c.up)
 }
+
+/// The seat a request from the container of this name speaks for, while the container is in use.
+pub fn speaker<'a>(state: &'a State, name: &str) -> Option<&'a AgentKey> {
+    let c = state.containers.get(name).filter(|c| c.phase == Phase::Live)?;
+    state.agents.get(&c.agent).map(|a| &a.key)
+}
+
+/// Why a command can't come from a container, and what to do instead.
+pub fn refused_inside(cmd: &Command) -> Option<&'static str> {
+    Some(match host_only(cmd)? {
+        HostOnly::Slot => NO_SLOT,
+        HostOnly::Watch => "`watch` doesn't reach a container: ask again with `status` or `history`",
+        HostOnly::Preview => "a container has no preview: run the page's own server in it and look at it there",
+        HostOnly::Images => {
+            "images don't leave a container yet: send the message without them and describe what they show"
+        }
+        HostOnly::CopyFile => "`file.get` can't copy a file into a container: read it with `file.cat` or `file.tail`",
+        HostOnly::Builds => {
+            "Mork's own builds aren't a container's to make, pin or load: ask the project's orchestrator"
+        }
+    })
+}
+
+/// What `mork test` is told in a container.
+pub const NO_SLOT: &str = "a container takes no test slot: run the project's own checks and tests directly in it";
 
 /// What the engine does next for a seat whose turn waits for its container alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,7 +171,8 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
                 hold(&mut p, a.clone(), words);
             }
         }
-        Said::Retired { .. } => return d,
+        // A request is its caller's command, and never comes here.
+        Said::Retired { .. } | Said::Asked { .. } => return d,
     }
     if state.containers.get(name) != Some(&c) {
         put(&mut p, c);

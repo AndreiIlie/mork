@@ -5,7 +5,7 @@ use rusqlite::{OptionalExtension, Transaction};
 
 use super::{Result, Store, drop_entity, put_entity};
 
-const OUTCOME: &str = "relay-outcome";
+pub(super) const OUTCOME: &str = "relay-outcome";
 
 impl Store {
     fn entity<T: serde::de::DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
@@ -14,7 +14,7 @@ impl Store {
         Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
     }
 
-    /// The saved outcome of a relayed request, by its `<sandbox name>/<request ID>`.
+    /// The saved outcome of a relayed request, by its `<sandbox or container name>/<request ID>`.
     pub(crate) fn relay_outcome(&self, id: &str) -> Result<Option<Outcome>> {
         self.entity(OUTCOME, id)
     }

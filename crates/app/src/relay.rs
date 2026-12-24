@@ -1,5 +1,5 @@
-// `mork relay <settings> <words…>`: what `mork` is inside a sandbox. It sends the words as typed, with the files they
-// name, to the host's Mork and prints its answer. It never reads the words' meaning, so it can outlive the host's build.
+// `mork` in a sandbox (`mork relay <settings> <words…>`) or a container: it sends the words as typed, with the files
+// they name, and prints the host's answer. It never reads the words' meaning, so it can outlive the host's build.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -7,9 +7,10 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::time::Duration;
 
+use mork_engine::jobs::mini;
 use mork_engine::{clock, random};
 use mork_types::protocol::MAX_LINE;
-use mork_types::relay::{self, File, Line, Request, Said, Settings};
+use mork_types::relay::{self, File, Line, Request, Said, Sent, Settings};
 
 const CONNECT: Duration = Duration::from_secs(10);
 // The host sends a line, if only a comment, every 10 seconds.
@@ -21,17 +22,33 @@ const WARN_AFTER: Duration = Duration::from_secs(10);
 /// Sends `args[1..]` as the settings file `args[0]` says; returns the command's exit code.
 pub fn run(args: &[String]) -> i32 {
     let Some((settings, words)) = args.split_first() else { return wrong("mork relay <settings file> <words>") };
-    let prepared = read_settings(Path::new(settings)).and_then(|s| {
-        let body = serde_json::to_vec(&request(words)).map_err(|e| e.to_string())?;
-        if body.len() > relay::MAX_BODY {
-            return Err(format!("the command and its files are {} bytes, over {}", body.len(), relay::MAX_BODY));
-        }
-        Ok((s, body, random::uuid().map_err(|e| e.to_string())?))
-    });
+    let prepared = read_settings(Path::new(settings))
+        .and_then(|s| Ok((s, sendable(&request(words))?, random::uuid().map_err(|e| e.to_string())?)));
     match prepared {
-        Ok((settings, body, id)) => insist(&settings, &body, &id),
+        Ok((settings, body, id)) => insist(|| ask(&settings, &body, &id)),
         Err(e) => wrong(&format!("mork: {e}")),
     }
+}
+
+/// Sends `words`, typed in a seat's container, over the container's socket; returns the command's exit code.
+pub fn from_container(words: &[String]) -> i32 {
+    let prepared = random::uuid().map_err(|e| e.to_string()).and_then(|id| {
+        let mut line = sendable(&Sent { id: id.clone(), request: request(words) })?;
+        line.push(b'\n');
+        Ok((line, id))
+    });
+    match prepared {
+        Ok((line, id)) => insist(|| call(&line, &id)),
+        Err(e) => wrong(&format!("mork: {e}")),
+    }
+}
+
+fn sendable(what: &impl serde::Serialize) -> Result<Vec<u8>, String> {
+    let body = serde_json::to_vec(what).map_err(|e| e.to_string())?;
+    if body.len() > relay::MAX_BODY {
+        return Err(format!("the command and its files are {} bytes, over {}", body.len(), relay::MAX_BODY));
+    }
+    Ok(body)
 }
 
 fn wrong(line: &str) -> i32 {
@@ -69,11 +86,11 @@ fn read_file(path: &str) -> File {
 }
 
 // The same request, by the same ID, until Mork answers it: the host gives a repeat the first one's outcome.
-fn insist(settings: &Settings, body: &[u8], id: &str) -> i32 {
+fn insist(ask: impl Fn() -> io::Result<Said>) -> i32 {
     let started = clock::instant();
     let (mut wait, mut warned) = (FIRST_WAIT, false);
     loop {
-        let why = match ask(settings, body, id) {
+        let why = match ask() {
             Ok(Said::Done { out, err, code }) => return print(&out, &err, code),
             Ok(Said::Again(why) | Said::Waiting(why)) => why,
             Err(e) => e.to_string(),
@@ -94,6 +111,12 @@ fn print(out: &str, err: &str, code: i32) -> i32 {
         Err(e) => wrong(&e.to_string()),
         Ok(()) => code,
     }
+}
+
+fn call(line: &[u8], id: &str) -> io::Result<Said> {
+    let mut stream = mini::call()?;
+    stream.write_all(line)?;
+    answered(BufReader::new(stream), "", id)
 }
 
 fn ask(settings: &Settings, body: &[u8], id: &str) -> io::Result<Said> {
@@ -117,15 +140,15 @@ fn ask(settings: &Settings, body: &[u8], id: &str) -> io::Result<Said> {
     stream.write_all(head.as_bytes())?;
     stream.write_all(body)?;
     stream.flush()?;
-    answered(BufReader::new(stream), id)
+    answered(BufReader::new(stream), relay::EVENT, id)
 }
 
-// Only a line with this request's ID is Mork's answer: a proxy's own error never ends the tries.
-fn answered(mut reader: impl BufRead, id: &str) -> io::Result<Said> {
+// Only a line with this request's ID, after `prefix`, is Mork's answer: a proxy's own error never ends the tries.
+fn answered(mut reader: impl BufRead, prefix: &str, id: &str) -> io::Result<Said> {
     let mut line = Vec::new();
     let mut first = None;
     while reader.read_until(b'\n', &mut line)? > 0 {
-        match serde_json::from_slice::<Line>(line.strip_prefix(relay::EVENT.as_bytes()).unwrap_or_default()) {
+        match serde_json::from_slice::<Line>(line.strip_prefix(prefix.as_bytes()).unwrap_or_default()) {
             Ok(Line { id: of, said: Said::Waiting(why) }) if of == id => {
                 let _ = writeln!(io::stderr().lock(), "mork ctl: {why}");
             }

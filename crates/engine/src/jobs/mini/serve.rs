@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use mork_types::mini::{Ask, PROTOCOL, Said};
 
+use super::callers::Callers;
 use super::keep::Keeper;
 use super::{Folder, read_line, write_line};
 use crate::jobs::supervisor;
@@ -52,40 +53,55 @@ fn serve(folder: Folder) -> io::Result<()> {
     if !mork_sys::try_lock_exclusive(&lock)? {
         return Ok(()); // another Mini-Mork keeps this container
     }
-    let socket = folder.socket();
-    match std::fs::remove_file(&socket) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    let listener = UnixListener::bind(&socket)?;
+    let callers = Arc::new(Callers::default());
+    let calls = bound(&folder.calls())?;
+    // Every user of the container calls there, each another user of the host. The folder above is the owner's alone.
+    mork_sys::chmod(&folder.calls(), 0o666)?;
+    callers.open(calls);
+    let listener = bound(&folder.socket())?;
     let name = folder.dir().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let keeper = Arc::new(Keeper::new(folder, name));
-    for stream in listener.incoming() {
-        let (stream, keeper) = (stream?, Arc::clone(&keeper));
+    for (n, stream) in listener.incoming().enumerate() {
+        let (stream, keeper, callers) = (stream?, Arc::clone(&keeper), Arc::clone(&callers));
         std::thread::spawn(move || {
-            if let Err(e) = answer(stream, &keeper) {
+            if let Err(e) = answer(stream, n, &keeper, &callers) {
                 eprintln!("mini: a connection ended: {e}");
             }
+            callers.left(n);
         });
     }
     Ok(())
 }
 
-fn answer(stream: UnixStream, keeper: &Arc<Keeper>) -> io::Result<()> {
+fn bound(socket: &Path) -> io::Result<UnixListener> {
+    match std::fs::remove_file(socket) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    UnixListener::bind(socket)
+}
+
+fn answer(stream: UnixStream, n: usize, keeper: &Arc<Keeper>, callers: &Callers) -> io::Result<()> {
     let mut lines = BufReader::new(stream.try_clone()?);
     let out = Arc::new(Lock::new(stream));
     let say = |said: &Said| write_line(&mut out.lock(), said);
-    while let Some(ask) = read_line::<Ask>(&mut lines)? {
+    while let Some(ask) = read_line::<Ask>(&mut lines, u64::MAX)? {
         match ask {
             Ask::Hello { .. } => say(&Said::Hello { protocol: PROTOCOL, container: keeper.name.clone() })?,
             Ask::Ready(c) => {
-                let said = keeper.ready(&c);
-                let runs = matches!(said, Said::Ready { .. });
-                say(&said)?;
-                if let Some(id) = c.id.filter(|_| runs) {
-                    keeper.watch(&c.docker, id, Arc::clone(&out));
-                }
+                // Docker may take long, and the container's requests are answered meanwhile.
+                let (keeper, out) = (Arc::clone(keeper), Arc::clone(&out));
+                std::thread::spawn(move || {
+                    let said = keeper.ready(&c);
+                    let runs = matches!(said, Said::Ready { .. });
+                    let told = write_line(&mut out.lock(), &said).is_ok();
+                    if let Some(id) = c.id.filter(|_| runs && told) {
+                        keeper.watch(&c.docker, id, out);
+                    }
+                });
             }
+            Ask::Serve { id } => callers.serve(n, id, &out),
+            Ask::Answer { n, said } => callers.answered(n, said),
             Ask::Retire(c) => {
                 let said = keeper.retire(&c);
                 let done = matches!(said, Said::Retired { .. });

@@ -244,6 +244,18 @@ A container that Docker stopped is started again, with its files, when its seat'
 One that Docker no longer has raises a red ask, and `resume` makes a new, empty one.
 A changed `image` counts for containers made after it.
 
+**How it reaches Mork.**
+In a container, `mork ctl` and `mork manual` go through the one socket in `/run/mork` to its Mini-Mork, which passes them to Mork with the text of any file they name.
+Every process of the container may use it, a script left running between turns included.
+Mork runs each command as the container's own seat, with that seat's rights and no others.
+The Mini-Mork answers only a process whose cgroup is its own container's.
+A command that gets no answer is sent again under the same request ID, after 100 ms at first and up to 5 s apart, with one warning after 10 s, until Mork answers or refuses it.
+What a command changed is saved with its answer, so a repeat gets that answer and changes nothing again.
+The same ID with other words is refused.
+A script's message to its own idle seat wakes it; one to its own stopped, paused, cut or failed seat waits as news.
+A command and its files are at most 2 MiB, the command itself at most 1 MiB, and a container has at most 64 requests open at once: one more waits its turn by trying again.
+From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
+
 **How it ends.**
 The container, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID.
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container for the operator to remove with `docker rm --force <name>`.

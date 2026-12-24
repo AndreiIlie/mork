@@ -2,24 +2,42 @@
 //! answers the engine on a socket no container can reach. It outlives the engine's reloads and keeps no state.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use mork_types::mini::{Ask, PROTOCOL, PROTOCOLS, Said};
 
+use super::docker_attach::owned::SOCKET_DIR;
 use super::launch;
 use crate::clock;
 use crate::paths::Home;
 
+mod callers;
 mod keep;
 pub mod serve;
 
-// The longest line either side takes.
+// The longest line the engine takes from a Mini-Mork: a request's own limit is half of it.
 const LINE: u64 = 4 << 20;
 // How long a Mini-Mork just started has to open its socket.
 const OPENS: Duration = Duration::from_secs(5);
+// In `agent/`: the socket the container's processes call, and the file that tells `mork` it runs in a container.
+const CALLS: &str = "mork.sock";
+const MARK: &str = "container";
+
+/// Whether this process runs in a seat's container.
+pub fn inside() -> bool {
+    Path::new(SOCKET_DIR).join(MARK).exists()
+}
+
+/// Where a process in a container reaches its Mini-Mork.
+pub fn call() -> io::Result<UnixStream> {
+    UnixStream::connect(Path::new(SOCKET_DIR).join(CALLS))
+}
 
 /// A container's folder on the host: `host/` is the Mini-Mork's and never mounted, `agent/` and `bin/mork` are mounted
 /// read-only.
@@ -59,6 +77,9 @@ impl Folder {
     fn agent(&self) -> PathBuf {
         self.dir.join("agent")
     }
+    fn calls(&self) -> PathBuf {
+        self.agent().join(CALLS)
+    }
     fn binary(&self) -> PathBuf {
         self.dir.join("bin/mork")
     }
@@ -71,6 +92,7 @@ impl Folder {
             // Another user of the container reads its two mounts, whatever the engine's umask.
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode))?;
         }
+        std::fs::write(self.agent().join(MARK), b"")?;
         if self.binary().exists() {
             return Ok(());
         }
@@ -142,8 +164,8 @@ impl Line {
     }
 
     /// The end to ask on, while this one is read.
-    pub fn asking(&self) -> io::Result<UnixStream> {
-        self.stream.try_clone()
+    pub fn asking(&self) -> io::Result<Asking> {
+        Asking::on(self.stream.try_clone()?)
     }
 
     pub fn ask(&mut self, ask: &Ask) -> io::Result<()> {
@@ -152,7 +174,42 @@ impl Line {
 
     /// What it says next, or none once it has ended.
     pub fn said(&mut self) -> io::Result<Option<Said>> {
-        read_line(&mut self.lines)
+        read_line(&mut self.lines, LINE)
+    }
+}
+
+/// Asks over a connection from a thread of its own, so no asker waits for the Mini-Mork to read.
+#[derive(Debug, Clone)]
+pub struct Asking {
+    queue: mpsc::Sender<Ask>,
+    stream: Arc<UnixStream>,
+    closed: Arc<AtomicBool>,
+}
+
+impl Asking {
+    fn on(stream: UnixStream) -> io::Result<Self> {
+        let (queue, asks) = mpsc::channel::<Ask>();
+        let mut to = stream.try_clone()?;
+        std::thread::spawn(move || {
+            if asks.iter().any(|ask| write_line(&mut to, &ask).is_err()) {
+                let _ = to.shutdown(Shutdown::Both);
+            }
+        });
+        Ok(Self { queue, stream: Arc::new(stream), closed: Arc::default() })
+    }
+
+    /// False once the connection has ended.
+    pub fn ask(&self, ask: Ask) -> bool {
+        self.is_open() && self.queue.send(ask).is_ok()
+    }
+
+    pub fn is_open(&self) -> bool {
+        !self.closed.load(Ordering::SeqCst)
+    }
+
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 }
 
@@ -163,9 +220,9 @@ pub fn write_line<T: serde::Serialize>(to: &mut UnixStream, what: &T) -> io::Res
     to.write_all(&line)
 }
 
-fn read_line<T: serde::de::DeserializeOwned>(from: &mut BufReader<UnixStream>) -> io::Result<Option<T>> {
+fn read_line<T: serde::de::DeserializeOwned>(from: &mut BufReader<UnixStream>, longest: u64) -> io::Result<Option<T>> {
     let mut line = String::new();
-    if from.by_ref().take(LINE).read_line(&mut line)? == 0 {
+    if from.by_ref().take(longest).read_line(&mut line)? == 0 {
         return Ok(None);
     }
     Ok(Some(serde_json::from_str(&line)?))

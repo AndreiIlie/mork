@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::container::{Container, Phase};
+use crate::relay;
 
 /// The protocol a Mini-Mork of this build speaks.
 pub const PROTOCOL: u32 = 1;
@@ -24,6 +25,15 @@ pub enum Ask {
     Retire(Recorded),
     /// End, and leave the container.
     Leave,
+    /// Take the requests of the container Docker knows by this ID, and pass them on over this connection.
+    Serve {
+        id: String,
+    },
+    /// What the caller of request `n` is told.
+    Answer {
+        n: u64,
+        said: relay::Said,
+    },
 }
 
 /// What the state holds of the container: the Mini-Mork keeps nothing of its own.
@@ -76,5 +86,14 @@ pub enum Said {
     },
     Retired {
         found: bool,
+    },
+    /// A process of the container sent a request: `n` is the Mini-Mork's own number for this try of it.
+    Asked {
+        n: u64,
+        /// The ID every try of it shares.
+        request: String,
+        /// The SHA-256 of the line it came in.
+        hash: String,
+        typed: relay::Request,
     },
 }

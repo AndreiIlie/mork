@@ -1,5 +1,5 @@
-//! The host's end of a sandbox's relay: one loopback port, kept for that sandbox alone, on which the commands typed in
-//! its VM arrive. The key is checked first; the engine then runs each command as the sandbox's builder.
+//! The host's end of a relay: a command typed in a sandbox or a container, run by the engine as the seat there. A
+//! sandbox's arrive on one loopback port, kept for it alone, its key checked first; a container's by its Mini-Mork.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
@@ -11,12 +11,14 @@ use std::time::Duration;
 
 use mork_core::ctl::{Asked, Typed};
 use mork_types::CardId;
+use mork_types::mini::Ask;
 use mork_types::protocol::{self, ErrorBody, ErrorCode};
 use mork_types::relay::{self, File, Line, Request, Said};
 use mork_types::sandbox::{Key, Sandbox};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::jobs::mini::Asking;
 use crate::sockets::{Conn, Incoming, Shared};
 use crate::web::http::{self, Head};
 use crate::web::key::constant_time_eq;
@@ -25,12 +27,32 @@ const BODY: Duration = Duration::from_secs(30);
 // A comment this often shows each end that the other is still there.
 const BEAT: Duration = Duration::from_secs(10);
 
+/// Where a request was typed, which alone says whose it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    Sandbox { name: String, card: CardId },
+    Container { name: String },
+}
+
+impl Place {
+    fn name(&self) -> &str {
+        let (Self::Sandbox { name, .. } | Self::Container { name }) = self;
+        name
+    }
+
+    fn noun(&self) -> &'static str {
+        if matches!(self, Self::Container { .. }) { "container" } else { "sandbox" }
+    }
+
+    fn no_slot(&self) -> &'static str {
+        if matches!(self, Self::Container { .. }) { mork_core::container::NO_SLOT } else { mork_core::sandbox::NO_SLOT }
+    }
+}
+
 /// Whose request it is, and what a repeat of it is known by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relayed {
-    pub card: CardId,
-    /// The sandbox's name.
-    pub sandbox: String,
+    pub from: Place,
     /// The ID every try of the request shares.
     pub request: String,
     /// The SHA-256 of its body.
@@ -40,17 +62,34 @@ pub struct Relayed {
 impl Relayed {
     /// What its outcome is saved under.
     pub fn key(&self) -> String {
-        format!("{}/{}", self.sandbox, self.request)
+        format!("{}/{}", self.from.name(), self.request)
     }
+}
+
+/// The way to the engine for a relay's commands.
+#[derive(Debug, Clone)]
+pub struct Way {
+    pub shared: Arc<Shared>,
+    pub tx: mpsc::Sender<Incoming>,
+}
+
+// Who typed a command, told what to print.
+trait Caller {
+    fn say(&mut self, said: Said) -> io::Result<()>;
+    // Fails once nobody waits for the answer.
+    fn beat(&mut self) -> io::Result<()>;
+}
+
+/// Whether `id` can be a request's: a relay sends a random one.
+pub(crate) fn is_request_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 #[derive(Debug)]
 struct Gate {
-    card: CardId,
-    sandbox: String,
+    from: Place,
     key: Key,
-    shared: Arc<Shared>,
-    tx: mpsc::Sender<Incoming>,
+    way: Way,
 }
 
 /// The open port of one sandbox.
@@ -74,7 +113,8 @@ impl Serving {
         let vm = s.vm.as_ref().ok_or_else(|| io::Error::other("the sandbox has no key yet"))?;
         let kept = kept.filter(|l| l.local_addr().is_ok_and(|a| a.port() == s.port));
         let listener = kept.map_or_else(|| TcpListener::bind((Ipv4Addr::LOCALHOST, s.port)), Ok)?;
-        let gate = Gate { card: s.card.clone(), sandbox: vm.name.clone(), key: vm.key.clone(), shared, tx };
+        let from = Place::Sandbox { name: vm.name.clone(), card: s.card.clone() };
+        let gate = Gate { from, key: vm.key.clone(), way: Way { shared, tx } };
         let stop = Arc::new(AtomicBool::new(false));
         let serving =
             Self { sandbox: vm.name.clone(), port: s.port, fd: listener.as_raw_fd(), stop: Arc::clone(&stop) };
@@ -107,13 +147,17 @@ fn handle(mut stream: TcpStream, gate: &Gate) -> io::Result<()> {
     // Read whole before any answer: closing with unread bytes could reset the connection before it arrives.
     let body = read_body(&head, &mut stream, extra)?;
     let id = head.header(relay::REQUEST_HEADER).unwrap_or_default().to_owned();
-    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+    if !is_request_id(&id) {
         return http::write_status(&mut stream, 400, "Bad Request");
     }
     stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")?;
     let mut out = Out { stream, id };
     match admitted(&head, &body, gate) {
-        Ok(request) => answer(&mut out, request, &body, gate)?,
+        Ok(request) => {
+            let hash = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
+            let by = Relayed { from: gate.from.clone(), request: out.id.clone(), hash };
+            answer(&mut out, &request, by, &gate.way)?;
+        }
         Err(e) => out.say(refusal(&e))?,
     }
     out.stream.shutdown(Shutdown::Write)
@@ -150,7 +194,7 @@ struct Out {
     id: String,
 }
 
-impl Out {
+impl Caller for Out {
     fn say(&mut self, said: Said) -> io::Result<()> {
         let line = serde_json::to_string(&Line { id: self.id.clone(), said })?;
         self.stream.write_all(format!("{}{line}\n\n", relay::EVENT).as_bytes())?;
@@ -171,12 +215,40 @@ fn refusal(e: &ErrorBody) -> Said {
     Said::Done { out: format!("{}\n", json!({"err": e})), err: String::new(), code: 1 }
 }
 
-fn answer(out: &mut Out, request: Request, body: &[u8], gate: &Gate) -> io::Result<()> {
+// A container's caller, on the other side of its Mini-Mork.
+struct Far {
+    n: u64,
+    asking: Asking,
+    answered: bool,
+}
+
+impl Caller for Far {
+    fn say(&mut self, said: Said) -> io::Result<()> {
+        self.answered |= !matches!(said, Said::Waiting(_));
+        if self.asking.ask(Ask::Answer { n: self.n, said }) { Ok(()) } else { Err(io::ErrorKind::BrokenPipe.into()) }
+    }
+
+    fn beat(&mut self) -> io::Result<()> {
+        if self.asking.is_open() { Ok(()) } else { Err(io::ErrorKind::BrokenPipe.into()) }
+    }
+}
+
+/// Runs a container's request, its `n`th, and tells its Mini-Mork the answer: always one that ends it.
+pub fn contained(n: u64, request: &Request, by: Relayed, asking: Asking, way: &Way) {
+    let mut far = Far { n, asking, answered: false };
+    let ran = answer(&mut far, request, by, way);
+    if !far.answered {
+        let why = ran.err().map_or_else(|| "Mork gave no answer".to_owned(), |e| e.to_string());
+        let _ = far.say(Said::Again(why));
+    }
+}
+
+fn answer(out: &mut impl Caller, request: &Request, by: Relayed, way: &Way) -> io::Result<()> {
     let typed = match request.words.split_first() {
         Some((first, rest)) if first == "ctl" => mork_core::ctl::read(rest),
         Some((first, rest)) if first == "manual" => mork_core::ctl::manual(rest),
-        Some((first, _)) if first == "test" => Typed::Wrong(format!("mork test: {}", mork_core::sandbox::NO_SLOT)),
-        _ => Typed::Wrong("in a sandbox, mork takes `mork ctl <command>` and `mork manual <name>`".into()),
+        Some((first, _)) if first == "test" => Typed::Wrong(format!("mork test: {}", by.from.no_slot())),
+        _ => Typed::Wrong(format!("in a {}, mork takes `mork ctl <command>` and `mork manual <name>`", by.from.noun())),
     };
     let asked = match typed {
         Typed::Print(text) => return out.say(Said::Done { out: text, err: String::new(), code: 0 }),
@@ -184,28 +256,26 @@ fn answer(out: &mut Out, request: Request, body: &[u8], gate: &Gate) -> io::Resu
         Typed::Send(asked) => *asked,
     };
     let sent_as = asked.sent_as.clone();
-    let cmd = match command(asked, &request) {
+    let cmd = match command(asked, request, by.from.noun()) {
         Ok(cmd) => cmd,
         Err(line) => return out.say(wrong(line)),
     };
-    if !gate.shared.ready.load(Ordering::SeqCst) {
+    // What the agents' socket takes at most.
+    if matches!(by.from, Place::Container { .. }) && cmd.to_string().len() > protocol::MAX_LINE {
+        return out.say(refusal(&ErrorBody::new(ErrorCode::TooLarge, "the command is over 1 MiB")));
+    }
+    if !way.shared.ready.load(Ordering::SeqCst) {
         return out.say(Said::Again("Mork is recovering".into()));
     }
-    let (conn, ours) = Conn::pair(&gate.shared)?;
+    let (conn, ours) = Conn::pair(&way.shared)?;
     let id = conn.id;
-    let by = Relayed {
-        card: gate.card.clone(),
-        sandbox: gate.sandbox.clone(),
-        request: out.id.clone(),
-        hash: Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect(),
-    };
-    let sent = gate.tx.send(Incoming::Relayed { conn, req: protocol::Request { id: 1, cmd, sent_as }, by });
+    let sent = way.tx.send(Incoming::Relayed { conn, req: protocol::Request { id: 1, cmd, sent_as }, by });
     let passed = if sent.is_ok() { pass(out, ours) } else { Ok(()) };
-    let _ = gate.tx.send(Incoming::Closed { conn: id });
+    let _ = way.tx.send(Incoming::Closed { conn: id });
     passed
 }
 
-fn command(asked: Asked, request: &Request) -> Result<Value, String> {
+fn command(asked: Asked, request: &Request, noun: &str) -> Result<Value, String> {
     let Some(file) = asked.file else { return Ok(asked.cmd) };
     match request.files.get(file.path()) {
         Some(File::Text(text)) => {
@@ -213,13 +283,13 @@ fn command(asked: Asked, request: &Request) -> Result<Value, String> {
             file.filled(&text, asked.sent_as.as_deref())
         }
         Some(File::Unread(why)) => Err(file.unread(why)),
-        None => Err(file.unread("the sandbox's relay didn't send it")),
+        None => Err(file.unread(format!("the {noun}'s relay didn't send it"))),
     }
 }
 
 // The engine's lines, as its sockets write them, until the command's answer. One that ends without it, the engine
 // gone, leaves the relay to ask again.
-fn pass(out: &mut Out, ours: UnixStream) -> io::Result<()> {
+fn pass(out: &mut impl Caller, ours: UnixStream) -> io::Result<()> {
     ours.set_read_timeout(Some(BEAT))?;
     let mut reader = BufReader::new(ours);
     let mut line = Vec::new();

@@ -58,6 +58,13 @@ pub fn check(docker: &DockerClient) -> Result<Result<(), String>, AttachError> {
     })
 }
 
+/// Whether process `pid` runs in container `id`.
+pub fn within(pid: i32, id: &str) -> std::io::Result<bool> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/cgroup"))?;
+    let scope = format!("docker-{id}.scope");
+    Ok(text.lines().filter_map(|l| l.strip_prefix("0::")).any(|path| path.split('/').any(|part| part == scope)))
+}
+
 /// Checks that container `id`, whose first process is `pid`, runs in [`SLICE`] under its limit.
 pub fn limited(pid: i32, id: &str) -> Result<(), String> {
     let file = format!("/proc/{pid}/cgroup");

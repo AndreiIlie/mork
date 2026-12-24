@@ -34,6 +34,9 @@ fn home() -> Result<Home, i32> {
 pub fn run(args: &[String]) -> i32 {
     let rest = args.get(2..).unwrap_or(&[]);
     let sub = args.get(1).map(String::as_str);
+    if jobs::mini::inside() && !matches!(sub, Some("container-idle" | "version")) {
+        return crate::relay::from_container(args.get(1..).unwrap_or(&[]));
+    }
     match sub {
         Some("supervise") => match rest.first() {
             Some(dir) => jobs::supervisor::main(Path::new(dir)),

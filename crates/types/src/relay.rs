@@ -45,6 +45,14 @@ pub struct Request {
     pub files: BTreeMap<String, File>,
 }
 
+/// The one line a container's `mork` sends its Mini-Mork, answered by [`Line`]s.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sent {
+    /// The ID every try of the request shares.
+    pub id: String,
+    pub request: Request,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum File {
@@ -82,7 +90,7 @@ pub enum Said {
 /// The answer of a command that changed something, saved with its effect and given to each repeat of its request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outcome {
-    /// `<sandbox name>/<request ID>`.
+    /// `<sandbox or container name>/<request ID>`.
     pub id: String,
     /// The request body's SHA-256: the same ID with another body is refused.
     pub hash: String,

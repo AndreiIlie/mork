@@ -315,36 +315,61 @@ pub fn relayed(state: &State) -> Option<(&Sandbox, &Vm)> {
     state.sandboxes.values().filter(|s| s.phase != Phase::Retiring).find_map(|s| Some((s, s.vm.as_ref()?)))
 }
 
-/// Why a command can't come from a sandbox in the pilot, and what to do instead.
-pub fn refused_in_vm(cmd: &Command) -> Option<&'static str> {
+/// What only the host can do for a seat: a command for it is refused in a sandbox and in a container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HostOnly {
+    Slot,
+    Watch,
+    Preview,
+    Images,
+    CopyFile,
+    Builds,
+}
+
+pub(crate) fn host_only(cmd: &Command) -> Option<HostOnly> {
     if matches!(cmd, Command::TestLease { .. } | Command::TestResume { .. } | Command::TestDone { .. }) {
-        Some(NO_SLOT)
+        Some(HostOnly::Slot)
     } else if matches!(cmd, Command::Watch { .. }) {
-        Some("`watch` doesn't reach a sandbox: ask again with `status` or `history`")
+        Some(HostOnly::Watch)
     } else if matches!(cmd, Command::Preview { .. } | Command::Demo { .. }) {
-        Some("a sandbox has no preview: run the page's own server in the VM and look at it there")
+        Some(HostOnly::Preview)
     } else if matches!(cmd, Command::Say { images: Some(images), .. } if !images.is_empty()) {
-        Some("images don't leave a sandbox yet: send the message without them and describe what they show")
+        Some(HostOnly::Images)
     } else if matches!(cmd, Command::Door { op, .. } if op == "file.get") {
-        Some("`file.get` can't copy a file into a sandbox: read it with `file.cat` or `file.tail`")
+        Some(HostOnly::CopyFile)
     } else if matches!(cmd, Command::Build { .. } | Command::Pin { .. } | Command::Reload { .. }) {
-        Some("Mork's own builds aren't a sandbox's to make, pin or load: ask the project's orchestrator")
+        Some(HostOnly::Builds)
     } else {
         None
     }
+}
+
+/// Why a command can't come from a sandbox in the pilot, and what to do instead.
+pub fn refused_in_vm(cmd: &Command) -> Option<&'static str> {
+    Some(match host_only(cmd)? {
+        HostOnly::Slot => NO_SLOT,
+        HostOnly::Watch => "`watch` doesn't reach a sandbox: ask again with `status` or `history`",
+        HostOnly::Preview => "a sandbox has no preview: run the page's own server in the VM and look at it there",
+        HostOnly::Images => {
+            "images don't leave a sandbox yet: send the message without them and describe what they show"
+        }
+        HostOnly::CopyFile => "`file.get` can't copy a file into a sandbox: read it with `file.cat` or `file.tail`",
+        HostOnly::Builds => "Mork's own builds aren't a sandbox's to make, pin or load: ask the project's orchestrator",
+    })
 }
 
 /// What `mork test` is told in a sandbox.
 pub const NO_SLOT: &str = "a sandbox takes no test slot: run the project's own checks and tests directly in the VM, and \
                            verification runs them again on the host";
 
-/// Whether a message only waits as news: a sandbox's script wrote to its own builder, which was stopped, failed or
-/// paused, and only another's word starts that one again.
+/// Whether a message only waits as news: a script in a sandbox or a container wrote to its own seat, which was
+/// stopped, failed or paused, and only another's word starts that one again.
 pub(crate) fn only_news(state: &State, from: &Sender, who: &Who) -> bool {
     let Some(a) = state.agents.get(&who.key).filter(|a| matches!(from, Sender::Agent(k) if *k == a.key)) else {
         return false;
     };
-    let card = card_of(state, &a.place).filter(|c| state.sandboxes.contains_key(c));
+    let boxed = |c: &CardId| state.sandboxes.contains_key(c) || crate::container::holds(state, a);
+    let card = card_of(state, &a.place).filter(boxed);
     let paused = a.paused || card.as_ref().and_then(|c| state.cards.get(c)).is_some_and(|c| c.paused);
     card.is_some()
         && (paused || matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Cut | AgentStatus::Stopped))

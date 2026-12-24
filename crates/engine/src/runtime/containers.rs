@@ -2,7 +2,6 @@
 // their removal.
 
 use std::collections::BTreeMap;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,15 +13,17 @@ use mork_core::decide::Event;
 use mork_core::state::Change;
 use mork_types::container::Phase;
 use mork_types::mini::{Ask, Recorded, Said};
+use mork_types::relay::Request;
 use mork_types::work::ActionFailure;
 use serde_json::{Value, json};
 
 use super::act_run::{Call, failed};
 use super::{Engine, Input};
 use crate::jobs::docker_attach::rootless;
-use crate::jobs::mini::{Folder, Line, write_line};
+use crate::jobs::mini::{Asking, Folder, Line};
 use crate::lock::Lock;
 use crate::paths::Home;
+use crate::relay::{self, Place, Relayed, Way};
 use crate::{clock, random};
 
 const FIRST_WAIT: Duration = Duration::from_millis(100);
@@ -36,7 +37,7 @@ pub(super) const NO_TURNS: &str = "its container is ready, and this build runs n
 // A container's connection, kept by a thread of its own that opens it again whenever it ends.
 #[derive(Debug)]
 struct Link {
-    asking: Arc<Lock<Option<UnixStream>>>,
+    asking: Arc<Lock<Option<Asking>>>,
     ended: Arc<AtomicBool>,
     // A `ready` was sent and not answered: since when, or since when none could be sent.
     asked: bool,
@@ -57,7 +58,7 @@ pub enum Heard {
 }
 
 impl Link {
-    fn open(home: Home, bin: PathBuf, name: String, tx: Sender<Input>) -> Self {
+    fn open(home: Home, bin: PathBuf, name: String, tx: Sender<Input>, way: Way) -> Self {
         let (asking, ended) = (Arc::new(Lock::new(None)), Arc::new(AtomicBool::new(false)));
         let link = Self {
             asking: Arc::clone(&asking),
@@ -73,14 +74,17 @@ impl Link {
                 let why = match opened(&home, &bin, &name) {
                     Ok((mut line, protocol)) => {
                         wait = FIRST_WAIT;
-                        *asking.lock() = line.asking().ok();
-                        let hello = Said::Hello { protocol, container: name.clone() };
-                        let mut going = told(Heard::Said(hello));
-                        while going && let Ok(Some(said)) = line.said() {
-                            going = told(Heard::Said(said));
+                        match line.asking() {
+                            Ok(to) => {
+                                *asking.lock() = Some(to.clone());
+                                let hello = Said::Hello { protocol, container: name.clone() };
+                                listen(&mut line, &name, &to, &way, hello, told);
+                                *asking.lock() = None;
+                                to.close();
+                                "its Mini-Mork ended".to_owned()
+                            }
+                            Err(e) => e.to_string(),
                         }
-                        *asking.lock() = None;
-                        "its Mini-Mork ended".to_owned()
                     }
                     Err(e) => e.to_string(),
                 };
@@ -96,15 +100,36 @@ impl Link {
 
     fn close(&self) {
         self.ended.store(true, Ordering::SeqCst);
-        if let Some(s) = self.asking.lock().as_ref() {
-            let _ = s.shutdown(std::net::Shutdown::Both);
+        if let Some(asking) = self.asking.lock().as_ref() {
+            asking.close();
         }
     }
 
     // False while there is no connection to ask on.
-    fn ask(&self, ask: &Ask) -> bool {
-        self.asking.lock().as_mut().is_some_and(|s| write_line(s, ask).is_ok())
+    fn ask(&self, ask: Ask) -> bool {
+        self.asking.lock().as_ref().is_some_and(|to| to.ask(ask))
     }
+}
+
+// Brings the engine what a Mini-Mork says until either ends. A request of its container goes to a thread of its own.
+fn listen(line: &mut Line, name: &str, to: &Asking, way: &Way, hello: Said, told: impl Fn(Heard) -> bool) {
+    let mut said = hello;
+    loop {
+        if let Said::Asked { n, request, hash, typed } = said {
+            let by = Relayed { from: Place::Container { name: name.to_owned() }, request, hash };
+            answer(n, typed, by, to.clone(), way.clone());
+        } else if !told(Heard::Said(said)) {
+            return;
+        }
+        said = match line.said() {
+            Ok(Some(next)) => next,
+            _ => return,
+        };
+    }
+}
+
+fn answer(n: u64, typed: Request, by: Relayed, to: Asking, way: Way) {
+    std::thread::spawn(move || relay::contained(n, &typed, by, to, &way));
 }
 
 fn opened(home: &Home, bin: &Path, name: &str) -> std::io::Result<(Line, u32)> {
@@ -149,7 +174,11 @@ impl Engine {
         });
         for name in self.state.containers.keys().filter(|n| used(n)) {
             if !self.links.0.contains_key(name) {
-                let link = Link::open(self.opts.home.clone(), self.opts.bin.clone(), name.clone(), self.tx.clone());
+                let (tx, rx) = std::sync::mpsc::channel();
+                super::startup::forward(rx, self.tx.clone());
+                let way = Way { shared: Arc::clone(&self.shared), tx };
+                let (home, bin) = (self.opts.home.clone(), self.opts.bin.clone());
+                let link = Link::open(home, bin, name.clone(), self.tx.clone(), way);
                 self.links.0.insert(name.clone(), link);
             }
         }
@@ -160,7 +189,7 @@ impl Engine {
         if link.asked {
             return;
         }
-        link.asked = link.ask(&Ask::Ready(Recorded::of(c)));
+        link.asked = link.ask(Ask::Ready(Recorded::of(c)));
         link.waiting = if link.asked { None } else { link.waiting.or_else(|| Some(clock::instant())) };
     }
 
@@ -187,7 +216,19 @@ impl Engine {
                 Said::Failed { words: why, gone: false }
             }
         };
-        self.apply(&Event::ContainerSaid { name, said });
+        let known = matches!(said, Said::Hello { .. } | Said::Created { .. });
+        self.apply(&Event::ContainerSaid { name: name.clone(), said });
+        if known {
+            self.serve_calls(&name);
+        }
+    }
+
+    // Its scripts speak between turns too, so its Mini-Mork is told at once whose requests to take.
+    fn serve_calls(&self, name: &str) {
+        let id = self.state.containers.get(name).and_then(|c| c.id.clone());
+        if let (Some(id), Some(link)) = (id, self.links.0.get(name)) {
+            link.ask(Ask::Serve { id });
+        }
     }
 
     /// A container the operator gave up on: its Mini-Mork ends, and Docker and the folder keep theirs.

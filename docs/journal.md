@@ -65,6 +65,7 @@ A report card started in a project with `[projects.<name>.container]` has these 
 `container.stopped` says a container in use stopped by itself or with Docker.
 `container.failed` holds the seat, with why in `words`; `gone` is true when Docker no longer has the container, or has another of that name.
 `container.removed` ends its record. `result` says whether Docker still had it (`found`), or `left_in_docker` or `by_hand` as for a sandbox.
+A command sent from the container leaves the same rows as its seat's own `mork ctl`; the outcomes saved for its retries are state, not rows, and go with the container's record.
 
 ## Project passes
 
