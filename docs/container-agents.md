@@ -70,33 +70,33 @@ A container that has stopped can't give its files, and the run says so.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** this script runs on real rootless Docker.
-Two runs of earlier commits ended early, and each led to a fix:
+**On a disposable host** this script passed, unmodified, on 2026-12-24: 54 passed, none failed, none skipped, and all 32 turns ran in containers.
+It ran at commit `3174b93d`, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`, with `DEMO_RESTART_DOCKER=1`.
+The agents were the stand-in there too.
+Two earlier runs ended early, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
 - The script's second build was a copy with its commit ID overwritten, and Mork's own check at the reload stopped it.
   The second build is now a real one.
 
-The script as it stands hasn't had its run yet.
-
 | Behaviour | Build sandbox, stand-in Docker | Disposable host, real Docker |
 |---|---|---|
-| Two seats, each with its own container, files and Mini-Mork | shown | not run yet |
-| Both containers under one `agents.slice` limited to 16 GiB | only that Mork checks it | not run yet |
-| No limit of a container's own | no | not run yet |
-| Read-only mounts, no network, no host files or sockets inside | only what Mork asks Docker for | not run yet |
-| Requests by root and by the image's user count as the container's seat | one user only | not run yet |
-| A host process is refused on a seat's socket | shown | not run yet |
-| A full card, a look-back and a researcher's `spawn` are refused | shown | not run yet |
-| One request ID in two seats, a lost reply, a changed body | shown | not run yet |
-| A check outlives its turn and a reload, and wakes its seat once | shown | not run yet |
-| Two seats writing at the same time, each record once | shown | not run yet |
-| A reload to another build, and the refusal of another protocol | shown | not run yet |
-| Main or a Mini-Mork killed during a turn: one launch, each record once | shown | not run yet |
-| Docker starts one process ID only once | no | not run yet |
-| A killed holder, a stopped container: the turn is lost, and waits for `resume` | shown | not run yet |
-| Docker restarted during a turn | shown, by restarting the stand-in | not run yet |
-| Nothing left after `done` | shown | not run yet |
+| Two seats, each with its own container, files and Mini-Mork | shown | shown |
+| Both containers under one `agents.slice` limited to 16 GiB | only that Mork checks it | shown |
+| No limit of a container's own | no | shown |
+| Read-only mounts, no network, no host files or sockets inside | only what Mork asks Docker for | shown |
+| Requests by root and by the image's user count as the container's seat | one user only | shown |
+| A host process is refused on a seat's socket | shown | shown |
+| A full card, a look-back and a researcher's `spawn` are refused | shown | shown |
+| One request ID in two seats, a lost reply, a changed body | shown | shown |
+| A check outlives its turn and a reload, and wakes its seat once | shown | shown |
+| Two seats writing at the same time, each record once | shown | shown |
+| A reload to another build, and the refusal of another protocol | shown | shown |
+| Main or a Mini-Mork killed during a turn: one launch, each record once | shown | shown |
+| Docker starts one process ID only once | no | shown |
+| A killed holder, a stopped container: the turn is lost, and waits for `resume` | shown | shown |
+| Docker restarted during a turn | shown, by restarting the stand-in | shown |
+| Nothing left after `done` | shown | shown |
 | Random kills under load; output waiting at 16 MiB; Docker silent or frozen; each missing prerequisite; crashes at each step of making a container | shown | not in this script |
 
 ## What neither shows
