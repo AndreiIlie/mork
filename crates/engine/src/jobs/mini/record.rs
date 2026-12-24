@@ -70,7 +70,7 @@ pub(super) struct TurnDir(pub PathBuf);
 impl TurnDir {
     pub fn of(job: &str) -> io::Result<Self> {
         let home = std::env::var_os("HOME").filter(|h| Path::new(h).is_absolute());
-        let home = home.ok_or_else(|| io::Error::other("the image's user has no home"))?;
+        let home = home.ok_or_else(|| io::Error::other("the image's user has no absolute HOME"))?;
         Ok(Self(Path::new(&home).join(".mork/turns").join(job)))
     }
     pub fn lock(&self) -> PathBuf {

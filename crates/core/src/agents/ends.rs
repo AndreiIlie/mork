@@ -105,6 +105,7 @@ fn after_turn(p: &mut Poster<'_>, a: &mut Agent, job: &Job) {
     super::fresh::turn_ended(p, a);
     crate::lifecycle::rebrief::ended_stale(p.state, a, job);
     super::checkout::settled(p, job);
+    crate::container::settled(p, a);
 }
 
 // A detached brief turn's cut still clears its live seat's held sections (fac-629).

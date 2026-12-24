@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::frame::{Frame, decode_frames};
-use super::http::{CONTROL_TIMEOUT, MAX_JSON_BODY, MAX_LOG_BODY, Upgraded, docker_http_error, request, upgrade_tcp};
+use super::http::{
+    CONTROL_TIMEOUT, MAX_JSON_BODY, MAX_LOG_BODY, Response, Upgraded, docker_http_error, request, upgrade_tcp,
+};
 use super::{AttachError, resolve_local_socket};
 
 /// Minimal container creation parameters enforced to non-TTY, open stdin, no network and no host mounts.
@@ -19,15 +21,29 @@ pub struct ContainerCreateConfig {
     pub labels: BTreeMap<String, String>,
 }
 
-/// Subset of `GET /containers/{id}/json` used to validate non-TTY attach invariants and lifecycle state.
+/// Subset of `GET /containers/{id}/json` used to validate non-TTY attach invariants, ownership and lifecycle state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContainerInspect {
     pub id: String,
+    pub image_id: String,
     pub tty: bool,
     pub open_stdin: bool,
     pub stdin_once: bool,
     pub restart_count: u64,
     pub state: ContainerState,
+    pub labels: BTreeMap<String, String>,
+    pub mounts: Vec<ContainerMount>,
+}
+
+/// Bind or volume mount reported by `GET /containers/{id}/json`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ContainerMount {
+    #[serde(rename = "Source", default)]
+    pub source: String,
+    #[serde(rename = "Destination", default)]
+    pub destination: String,
+    #[serde(rename = "RW", default)]
+    pub writable: bool,
 }
 
 /// Container runtime state extracted from `GET /containers/{id}/json`.
@@ -97,60 +113,62 @@ impl DockerClient {
         &self.api_prefix
     }
 
-    /// Checks whether a local image exists in the daemon without ever pulling.
-    pub fn image_exists(&self, image: &str) -> Result<bool, AttachError> {
+    pub(super) fn call(&self, method: &str, target: &str, body: Option<&Value>) -> Result<Response, AttachError> {
+        let bytes = body.map(|b| b.to_string().into_bytes());
+        let target = self.path(target);
+        request(&self.socket, method, &target, bytes.as_deref(), MAX_JSON_BODY, Some(CONTROL_TIMEOUT))
+    }
+
+    /// Returns the ID of a local image, or none, without ever pulling.
+    pub fn image_id(&self, image: &str) -> Result<Option<String>, AttachError> {
+        #[derive(Deserialize)]
+        struct Image {
+            #[serde(rename = "Id")]
+            id: String,
+        }
         let trimmed = image.trim();
         if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
             return Err(AttachError::InvalidInput("image name must be non-empty without whitespace".into()));
         }
         let encoded = utf8_percent_encode(trimmed, NON_ALPHANUMERIC).to_string();
-        let resp = request(
-            &self.socket,
-            "GET",
-            &self.path(&format!("/images/{encoded}/json")),
-            None,
-            MAX_JSON_BODY,
-            Some(CONTROL_TIMEOUT),
-        )?;
+        let resp = self.call("GET", &format!("/images/{encoded}/json"), None)?;
         match resp.status {
-            200 => Ok(true),
-            404 => Ok(false),
+            200 => {
+                let raw: Image = serde_json::from_slice(&resp.body)
+                    .map_err(|e| AttachError::Protocol(format!("invalid image JSON: {e}")))?;
+                Ok(Some(raw.id))
+            }
+            404 => Ok(None),
+            status => Err(docker_http_error(status, &resp.body)),
+        }
+    }
+
+    /// Checks whether a local image exists in the daemon without ever pulling.
+    pub fn image_exists(&self, image: &str) -> Result<bool, AttachError> {
+        Ok(self.image_id(image)?.is_some())
+    }
+
+    fn inspect_raw(&self, id: &str) -> Result<Response, AttachError> {
+        self.call("GET", &format!("/containers/{}/json", validate_container_id(id)?), None)
+    }
+
+    /// Inspects a container's config, mounts and runtime state, returning `None` on 404.
+    pub fn find(&self, id: &str) -> Result<Option<ContainerInspect>, AttachError> {
+        let resp = self.inspect_raw(id)?;
+        match resp.status {
+            200 => parse_inspect(&resp.body).map(Some),
+            404 => Ok(None),
             status => Err(docker_http_error(status, &resp.body)),
         }
     }
 
     /// Inspects a container's config and runtime state via `GET /containers/{id}/json`.
     pub fn inspect_container(&self, id: &str) -> Result<ContainerInspect, AttachError> {
-        let id = validate_container_id(id)?;
-        let resp = request(
-            &self.socket,
-            "GET",
-            &self.path(&format!("/containers/{id}/json")),
-            None,
-            MAX_JSON_BODY,
-            Some(CONTROL_TIMEOUT),
-        )?;
+        let resp = self.inspect_raw(id)?;
         if resp.status != 200 {
             return Err(docker_http_error(resp.status, &resp.body));
         }
-        let raw: RawInspect = serde_json::from_slice(&resp.body)
-            .map_err(|e| AttachError::Protocol(format!("invalid container inspect JSON: {e}")))?;
-        Ok(ContainerInspect {
-            id: raw.id,
-            tty: raw.config.tty,
-            open_stdin: raw.config.open_stdin,
-            stdin_once: raw.config.stdin_once,
-            restart_count: raw.restart_count,
-            state: ContainerState {
-                status: raw.state.status,
-                running: raw.state.running,
-                pid: raw.state.pid,
-                exit_code: raw.state.exit_code,
-                oom_killed: raw.state.oom_killed,
-                error: raw.state.error,
-                started_at: raw.state.started_at,
-            },
-        })
+        parse_inspect(&resp.body)
     }
 
     /// Creates a non-TTY, open-stdin, network-disabled, mount-free container and returns its ID.
@@ -315,19 +333,47 @@ fn negotiate_api_prefix(socket: &Path) -> Result<String, AttachError> {
     }
 }
 
+fn parse_inspect(body: &[u8]) -> Result<ContainerInspect, AttachError> {
+    let raw: RawInspect = serde_json::from_slice(body)
+        .map_err(|e| AttachError::Protocol(format!("invalid container inspect JSON: {e}")))?;
+    Ok(ContainerInspect {
+        id: raw.id,
+        image_id: raw.image_id,
+        tty: raw.config.tty,
+        open_stdin: raw.config.open_stdin,
+        stdin_once: raw.config.stdin_once,
+        restart_count: raw.restart_count,
+        state: ContainerState {
+            status: raw.state.status,
+            running: raw.state.running,
+            pid: raw.state.pid,
+            exit_code: raw.state.exit_code,
+            oom_killed: raw.state.oom_killed,
+            error: raw.state.error,
+            started_at: raw.state.started_at,
+        },
+        labels: raw.config.labels.unwrap_or_default(),
+        mounts: raw.mounts,
+    })
+}
+
 #[derive(Deserialize)]
 struct RawInspect {
     #[serde(rename = "Id", default)]
     id: String,
+    #[serde(rename = "Image", default)]
+    image_id: String,
     #[serde(rename = "RestartCount", default)]
     restart_count: u64,
-    #[serde(rename = "Config")]
+    #[serde(rename = "Config", default)]
     config: RawConfig,
     #[serde(rename = "State")]
     state: RawState,
+    #[serde(rename = "Mounts", default)]
+    mounts: Vec<ContainerMount>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct RawConfig {
     #[serde(rename = "Tty", default)]
     tty: bool,
@@ -335,6 +381,8 @@ struct RawConfig {
     open_stdin: bool,
     #[serde(rename = "StdinOnce", default)]
     stdin_once: bool,
+    #[serde(rename = "Labels", default)]
+    labels: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Deserialize)]

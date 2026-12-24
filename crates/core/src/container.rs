@@ -219,10 +219,7 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
                 c.phase = Phase::Gone;
             }
             tell(&mut p, "container.failed", json!({"words": words, "gone": gone}));
-            // A turn lost in it raises its own ask.
-            if let Some(a) = state.agents.get(&c.agent).filter(|a| waits(a)) {
-                hold(&mut p, a.clone(), words);
-            }
+            on_failed(&mut p, &c, words, *gone);
         }
         Said::Away { words } => {
             tell(&mut p, "container.away", json!({"words": words}));
@@ -244,6 +241,49 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
 
 fn waits(a: &Agent) -> bool {
     a.owed.is_some() && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
+}
+
+fn lives_for(p: &Poster<'_>, a: &Agent, c: &Container) -> bool {
+    a.retiring.is_none() && p.card(&c.card).is_some_and(|k| k.run == c.run && k.stage.is_live())
+}
+
+fn on_failed(p: &mut Poster<'_>, c: &Container, words: &str, gone: bool) {
+    let Some(a) = p.agent(&c.agent) else { return };
+    // A turn lost in it raises its own ask, and its end handles a gone container.
+    if waits(&a) {
+        hold(p, a, words);
+    } else if gone && !matches!(a.status, AgentStatus::Working { .. }) && lives_for(p, &a, c) {
+        let mut a = a;
+        a.paused = true;
+        if !matches!(a.status, AgentStatus::Cut) {
+            gone_ask(p, &a, &c.name);
+        }
+        p.put_agent(a);
+    }
+}
+
+fn gone_ask(p: &mut Poster<'_>, a: &Agent, name: &str) {
+    let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
+    let text = format!(
+        "{}'s container {name} is gone from Docker. Nothing more runs until `resume --agent {}`, which makes a new \
+         empty container and session.",
+        a.key, a.key
+    );
+    let mut r = Raise::new(&place, AskKind::Error, Color::Red, text);
+    r.agent = Some(a.key.clone());
+    asks::raise(p, r);
+}
+
+/// A turn ended: if its container is gone from Docker, keep it paused behind a red ask until `resume`.
+pub(crate) fn settled(p: &mut Poster<'_>, a: &mut Agent) {
+    let Some(c) = of_seat(p.state, a).filter(|c| c.phase == Phase::Gone) else { return };
+    if !lives_for(p, a, c) {
+        return;
+    }
+    a.paused = true;
+    if !matches!(a.status, AgentStatus::Cut) {
+        gone_ask(p, a, &c.name);
+    }
 }
 
 // The seat's turn stays owed behind a red ask until `resume`; a closing turn is given up.
@@ -279,7 +319,7 @@ fn needed(p: &Poster<'_>, c: &Container) -> bool {
     }
     let Some(a) = p.agent(&c.agent) else { return false };
     // A gone one is kept only until `resume` frees its seat for another.
-    let replaced = c.phase == Phase::Gone && !a.paused;
+    let replaced = c.phase == Phase::Gone && !a.paused && !matches!(a.status, AgentStatus::Cut);
     let runs = p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()));
     runs && !replaced
 }

@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use mork_types::mini;
 use mork_types::relay::{Line, MAX_BODY, Said, Sent};
-use sha2::{Digest, Sha256};
 
 use super::write_line;
 use crate::clock;
@@ -121,7 +120,7 @@ impl Callers {
             Some(false) => return tell(&mut stream, &id, wrong("this socket answers its own container alone")),
             Some(true) => {}
         }
-        let hash = Sha256::digest(line.unwrap_or_default()).iter().map(|b| format!("{b:02x}")).collect();
+        let hash = crate::files::sha256_hex(&line.unwrap_or_default());
         let answers = self.pass_on(sent, hash);
         let mut told = Ok(());
         // A caller that left keeps its place until the engine has answered: the engine still works for it.

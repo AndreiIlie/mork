@@ -298,6 +298,9 @@ pub(super) fn rereview(state: &State, card: &CardId, difficulty: Option<&str>, c
         }
         crate::queue::entries::moved(&mut p, rc.clone(), &head);
     } else {
+        if let Err(why) = crate::container::refusal(project.as_str(), "a review", ctx) {
+            return Decision::refused(why);
+        }
         let open = state.world.open_prs.get(project.as_str()).and_then(|all| all.iter().find(|x| x.pr == pr));
         let Some(open) = open.cloned() else {
             return Decision::refused(format!("PR {pr} isn't open on {project} as the poller last read it"));

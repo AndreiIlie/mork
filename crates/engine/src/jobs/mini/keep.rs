@@ -12,8 +12,8 @@ use mork_types::mini::{Recorded, Said};
 use super::{Folder, serve, write_line};
 use crate::clock;
 use crate::jobs::docker_attach::frame::StreamKind;
-use crate::jobs::docker_attach::owned::{Found, Spec};
-use crate::jobs::docker_attach::{AttachError, DockerClient, rootless};
+use crate::jobs::docker_attach::owned::Spec;
+use crate::jobs::docker_attach::{AttachError, ContainerInspect, DockerClient, rootless};
 use crate::lock::Lock;
 
 // How long Docker may take to answer again, as when it restarts.
@@ -160,8 +160,8 @@ impl Keeper {
         Ok(Said::Created { id: found.id, image_id: found.image_id, adopted })
     }
 
-    fn own(&self, found: &Found) -> Result<(), Unusable> {
-        if found.is(&self.name, &self.folder.agent().display().to_string()) {
+    fn own(&self, found: &ContainerInspect) -> Result<(), Unusable> {
+        if found.is_owned(&self.name, &self.folder.agent().display().to_string()) {
             return Ok(());
         }
         Err(Unusable { words: format!("Docker's container {} isn't the one Mork made", self.name), gone: true })
@@ -185,7 +185,9 @@ impl Keeper {
                 )));
             }
             if !wait || text(StreamKind::Stdout).lines().any(|l| l == serve::RUNS) {
-                return Ok(rootless::limited(found.state.pid, id).map(|()| found.state.started_at)?);
+                let pid =
+                    i32::try_from(found.state.pid).map_err(|_| format!("invalid container pid {}", found.state.pid))?;
+                return Ok(rootless::limited(pid, id).map(|()| found.state.started_at)?);
             }
             if clock::elapsed(start) > RUNS_WITHIN {
                 return Err(Unusable::from("Mork's build said nothing in the image within 10 s".to_owned()));

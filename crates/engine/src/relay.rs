@@ -16,7 +16,6 @@ use mork_types::protocol::{self, ErrorBody, ErrorCode};
 use mork_types::relay::{self, File, Line, Request, Said};
 use mork_types::sandbox::{Key, Sandbox};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::jobs::mini::Asking;
 use crate::sockets::{Conn, Incoming, Shared};
@@ -154,7 +153,7 @@ fn handle(mut stream: TcpStream, gate: &Gate) -> io::Result<()> {
     let mut out = Out { stream, id };
     match admitted(&head, &body, gate) {
         Ok(request) => {
-            let hash = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
+            let hash = crate::files::sha256_hex(&body);
             let by = Relayed { from: gate.from.clone(), request: out.id.clone(), hash };
             answer(&mut out, &request, by, &gate.way)?;
         }

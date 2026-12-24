@@ -3,9 +3,10 @@
 
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::Path;
 use std::time::Duration;
 
-use super::record::{BEAT, CHUNK, STEP, Tell, Told, TurnDir, is_gap, read_at};
+use super::record::{BEAT, CHUNK, Ended, STEP, Tell, Told, TurnDir, is_gap, read_at};
 use crate::jobs::procs::libc_sig;
 use crate::{clock, encoding};
 
@@ -20,7 +21,14 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("usage: mork container-link <job> <out> <err>");
         return 2;
     };
-    match TurnDir::of(job).and_then(|dir| brought(&dir, out, err)) {
+    let dir = match TurnDir::of(job) {
+        Ok(dir) => dir,
+        Err(e) => {
+            let ended = Ended { error: Some(e.to_string()), ..Ended::default() };
+            return i32::from(tell(&Told::Ended(ended)).is_err());
+        }
+    };
+    match brought(&dir, out, err) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("container-link: {e}");
@@ -38,13 +46,10 @@ fn tell(told: &Told) -> io::Result<()> {
 }
 
 fn brought(dir: &TurnDir, mut out: u64, mut err: u64) -> io::Result<()> {
-    let start = clock::instant();
-    while !dir.lock().exists() {
-        if clock::elapsed(start) > BEGINS {
-            return tell(&Told::Lost("nothing of it is recorded in the container".into()));
-        }
-        clock::sleep(STEP);
+    if let Some(early) = wait_begin(dir)? {
+        return tell(&early);
     }
+    let start = clock::instant();
     let own = TurnDir(dir.0.clone());
     std::thread::spawn(move || {
         if let Err(e) = taken_in(&own) {
@@ -92,6 +97,49 @@ fn brought(dir: &TurnDir, mut out: u64, mut err: u64) -> io::Result<()> {
                 clock::sleep(STEP);
             }
         }
+    }
+}
+
+fn wait_begin(dir: &TurnDir) -> io::Result<Option<Told>> {
+    let start = clock::instant();
+    if !dir.lock().exists()
+        && let Some(turns) = dir.0.parent()
+        && let Err(e) = std::fs::create_dir_all(turns)
+    {
+        return Ok(Some(home_unusable(turns, &e)));
+    }
+    while !dir.lock().exists() {
+        if clock::elapsed(start) > BEGINS {
+            if let Some(turns) = dir.0.parent()
+                && let Some(e) = unwritable(turns)
+            {
+                return Ok(Some(home_unusable(turns, &e)));
+            }
+            return Ok(Some(Told::Lost("nothing of it is recorded in the container".into())));
+        }
+        clock::sleep(STEP);
+    }
+    Ok(None)
+}
+
+fn home_unusable(turns: &Path, e: &io::Error) -> Told {
+    let error = Some(format!("the image's user can't write its home ({}): {e}", turns.display()));
+    Told::Ended(Ended { error, ..Ended::default() })
+}
+
+// A directory probe avoids ENOTDIR if a holder's cleanup ever races with it.
+fn unwritable(turns: &Path) -> Option<io::Error> {
+    if let Err(e) = std::fs::create_dir_all(turns) {
+        return Some(e);
+    }
+    let probe = turns.join(format!(".probe-{}", mork_sys::getpid()));
+    match std::fs::create_dir(&probe) {
+        Ok(()) => {
+            let _ = std::fs::remove_dir(&probe);
+            None
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+        Err(e) => Some(e),
     }
 }
 

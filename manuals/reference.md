@@ -218,7 +218,7 @@ A project has either this section or `sandbox`, not both.
 
 **What such a project can run.**
 Report cards alone.
-A full card at `start`, `review`, `review.merge`, `review.branch` and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
+A full card at `start`, `review`, `review.merge`, `review.branch`, `rereview` of an ended PR review and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
 No seat of a container card runs on the host instead, even if the section is removed while the card lives.
 A card already live when the section is added goes on as it was.
 The card's clone and `install` are still made on the host, where no container sees them.
@@ -1850,7 +1850,7 @@ The engine never runs it by itself; a `built` of the same head runs nothing.
 Takes an optional `--difficulty`, one bare rating for the review card's foreman; without it the kept foreman's rating stands, and with neither it is refused.
 The engine chooses the foreman's model and effort again at that rating (see `pick`), unless the seat keeps a manual pick, which governs and is never refused.
 Answers `{"rereview": {"card", "review"}}`, `review` the PR's review card.
-Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, an ended one whose PR isn't open as the poller last read it, a malformed difficulty, no rating given or kept, or no open candidate for the rating.
+Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, an ended one whose PR isn't open as the poller last read it, an ended one in a project with `[projects.<name>.container]`, a malformed difficulty, no rating given or kept, or no open candidate for the rating.
 The card's own builder's on its own judgement, the operator's or an orchestrator's (buzz): anyone else's is buzzed.
 
 Example: `mork ctl rereview ex-260` or `mork ctl rereview ex-260 --difficulty 4.0`
