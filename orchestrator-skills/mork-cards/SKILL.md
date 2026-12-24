@@ -13,6 +13,7 @@ Start nothing on your own.
 The Mork manual (`mork manual mork`) holds the rules every seat lives by, and the reference (`mork manual reference`) every command.
 For a command's syntax and who may send it, run `mork ctl --as orchestrator:<project> search <query>` or `mork ctl --as orchestrator:<project> <command> --help`.
 Mork's home is `$MORK_HOME`, else `$XDG_DATA_HOME/mork`, else `~/.local/share/mork`: clones under `clones/<card>/`, the engine's log in `logs/app.log`.
+When Mork runs as another user, `$MORK_HOME` names its access folder instead, which holds neither: use `mork ctl`, and `orchestrator_waits` for wakes (`MORK_ACCESS` in the reference).
 
 ## Always `--as orchestrator:<project>`
 

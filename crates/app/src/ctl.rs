@@ -26,7 +26,11 @@ struct Link {
 }
 
 fn connect(home: &Home) -> Result<Link, String> {
-    online(&socket(home))?.ok_or_else(|| format!("no Mork running on {}", home.root().display()))
+    online(&socket(home))?.ok_or_else(|| not_running(home))
+}
+
+pub(super) fn not_running(home: &Home) -> String {
+    format!("no Mork running on {}", home.root().display())
 }
 
 fn online(path: &Path) -> Result<Option<Link>, String> {
@@ -34,7 +38,7 @@ fn online(path: &Path) -> Result<Option<Link>, String> {
     match UnixStream::connect(path) {
         Ok(stream) => hello(stream).map(Some),
         Err(e) if matches!(e.kind(), NotFound | ConnectionRefused) => Ok(None),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
     }
 }
 
@@ -267,6 +271,19 @@ pub(super) fn dashboard_port(home: &Home) -> Result<Option<u16>, String> {
         .filter(|&p| p != 0)
         .ok_or_else(|| "the running engine did not report a web port".to_owned())?;
     Ok(Some(port))
+}
+
+/// `mork web` on another account's Mork: its keyed link, the key asked of the running engine.
+pub(super) fn anothers_web(home: &Home, own: &str) -> Result<String, i32> {
+    let failed = |e: String| usage(&format!("mork web: {e}"));
+    let link = online(&home.mork_sock()).and_then(|l| l.ok_or_else(|| not_running(home))).map_err(failed)?;
+    if link.build != own {
+        return Err(hand_over(home, &link, &["web".to_owned()]));
+    }
+    let answer = request_link(link, &json!({"web.key": {}})).map_err(failed)?;
+    let key = answer["web.key"]["key"].as_str().ok_or_else(|| failed("Mork sent no key".to_owned()))?;
+    let port = dashboard_port(home).and_then(|p| p.ok_or_else(|| not_running(home))).map_err(failed)?;
+    Ok(mork_engine::web::key::link(port, key))
 }
 
 fn request_link(mut link: Link, cmd: &Value) -> Result<Value, String> {

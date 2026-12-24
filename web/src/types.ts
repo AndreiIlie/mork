@@ -281,6 +281,7 @@ export type Command =
     } }
   | { usage: Record<string, never> }
   | { config: Record<string, never> }
+  | { "web.key": Record<string, never> }
   | { tunnel: {
       name: string;
       open: boolean;

@@ -25,6 +25,13 @@ impl Home {
         Some(Self::new(PathBuf::from(home).join(".local/share/mork")))
     }
 
+    /// Whether this is another account's Mork: a folder another user owns and this one can't write.
+    pub fn is_anothers(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let me = mork_sys::effective_uid();
+        me != 0 && std::fs::metadata(&self.root).is_ok_and(|m| m.uid() != me && m.mode() & 0o022 == 0)
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }

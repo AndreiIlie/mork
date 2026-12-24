@@ -114,6 +114,8 @@ impl Scratch {
         let env = vec![
             ("MORK_HOME".to_owned(), self.home.root().display().to_string()),
             ("MORK_CONFIG".to_owned(), self.config.display().to_string()),
+            // The live engine's access folder, whose socket a second engine would replace.
+            (mork_engine::access::VAR.to_owned(), String::new()),
         ];
         let argv = vec![self.bin.display().to_string(), "--no-browser".into()];
         let log = self.root.join("mork.log");

@@ -4,6 +4,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use mork_engine::access::Access;
 use mork_engine::jobs::context::Context;
 use mork_engine::jobs::{folder, launch};
 use mork_engine::paths::Home;
@@ -27,6 +28,9 @@ pub fn check_config() -> i32 {
         return fail(&e);
     }
     let Some(home) = Home::from_env() else { return 0 };
+    if let Err(e) = Access::from_env(&home, &bin()) {
+        return fail(&e);
+    }
     match store::drain::undrained(&home.state_db()) {
         Ok(None) => 0,
         Ok(Some((found, what))) => fail(&builds::live_reason(&home, &commit(), found, &what)),
@@ -71,6 +75,7 @@ pub fn build(home: &Home, rest: &[String]) -> i32 {
     match ctl::request(home, &json!({"build": {"commit": commit}})) {
         Ok(Some(ok)) => return wait_for_build(home, &ok),
         Err(e) => return fail(&e),
+        Ok(None) if home.is_anothers() => return fail(&ctl::not_running(home)),
         Ok(None) => {}
     }
     let ctx = match context(home) {
@@ -133,6 +138,7 @@ pub fn pin(home: &Home, rest: &[String]) -> i32 {
             return 0;
         }
         Err(e) => return fail(&e),
+        Ok(None) if home.is_anothers() => return fail(&ctl::not_running(home)),
         Ok(None) => {}
     }
     let ctx = match context(home) {
@@ -177,6 +183,7 @@ pub fn status(home: &Home) -> i32 {
             0
         }
         Err(e) => fail(&e),
+        Ok(None) if home.is_anothers() => fail(&ctl::not_running(home)),
         Ok(None) if !home.state_db().exists() => 0,
         Ok(None) => match Store::open_read_only(&home.state_db()).and_then(|s| s.load()) {
             Ok(state) => {
@@ -277,6 +284,15 @@ fn desktop_exec(path: &Path) -> io::Result<String> {
 pub fn web(home: &Home) -> i32 {
     if inside_wall() {
         return fail("mork web is refused inside a wall");
+    }
+    if home.is_anothers() {
+        return ctl::anothers_web(home, &commit()).map_or_else(
+            |code| code,
+            |link| {
+                println!("{link}");
+                0
+            },
+        );
     }
     let port = match web_port(home) {
         Ok(port) => port,

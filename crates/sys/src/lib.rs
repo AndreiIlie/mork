@@ -76,6 +76,8 @@ pub fn getpid() -> i32 {
 pub struct PeerCred {
     pub pid: i32,
     pub uid: u32,
+    /// Its primary group; [`peer_groups`] gives the others.
+    pub gid: u32,
 }
 
 /// Peer credentials of a connected unix socket (`SO_PEERCRED`); an answer of any other size is an error.
@@ -93,7 +95,38 @@ pub fn peer_cred(sock: &impl AsRawFd) -> io::Result<PeerCred> {
     if len != size {
         return Err(io::Error::other(format!("SO_PEERCRED answered {len} bytes, not {size}")));
     }
-    Ok(PeerCred { pid: cred.pid, uid: cred.uid })
+    Ok(PeerCred { pid: cred.pid, uid: cred.uid, gid: cred.gid })
+}
+
+/// The supplementary groups of a connected unix socket's peer when it connected (`SO_PEERGROUPS`).
+pub fn peer_groups(sock: &impl AsRawFd) -> io::Result<Vec<u32>> {
+    let item = std::mem::size_of::<libc::gid_t>();
+    let mut groups: Vec<libc::gid_t> = vec![0; 64];
+    loop {
+        let size = std::mem::size_of_val(groups.as_slice());
+        let mut len = libc::socklen_t::try_from(size).map_err(io::Error::other)?;
+        // SAFETY: getsockopt writes at most `len` bytes into `groups`, which holds that many.
+        let r = unsafe {
+            libc::getsockopt(
+                sock.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERGROUPS,
+                groups.as_mut_ptr().cast(),
+                &raw mut len,
+            )
+        };
+        let err = io::Error::last_os_error();
+        let count = len as usize / item;
+        if r == 0 {
+            groups.truncate(count);
+            return Ok(groups);
+        }
+        // Too small a buffer answers ERANGE with the length it needs.
+        if err.raw_os_error() != Some(libc::ERANGE) || count <= groups.len() {
+            return Err(err);
+        }
+        groups.resize(count, 0);
+    }
 }
 
 /// This process's effective user id.

@@ -11,6 +11,7 @@ For a command's syntax and who may send it, run `mork ctl search <query>` or `mo
 
 Mork's home is `$MORK_HOME`, else `$XDG_DATA_HOME/mork`, else `~/.local/share/mork`.
 It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirrors/`, `records/`, `builds/`, `logins/`, `login-home/`, `homes/` (each seat's home), `targets.toml` and `logs/app.log`.
+When Mork runs as another user, `$MORK_HOME` names its access folder instead (`MORK_ACCESS` in the reference): this home, `mork.toml` and `mork login` are reached only as that user.
 
 ## Config and accounts (never print a secret)
 

@@ -219,6 +219,59 @@ The repository's web pages are built by `cargo xtask web` into its `web/dist`, w
 Every upgrade must carry the 64-hex secret from `<home>/web.key` (created once at mode `0600`, masked in logs and outward checks, never written to any log) in `/ws?key=<hex>` or `Authorization: Bearer <hex>`, or it answers `401`.
 An `Origin` header, when present, must be `http://` on `localhost`, `127.0.0.1` or `[::1]` (any port), else `403`; a non-GET method answers `405` and missing RFC 6455 upgrade headers answer `426`.
 
+### MORK_ACCESS
+
+`MORK_ACCESS` in the engine's environment names an access folder, through which members of one Linux group use a Mork that runs as another user.
+Unset, only the engine's own user reaches it.
+A member of the group is the operator: any process of that account can do what the operator can, and may send as `orchestrator:<project>`.
+Anyone else but the engine's user is refused before Mork says hello.
+The engine keeps `mork.sock`, a copy of each recent build at `builds/<commit>/mork` and the link `mork` to the running one there.
+Its home stays private, with `mork.sock` a link to the access folder's, and every wall shows the access folder empty.
+One access folder serves one engine.
+
+The folder belongs to the engine's user, and its group is the one let in.
+The engine refuses to start, and a reload is refused, when the folder is missing, lies under `/run`, contains the home or lies in it, or can be written by its group or others.
+Every folder above it must belong to root or the engine's user, with the same limit on writing.
+Start the engine from its own build, never from the copy in the access folder.
+
+**Setting it up**, here with the user `mork`, the group `mork-operators` and the desktop user `alex`.
+1. As root, create the group, add the desktop user and make the folder.
+   The setgid bit in its mode gives the socket the group without `mork` belonging to it.
+   ```sh
+   groupadd mork-operators
+   usermod -aG mork-operators alex
+   install -d -o mork -g mork-operators -m 2750 /srv/mork
+   ```
+   Log `alex` out and in again: a process keeps the groups it started with.
+2. Make Mork's home `0700` as `mork`, and `alex`'s home unreadable to `mork`: a wall hides only the home of the user the engine runs as.
+   The checkouts named in `mork.toml` must belong to `mork`, since git refuses another user's.
+3. Set `MORK_ACCESS=/srv/mork` in the engine's environment, stop the engine fully and start it.
+   A reload keeps the environment the engine started with.
+4. For `alex`, set `MORK_HOME=/srv/mork` for shells, the graphical session and every orchestrator, and link the command with `ln -sfn /srv/mork/mork ~/.local/bin/mork`.
+   That link follows the running build, while a link to one build breaks when its copy is removed.
+   `mork install` then adds the desktop entry.
+
+**From the other account**, `mork ctl` works through the socket and hands over to the running build.
+`mork` opens the running dashboard and never starts an engine, and `mork web` prints its link.
+`mork status`, `mork build` and `mork pin` need the engine running.
+`mork doctor`, `mork login`, `mork init` and `mork live-check` run only as the engine's user.
+An orchestrator there uses `orchestrator_waits = true` and runs `wakes` again after each batch: `orchestrator_session` reaches only sessions of the engine's user.
+The engine's desktop notifications don't reach that account.
+
+**Going back to a build without `MORK_ACCESS`** shuts the group out until a newer build runs again.
+To stop using it, unset the variable and restart the engine fully.
+
+**Checking the accounts** takes a disposable machine with the engine's user, a user whose primary group is the operator group, one with it as a supplementary group and one outside it.
+1. As each member, run `mork ctl status`, `mork` and `mork web`.
+2. As the outsider, `mork ctl status` fails to connect.
+   Run `chmod o+rx /srv/mork` and `chmod o+rw /srv/mork/mork.sock`, and it answers `Mork sent no hello`: the engine itself refuses.
+   Then set both modes back with `chmod o= /srv/mork /srv/mork/mork.sock`.
+3. As a member, leave `mork ctl --as orchestrator:<project> hook` and `wakes` running, reload to another build, and check that both reconnect and that `mork ctl --as orchestrator:<project> status` answers.
+4. As a member with `MORK_HOME=/srv/mork`, run an older build's `mork ctl status`: it hands over to the running build.
+5. As a member, try to remove or replace `/srv/mork/mork.sock`, `/srv/mork/mork` and the running copy: each is refused.
+   Reading Mork's home, its `logins/`, `web.key` and the engine user's Docker socket is refused too.
+6. In a walled seat's turn, `/srv/mork` is empty.
+
 ### context_cap
 
 In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude, Codex, agy and Vibe seats, defaulting to `200000`.
@@ -632,6 +685,18 @@ A Checks command containing a credential known only from that command is visible
 The reply sets `stale` when the file differs from the configuration the engine loaded or last saved.
 Reload to edit it again.
 Only the operator may run this command.
+
+### web.key
+
+The key of the local dashboard, which `mork web` puts in its link when Mork runs as another user.
+
+Answers `{"web.key": {"key": "<64 hex digits>"}}`.
+Only the operator may run this command.
+Never print the answer in a conversation or a log.
+Refused when the key is missing or invalid.
+A read: allowed during a reload.
+
+Example: `mork ctl web.key`
 
 ### config.change
 
@@ -2411,13 +2476,15 @@ Use `mork --no-browser` to run the engine alone.
 A reload also runs without opening a browser tab.
 Closing a browser tab leaves Mork running.
 Send SIGTERM to stop the engine cleanly.
+On another account's Mork (`MORK_ACCESS`), `mork` only opens the running dashboard.
 
 ### mork web
 
 `mork web` prints `http://127.0.0.1:<port>/#key=<hex>` on stdout using the existing key from `<home>/web.key`.
 While Mork is running, the command reads the dashboard’s bound port from `status`, including the port assigned for `web_port = 0`.
 If the dashboard is unavailable, the command reports the reason from `status`.
-When Mork is stopped, the command reads the fixed `web_port` from `mork.toml`.
+On another account's Mork (`MORK_ACCESS`), it asks the running engine for the key, and fails when none runs.
+Otherwise, when Mork is stopped, the command reads the fixed `web_port` from `mork.toml`.
 An unset or zero port in that file is an error while stopped.
 The command also exits non-zero with one line on stderr inside a wall, during early startup, or if the key is missing or invalid.
 The key must contain exactly 64 ASCII hex digits.

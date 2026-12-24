@@ -168,6 +168,7 @@ impl Engine {
             Command::Status { jobs, all, card } => Ok(self.status(jobs, all, card.as_deref(), conn.origin)),
             Command::Tunnel { name, open } => self.tunnel_request(&name, open),
             Command::Config {} => self.config_answer(),
+            Command::WebKey {} => self.web_key(),
             Command::ConfigChange { change } => self.config_change(&change),
             Command::Quality { project } => return self.quality(conn, id, project),
             Command::Usage {} => Ok(self.usage()),
@@ -189,6 +190,13 @@ impl Engine {
             Command::Demo { card } => self.preview_cmd(card, None, true, from),
             other => self.decided(other, from, job.as_ref()),
         })
+    }
+
+    fn web_key(&self) -> Result<Value, ErrorBody> {
+        match crate::web::key::read(&self.opts.home.web_key()) {
+            Ok(key) => Ok(json!({"web.key": {"key": key}})),
+            Err(e) => err(ErrorCode::Refused, format!("the dashboard's key can't be read: {e}")),
+        }
     }
 
     fn quality(&self, conn: &Arc<Conn>, id: u64, project: Option<String>) -> Option<Result<Value, ErrorBody>> {

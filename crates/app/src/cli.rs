@@ -83,6 +83,11 @@ fn with_home(sub: Option<&str>, args: &[String], rest: &[String]) -> i32 {
         Ok(h) => h,
         Err(c) => return c,
     };
+    if home.is_anothers()
+        && let Some(code) = on_anothers(sub, &home)
+    {
+        return code;
+    }
     match sub {
         None | Some("--no-browser") => app(&home, args, None),
         Some("--reloaded") => match rest.first() {
@@ -101,6 +106,31 @@ fn with_home(sub: Option<&str>, args: &[String], rest: &[String]) -> i32 {
         Some("live-check") => mork_app::live::run(&home, &bin()),
         Some(other) => usage(&format!("mork: unknown command `{other}`; see 1.7")),
     }
+}
+
+// What differs on another account's Mork: it is never started here, and what needs its private home is refused.
+fn on_anothers(sub: Option<&str>, home: &Home) -> Option<i32> {
+    let why = match sub {
+        None | Some("--no-browser") => match ctl::dashboard_port(home) {
+            Ok(None) => format!("{}; only the account it runs as can start it", ctl::not_running(home)),
+            Ok(Some(port)) if sub.is_none() => match open_dashboard(home, port) {
+                Ok(()) => return Some(0),
+                Err(e) => format!("couldn't open the dashboard: {e}"),
+            },
+            Ok(Some(_)) => format!("Mork already runs on {}", home.root().display()),
+            Err(e) => e,
+        },
+        Some(name @ ("--reloaded" | "doctor" | "login" | "init" | "live-check")) => {
+            format!("run `mork {name}` as the account that runs Mork on {}", home.root().display())
+        }
+        Some(_) => return None,
+    };
+    eprintln!("mork: {why}");
+    Some(1)
+}
+
+fn open_dashboard(home: &Home, port: u16) -> Result<(), String> {
+    jobs::launch::browser(home.root(), &mork_engine::web::key::address(port)).map_err(|e| e.to_string())
 }
 
 fn usage(text: &str) -> i32 {
@@ -151,9 +181,7 @@ fn app(home: &Home, args: &[String], reloaded: Option<String>) -> i32 {
 
 fn open_running_dashboard(home: &Home, why: &str) -> i32 {
     let result = match ctl::dashboard_port(home) {
-        Ok(Some(port)) => {
-            jobs::launch::browser(home.root(), &mork_engine::web::key::address(port)).map_err(|e| e.to_string())
-        }
+        Ok(Some(port)) => open_dashboard(home, port),
         Ok(None) => {
             eprintln!("mork: Mork is still starting");
             return 1;

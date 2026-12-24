@@ -11,6 +11,7 @@ use std::sync::mpsc::{self, SyncSender, TrySendError};
 use mork_types::protocol::{Answer, ErrorBody, ErrorCode, Frame, Hello, HelloLine, MAX_LINE, Request};
 use mork_types::state::Sender;
 
+use crate::access::Access;
 use crate::lock::Lock;
 
 /// Which socket a connection came in on: the sender's identity (1.5.4).
@@ -185,6 +186,8 @@ pub struct Shared {
     pub build: String,
     pub dirty: bool,
     pub home: String,
+    // Where the operator group reaches the engine, when it may.
+    access: Option<Access>,
     /// The open state's version, or none while it is being opened (1.6.3).
     pub(crate) state_version: Lock<Option<u32>>,
     /// Commands reach the engine only once recovery has ended (2.7.2).
@@ -195,12 +198,13 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(build: String, dirty: bool, home: String) -> Arc<Self> {
+    pub fn new(build: String, dirty: bool, home: String, access: Option<Access>) -> Arc<Self> {
         let jobs_dir = std::path::PathBuf::from(&home).join("jobs");
         Arc::new(Self {
             build,
             dirty,
             home,
+            access,
             jobs_dir,
             state_version: Lock::new(None),
             ready: AtomicBool::new(false),
@@ -208,7 +212,16 @@ impl Shared {
         })
     }
 
-    fn hello(&self) -> String {
+    // A client finds the running build beneath the home its hello names: the operator group can't enter the
+    // private one, and a wall doesn't show the access folder.
+    fn home_of(&self, origin: Origin) -> String {
+        match &self.access {
+            Some(access) if origin == Origin::Operator => access.home().root().display().to_string(),
+            _ => self.home.clone(),
+        }
+    }
+
+    fn hello(&self, origin: Origin) -> String {
         let state_version = *self.state_version.lock();
         let h = HelloLine {
             hello: Hello {
@@ -216,31 +229,38 @@ impl Shared {
                 dirty: self.dirty,
                 protocol: mork_types::protocol::PROTOCOL,
                 state_version,
-                home: self.home.clone(),
+                home: self.home_of(origin),
             },
         };
         serde_json::to_string(&Frame::Hello(h)).unwrap_or_default()
     }
 }
 
-/// Binds a socket at `path`, mode 0600 from the moment it appears there, replacing a stale one (the
-/// app lock is held). It is first bound in a `.b` folder beside `path`, removed again however it ends.
-pub fn bind(path: &Path) -> io::Result<UnixListener> {
+/// Binds a socket at `path`, its owner's alone or `group`'s too from the moment it appears there, replacing a stale
+/// one (the app lock is held). It is first bound in a `.b` folder beside `path`, removed again however it ends.
+pub fn bind(path: &Path, group: Option<u32>) -> io::Result<UnixListener> {
     use std::os::unix::fs::DirBuilderExt;
     let dir = path.with_file_name(".b");
     remove_stale(&dir)?;
     std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    let bound = bind_in(&dir, path);
+    let bound = bind_in(&dir, path, group);
     let _ = std::fs::remove_dir_all(&dir);
     bound
 }
 
-// Bound where only the owner can reach it and made 0600 before it is moved into place whole: another
-// user never catches it at `path` with the umask's mode.
-fn bind_in(dir: &Path, path: &Path) -> io::Result<UnixListener> {
+// Bound where only the owner can reach it and given its group and mode before it is moved into place whole:
+// another user never catches it at `path` with the umask's mode.
+fn bind_in(dir: &Path, path: &Path, group: Option<u32>) -> io::Result<UnixListener> {
+    use std::os::unix::fs::MetadataExt;
     let at = dir.join("s");
     let listener = UnixListener::bind(&at)?;
-    mork_sys::chmod(&at, 0o600)?;
+    // A setgid folder has given the socket its group already, which the owner need not belong to.
+    if let Some(gid) = group.filter(|gid| std::fs::metadata(&at).is_ok_and(|m| m.gid() != *gid)) {
+        std::os::unix::fs::chown(&at, None, Some(gid)).map_err(|e| {
+            io::Error::new(e.kind(), format!("its group can't be set to {gid} ({e}); make its folder setgid"))
+        })?;
+    }
+    mork_sys::chmod(&at, if group.is_some() { 0o660 } else { 0o600 })?;
     std::fs::rename(&at, path)?;
     Ok(listener)
 }
@@ -255,9 +275,15 @@ fn remove_stale(dir: &Path) -> io::Result<()> {
     }
 }
 
-/// Whether a peer of `mork.sock` may speak there: only one the kernel says runs as the app's own user.
-pub fn operator_peer_allowed(peer: Option<mork_sys::PeerCred>, owner_uid: u32) -> bool {
-    peer.is_some_and(|c| c.uid == owner_uid)
+/// Whether a peer of `mork.sock` may speak there: one the kernel says runs as the app's own user, or belongs to
+/// the operator `group` when there is one, by its primary group or its other `groups`.
+pub fn operator_peer_allowed(
+    peer: Option<mork_sys::PeerCred>,
+    groups: &[u32],
+    owner_uid: u32,
+    group: Option<u32>,
+) -> bool {
+    peer.is_some_and(|c| c.uid == owner_uid || group.is_some_and(|gid| c.gid == gid || groups.contains(&gid)))
 }
 
 /// Accepts connections on a thread of its own.
@@ -274,13 +300,17 @@ pub fn serve(listener: UnixListener, origin: Origin, shared: Arc<Shared>, tx: mp
 
 fn connection(stream: UnixStream, origin: Origin, shared: &Shared, tx: &mpsc::Sender<Incoming>) {
     let peer = mork_sys::peer_cred(&stream).ok();
-    // Another user's connection, or one whose user is unknown, is closed before its hello.
-    if origin == Origin::Operator && !operator_peer_allowed(peer, mork_sys::effective_uid()) {
-        return;
+    // A connection from outside the operator group, or one whose user is unknown, is closed before its hello.
+    if origin == Origin::Operator {
+        let groups = mork_sys::peer_groups(&stream).unwrap_or_default();
+        let group = shared.access.as_ref().map(Access::gid);
+        if !operator_peer_allowed(peer, &groups, mork_sys::effective_uid(), group) {
+            return;
+        }
     }
     let Ok(reader) = stream.try_clone() else { return };
     let Ok(conn) = Conn::new(shared.next_conn.fetch_add(1, Ordering::SeqCst), origin, peer, stream) else { return };
-    conn.send_line(&shared.hello());
+    conn.send_line(&shared.hello(origin));
     let mut reader = BufReader::new(reader);
     let mut sender: Option<Option<(Sender, Option<mork_types::JobId>)>> = None;
     loop {

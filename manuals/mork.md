@@ -115,7 +115,7 @@ A seat without a card sees only its own work folder.
 An unwalled seat also gets its own HOME and retains normal host filesystem access.
 Your seat's `io/` (`MORK_IO`) and the wall's own temporary folders stay writable.
 
-The rest of his home is hidden, as are Mork's state, job records, tokens, logins, the web bridge's key (`web.key`) and `mork.sock`.
+The rest of his home is hidden, as are Mork's state, job records, tokens, logins, the web bridge's key (`web.key`), `mork.sock` and the access folder `MORK_ACCESS` names.
 `/var/crash`, with its crash reports, is shown empty and read-only.
 The wall keeps its own `/run`, `/tmp`, `/var/tmp`, `/proc`, `/dev` and `/work`, with only the resolver's file restored under `/run`; the app's own `TMPDIR` and `XDG_RUNTIME_DIR` are hidden wherever they are.
 When work needs one of his hidden files, what he runs or its ports, send your project's orchestrator a concrete request: it can copy a file, redacted, into your clone's `.git/` and answer about his paths, commands and ports.

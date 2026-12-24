@@ -79,6 +79,9 @@ pub enum Command {
     Usage {},
     #[serde(rename = "config")]
     Config {},
+    /// The dashboard's key, for an operator whose account can't read `web.key`.
+    #[serde(rename = "web.key")]
+    WebKey {},
     #[serde(rename = "tunnel")]
     Tunnel { name: String, open: bool },
     #[serde(rename = "config.change")]

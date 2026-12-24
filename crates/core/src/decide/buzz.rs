@@ -28,6 +28,9 @@ pub fn buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option
     {
         return Some(ErrorBody::new(ErrorCode::Buzz, "Settings commands are the operator’s alone."));
     }
+    if matches!(cmd, Command::WebKey {}) && *from != Sender::Operator {
+        return Some(ErrorBody::new(ErrorCode::Buzz, "The dashboard’s key is the operator’s alone."));
+    }
     if let Some(e) = pick_buzz(state, from, cmd) {
         return Some(e);
     }

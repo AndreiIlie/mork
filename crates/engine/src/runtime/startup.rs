@@ -5,6 +5,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::net::UnixListener;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, atomic::Ordering};
 use std::time::Instant;
@@ -12,6 +13,7 @@ use std::time::Instant;
 use mork_core::decide::Event;
 
 use super::{Engine, Input, Options, Phase, StartError, upkeep};
+use crate::access::{self, Access};
 use crate::jobs::context::Context;
 use crate::paths::Home;
 use crate::sockets::{self, Origin, Shared};
@@ -97,22 +99,47 @@ fn make_dirs(home: &Home) -> Result<(), String> {
     Ok(())
 }
 
+// The folders and files the engine needs before it answers. The running build is published first: clients already
+// queued on a kept listener hand over to it from their first hello.
+fn prepare(opts: &Options, config: &mork_types::config::Config) -> Result<Option<Access>, String> {
+    let access = Access::from_env(&opts.home, &opts.bin)?;
+    make_dirs(&opts.home)?;
+    git_identity(&opts.home, config)?;
+    if let Some(access) = &access {
+        let at = access.home().root().display();
+        access.publish(&opts.commit, &opts.bin).map_err(|e| format!("publishing this build in {at}: {e}"))?;
+    }
+    Ok(access)
+}
+
+// The operator's listener: the one a reload kept, unless an older build bound it where the group can't reach it.
+fn operator_socket(home: &Home, access: Option<&Access>, kept: Option<UnixListener>) -> Result<UnixListener, String> {
+    let bind = |at: &std::path::Path, group| sockets::bind(at, group).map_err(|e| format!("{}: {e}", at.display()));
+    let Some(access) = access else {
+        return kept.map_or_else(|| bind(&home.mork_sock(), None), Ok);
+    };
+    if let Some(listener) = kept.filter(|_| access::served(home).as_deref() == Some(access.home().root())) {
+        return Ok(listener);
+    }
+    let at = access.home().mork_sock();
+    let listener = bind(&at, Some(access.gid()))?;
+    crate::files::link_whole(&home.mork_sock(), &at).map_err(|e| format!("mork.sock: {e}"))?;
+    Ok(listener)
+}
+
 fn open_sockets(
     opts: &Options,
+    access: Option<&Access>,
     shared: &Arc<Shared>,
     tx: &std::sync::mpsc::Sender<Input>,
     inh: Option<(RawFd, RawFd)>,
 ) -> Result<(RawFd, RawFd), String> {
-    let (fl, al) = match inh {
-        Some((f, a)) => (
-            mork_sys::listener_from_fd(f).map_err(|e| e.to_string())?,
-            mork_sys::listener_from_fd(a).map_err(|e| e.to_string())?,
-        ),
-        None => (
-            sockets::bind(&opts.home.mork_sock()).map_err(|e| format!("mork.sock: {e}"))?,
-            sockets::bind(&opts.home.agent_sock()).map_err(|e| format!("agent.sock: {e}"))?,
-        ),
+    let kept = |fd| mork_sys::listener_from_fd(fd).map_err(|e| e.to_string());
+    let (kept_operator, al) = match inh {
+        Some((f, a)) => (Some(kept(f)?), kept(a)?),
+        None => (None, sockets::bind(&opts.home.agent_sock(), None).map_err(|e| format!("agent.sock: {e}"))?),
     };
+    let fl = operator_socket(&opts.home, access, kept_operator)?;
     let fds = (fl.as_raw_fd(), al.as_raw_fd());
     let (ftx, atx) = (tx.clone(), tx.clone());
     let (fsx, asx) = (std::sync::mpsc::channel(), std::sync::mpsc::channel());
@@ -224,12 +251,12 @@ type Opened = (Engine, Receiver<Input>, Option<builds::ReloadNote>, Option<Strin
 fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, RawFd)>) -> Result<Opened, String> {
     let (loaded_config, mut config) = config::read_text(&opts.config_path)?;
     t.step("config");
-    make_dirs(&opts.home)?;
-    git_identity(&opts.home, &config)?;
+    let access = prepare(&opts, &config)?;
     mork_sys::install_term_flag().map_err(|e| e.to_string())?;
-    let shared = Shared::new(opts.commit.clone(), opts.dirty, opts.home.root().display().to_string());
+    let home = opts.home.root().display().to_string();
+    let shared = Shared::new(opts.commit.clone(), opts.dirty, home, access.clone());
     let (tx, rx) = channel();
-    let (mork, agent) = open_sockets(&opts, &shared, &tx, sock_fds)?;
+    let (mork, agent) = open_sockets(&opts, access.as_ref(), &shared, &tx, sock_fds)?;
     let (reserved_ports, bound_web_port, web_assets) =
         jobs::wall_ports::start(&opts.home, &config, &opts.bin).map_err(|e| format!("wall service ports: {e}"))?;
     // Core allocates preview and mock ports from this config, including when the OS chose the web port.

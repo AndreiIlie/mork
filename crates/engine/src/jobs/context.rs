@@ -71,6 +71,8 @@ pub struct Context {
     pub telemetry: BTreeMap<String, String>,
     /// The running binary's skills as the engine wrote them out at start (fac-88); none elsewhere.
     pub skills: Option<PathBuf>,
+    // The access folder: a seat runs as the engine's user, so its socket would take one for the operator.
+    access: Option<PathBuf>,
 }
 
 impl Context {
@@ -78,6 +80,7 @@ impl Context {
     pub fn new(home: Home, config: Config, bin: PathBuf, telemetry: BTreeMap<String, String>) -> Self {
         let var = |k: &str, d: &str| std::env::var(k).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| d.to_owned());
         Self {
+            access: crate::access::served(&home).filter(|p| p.is_dir()),
             home,
             config,
             bin,
@@ -274,6 +277,7 @@ impl Context {
         let accounts = self.home.login_home().join(".claude/accounts");
         let mut hidden =
             vec![files::HiddenPath { path: std::fs::canonicalize(&accounts).unwrap_or(accounts), directory: true }];
+        hidden.extend(self.access.iter().map(|path| files::HiddenPath { path: path.clone(), directory: true }));
         let tokens = self
             .config
             .projects
