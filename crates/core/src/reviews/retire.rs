@@ -8,6 +8,7 @@ use mork_types::review::{Round, Verdict};
 use mork_types::state::{Agent, AgentStatus, Job, Message, MessageKind, Owed, Sender};
 use mork_types::{AgentKey, CardId};
 
+use crate::messages::asks;
 use crate::messages::places::{self, Who};
 use crate::post::Poster;
 use crate::state::{Change, State};
@@ -108,7 +109,7 @@ pub(super) fn retire(p: &mut Poster<'_>, id: &CardId, n: u32) {
         let only = last.filter(|j| serves(p.state, &a, j) == Some(n));
         drop_queued(p.state, &mut a, n, running.as_ref(), only.is_some());
         if let Some(job) = only {
-            close_asks(p, &key);
+            asks::close_of_agent(p, &key, &[AskKind::Error, AskKind::Cut, AskKind::Blocked]);
             forget(&mut a);
             if running.is_some() {
                 stop(p, job, n);
@@ -130,7 +131,10 @@ fn drop_queued(state: &State, a: &mut Agent, n: u32, running: Option<&Job>, only
     let obsolete = unread.iter().any(|m| m.round == Some(n));
     let other = unread.iter().any(|m| m.round != Some(n));
     let woken = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
-    let replays = only && matches!(a.owed, Some(Owed::Retry { .. } | Owed::Correction { .. }));
+    // A cut seat's `resume` would replay its turn, as an owed retry does.
+    let replayed =
+        matches!(a.owed, Some(Owed::Retry { .. } | Owed::Correction { .. })) || matches!(a.status, AgentStatus::Cut);
+    let replays = only && replayed;
     if replays {
         a.owed = None;
     }
@@ -162,24 +166,16 @@ fn stop(p: &mut Poster<'_>, mut job: Job, n: u32) {
     }
 }
 
-// A paused seat keeps its status, which a message lifts with its pause; its job says a resume replays nothing.
+// A paused seat keeps its status, which a message lifts with its pause, a cut one's becoming stopped for that; its job
+// says a resume replays nothing.
 fn settle(p: &mut Poster<'_>, a: &mut Agent, mut job: Job, n: u32) {
     if !a.paused {
         a.status = AgentStatus::Idle;
     } else if a.status != AgentStatus::Idle {
+        if matches!(a.status, AgentStatus::Cut) {
+            a.status = AgentStatus::Stopped;
+        }
         job.superseded = Some(n);
         p.other.push(Change::PutJob(Box::new(job)));
-    }
-}
-
-fn close_asks(p: &mut Poster<'_>, key: &AgentKey) {
-    let kinds = [AskKind::Error, AskKind::Cut, AskKind::Blocked];
-    let open: Vec<_> = p
-        .all_asks()
-        .filter(|a| a.open && kinds.contains(&a.kind) && a.agent.as_ref() == Some(key))
-        .map(|a| a.id.clone())
-        .collect();
-    for id in open {
-        crate::messages::asks::close_one(p, &id);
     }
 }

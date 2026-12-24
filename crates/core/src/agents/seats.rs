@@ -1,6 +1,7 @@
 //! A seat's own place and pause (3.3, 4.13.7): the operator's DM with it opened, its turn stopped, resumed, or held when
 //! it couldn't run.
 
+use mork_types::ask::AskKind;
 use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Job, Owed, Place, Settlement};
 use mork_types::{AgentKey, CardId, JobId};
@@ -63,7 +64,10 @@ pub fn stop(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
             d.journal("stop", None, json!({"agent": key.as_str(), "job": id.as_str()}));
         }
     } else {
-        a.status = AgentStatus::Stopped;
+        // A cut seat stays cut: as a stopped one, a message would start it and its turn would never be replayed.
+        if !matches!(a.status, AgentStatus::Cut) {
+            a.status = AgentStatus::Stopped;
+        }
         d.journal("stop", None, json!({"agent": key.as_str()}));
     }
     a.paused = true;
@@ -85,6 +89,8 @@ pub fn resume(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     // A stop can cancel the wake before the foreman has read its children's reports (fac-528).
     let mut p = Poster::for_ctx(state, ctx);
     crate::container::resumed(&mut p, &a);
+    // Left open, it would swallow the next loss: an open ask isn't raised twice in the same words.
+    crate::messages::asks::close_of_agent(&mut p, key, &[AskKind::Cut]);
     p.put_agent(a);
     p.finish(&mut d);
     d
@@ -107,7 +113,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
         AgentStatus::Stopped | AgentStatus::Cut
             if a.last_prompt.is_none() && (stopped_last || matches!(a.status, AgentStatus::Cut)) =>
         {
-            fresh(a);
+            super::fresh::reread(a);
         }
         AgentStatus::Stopped | AgentStatus::Cut if stopped_last || matches!(a.status, AgentStatus::Cut) => {
             a.owed = Some(retry(state, a, super::turns::cut_noted(&last), previous));
@@ -115,7 +121,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
         // Work still owed (a wake a missing wall held back) runs as it was owed (M1.10).
         AgentStatus::Error { .. } if a.owed.is_some() => {}
         // As a message would: a fresh turn reads today's news once, the failed one's given back (fac-509).
-        AgentStatus::Error { .. } => fresh(a),
+        AgentStatus::Error { .. } => super::fresh::reread(a),
         // A stop still settling: its turn reruns with the cut note once it has (M1.9), never a closing turn.
         AgentStatus::Working { .. } if stopping.is_some() && a.retiring.is_none() => {
             let prompt =
@@ -144,12 +150,6 @@ pub(crate) fn end_wait(a: &mut Agent) {
         a.status = AgentStatus::Idle;
     }
     a.not_before = None;
-}
-
-// Version 5 keeps no prompt to run again: the turn is a fresh one, its news given back.
-fn fresh(a: &mut Agent) {
-    a.owed = Some(Owed::Wake);
-    super::turns::rewind_news(a);
 }
 
 // A retry keeps the head and news its turn was asked about (M4.2), correcting nothing; its request is that

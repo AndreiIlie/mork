@@ -149,10 +149,20 @@ pub(crate) fn replace(state: &State, a: &mut Agent, f: Fresh) {
     a.last_turn_ms = None;
     a.ran = Default::default();
     if matches!(a.owed, Some(Owed::Retry { .. } | Owed::Correction { .. })) {
-        a.owed = Some(Owed::Wake);
-        super::turns::rewind_news(a);
+        reread(a);
     }
     a.fresh = Some(Fresh { pending: false, ..f });
+}
+
+/// Owes a fresh turn that rereads its last turn's news with all since: a wake kept for after that turn is part of it,
+/// and no verdict or step that covers only the later reports may drop it.
+pub(super) fn reread(a: &mut Agent) {
+    a.owed = Some(Owed::Wake);
+    super::turns::rewind_news(a);
+    a.wake_after = false;
+    a.report_round = None;
+    a.completion_wake = false;
+    a.build_wake = false;
 }
 
 /// A turn ended: a `fresh` waiting for it replaces the session it ran in, after its reply moved the card.

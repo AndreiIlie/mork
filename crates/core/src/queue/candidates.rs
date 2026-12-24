@@ -90,7 +90,9 @@ pub fn release(p: &mut Poster<'_>, card: &CardId, clone: i64) {
 pub fn drop_candidate(p: &mut Poster<'_>, c: &mut Card) {
     if is_train(c.failed_job.as_ref()) {
         c.failed_job = None;
-        crate::messages::asks::close(p, c.id.as_str(), &[AskKind::Error, AskKind::Cut, AskKind::Checks]);
+        crate::messages::asks::close(p, c.id.as_str(), &[AskKind::Error, AskKind::Checks]);
+        // A seat cut on the card stays held, so its own ask stays too.
+        crate::messages::asks::close_unowned(p, c.id.as_str(), AskKind::Cut);
     }
     if is_train(c.gates.slot_wait.as_ref()) {
         c.gates.slot_wait = None;

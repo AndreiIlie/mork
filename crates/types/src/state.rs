@@ -127,7 +127,8 @@ pub enum AgentStatus {
     Error {
         words: String,
     },
-    /// Cut twice in a row: a `cut` ask, and nothing more runs (1.4.6.4).
+    /// Cut twice in a row, or lost in a sandbox or container: a `cut` ask, and nothing more runs until a `resume`,
+    /// whatever message reaches it (1.4.6.4).
     Cut,
     /// Its turn was stopped (4.13.7).
     Stopped,
@@ -227,7 +228,7 @@ pub struct Agent {
     /// retries it (1.4.10.1).
     pub seen_before: u64,
     /// A request reached it while a turn of it was owed for another reason (a correction, a
-    /// retry): it is woken once that turn is done (3.4.1).
+    /// retry), or while it was cut: it is woken once that turn, or its replay on resume, is done (3.4.1).
     pub wake_after: bool,
     /// The review round whose reviewers' reports alone woke it (fac-277): its wake, owed or after, is dropped
     /// once that round has its verdict. None once anything else woke it, or two rounds' reports did.

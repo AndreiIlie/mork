@@ -372,7 +372,7 @@ pub const NO_SLOT: &str = "a sandbox takes no test slot: run the project's own c
                            verification runs them again on the host";
 
 /// Whether a message only waits as news: a script in a sandbox or a container wrote to its own seat, which was
-/// stopped, failed or paused, and only another's word starts that one again.
+/// stopped, failed or paused, and only another's word starts that one again. One cut waits for its `resume` anyway.
 pub(crate) fn only_news(state: &State, from: &Sender, who: &Who) -> bool {
     let Some(a) = state.agents.get(&who.key).filter(|a| matches!(from, Sender::Agent(k) if *k == a.key)) else {
         return false;
@@ -380,8 +380,7 @@ pub(crate) fn only_news(state: &State, from: &Sender, who: &Who) -> bool {
     let boxed = |c: &CardId| state.sandboxes.contains_key(c) || crate::container::holds(state, a);
     let card = card_of(state, &a.place).filter(boxed);
     let paused = a.paused || card.as_ref().and_then(|c| state.cards.get(c)).is_some_and(|c| c.paused);
-    card.is_some()
-        && (paused || matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Cut | AgentStatus::Stopped))
+    card.is_some() && (paused || matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped))
 }
 
 /// Why `config` can't replace the running one: it drops or changes a living sandbox's section.

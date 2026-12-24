@@ -2,6 +2,7 @@
 //! its builder or its project's orchestrator, its submission withdrawn, its build held until a new plan agreed afresh.
 
 use mork_types::CardId;
+use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Job, Owed, Sender};
@@ -9,6 +10,7 @@ use serde_json::json;
 
 use super::reopen::Back;
 use crate::decide::{Ctx, Decision};
+use crate::messages::asks;
 use crate::post::Poster;
 use crate::state::State;
 
@@ -87,7 +89,7 @@ fn drop_old_work(p: &mut Poster<'_>, key: &mork_types::AgentKey, asked: u64) {
         _ => None,
     };
     if retry_seen.is_some_and(|seen| before(asked, seen)) {
-        discard(p.state, &mut a);
+        discard(p, &mut a);
         p.put_agent(a);
     }
 }
@@ -104,18 +106,19 @@ fn before(asked: u64, seen: Option<u64>) -> bool {
 }
 
 /// An old build may finish, but its retry must give way to the new brief's requests.
-pub fn ended_stale(state: &State, a: &mut Agent, job: &Job) {
+pub fn ended_stale(p: &mut Poster<'_>, a: &mut Agent, job: &Job) {
     if a.role != Role::Builder || a.retiring.is_some() {
         return;
     }
-    let card = crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id));
+    let card = crate::messages::places::card_of(p.state, &a.place).and_then(|id| p.state.cards.get(&id));
     let Some(c) = card.filter(|c| a.place.as_str() == c.id.as_str()) else { return };
     if c.rebrief.and_then(|r| r.asked).is_some_and(|asked| before(asked, job.seen)) {
-        discard(state, a);
+        discard(p, a);
     }
 }
 
-fn discard(state: &State, a: &mut Agent) {
+fn discard(p: &mut Poster<'_>, a: &mut Agent) {
+    let state = p.state;
     let corrected = crate::agents::ends::owed_correction(a);
     let returned = corrected.is_some_and(|of| crate::agents::ends::give_back(state, a, &of));
     let wake = a.wake_after
@@ -123,7 +126,11 @@ fn discard(state: &State, a: &mut Agent) {
         || returned
         || crate::agents::prompt::unread_request(state, a);
     (a.owed, a.last_prompt, a.not_before, a.wake_after, a.cuts) = (wake.then_some(Owed::Wake), None, None, false, 0);
-    if !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Stopped) {
+    // Nothing of the cut turn is replayed. A request lifts a pause only from a stopped seat.
+    if matches!(a.status, AgentStatus::Cut) {
+        asks::close_of_agent(p, &a.key, &[AskKind::Cut]);
+        a.status = if a.paused { AgentStatus::Stopped } else { AgentStatus::Idle };
+    } else if !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Stopped) {
         a.status = AgentStatus::Idle;
     }
 }

@@ -103,7 +103,7 @@ fn stream_told(p: &mut Poster<'_>, a: &mut Agent, job: &Job, end: &JobEnd) {
 fn after_turn(p: &mut Poster<'_>, a: &mut Agent, job: &Job) {
     super::closing::still_owed(p.state, a);
     super::fresh::turn_ended(p, a);
-    crate::lifecycle::rebrief::ended_stale(p.state, a, job);
+    crate::lifecycle::rebrief::ended_stale(p, a, job);
     super::checkout::settled(p, job);
     crate::container::settled(p, a);
 }
@@ -275,6 +275,8 @@ fn wake_after(a: &mut Agent, woken: bool) {
             a.owed = Some(Owed::Wake);
             a.wake_after = false;
         }
+        // Held until `resume`, whose replay ends before the news.
+        (None, AgentStatus::Cut) => a.wake_after = woken,
         (None, _) => a.wake_after = false,
     }
 }

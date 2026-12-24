@@ -156,6 +156,24 @@ pub fn close_one(p: &mut Poster<'_>, id: &str) {
     }
 }
 
+/// Closes the open asks of a place of this kind that no agent raised.
+pub(crate) fn close_unowned(p: &mut Poster<'_>, place: &str, kind: AskKind) {
+    let unowned = |a: &&Ask| a.open && a.place == place && a.kind == kind && a.agent.is_none();
+    let open: Vec<_> = p.all_asks().filter(unowned).map(|a| a.id.clone()).collect();
+    for id in open {
+        close_one(p, id.as_str());
+    }
+}
+
+/// Closes an agent's own open asks of these kinds, wherever they were raised.
+pub(crate) fn close_of_agent(p: &mut Poster<'_>, key: &AgentKey, kinds: &[AskKind]) {
+    let mine = |a: &&Ask| a.open && kinds.contains(&a.kind) && a.agent.as_ref() == Some(key);
+    let open: Vec<_> = p.all_asks().filter(mine).map(|a| a.id.clone()).collect();
+    for id in open {
+        close_one(p, id.as_str());
+    }
+}
+
 /// Every open ask of a card (its room and DMs).
 pub fn open_of_card(p: &Poster<'_>, card: &str) -> Vec<Ask> {
     p.all_asks().filter(|a| a.open && a.card.as_ref().is_some_and(|c| c.as_str() == card)).cloned().collect()

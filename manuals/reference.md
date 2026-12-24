@@ -268,8 +268,8 @@ While Docker doesn't answer, the turn is neither settled nor run again.
 Mork keeps trying, and after 30 seconds to a minute says so once on the card.
 When Docker stopped the container, it is started again to read what was recorded there, and the seat's next turn is told that its scripts ended.
 A reply recorded whole still counts.
-A turn whose end nobody recorded is lost, as when its container stopped or was removed in the middle: that raises a red ask at once, and nothing more of the seat runs until `resume`.
-The ask closes when the seat's next turn begins.
+A turn whose end nobody recorded is lost, as when its container stopped or was removed in the middle: that raises a red ask at once, and nothing more of the seat runs until `resume`, whatever message reaches it.
+The ask closes at that `resume`.
 In a new container the seat begins a new session.
 
 **How it reaches Mork.**
@@ -280,7 +280,7 @@ The Mini-Mork answers only a process whose cgroup is its own container's.
 A command that gets no answer is sent again under the same request ID, after 100 ms at first and up to 5 s apart, with one warning after 10 s, until Mork answers or refuses it.
 What a command changed is saved with its answer, so a repeat gets that answer and changes nothing again.
 The same ID with other words is refused.
-A script's message to its own idle seat wakes it; one to its own stopped, paused, cut or failed seat waits as news.
+A script's message to its own idle seat wakes it; one to its own stopped, paused or failed seat waits as news, and one to its own cut seat is read after `resume`.
 A command and its files are at most 2 MiB, the command itself at most 1 MiB, and a container has at most 64 requests open at once: one more waits its turn by trying again.
 From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
 
@@ -1176,7 +1176,8 @@ Its own `orchestrator:<project>`, a project not configured, a bare `orchestrator
 Builders and foremen raise work questions and blockers in a flagged hand for the project orchestrator.
 Children raise them to their parent.
 An agent's plain words in main, and a `to` or `@name` of `operator`, `room`, `runner` or `mork`, are refused, saying so.
-The message is a request: the agent is owed a turn, an error, cut or stopped agent is retried, and a paused card's agents wait for its `resume`.
+The message is a request: the agent is owed a turn, an error or stopped agent is retried, and a paused card's agents wait for its `resume`.
+An agent held by a red `cut` ask isn't retried: the message waits, the ask stays open, and the agent reads it after its or its card's `resume`, once its cut turn has run again.
 Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `images` must be: each is copied as you send the message, which carries that copy whatever the folder holds later, and one that can't be copied refuses it.
 An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
 From an account other than the one Mork runs as (`MORK_ACCESS`), `mork ctl` reads the images itself and sends their bytes ahead of the message, within the same limits.
@@ -1212,7 +1213,7 @@ Without `delivery`, a message from the operator, an orchestrator or the agent's 
 Claude stages the message for its next model call and walled Codex steers the turn with it.
 The engine's report of a child's ended turn (finished its task, passed or failed its topic, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
 Messages a child writes to its parent in a reply or with `say` stay queued for the parent's next turn.
-The turn's stream says whether the model read it: read by a turn whose reply applied, it is settled; otherwise (the turn ended first, or failed, was cut, or its reply was refused) the agent is woken, its next turn's news giving the message again, marked as perhaps already in its session.
+The turn's stream says whether the model read it: read by a turn whose reply applied, it is settled; otherwise (the turn ended first, or failed, was cut, or its reply was refused) the agent is woken, its next turn's news giving the message again, marked as perhaps already in its session; one held by a `cut` ask is woken only after its `resume`.
 Messages to an agent with no turn running, a paused or retiring agent, an unwalled Codex turn or an agy turn wait for the agent's next turn, as `queued` does.
 Other messages outside the live delivery cases wait too.
 Only the operator, an orchestrator, or the agent's parent seat sends one now: another seat's is buzzed.
@@ -1281,7 +1282,8 @@ No child submits the card: a full card's builder submits it with its last delive
 Between its parent's turns, a question, `blocked`, or a red hand outside a reviewer's verdict wakes it at once.
 A plain completion or a reviewer's verdict with `ask` false, reaching its parent between turns with no wake owed, while another numbered child is at work (its turn running, or one owed it that may start now: unpaused, any usage limit reset) is held: the held reports wake their parent once, carrying their round, when its last numbered child at work stops, and stay held until a turn reads them in its news.
 A retry or correction keeps them.
-Resuming the parent restores a wake that a stop or second cut dropped, after the replay if one is owed.
+A report reaching a parent held by a `cut` ask leaves it held.
+Resuming the parent restores a wake that a stop dropped or a held cut kept, after the replay if one is owed.
 A submitted head lacking the newest base tip the engine has seen gets a join request, the tip imported first, before the checks run in its clone.
 A researcher works in a folder of its own, the clone read-only at `$MORK_CLONE`.
 A review card's reviewer (`pr-ex-12/reviewer-1`) is one of its blind reviewers, one per topic, with its topic in the first task in its DM.
@@ -1469,7 +1471,7 @@ Example: `mork ctl merge ex-120`
 Stops a card, or one agent: exactly one of `card` and `agent`.
 
 A card: it and its agents pause, every job of it is stopped, its pending actions are cancelled.
-An agent (its key: `ex-120/builder`, `ex-120/builder/dm`; a card's child is `ex-120/researcher-2`, its place `ex-120/researcher-2/dm` not its key): its running turn is stopped and it pauses.
+An agent (its key: `ex-120/builder`, `ex-120/builder/dm`; a card's child is `ex-120/researcher-2`, its place `ex-120/researcher-2/dm` not its key): its running turn is stopped and it pauses; one held by a `cut` ask stays cut until its `resume`.
 A card is stopped only by the operator or an orchestrator, any orchestrator on any card; an agent only by the operator or the seat that spawned it.
 Every other sender is buzzed: no seat stops a card, its own included, and an orchestrator never stops one agent.
 Answers `{"stop": {"card"}}` or `{"stop": {"agent"}}`.
@@ -1483,6 +1485,8 @@ Example: `mork ctl stop --card ex-120`; a builder stops its child with `mork ctl
 Resumes a stopped card, or one agent: exactly one of `card` and `agent`.
 
 A stopped or cut turn runs again with a note saying it was cut off before it finished (check whether its outward steps already happened), except a turn that served only a superseded review round, which is not run again; a failed one's agent is owed a fresh turn instead, as a message would give it: its prompt made from the card as it stands, with the failed turn's news and all since, each read once; a session's first turn run again in that session, as one after a usage limit, and each retry of that one, is asked only to go on with the prompt that began the session when that saved session holds it word for word since any compaction, with a foreman's or builder's standing sections, each unless that prompt sent it as it now stands and no later prompt may have sent it otherwise (all of them through `codex exec`), the reply's reminder and its images' paths, and is sent that whole prompt again otherwise, the reply contract's replacement added when it changed since, its images taken from the latest try holding them; a later turn run again is always sent whole; once any try of a request was cut, each later one keeps that note; cancelled actions run; the card's `error`, `cut`, `checks`, `stuck` and `blocked` asks close, each live seat whose open `blocked` ask closes is woken for a turn when none is already running or owed, and its failed job runs again: a held run of its verification or its merge queue is retried only this way.
+Only `resume` lifts a red `cut` ask's hold: a message never does, and the news that waited is read once, after the turn run again or in the fresh turn that takes its place.
+Resuming one agent closes that agent's `cut` asks and no other agent's.
 A card stopped while merging steps out while it is stopped, and is verified again.
 A cut verification or merge-queue run resumes on the same candidate commit in a fresh clone.
 A card is resumed only by the operator or an orchestrator, any orchestrator on any card; an agent only by the operator or the seat that spawned it.

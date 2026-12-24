@@ -101,12 +101,19 @@ pub fn superseded(p: &mut Poster<'_>, c: Card, ctx: Ctx<'_>) {
 }
 
 /// A review card's next run starts its kept seats unpaused, as it starts the card: the run before's
-/// stop ended with it, and a message lifts no pause its idle seats were left with.
+/// stop ended with it, and a message lifts no pause its idle seats were left with, nor a hold whose ask that run closed.
 pub fn new_run(p: &mut Poster<'_>, id: &CardId) {
     crate::agents::closing::resume(p, id);
     for k in agents_of(p, id) {
-        let Some(mut a) = p.agent(&k).filter(|a| a.paused) else { continue };
+        let Some(mut a) = p.agent(&k) else { continue };
+        let cut = matches!(a.status, AgentStatus::Cut);
+        if !a.paused && !cut {
+            continue;
+        }
         a.paused = false;
+        if cut {
+            (a.status, a.cuts) = (AgentStatus::Idle, 0);
+        }
         p.put_agent(a);
     }
 }

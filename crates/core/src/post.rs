@@ -259,7 +259,7 @@ impl<'a> Poster<'a> {
         self.messages.last_mut()
     }
 
-    /// A request reaches an agent: it is owed a turn, and a failed or cut agent is retried
+    /// A request reaches an agent: it is owed a turn, a failed or stopped agent now, a cut one after its `resume`
     /// (1.4.10.1). A message from the operator, or an orchestrator's for a given ask, answers its `answer` ask (3.5.5).
     pub fn wake(&mut self, who: &Who, from: &Sender) {
         self.wake_for(who, from, None, false, false);
@@ -297,6 +297,8 @@ impl<'a> Poster<'a> {
         match a.owed {
             // A seat ending with its closing turn takes its turn of news once that settles (fac-158).
             _ if a.retiring.is_some() => a.wake_after = true,
+            // Its lost turn may have acted outward: only a `resume` lifts the hold, and its replay goes first.
+            _ if matches!(a.status, AgentStatus::Cut) => a.wake_after = true,
             None => a.owed = Some(Owed::Wake),
             Some(Owed::Wake | Owed::Survey | Owed::Lesson) => {}
             Some(Owed::Retry { .. } | Owed::Correction { .. }) => a.wake_after = true,
@@ -305,7 +307,7 @@ impl<'a> Poster<'a> {
         a.report_round = report.filter(|n| owed && (!pending || a.report_round == Some(*n)));
         a.completion_wake = completion && owed && (!pending || a.completion_wake);
         a.build_wake = build && owed && (!pending || a.build_wake);
-        if matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Cut | AgentStatus::Stopped) {
+        if matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped) {
             a.status = AgentStatus::Idle;
             a.cuts = 0;
             // A paused card's agents wait for its `resume` (4.13.2), and so does a seat whose container is gone.
