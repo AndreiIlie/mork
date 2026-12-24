@@ -191,6 +191,9 @@ pub struct Card {
     /// (fac-638, fac-877): this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebrief: Option<Rebrief>,
+    /// Its seats run in Docker containers, as its project's section said when this run started.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub contained: bool,
     /// The seqs of the hands kept as recaps of the plan in brief, the latest last (fac-618): a foreman's news shortens
     /// only these. Emptied at approval.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

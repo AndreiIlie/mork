@@ -82,15 +82,9 @@ fn insist(settings: &Settings, body: &[u8], id: &str) -> i32 {
             warned = true;
             let _ = writeln!(io::stderr().lock(), "mork: no answer from the host yet ({why}); still trying");
         }
-        clock::sleep(jittered(wait));
+        clock::sleep(random::jittered(wait));
         wait = (wait * 2).min(LONGEST_WAIT);
     }
-}
-
-// Between half the wait and all of it.
-fn jittered(wait: Duration) -> Duration {
-    let part = random::bytes_exact::<1>().map_or(0, |b| u32::from(b[0]));
-    wait / 2 + wait / 2 * part / 255
 }
 
 fn print(out: &str, err: &str, code: i32) -> i32 {

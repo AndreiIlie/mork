@@ -38,6 +38,9 @@ pub fn words(w: &ActionWhat) -> String {
             format!("removing {card}'s clone")
         }
         ActionWhat::RemoveSandbox { card, name, .. } => format!("removing {card}'s sandbox {name}"),
+        ActionWhat::RemoveContainer { name, recorded, .. } => {
+            format!("removing {}'s container {name}", recorded.agent)
+        }
         ActionWhat::Door(c) => format!("the door call {} on {} for {}", c.op, c.target, c.from.label()),
     }
 }
@@ -193,6 +196,7 @@ fn follows(p: &mut Poster<'_>, id: &ActionId, what: &ActionWhat, v: &Value, ctx:
         // A door call's outcome reaches its requester by its answer, or by news when asked or held (fac-1, fac-632).
         ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. } | ActionWhat::Door(_) => {}
         ActionWhat::RemoveSandbox { .. } => crate::sandbox::removed(p, what, &v),
+        ActionWhat::RemoveContainer { card, name, .. } => crate::container::removed(p, card, name, &v),
         ActionWhat::RemoveClone { card: c, run, .. } => {
             crate::memory::handed_off(p, c, *run, &v);
             crate::queue::pr_merged::removed(p, c, &v);
@@ -411,7 +415,11 @@ pub fn settle_held(state: &State, id: &str, how: &str, note: Option<&str>, ctx: 
             }
             a.status = ActionStatus::Dropped;
             a.words = Some(DROPPED_BY_OPERATOR.to_owned());
-            crate::sandbox::removed(&mut p, &a.what, &json!({"left_in_docker": true}));
+            let left = json!({"left_in_docker": true});
+            crate::sandbox::removed(&mut p, &a.what, &left);
+            if let ActionWhat::RemoveContainer { card, name, .. } = &a.what {
+                crate::container::removed(&mut p, card, name, &left);
+            }
             p.put_action(a);
         }
         _ => done(&mut p, a, json!({"by_hand": note.unwrap_or("")}), ctx),

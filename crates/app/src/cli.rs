@@ -43,6 +43,11 @@ pub fn run(args: &[String]) -> i32 {
             Some(dir) => jobs::sandbox_turn::main(Path::new(dir)),
             None => usage("mork sandbox-turn <job folder>"),
         },
+        Some("mini") => match rest.first() {
+            Some(dir) => jobs::mini::serve::main(Path::new(dir)),
+            None => usage("mork mini <container folder>"),
+        },
+        Some("container-idle") => jobs::mini::serve::idle(),
         Some("wall-proxy") => match rest.first() {
             Some(dir) => jobs::wall_proxy::main(Path::new(dir)),
             None => usage("mork wall-proxy <job folder>"),

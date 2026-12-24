@@ -99,10 +99,14 @@ pub(super) fn cut_noted(prompt: &str) -> String {
 /// The agents owed a turn that may launch now: owed, unpaused, past any reset, no job unsettled, of a
 /// live card (fac-146) whose turns the merge queue doesn't hold (fac-10), past its other turn holds.
 pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
-    wanted(state, ctx).filter(|a| !crate::sandbox::unready(state, a)).map(|a| a.key.clone()).collect()
+    wanted(state, ctx).filter(|a| !boxed_unready(state, a)).map(|a| a.key.clone()).collect()
 }
 
-/// The agents whose turn waits at most for their sandbox's check.
+fn boxed_unready(state: &State, a: &Agent) -> bool {
+    crate::sandbox::unready(state, a) || crate::container::unready(state, a)
+}
+
+/// The agents whose turn waits at most for the check of their sandbox or container.
 pub(crate) fn wanted<'a>(state: &'a State, ctx: Ctx<'a>) -> impl Iterator<Item = &'a Agent> {
     let (config, now) = (ctx.config, ctx.now);
     state
@@ -189,7 +193,7 @@ fn launchable(
         switch = super::models::launch(state, ctx.config, &mut a, ctx.now);
         super::fresh::at_boundary(state, &mut a, ctx, prepared.map(|j| !j.opening));
     }
-    (super::checkout::launchable(state, &a) && !crate::sandbox::unready(state, &a)).then_some((a, switch))
+    (super::checkout::launchable(state, &a) && !boxed_unready(state, &a)).then_some((a, switch))
 }
 
 /// The plan of a due agent's turn. A `codex_exec` launch, an unwalled `codex exec`, cannot track compaction.

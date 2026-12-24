@@ -3,6 +3,8 @@
 pub mod client;
 pub mod frame;
 pub mod http;
+pub mod owned;
+pub mod rootless;
 pub mod session;
 pub mod smoke;
 

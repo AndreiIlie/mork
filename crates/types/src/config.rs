@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub mod bench;
+mod container;
 mod npm_ci;
 mod pools;
 mod sandbox;
@@ -13,6 +14,7 @@ pub mod view;
 
 pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
+pub use container::ContainerConfig;
 pub use npm_ci::{NpmCi, Toolchain};
 pub use pools::{BUILT_IN_POOLS, PoolConfig};
 pub use sandbox::SandboxConfig;
@@ -131,13 +133,13 @@ pub struct GitConfig {
 pub struct Internals {
     #[serde(default)]
     pub hide: bool,
-    #[serde(default = "d_words")]
+    #[serde(default = "seats::d_words")]
     pub words: Vec<String>,
 }
 
 impl Default for Internals {
     fn default() -> Self {
-        Self { hide: false, words: d_words() }
+        Self { hide: false, words: seats::d_words() }
     }
 }
 
@@ -428,6 +430,8 @@ pub struct ProjectConfig {
     pub tickets: Option<TicketsConfig>,
     #[serde(default)]
     pub sandbox: Option<SandboxConfig>,
+    #[serde(default)]
+    pub container: Option<ContainerConfig>,
 }
 
 impl ProjectConfig {
@@ -466,18 +470,6 @@ fn d_codex_resets_url() -> String {
 }
 fn d_update_check_url() -> String {
     "https://mork.sh/api/version".into()
-}
-fn d_words() -> Vec<String> {
-    let mut w: Vec<String> = ["Claude", "Codex", "Anthropic", "OpenAI", "foreman", "fable", "astra", "sonnet"]
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect();
-    for label in MODEL_CATALOG.iter().map(|m| m.2) {
-        if !w.iter().any(|x| x == label) {
-            w.push(label.to_owned());
-        }
-    }
-    w
 }
 fn d_started() -> String {
     "In Progress".into()

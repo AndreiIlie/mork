@@ -12,6 +12,7 @@ mod candidate_read;
 mod chat;
 mod codex_resets;
 mod commands;
+mod containers;
 mod deliver;
 mod door;
 pub mod handoff;
@@ -244,6 +245,7 @@ pub struct Engine {
     pub codex_resets: codex_resets::Poller,
     update_check: update_check::Poller,
     relay: relayed::RelayRt,
+    links: containers::Links,
     uploads: transfers::Uploads,
 }
 
@@ -269,6 +271,11 @@ pub enum Input {
     Outside(Box<outside::Reads>),
     /// The machine's load, sampled on its own thread.
     Resources(mork_types::view::Resources),
+    /// A container's connection to its Mini-Mork brought something.
+    Container {
+        name: String,
+        heard: containers::Heard,
+    },
     /// The kill of a read's query tried again, as the same query was asked again (fac-184).
     DoorKilled(Box<door::Killed>),
 }
@@ -358,6 +365,7 @@ impl Engine {
         self.state.commit(&d.changes);
         self.clear_fresh_seen(&d.changes);
         self.sandboxes_changed(&d.changes);
+        self.containers_changed(&d.changes);
         self.drop_bundles(&used);
         self.wakes_note(&d.changes, &ended);
         if d.changes.iter().any(|c| matches!(c, mork_core::state::Change::AddOrchestratorEvent(_))) {
@@ -435,6 +443,7 @@ impl Engine {
                 Ok(Input::Outside(r)) => self.outside_read(*r),
                 Ok(Input::Resources(r)) => self.resources_read(r),
                 Ok(Input::DoorKilled(k)) => self.door_killed(*k),
+                Ok(Input::Container { name, heard }) => self.container_heard(name, heard),
                 Err(_) => {}
             }
             self.tick();
@@ -460,6 +469,7 @@ impl Engine {
         self.upkeep();
         self.poll_tunnels();
         self.relay_tick();
+        self.containers_tick();
         self.reload_due();
     }
 

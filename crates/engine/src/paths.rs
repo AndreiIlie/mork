@@ -140,6 +140,10 @@ impl Home {
     pub fn sandboxes(&self) -> PathBuf {
         self.root.join("sandboxes")
     }
+    /// A folder per seat's container: its sockets, its Mini-Mork's lock and log, and its copy of the build.
+    pub fn containers(&self) -> PathBuf {
+        self.root.join("containers")
+    }
     pub fn mirrors(&self) -> PathBuf {
         self.root.join("mirrors")
     }

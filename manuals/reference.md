@@ -201,6 +201,54 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
    `sandbox.removed` in the journal says what went, and `sbx ls` no longer lists the sandbox.
 7. Turn `feature.runtime-backend` off again if nothing else uses it.
 
+### container
+
+In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards a Docker container of its own: the foreman, its researchers and their direct-message seats.
+It is a first stage, for a disposable project: nothing changes in a project without the section.
+
+```toml
+[projects.trial.container]
+image = "trial-agents:1"
+```
+
+`image` is required: the name or ID of an image already on that Docker.
+Mork never pulls one.
+A project has either this section or `sandbox`, not both.
+
+**What such a project can run.**
+Report cards alone.
+A full card at `start`, `review`, `review.merge`, `review.branch` and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
+No seat of a container card runs on the host instead, even if the section is removed while the card lives.
+A card already live when the section is added goes on as it was.
+The card's clone and `install` are still made on the host, where no container sees them.
+This build makes and keeps the containers and runs no turn in one yet: a seat whose container is ready is held with words that say so.
+
+**What it needs.**
+Mork checks these before each use and changes none of them:
+- Rootless Docker on cgroup 2 with the systemd driver, at a local `unix://` `DOCKER_HOST` or else at `docker.sock` in `XDG_RUNTIME_DIR`.
+  Turn on lingering for its user (`loginctl enable-linger`), so that it outlives a logout.
+- The user's systemd slice `agents.slice` with `MemoryHigh=16G`: all containers share that soft limit, and none has a limit of its own.
+- An image with glibc 2.35 or newer and `libgcc_s`, since Mork's own build runs in it.
+
+A missing one holds the seat behind a red ask that names it; `resume` tries again.
+A Docker that doesn't answer is given 30 seconds first.
+
+**What a seat gets.**
+Its container is made when its first turn is due, and kept through idle time, reloads and restarts of Mork.
+It has no network, Docker's default security profile and the image's own user.
+Of the host it sees two read-only mounts: its request socket's folder at `/run/mork`, and a copy of the build at `/usr/local/bin/mork`.
+A host process of its own, its Mini-Mork (`mork mini <folder>`), makes every Docker call for it.
+It lives on through a reload, and Mork starts another when it ends.
+Everything of a container on the host is in `containers/<name>/` under Mork home.
+A container that Docker stopped is started again, with its files, when its seat's next turn is due.
+One that Docker no longer has raises a red ask, and `resume` makes a new, empty one.
+A changed `image` counts for containers made after it.
+
+**How it ends.**
+The container, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID.
+A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container for the operator to remove with `docker rm --force <name>`.
+While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol.
+
 ### web_port and web_assets
 
 In `mork.toml`, `[mork] web_port` enables the localhost HTTP and WebSocket bridge, bound on `127.0.0.1`.
@@ -913,7 +961,7 @@ Example: `mork ctl projects`
 The default read is `pulse`.
 Its foreman runs at the read's fixed difficulty from the shipped score table, reading its `builder.reasoning` rows, and the engine chooses its model and effort at the command (see `pick`); the command names no model, effort or CLI.
 Only the operator may start a pass by command.
-The command refuses an unknown read or project, a project with a live look-back, or a read for which the engine finds no open candidate, saying why and naming the pools without a price.
+The command refuses an unknown read or project, a project with a `container` section, a project with a live look-back, or a read for which the engine finds no open candidate, saying why and naming the pools without a price.
 
 Answers `{"lookback": {"card"}}`.
 The engine starts the report on a new card, `lookback-<project>-<n>`, with a fixed commit and a file of inputs named in its description.
@@ -1008,8 +1056,8 @@ Moves the pin: the build Mork runs at its next start, or reloads to.
 
 Answers `{"pin": {"commit"}}`.
 The move is logged in `pins.log` with who made it; nothing reloads.
-Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, an unsettled job has a format or reply schema the build doesn't read, or a sandbox exists whose relay speaks a protocol the build doesn't take.
-With a living sandbox, omitted relay protocols ask the target binary first; an explicit list stays final, and an unknown or mismatched answer refuses.
+Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, an unsettled job has a format or reply schema the build doesn't read, or a sandbox's relay or a container's Mini-Mork speaks a protocol the build doesn't take.
+With a living sandbox or container, omitted protocols ask the target binary first; an explicit list stays final, and an unknown or mismatched answer refuses.
 
 For the orchestrators: every pin, manual or automatic, also points `~/.local/bin/mork` at the pinned build.
 A completed reload does the same for its target, so terminal commands follow the selected version without another `install --path`.
@@ -1251,6 +1299,7 @@ A report starts at its foreman's report request.
 With `--visual`, a full card starts in visual mode, as `visual` sets it, its mock opening once the clone is made; a later full run keeps the mode its last run had, and a report run has none.
 In a project with a `sandbox` section (above), a full card's builder runs in a Docker Sandbox made during the start.
 Such a start is refused with `--visual`, while any sandbox still exists, or with no port of `port_range` free for it.
+In a project with a `container` section (above), a full card is refused, and a report card's seats each get a Docker container.
 Answers `{"start": {"card"}}`.
 Refused when no configured board holds it, `--visual` names a mode other than full, it is live, it is done on its board, its closed run's last head is still being kept (its final bundle, that head's import or its clone's removal is under way: start it again once the clone is removed), the mode is `light` or `review`, or, for full mode, the operator's review of its branch (`review.branch`) is under way: `done` it first.
 With `--visual`, the operator's or an orchestrator's alone: any other seat's is buzzed.
@@ -1580,7 +1629,7 @@ Nothing merges from a review alone.
 `--difficulty` is required: one bare rating from 1.0 to 5.9 of how hard the review is for its foreman, from which the engine chooses the review card foreman's model and effort at the command (see `pick`).
 An automatic PR review's foreman runs at the shipped `pr-review` difficulty, rated by nobody, and waits, asking nobody, while no candidate is open.
 Answers `{"review": {"card"}}`.
-Refused for a project with a local forge, a PR not open as last read, a GitHub fork PR, a review card already live, a missing or malformed difficulty, or no open candidate for it.
+Refused for a project with a local forge or a `container` section, a PR not open as last read, a GitHub fork PR, a review card already live, a missing or malformed difficulty, or no open candidate for it.
 
 Example: `mork ctl review web 42 --difficulty 3.5`
 
@@ -1613,7 +1662,7 @@ It only reports: nothing lands the branch.
 Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
 `--difficulty` is required, one bare rating, as `review` takes it.
 Answers `{"review.branch": {"card"}}`.
-Refused for an unknown project, the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
+Refused for an unknown project or one with a `container` section, the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
 
 Example: `mork ctl review.branch web feature/reader --difficulty 3.0`
 

@@ -76,6 +76,9 @@ impl Store {
         for sb in s.sandboxes.values() {
             chosen.add(Some(&sb.card));
         }
+        for c in s.containers.values() {
+            chosen.add(Some(&c.card));
+        }
         self.load_entities(&mut s, &chosen)?;
         self.load_jobs(&mut s, &chosen, unsettled)?;
         self.load_actions(&mut s, &chosen, unfinished, settled)?;
@@ -447,4 +450,13 @@ fn count_ask(s: &mut State, id: &str) {
         let top = s.unloaded.asks.entry(prefix.to_owned()).or_default();
         *top = (*top).max(n);
     }
+}
+
+pub(super) fn load_owed_work(s: &mut State, data: &str) -> Result<()> {
+    let v: serde_json::Value = serde_json::from_str(data)?;
+    if !retired::research_purpose(&v) {
+        let w: mork_types::work::Purpose = serde_json::from_value(v)?;
+        s.owed_work.insert(w.key(), w);
+    }
+    Ok(())
 }

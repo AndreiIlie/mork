@@ -1,0 +1,45 @@
+//! The Docker container a seat of a report card runs in, as the state keeps it.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{AgentKey, CardId, ProjectId};
+
+/// One seat's container, from before Docker is asked for it until it is removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Container {
+    /// Random; also Docker's name for it and its folder's.
+    pub name: String,
+    pub agent: AgentKey,
+    pub card: CardId,
+    pub run: u32,
+    pub project: ProjectId,
+    /// The Unix socket of the Docker it was made on.
+    pub docker: String,
+    /// The image as the project's section named it.
+    pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_id: Option<String>,
+    /// Docker's ID of it, saved before it is started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The protocol its Mini-Mork speaks, known since its first answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u32>,
+    pub phase: Phase,
+    /// Checked since the engine started, and not seen to stop.
+    #[serde(default)]
+    pub up: bool,
+    /// Docker had stopped it since its seat's last turn, and with it every script left running.
+    #[serde(default)]
+    pub restarted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Phase {
+    Creating,
+    Live,
+    /// Docker no longer has it, or has someone else's under its name: `resume` replaces it.
+    Gone,
+    Retiring,
+}

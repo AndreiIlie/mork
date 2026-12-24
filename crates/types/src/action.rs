@@ -156,6 +156,8 @@ pub enum ActionWhat {
         #[serde(default)]
         save: bool,
     },
+    /// Remove a seat's Docker container, once it is proven to be the one Mork made, with its Mini-Mork and its folder.
+    RemoveContainer { card: CardId, name: String, recorded: crate::mini::Recorded },
     /// A door call (fac-1): a read on a target outside every wall, or the misc door's command.
     Door(Box<crate::door_call::DoorCall>),
 }
@@ -283,6 +285,7 @@ impl ActionWhat {
             Self::RemoveClone { card, run, keep_proofs: true } => format!("remove-clone:{card}:{run}:proofs"),
             Self::RemoveTrain { card, clone } => format!("remove-train:{card}:{clone}"),
             Self::RemoveSandbox { card, name, .. } => format!("remove-sandbox:{card}:{name}"),
+            Self::RemoveContainer { name, .. } => format!("remove-container:{name}"),
             // A lookup key only: the same call is found by comparing its request whole.
             Self::Door(c) => format!("door:{}:{}", c.scope(), crate::hash::short(&c.request())),
         }
@@ -308,6 +311,7 @@ impl ActionWhat {
             | Self::RemoveClone { .. }
             | Self::RemoveTrain { .. }
             | Self::RemoveSandbox { .. }
+            | Self::RemoveContainer { .. }
             | Self::Door(_) => true,
         }
     }
@@ -339,7 +343,8 @@ impl ActionWhat {
             | Self::MoveBase { card, .. }
             | Self::RemoveClone { card, .. }
             | Self::RemoveTrain { card, .. }
-            | Self::RemoveSandbox { card, .. } => Some(card),
+            | Self::RemoveSandbox { card, .. }
+            | Self::RemoveContainer { card, .. } => Some(card),
             Self::CreateBoardCard { card, .. } | Self::ChangeBoardCard { card, .. } => card.as_ref(),
             Self::Door(c) => c.card.as_ref(),
             Self::Fetch { .. } | Self::BackupPush { .. } => None,

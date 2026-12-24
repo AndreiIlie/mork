@@ -16,6 +16,7 @@ pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> 
         if let Some(sandbox) = &project.sandbox {
             crate::sandbox_config::check(text, name.as_str(), sandbox)?;
         }
+        crate::container_config::check(text, name.as_str(), project)?;
         let npm_ci = project.npm_ci.as_ref();
         if let Some((key, why)) = npm_ci.and_then(|n| crate::snapshots::key::refused(n, project.install.is_some())) {
             return Err(ConfigError::Value {

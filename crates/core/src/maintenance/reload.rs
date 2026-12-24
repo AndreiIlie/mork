@@ -19,6 +19,7 @@ pub struct Manifest {
     pub job_formats: Vec<u32>,
     pub reply_schemas: Vec<u32>,
     pub relay_protocols: Vec<u32>,
+    pub mini_protocols: Vec<u32>,
 }
 
 /// What the unsettled jobs need a build to read (2.3.6).
@@ -28,6 +29,8 @@ pub struct Unsettled {
     pub reply_schemas: Vec<u32>,
     /// The protocol of the living sandbox's relay.
     pub relay: Option<u32>,
+    /// The protocols of the living Mini-Morks.
+    pub minis: Vec<u32>,
 }
 
 /// Why a reload (or a pin, for its first two) is refused.
@@ -60,6 +63,11 @@ pub enum Refusal {
         short: String,
         protocol: u32,
     },
+    /// A living Mini-Mork would find no engine that understands it.
+    Mini {
+        short: String,
+        protocol: u32,
+    },
     UnderWay,
 }
 
@@ -83,6 +91,12 @@ impl fmt::Display for Refusal {
                 write!(
                     f,
                     "the living sandbox's relay speaks protocol {protocol}, which {short} doesn't take: finish its card first"
+                )
+            }
+            Self::Mini { short, protocol } => {
+                write!(
+                    f,
+                    "a living container's Mini-Mork speaks protocol {protocol}, which {short} doesn't: finish its card first"
                 )
             }
             Self::UnderWay => write!(f, "another reload is under way"),
@@ -119,6 +133,9 @@ pub fn refusal(
     }
     if let Some(p) = unsettled.relay.filter(|p| !m.relay_protocols.contains(p)) {
         return Some(Refusal::Relay { short, protocol: p });
+    }
+    if let Some(p) = unsettled.minis.iter().find(|p| !m.mini_protocols.contains(p)) {
+        return Some(Refusal::Mini { short, protocol: *p });
     }
     if under_way {
         return Some(Refusal::UnderWay);

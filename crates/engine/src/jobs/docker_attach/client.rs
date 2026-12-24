@@ -75,7 +75,7 @@ impl ContainerInspect {
 /// Local Unix-socket client for Docker Engine container attach and lifecycle calls.
 #[derive(Debug, Clone)]
 pub struct DockerClient {
-    socket: PathBuf,
+    pub(super) socket: PathBuf,
     api_prefix: String,
 }
 
@@ -265,7 +265,7 @@ impl DockerClient {
         if matches!(resp.status, 200 | 204 | 404) { Ok(()) } else { Err(docker_http_error(resp.status, &resp.body)) }
     }
 
-    fn path(&self, suffix: &str) -> String {
+    pub(super) fn path(&self, suffix: &str) -> String {
         format!("{}{suffix}", self.api_prefix)
     }
 }

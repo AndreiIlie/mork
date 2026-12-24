@@ -66,6 +66,7 @@ pub(super) fn project_of(e: &Engine, what: &ActionWhat) -> mork_types::ProjectId
         | ActionWhat::RemoveSandbox { card, .. } => {
             e.state.cards.get(card).map(|c| c.project.clone()).unwrap_or_default()
         }
+        ActionWhat::RemoveContainer { name, .. } => mork_types::ProjectId::new(format!("container:{name}")),
         // A door call's lock is its target's: one call at a time per target (fac-1).
         ActionWhat::Door(c) => mork_types::ProjectId::new(format!("door:{}", c.target)),
     }

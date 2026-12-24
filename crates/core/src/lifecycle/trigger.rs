@@ -97,7 +97,7 @@ fn pick<'a>(state: &State, quota: Option<&Headroom>, ctx: Ctx<'a>) -> Pick<'a> {
     let mut auto = None;
     for project in ctx.config.ordered_projects() {
         let passes = &ctx.config.projects[project].passes;
-        if passes.is_empty() || lookback::live(state, project).is_some() {
+        if passes.is_empty() || lookback::live(state, project).is_some() || crate::container::selected(project, ctx) {
             continue;
         }
         if let Some((read, met)) = first_scheduled_due(state, project, ctx) {

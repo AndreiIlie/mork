@@ -109,6 +109,7 @@ fn prepare(opts: &Options, config: &mork_types::config::Config) -> Result<Option
         let at = access.home().root().display();
         access.publish(&opts.commit, &opts.bin).map_err(|e| format!("publishing this build in {at}: {e}"))?;
     }
+    mork_sys::install_term_flag().map_err(|e| e.to_string())?;
     Ok(access)
 }
 
@@ -252,7 +253,6 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
     let (loaded_config, mut config) = config::read_text(&opts.config_path)?;
     t.step("config");
     let access = prepare(&opts, &config)?;
-    mork_sys::install_term_flag().map_err(|e| e.to_string())?;
     let shared = Shared::new(opts.commit.clone(), opts.dirty, opts.home.root().display().to_string(), access.clone());
     let (tx, rx) = channel();
     let (mork, agent) = open_sockets(&opts, access.as_ref(), &shared, &tx, sock_fds)?;
@@ -308,6 +308,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         codex_resets: Default::default(),
         update_check: Default::default(),
         relay: Default::default(),
+        links: Default::default(),
         uploads: Default::default(),
     };
     t.step("context");

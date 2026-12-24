@@ -17,6 +17,7 @@ mod codex_resets;
 pub mod config;
 mod config_checks;
 mod config_edit;
+mod container_config;
 pub mod doctor;
 pub mod door;
 pub mod encoding;

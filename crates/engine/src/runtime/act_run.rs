@@ -109,6 +109,7 @@ pub fn reaches_forge(config: &Config, what: &ActionWhat) -> bool {
         | ActionWhat::RemoveClone { .. }
         | ActionWhat::RemoveTrain { .. }
         | ActionWhat::RemoveSandbox { .. }
+        | ActionWhat::RemoveContainer { .. }
         | ActionWhat::Door(_) => false,
     }
 }
@@ -169,6 +170,7 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
             Ok(json!({"removed": current, "unmerged": unmerged, "handoff": handoff, "mock": mock}))
         }
         ActionWhat::RemoveSandbox { .. } => super::sandboxes::remove(c),
+        ActionWhat::RemoveContainer { name, recorded, .. } => super::containers::remove(c, name, recorded),
         ActionWhat::RemoveTrain { card, clone } => remove_train(&c.home.trains().join(format!("{card}-{clone}"))),
         ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. } => super::act_board::run(c),
         ActionWhat::Push { .. }

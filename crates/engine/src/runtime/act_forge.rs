@@ -120,14 +120,13 @@ pub fn run(c: &Call) -> Result<Value, ActionFailure> {
             };
             check(c, body, &at)?;
             let cfg = c.project(&k.project)?.forge;
-            let source = source.as_ref();
             let inline = matches!(cfg, mork_types::config::ForgeConfig::Github { .. })
-                && source.is_some_and(|s| same_lines(c, &k.project, s, file));
+                && source.as_ref().is_some_and(|s| same_lines(c, &k.project, s, file));
             let post = forge::CommentPost {
                 file,
                 line: *line,
                 body,
-                head: source.map(|s| s.head.as_str()),
+                head: source.as_ref().map(|s| s.head.as_str()),
                 inline,
                 check: &|text| check(c, text, &at),
             };
@@ -162,6 +161,7 @@ pub fn run(c: &Call) -> Result<Value, ActionFailure> {
         | ActionWhat::RemoveClone { .. }
         | ActionWhat::RemoveTrain { .. }
         | ActionWhat::RemoveSandbox { .. }
+        | ActionWhat::RemoveContainer { .. }
         | ActionWhat::Door(_) => Err(failed("not a forge action")),
     }
 }

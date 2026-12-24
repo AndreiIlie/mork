@@ -121,6 +121,11 @@ impl Engine {
         }
         self.sweep_closing_dirs();
         for key in turns::due(&self.state, self.ctx_now()) {
+            // A container's seat never runs on the host.
+            if self.state.agents.get(&key).is_some_and(|a| mork_core::container::holds(&self.state, a)) {
+                self.apply(&Event::TurnUnmade { agent: key, reason: super::containers::NO_TURNS.into() });
+                continue;
+            }
             // An unwalled seat's turn needs no wall (fac-25).
             let seat = self.seat_of(&key);
             let mode = seat.as_ref().map_or(WallMode::Full, |s| self.ctx.wall_of(s));

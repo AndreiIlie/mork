@@ -38,6 +38,9 @@ pub(super) fn review(state: &State, project: &str, n: u64, merge: bool, difficul
     if !cfg.forge.hosted() {
         return Decision::refused(format!("{project}'s forge is local: it has no PRs to review"));
     }
+    if let Err(why) = crate::container::refusal(project, "a review", ctx) {
+        return Decision::refused(why);
+    }
     let Some(pr) = state.world.open_prs.get(project).and_then(|all| all.iter().find(|x| x.pr == n)).cloned() else {
         return Decision::refused(format!("PR {n} isn't open on {project} as the poller last read it"));
     };
@@ -143,6 +146,9 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
     };
     if branch.trim().is_empty() || branch == cfg.base {
         return Decision::refused(format!("`review.branch` reviews a branch other than {project}'s base"));
+    }
+    if let Err(why) = crate::container::refusal(project, "a review", ctx) {
+        return Decision::refused(why);
     }
     let id = branch_id(project, branch);
     if let Some(why) = bound(state, &id) {

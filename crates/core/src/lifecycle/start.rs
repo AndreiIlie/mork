@@ -141,10 +141,14 @@ fn prepared<'s>(
 ) -> Result<(Card, &'s BoardCard, Option<Card>), String> {
     startable(p, id, ctx)?;
     let bc = p.state.board.get(id).ok_or_else(|| format!("no configured board holds {id}"))?;
+    if mode == Mode::Full {
+        crate::container::refusal(&bc.project, "a full card", ctx)?;
+    }
     crate::sandbox::room(p.state, &bc.project, mode, ctx)?;
     let prior = p.card(id);
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
+    c.contained = mode == Mode::Report && crate::container::selected(&bc.project, ctx);
     c.carries = super::carried::members(p, id, mode, carries, prior.as_ref(), ctx)?;
     if let Some(rid) = reviewed(p, id, prior.as_ref(), mode, &c, ctx) {
         return Err(format!("{rid}, the operator's review of {id}'s branch, is under way: `done {rid}` first"));

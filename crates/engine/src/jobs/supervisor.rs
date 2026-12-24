@@ -19,18 +19,8 @@ use crate::{clock, files};
 /// The supervisor's entry: detach (fork, new session, fork), then own the job.
 /// Returns the exit code of the process that called it.
 pub fn main(dir: &Path) -> i32 {
-    match mork_sys::fork() {
-        Ok(mork_sys::ForkOutcome::Parent(_)) => return 0,
-        Ok(mork_sys::ForkOutcome::Child) => {}
-        Err(_) => return 1,
-    }
-    if mork_sys::setsid().is_err() {
-        std::process::exit(1);
-    }
-    match mork_sys::fork() {
-        Ok(mork_sys::ForkOutcome::Parent(_)) => std::process::exit(0),
-        Ok(mork_sys::ForkOutcome::Child) => {}
-        Err(_) => std::process::exit(1),
+    if let Some(code) = detached() {
+        return code;
     }
     let job = JobDir::new(dir);
     if let (Ok(null), Ok(log)) =
@@ -44,6 +34,24 @@ pub fn main(dir: &Path) -> i32 {
             eprintln!("supervisor: {e}");
             std::process::exit(1)
         }
+    }
+}
+
+/// Detaches the calling process (fork, new session, fork): the code its caller exits with, none in the detached one.
+/// Sound only before any thread starts.
+pub fn detached() -> Option<i32> {
+    match mork_sys::fork() {
+        Ok(mork_sys::ForkOutcome::Parent(_)) => return Some(0),
+        Ok(mork_sys::ForkOutcome::Child) => {}
+        Err(_) => return Some(1),
+    }
+    if mork_sys::setsid().is_err() {
+        std::process::exit(1);
+    }
+    match mork_sys::fork() {
+        Ok(mork_sys::ForkOutcome::Parent(_)) => std::process::exit(0),
+        Ok(mork_sys::ForkOutcome::Child) => None,
+        Err(_) => std::process::exit(1),
     }
 }
 

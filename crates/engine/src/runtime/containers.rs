@@ -1,0 +1,221 @@
+// The containers of report cards' seats on the engine's side: their names, a connection to each one's Mini-Mork, and
+// their removal.
+
+use std::collections::BTreeMap;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use mork_core::container::Want;
+use mork_core::decide::Event;
+use mork_core::state::Change;
+use mork_types::container::Phase;
+use mork_types::mini::{Ask, Recorded, Said};
+use mork_types::work::ActionFailure;
+use serde_json::{Value, json};
+
+use super::act_run::{Call, failed};
+use super::{Engine, Input};
+use crate::jobs::docker_attach::rootless;
+use crate::jobs::mini::{Folder, Line, write_line};
+use crate::lock::Lock;
+use crate::paths::Home;
+use crate::{clock, random};
+
+const FIRST_WAIT: Duration = Duration::from_millis(100);
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
+// How long a seat's turn waits for a Mini-Mork that can't be reached before it is held.
+const UNREACHED: Duration = Duration::from_secs(10);
+
+/// What a turn is told until turns run in containers.
+pub(super) const NO_TURNS: &str = "its container is ready, and this build runs no turn in one yet";
+
+// A container's connection, kept by a thread of its own that opens it again whenever it ends.
+#[derive(Debug)]
+struct Link {
+    asking: Arc<Lock<Option<UnixStream>>>,
+    ended: Arc<AtomicBool>,
+    // A `ready` was sent and not answered: since when, or since when none could be sent.
+    asked: bool,
+    waiting: Option<std::time::Instant>,
+    // The last end logged: the same one again isn't.
+    logged: String,
+}
+
+/// The living containers' connections, by name.
+#[derive(Debug, Default)]
+pub struct Links(BTreeMap<String, Link>);
+
+/// What a connection's thread brings back: words of the Mini-Mork, or the connection's end.
+#[derive(Debug)]
+pub enum Heard {
+    Said(Said),
+    Lost(String),
+}
+
+impl Link {
+    fn open(home: Home, bin: PathBuf, name: String, tx: Sender<Input>) -> Self {
+        let (asking, ended) = (Arc::new(Lock::new(None)), Arc::new(AtomicBool::new(false)));
+        let link = Self {
+            asking: Arc::clone(&asking),
+            ended: Arc::clone(&ended),
+            asked: false,
+            waiting: None,
+            logged: String::new(),
+        };
+        std::thread::spawn(move || {
+            let mut wait = FIRST_WAIT;
+            while !ended.load(Ordering::SeqCst) {
+                let told = |heard| tx.send(Input::Container { name: name.clone(), heard }).is_ok();
+                let why = match opened(&home, &bin, &name) {
+                    Ok((mut line, protocol)) => {
+                        wait = FIRST_WAIT;
+                        *asking.lock() = line.asking().ok();
+                        let hello = Said::Hello { protocol, container: name.clone() };
+                        let mut going = told(Heard::Said(hello));
+                        while going && let Ok(Some(said)) = line.said() {
+                            going = told(Heard::Said(said));
+                        }
+                        *asking.lock() = None;
+                        "its Mini-Mork ended".to_owned()
+                    }
+                    Err(e) => e.to_string(),
+                };
+                if ended.load(Ordering::SeqCst) || !told(Heard::Lost(why)) {
+                    return;
+                }
+                clock::sleep(random::jittered(wait));
+                wait = (wait * 2).min(LONGEST_WAIT);
+            }
+        });
+        link
+    }
+
+    fn close(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        if let Some(s) = self.asking.lock().as_ref() {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    // False while there is no connection to ask on.
+    fn ask(&self, ask: &Ask) -> bool {
+        self.asking.lock().as_mut().is_some_and(|s| write_line(s, ask).is_ok())
+    }
+}
+
+fn opened(home: &Home, bin: &Path, name: &str) -> std::io::Result<(Line, u32)> {
+    Folder::of(home, name)?.open(home, bin)
+}
+
+impl Engine {
+    /// Follows the state's containers: a connection for each one in use, and the next step of each a turn waits for.
+    pub(super) fn containers_tick(&mut self) {
+        if matches!(self.phase, super::Phase::Reloading { .. }) {
+            return;
+        }
+        self.follow_containers();
+        for want in mork_core::container::wants(&self.state, self.ctx_now()) {
+            match want {
+                Want::Name(agent) => {
+                    let made = self.new_container();
+                    self.apply(&Event::ContainerNamed { agent, made });
+                }
+                Want::Ready(name) => self.ask_ready(&name),
+            }
+        }
+    }
+
+    fn new_container(&self) -> Result<(String, String), String> {
+        let docker = rootless::socket()?.display().to_string();
+        let bytes = random::bytes_exact::<8>().map_err(|e| format!("no random name: {e}"))?;
+        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        Ok((format!("mork-{hex}"), docker))
+    }
+
+    fn follow_containers(&mut self) {
+        let used = |name: &str| {
+            self.state.containers.get(name).is_some_and(|c| matches!(c.phase, Phase::Creating | Phase::Live))
+        };
+        self.links.0.retain(|name, link| {
+            let keep = used(name);
+            if !keep {
+                link.close();
+            }
+            keep
+        });
+        for name in self.state.containers.keys().filter(|n| used(n)) {
+            if !self.links.0.contains_key(name) {
+                let link = Link::open(self.opts.home.clone(), self.opts.bin.clone(), name.clone(), self.tx.clone());
+                self.links.0.insert(name.clone(), link);
+            }
+        }
+    }
+
+    fn ask_ready(&mut self, name: &str) {
+        let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.0.get_mut(name)) else { return };
+        if link.asked {
+            return;
+        }
+        link.asked = link.ask(&Ask::Ready(Recorded::of(c)));
+        link.waiting = if link.asked { None } else { link.waiting.or_else(|| Some(clock::instant())) };
+    }
+
+    /// A container's connection brought something.
+    pub(super) fn container_heard(&mut self, name: String, heard: Heard) {
+        let Some(link) = self.links.0.get_mut(&name) else { return };
+        let said = match heard {
+            Heard::Said(said) => {
+                if !matches!(said, Said::Hello { .. } | Said::Stopped) {
+                    link.asked = false;
+                }
+                said
+            }
+            Heard::Lost(why) => {
+                link.asked = false;
+                if link.waiting.is_none_or(|since| clock::elapsed(since) < UNREACHED) {
+                    if link.logged != why {
+                        link.logged.clone_from(&why);
+                        self.log(&format!("{name}: {why}"));
+                    }
+                    return;
+                }
+                link.waiting = None;
+                Said::Failed { words: why, gone: false }
+            }
+        };
+        self.apply(&Event::ContainerSaid { name, said });
+    }
+
+    /// A container the operator gave up on: its Mini-Mork ends, and Docker and the folder keep theirs.
+    pub(super) fn containers_changed(&self, changes: &[Change]) {
+        for c in changes {
+            let Change::RemoveContainer { name } = c else { continue };
+            let left = Folder::of(&self.opts.home, name).ok().filter(|f| f.dir().exists());
+            if let Some(folder) = left {
+                std::thread::spawn(move || folder.leave());
+            }
+        }
+    }
+}
+
+/// `RemoveContainer`: the container goes once its Mini-Mork proved it Mork's, then the Mini-Mork and the folder.
+pub(super) fn remove(c: &Call, name: &str, recorded: &Recorded) -> Result<Value, ActionFailure> {
+    let words = |e: std::io::Error| failed(format!("{name}: {e}"));
+    let folder = Folder::of(&c.home, name).map_err(words)?;
+    let (mut line, _) = folder.open(&c.home, &c.bin).map_err(words)?;
+    line.ask(&Ask::Retire(recorded.clone())).map_err(words)?;
+    let found = loop {
+        match line.said().map_err(words)? {
+            Some(Said::Retired { found }) => break found,
+            Some(Said::Failed { words, .. }) => return Err(failed(words)),
+            Some(_) => {}
+            None => return Err(failed(format!("{name}'s Mini-Mork ended before it removed the container"))),
+        }
+    };
+    std::fs::remove_dir_all(folder.dir()).map_err(words)?;
+    Ok(json!({"found": found}))
+}

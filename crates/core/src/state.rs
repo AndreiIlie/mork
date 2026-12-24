@@ -34,6 +34,8 @@ pub struct State {
     pub next_seq: u64,
     pub cards: BTreeMap<CardId, Card>,
     pub sandboxes: BTreeMap<CardId, mork_types::sandbox::Sandbox>,
+    /// The containers of report cards' seats, by name.
+    pub containers: BTreeMap<String, mork_types::container::Container>,
     pub notes: BTreeMap<u64, mork_types::note::Note>,
     /// The last allocated note id survives deletion, so triage cannot delete a later note by an old id.
     pub notes_last: u64,
@@ -116,6 +118,10 @@ pub enum Change {
     PutSandbox(Box<mork_types::sandbox::Sandbox>),
     RemoveSandbox {
         card: CardId,
+    },
+    PutContainer(Box<mork_types::container::Container>),
+    RemoveContainer {
+        name: String,
     },
     /// A relayed command's outcome: in the store only, until its sandbox's record goes.
     PutRelayOutcome(Box<mork_types::relay::Outcome>),
@@ -251,15 +257,13 @@ impl State {
             Change::PutAction(a) => {
                 self.actions.insert(a.id.clone(), (**a).clone());
             }
-            Change::PutLease(l) => {
-                self.leases.insert(l.id.clone(), l.clone());
-            }
-            Change::RemoveLease { id } => {
-                self.leases.remove(id);
-            }
+            Change::PutLease(_) | Change::RemoveLease { .. } => self.apply_more(c),
             Change::AddPass(p) => self.passes.push(p.clone()),
             Change::PutSandbox(_) | Change::RemoveSandbox { .. } | Change::PutRelayOutcome(_) => self.apply_more(c),
-            Change::PutNote(_) | Change::RemoveNote { .. } => self.apply_more(c),
+            Change::PutContainer(_)
+            | Change::RemoveContainer { .. }
+            | Change::PutNote(_)
+            | Change::RemoveNote { .. } => self.apply_more(c),
             Change::PutOwedWork(_)
             | Change::RemoveOwedWork { .. }
             | Change::AddOrchestratorEvent(_)
@@ -320,6 +324,10 @@ impl State {
             self.sandboxes.insert(s.card.clone(), (**s).clone());
         } else if let Change::RemoveSandbox { card } = c {
             self.sandboxes.remove(card);
+        } else if let Change::PutContainer(b) = c {
+            self.containers.insert(b.name.clone(), (**b).clone());
+        } else if let Change::RemoveContainer { name } = c {
+            self.containers.remove(name);
         } else if let Change::PutNote(n) = c {
             self.notes_last = self.notes_last.max(n.id);
             self.notes.insert(n.id, (**n).clone());

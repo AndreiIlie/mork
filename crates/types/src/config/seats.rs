@@ -277,3 +277,16 @@ impl Config {
         }
     }
 }
+
+pub(super) fn d_words() -> Vec<String> {
+    let mut w: Vec<String> = ["Claude", "Codex", "Anthropic", "OpenAI", "foreman", "fable", "astra", "sonnet"]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    for label in MODEL_CATALOG.iter().map(|m| m.2) {
+        if !w.iter().any(|x| x == label) {
+            w.push(label.to_owned());
+        }
+    }
+    w
+}

@@ -16,6 +16,7 @@ pub mod folder;
 pub mod identity;
 pub mod launch;
 pub mod local_checks;
+pub mod mini;
 pub mod outputs;
 pub mod preview;
 pub mod proclog;

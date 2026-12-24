@@ -46,3 +46,9 @@ pub fn uuid() -> io::Result<String> {
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
     Ok(format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32]))
 }
+
+/// Between half the wait and all of it, so that many callers' tries spread out.
+pub fn jittered(wait: std::time::Duration) -> std::time::Duration {
+    let part = bytes_exact::<1>().map_or(0, |b| u32::from(b[0]));
+    wait / 2 + wait / 2 * part / 255
+}

@@ -48,6 +48,7 @@ pub fn version(rest: &[String]) -> i32 {
         "protocol": mork_types::protocol::PROTOCOL,
         "job_formats": mork_types::job::JOB_FORMATS,
         "relay_protocols": mork_types::relay::PROTOCOLS,
+        "mini_protocols": mork_types::mini::PROTOCOLS,
         "reply_schemas": [mork_types::reply::SCHEMA_VERSION],
         "home": Home::from_env().map(|h| h.root().display().to_string()),
         "config": config::path().map(|p| p.display().to_string()),

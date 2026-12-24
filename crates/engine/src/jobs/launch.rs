@@ -26,6 +26,17 @@ pub fn start_supervisor(bin: &Path, dir: &Path, home_root: &Path) -> io::Result<
     if status.success() { Ok(()) } else { Err(io::Error::other(format!("the supervisor didn't start: {status}"))) }
 }
 
+/// Starts `mork mini <dir>`, which detaches at once as a supervisor does.
+pub fn start_mini(bin: &Path, dir: &Path, home_root: &Path) -> io::Result<()> {
+    let argv = vec![bin.display().to_string(), "mini".into(), dir.display().to_string()];
+    proclog::record(home_root, "mini", &argv, &dir.display().to_string(), false);
+    let mut cmd = Command::new(bin);
+    without_git_env(&mut cmd);
+    cmd.args(&argv[1..]).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let status = cmd.status()?;
+    if status.success() { Ok(()) } else { Err(io::Error::other(format!("the Mini-Mork didn't start: {status}"))) }
+}
+
 /// A long-lived child its caller owns and ends: `mork live-check`'s scratch mork (1.11).
 /// Its output goes to `log`.
 pub fn child(home_root: &Path, argv: &[String], env: &[(String, String)], log: &Path) -> io::Result<Child> {

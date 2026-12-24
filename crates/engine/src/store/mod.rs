@@ -1,6 +1,7 @@
 //! The store (2.1): one SQLite database, `state.db`, with one writer, the engine. WAL mode,
 //! `synchronous = FULL`, foreign keys on. The only place `rusqlite` appears (1.12.2).
 
+mod container;
 pub mod drain;
 mod history;
 mod inline_asks;
@@ -362,18 +363,10 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             s.credit_closures.entry(account).or_default().insert(model, closure);
         }
         "sandbox" => sandbox::load(s, data)?,
+        "container" => container::load(s, data)?,
         "memory-file" | "memory-tally" => memory::load(s, kind, data)?,
-        "owed-work" => load_owed_work(s, data)?,
+        "owed-work" => live::load_owed_work(s, data)?,
         _ => {}
-    }
-    Ok(())
-}
-
-fn load_owed_work(s: &mut State, data: &str) -> Result<()> {
-    let v: serde_json::Value = serde_json::from_str(data)?;
-    if !retired::research_purpose(&v) {
-        let w: mork_types::work::Purpose = serde_json::from_value(v)?;
-        s.owed_work.insert(w.key(), w);
     }
     Ok(())
 }
@@ -481,6 +474,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::SetDeepSweepPulses { .. } => {}
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
         Change::PutSandbox(_) | Change::RemoveSandbox { .. } | Change::PutRelayOutcome(_) => sandbox::write(tx, c)?,
+        Change::PutContainer(_) | Change::RemoveContainer { .. } => container::write(tx, c)?,
         Change::PutNote(_) | Change::RemoveNote { .. } => notes::write(tx, c)?,
         Change::AddMessage(m) => {
             tx.execute(

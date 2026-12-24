@@ -79,7 +79,8 @@ fn review_open(p: &mut Poster<'_>, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) 
             continue;
         }
         let card = p.card(&super::cards::card_id(project, pr.pr));
-        let auto = reviews_itself(project, pr, ctx) || published(p, project, pr);
+        let auto = !crate::container::selected(project, ctx)
+            && (reviews_itself(project, pr, ctx) || published(p, project, pr));
         match card {
             Some(c) if c.stage.is_live() => {
                 let follows = !tagged_project || auto || c.review.as_ref().is_some_and(|r| !r.auto);

@@ -35,6 +35,7 @@ pub(super) fn started(state: &State, ctx: Ctx<'_>) -> Decision {
     crate::lifecycle::branches::recover(&mut p, ctx);
     crate::reviews::verdict::recover(&mut p);
     crate::sandbox::started(&mut p);
+    crate::container::started(&mut p);
     // A feed turned off in mork.toml leaves no announced reset behind it.
     if ctx.config.mork.codex_resets_url.is_empty() {
         crate::agents::resets::feed_disable(&mut p, &mut d, crate::agents::resets::FEED_POOL);
@@ -55,6 +56,7 @@ pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
     crate::lifecycle::trigger::due(&mut p, ctx);
     timed_fetches(&mut p, ctx);
     crate::sandbox::retire(&mut p);
+    crate::container::retire(&mut p);
     crate::sandbox::check(&mut p, ctx);
     crate::agents::resets::expire(&mut p);
     let mut d = Decision::default();

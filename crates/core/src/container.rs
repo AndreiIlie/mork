@@ -1,0 +1,213 @@
+//! The Docker containers of a report card's seats: which cards may start in such a project, which seat waits for its
+//! container, what its Mini-Mork's words change, and its removal once the seat or the run has ended.
+
+use mork_types::action::ActionWhat;
+use mork_types::ask::{AskKind, Color};
+use mork_types::container::{Container, Phase};
+use mork_types::mini::{Recorded, Said};
+use mork_types::state::{Agent, AgentStatus, Settlement};
+use mork_types::{AgentKey, CardId};
+use serde_json::{Value, json};
+
+use crate::agents::turns;
+use crate::decide::{Ctx, Decision};
+use crate::messages::asks::{self, Raise};
+use crate::messages::places::card_of;
+use crate::post::Poster;
+use crate::state::{Change, State};
+
+/// Whether the project's seats run in containers, which only its report cards can yet.
+pub(crate) fn selected(project: &str, ctx: Ctx<'_>) -> bool {
+    ctx.config.projects.get(project).is_some_and(|p| p.container.is_some())
+}
+
+/// Why `what` can't start in the project, whose seats would need containers it can't have yet.
+pub(crate) fn refusal(project: &str, what: &str, ctx: Ctx<'_>) -> Result<(), String> {
+    if !selected(project, ctx) {
+        return Ok(());
+    }
+    Err(format!(
+        "{project} runs its seats in containers ([projects.{project}.container]), where only report cards run yet: {what} \
+         can't start there, and nothing of it runs on the host instead"
+    ))
+}
+
+/// Whether the seat's turns run in a container of its own, made or not.
+pub fn holds(state: &State, a: &Agent) -> bool {
+    card_of(state, &a.place).and_then(|c| state.cards.get(&c)).is_some_and(|c| c.contained)
+}
+
+/// The container of the seat in its card's present run, while it isn't being removed.
+pub fn of_seat<'a>(state: &'a State, a: &Agent) -> Option<&'a Container> {
+    let run = state.cards.get(&card_of(state, &a.place)?)?.run;
+    state.containers.values().find(|c| c.agent == a.key && c.run == run && c.phase != Phase::Retiring)
+}
+
+/// Whether the seat's turn waits for its container.
+pub(crate) fn unready(state: &State, a: &Agent) -> bool {
+    holds(state, a) && !of_seat(state, a).is_some_and(|c| c.phase == Phase::Live && c.up)
+}
+
+/// What the engine does next for a seat whose turn waits for its container alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Want {
+    /// It has none: the engine names one.
+    Name(AgentKey),
+    /// The one of this name is to be made, checked or started.
+    Ready(String),
+}
+
+/// Every such step due now.
+pub fn wants(state: &State, ctx: Ctx<'_>) -> Vec<Want> {
+    if !state.cards.values().any(|c| c.contained) {
+        return Vec::new();
+    }
+    let next = |a: &Agent| match of_seat(state, a) {
+        None => Some(Want::Name(a.key.clone())),
+        Some(c) => (c.phase != Phase::Gone).then(|| Want::Ready(c.name.clone())),
+    };
+    turns::wanted(state, ctx).filter(|a| unready(state, a)).filter_map(next).collect()
+}
+
+fn put(p: &mut Poster<'_>, c: Container) {
+    p.other.push(Change::PutContainer(Box::new(c)));
+}
+
+/// The engine chose a container's name and found its Docker, or found none: saved before Docker is asked for anything.
+pub(crate) fn named(state: &State, key: &AgentKey, made: &Result<(String, String), String>, ctx: Ctx<'_>) -> Decision {
+    let mut p = Poster::for_ctx(state, ctx);
+    let mut d = Decision::default();
+    let Some(a) = state.agents.get(key).filter(|a| holds(state, a) && of_seat(state, a).is_none()) else { return d };
+    let Some(card) = card_of(state, &a.place).and_then(|c| state.cards.get(&c)) else { return d };
+    let set = ctx.config.projects.get(&card.project).and_then(|x| x.container.as_ref());
+    let section = || format!("mork.toml no longer has [projects.{}.container], which names its image", card.project);
+    match made.clone().and_then(|m| set.map(|s| (m, s)).ok_or_else(section)) {
+        Err(words) => hold(&mut p, a.clone(), &words),
+        Ok(((name, docker), set)) => {
+            let data = json!({"name": name, "agent": key, "run": card.run, "image": set.image});
+            p.journal("container.named", Some(card.id.as_str()), data);
+            let c = Container {
+                name,
+                agent: key.clone(),
+                card: card.id.clone(),
+                run: card.run,
+                project: card.project.clone(),
+                docker,
+                image: set.image.clone(),
+                image_id: None,
+                id: None,
+                protocol: None,
+                phase: Phase::Creating,
+                up: false,
+                restarted: false,
+            };
+            put(&mut p, c);
+        }
+    }
+    p.finish(&mut d);
+    d
+}
+
+/// Keeps what a container's Mini-Mork said of it.
+pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Decision {
+    let mut d = Decision::default();
+    let Some(mut c) = state.containers.get(name).cloned() else { return d };
+    let mut p = Poster::for_ctx(state, ctx);
+    let card = c.card.clone();
+    let tell = |p: &mut Poster<'_>, kind: &str, mut data: Value| {
+        data["name"] = json!(name);
+        p.journal(kind, Some(card.as_str()), data);
+    };
+    match said {
+        Said::Hello { protocol, .. } => c.protocol = Some(*protocol),
+        Said::Created { id, image_id, adopted } => {
+            (c.id, c.image_id) = (Some(id.clone()), Some(image_id.clone()));
+            tell(&mut p, "container.created", json!({"adopted": adopted}));
+        }
+        // A container being removed is of no more use to its seat.
+        _ if c.phase == Phase::Retiring => return d,
+        Said::Ready { started } => {
+            c.restarted |= *started && c.phase == Phase::Live;
+            (c.phase, c.up) = (Phase::Live, true);
+            tell(&mut p, "container.live", json!({"started": started}));
+        }
+        Said::Stopped => {
+            c.up = false;
+            tell(&mut p, "container.stopped", json!({}));
+        }
+        Said::Failed { words, gone } => {
+            c.up = false;
+            if *gone {
+                c.phase = Phase::Gone;
+            }
+            tell(&mut p, "container.failed", json!({"words": words, "gone": gone}));
+            if let Some(a) = state.agents.get(&c.agent) {
+                hold(&mut p, a.clone(), words);
+            }
+        }
+        Said::Retired { .. } => return d,
+    }
+    if state.containers.get(name) != Some(&c) {
+        put(&mut p, c);
+    }
+    p.finish(&mut d);
+    d
+}
+
+// The seat's turn stays owed behind a red ask until `resume`; a closing turn is given up.
+fn hold(p: &mut Poster<'_>, mut a: Agent, words: &str) {
+    if a.retiring.is_some() {
+        let how = Settlement::Failed { words: words.to_owned() };
+        return crate::agents::closing::settled(p, a, &how);
+    }
+    let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
+    let text = format!(
+        "{}'s container can't be used: {words}. Nothing of it runs on the host; `resume --agent {}` tries again.",
+        a.key, a.key
+    );
+    let mut r = Raise::new(&place, AskKind::Error, Color::Red, text);
+    r.agent = Some(a.key.clone());
+    (a.status, a.paused) = (AgentStatus::Error { words: words.to_owned() }, true);
+    p.put_agent(a);
+    asks::raise(p, r);
+}
+
+/// The engine started: each container is checked again before its seat's next turn.
+pub(crate) fn started(p: &mut Poster<'_>) {
+    let up: Vec<Container> = p.state.containers.values().filter(|c| c.up).cloned().collect();
+    for c in up {
+        put(p, Container { up: false, ..c });
+    }
+}
+
+// Whether its seat may still have a turn in it.
+fn needed(p: &Poster<'_>, c: &Container) -> bool {
+    if p.state.jobs.values().any(|j| j.owner == c.agent && j.settled.is_none()) {
+        return true;
+    }
+    let Some(a) = p.agent(&c.agent) else { return false };
+    // A gone one is kept only until `resume` frees its seat for another.
+    let replaced = c.phase == Phase::Gone && !a.paused;
+    let runs = p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()));
+    runs && !replaced
+}
+
+/// Retires each container whose seat has ended, or whose run has, its closing turn over.
+pub(crate) fn retire(p: &mut Poster<'_>) {
+    let done: Vec<Container> =
+        p.state.containers.values().filter(|c| c.phase != Phase::Retiring && !needed(p, c)).cloned().collect();
+    for c in done {
+        let what =
+            ActionWhat::RemoveContainer { card: c.card.clone(), name: c.name.clone(), recorded: Recorded::of(&c) };
+        put(p, Container { phase: Phase::Retiring, up: false, ..c });
+        p.act(what);
+    }
+}
+
+/// Its removal ended, by Mork or by the operator's word.
+pub(crate) fn removed(p: &mut Poster<'_>, card: &CardId, name: &str, how: &Value) {
+    if p.state.containers.contains_key(name) {
+        p.journal("container.removed", Some(card.as_str()), json!({"name": name, "result": how}));
+        p.other.push(Change::RemoveContainer { name: name.to_owned() });
+    }
+}

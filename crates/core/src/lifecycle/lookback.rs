@@ -80,6 +80,7 @@ pub(super) fn begin(
     start: Start<'_>,
     ctx: Ctx<'_>,
 ) -> Result<CardId, String> {
+    crate::container::refusal(project.as_str(), "a look-back", ctx)?;
     let state = p.state;
     let id = next_id(state, project.as_str());
     let trigger = match start {
