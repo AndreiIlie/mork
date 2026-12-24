@@ -287,7 +287,16 @@ fn encode_since(raw: &str) -> Result<String, AttachError> {
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(AttachError::InvalidInput("invalid `--since` timestamp".into()));
     }
-    Ok(utf8_percent_encode(trimmed, NON_ALPHANUMERIC).to_string())
+    let since = unix_time(trimmed).unwrap_or_else(|| trimmed.to_owned());
+    Ok(utf8_percent_encode(&since, NON_ALPHANUMERIC).to_string())
+}
+
+// Docker writes times as RFC 3339 and its API takes them back only as Unix seconds, to the nanosecond.
+fn unix_time(text: &str) -> Option<String> {
+    let seconds = mork_core::state::names::rfc3339_ms(text)?.div_euclid(1000);
+    let fraction = text.split_once('.').map_or("", |(_, rest)| rest);
+    let digits: String = fraction.chars().take_while(char::is_ascii_digit).collect();
+    Some(if digits.is_empty() { seconds.to_string() } else { format!("{seconds}.{digits}") })
 }
 
 fn negotiate_api_prefix(socket: &Path) -> Result<String, AttachError> {
